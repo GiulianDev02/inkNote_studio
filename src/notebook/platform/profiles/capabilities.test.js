@@ -156,12 +156,14 @@ describe('platform capabilities: refresh tier, dynamic vs flat pressure, hover &
     mergeLocalCentroidPoint(anchor, { x: 10.2, y: 20.4, pressure: 0.44, tiltX: 4, tiltY: 14, _pressureFallback: false, timeStamp: 108 });
     assert.ok(Math.abs(anchor.x - 10.1) < 1e-6);
     assert.ok(Math.abs(anchor.y - 20.2) < 1e-6);
+    assert.ok(Math.abs(anchor.timeStamp - 104) < 1e-6);
     assert.equal(anchor._pressureFallback, false);
     assert.ok(Math.abs(anchor.pressure - 0.44) < 1e-6);
     mergeLocalCentroidPoint(anchor, { x: 10.4, y: 20.0, pressure: 0.50, tiltX: 8, tiltY: 12, _pressureFallback: false, timeStamp: 116 });
     assert.equal(anchor._clusterCount, 3);
     assert.ok(Math.abs(anchor.x - 10.2) < 1e-6);
     assert.ok(Math.abs(anchor.pressure - 0.46) < 1e-6);
+    assert.ok(Math.abs(anchor.timeStamp - 108) < 1e-6);
   });
 
   it('uses zero-shift circular buffers and throttles snapshot recomputation between pointerdown/pointerup', () => {

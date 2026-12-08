@@ -109,6 +109,15 @@ export function getPendingBatchPoints() {
   return _activeBuffer;
 }
 
+const _stabResultScratch = {
+  accepted: false,
+  x: 0,
+  y: 0,
+  pressure: 0.5,
+  distFromAccepted: 0,
+  dtMs: 16.67
+};
+
 function _processPointerPoint(rawPoint, pageData) {
   if (state.pendingShape) return;
   if (!state.currentStroke || !state.isDrawing) return;
@@ -170,7 +179,8 @@ function _processPointerPoint(rawPoint, pageData) {
   const filt = stroke._stabilizer.filterPoint(rawPoint, {
     stabilization: state.stabilization,
     scale: viewport.scale,
-    lazyString: stroke.lazyString !== undefined ? !!stroke.lazyString : !!state.lazyString
+    lazyString: stroke.lazyString !== undefined ? !!stroke.lazyString : !!state.lazyString,
+    out: _stabResultScratch
   });
   const smoothedPressure = stroke._pressureSmoother.filterPressure(rawPoint, {
     pressureSmoothing: stroke.pressureSmoothing != null

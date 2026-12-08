@@ -489,5 +489,31 @@ describe('filters/live-stabilizer: One Euro FOH, progressive ramp, bypass 0%, an
     const rLazy = stab.filterPoint({ x: 41, y: 12, pressure: 0.5, timeStamp: 1064 }, { stabilization: 1.0, scale: 0.5, lazyString: true });
     assert.equal(rLazy.accepted, false, 'switching scale/level/lazyString must invalidate memoized cfg immediately');
   });
+
+  it('reuses caller scratch out object without altering filtered output and unlocks dense 240Hz take-offs smoothly', () => {
+    const stabDefault = createStrokeStabilizer({ x: 50, y: 50, pressure: 0.5, timeStamp: 1000 }, { platform: 'desktop', dtMsHint: 4.17 });
+    const stabReuse = createStrokeStabilizer({ x: 50, y: 50, pressure: 0.5, timeStamp: 1000 }, { platform: 'desktop', dtMsHint: 4.17 });
+    const scratch = { accepted: false, x: 0, y: 0, pressure: 0, distFromAccepted: 0, dtMs: 0 };
+
+    // Dense 0.30 px steps at 240Hz: previously midSlot collided with farSlot at ringLen === 4
+    let reuseAcceptedAt = -1;
+    for (let i = 1; i <= 8; i++) {
+      const pt = { x: 50 + i * 0.32, y: 50 + i * 0.10, pressure: 0.5, timeStamp: 1000 + i * 4.17 };
+      const rDef = stabDefault.filterPoint(pt, { stabilization: 0.45, scale: 1.0 });
+      const rReuse = stabReuse.filterPoint(pt, { stabilization: 0.45, scale: 1.0, out: scratch });
+      assert.equal(rReuse, scratch);
+      assert.equal(rReuse.accepted, rDef.accepted);
+      assert.equal(rReuse.x, rDef.x);
+      assert.equal(rReuse.y, rDef.y);
+      assert.equal(rReuse.dtMs, rDef.dtMs);
+      if (rReuse.accepted && reuseAcceptedAt < 0) reuseAcceptedAt = i;
+    }
+    assert.ok(reuseAcceptedAt > 0 && reuseAcceptedAt <= 4, `dense progressive 240Hz start should unlock promptly (got step ${reuseAcceptedAt})`);
+
+    // Equal timestamps (coalesced tie) stay finite and progress smoothly
+    const rTie = stabReuse.filterPoint({ x: 55, y: 52, pressure: 0.5, timeStamp: 1000 + 8 * 4.17 }, { stabilization: 0.45, scale: 1.0, out: scratch });
+    assert.equal(rTie.accepted, true);
+    assert.ok(Number.isFinite(rTie.x) && rTie.x > 52);
+  });
 });
 

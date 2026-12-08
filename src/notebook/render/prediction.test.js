@@ -10,6 +10,8 @@ import {
   computeKinematicPredictionPoints,
   computeTaperedPredictionSegments,
   shouldSkipSubpixelPredictionRedraw,
+  resolvePredictionDpr,
+  ensurePredictionCanvas,
   drawPredictions,
   clearPredictions
 } from './prediction.js';
@@ -227,5 +229,40 @@ describe('prediction context & polyline bridging', () => {
     } finally {
       state.currentStroke = prevStroke;
     }
+  });
+
+  it('resolves prediction DPR and reuses/resizes pre-allocated pooled prediction canvases without DOM creation', () => {
+    const dpr = resolvePredictionDpr({ profile: { family: 'desktop', rendering: { predictionDpr: 1 } }, caps: { refreshTier: 'standard' } });
+    assert.equal(dpr, 1);
+
+    const ctxObj = { clearRect() {} };
+    let appended = 0;
+    const wrapper = {
+      appendChild(el) {
+        appended++;
+        el.parentNode = wrapper;
+      }
+    };
+    const pooledCanvas = {
+      width: 0,
+      height: 0,
+      parentNode: wrapper,
+      getContext() { return ctxObj; }
+    };
+    const pageData = {
+      wrapper,
+      _predCanvas: pooledCanvas,
+      _predCtx: null,
+      _predDpr: 0
+    };
+    const resolvedCtx = ensurePredictionCanvas(pageData, {
+      profile: { family: 'desktop', rendering: { predictionDpr: 1 } },
+      caps: { refreshTier: 'standard' }
+    });
+    assert.equal(resolvedCtx, ctxObj);
+    assert.equal(appended, 0);
+    assert.equal(pooledCanvas.width, PAGE_WIDTH);
+    assert.equal(pooledCanvas.height, PAGE_HEIGHT);
+    assert.equal(pageData._predDpr, 1);
   });
 });

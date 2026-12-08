@@ -31,6 +31,10 @@ import {
   syncHdZoomSlotGeometry,
   updateHdZoomRegion
 } from '../render/hd-zoom.js';
+import {
+  acquirePredictionContext,
+  resolvePredictionDpr
+} from '../render/prediction.js';
 
 const POOL_SIZE = 5;
 const POOL_RADIUS = 2;
@@ -45,14 +49,18 @@ class PageSlot {
     this.hdCanvas = createHdZoomCanvasElement('hd-page-canvas');
     this.overlayCanvas = document.createElement('canvas');
     this.overlayCanvas.className = 'overlay-canvas';
+    this.predCanvas = document.createElement('canvas');
+    this.predCanvas.className = 'prediction-canvas';
     this.ctx = this.canvas.getContext('2d');
     this.hdCtx = this.hdCanvas.getContext('2d');
     this.overlayCtx = this.overlayCanvas.getContext('2d');
+    this.predCtx = acquirePredictionContext(this.predCanvas);
     this.hdRegion = null;
     this.pageIndex = -1;
     this.wrapper = null;
     this.dpr = 0;
     this.overlayDpr = 0;
+    this.predDpr = 0;
   }
 }
 
@@ -74,6 +82,14 @@ class PageRendererPool {
       slot.overlayCtx.clearRect(0, 0, slot.overlayCanvas.width, slot.overlayCanvas.height);
       slot.overlayCtx.restore();
     } catch {}
+    try {
+      if (slot.predCtx && slot.predCanvas && slot.predCanvas.width > 0 && slot.predCanvas.height > 0) {
+        slot.predCtx.save();
+        slot.predCtx.setTransform(1, 0, 0, 1, 0, 0);
+        slot.predCtx.clearRect(0, 0, slot.predCanvas.width, slot.predCanvas.height);
+        slot.predCtx.restore();
+      }
+    } catch {}
     if (slot.overlayCanvas) {
       slot.overlayCanvas.style.opacity = '';
       slot.overlayCanvas.style.mixBlendMode = '';
@@ -91,6 +107,12 @@ class PageRendererPool {
       slot.overlayCanvas.width = 0;
       slot.overlayCanvas.height = 0;
     }
+    if (slot.predCanvas) {
+      slot.predCanvas.width = 0;
+      slot.predCanvas.height = 0;
+      slot.predCtx = null;
+      slot.predDpr = 0;
+    }
   }
 
   reset() {
@@ -104,6 +126,7 @@ class PageRendererPool {
         try { slot.wrapper.removeChild(slot.canvas); } catch {}
         try { slot.wrapper.removeChild(slot.hdCanvas); } catch {}
         try { slot.wrapper.removeChild(slot.overlayCanvas); } catch {}
+        try { slot.wrapper.removeChild(slot.predCanvas); } catch {}
       }
       if (page) {
         page.canvas = null;
@@ -113,6 +136,18 @@ class PageRendererPool {
         page.dpr = 0;
         page.overlayDpr = 0;
         page._pendingBgPaint = false;
+        if (page._predCanvas && page._predCanvas !== slot.predCanvas) {
+          try { page._predCanvas.remove(); } catch {}
+          page._predCanvas.width = 0;
+          page._predCanvas.height = 0;
+        }
+        page._predCanvas = null;
+        page._predCtx = null;
+        page._predDpr = 0;
+        page._lastPredBBox = null;
+        page._lastPredTipX = NaN;
+        page._lastPredTipY = NaN;
+        page._lastPredStroke = null;
       }
       slot.pageIndex = -1;
       slot.wrapper = null;
@@ -153,20 +188,24 @@ class PageRendererPool {
       page.dpr = 0;
       page.overlayDpr = 0;
       page._pendingBgPaint = false;
-      if (page._predCanvas) {
+      if (page._predCanvas && page._predCanvas !== slot.predCanvas) {
         try { page._predCanvas.remove(); } catch {}
         page._predCanvas.width = 0;
         page._predCanvas.height = 0;
-        page._predCanvas = null;
-        page._predCtx = null;
-        page._predDpr = 0;
-        page._lastPredBBox = null;
       }
+      page._predCanvas = null;
+      page._predCtx = null;
+      page._predDpr = 0;
+      page._lastPredBBox = null;
+      page._lastPredTipX = NaN;
+      page._lastPredTipY = NaN;
+      page._lastPredStroke = null;
     }
     if (slot.wrapper) {
       try { slot.wrapper.removeChild(slot.canvas); } catch {}
       try { slot.wrapper.removeChild(slot.hdCanvas); } catch {}
       try { slot.wrapper.removeChild(slot.overlayCanvas); } catch {}
+      try { slot.wrapper.removeChild(slot.predCanvas); } catch {}
     }
     this._clearSlotCanvas(slot);
     slot.pageIndex = -1;
@@ -184,11 +223,19 @@ class PageRendererPool {
     page.wrapper.appendChild(slot.canvas);
     page.wrapper.appendChild(slot.hdCanvas);
     page.wrapper.appendChild(slot.overlayCanvas);
+    page.wrapper.appendChild(slot.predCanvas);
 
     page.canvas = slot.canvas;
     page.ctx = slot.ctx;
     page.overlayCanvas = slot.overlayCanvas;
     page.overlayCtx = slot.overlayCtx;
+    page._predCanvas = slot.predCanvas;
+    page._predCtx = slot.predCtx;
+    page._predDpr = slot.predDpr;
+    page._lastPredBBox = null;
+    page._lastPredTipX = NaN;
+    page._lastPredTipY = NaN;
+    page._lastPredStroke = null;
     page.dpr = 0;
     page.overlayDpr = 0;
     slot.canvas.style.cursor = getDefaultCanvasCursorForTool(state.activeTool, {
@@ -336,6 +383,34 @@ function getTargetDpr(page, cachedVpRect = null) {
   });
 }
 
+function _syncSlotPredictionCanvas(slot, page, shouldPreallocate) {
+  if (!slot || !page || !slot.predCanvas) return;
+  if (!shouldPreallocate) {
+    page._predCanvas = slot.predCanvas;
+    page._predCtx = slot.predCtx;
+    page._predDpr = slot.predDpr;
+    return;
+  }
+  const predDpr = resolvePredictionDpr();
+  const reqW = Math.floor(PAGE_WIDTH * predDpr);
+  const reqH = Math.floor(PAGE_HEIGHT * predDpr);
+  if (slot.predCanvas.width !== reqW || slot.predCanvas.height !== reqH || slot.predDpr !== predDpr) {
+    slot.predCanvas.width = reqW;
+    slot.predCanvas.height = reqH;
+    slot.predCtx = acquirePredictionContext(slot.predCanvas);
+    slot.predDpr = predDpr;
+    page._lastPredBBox = null;
+    page._lastPredTipX = NaN;
+    page._lastPredTipY = NaN;
+    page._lastPredStroke = null;
+  } else if (!slot.predCtx) {
+    slot.predCtx = acquirePredictionContext(slot.predCanvas);
+  }
+  page._predCanvas = slot.predCanvas;
+  page._predCtx = slot.predCtx;
+  page._predDpr = slot.predDpr;
+}
+
 function _resizeSlot(slot, page, cachedVpRect = null, opts = {}) {
   const effectiveVpRect = cachedVpRect || opts.vpRect || null;
   const visible = isPageVisible(page, effectiveVpRect);
@@ -353,6 +428,9 @@ function _resizeSlot(slot, page, cachedVpRect = null, opts = {}) {
   });
   const oW = Math.floor(PAGE_WIDTH * oDpr);
   const oH = Math.floor(PAGE_HEIGHT * oDpr);
+
+  const shouldPreallocatePred = visible || page.index === state.activePageIndex || Boolean(opts && opts.ensurePred);
+  _syncSlotPredictionCanvas(slot, page, shouldPreallocatePred);
 
   const unchanged =
     !opts.forceRedraw &&

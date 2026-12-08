@@ -393,7 +393,11 @@ export function mergeLocalCentroidPoint(target, incoming) {
 
   target.tiltX = ((target.tiltX || 0) * count + (incoming.tiltX || 0)) * inv;
   target.tiltY = ((target.tiltY || 0) * count + (incoming.tiltY || 0)) * inv;
-  if (Number.isFinite(incoming.timeStamp) && incoming.timeStamp > 0) {
+  const hasTargetTs = Number.isFinite(target.timeStamp) && target.timeStamp > 0;
+  const hasIncomingTs = Number.isFinite(incoming.timeStamp) && incoming.timeStamp > 0;
+  if (hasTargetTs && hasIncomingTs) {
+    target.timeStamp = (target.timeStamp * count + incoming.timeStamp) * inv;
+  } else if (hasIncomingTs) {
     target.timeStamp = incoming.timeStamp;
   }
   target._clusterCount = nextCount;

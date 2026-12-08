@@ -333,13 +333,24 @@ function _getPredictionDpr(profile = null, caps = null) {
   });
 }
 
+export function resolvePredictionDpr(opts = null) {
+  return _getPredictionDpr(opts?.profile, opts?.caps);
+}
+
 export function ensurePredictionCanvas(pageData, opts = null) {
   if (!pageData || !pageData.wrapper) return null;
   const dpr = _getPredictionDpr(opts?.profile, opts?.caps);
+  const reqW = Math.floor(PAGE_WIDTH * dpr);
+  const reqH = Math.floor(PAGE_HEIGHT * dpr);
   if (pageData._predCanvas) {
-    if (pageData._predDpr !== dpr) {
-      pageData._predCanvas.width = Math.floor(PAGE_WIDTH * dpr);
-      pageData._predCanvas.height = Math.floor(PAGE_HEIGHT * dpr);
+    if ('parentNode' in pageData._predCanvas &&
+        pageData._predCanvas.parentNode !== pageData.wrapper &&
+        typeof pageData.wrapper.appendChild === 'function') {
+      pageData.wrapper.appendChild(pageData._predCanvas);
+    }
+    if (pageData._predDpr !== dpr || pageData._predCanvas.width !== reqW || pageData._predCanvas.height !== reqH) {
+      pageData._predCanvas.width = reqW;
+      pageData._predCanvas.height = reqH;
       pageData._predCtx = acquirePredictionContext(pageData._predCanvas);
       pageData._predDpr = dpr;
       pageData._lastPredBBox = null;
@@ -353,8 +364,8 @@ export function ensurePredictionCanvas(pageData, opts = null) {
   }
   const c = document.createElement('canvas');
   c.className = 'prediction-canvas';
-  c.width = Math.floor(PAGE_WIDTH * dpr);
-  c.height = Math.floor(PAGE_HEIGHT * dpr);
+  c.width = reqW;
+  c.height = reqH;
   pageData.wrapper.appendChild(c);
   pageData._predCanvas = c;
   pageData._predCtx = acquirePredictionContext(c);

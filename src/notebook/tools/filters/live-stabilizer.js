@@ -203,9 +203,22 @@ export function createStrokeStabilizer(initialPoint = null, {
   let _cachedCfgPlat = '';
   let _cachedCfgLazy = null;
 
+  const _emitResult = (out, accepted, x, y, pressure, distFromAccepted, dtMs) => {
+    if (out) {
+      out.accepted = accepted;
+      out.x = x;
+      out.y = y;
+      out.pressure = pressure;
+      out.distFromAccepted = distFromAccepted;
+      out.dtMs = dtMs;
+      return out;
+    }
+    return { accepted, x, y, pressure, distFromAccepted, dtMs };
+  };
+
   return {
 
-    filterPoint(rawPoint, { stabilization, smoothing, scale = 1.0, platform: overridePlat = null, lazyString = false } = {}) {
+    filterPoint(rawPoint, { stabilization, smoothing, scale = 1.0, platform: overridePlat = null, lazyString = false, out = null } = {}) {
       const rawLevel = stabilization !== undefined
         ? stabilization
         : (smoothing !== undefined ? smoothing : 0.30);
@@ -251,14 +264,7 @@ export function createStrokeStabilizer(initialPoint = null, {
         lastPointerType = rawPoint.pointerType || 'pen';
         lastRawTs = ts > 0 ? ts : 0;
         _pushRing(rawPoint.x, rawPoint.y, 0);
-        return {
-          accepted: true,
-          x: rawPoint.x,
-          y: rawPoint.y,
-          pressure: lastRawPressure,
-          distFromAccepted: 0,
-          dtMs: observedDtMs
-        };
+        return _emitResult(out, true, rawPoint.x, rawPoint.y, lastRawPressure, 0, observedDtMs);
       }
 
       let rawDtMs;
@@ -267,7 +273,7 @@ export function createStrokeStabilizer(initialPoint = null, {
           rawDtMs = ts - lastRawTs;
           observedDtMs = observedDtMs * 0.7 + _clamp(rawDtMs, 3, 33.34) * 0.3;
         } else {
-          rawDtMs = 4.0;
+          rawDtMs = _clamp(observedDtMs * 0.5, 2.0, 8.33);
         }
       } else {
         rawDtMs = observedDtMs;
@@ -297,25 +303,11 @@ export function createStrokeStabilizer(initialPoint = null, {
 
         const dist = Math.hypot(outX - lastAcceptX, outY - lastAcceptY);
         if (dist < cfg.deadzone) {
-          return {
-            accepted: false,
-            x: lastAcceptX,
-            y: lastAcceptY,
-            pressure: passPressure,
-            distFromAccepted: dist,
-            dtMs: effectiveDtMs
-          };
+          return _emitResult(out, false, lastAcceptX, lastAcceptY, passPressure, dist, effectiveDtMs);
         }
         lastAcceptX = outX;
         lastAcceptY = outY;
-        return {
-          accepted: true,
-          x: outX,
-          y: outY,
-          pressure: passPressure,
-          distFromAccepted: dist,
-          dtMs: effectiveDtMs
-        };
+        return _emitResult(out, true, outX, outY, passPressure, dist, effectiveDtMs);
       }
 
       // Effetto cordino (Lazy String) opzionale: trattiene la traccia finché la penna
@@ -333,14 +325,7 @@ export function createStrokeStabilizer(initialPoint = null, {
           edx *= (1 - alphaDecay);
           edy *= (1 - alphaDecay);
           const passPressure = _resolveRawPressure(rawPoint);
-          return {
-            accepted: false,
-            x: lastAcceptX,
-            y: lastAcceptY,
-            pressure: passPressure,
-            distFromAccepted: 0,
-            dtMs: effectiveDtMs
-          };
+          return _emitResult(out, false, lastAcceptX, lastAcceptY, passPressure, 0, effectiveDtMs);
         }
         inputX = rawPoint.x - (adx / ad) * cfg.lazyRadius;
         inputY = rawPoint.y - (ady / ad) * cfg.lazyRadius;
@@ -375,7 +360,15 @@ export function createStrokeStabilizer(initialPoint = null, {
         }
       }
       if (midSlot < 0 && ringLen >= 2) midSlot = (ringHead - 1 + RING_CAP) % RING_CAP;
-      if (farSlot < 0 && ringLen >= 3) farSlot = (ringHead - 2 + RING_CAP) % RING_CAP;
+      if (farSlot < 0 && ringLen >= 3) {
+        const oldestSlot = (ringHead - (ringLen - 1) + RING_CAP) % RING_CAP;
+        if (midSlot !== oldestSlot) {
+          farSlot = oldestSlot;
+        } else {
+          midSlot = (ringHead - 1 + RING_CAP) % RING_CAP;
+          farSlot = oldestSlot;
+        }
+      }
 
       const distInput = Math.hypot(inputX - lastAcceptX, inputY - lastAcceptY);
       let isProgressiveCurve = false;
@@ -418,45 +411,24 @@ export function createStrokeStabilizer(initialPoint = null, {
 
       const passPressure = _resolveRawPressure(rawPoint);
 
-      if (isResting) {
-        lastFilteredX = lastAcceptX;
-        lastFilteredY = lastAcceptY;
-        return {
-          accepted: false,
-          x: filteredX,
-          y: filteredY,
-          pressure: passPressure,
-          distFromAccepted: distInput,
-          dtMs: effectiveDtMs
-        };
-      }
-
+      // Mantieni l'avanzamento filtrato continuo anche durante isResting per evitare
+      // lo scatto all'indietro verso p0 al momento dello sblocco direzionale.
       lastFilteredX = filteredX;
       lastFilteredY = filteredY;
 
+      if (isResting) {
+        return _emitResult(out, false, filteredX, filteredY, passPressure, distInput, effectiveDtMs);
+      }
+
       const dist = Math.hypot(filteredX - lastAcceptX, filteredY - lastAcceptY);
       if (dist < cfg.deadzone) {
-        return {
-          accepted: false,
-          x: filteredX,
-          y: filteredY,
-          pressure: passPressure,
-          distFromAccepted: dist,
-          dtMs: effectiveDtMs
-        };
+        return _emitResult(out, false, filteredX, filteredY, passPressure, dist, effectiveDtMs);
       }
 
       lastAcceptX = filteredX;
       lastAcceptY = filteredY;
 
-      return {
-        accepted: true,
-        x: filteredX,
-        y: filteredY,
-        pressure: passPressure,
-        distFromAccepted: dist,
-        dtMs: effectiveDtMs
-      };
+      return _emitResult(out, true, filteredX, filteredY, passPressure, dist, effectiveDtMs);
     },
 
     /**
