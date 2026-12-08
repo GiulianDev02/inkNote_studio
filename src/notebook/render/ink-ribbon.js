@@ -217,70 +217,7 @@ function _pushSpineNode(x, y, r) {
   _spineLen++;
 }
 
-function _computeContinuousRibbonBuffers(renderPts, widths, smoothness, platform, minRenderWidth = 0.22, capsOverride = null) {
-  const n = renderPts ? renderPts.length : 0;
-  if (n === 0) return null;
-
-  const minR = Math.max(0.10, minRenderWidth * 0.5);
-  _spineLen = 0;
-
-  const caps = capsOverride || getPenCapabilities();
-  _pushSpineNode(renderPts[0].x, renderPts[0].y, Math.max(minR, widths[0] * 0.5));
-  for (let i = 1; i < n; i++) {
-    const p0 = renderPts[i >= 2 ? i - 2 : 0];
-    const p1 = renderPts[i - 1];
-    const p2 = renderPts[i];
-    const p3 = renderPts[i + 1 < n ? i + 1 : n - 1];
-    const w1 = widths[i - 1];
-    const w2 = widths[i];
-    const segLen = fastHypot(p2.x - p1.x, p2.y - p1.y);
-    const steps = computePlatformSegmentSteps(segLen, smoothness, platform, caps);
-    if (steps === 1) {
-      _pushSpineNode(p2.x, p2.y, Math.max(minR, w2 * 0.5));
-      continue;
-    }
-    prepareSegmentCurve(_ribbonSegCurve, p0, p1, p2, p3, segLen, smoothness);
-    for (let s = 0; s < steps; s++) {
-      const t1 = (s + 1) / steps;
-      const wb = w1 + (w2 - w1) * t1;
-      evalSegmentCurveInto(_ribbonPtB, p1, p2, _ribbonSegCurve, t1);
-      _pushSpineNode(_ribbonPtB.x, _ribbonPtB.y, Math.max(minR, wb * 0.5));
-    }
-  }
-
-  // Preserva sempre la punta finale esatta senza creare micro-segmenti degeneri
-  const lastP = renderPts[n - 1];
-  const lastR = Math.max(minR, widths[n - 1] * 0.5);
-  if (_spineLen >= 2) {
-    const tailIdx = _spineLen - 1;
-    if (fastHypot(lastP.x - _spineX[tailIdx], lastP.y - _spineY[tailIdx]) < 0.40) {
-      _spineX[tailIdx] = lastP.x;
-      _spineY[tailIdx] = lastP.y;
-      _spineR[tailIdx] = lastR;
-    } else {
-      if (_spineLen >= _spineCap) _growSpine(_spineLen + 1);
-      _spineX[_spineLen] = lastP.x;
-      _spineY[_spineLen] = lastP.y;
-      _spineR[_spineLen] = lastR;
-      _spineLen++;
-    }
-  }
-
-  const m = _spineLen;
-  if (m < 2) {
-    const cx = m > 0 ? _spineX[0] : renderPts[0].x;
-    const cy = m > 0 ? _spineY[0] : renderPts[0].y;
-    const cr = m > 0 ? _spineR[0] : Math.max(minR, widths[0] * 0.5);
-    _ribbonRes.isDot = true;
-    _ribbonRes.dotX = cx;
-    _ribbonRes.dotY = cy;
-    _ribbonRes.dotR = Math.max(cr, 0.45);
-    _ribbonRes.leftLen = 0;
-    _ribbonRes.rightLen = 0;
-    _ribbonRes.sharpLen = 0;
-    return _ribbonRes;
-  }
-
+function _buildOutlineFromSpine(m) {
   _ensureSegCap(m - 1);
   for (let i = 0; i < m - 1; i++) {
     const dx = _spineX[i + 1] - _spineX[i];
@@ -290,7 +227,7 @@ function _computeContinuousRibbonBuffers(renderPts, widths, smoothness, platform
     _segTy[i] = dy / len;
   }
 
-  _ensureContourCap(m * 3 + 4, m);
+  _ensureContourCap(m * 3 + 4, m + 1);
   let lLen = 0;
   let rLen = 0;
   let sLen = 0;
@@ -411,61 +348,74 @@ function _computeContinuousRibbonBuffers(renderPts, widths, smoothness, platform
   return _ribbonRes;
 }
 
-export function buildContinuousInkRibbonGeometry(renderPts, widths, smoothness, platform, minRenderWidth = 0.22, capsOverride = null) {
-  const res = _computeContinuousRibbonBuffers(renderPts, widths, smoothness, platform, minRenderWidth, capsOverride);
-  if (!res) {
-    return { dot: null, outline: null, sharpCaps: [] };
-  }
-  if (res.isDot) {
-    return {
-      dot: { x: res.dotX, y: res.dotY, r: res.dotR },
-      outline: null,
-      sharpCaps: []
-    };
+function _computeContinuousRibbonBuffers(renderPts, widths, smoothness, platform, minRenderWidth = 0.22, capsOverride = null) {
+  const n = renderPts ? renderPts.length : 0;
+  if (n === 0) return null;
+
+  const minR = Math.max(0.10, minRenderWidth * 0.5);
+  _spineLen = 0;
+
+  const caps = capsOverride || getPenCapabilities();
+  _pushSpineNode(renderPts[0].x, renderPts[0].y, Math.max(minR, widths[0] * 0.5));
+  for (let i = 1; i < n; i++) {
+    const p0 = renderPts[i >= 2 ? i - 2 : 0];
+    const p1 = renderPts[i - 1];
+    const p2 = renderPts[i];
+    const p3 = renderPts[i + 1 < n ? i + 1 : n - 1];
+    const w1 = widths[i - 1];
+    const w2 = widths[i];
+    const segLen = fastHypot(p2.x - p1.x, p2.y - p1.y);
+    const steps = computePlatformSegmentSteps(segLen, smoothness, platform, caps);
+    if (steps === 1) {
+      _pushSpineNode(p2.x, p2.y, Math.max(minR, w2 * 0.5));
+      continue;
+    }
+    prepareSegmentCurve(_ribbonSegCurve, p0, p1, p2, p3, segLen, smoothness);
+    for (let s = 0; s < steps; s++) {
+      const t1 = (s + 1) / steps;
+      const wb = w1 + (w2 - w1) * t1;
+      evalSegmentCurveInto(_ribbonPtB, p1, p2, _ribbonSegCurve, t1);
+      _pushSpineNode(_ribbonPtB.x, _ribbonPtB.y, Math.max(minR, wb * 0.5));
+    }
   }
 
-  const outline = new Array(res.leftLen + res.rightLen + (CAP_STEPS - 1) * 2);
-  let idx = 0;
-  for (let i = 0; i < res.leftLen; i++) {
-    outline[idx++] = { x: _leftX[i], y: _leftY[i] };
+  // Preserva sempre la punta finale esatta senza creare micro-segmenti degeneri
+  const lastP = renderPts[n - 1];
+  const lastR = Math.max(minR, widths[n - 1] * 0.5);
+  if (_spineLen >= 2) {
+    const tailIdx = _spineLen - 1;
+    if (fastHypot(lastP.x - _spineX[tailIdx], lastP.y - _spineY[tailIdx]) < 0.40) {
+      _spineX[tailIdx] = lastP.x;
+      _spineY[tailIdx] = lastP.y;
+      _spineR[tailIdx] = lastR;
+    } else {
+      if (_spineLen >= _spineCap) _growSpine(_spineLen + 1);
+      _spineX[_spineLen] = lastP.x;
+      _spineY[_spineLen] = lastP.y;
+      _spineR[_spineLen] = lastR;
+      _spineLen++;
+    }
   }
 
-  const nLx = -res.endTy;
-  const nLy = res.endTx;
-  for (let k = 0; k < CAP_STEPS - 1; k++) {
-    const ca = CAP_COS[k];
-    const sa = CAP_SIN[k];
-    outline[idx++] = {
-      x: res.endX + (nLx * ca + res.endTx * sa) * res.endR,
-      y: res.endY + (nLy * ca + res.endTy * sa) * res.endR
-    };
+  const m = _spineLen;
+  if (m < 2) {
+    const cx = m > 0 ? _spineX[0] : renderPts[0].x;
+    const cy = m > 0 ? _spineY[0] : renderPts[0].y;
+    const cr = m > 0 ? _spineR[0] : Math.max(minR, widths[0] * 0.5);
+    _ribbonRes.isDot = true;
+    _ribbonRes.dotX = cx;
+    _ribbonRes.dotY = cy;
+    _ribbonRes.dotR = Math.max(cr, 0.45);
+    _ribbonRes.leftLen = 0;
+    _ribbonRes.rightLen = 0;
+    _ribbonRes.sharpLen = 0;
+    return _ribbonRes;
   }
 
-  for (let i = res.rightLen - 1; i >= 0; i--) {
-    outline[idx++] = { x: _rightX[i], y: _rightY[i] };
-  }
-
-  const n0x = -res.startTy;
-  const n0y = res.startTx;
-  for (let k = 0; k < CAP_STEPS - 1; k++) {
-    const ca = CAP_COS[k];
-    const sa = CAP_SIN[k];
-    outline[idx++] = {
-      x: res.startX + (-n0x * ca - res.startTx * sa) * res.startR,
-      y: res.startY + (-n0y * ca - res.startTy * sa) * res.startR
-    };
-  }
-
-  const sharpCaps = new Array(res.sharpLen);
-  for (let i = 0; i < res.sharpLen; i++) {
-    sharpCaps[i] = { x: _sharpX[i], y: _sharpY[i], r: _sharpR[i] };
-  }
-
-  return { dot: null, outline, sharpCaps };
+  return _buildOutlineFromSpine(m);
 }
 
-export function fillContinuousInkRibbon(targetCtx, renderPts, widths, smoothness, platform, minRenderWidth = 0.22, capsOverride = null) {
-  const res = _computeContinuousRibbonBuffers(renderPts, widths, smoothness, platform, minRenderWidth, capsOverride);
+function _fillContinuousOutlineFromBuffers(targetCtx, res) {
   if (!res) return;
 
   if (res.isDot) {
@@ -536,4 +486,127 @@ export function fillContinuousInkRibbon(targetCtx, renderPts, widths, smoothness
     }
     targetCtx.fill();
   }
+}
+
+export function buildContinuousInkRibbonGeometry(renderPts, widths, smoothness, platform, minRenderWidth = 0.22, capsOverride = null) {
+  const res = _computeContinuousRibbonBuffers(renderPts, widths, smoothness, platform, minRenderWidth, capsOverride);
+  if (!res) {
+    return { dot: null, outline: null, sharpCaps: [] };
+  }
+  if (res.isDot) {
+    return {
+      dot: { x: res.dotX, y: res.dotY, r: res.dotR },
+      outline: null,
+      sharpCaps: []
+    };
+  }
+
+  const outline = new Array(res.leftLen + res.rightLen + (CAP_STEPS - 1) * 2);
+  let idx = 0;
+  for (let i = 0; i < res.leftLen; i++) {
+    outline[idx++] = { x: _leftX[i], y: _leftY[i] };
+  }
+
+  const nLx = -res.endTy;
+  const nLy = res.endTx;
+  for (let k = 0; k < CAP_STEPS - 1; k++) {
+    const ca = CAP_COS[k];
+    const sa = CAP_SIN[k];
+    outline[idx++] = {
+      x: res.endX + (nLx * ca + res.endTx * sa) * res.endR,
+      y: res.endY + (nLy * ca + res.endTy * sa) * res.endR
+    };
+  }
+
+  for (let i = res.rightLen - 1; i >= 0; i--) {
+    outline[idx++] = { x: _rightX[i], y: _rightY[i] };
+  }
+
+  const n0x = -res.startTy;
+  const n0y = res.startTx;
+  for (let k = 0; k < CAP_STEPS - 1; k++) {
+    const ca = CAP_COS[k];
+    const sa = CAP_SIN[k];
+    outline[idx++] = {
+      x: res.startX + (-n0x * ca - res.startTx * sa) * res.startR,
+      y: res.startY + (-n0y * ca - res.startTy * sa) * res.startR
+    };
+  }
+
+  const sharpCaps = new Array(res.sharpLen);
+  for (let i = 0; i < res.sharpLen; i++) {
+    sharpCaps[i] = { x: _sharpX[i], y: _sharpY[i], r: _sharpR[i] };
+  }
+
+  return { dot: null, outline, sharpCaps };
+}
+
+export function fillContinuousInkRibbon(targetCtx, renderPts, widths, smoothness, platform, minRenderWidth = 0.22, capsOverride = null) {
+  const res = _computeContinuousRibbonBuffers(renderPts, widths, smoothness, platform, minRenderWidth, capsOverride);
+  _fillContinuousOutlineFromBuffers(targetCtx, res);
+}
+
+/**
+ * Disegna in live un mini-nastro poligonale chiuso continuo sul solo batch corrente
+ * `[firstSegEnd - 1 .. n - 1]` (zero suddivisioni spline, O(batch) e zero allocazioni),
+ * sostituendo N trapezi + N cerchi separati con un unico path continuo e aggiungendo
+ * al massimo 1 giunto al confine di batch in caso di cambio direzione (`turnDot < 0.992`).
+ */
+export function fillContinuousBatchRibbon(targetCtx, pts, firstSegEnd, n, getWidthAt, minRenderWidth = 0.22) {
+  if (!pts || firstSegEnd >= n) return;
+  const startIdx = Math.max(firstSegEnd - 1, 0);
+  const minR = Math.max(0.10, minRenderWidth * 0.5);
+  _spineLen = 0;
+
+  for (let i = startIdx; i < n; i++) {
+    _pushSpineNode(pts[i].x, pts[i].y, Math.max(minR, getWidthAt(i) * 0.5));
+  }
+
+  const lastP = pts[n - 1];
+  const lastR = Math.max(minR, getWidthAt(n - 1) * 0.5);
+  if (_spineLen >= 2) {
+    const tailIdx = _spineLen - 1;
+    if (fastHypot(lastP.x - _spineX[tailIdx], lastP.y - _spineY[tailIdx]) < 0.40) {
+      _spineX[tailIdx] = lastP.x;
+      _spineY[tailIdx] = lastP.y;
+      _spineR[tailIdx] = lastR;
+    } else {
+      if (_spineLen >= _spineCap) _growSpine(_spineLen + 1);
+      _spineX[_spineLen] = lastP.x;
+      _spineY[_spineLen] = lastP.y;
+      _spineR[_spineLen] = lastR;
+      _spineLen++;
+    }
+  }
+
+  const m = _spineLen;
+  if (m < 2) {
+    if (m === 1 && fastHypot(lastP.x - _spineX[0], lastP.y - _spineY[0]) >= 0.02) {
+      targetCtx.beginPath();
+      targetCtx.arc(lastP.x, lastP.y, Math.max(lastR, 0.25), 0, Math.PI * 2);
+      targetCtx.fill();
+    }
+    return;
+  }
+
+  const res = _buildOutlineFromSpine(m);
+  if (startIdx > 0 && !res.isDot) {
+    const prevP = pts[startIdx - 1];
+    const startP = pts[startIdx];
+    const pdx = startP.x - prevP.x;
+    const pdy = startP.y - prevP.y;
+    const pLen = fastHypot(pdx, pdy);
+    if (pLen > 0.01) {
+      const turnDot = (pdx / pLen) * res.startTx + (pdy / pLen) * res.startTy;
+      if (turnDot < 0.992 && res.startR >= 0.45) {
+        _ensureContourCap(0, res.sharpLen + 1);
+        _sharpX[res.sharpLen] = res.startX;
+        _sharpY[res.sharpLen] = res.startY;
+        _sharpR[res.sharpLen] = res.startR;
+        res.sharpLen++;
+      }
+    }
+  }
+
+  _fillContinuousOutlineFromBuffers(targetCtx, res);
 }

@@ -1,5 +1,12 @@
 # InkNote Studio — Changelog
 
+## v0.5.27 — 2026-12-08
+- **Contorno poligonale continuo unificato in live e nel render finale (`ink-ribbon.js`, `stroke-renderer.js`)**:
+  - Sostituito il ciclo di `N` trapezi + `N` cerchi separati in `renderFullStroke` (`_fillUnifiedPath`) con **`fillContinuousInkRibbon`**: i tratti solidi di **Stilografica** (`pen`) e **Penna** (`marker`) vengono rasterizzati su Canvas 2D come **un singolo poligono chiuso continuo** (allineato al 100% con l’export PDF vettoriale `buildContinuousInkRibbonGeometry`, aggiungendo cerchi solo su eventuali angoli stretti).
+  - Introdotto **`fillContinuousBatchRibbon`** in `src/notebook/render/ink-ribbon.js` (condivisione di `_buildOutlineFromSpine` e `_fillContinuousOutlineFromBuffers` su buffer `Float64Array` preallocati a zero GC) e collegato in `drawIncrementalBatch`: la scrittura live disegna un mini-nastro lineare continuo sul solo batch del frame `[fromIdx - 1 .. n - 1]` (`O(batch)` per VSync, zero suddivisioni spline) con al più 1 cerchio di giunzione sul confine di batch in caso di cambio direzione (`turnDot < 0.992`).
+- **Documentazione, Test & Release `v0.5.27` (`ALGORITMO_SCRITTURA.md`, `stroke-renderer.test.js`, `package.json`, `scripts/sync-release.mjs`)**:
+  - Aggiornato `ALGORITMO_SCRITTURA.md`, aggiornati ed estesi i test di rendering incrementale/finale e sincronizzata la versione `0.5.27` su Web e Desktop Tauri.
+
 ## v0.5.26 — 2026-12-08
 - **Rimozione definitiva di `useRawPointerUpdate` / `pointerrawupdate` (`desktop.js`, `dispatcher.js`, `raw-pointer-helpers.js`, `ink.js`, `tool-shared.js`)**:
   - Eliminati il flag `useRawPointerUpdate`, il listener `pointerrawupdate` / `handlePointerRawUpdate`, `_useRawPointerUpdate`, `shouldUseRawPointerUpdate`, `markRawPointerUpdateProcessed`, `filterUnseenPointerMoveEvents` e il ramo `fromRawUpdate` in `moveInkStroke`: la cattura resta unificata sul solo `pointermove` + `getCoalescedEvents()` sincronizzato al `rAF` del monitor.

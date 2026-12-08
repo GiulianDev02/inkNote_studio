@@ -2,21 +2,30 @@
 // NON modificare manualmente: viene rigenerato ad ogni `npm run build`.
 
 export const RELEASE_INFO = Object.freeze({
-  "version": "0.5.26",
-  "builtAt": "2026-12-08T11:01:20.610Z",
+  "version": "0.5.27",
+  "builtAt": "2026-12-08T12:33:11.635Z",
   "date": "2026-12-08",
   "currentNotes": [
-    "**Rimozione definitiva di `useRawPointerUpdate` / `pointerrawupdate` (`desktop.js`, `dispatcher.js`, `raw-pointer-helpers.js`, `ink.js`, `tool-shared.js`)**:",
-    "Eliminati il flag `useRawPointerUpdate`, il listener `pointerrawupdate` / `handlePointerRawUpdate`, `_useRawPointerUpdate`, `shouldUseRawPointerUpdate`, `markRawPointerUpdateProcessed`, `filterUnseenPointerMoveEvents` e il ramo `fromRawUpdate` in `moveInkStroke`: la cattura resta unificata sul solo `pointermove` + `getCoalescedEvents()` sincronizzato al `rAF` del monitor.",
-    "**Opzione B — Micro-filtro gaussiano mobile base `O(n)` con supporto `stroke.captureScale` (`post-smoothing.js`, `ink.js`)**:",
-    "Introdotto `applyBaseGaussianFilterInPlace` in `src/notebook/tools/filters/post-smoothing.js` (buffer `Float64Array` riutilizzabili a zero allocazioni) eseguito una sola volta in `endInkStroke` prima di `_renderFinalStroke` sui tratti a mano libera (escluse forme snappate ed evidenziatore).",
-    "A zoom normale/zoom-in applica una micro-pulizia conservativa (`sigmaArc ~ 1.85 px`, spostamento max `<= 0.52 px`) contro le onde periodiche diagonali MPP proteggendo angoli acuti e occhielli; in zoom-out (`stroke.captureScale < 1.0`) scala finestra, blending e corda anti-angolo con `1 / captureScale` per eliminare gli zig-zag da quantizzazione prima del salvataggio e dello zoom-in HD.",
-    "**Documentazione, Test & Release `v0.5.26` (`ALGORITMO_SCRITTURA.md`, `post-smoothing.test.js`, `raw-pointer-helpers.test.js`, `profiles.test.js`, `package.json`, `scripts/sync-release.mjs`)**:",
-    "Aggiornato `ALGORITMO_SCRITTURA.md`, aggiornati ed estesi i test unitari dedicati e sincronizzata la versione `0.5.26` su Web e Desktop Tauri."
+    "**Contorno poligonale continuo unificato in live e nel render finale (`ink-ribbon.js`, `stroke-renderer.js`)**:",
+    "Sostituito il ciclo di `N` trapezi + `N` cerchi separati in `renderFullStroke` (`_fillUnifiedPath`) con **`fillContinuousInkRibbon`**: i tratti solidi di **Stilografica** (`pen`) e **Penna** (`marker`) vengono rasterizzati su Canvas 2D come **un singolo poligono chiuso continuo** (allineato al 100% con l’export PDF vettoriale `buildContinuousInkRibbonGeometry`, aggiungendo cerchi solo su eventuali angoli stretti).",
+    "Introdotto **`fillContinuousBatchRibbon`** in `src/notebook/render/ink-ribbon.js` (condivisione di `_buildOutlineFromSpine` e `_fillContinuousOutlineFromBuffers` su buffer `Float64Array` preallocati a zero GC) e collegato in `drawIncrementalBatch`: la scrittura live disegna un mini-nastro lineare continuo sul solo batch del frame `[fromIdx - 1 .. n - 1]` (`O(batch)` per VSync, zero suddivisioni spline) con al più 1 cerchio di giunzione sul confine di batch in caso di cambio direzione (`turnDot < 0.992`).",
+    "**Documentazione, Test & Release `v0.5.27` (`ALGORITMO_SCRITTURA.md`, `stroke-renderer.test.js`, `package.json`, `scripts/sync-release.mjs`)**:",
+    "Aggiornato `ALGORITMO_SCRITTURA.md`, aggiornati ed estesi i test di rendering incrementale/finale e sincronizzata la versione `0.5.27` su Web e Desktop Tauri."
   ],
-  "notesSourceVersion": "0.5.26",
+  "notesSourceVersion": "0.5.27",
   "hasExactChangelog": true,
   "releases": [
+    {
+      "version": "0.5.27",
+      "date": "2026-12-08",
+      "items": [
+        "**Contorno poligonale continuo unificato in live e nel render finale (`ink-ribbon.js`, `stroke-renderer.js`)**:",
+        "Sostituito il ciclo di `N` trapezi + `N` cerchi separati in `renderFullStroke` (`_fillUnifiedPath`) con **`fillContinuousInkRibbon`**: i tratti solidi di **Stilografica** (`pen`) e **Penna** (`marker`) vengono rasterizzati su Canvas 2D come **un singolo poligono chiuso continuo** (allineato al 100% con l’export PDF vettoriale `buildContinuousInkRibbonGeometry`, aggiungendo cerchi solo su eventuali angoli stretti).",
+        "Introdotto **`fillContinuousBatchRibbon`** in `src/notebook/render/ink-ribbon.js` (condivisione di `_buildOutlineFromSpine` e `_fillContinuousOutlineFromBuffers` su buffer `Float64Array` preallocati a zero GC) e collegato in `drawIncrementalBatch`: la scrittura live disegna un mini-nastro lineare continuo sul solo batch del frame `[fromIdx - 1 .. n - 1]` (`O(batch)` per VSync, zero suddivisioni spline) con al più 1 cerchio di giunzione sul confine di batch in caso di cambio direzione (`turnDot < 0.992`).",
+        "**Documentazione, Test & Release `v0.5.27` (`ALGORITMO_SCRITTURA.md`, `stroke-renderer.test.js`, `package.json`, `scripts/sync-release.mjs`)**:",
+        "Aggiornato `ALGORITMO_SCRITTURA.md`, aggiornati ed estesi i test di rendering incrementale/finale e sincronizzata la versione `0.5.27` su Web e Desktop Tauri."
+      ]
+    },
     {
       "version": "0.5.26",
       "date": "2026-12-08",

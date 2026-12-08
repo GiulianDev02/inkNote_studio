@@ -5,6 +5,7 @@ import {
   computeDynamicExitTaper,
   computeFullStrokePointsAndWidths,
   drawIncrementalBatch,
+  renderFullStroke,
   invalidateStrokeLiveWidths,
   invalidateStrokeRenderVectors
 } from './stroke-renderer.js';
@@ -111,7 +112,7 @@ describe('dynamic exit taper on fountain pen strokes', () => {
     assert.deepEqual(arrowRes.renderPts[1], { x: 220, y: 200, pressure: 0.5 });
   });
 
-  it('draws pure linear segments in drawIncrementalBatch (no post-smoothing curves during live writing)', () => {
+  it('draws a single closed linear continuous ribbon in drawIncrementalBatch (no post-smoothing curves during live writing)', () => {
     const stroke = {
       tool: 'marker',
       color: '#111111',
@@ -145,13 +146,90 @@ describe('dynamic exit taper on fountain pen strokes', () => {
 
     drawIncrementalBatch(ctx, stroke, 1, 1, 0, 0);
 
-    // Polygon pass is the first beginPath(): strictly 3 linear quads (3 moveTo + 9 lineTo), zero spline subdivision
-    assert.ok(paths.length >= 2);
+    // First beginPath() is one closed continuous outline (M=1, closePath Z), strictly linear rails without spline steps
+    assert.ok(paths.length >= 1);
     const polyOps = paths[0];
-    const quadCount = polyOps.filter((o) => o.op === 'M').length;
+    const moveCount = polyOps.filter((o) => o.op === 'M').length;
     const lineCount = polyOps.filter((o) => o.op === 'L').length;
-    assert.equal(quadCount, 3, 'live incremental batch must emit exactly 1 linear quad per raw point pair');
-    assert.equal(lineCount, 9, 'live incremental batch must not subdivide segments into Bezier/Catmull-Rom arcs');
+    assert.equal(moveCount, 1, 'live incremental batch must emit 1 continuous closed polygon instead of N separate quads');
+    assert.equal(polyOps[polyOps.length - 1].op, 'Z');
+    // 4 raw points -> 2 sharp 90deg corners (4+4=8 rail pts + 2+2 endpoint pts) + 8 cap steps -> 19 lineTo ops
+    assert.ok(lineCount <= 22, `live linear ribbon must not subdivide segments into Bezier/Catmull-Rom arcs (lineTo=${lineCount})`);
+
+    // Straight continuation batch (fromIdx > 1) emits 0 extra boundary circles, while 90deg turn emits 1 seam circle
+    const straightStroke = {
+      tool: 'marker',
+      color: '#111111',
+      size: 6,
+      opacity: 1,
+      style: 'solid',
+      points: [
+        { x: 10, y: 50, pressure: 0.5 },
+        { x: 40, y: 50, pressure: 0.5 },
+        { x: 70, y: 50, pressure: 0.5 }
+      ]
+    };
+    paths.length = 0;
+    drawIncrementalBatch(ctx, straightStroke, 2, 1, 0, 0);
+    assert.equal(paths.length, 1, 'collinear batch continuation needs only 1 closed outline path');
+
+    const turningStroke = {
+      tool: 'marker',
+      color: '#111111',
+      size: 6,
+      opacity: 1,
+      style: 'solid',
+      points: [
+        { x: 10, y: 50, pressure: 0.5 },
+        { x: 40, y: 50, pressure: 0.5 },
+        { x: 40, y: 80, pressure: 0.5 }
+      ]
+    };
+    paths.length = 0;
+    drawIncrementalBatch(ctx, turningStroke, 2, 1, 0, 0);
+    assert.equal(paths.length, 2, 'turning batch boundary emits outline + 1 seam joint circle');
+    assert.equal(paths[1][1].op, 'A');
+    assert.equal(paths[1][1].x, 40);
+    assert.equal(paths[1][1].y, 50);
+  });
+
+  it('renders pen/marker strokes in renderFullStroke as a single continuous closed polygon', () => {
+    const stroke = {
+      tool: 'pen',
+      color: '#111111',
+      size: 5,
+      opacity: 1,
+      style: 'solid',
+      smoothing: 0,
+      points: [
+        { x: 20, y: 20, pressure: 0.4 },
+        { x: 45, y: 26, pressure: 0.55 },
+        { x: 72, y: 38, pressure: 0.6 },
+        { x: 98, y: 54, pressure: 0.5 },
+        { x: 120, y: 74, pressure: 0.35 }
+      ]
+    };
+
+    const paths = [];
+    let current = null;
+    const ctx = {
+      save() {},
+      restore() {},
+      setTransform() {},
+      setLineDash() {},
+      getTransform() { return { a: 1, b: 0 }; },
+      beginPath() { current = []; paths.push(current); },
+      moveTo(x, y) { current.push({ op: 'M', x, y }); },
+      lineTo(x, y) { current.push({ op: 'L', x, y }); },
+      arc(x, y, r) { current.push({ op: 'A', x, y, r }); },
+      closePath() { current.push({ op: 'Z' }); },
+      fill() {}
+    };
+
+    renderFullStroke(ctx, stroke, false, null, { platformFamily: 'desktop', defaultSmoothing: 0 });
+    assert.equal(paths.length, 1, 'smooth curve renderFullStroke should emit 1 unified closed polygon');
+    assert.equal(paths[0].filter((o) => o.op === 'M').length, 1);
+    assert.equal(paths[0][paths[0].length - 1].op, 'Z');
   });
 
   it('populates non-enumerable _liveWidths incrementally and reuses _renderVectorsCache identically across tools', () => {
