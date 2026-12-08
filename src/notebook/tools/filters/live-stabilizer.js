@@ -52,35 +52,34 @@ export function getStabilizerParams(stabilization = 0.30, scale = 1.0, platform 
   const cutoffScale = plat === 'ios' ? 1.35 : (plat === 'android' ? 1.08 : 1.0);
   const t = _clamp01((s - 0.005) / 0.995);
 
-  // Curva unica C-infinito traslata e con maggiore sensibilità nella fascia bassa:
-  // parte pressoché trasparente 1:1 (95 Hz a 1%, passaggio 0->1 impercettibile),
-  // accompagna con fine modulazione tutta la fascia bassa/media (44 Hz a 30%, 26 Hz a 50%)
-  // e usa l'ex 60% come nuovo massimo 100% (7.20 Hz, beta 0.132, fastSlope 0.12).
-  const expFrac = Math.pow(t, 1.05);
-  const minCutoff = 95.0 * Math.pow(7.20 / 95.0, expFrac);
-  const beta = 2.10 * Math.pow(0.132 / 2.10, expFrac);
-  const fastSlope = 0.12 + 0.56 * Math.pow(Math.max(0, 1 - t * t), 1.65);
-  const dCutoff = 9.0 - t * 4.5;
+  // Curva unica C-infinito molto graduale nella fascia bassa (expFrac = t^1.85):
+  // parte pressoché trasparente 1:1 (110 Hz a 1%, 109 Hz a 5%, 102 Hz a 15%, 82.5 Hz a 30%),
+  // accompagna dolcemente fino a 52 Hz al 50% e converge progressivamente al tetto 7.20 Hz (100%).
+  const expFrac = Math.pow(t, 1.85);
+  const minCutoff = 110.0 * Math.pow(7.20 / 110.0, expFrac);
+  const beta = 2.40 * Math.pow(0.132 / 2.40, expFrac);
+  const fastSlope = 0.12 + 0.63 * Math.pow(Math.max(0, 1 - Math.pow(t, 2.2)), 1.6);
+  const dCutoff = 9.0 - Math.pow(t, 1.35) * 4.5;
 
-  // Nessun gradino iniziale sul cordino: parte da ~0 px a 1% fino a 7.20 px / zoom al 100% (ex 60%)
+  // Cordino proporzionale alla percentuale dello slider: da ~0 px a 1% fino a 7.20 px / zoom al 100%
   const isLazy = !!lazyString;
   const lazyRadius = isLazy
-    ? ((Math.pow(t, 1.55) * 7.20) / vpScale)
+    ? ((t * 7.20) / vpScale)
     : 0;
 
-  const baseDeadzone = Math.pow(t, 2.0) * 0.115;
+  const baseDeadzone = Math.pow(t, 2.5) * 0.115;
   const profileMinDeadzone = typeof stabCfg.minDeadzonePx === 'function'
     ? stabCfg.minDeadzonePx(s)
     : (stabCfg.minDeadzonePx || 0);
   const deadzone = Math.min(1.0, Math.max(profileMinDeadzone, baseDeadzone) / vpScale);
 
-  // Anti-tremolio stazionario con curva Hill spostata verso destra (k = 0.19, exp = 2.6):
-  // praticamente nullo nei bassi valori (1..15%) per non alterare dettagli o stacco 0->1,
+  // Anti-tremolio stazionario con curva Hill spostata verso destra (k = 0.21, exp = 3.2):
+  // quasi assente nei bassi valori (1..20%) per non alterare dettagli o stacco 0->1,
   // efficace nella fascia media/alta (50..100%) per bloccare il tremolio a punta ferma.
   const restMax = Math.min(2.1, Math.max(deadzone, (stabCfg.restDeadzoneMinPx || 1.38) / vpScale));
-  const t26 = Math.pow(t, 2.6);
-  const k26 = Math.pow(0.19, 2.6);
-  const restHill = _clamp01((t26 / (t26 + k26)) * (1 + k26));
+  const t32 = Math.pow(t, 3.2);
+  const k32 = Math.pow(0.21, 3.2);
+  const restHill = _clamp01((t32 / (t32 + k32)) * (1 + k32));
   const restDeadzone = deadzone + restHill * Math.max(0, restMax - deadzone);
 
   return {
@@ -102,13 +101,13 @@ export function getStabilizerParams(stabilization = 0.30, scale = 1.0, platform 
 /**
  * Sospende la preview predittiva su `.prediction-canvas` solo quando il raggio su schermo
  * del cordino (`lazyRadius * vpScale`) è percettibile (>= 0.35 px), evitando uno scatto
- * di latenza tra `0%` e i bassissimi valori (`1..14%`) quando il cordino è quasi nullo.
+ * di latenza tra `0%` e i bassissimi valori (`1..5%`) quando il cordino è quasi nullo.
  */
 export function shouldSuspendPredictionForLazyString(stabilization = 0.30, _scale = 1.0) {
   const s = _clamp01(stabilization == null ? 0.30 : stabilization);
   if (s < 0.005) return false;
   const t = _clamp01((s - 0.005) / 0.995);
-  return (Math.pow(t, 1.55) * 7.20) >= 0.35;
+  return (t * 7.20) >= 0.35;
 }
 
 /**

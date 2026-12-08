@@ -363,14 +363,14 @@ export function normalizePenPressure(rawPressure, {
  * Converte lo slider utente "Smorzamento pressione" (`0..1`, default `0`)
  * nella costante temporale EMA `tauMs` (in millisecondi):
  *   - `<= 0.005` (`0%`): `0 ms` -> risposta pura 1:1 senza alcun filtro temporale
- *   - `1..100%`: rampa continua progressiva da `2 ms` a `45 ms` per smorzare i
- *     gradini dei digitizer a bassa risoluzione o la trepidazione sulla pressione.
+ *   - `1..100%`: rampa continua convessa da `0.5 ms` a `45 ms` (`t^1.95`) molto graduale
+ *     ai bassi valori per smorzare i gradini del digitizer solo progressivamente.
  */
 export function computePressureSmoothingTauMs(level = 0) {
   const s = _clamp01(Number.isFinite(level) ? level : 0);
   if (s <= 0.005) return 0;
   const t = _clamp01((s - 0.005) / 0.995);
-  return 2 + Math.pow(t, 1.35) * 43;
+  return 0.5 + Math.pow(t, 1.95) * 44.5;
 }
 
 /**

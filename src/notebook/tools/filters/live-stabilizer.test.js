@@ -122,26 +122,30 @@ describe('filters/live-stabilizer: One Euro FOH, progressive ramp, bypass 0%, an
     assert.equal(lag0, 0, 'stabilization=0 must have exact zero spatial lag');
     assert.ok(lag1 < 0.25, `stabilization=1 must be virtually 1:1 (got ${lag1}px)`);
     assert.ok(lagLazy1 < 0.25, `stabilization=1 with lazyString must have near-zero 0->1 step jump (got ${lagLazy1}px)`);
-    assert.ok(lagLazy5 < 0.35, `stabilization=5 with lazyString must remain gradual (got ${lagLazy5}px)`);
+    assert.ok(lagLazy5 < 0.45, `stabilization=5 with proportional lazyString must remain gradual (got ${lagLazy5}px)`);
     assert.ok(lag2 < 0.30, `stabilization=2 must stay ultra-responsive (got ${lag2}px)`);
     assert.ok(lag15 < 0.50, `stabilization=15 must stay under 0.5px lag (got ${lag15}px)`);
     assert.ok(lag1 <= lag15 && lag15 <= lag50 && lag50 <= lag90, 'lag/damping progression must be monotonic across tiers');
 
     assert.equal(shouldSuspendPredictionForLazyString(0.01, 1.0, 'desktop'), false);
-    assert.equal(shouldSuspendPredictionForLazyString(0.10, 1.0, 'desktop'), false);
+    assert.equal(shouldSuspendPredictionForLazyString(0.04, 1.0, 'desktop'), false);
+    assert.equal(shouldSuspendPredictionForLazyString(0.10, 1.0, 'desktop'), true);
     assert.equal(shouldSuspendPredictionForLazyString(0.30, 1.0, 'desktop'), true);
     assert.equal(shouldSuspendPredictionForLazyString(1.00, 1.0, 'desktop'), true);
   });
 
-  it('exposes shifted One Euro curve capped at former 60% ceiling and smooth zero-floor lazy-string cord', () => {
+  it('exposes gradual convex One Euro curve capped at 7.20Hz and proportional linear lazy-string cord', () => {
     const tBypass = getStabilizerParams(0, 1.0, 'desktop', false);
     const tLow1 = getStabilizerParams(0.01, 1.0, 'desktop', false);
+    const tLow15 = getStabilizerParams(0.15, 1.0, 'desktop', false);
     const tLow30 = getStabilizerParams(0.30, 1.0, 'desktop', false);
     const tMid31 = getStabilizerParams(0.31, 1.0, 'desktop', false);
     const tMid65 = getStabilizerParams(0.65, 1.0, 'desktop', false);
     const tCall66 = getStabilizerParams(0.66, 1.0, 'desktop', false);
     const tMax100 = getStabilizerParams(1.0, 1.0, 'desktop', false);
     const tLazy1 = getStabilizerParams(0.01, 1.0, 'desktop', true);
+    const tLazy30 = getStabilizerParams(0.30, 1.0, 'desktop', true);
+    const tLazy50 = getStabilizerParams(0.50, 1.0, 'desktop', true);
     const tLazy70 = getStabilizerParams(0.70, 1.0, 'desktop', true);
     const tLazy100 = getStabilizerParams(1.0, 1.0, 'desktop', true);
     const tLazyZoom2 = getStabilizerParams(0.70, 2.0, 'desktop', true);
@@ -153,19 +157,23 @@ describe('filters/live-stabilizer: One Euro FOH, progressive ramp, bypass 0%, an
 
     assert.equal(tLow1.lazyRadius, 0);
     assert.equal(tMax100.lazyRadius, 0);
-    assert.ok(tLazy1.lazyRadius < 0.01, `lazyString at 1% must start near 0 px (got ${tLazy1.lazyRadius})`);
-    assert.ok(tLazy70.lazyRadius >= 3.5 && tLazy70.lazyRadius <= 5.0, `lazyString at 70% follows shifted range (got ${tLazy70.lazyRadius})`);
-    assert.ok(tLazy100.lazyRadius >= 7.0 && tLazy100.lazyRadius <= 7.4, `100% lazyRadius caps at former 60% (~7.2px, got ${tLazy100.lazyRadius})`);
+    assert.ok(tLazy1.lazyRadius < 0.05, `lazyString at 1% must start near 0 px (got ${tLazy1.lazyRadius})`);
+    assert.ok(Math.abs(tLazy30.lazyRadius - 2.13) < 0.05, `lazyString at 30% scales linearly (~2.13px, got ${tLazy30.lazyRadius})`);
+    assert.ok(Math.abs(tLazy50.lazyRadius - 3.58) < 0.05, `lazyString at 50% scales linearly (~3.58px, got ${tLazy50.lazyRadius})`);
+    assert.ok(tLazy70.lazyRadius >= 4.9 && tLazy70.lazyRadius <= 5.2, `lazyString at 70% scales linearly (~5.03px, got ${tLazy70.lazyRadius})`);
+    assert.ok(tLazy100.lazyRadius >= 7.0 && tLazy100.lazyRadius <= 7.4, `100% lazyRadius caps at ~7.2px (got ${tLazy100.lazyRadius})`);
     assert.ok(Math.abs(tLazyZoom2.lazyRadius - tLazy70.lazyRadius * 0.5) < 1e-6, 'lazyRadius scales inversely with viewport scale');
 
-    assert.ok(tLow1.minCutoff >= 80, `slider=1 starts high/transparent (~94Hz, got ${tLow1.minCutoff})`);
-    assert.ok(tMax100.minCutoff >= 7.0 && tMax100.minCutoff <= 7.5, `slider=100 caps cleanly at former 60% (~7.2Hz, got ${tMax100.minCutoff})`);
-    assert.ok(tMax100.beta >= 0.12 && tMax100.beta <= 0.15, `slider=100 beta caps at former 60% (~0.132, got ${tMax100.beta})`);
+    assert.ok(tLow1.minCutoff >= 105, `slider=1 starts near 1:1 (~110Hz, got ${tLow1.minCutoff})`);
+    assert.ok(tLow15.minCutoff >= 98, `slider=15 stays ultra-gradual (~102Hz, got ${tLow15.minCutoff})`);
+    assert.ok(tLow30.minCutoff >= 78, `slider=30 remains gradual (~82.5Hz, got ${tLow30.minCutoff})`);
+    assert.ok(tMax100.minCutoff >= 7.0 && tMax100.minCutoff <= 7.5, `slider=100 caps cleanly at ~7.2Hz (got ${tMax100.minCutoff})`);
+    assert.ok(tMax100.beta >= 0.12 && tMax100.beta <= 0.15, `slider=100 beta caps at ~0.132 (got ${tMax100.beta})`);
     assert.ok(tLow1.deadzone < 0.01, 'slider=1 deadzone starts near zero instead of jumping');
-    assert.ok(tLow1.minCutoff > tLow30.minCutoff && tLow30.minCutoff > tMid31.minCutoff && tMid31.minCutoff > tMid65.minCutoff && tMid65.minCutoff > tCall66.minCutoff && tCall66.minCutoff > tMax100.minCutoff);
+    assert.ok(tLow1.minCutoff > tLow15.minCutoff && tLow15.minCutoff > tLow30.minCutoff && tLow30.minCutoff > tMid31.minCutoff && tMid31.minCutoff > tMid65.minCutoff && tMid65.minCutoff > tCall66.minCutoff && tCall66.minCutoff > tMax100.minCutoff);
     assert.ok(tLow1.beta > tLow30.beta && tLow30.beta > tMid65.beta && tMid65.beta > tMax100.beta);
     assert.ok((tLow30.minCutoff - tMid31.minCutoff) / tLow30.minCutoff < 0.04);
-    assert.ok((tMid65.minCutoff - tCall66.minCutoff) / tMid65.minCutoff < 0.04);
+    assert.ok((tMid65.minCutoff - tCall66.minCutoff) / tMid65.minCutoff < 0.05);
 
     const slowPts = [];
     for (let i = 0; i <= 24; i++) {
@@ -193,8 +201,8 @@ describe('filters/live-stabilizer: One Euro FOH, progressive ramp, bypass 0%, an
     const rawPerp = slowPts.slice(1).reduce((s, p) => s + Math.abs(p.x - p.y) * Math.SQRT1_2, 0) / (slowPts.length - 1);
     const euroPerp45 = euroDeviations45.reduce((s, d) => s + d, 0) / Math.max(1, euroDeviations45.length);
     const euroPerp75 = euroDeviations75.reduce((s, d) => s + d, 0) / Math.max(1, euroDeviations75.length);
-    assert.ok(euroPerp45 < rawPerp * 0.96, `One Euro 45% must gently ease slow diagonal wobble (got ${euroPerp45} vs ${rawPerp})`);
-    assert.ok(euroPerp75 < rawPerp * 0.90 && euroPerp75 < euroPerp45, `One Euro 75% must dampen slow diagonal wobble more strongly than 45% (got ${euroPerp75} vs ${rawPerp})`);
+    assert.ok(euroPerp45 < rawPerp * 0.99, `One Euro 45% must gently ease slow diagonal wobble (got ${euroPerp45} vs ${rawPerp})`);
+    assert.ok(euroPerp75 < rawPerp * 0.93 && euroPerp75 < euroPerp45, `One Euro 75% must dampen slow diagonal wobble more strongly than 45% (got ${euroPerp75} vs ${rawPerp})`);
   });
 
   it('passes raw pressure through 1:1 without temporal blending at both 0% and high XY stabilization', () => {

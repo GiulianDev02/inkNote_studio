@@ -40,7 +40,7 @@ function _clamp01(v) {
 export function computeRelaxWeight(smoothness) {
   const s = smoothness == null ? 0 : (smoothness < 0 ? 0 : (smoothness > 1 ? 1 : smoothness));
   if (s <= 0.005) return 0;
-  return 0.78 * Math.pow(s, 1.05);
+  return 0.78 * Math.pow(s, 1.55);
 }
 
 let _gaussBufCap = 2048;
@@ -74,13 +74,13 @@ export function buildGaussianSmoothedPoints(pts, smoothness, platform = null) {
   const n = pts.length;
   _ensureGaussBuf(n);
 
-  const passes = (s >= 0.78 || (isSmoothPressure && s >= 0.45)) ? 2 : 1;
-  const sigmaArc = 0.90 + Math.pow(s, 0.90) * 7.60;
-  const sigmaTimeMs = 1.8 + Math.pow(s, 0.95) * 15.2;
-  const blend = Math.min(0.82, 0.88 * (1 - Math.exp(-s * 2.4)));
-  const maxShift = 0.02 + Math.pow(s, 1.18) * 2.48;
-  const cornerCosLimit = 0.42 - s * 0.24;
-  const cornerMinFactor = 0.03 + Math.pow(s, 1.7) * 0.15;
+  const passes = (s >= 0.78 || (isSmoothPressure && s >= 0.55)) ? 2 : 1;
+  const sigmaArc = 0.90 + Math.pow(s, 1.35) * 7.60;
+  const sigmaTimeMs = 1.8 + Math.pow(s, 1.45) * 15.2;
+  const blend = Math.min(0.82, 0.82 * Math.pow(s, 1.45));
+  const maxShift = 0.015 + Math.pow(s, 1.55) * 2.485;
+  const cornerCosLimit = 0.42 - Math.pow(s, 1.25) * 0.24;
+  const cornerMinFactor = 0.03 + Math.pow(s, 1.85) * 0.15;
 
   let hasTimestamps = true;
   let prevTs = Number.isFinite(pts[0].timeStamp) && pts[0].timeStamp > 0 ? pts[0].timeStamp : 0;
@@ -277,14 +277,14 @@ export function applyBaseGaussianFilterInPlace(pts, { captureScale = 1.0 } = {})
   let maxShift;
   if (safeScale >= 1.0) {
     const invClamped = Math.max(0.55, invScale);
-    sigmaArc = Math.max(0.85, 1.85 * invClamped);
-    blend = _clamp(0.48 + 0.22 * invScale, 0.48, 0.70);
-    maxShift = Math.max(0.26, 0.52 * Math.max(0.50, invScale));
+    sigmaArc = Math.max(0.75, 1.25 * invClamped);
+    blend = _clamp(0.24 + 0.14 * invScale, 0.24, 0.38);
+    maxShift = Math.max(0.16, 0.30 * Math.max(0.50, invScale));
   } else {
-    const zoomOutBoost = _clamp(invScale, 1.0, 3.6);
-    sigmaArc = 1.85 * zoomOutBoost;
-    blend = _clamp(0.70 + (zoomOutBoost - 1.0) * 0.08, 0.70, 0.86);
-    maxShift = 0.52 * zoomOutBoost;
+    const zoomOutBoost = _clamp(invScale, 1.0, 3.4);
+    sigmaArc = 1.45 * zoomOutBoost;
+    blend = _clamp(0.46 + (zoomOutBoost - 1.0) * 0.14, 0.46, 0.78);
+    maxShift = 0.44 * zoomOutBoost;
   }
 
   const inv2S2 = 0.5 / (sigmaArc * sigmaArc);
@@ -997,15 +997,15 @@ export function fitHybridGoodNotesStroke(pts, smoothness, platform = null, captu
   const meanSpeed = _computeMeanSpeed(pts, captureScale);
   const speedFactor = meanSpeed == null ? 1.0 : (meanSpeed < 1.1 ? 1.15 : (meanSpeed > 3.0 ? 0.85 : 1.0));
 
-  const preSmoothLevel = _clamp((Math.pow(s, 1.15) * 0.26 * speedFactor) * scaleComp, 0, 0.28);
+  const preSmoothLevel = _clamp((Math.pow(s, 1.75) * 0.26 * speedFactor) * scaleComp, 0, 0.28);
   const prePts = buildGaussianSmoothedPoints(workPts, preSmoothLevel, platform);
   const preArc = _computeCumArc(prePts);
 
-  const cornerCos = 0.28 - s * 0.22;
+  const cornerCos = 0.28 - Math.pow(s, 1.25) * 0.22;
   const corners = _findCornerIndices(prePts, preArc, cornerCos, 5.0);
   const boundaries = [0, ...corners, prePts.length - 1];
 
-  const maxErrorPx = (0.025 + Math.pow(s, 1.55) * 1.175) * scaleComp;
+  const maxErrorPx = (0.02 + Math.pow(s, 1.95) * 1.18) * scaleComp;
   const errorSq = maxErrorPx * maxErrorPx;
 
   const allCurves = [];
@@ -1194,14 +1194,14 @@ export function fitPolynomialStroke(pts, smoothness, captureScale = 1.0, platfor
 
   const meanSpeed = _computeMeanSpeed(pts, captureScale);
   const speedFactor = (meanSpeed != null && meanSpeed < 1.1) ? 1.16 : 1.0;
-  const preSmooth = _clamp((s * 0.26 * speedFactor) * scaleComp, 0, 0.28);
+  const preSmooth = _clamp((Math.pow(s, 1.75) * 0.26 * speedFactor) * scaleComp, 0, 0.28);
   const workPts = buildGaussianSmoothedPoints(densePts, preSmooth, platform);
   const arc = _computeCumArc(workPts);
 
-  const deg = s < 0.35 ? 5 : (s < 0.70 ? 4 : 3);
-  const maxErrThreshold = (0.06 + Math.pow(s, 1.55) * 8.94) * scaleComp;
+  const deg = s < 0.45 ? 5 : (s < 0.78 ? 4 : 3);
+  const maxErrThreshold = (0.04 + Math.pow(s, 1.95) * 8.96) * scaleComp;
 
-  const cornerCos = 0.20 - s * 0.54;
+  const cornerCos = 0.20 - Math.pow(s, 1.25) * 0.54;
   const corners = _findCornerIndices(workPts, arc, cornerCos, 7.0);
   const boundaries = [0, ...corners, workPts.length - 1];
 

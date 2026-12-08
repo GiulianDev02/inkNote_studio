@@ -323,10 +323,12 @@ describe('pen-style: cross-device pressure normalization, curve, tilt & nib cont
   it('provides decoupled temporal pressure smoothing in pen-style (0% = 1:1 instant, >0% = dt-invariant EMA)', () => {
     assert.equal(computePressureSmoothingTauMs(0), 0);
     assert.equal(computePressureSmoothingTauMs(0.004), 0);
-    const tauLow = computePressureSmoothingTauMs(0.15);
+    const tauLow5 = computePressureSmoothingTauMs(0.05);
+    const tauLow15 = computePressureSmoothingTauMs(0.15);
     const tauMid = computePressureSmoothingTauMs(0.50);
     const tauMax = computePressureSmoothingTauMs(1.0);
-    assert.ok(tauLow > 0 && tauLow < tauMid && tauMid < tauMax && tauMax <= 46);
+    assert.ok(tauLow5 > 0 && tauLow5 < 1.0, `5% pressure smoothing must remain ultra-light (${tauLow5} ms)`);
+    assert.ok(tauLow5 < tauLow15 && tauLow15 < 2.2 && tauLow15 < tauMid && tauMid < tauMax && tauMax <= 46);
 
     // 0% -> exact 1:1 bypass, preserves sub-0.02 granularity and fallback safety
     const rawSmoother = createPressureSmoother(0.006, { initialTimeStamp: 100 });

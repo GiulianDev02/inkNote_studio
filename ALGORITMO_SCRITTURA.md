@@ -1,4 +1,4 @@
-# Algoritmo di scrittura in InkNote Studio (`v0.5.27`)
+# Algoritmo di scrittura in InkNote Studio (`v0.5.28`)
 
 Questo documento è la guida di riferimento dell'intera pipeline di scrittura a mano libera in InkNote Studio: spiega prima **in breve il flusso completo del segnale**, poi entra nel dettaglio dei tre pilastri operativi (**lettura dati grezzi**, **filtraggio geometrico** e **resa naturale dell'inchiostro in base alla pressione**), chiarendo **esattamente quali file e funzioni** intervengono in ogni passaggio per rendere semplici e sicure le modifiche future.
 
@@ -113,28 +113,29 @@ Eseguito al tick di `requestAnimationFrame` dentro `_processPointerPoint` (`src/
 1. **A `0%` (`stabilization < 0.005`) — Modalità `bypass`**:
    - Nessun filtro su `(x, y)`, nessun cordino, nessuna correzione d'atterraggio (`landingStabilizePx` in `tool-shared.js` è disattivato sotto `0.5%` e scala progressivamente fino al `25%`), deadzone ridotta a `0.01 px`. Le coordinate e la pressione restano **1:1 grezze** (al netto della sola deduplica § 3.1).
 2. **Tra `1%` e `100%` — One Euro Filter 2D isotropico con discretizzazione FOH (`filterPoint`)**:
-   - L'intero intervallo `1..100%` è stato **traslato verso il basso** e calibrato per offrire maggiore sensibilità ai bassi valori: l'ex `60%` rappresenta ora il nuovo **`100%`**, evitando qualsiasi alterazione eccessiva del tratto anche a fine corsa.
+   - L'intero intervallo `1..100%` è calibrato con curva convessa graduale (`expFrac = t^1.85`) verso il tetto finale **`7.20 Hz`** (`beta = 0.132`, `fastSlope = 0.12`), offrendo precisione massima nella fascia bassa senza alterare eccessivamente il tratto a fine corsa.
    - Calcola la velocità vettoriale filtrata $\|\vec{v}_{\text{filt}}\|_2$ (`EMA` con `dCutoff: 9.0 → 4.5 Hz`):
      $$f_c = f_{\min} + \beta \cdot \|\vec{v}_{\text{filt}}\|_2 + k_{\text{fast}} \cdot \max\bigl(0,\ \|\vec{v}_{\text{filt}}\|_2 - 140\bigr)$$
    - Applica la soluzione analitica esatta **First-Order Hold (FOH)** (`e = exp(-a)`, `φ = (1 - e)/a`), invariante al refresh rate (`60 / 120 / 240 Hz`) e perfettamente isotropa tra assi e diagonali:
-     - **Passaggio graduale `0 → 1%` & mano lenta** (`<= 140 px/s`): `minCutoff` parte quasi trasparente (**`95.0 → 7.20 Hz`** su curva continua $C^\infty$, `~44 Hz` a `30%`, `7.20 Hz` a `100%`), rendendo il passaggio da `0` a `1` impercettibile e dando controllo fine su tutta la fascia bassa;
-     - **A mano veloce o su spigoli rapidi** (`> 140 px/s`): `beta` (`2.10 → 0.132`) e `fastSlope` (`0.68 → 0.12`) alzano subito `fc` azzerando il ritardo.
+     - **Passaggio graduale `0 → 1%` & mano lenta** (`<= 140 px/s`): `minCutoff` parte quasi trasparente (**`110.0 → 7.20 Hz`** con `expFrac = t^{1.85}`, restando `~109 Hz` a `5%`, `~102 Hz` a `15%`, `~82.5 Hz` a `30%`, `~52 Hz` a `50%`, `7.20 Hz` a `100%`), rendendo la progressione ai bassi valori estremamente dolce;
+     - **A mano veloce o su spigoli rapidi** (`> 140 px/s`): `beta` (`2.40 → 0.132`) e `fastSlope` (`0.75 → 0.12`) alzano subito `fc` azzerando il ritardo.
    - **Scala reattività per piattaforma (`cutoffScale`)**: `1.0` Desktop, `1.08` Android, `1.35` iOS (con `minDeadzonePx` su `ios.js` ridimensionata al tetto `0.70 px`).
-   - **Protezione punte ferme e micro-occhielli**: `baseDeadzone` (`0..0.115 px`) e `restDeadzone` (`curva Hill` spostata con `k = 0.19`, esponente `2.6`) restano pressoché nulli a `1–15%` (`~0 px` a `1%`, `~0.02 px` a `5%`) e salgono solo nella fascia media/alta fino a `1.38–1.85 px` per fermare il tremolio a punta immobile, disattivandosi istantaneamente su `isProgressiveCurve`.
+   - **Protezione punte ferme e micro-occhielli**: `baseDeadzone` (`t^{2.5} · 0.115 px`) e `restDeadzone` (`curva Hill` spostata verso destra con `k = 0.21`, esponente `3.2`) restano pressoché nulli a `1–20%` e salgono solo nella fascia media/alta fino a `1.38–1.85 px` per fermare il tremolio a punta immobile, disattivandosi istantaneamente su `isProgressiveCurve`.
 3. **Effetto cordino opzionale (`lazyString = true`)**:
-   - Nessun gradino fisso iniziale: `lazyRadius` segue la curva convessa `(t^{1.55} · 7.20 px) / zoom` partendo da `~0.002 px` a `1%` (`~0.19 px` a `10%`, `~1.09 px` a `30%`) fino a **`7.20 px / zoom`** al `100%` (ex `60%`).
-   - La preview predittiva su `.prediction-canvas` viene sospesa da `shouldSuspendPredictionForLazyString` (`ink.js`) solo quando il raggio su schermo raggiunge **`>= 0.35 px`**, eliminando lo scatto di latenza al passaggio `0 → 1` con cordino attivo.
+   - Nessun gradino fisso iniziale e **proporzionalità lineare alla percentuale dello slider**: `lazyRadius = (t · 7.20 px) / zoom` partendo da `~0.036 px` a `1%` (`~0.69 px` a `10%`, `~2.13 px` a `30%`, `~3.58 px` a `50%`) fino a **`7.20 px / zoom`** al `100%`.
+   - La preview predittiva su `.prediction-canvas` viene sospesa da `shouldSuspendPredictionForLazyString` (`ink.js`) solo quando il raggio su schermo raggiunge **`>= 0.35 px`** (`~5%+`), evitando scatti di latenza tra `0%` e i valori minimi.
    - Al sollevamento (`pointerup`), `endInkStroke` (`ink.js`) chiama **`flushTail`** per chiudere dolcemente il gap residuo con un arco tangente quadratico (2–5 punti) solo se la velocità d'uscita supera `35 px/s`, evitando puntine o scatti quando ci si ferma piano.
 
 ### 3.3 Livello 3 — Micro-gaussiano base `O(n)` & Filtro POST-TRATTO off-thread (`src/notebook/tools/filters/post-smoothing.js`)
 Agiscono **dopo `pointerup`** (`endInkStroke` in `ink.js`):
 
-- **Micro-filtro gaussiano mobile di base (`applyBaseGaussianFilterInPlace`) — sempre attivo a `0%` sui tratti a mano libera (esclusi forme snappate ed evidenziatore)**:
+- **Micro-filtro gaussiano mobile di base (`applyBaseGaussianFilterInPlace`) — leggero e discreto a `0%` sui tratti a mano libera (esclusi forme snappate ed evidenziatore)**:
   - Eseguito in una singola passata `O(n)` a zero allocazioni (`Float64Array`) prima di `_renderFinalStroke`:
-    - a zoom normale/zoom-in (`captureScale >= 1.0`), applica una micro-pulizia conservativa su arco (`sigmaArc ~ 1.85 px`, spostamento massimo `<= 0.52 px`) per tagliare le ondulazioni periodiche diagonali della griglia MPP preservando occhielli piccoli e angoli (`>= 7.5 px` di corda);
-    - in **zoom-out (`captureScale < 1.0`)**, scala finestra (`1.85 / captureScale` fino a `3.6x`), blending e corda anti-angolo con `1 / captureScale`, eliminando gli zig-zag da quantizzazione prima del salvataggio e dello zoom-in HD successivo.
+    - a zoom normale/zoom-in (`captureScale >= 1.0`), applica una micro-pulizia molto contenuta su arco (`sigmaArc ~ 1.25 px`, `blend <= 0.38`, spostamento massimo `<= 0.30 px`) per attenuare leggermente le ondulazioni periodiche diagonali della griglia MPP senza alterare calligrafia, occhielli piccoli o angoli (`>= 7.5 px` di corda);
+    - in **zoom-out (`captureScale < 1.0`)**, scala finestra (`1.45 / captureScale` fino a `3.4x`), blending (`0.46..0.78`), spostamento (`0.44 / captureScale`) e corda anti-angolo con `1 / captureScale`, eliminando gli zig-zag da quantizzazione prima del salvataggio e dello zoom-in HD successivo.
 - **Filtro POST-TRATTO opzionale (`Arrotondamento post-tratto > 0%`, `#smoothingSlider`)** su Web Worker (`render.worker.js`, salva su `_postSmoothCache` senza alterare `stroke.points`):
   - **A `0%` (`smoothness <= 0.005`)**: `computePostSmoothedPoints` e la suddivisione Catmull-Rom (`steps = 1`) restano in bypass.
+  - Con `smoothness > 0%`, tutti i parametri (`blend = 0.82 · s^{1.45}`, `sigmaArc = 0.90 + s^{1.35} · 7.60`, `maxShift = 0.015 + s^{1.55} · 2.485`, `preSmooth ~ s^{1.75}`, tolleranze Bézier/Chebyshev `~ s^{1.95}`) usano curve convesse molto graduali ai bassi `%` verso il tetto invariato al `100%`.
   - **`auto` — Automatico (Ibrido)** *(default selettore)*: `classifyStrokeIntent(pts)` in O(n) su corda **`>= 11.0 px`** instrada `'writing'` → `hybrid` e `'drawing'` → `polynomial`.
   - **`hybrid` — Scrittura**: densificazione su `captureScale`, pre-pulizia gaussiana (`buildGaussianSmoothedPoints`), protezione cuspidi (`5 px`) e **Cubiche di Bézier di Philip Schneider**.
   - **`polynomial` — Disegno (Fluido)**: densificazione Catmull-Rom, split spigoli (`7 px`) e fitting **polinomiale di Chebyshev** (`grado 3..5`).
@@ -158,7 +159,7 @@ La resa espressiva del tratto (linee sottili a sfioramento, corpose premendo, va
 2. **Smorzamento temporale della sola pressione (`createPressureSmoother` & `computePressureSmoothingTauMs` in `src/notebook/tools/ink/pen-style.js`, invocati in `tool-shared.js::_processPointerPoint` e `pressure-preview.js`)**:
    - Completamente disaccoppiato dalla **Stabilizzazione live** XY: è regolato dallo slider indipendente per singolo strumento **Smorzamento pressione** (`#pressureSmoothingSlider`, `0–100%`, **default `0`** salvato su `toolbarSettings.tools[tool].pressureSmoothing`).
    - **A `0%` (`pressureSmoothing <= 0.005`)**: `tauMs = 0 ms`, **bypass puro 1:1** della pressione normalizzata su tutte le piattaforme (Desktop/Surface, iPadOS, Android), zero media temporale e zero ritardo sulle variazioni di spessore.
-   - **Tra `1%` e `100%`**: calcola $\tau = 2 + t^{1.35} \cdot 43\text{ ms}$ (`2..45 ms`) e applica la media mobile esponenziale invariante al refresh rate $w = 1 - e^{-\Delta t / \tau}$ preservando i campioni `_pressureFallback`.
+   - **Tra `1%` e `100%`**: calcola $\tau = 0.5 + t^{1.95} \cdot 44.5\text{ ms}$ (`0.5..45 ms`) con rampa molto graduale ai bassi valori e applica la media mobile esponenziale invariante al refresh rate $w = 1 - e^{-\Delta t / \tau}$ preservando i campioni `_pressureFallback`.
 
 ### 4.2 Stadio B — Da pressione/tilt/velocità allo spessore naturale (`pen-style.js` & `stroke-renderer.js`)
 Al `pointerdown` (`beginInkStroke` in `ink.js`), i 5 slider delle Impostazioni inchiostro (`pressureLight`, `pressureHeavy`, `pressureCurve`, `pressureSensitivity`, `pressureSpeedWeight`) vengono convertiti da **`derivePressureParams`** (`pen-style.js`) e salvati sullo stroke via **`cloneInkParams`** (così cambiare le impostazioni dopo non altera i vecchi appunti):

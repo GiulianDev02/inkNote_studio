@@ -117,8 +117,8 @@ describe('filters/post-smoothing: Automatico (Ibrido), Scrittura, e Disegno (Flu
       { x: 130, y: 100, pressure: 0.25, pointerType: 'pen' },
       { x: 140, y: 100, pressure: 0.25, pointerType: 'pen' }
     ];
-    const deskOut = buildGaussianSmoothedPoints(spiked, 0.25, 'desktop');
-    const iosOut = buildGaussianSmoothedPoints(spiked, 0.25, 'ios');
+    const deskOut = buildGaussianSmoothedPoints(spiked, 0.45, 'desktop');
+    const iosOut = buildGaussianSmoothedPoints(spiked, 0.45, 'ios');
     assert.ok(iosOut[2].pressure < deskOut[2].pressure, `iOS Gaussian pressure smoothing should attenuate spikes more (${iosOut[2].pressure} vs ${deskOut[2].pressure})`);
   });
 
@@ -132,15 +132,15 @@ describe('filters/post-smoothing: Automatico (Ibrido), Scrittura, e Disegno (Flu
       zigzag.push({ x: i * 10, y: 100 + (i % 2 === 0 ? 3.5 : -3.5), pressure: 0.5 });
     }
     const rawPts = buildRelaxedPoints(zigzag, 0);
-    const midPts = buildRelaxedPoints(zigzag, 0.50);
-    const highPts = buildRelaxedPoints(zigzag, 0.85);
+    const midPts = buildRelaxedPoints(zigzag, 0.65);
+    const highPts = buildRelaxedPoints(zigzag, 0.90);
 
     assert.equal(rawPts, zigzag);
     assert.equal(highPts[0], zigzag[0]);
     assert.equal(highPts[highPts.length - 1], zigzag[zigzag.length - 1]);
 
     const avgDev = (arr) => arr.slice(1, -1).reduce((s, p) => s + Math.abs(p.y - 100), 0) / (arr.length - 2);
-    assert.ok(avgDev(midPts) < avgDev(zigzag) * 0.94);
+    assert.ok(avgDev(midPts) < avgDev(zigzag) * 0.95);
     assert.ok(avgDev(highPts) < avgDev(midPts) * 0.5);
 
     const sharpL = [
@@ -496,7 +496,9 @@ describe('filters/post-smoothing: Automatico (Ibrido), Scrittura, e Disegno (Flu
       }
       return Math.sqrt(sum / (arr.length - 2));
     };
-    assert.ok(rmsPerp(diagPts) < rmsPerp(diagBefore) * 0.60, `diagonal ripple RMS must drop sharply (${rmsPerp(diagPts)} vs ${rmsPerp(diagBefore)})`);
+    const beforeRms = rmsPerp(diagBefore);
+    const afterRms = rmsPerp(diagPts);
+    assert.ok(afterRms < beforeRms * 0.92 && afterRms > beforeRms * 0.72, `0% base Gaussian gently trims diagonal MPP ripple without over-filtering (${afterRms} vs ${beforeRms})`);
 
     // 2. Zoom-out stroke (captureScale=0.35) with amplified quantization zigzag
     const zoomOutZig = [];

@@ -1,5 +1,16 @@
 # InkNote Studio — Changelog
 
+## v0.5.28 — 2026-12-08
+- **Ricalibrazione progressiva dei filtri e cordino lineare proporzionale (`live-stabilizer.js`, `post-smoothing.js`, `pen-style.js`)**:
+  - **Riduzione filtro base a Live `0%`**: in `applyBaseGaussianFilterInPlace` (`src/notebook/tools/filters/post-smoothing.js`) attenuata l'incidenza a zoom normale/zoom-in (`sigmaArc: 1.25 px`, `blend <= 0.38`, `maxShift <= 0.30 px`) per preservare al massimo il tratto naturale a `0%`, mantenendo la compensazione zoom-out su `captureScale` (`1.45 / captureScale`, `blend: 0.46..0.78`, `maxShift: 0.44 / captureScale`) contro gli zig-zag da bassa risoluzione.
+  - **Progressione molto graduale verso `100%`**:
+    - *Stabilizzazione live XY* (`live-stabilizer.js`): spostata la curva `minCutoff` / `beta` su esponente convesso `t^1.85` (`110 Hz` a `1%`, `109 Hz` a `5%`, `101.9 Hz` a `15%`, `82.5 Hz` a `30%`, `52.0 Hz` a `50%`, `7.20 Hz` a `100%`) con `restDeadzone` spostata verso destra (`k = 0.21`, `exp = 3.2`).
+    - *Post-tratto* (`post-smoothing.js`): convertite in curve convesse graduali ai bassi `%` le rampe di `buildGaussianSmoothedPoints` (`blend = 0.82 * s^1.45`, `sigmaArc = 0.90 + s^1.35 * 7.60`, `maxShift = 0.015 + s^1.55 * 2.485`), `computeRelaxWeight` (`s^1.55`), `fitHybridGoodNotesStroke` e `fitPolynomialStroke` (`preSmooth ~ s^1.75`, tolleranze `~ s^1.95`).
+    - *Smorzamento pressione* (`pen-style.js`): aggiornato `computePressureSmoothingTauMs` a `0.5 + t^1.95 * 44.5 ms` (`0.6 ms` a `5%`, `1.5 ms` a `15%`, `4.6 ms` a `30%`, `45 ms` a `100%`).
+  - **Cordino proporzionale alla percentuale**: `lazyRadius` (`live-stabilizer.js`) ora scala linearmente con lo slider (`(t * 7.20 px) / zoom`: `0.69 px` al `10%`, `2.13 px` al `30%`, `3.58 px` al `50%`, `7.20 px` al `100%`).
+- **Documentazione, Test & Release `v0.5.28` (`ALGORITMO_SCRITTURA.md`, `live-stabilizer.test.js`, `post-smoothing.test.js`, `pen-style.test.js`, `package.json`, `scripts/sync-release.mjs`)**:
+  - Aggiornato `ALGORITMO_SCRITTURA.md`, aggiornati i test unitari delle curve e sincronizzata la versione `0.5.28` su Web e Desktop Tauri.
+
 ## v0.5.27 — 2026-12-08
 - **Contorno poligonale continuo unificato in live e nel render finale (`ink-ribbon.js`, `stroke-renderer.js`)**:
   - Sostituito il ciclo di `N` trapezi + `N` cerchi separati in `renderFullStroke` (`_fillUnifiedPath`) con **`fillContinuousInkRibbon`**: i tratti solidi di **Stilografica** (`pen`) e **Penna** (`marker`) vengono rasterizzati su Canvas 2D come **un singolo poligono chiuso continuo** (allineato al 100% con l’export PDF vettoriale `buildContinuousInkRibbonGeometry`, aggiungendo cerchi solo su eventuali angoli stretti).
