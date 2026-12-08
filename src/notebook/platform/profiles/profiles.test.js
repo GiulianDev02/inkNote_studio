@@ -63,7 +63,7 @@ describe('platform profiles registry & Surface/iPadOS/Android separation', () =>
     assert.equal(desktopProfile.rendering.redrawActiveStrokeOnOverlay, false);
     assert.equal(desktopProfile.rendering.redrawActiveMaxPoints, 220);
     assert.equal(desktopProfile.rendering.redrawActiveMaxPixels, 1_200_000);
-    assert.equal(desktopProfile.rendering.nibTangentMinSpanPx, 5);
+    assert.equal(desktopProfile.rendering.nibTangentMinSpanPx, 10);
     assert.equal(desktopProfile.rendering.maxOverlayDpr, 2.0);
     assert.equal(desktopProfile.rendering.maxZoomDprBoost, 1.5);
     assert.equal(desktopProfile.input.capturePointerUpEndpoint, false);

@@ -34,11 +34,9 @@ import {
 import { checkForScribble, drawScribbleSegment } from './scribble.js';
 import { trySnapLineDuringDraw, trySnapGeometricShapeDuringDraw } from './shapes/shapes.js';
 import { createStrokeStabilizer } from './filters/live-stabilizer.js';
-import { createPressureSmoother } from './ink/pen-style.js';
+import { createPressureSmoother, createTiltSmoother } from './ink/pen-style.js';
 import { getHoldMoveTolerancePx } from './shapes/line-snap.js';
 import { resetPointPool, seedLastValidPenPressure } from './pointer-utils.js';
-
-const MAX_BATCH_POINTS = 16;
 
 // Hold-to-snap stile GoodNotes SOLO per forme geometriche (cerchi, ellissi, rettangoli, triangoli)
 const HOLD_SNAP_DELAY_MS = 320;
@@ -138,6 +136,15 @@ function _processPointerPoint(rawPoint, pageData) {
     });
   }
 
+  if (!stroke._tiltSmoother) {
+    const firstPt = stroke.points[0] || rawPoint;
+    const caps = getPenCapabilities();
+    stroke._tiltSmoother = createTiltSmoother(firstPt.tiltX, firstPt.tiltY, {
+      initialTimeStamp: firstPt.timeStamp,
+      dtMsHint: caps.pointerMedianDtMs || caps.frameMedianDtMs
+    });
+  }
+
   if (rawPoint.pointerType === 'pen' && !rawPoint._pressureFallback) {
     stroke._hasSeenRealPressure = true;
   }
@@ -175,6 +182,9 @@ function _processPointerPoint(rawPoint, pageData) {
       : (state.pressureSmoothing ?? 0),
     dtMs: filt.dtMs
   });
+  const smoothedTilt = stroke._tiltSmoother.filterTilt(rawPoint, {
+    dtMs: filt.dtMs
+  });
   if (!filt.accepted) return;
 
   const prevSmoothed = stroke.points[stroke.points.length - 1];
@@ -195,8 +205,8 @@ function _processPointerPoint(rawPoint, pageData) {
     x: filt.x,
     y: filt.y,
     pressure: rawPoint.pointerType === 'pen' ? smoothedPressure : rawPoint.pressure,
-    tiltX: rawPoint.tiltX,
-    tiltY: rawPoint.tiltY,
+    tiltX: smoothedTilt.tiltX,
+    tiltY: smoothedTilt.tiltY,
     speed: speedPx,
     pointerType: rawPoint.pointerType,
     timeStamp: rawPoint.timeStamp || 0
@@ -354,10 +364,6 @@ function _renderBatchTarget(pageData, drawnIdx) {
 
 export function scheduleFlush(pageData) {
   _flushState.pageData = pageData;
-  if (_activeBuffer.length >= MAX_BATCH_POINTS) {
-    if (_flushState.rafId !== null) { cancelAnimationFrame(_flushState.rafId); _flushState.rafId = null; }
-    _doFlush(); return;
-  }
   if (_flushState.rafId !== null) return;
   _flushState.rafId = requestAnimationFrame(_doFlush);
 }

@@ -18,7 +18,8 @@ import {
   computePredictionWidth,
   computeDirectionalNibFactor,
   computePressureSmoothingTauMs,
-  createPressureSmoother
+  createPressureSmoother,
+  createTiltSmoother
 } from './pen-style.js';
 import { state } from '../../../shared/core/state.js';
 
@@ -451,6 +452,18 @@ describe('pen-style: cross-device pressure normalization, curve, tilt & nib cont
         assert.ok(Math.abs(fast - ref) <= 1e-12, `computePredictionWidth mismatch for ${platform}/${tool}: ${fast} vs ${ref}`);
       }
     }
+  });
+
+  it('createTiltSmoother attenuates +/-2 deg digitizer tilt jitter without zero-tilt overhead', () => {
+    const smoother = createTiltSmoother(0, 0, { tauMs: 22, initialTimeStamp: 100 });
+    const zero = smoother.filterTilt({ tiltX: 0, tiltY: 0, timeStamp: 108 });
+    assert.equal(zero.tiltX, 0);
+    assert.equal(zero.tiltY, 0);
+
+    const active = createTiltSmoother(30, 20, { tauMs: 22, initialTimeStamp: 100 });
+    const spike = active.filterTilt({ tiltX: 33, tiltY: 17, timeStamp: 108 }, { dtMs: 8 });
+    assert.ok(spike.tiltX > 30.5 && spike.tiltX < 31.5, `expected damped tiltX step, got ${spike.tiltX}`);
+    assert.ok(spike.tiltY < 19.5 && spike.tiltY > 18.5, `expected damped tiltY step, got ${spike.tiltY}`);
   });
 });
 

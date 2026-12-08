@@ -86,7 +86,7 @@ export const iosProfile = Object.freeze({
     redrawActiveStrokeOnOverlay: false,
     redrawActiveMaxPoints: 480,
     redrawActiveMaxPixels: 2_400_000,
-    nibTangentMinSpanPx: 6,
+    nibTangentMinSpanPx: 11,
     scratchMaxDim: 3600,
     maxZoomDprBoost: 1.85,
     maxRenderDpr: 3.8,

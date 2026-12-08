@@ -1,4 +1,4 @@
-# Algoritmo di scrittura in InkNote Studio (`v0.5.24`)
+# Algoritmo di scrittura in InkNote Studio (`v0.5.25`)
 
 Questo documento è la guida di riferimento dell'intera pipeline di scrittura a mano libera in InkNote Studio: spiega prima **in breve il flusso completo del segnale**, poi entra nel dettaglio dei tre pilastri operativi (**lettura dati grezzi**, **filtraggio geometrico** e **resa naturale dell'inchiostro in base alla pressione**), chiarendo **esattamente quali file e funzioni** intervengono in ogni passaggio per rendere semplici e sicure le modifiche future.
 
@@ -19,12 +19,12 @@ Quando la punta dello stilo tocca il foglio e si muove fino al sollevamento, il 
    └─ src/notebook/tools/pointer-utils.js + src/notebook/tools/ink/pen-style.js
         │
         ▼
-[3. Deduplica pura sub-risoluzione (zero alterazioni XY)]
-   scarto campioni duplicati entro minDist zoom-aware con Δp < 0.004
+[3. Deduplica spaziale & fusione centroide anti-sovrapposizione]
+   soglia dura anti-jitter + scala zoom-in/zoom-out + mergeLocalCentroidPoint in batch
    └─ src/notebook/tools/filters/dedup.js (invocato da src/notebook/tools/ink.js)
         │
         ├──────────────────────────────────────────────────────────┐
-        ▼ (in attesa del frame successivo rAF, zero latenza)       ▼ (al tick rAF, batch max 16 pt)
+        ▼ (in attesa del frame successivo rAF, zero latenza)       ▼ (esclusivamente al tick rAF VSync del monitor)
 [4a. Preview software a bassa latenza]                             [4b. Filtraggio LIVE geometrico (solo XY)]
    predictionCanvas (bridgePoints + getPredictedEvents / cinematica) 0%: bypass puro 1:1 | 1–100%: One Euro 2D (+ cordino)
    └─ src/notebook/render/prediction.js                              └─ src/notebook/tools/filters/live-stabilizer.js
@@ -58,10 +58,10 @@ Quando la punta dello stilo tocca il foglio e si muove fino al sollevamento, il 
 |---|---|---|---|
 | **1. Cattura input** | Ricezione eventi, palm rejection, anti-hover (`pointerrawupdate` condizionato al profilo, disattivato in `v0.5.11`) | `src/notebook/tools/dispatcher.js`<br>`src/notebook/tools/raw-pointer-helpers.js`<br>`src/notebook/tools/pointer-cancel-helpers.js` | `attachPointerListeners`, `handlePointerDown`, `handlePointerMove`, `handlePointerRawUpdate`, `extractPointerEventsBatch`, `filterUnseenPointerMoveEvents` |
 | **2. Dati grezzi & Telemetria** | Proiezione su foglio A4, tilt, pool oggetti, telemetria Hz/quantizzazione su buffer circolari `Float64Array` con snapshot throttled (~14 campioni o `down`/`up`) e contesto pressione pre-risolto `_pressureNormCtx` | `src/notebook/tools/pointer-utils.js`<br>`src/notebook/platform/profiles/capabilities.js` | `getCanvasCoords`, `getCanvasRect`, `isPenEraser`, `createPenCapabilityTracker`, `normalizePenPressureFast` |
-| **3. Deduplica pura** | Scarto punti duplicati/troppo vicini senza spostare `(x, y)` | `src/notebook/tools/filters/dedup.js`<br>`src/notebook/tools/ink.js` | `getZoomAwareDedupMinDistPx`, `shouldDiscardDedupPoint`, `moveInkStroke` |
+| **3. Deduplica & Centroide** | Soglia dura di sovrapposizione (`hardMinDist`), scala zoom-in/zoom-out fino a `1.65 px` pagina e fusione locale zero-GC (`mergeLocalCentroidPoint`) sui campioni in attesa di `rAF` | `src/notebook/tools/filters/dedup.js`<br>`src/notebook/tools/ink.js`<br>`src/notebook/platform/profiles/capabilities.js` | `getZoomAwareDedupMinDistPx`, `getHardOverlapDistPx`, `shouldDiscardDedupPoint`, `dedupOrMergeSample`, `mergeLocalCentroidPoint`, `moveInkStroke` |
 | **4a. Preview istantanea** | Ponte `bridgePoints` + predizione su `predictionCanvas` attivata solo con predizioni native o delta visibile (`>= 0.75 px`), salto sub-pixel (`< 0.45 px` schermo), buffer tipizzati zero-GC (`Float64Array`), singolo `save/restore` e riuso `_pressureNormCtx`/`profile`/`caps` (sospesa col cordino solo quando il raggio su schermo `>= 0.35 px`) | `src/notebook/render/prediction.js`<br>`src/notebook/tools/ink.js`<br>`src/notebook/tools/ink/pen-style.js` | `drawPredictions`, `shouldSkipSubpixelPredictionRedraw`, `computePredictionWidth`, `computePredictionPolylinePoints`, `computeKinematicPredictionPoints`, `shouldSuspendPredictionForLazyString`, `moveInkStroke` |
-| **4b. Filtro LIVE** | Smorzamento geometrico (solo XY) dei micro-tremori con memoizzazione `cfg` per tratto (`level`, `scale`, `platform`, `lazyString`) e tetto all'ex `60%` (One Euro 2D + Cordino opzionale a rampa zero-gradino) | `src/notebook/tools/filters/live-stabilizer.js`<br>`src/notebook/tools/tool-shared.js` | `getStabilizerParams`, `shouldSuspendPredictionForLazyString`, `createStrokeStabilizer`, `filterPoint`, `flushTail`, `_processPointerPoint` |
-| **5. Inchiostro & Pressione** | Normalizzazione pressione zero-GC tramite contesto pre-risolto (`resolvePressureNormalizationContext`), smorzamento temporale indipendente (`0%` = 1:1) + curve spessore, tilt, velocità, pennino | `src/notebook/tools/ink/pen-style.js`<br>`src/notebook/render/canvas-helpers.js` | `resolvePressureNormalizationContext`, `normalizePenPressureFast`, `normalizePenPressure`, `createPressureSmoother`, `computePressureSmoothingTauMs`, `derivePressureParams`, `computeInkStrokeWidth`, `computeDirectionalNibFactor`, `sliderToBaseSize` |
+| **4b. Filtro LIVE** | Flush batch vincolato al solo VSync `requestAnimationFrame` (`scheduleFlush`), smorzamento geometrico (solo XY) dei micro-tremori con memoizzazione `cfg` per tratto (`One Euro 2D` + cordino opzionale) | `src/notebook/tools/filters/live-stabilizer.js`<br>`src/notebook/tools/tool-shared.js` | `getStabilizerParams`, `shouldSuspendPredictionForLazyString`, `createStrokeStabilizer`, `filterPoint`, `flushTail`, `scheduleFlush`, `_processPointerPoint` |
+| **5. Inchiostro, Tilt & Pressione** | Normalizzazione pressione zero-GC tramite contesto pre-risolto (`resolvePressureNormalizationContext`), smorzamento temporale indipendente della pressione (`0%` = 1:1), filtro EMA leggero `O(1)` su `tiltX`/`tiltY` (`tauMs ~ 22 ms`) + curve spessore, velocità e pennino (`10–11 px` di corda) | `src/notebook/tools/ink/pen-style.js`<br>`src/notebook/render/canvas-helpers.js` | `resolvePressureNormalizationContext`, `normalizePenPressureFast`, `normalizePenPressure`, `createPressureSmoother`, `createTiltSmoother`, `computePressureSmoothingTauMs`, `derivePressureParams`, `computeInkStrokeWidth`, `computeDirectionalNibFactor`, `sliderToBaseSize` |
 | **6. Rendering LIVE & Finale** | Disegno incrementale lineare in live (`_liveWidths` su `overlay`), pulizia selettiva per dirty bounding box (`canvas-overlay.js`), rendering immediato su `pointerup` con `renderFullStroke` (zero rasterizzazione `_cacheCanvas` sul main thread) e pre-warm asincrono in background su `render.worker.js` dopo `180 ms` | `src/notebook/render/stroke-renderer.js`<br>`src/notebook/render/canvas-overlay.js`<br>`src/notebook/render/render.js`<br>`src/notebook/render/render-worker-client.js`<br>`src/notebook/render/stroke-cache.js`<br>`src/notebook/render/ink-ribbon.js`<br>`src/notebook/render/pencil-grain.js`<br>`src/notebook/render/highlighter-layer.js` | `drawIncrementalBatch`, `renderStrokeDot`, `shouldRebaseAfterInitialDot`, `trackOverlayDirtyPoints`, `clearActiveOverlayDirtyRect`, `clearCommittedStrokeOverlay`, `clearOverlayBBox`, `renderFullStroke`, `computeFullStrokePointsAndWidths`, `_liveWidths`, `_renderVectorsCache`, `schedulePagePrewarmInWorker`, `shouldPrewarmStrokeInWorker`, `redrawPageCanvas` |
 | **7. Filtro POST-TRATTO** | Arrotondamento/vettorializzazione opzionale (default `0%`) eseguito su Web Worker | `src/notebook/tools/filters/post-smoothing.js`<br>`src/notebook/render/render.worker.js`<br>`src/notebook/render/stroke-bitmap-core.js` | `computePostSmoothedPoints`, `classifyStrokeIntent`, `fitHybridGoodNotesStroke`, `fitPolynomialStroke`, `getPostSmoothedStrokePoints` |
 | **8. Geometria, Snap & Profili** | Pulizia code stazionarie, snap linee/forme, parametri per Desktop/iOS/Android | `src/notebook/tools/shapes/line-snap.js`<br>`src/notebook/platform/profiles/{desktop,ios,android}.js` | `trimStationaryTail`, `desktopProfile`, `iosProfile`, `androidProfile` |
@@ -100,11 +100,13 @@ La funzione **`getCanvasCoords(e, canvas, fallbackPointerType)`** trasforma ogni
 
 I filtri sono **completamente agnostici allo strumento**: Penna (`marker`), Matita (`pencil`) e Stilografica (`pen`) condividono identica logica di deduplica, stabilizzazione live e smoothing post-tratto. Tutte le trasformazioni geometriche vivono in `src/notebook/tools/filters/`.
 
-### 3.1 Livello 1 — Deduplica pura in distanza (`src/notebook/tools/filters/dedup.js`)
+### 3.1 Livello 1 — Deduplica spaziale e fusione centroide (`src/notebook/tools/filters/dedup.js`)
 Chiamata **immediatamente** in `moveInkStroke` (`src/notebook/tools/ink.js`) prima ancora di accodare il batch per `rAF`:
-- **`getZoomAwareDedupMinDistPx(profile, { refreshTier, scale })`**: calcola la soglia minima in coordinate pagina tra `0.12` e `0.68 px`, adattata al refresh dello stilo (`promotion` vs `standard`) e scalata inversamente allo zoom (`1 / max(1, scale)` fino a `0.25x`), così disegnando molto ingranditi non si perdono dettagli.
-- **`shouldDiscardDedupPoint(prevPt, nextPt, minDist, 0.004)`**: restituisce `true` **solo** se `hypot(dx, dy) < minDist` **e** la variazione di pressione `|Δp| < 0.004`.
-- **Garanzia a `0%`**: nessuna coordinata `(x, y)` già catturata viene spostata o mediata (niente centroidi nascosti).
+- **`getZoomAwareDedupMinDistPx(profile, { refreshTier, scale })`**: calcola la soglia minima in coordinate pagina adattata al refresh dello stilo (`promotion` vs `standard`) e scalata inversamente allo zoom **sia in zoom-in (`>= 1x`: `0.12..0.68 px`) sia in zoom-out (`< 1x`: fino a `1.65 px`)**, evitando che scrivendo rimpiccioliti lo spazio pagina si riempia di campioni sub-pixel.
+- **`getHardOverlapDistPx(minDist)`**: definisce la soglia dura di sovrapposizione (`0.72 * minDist`, min `0.10 px`), sotto la quale due punti vengono sempre uniti/scartati anche se la pressione hardware oscilla (`|Δp| >= 0.004`).
+- **`dedupOrMergeSample(targetPt, nextPt, minDist, { allowMerge, hardMinDist })`**:
+  - se il punto precedente è ancora nel batch/buffer (`points` o `pending`, non ancora disegnato su overlay), fonde `nextPt` in `targetPt` tramite **`mergeLocalCentroidPoint`** (`capabilities.js`) a zero allocazioni, mediando `x, y, pressure, tiltX, tiltY` ed eliminando i micro-cluster rumorosi prima ancora di `rAF`;
+  - se il punto precedente è già committato in `stroke.points` (`allowMerge: false`), scarta `nextPt` senza alterare coordinate già renderizzate.
 
 ### 3.2 Livello 2 — Filtro LIVE geometrico (solo XY) durante la scrittura (`src/notebook/tools/filters/live-stabilizer.js`)
 Eseguito al tick di `requestAnimationFrame` dentro `_processPointerPoint` (`src/notebook/tools/tool-shared.js`) mentre i punti vengono aggiunti al tratto corrente (`stroke.points`). Regola **esclusivamente le coordinate `(x, y)`** lasciando intatta la pressione (gestita separatamente in § 4.1) ed è pilotato dallo slider per-strumento **Stabilizzazione live (`#stabilizationSlider`, `0–100%`, default `30`)** e dalla spunta **Effetto cordino (`#lazyStringToggle`)**:
@@ -166,9 +168,9 @@ La funzione **`computeInkStrokeWidth(tool, baseSize, pressure, tiltNorm, speedNo
 
 1. **Stilografica (`'pen'`) — Massima espressività calligrafica**:
    - **Pressione**: `w = baseSize * (lightMul + p^curve * (heavyMul - lightMul))`.
-   - **Inclinazione (`computeTiltNorm`: deadzone `<= 24°`, rampa fino `64°`)**: allarga fino a `+82%` (`*(1 + tiltNorm * 0.82)`).
+   - **Inclinazione (`createTiltSmoother` + `computeTiltNorm`)**: prima del rendering, `_processPointerPoint` (`tool-shared.js`) applica su `tiltX`/`tiltY` un filtro temporale leggero `O(1)` (`tauMs = 22 ms`) che elimina gli scatti discreti `±1–3°` dei digitizer (senza ritardare lo shading); `computeTiltNorm` applica deadzone `<= 24°` e rampa fino `64°` allargando fino a `+82%` (`*(1 + tiltNorm * 0.82)`).
    - **Velocità**: nei tratti rapidi snellisce progressivamente fino al `48%` (`*(1 - speedNorm * effectiveSpeedW)`), dando scioltezza ai filetti veloci.
-   - **Pennino direzionale (`computeDirectionalNibFactor` & `getPointNibFactor` in `stroke-renderer.js`)**: attivo **solo** per `'pen'`. Valuta la tangente su una corda minima (`5–6 px`) per resistere al micro-jitter e modula lo spessore tra `0.80x` (traversali/ascendenti sottili) e `1.14x` (aste discendenti più piene).
+   - **Pennino direzionale (`computeDirectionalNibFactor` & `getPointNibFactor` in `stroke-renderer.js`)**: attivo **solo** per `'pen'`. Valuta la tangente su una corda minima ampliata (`nibTangentMinSpanPx`: `10 px` Desktop/Android, `11 px` iOS, fino a `6` passi ai lati) per non reagire alle micro-ondulazioni e modula lo spessore tra `0.80x` e `1.14x`.
    - **Rastremazione dinamica attacco/stacco (`computeDynamicExitTaper` in `stroke-renderer.js`)**: attacco morbido (`0.86`, `0.94`) e punta finale rastremata al `pointerup` in base alla velocità di uscita e al calo di pressione sugli ultimi 4 punti (`0.96 -> ~0.38` a stacco rapido).
 2. **Penna (`'marker'`) — Scrittura controllata da appunti**:
    - Usa una curva con **soft-knee** (`(3.6 * mNorm) / (1 + 2.6 * mNorm)`) tra un minimo contenuto (`0.14..0.50x`) e un massimo stabile (`1.12..1.32x`), quasi insensibile a inclinazione (`+4%`) e velocità (`<= -10%`), per garantire tratti leggibili e costanti negli appunti lunghi senza sbalzi eccessivi.
@@ -212,7 +214,7 @@ La famiglia piattaforma è rilevata allo startup in `src/shared/core/platform.js
 |---|---|---|---|
 | **Gain base pressione / Gamma** | `1.0` / nessuna (`1:1`) | `1.54` / gamma `0.94` | `1.12` / nessuna |
 | **Spessore min render (`minRenderWidthPx`)** | `0.22 px` | `0.30 px` | `0.25 px` |
-| **Deduplica coalesced base** | `0.65 px` *(scalata `0.12..0.68 px`)* | `1.15 px` *(scalata `0.12..0.68 px`)* | `0.85 px` *(scalata `0.12..0.68 px`)* |
+| **Deduplica coalesced base** | `0.65 px` *(zoom-in `0.12..0.68`, zoom-out fino `1.65 px`)* | `1.15 px` *(zoom-in `0.12..0.68`, zoom-out fino `1.65 px`)* | `0.85 px` *(zoom-in `0.12..0.68`, zoom-out fino `1.65 px`)* |
 | **`pointerrawupdate`** | Disattivo (`pointermove` + `getCoalescedEvents`) | Disattivo (`pointermove` + `getCoalescedEvents`) | Disattivo (`pointermove` + `getCoalescedEvents`) |
 | **Scale cutoff One Euro live** | `1.00x` | `1.35x` | `1.08x` |
 | **Stabilizzazione atterraggio** | Disattiva (`0`) | `2.6 px` *(solo se filtro `>= 0.5%`)* | `2.0 px` *(solo se filtro `>= 0.5%`)* |

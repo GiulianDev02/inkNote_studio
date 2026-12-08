@@ -2,20 +2,40 @@
 // NON modificare manualmente: viene rigenerato ad ogni `npm run build`.
 
 export const RELEASE_INFO = Object.freeze({
-  "version": "0.5.24",
-  "builtAt": "2026-12-07T14:19:55.441Z",
-  "date": "2026-12-07",
+  "version": "0.5.25",
+  "builtAt": "2026-12-08T10:13:51.675Z",
+  "date": "2026-12-08",
   "currentNotes": [
-    "**Spostamento della rasterizzazione `_cacheCanvas` fuori dal `pointerup` (`ink.js`, `render-worker-client.js`, `render.js`, `stroke-cache.js`)**:",
-    "**Disegno immediato a singola passata su `pointerup`**: in `_renderFinalStroke` (`src/notebook/tools/ink.js`), i tratti definitivi vengono ora disegnati direttamente sul canvas principale con **`renderFullStroke`** (popolando subito `_renderVectorsCache` per il layer HD), eliminando `drawStrokeWithCache` e l'allocazione/rasterizzazione sincrona di `_cacheCanvas` al sollevamento della punta.",
-    "**Flag `skipCacheBuild` per evidenziazioni e post-smoothing**: aggiunta l'opzione `skipCacheBuild` a `redrawPageCanvas`, `drawStrokeWithCache` e `_drawUnifiedHighlighterPass` (`src/notebook/render/render.js`) usata sia dal percorso `highlighter` in `_renderFinalStroke` sia dal callback asincrono di `_postSmoothCache`, riutilizzando le bitmap già pronte senza mai bloccare il main thread con `buildStrokeBitmap`.",
-    "**Pre-warm asincrono in background su `render.worker.js`**: `endInkStroke` accoda `schedulePagePrewarmInWorker` (`src/notebook/render/render-worker-client.js`) con ritardo `180 ms` dopo la fine del tratto (e al completamento di `schedulePostSmoothStrokeInWorker`). Estratto `shouldPrewarmStrokeInWorker` in `src/notebook/render/stroke-cache.js` per saltare i tratti in `_postSmoothPending` e disaccoppiato `_cancelGen` da `_prewarmGen` per preservare la coda della pagina attiva tra pause brevi scartando comunque i risultati in-flight obsoleti.",
-    "**Documentazione, Test & Release `v0.5.24` (`ALGORITMO_SCRITTURA.md`, `render.test.js`, `package.json`, `scripts/sync-release.mjs`)**:",
-    "Aggiornato `ALGORITMO_SCRITTURA.md`, aggiunti test unitari dedicati in `src/notebook/render/render.test.js` e allineata la versione `0.5.24` su Web e Desktop Tauri."
+    "**Fix scala zoom-out, deduplica dura e fusione centroide anti-sovrapposizione (`dedup.js`, `ink.js`)**:",
+    "Risolto il clamp `Math.max(1.0, scale)` in `getZoomAwareDedupMinDistPx` (`src/notebook/tools/filters/dedup.js`): in zoom-out (`scale < 1.0`) la soglia in coordinate pagina scala ora proporzionalmente a `1 / scale` fino al tetto `1.65 px`, evitando l'ingresso di grappoli sub-pixel in memoria.",
+    "Aggiunta la soglia dura di sovrapposizione `getHardOverlapDistPx` (`0.72 * minDist`) e `dedupOrMergeSample`: i punti fisicamente sovrapposti vengono bloccati anche quando la pressione hardware oscilla (`|Δp| >= 0.004`), e i campioni ancora nel batch o nel buffer in attesa di `rAF` vengono fusi in-place tramite `mergeLocalCentroidPoint` a zero allocazioni.",
+    "**Rendering sincronizzato al solo VSync del monitor (`tool-shared.js`)**:",
+    "Rimosso il flush sincrono al superamento di `MAX_BATCH_POINTS = 16` in `scheduleFlush` (`src/notebook/tools/tool-shared.js`): tutti i sottocampioni `getCoalescedEvents()` si accumulano nel buffer e vengono renderizzati rigorosamente una sola volta per tick `requestAnimationFrame` del monitor (e chiusi da `forceFlushNow` al `pointerup`).",
+    "**Stabilizzazione tangente pennino e filtro leggero `tiltX`/`tiltY` (`pen-style.js`, `tool-shared.js`, `stroke-renderer.js`, `desktop.js`, `ios.js`, `android.js`)**:",
+    "Introdotto `createTiltSmoother` (`tauMs = 22 ms`, `O(1)` zero-alloc) in `src/notebook/tools/ink/pen-style.js` e collegato a `_processPointerPoint` per attenuare i gradini discreti `±1–3°` di inclinazione dei digitizer attivi.",
+    "Alzato `nibTangentMinSpanPx` a `10 px` (`desktop.js`, `android.js`) e `11 px` (`ios.js`) ed estesa la ricerca in `getPointNibFactor` (`src/notebook/render/stroke-renderer.js`) fino a `6` passi ai lati per evitare oscillazioni di spessore sulle micro-onde diagonali.",
+    "**Documentazione, Test & Release `v0.5.25` (`ALGORITMO_SCRITTURA.md`, `dedup.test.js`, `pen-style.test.js`, `profiles.test.js`, `package.json`, `scripts/sync-release.mjs`)**:",
+    "Aggiornato `ALGORITMO_SCRITTURA.md`, aggiornati ed estesi i test unitari dedicati e sincronizzata la versione `0.5.25` su Web e Desktop Tauri."
   ],
-  "notesSourceVersion": "0.5.24",
+  "notesSourceVersion": "0.5.25",
   "hasExactChangelog": true,
   "releases": [
+    {
+      "version": "0.5.25",
+      "date": "2026-12-08",
+      "items": [
+        "**Fix scala zoom-out, deduplica dura e fusione centroide anti-sovrapposizione (`dedup.js`, `ink.js`)**:",
+        "Risolto il clamp `Math.max(1.0, scale)` in `getZoomAwareDedupMinDistPx` (`src/notebook/tools/filters/dedup.js`): in zoom-out (`scale < 1.0`) la soglia in coordinate pagina scala ora proporzionalmente a `1 / scale` fino al tetto `1.65 px`, evitando l'ingresso di grappoli sub-pixel in memoria.",
+        "Aggiunta la soglia dura di sovrapposizione `getHardOverlapDistPx` (`0.72 * minDist`) e `dedupOrMergeSample`: i punti fisicamente sovrapposti vengono bloccati anche quando la pressione hardware oscilla (`|Δp| >= 0.004`), e i campioni ancora nel batch o nel buffer in attesa di `rAF` vengono fusi in-place tramite `mergeLocalCentroidPoint` a zero allocazioni.",
+        "**Rendering sincronizzato al solo VSync del monitor (`tool-shared.js`)**:",
+        "Rimosso il flush sincrono al superamento di `MAX_BATCH_POINTS = 16` in `scheduleFlush` (`src/notebook/tools/tool-shared.js`): tutti i sottocampioni `getCoalescedEvents()` si accumulano nel buffer e vengono renderizzati rigorosamente una sola volta per tick `requestAnimationFrame` del monitor (e chiusi da `forceFlushNow` al `pointerup`).",
+        "**Stabilizzazione tangente pennino e filtro leggero `tiltX`/`tiltY` (`pen-style.js`, `tool-shared.js`, `stroke-renderer.js`, `desktop.js`, `ios.js`, `android.js`)**:",
+        "Introdotto `createTiltSmoother` (`tauMs = 22 ms`, `O(1)` zero-alloc) in `src/notebook/tools/ink/pen-style.js` e collegato a `_processPointerPoint` per attenuare i gradini discreti `±1–3°` di inclinazione dei digitizer attivi.",
+        "Alzato `nibTangentMinSpanPx` a `10 px` (`desktop.js`, `android.js`) e `11 px` (`ios.js`) ed estesa la ricerca in `getPointNibFactor` (`src/notebook/render/stroke-renderer.js`) fino a `6` passi ai lati per evitare oscillazioni di spessore sulle micro-onde diagonali.",
+        "**Documentazione, Test & Release `v0.5.25` (`ALGORITMO_SCRITTURA.md`, `dedup.test.js`, `pen-style.test.js`, `profiles.test.js`, `package.json`, `scripts/sync-release.mjs`)**:",
+        "Aggiornato `ALGORITMO_SCRITTURA.md`, aggiornati ed estesi i test unitari dedicati e sincronizzata la versione `0.5.25` su Web e Desktop Tauri."
+      ]
+    },
     {
       "version": "0.5.24",
       "date": "2026-12-07",

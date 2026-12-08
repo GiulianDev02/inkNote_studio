@@ -1,5 +1,17 @@
 # InkNote Studio — Changelog
 
+## v0.5.25 — 2026-12-08
+- **Fix scala zoom-out, deduplica dura e fusione centroide anti-sovrapposizione (`dedup.js`, `ink.js`)**:
+  - Risolto il clamp `Math.max(1.0, scale)` in `getZoomAwareDedupMinDistPx` (`src/notebook/tools/filters/dedup.js`): in zoom-out (`scale < 1.0`) la soglia in coordinate pagina scala ora proporzionalmente a `1 / scale` fino al tetto `1.65 px`, evitando l'ingresso di grappoli sub-pixel in memoria.
+  - Aggiunta la soglia dura di sovrapposizione `getHardOverlapDistPx` (`0.72 * minDist`) e `dedupOrMergeSample`: i punti fisicamente sovrapposti vengono bloccati anche quando la pressione hardware oscilla (`|Δp| >= 0.004`), e i campioni ancora nel batch o nel buffer in attesa di `rAF` vengono fusi in-place tramite `mergeLocalCentroidPoint` a zero allocazioni.
+- **Rendering sincronizzato al solo VSync del monitor (`tool-shared.js`)**:
+  - Rimosso il flush sincrono al superamento di `MAX_BATCH_POINTS = 16` in `scheduleFlush` (`src/notebook/tools/tool-shared.js`): tutti i sottocampioni `getCoalescedEvents()` si accumulano nel buffer e vengono renderizzati rigorosamente una sola volta per tick `requestAnimationFrame` del monitor (e chiusi da `forceFlushNow` al `pointerup`).
+- **Stabilizzazione tangente pennino e filtro leggero `tiltX`/`tiltY` (`pen-style.js`, `tool-shared.js`, `stroke-renderer.js`, `desktop.js`, `ios.js`, `android.js`)**:
+  - Introdotto `createTiltSmoother` (`tauMs = 22 ms`, `O(1)` zero-alloc) in `src/notebook/tools/ink/pen-style.js` e collegato a `_processPointerPoint` per attenuare i gradini discreti `±1–3°` di inclinazione dei digitizer attivi.
+  - Alzato `nibTangentMinSpanPx` a `10 px` (`desktop.js`, `android.js`) e `11 px` (`ios.js`) ed estesa la ricerca in `getPointNibFactor` (`src/notebook/render/stroke-renderer.js`) fino a `6` passi ai lati per evitare oscillazioni di spessore sulle micro-onde diagonali.
+- **Documentazione, Test & Release `v0.5.25` (`ALGORITMO_SCRITTURA.md`, `dedup.test.js`, `pen-style.test.js`, `profiles.test.js`, `package.json`, `scripts/sync-release.mjs`)**:
+  - Aggiornato `ALGORITMO_SCRITTURA.md`, aggiornati ed estesi i test unitari dedicati e sincronizzata la versione `0.5.25` su Web e Desktop Tauri.
+
 ## v0.5.24 — 2026-12-07
 - **Spostamento della rasterizzazione `_cacheCanvas` fuori dal `pointerup` (`ink.js`, `render-worker-client.js`, `render.js`, `stroke-cache.js`)**:
   - **Disegno immediato a singola passata su `pointerup`**: in `_renderFinalStroke` (`src/notebook/tools/ink.js`), i tratti definitivi vengono ora disegnati direttamente sul canvas principale con **`renderFullStroke`** (popolando subito `_renderVectorsCache` per il layer HD), eliminando `drawStrokeWithCache` e l'allocazione/rasterizzazione sincrona di `_cacheCanvas` al sollevamento della punta.

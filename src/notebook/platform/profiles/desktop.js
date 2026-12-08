@@ -39,7 +39,7 @@ export const desktopProfile = Object.freeze({
     redrawActiveStrokeOnOverlay: false,
     redrawActiveMaxPoints: 220,
     redrawActiveMaxPixels: 1_200_000,
-    nibTangentMinSpanPx: 5,
+    nibTangentMinSpanPx: 10,
     scratchMaxDim: 2800,
     maxOverlayDpr: 2.0,
     maxZoomDprBoost: 1.5,

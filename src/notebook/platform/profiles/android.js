@@ -65,7 +65,7 @@ export const androidProfile = Object.freeze({
     jointMinWidthThresholdPx: 0,
     useContinuousRibbon: false,
     redrawActiveStrokeOnOverlay: false,
-    nibTangentMinSpanPx: 5,
+    nibTangentMinSpanPx: 10,
     smoothPressurePass: true,
     scratchMaxDim: 3200,
     maxOverlayDpr: 2.5,

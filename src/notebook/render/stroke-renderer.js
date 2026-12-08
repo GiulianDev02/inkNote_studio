@@ -121,7 +121,7 @@ function getPointNibFactor(pts, idx, tool, minSpanPx = 0) {
   if (minSpanPx > 0) {
     const minSpanSq = minSpanPx * minSpanPx;
     let steps = 0;
-    while (steps < 3 && (i0 > 0 || i1 < n - 1)) {
+    while (steps < 6 && (i0 > 0 || i1 < n - 1)) {
       const dx = pts[i1].x - pts[i0].x;
       const dy = pts[i1].y - pts[i0].y;
       if (dx * dx + dy * dy >= minSpanSq) break;

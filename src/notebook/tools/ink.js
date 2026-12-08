@@ -54,11 +54,13 @@ import {
   getPressureParams,
   cloneInkParams,
   createPressureSmoother,
+  createTiltSmoother,
   resolvePressureNormalizationContext
 } from './ink/pen-style.js';
 import {
   getZoomAwareDedupMinDistPx,
-  shouldDiscardDedupPoint
+  getHardOverlapDistPx,
+  dedupOrMergeSample
 } from './filters/dedup.js';
 import {
   createStrokeStabilizer,
@@ -148,6 +150,10 @@ export function beginInkStroke(point, pageData = null) {
     _syntheticPointCount: hasSyntheticInitial ? 1 : 0,
     _needsOverlayRebase: false,
     _pressureSmoother: createPressureSmoother(initialPt.pressure, {
+      initialTimeStamp: initialPt.timeStamp,
+      dtMsHint: startCaps.pointerMedianDtMs || startCaps.frameMedianDtMs
+    }),
+    _tiltSmoother: createTiltSmoother(initialPt.tiltX, initialPt.tiltY, {
       initialTimeStamp: initialPt.timeStamp,
       dtMsHint: startCaps.pointerMedianDtMs || startCaps.frameMedianDtMs
     }),
@@ -264,6 +270,7 @@ export function moveInkStroke(pageData, e, { fromRawUpdate = false } = {}) {
       refreshTier: cachedCaps.refreshTier,
       scale: viewport.scale
     });
+    const hardMinDist = getHardOverlapDistPx(minDist);
 
     const strokePts = state.currentStroke.points;
     const lastStrokePt = strokePts && strokePts.length > 0 ? strokePts[strokePts.length - 1] : null;
@@ -277,15 +284,15 @@ export function moveInkStroke(pageData, e, { fromRawUpdate = false } = {}) {
       }
       if (minDist > 0) {
         if (points.length > 0) {
-          if (shouldDiscardDedupPoint(points[points.length - 1], pt, minDist)) {
+          if (dedupOrMergeSample(points[points.length - 1], pt, minDist, { allowMerge: true, hardMinDist })) {
             continue;
           }
         } else if (pending.length > 0 && !(state.currentStroke._pendingInitialPressure && !pt._pressureFallback)) {
-          if (shouldDiscardDedupPoint(pending[pending.length - 1], pt, minDist)) {
+          if (dedupOrMergeSample(pending[pending.length - 1], pt, minDist, { allowMerge: true, hardMinDist })) {
             continue;
           }
         } else if (lastStrokePt && !(state.currentStroke._pendingInitialPressure && !pt._pressureFallback)) {
-          if (shouldDiscardDedupPoint(lastStrokePt, pt, minDist)) {
+          if (dedupOrMergeSample(lastStrokePt, pt, minDist, { allowMerge: false, hardMinDist })) {
             continue;
           }
         }

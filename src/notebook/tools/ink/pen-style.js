@@ -450,6 +450,72 @@ export function createPressureSmoother(initialPressure = 0.5, {
 }
 
 /**
+ * Filtro temporale O(1) leggero per `tiltX` / `tiltY` (gradi):
+ * attenua i gradini discreti ±1–3° del digitizer (Surface MPP / stili attivi)
+ * che causano oscillazioni di spessore su Stilografica e Matita, senza introdurre
+ * ritardo percettibile nello shading intenzionale (`tauMs` ~ 22 ms).
+ */
+export function createTiltSmoother(initialTiltX = 0, initialTiltY = 0, {
+  tauMs = 22,
+  initialTimeStamp = 0,
+  dtMsHint = null
+} = {}) {
+  let lastTiltX = Number.isFinite(initialTiltX) ? initialTiltX : 0;
+  let lastTiltY = Number.isFinite(initialTiltY) ? initialTiltY : 0;
+  let lastRawTs = Number.isFinite(initialTimeStamp) && initialTimeStamp > 0 ? initialTimeStamp : 0;
+  let observedDtMs = (Number.isFinite(dtMsHint) && dtMsHint >= 2 && dtMsHint <= 48) ? dtMsHint : 8.33;
+  const out = { tiltX: lastTiltX, tiltY: lastTiltY };
+
+  return {
+    filterTilt(rawPoint, { dtMs = null } = {}) {
+      const rawTx = rawPoint && Number.isFinite(rawPoint.tiltX) ? rawPoint.tiltX : 0;
+      const rawTy = rawPoint && Number.isFinite(rawPoint.tiltY) ? rawPoint.tiltY : 0;
+
+      const ts = rawPoint && Number.isFinite(rawPoint.timeStamp) ? rawPoint.timeStamp : 0;
+      let effectiveDtMs;
+      if (Number.isFinite(dtMs) && dtMs > 0) {
+        effectiveDtMs = _clamp(dtMs, 2, 48);
+        if (ts > 0) {
+          if (lastRawTs > 0 && ts > lastRawTs) {
+            observedDtMs = observedDtMs * 0.7 + _clamp(ts - lastRawTs, 2, 34) * 0.3;
+          }
+          lastRawTs = ts;
+        }
+      } else {
+        let rawDtMs;
+        if (ts > 0 && lastRawTs > 0 && ts > lastRawTs) {
+          rawDtMs = ts - lastRawTs;
+          observedDtMs = observedDtMs * 0.7 + _clamp(rawDtMs, 2, 34) * 0.3;
+        } else {
+          rawDtMs = observedDtMs;
+        }
+        effectiveDtMs = _clamp(rawDtMs * 0.75 + observedDtMs * 0.25, 2, 48);
+        if (ts > 0) lastRawTs = ts;
+      }
+
+      if (rawTx === 0 && rawTy === 0 && lastTiltX === 0 && lastTiltY === 0) {
+        out.tiltX = 0;
+        out.tiltY = 0;
+        return out;
+      }
+
+      if (!(tauMs > 0)) {
+        lastTiltX = rawTx;
+        lastTiltY = rawTy;
+      } else {
+        const w = 1 - Math.exp(-Math.max(1, effectiveDtMs) / tauMs);
+        lastTiltX = lastTiltX * (1 - w) + rawTx * w;
+        lastTiltY = lastTiltY * (1 - w) + rawTy * w;
+      }
+
+      out.tiltX = Math.round(lastTiltX * 100) / 100;
+      out.tiltY = Math.round(lastTiltY * 100) / 100;
+      return out;
+    }
+  };
+}
+
+/**
  * Estrae tiltX/tiltY in gradi da un PointerEvent, con fallback a
  * `altitudeAngle`/`azimuthAngle` (iPadOS WebKit / alcuni stili Android).
  */
