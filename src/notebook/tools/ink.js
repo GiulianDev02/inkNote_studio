@@ -32,6 +32,7 @@ import {
 } from '../render/render.js';
 import {
   getStrokeBBox,
+  invalidateStrokeBBox,
   invalidateStrokePacked,
   setNonEnumerable
 } from '../render/stroke-geometry.js';
@@ -66,6 +67,7 @@ import {
   createStrokeStabilizer,
   shouldSuspendPredictionForLazyString
 } from './filters/live-stabilizer.js';
+import { applyBaseGaussianFilterInPlace } from './filters/post-smoothing.js';
 import { finalizeScribble } from './scribble.js';
 import { pushHistory } from '../history/history.js';
 import { scheduleSave } from '../../shared/persistence/autosave.js';
@@ -77,11 +79,7 @@ import {
   pushPointsToBatch, getPendingBatchPoints, scheduleFlush,
   isPredictionSupported, drawPredictions, clearLineHoldTimer
 } from './tool-shared.js';
-import {
-  extractPointerEventsBatch,
-  filterUnseenPointerMoveEvents,
-  markRawPointerUpdateProcessed
-} from './raw-pointer-helpers.js';
+import { extractPointerEventsBatch } from './raw-pointer-helpers.js';
 
 function _ensureStrokePressureContext(stroke, preloadedParams = null, preloadedCaps = null) {
   const params = preloadedParams || getPressureParams();
@@ -213,9 +211,8 @@ export function beginInkStroke(point, pageData = null) {
   }
 }
 
-export function moveInkStroke(pageData, e, { fromRawUpdate = false } = {}) {
+export function moveInkStroke(pageData, e) {
   if (state.pendingShape) {
-    if (fromRawUpdate) return;
     const rawPoint = getCanvasCoords(e, pageData.canvas);
     const ps = state.pendingShape;
     if (Array.isArray(ps.basePoints) && ps.center && ps.holdAnchor) {
@@ -250,14 +247,7 @@ export function moveInkStroke(pageData, e, { fromRawUpdate = false } = {}) {
   }
 
   if (!state.currentStroke) return;
-  const rawEvents = extractPointerEventsBatch(e);
-  const events = fromRawUpdate
-    ? rawEvents
-    : filterUnseenPointerMoveEvents(rawEvents, state.currentStroke);
-
-  if (fromRawUpdate) {
-    markRawPointerUpdateProcessed(state.currentStroke, rawEvents, e);
-  }
+  const events = extractPointerEventsBatch(e);
 
   let cachedProfile = null;
   let cachedCaps = null;
@@ -306,11 +296,8 @@ export function moveInkStroke(pageData, e, { fromRawUpdate = false } = {}) {
   }
 
   if (e.pointerType === 'pen' && !state.scribbleMode) {
-    if (
-      fromRawUpdate ||
-      (state.lazyString && shouldSuspendPredictionForLazyString(state.stabilization, viewport.scale, state.platform?.family))
-    ) {
-      if (!fromRawUpdate && pageData._lastPredBBox) {
+    if (state.lazyString && shouldSuspendPredictionForLazyString(state.stabilization, viewport.scale, state.platform?.family)) {
+      if (pageData._lastPredBBox) {
         clearPredictions(pageData);
       }
       return;
@@ -393,6 +380,12 @@ export function endInkStroke(pageData) {
       if (detectReleaseShapeOrSymbol(stroke, pageData, extraStrokes)) {
         snapped = true;
       }
+    }
+  }
+
+  if (!snapped && stroke.tool !== 'highlighter' && pts.length >= 4) {
+    if (applyBaseGaussianFilterInPlace(pts, { captureScale: stroke.captureScale })) {
+      invalidateStrokeBBox(stroke);
     }
   }
 

@@ -1,5 +1,14 @@
 # InkNote Studio — Changelog
 
+## v0.5.26 — 2026-12-08
+- **Rimozione definitiva di `useRawPointerUpdate` / `pointerrawupdate` (`desktop.js`, `dispatcher.js`, `raw-pointer-helpers.js`, `ink.js`, `tool-shared.js`)**:
+  - Eliminati il flag `useRawPointerUpdate`, il listener `pointerrawupdate` / `handlePointerRawUpdate`, `_useRawPointerUpdate`, `shouldUseRawPointerUpdate`, `markRawPointerUpdateProcessed`, `filterUnseenPointerMoveEvents` e il ramo `fromRawUpdate` in `moveInkStroke`: la cattura resta unificata sul solo `pointermove` + `getCoalescedEvents()` sincronizzato al `rAF` del monitor.
+- **Opzione B — Micro-filtro gaussiano mobile base `O(n)` con supporto `stroke.captureScale` (`post-smoothing.js`, `ink.js`)**:
+  - Introdotto `applyBaseGaussianFilterInPlace` in `src/notebook/tools/filters/post-smoothing.js` (buffer `Float64Array` riutilizzabili a zero allocazioni) eseguito una sola volta in `endInkStroke` prima di `_renderFinalStroke` sui tratti a mano libera (escluse forme snappate ed evidenziatore).
+  - A zoom normale/zoom-in applica una micro-pulizia conservativa (`sigmaArc ~ 1.85 px`, spostamento max `<= 0.52 px`) contro le onde periodiche diagonali MPP proteggendo angoli acuti e occhielli; in zoom-out (`stroke.captureScale < 1.0`) scala finestra, blending e corda anti-angolo con `1 / captureScale` per eliminare gli zig-zag da quantizzazione prima del salvataggio e dello zoom-in HD.
+- **Documentazione, Test & Release `v0.5.26` (`ALGORITMO_SCRITTURA.md`, `post-smoothing.test.js`, `raw-pointer-helpers.test.js`, `profiles.test.js`, `package.json`, `scripts/sync-release.mjs`)**:
+  - Aggiornato `ALGORITMO_SCRITTURA.md`, aggiornati ed estesi i test unitari dedicati e sincronizzata la versione `0.5.26` su Web e Desktop Tauri.
+
 ## v0.5.25 — 2026-12-08
 - **Fix scala zoom-out, deduplica dura e fusione centroide anti-sovrapposizione (`dedup.js`, `ink.js`)**:
   - Risolto il clamp `Math.max(1.0, scale)` in `getZoomAwareDedupMinDistPx` (`src/notebook/tools/filters/dedup.js`): in zoom-out (`scale < 1.0`) la soglia in coordinate pagina scala ora proporzionalmente a `1 / scale` fino al tetto `1.65 px`, evitando l'ingresso di grappoli sub-pixel in memoria.

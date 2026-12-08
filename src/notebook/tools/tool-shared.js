@@ -41,10 +41,6 @@ import { resetPointPool, seedLastValidPenPressure } from './pointer-utils.js';
 // Hold-to-snap stile GoodNotes SOLO per forme geometriche (cerchi, ellissi, rettangoli, triangoli)
 const HOLD_SNAP_DELAY_MS = 320;
 
-// pointerrawupdate disabilitato sui profili attivi (compreso desktop/Surface):
-// la pipeline usa pointermove + getCoalescedEvents() con bridgePoints su predictionCanvas.
-export const _useRawPointerUpdate = false;
-
 let _holdSnapTimer = null;
 let _holdPageData = null;
 

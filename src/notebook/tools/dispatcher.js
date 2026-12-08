@@ -21,7 +21,6 @@ import {
 import {
   pushPointsToBatch, forceFlushNow, cancelFlush, clearLineHoldTimer
 } from './tool-shared.js';
-import { shouldUseRawPointerUpdate } from './raw-pointer-helpers.js';
 import {
   classifyPointerCancelAction,
   shouldSuppressPasteContextMenu
@@ -140,13 +139,6 @@ export function attachPointerListeners(pageData) {
     if (!pageData.canvas) return;
     handlePointerMove(e, pageData);
   }, { passive: false });
-
-  if (shouldUseRawPointerUpdate(getDeviceProfile(state.platform?.family))) {
-    target.addEventListener('pointerrawupdate', (e) => {
-      if (!pageData.canvas) return;
-      handlePointerRawUpdate(e, pageData);
-    }, { passive: true });
-  }
 
   target.addEventListener('pointerup', (e) => {
     _markPenActivity(e);
@@ -444,27 +436,6 @@ export function handlePointerMove(e, pageData) {
   }
   if (!state.currentStroke) return;
   moveInkStroke(pageData, e);
-}
-
-export function handlePointerRawUpdate(e, pageData) {
-  if (!pageData || !pageData.canvas) return;
-  if (!state.isDrawing || !state.currentStroke || state.pendingShape || state.scribbleMode) return;
-  if (e.pointerId !== state.currentPointerId) return;
-  if (viewport.isPanning || viewport.isPinching) return;
-  if (state._penEraserActive ||
-      state.activeTool === 'eraser' ||
-      state.activeTool === 'lasso' ||
-      state.activeTool === 'text') {
-    return;
-  }
-  const isPenLike = e.pointerType === 'pen' || e.pointerType === 'eraser';
-  if (state.palmRejection && !isPenLike) return;
-
-  const profile = getDeviceProfile(state.platform?.family);
-  if (!shouldUseRawPointerUpdate(profile)) return;
-  if (profile.input.shouldIgnoreUnpressedPenMove(e, state)) return;
-
-  moveInkStroke(pageData, e, { fromRawUpdate: true });
 }
 
 export function handlePointerUp(e, pageData) {
