@@ -7,7 +7,8 @@
 import { state, viewport } from '../../shared/core/state.js';
 import {
   getDeviceProfile,
-  getPenCapabilities
+  getPenCapabilities,
+  getAdaptiveSampleBudget
 } from '../platform/profiles/index.js';
 import { SHAPE_CAPABLE_TOOLS, isPaperDark, sliderToBaseSize } from '../render/canvas-helpers.js';
 import { emit } from '../../shared/core/events.js';
@@ -73,6 +74,7 @@ import {
   shouldSuspendPredictionForLazyString
 } from './filters/live-stabilizer.js';
 import { applyBaseGaussianFilterInPlace } from './filters/post-smoothing.js';
+import { createLiveInkPipeline } from '../ink-engine/live-pipeline.js';
 import { finalizeScribble } from './scribble.js';
 import { pushHistory } from '../history/history.js';
 import { scheduleSave } from '../../shared/persistence/autosave.js';
@@ -85,6 +87,8 @@ import {
   isPredictionSupported, drawPredictions, clearLineHoldTimer
 } from './tool-shared.js';
 import { extractPointerEventsBatch } from './raw-pointer-helpers.js';
+
+const _moveBridgeScratch = [];
 
 function _ensureStrokePressureContext(stroke, preloadedParams = null, preloadedCaps = null) {
   const params = preloadedParams || getPressureParams();
@@ -205,6 +209,28 @@ export function beginInkStroke(point, pageData = null) {
     tiltX: point.tiltX, tiltY: point.tiltY, speed: 0, pointerType: point.pointerType,
     timeStamp: point.timeStamp || 0
   };
+  const pressureSmoother = createPressureSmoother(initialPt.pressure, {
+    initialTimeStamp: initialPt.timeStamp,
+    dtMsHint: startCaps.pointerMedianDtMs || startCaps.frameMedianDtMs
+  });
+  const tiltSmoother = createTiltSmoother(initialPt.tiltX, initialPt.tiltY, {
+    initialTimeStamp: initialPt.timeStamp,
+    dtMsHint: startCaps.pointerMedianDtMs || startCaps.frameMedianDtMs
+  });
+  const stabilizer = createStrokeStabilizer(initialPt, {
+    platform: state.platform.family,
+    dtMsHint: startCaps.pointerMedianDtMs || startCaps.frameMedianDtMs
+  });
+  const pipeline = createLiveInkPipeline({
+    initialPoint: point,
+    platform: state.platform.family,
+    caps: startCaps,
+    pointerType: point.pointerType,
+    stabilizer,
+    pressureSmoother,
+    tiltSmoother
+  });
+
   state.currentStroke = {
     tool: state.activeTool,
     color: state.currentColor,
@@ -226,18 +252,9 @@ export function beginInkStroke(point, pageData = null) {
     _hasSeenRealPressure: point.pointerType === 'pen' && !hasSyntheticInitial,
     _syntheticPointCount: hasSyntheticInitial ? 1 : 0,
     _needsOverlayRebase: false,
-    _pressureSmoother: createPressureSmoother(initialPt.pressure, {
-      initialTimeStamp: initialPt.timeStamp,
-      dtMsHint: startCaps.pointerMedianDtMs || startCaps.frameMedianDtMs
-    }),
-    _tiltSmoother: createTiltSmoother(initialPt.tiltX, initialPt.tiltY, {
-      initialTimeStamp: initialPt.timeStamp,
-      dtMsHint: startCaps.pointerMedianDtMs || startCaps.frameMedianDtMs
-    }),
-    _stabilizer: createStrokeStabilizer(initialPt, {
-      platform: state.platform.family,
-      dtMsHint: startCaps.pointerMedianDtMs || startCaps.frameMedianDtMs
-    }),
+    _pressureSmoother: pressureSmoother,
+    _tiltSmoother: tiltSmoother,
+    _stabilizer: stabilizer,
     _drawnIdx: 0,
     _lastSnapCheck: 0,
     points: [{
@@ -246,6 +263,8 @@ export function beginInkStroke(point, pageData = null) {
       timeStamp: point.timeStamp || 0
     }]
   };
+  setNonEnumerable(state.currentStroke, '_pipeline', pipeline);
+  setNonEnumerable(state.currentStroke, '_liveMicroSmoothed', false);
   _ensureStrokePressureContext(state.currentStroke, startInkParams, startCaps);
 
   if (pageData && pageData.overlayCtx) {
@@ -335,10 +354,22 @@ export function moveInkStroke(pageData, e) {
   if (events.length > 0) {
     cachedProfile = getDeviceProfile(state.platform?.family);
     cachedCaps = getPenCapabilities();
-    const minDist = getZoomAwareDedupMinDistPx(cachedProfile, {
+    const zoomMinDist = getZoomAwareDedupMinDistPx(cachedProfile, {
       refreshTier: cachedCaps.refreshTier,
       scale: viewport.scale
     });
+    const budget = getAdaptiveSampleBudget({
+      profile: cachedProfile,
+      caps: cachedCaps,
+      scale: viewport.scale,
+      dpr: pageData?.dpr || state.platform?.dpr || 1
+    });
+    const stabLevel = state.currentStroke.stabilization != null
+      ? state.currentStroke.stabilization
+      : (state.stabilization ?? 0.30);
+    const minDist = (stabLevel >= 0.005 || budget.perfTier === 'low')
+      ? Math.max(zoomMinDist, Math.min(viewport.scale < 1.0 ? 1.65 : 0.95, budget.minStepPagePx * 0.78))
+      : zoomMinDist;
     const hardMinDist = getHardOverlapDistPx(minDist);
 
     const strokePts = state.currentStroke.points;
@@ -384,17 +415,24 @@ export function moveInkStroke(pageData, e) {
 
     const predicted = isPredictionSupported(e) ? e.getPredictedEvents() : null;
     const pending = getPendingBatchPoints();
+    const pipeline = state.currentStroke._pipeline;
+    let bridgePoints = pending;
+    if (pipeline && typeof pipeline.fillBridgePoints === 'function' && pipeline.hasLookahead()) {
+      pipeline.fillBridgePoints(_moveBridgeScratch);
+      for (let i = 0; i < pending.length; i++) _moveBridgeScratch.push(pending[i]);
+      bridgePoints = _moveBridgeScratch;
+    }
     const latestStrokePt = state.currentStroke?.points?.length
       ? state.currentStroke.points[state.currentStroke.points.length - 1]
       : null;
     const hasPredicted = Array.isArray(predicted) && predicted.length > 0;
-    const hasVisibleBridge = pending.length > 0 &&
+    const hasVisibleBridge = bridgePoints.length > 0 &&
       latestStrokePt &&
-      (pending.length >= 2 ||
-        fastHypot(pending[pending.length - 1].x - latestStrokePt.x, pending[pending.length - 1].y - latestStrokePt.y) >= 0.75);
+      (bridgePoints.length >= 2 ||
+        fastHypot(bridgePoints[bridgePoints.length - 1].x - latestStrokePt.x, bridgePoints[bridgePoints.length - 1].y - latestStrokePt.y) >= 0.75);
     if (hasPredicted || hasVisibleBridge) {
       const rect = getCanvasRect(pageData.canvas);
-      drawPredictions(pageData, hasPredicted ? predicted : [], rect, pending, {
+      drawPredictions(pageData, hasPredicted ? predicted : [], rect, bridgePoints, {
         profile: cachedProfile,
         caps: cachedCaps,
         pressureCtx: cachedPressureCtx || state.currentStroke._pressureNormCtx || null,
@@ -433,7 +471,22 @@ export function endInkStroke(pageData) {
   const stroke = state.currentStroke;
   const pts = stroke.points;
 
-  if (stroke.lazyString && pts.length >= 2 && stroke._stabilizer && typeof stroke._stabilizer.flushTail === 'function') {
+  if (stroke._pipeline && typeof stroke._pipeline.flushPending === 'function') {
+    const flushedPts = stroke._pipeline.flushPending({
+      lazyString: Boolean(stroke.lazyString),
+      stabilization: stroke.stabilization != null ? stroke.stabilization : state.stabilization,
+      scale: viewport.scale,
+      lastCommittedPoint: pts[pts.length - 1]
+    });
+    for (let i = 0; i < flushedPts.length; i++) {
+      pts.push(flushedPts[i]);
+    }
+    if (stroke._pipeline.hasLiveMicroSmoothed()) {
+      setNonEnumerable(stroke, '_liveMicroSmoothed', true);
+    }
+    setNonEnumerable(stroke, '_soaBuffer', stroke._pipeline.soa.exportPackedData());
+    setNonEnumerable(stroke, '_pipeline', null);
+  } else if (stroke.lazyString && pts.length >= 2 && stroke._stabilizer && typeof stroke._stabilizer.flushTail === 'function') {
     const tailPts = stroke._stabilizer.flushTail({
       lazyString: true,
       stabilization: stroke.stabilization != null ? stroke.stabilization : state.stabilization,
@@ -462,7 +515,7 @@ export function endInkStroke(pageData) {
     }
   }
 
-  if (!snapped && stroke.tool !== 'highlighter' && pts.length >= 4) {
+  if (!snapped && stroke.tool !== 'highlighter' && pts.length >= 4 && !stroke._liveMicroSmoothed) {
     if (applyBaseGaussianFilterInPlace(pts, { captureScale: stroke.captureScale })) {
       invalidateStrokeBBox(stroke);
     }

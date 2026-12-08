@@ -4,8 +4,10 @@ import assert from 'node:assert/strict';
 import {
   classifyRefreshTier,
   classifyPressureResolution,
+  classifyDevicePerfTier,
   createPenCapabilityTracker,
   getAdaptiveDedupMinDistPx,
+  getAdaptiveSampleBudget,
   mergeLocalCentroidPoint,
   getAdaptivePressureTauMs,
   getAdaptivePredictionDpr,
@@ -248,6 +250,37 @@ describe('platform capabilities: refresh tier, dynamic vs flat pressure, hover &
     const wrappedSnap = tracker.getSnapshot({ force: true });
     assert.equal(wrappedSnap.refreshTier, 'standard');
     assert.ok(Math.abs(wrappedSnap.frameMedianDtMs - 16.67) < 0.01);
+  });
+
+  it('classifies device perfTier and scales adaptive sample budgets across DPR, zoom, and old devices', () => {
+    assert.equal(classifyDevicePerfTier({ frameMedianDtMs: 8.33, refreshTier: 'promotion' }), 'high');
+    assert.equal(classifyDevicePerfTier({ frameMedianDtMs: 16.67, hardwareConcurrency: 8 }), 'balanced');
+    assert.equal(classifyDevicePerfTier({ frameMedianDtMs: 25.0, hardwareConcurrency: 4 }), 'low');
+    assert.equal(classifyDevicePerfTier({ hardwareConcurrency: 4, deviceDpr: 1.5 }), 'low');
+
+    const lowBudget = getAdaptiveSampleBudget({
+      profile: androidProfile,
+      caps: { perfTier: 'low', refreshTier: 'standard', hasDynamicPressure: true, hasTilt: true },
+      scale: 1.0,
+      dpr: 1.5
+    });
+    const highBudget = getAdaptiveSampleBudget({
+      profile: iosProfile,
+      caps: { perfTier: 'high', refreshTier: 'promotion', hasDynamicPressure: true, hasTilt: true },
+      scale: 1.0,
+      dpr: 2.0
+    });
+    const zoomOutBudget = getAdaptiveSampleBudget({
+      profile: desktopProfile,
+      caps: { perfTier: 'balanced', refreshTier: 'standard', hasDynamicPressure: true, hasTilt: true },
+      scale: 0.4,
+      dpr: 1.5
+    });
+
+    assert.ok(lowBudget.minStepPagePx > highBudget.minStepPagePx, 'low-perf device keeps larger sample spacing to cut point count');
+    assert.ok(lowBudget.collinearTolPagePx > highBudget.collinearTolPagePx);
+    assert.ok(zoomOutBudget.minStepPagePx > highBudget.minStepPagePx);
+    assert.ok(zoomOutBudget.maxMergedSpanPx > highBudget.maxMergedSpanPx);
   });
 });
 

@@ -33,8 +33,12 @@ import {
 } from '../platform/profiles/index.js';
 import { checkForScribble, drawScribbleSegment } from './scribble.js';
 import { trySnapLineDuringDraw, trySnapGeometricShapeDuringDraw } from './shapes/shapes.js';
-import { createStrokeStabilizer } from './filters/live-stabilizer.js';
+import {
+  createStrokeStabilizer,
+  shouldSuspendPredictionForLazyString
+} from './filters/live-stabilizer.js';
 import { createPressureSmoother, createTiltSmoother } from './ink/pen-style.js';
+import { createLiveInkPipeline } from '../ink-engine/live-pipeline.js';
 import { getHoldMoveTolerancePx } from './shapes/line-snap.js';
 import { resetPointPool, seedLastValidPenPressure } from './pointer-utils.js';
 
@@ -63,6 +67,19 @@ function _hasHoldSnapEnabled() {
   return state.snapLines !== false || _hasGeometricHoldShapesEnabled();
 }
 
+function _flushLookaheadForSnap(stroke) {
+  if (!stroke || !stroke._pipeline || !stroke._pipeline.hasLookahead()) return;
+  const flushed = stroke._pipeline.flushPending({
+    lazyString: false,
+    stabilization: stroke.stabilization != null ? stroke.stabilization : state.stabilization,
+    scale: viewport.scale,
+    lastCommittedPoint: stroke.points[stroke.points.length - 1]
+  });
+  for (let i = 0; i < flushed.length; i++) {
+    stroke.points.push(flushed[i]);
+  }
+}
+
 function _armShapeHoldTimer(pageData, stroke, delayMs) {
   clearLineHoldTimer();
   _holdPageData = pageData;
@@ -73,6 +90,7 @@ function _armShapeHoldTimer(pageData, stroke, delayMs) {
     if (!targetPage || !state.isDrawing || state.pendingShape || state.scribbleMode) return;
     if (state.currentStroke !== stroke) return;
     if (!_hasHoldSnapEnabled() || !SHAPE_CAPABLE_TOOLS.includes(state.activeTool)) return;
+    _flushLookaheadForSnap(stroke);
     const pts = stroke.points;
     if (!pts || pts.length < 4) return;
     if (state.snapLines !== false && trySnapLineDuringDraw(targetPage, stroke)) {
@@ -109,118 +127,47 @@ export function getPendingBatchPoints() {
   return _activeBuffer;
 }
 
-const _stabResultScratch = {
-  accepted: false,
-  x: 0,
-  y: 0,
-  pressure: 0.5,
-  distFromAccepted: 0,
-  dtMs: 16.67
-};
+const _postFlushBridgeScratch = [];
 
-function _processPointerPoint(rawPoint, pageData) {
-  if (state.pendingShape) return;
-  if (!state.currentStroke || !state.isDrawing) return;
-  const stroke = state.currentStroke;
-
+function _ensureStrokeLivePipeline(stroke, rawPoint) {
+  if (stroke._pipeline) return stroke._pipeline;
+  const firstPt = stroke.points[0] || rawPoint;
+  const caps = getPenCapabilities();
   if (!stroke._pressureSmoother) {
-    const firstPt = stroke.points[0] || rawPoint;
-    const caps = getPenCapabilities();
     stroke._pressureSmoother = createPressureSmoother(firstPt.pressure, {
       initialTimeStamp: firstPt.timeStamp,
       dtMsHint: caps.pointerMedianDtMs || caps.frameMedianDtMs
     });
   }
-
   if (!stroke._stabilizer) {
-    const firstPt = stroke.points[0] || rawPoint;
-    const caps = getPenCapabilities();
     stroke._stabilizer = createStrokeStabilizer(firstPt, {
       platform: state.platform.family,
       dtMsHint: caps.pointerMedianDtMs || caps.frameMedianDtMs
     });
   }
-
   if (!stroke._tiltSmoother) {
-    const firstPt = stroke.points[0] || rawPoint;
-    const caps = getPenCapabilities();
     stroke._tiltSmoother = createTiltSmoother(firstPt.tiltX, firstPt.tiltY, {
       initialTimeStamp: firstPt.timeStamp,
       dtMsHint: caps.pointerMedianDtMs || caps.frameMedianDtMs
     });
   }
-
-  if (rawPoint.pointerType === 'pen' && !rawPoint._pressureFallback) {
-    stroke._hasSeenRealPressure = true;
-  }
-
-  // iPadOS Apple Pencil a volte emette pressure=0 sul pointerdown iniziale prima
-  // del primo valore reale su pointermove: sostituisce retroattivamente il fallback 0.28
-  // per evitare il pallino spesso in testa ai tratti leggeri.
-  if (stroke._pendingInitialPressure && rawPoint.pointerType === 'pen' && !rawPoint._pressureFallback) {
-    const synCount = Math.min(stroke.points.length, stroke._syntheticPointCount || 1);
-    for (let i = 0; i < synCount; i++) {
-      stroke.points[i].pressure = rawPoint.pressure;
-    }
-    stroke._pendingInitialPressure = false;
-    stroke._syntheticPointCount = 0;
-    if (typeof stroke._pressureSmoother.seedInitialPressure === 'function') {
-      stroke._pressureSmoother.seedInitialPressure(rawPoint.pressure);
-    }
-    seedLastValidPenPressure(rawPoint.pressure);
-    invalidateStrokeLiveWidths(stroke);
-    if ((stroke._drawnIdx || 0) > 0) {
-      stroke._needsOverlayRebase = true;
-    } else if (stroke.points.length >= 1 && pageData && pageData.overlayCtx) {
-      stroke._initialDotDirty = true;
-    }
-  }
-
-  const filt = stroke._stabilizer.filterPoint(rawPoint, {
-    stabilization: state.stabilization,
-    scale: viewport.scale,
-    lazyString: stroke.lazyString !== undefined ? !!stroke.lazyString : !!state.lazyString,
-    out: _stabResultScratch
+  const pipeline = createLiveInkPipeline({
+    initialPoint: firstPt,
+    platform: state.platform.family,
+    caps,
+    pointerType: firstPt.pointerType || 'pen',
+    stabilizer: stroke._stabilizer,
+    pressureSmoother: stroke._pressureSmoother,
+    tiltSmoother: stroke._tiltSmoother
   });
-  const smoothedPressure = stroke._pressureSmoother.filterPressure(rawPoint, {
-    pressureSmoothing: stroke.pressureSmoothing != null
-      ? stroke.pressureSmoothing
-      : (state.pressureSmoothing ?? 0),
-    dtMs: filt.dtMs
-  });
-  const smoothedTilt = stroke._tiltSmoother.filterTilt(rawPoint, {
-    dtMs: filt.dtMs
-  });
-  if (!filt.accepted) return;
+  setNonEnumerable(stroke, '_pipeline', pipeline);
+  return pipeline;
+}
 
-  const prevSmoothed = stroke.points[stroke.points.length - 1];
-  let speedPx = 0;
-  if (prevSmoothed) {
-    const dist = filt.distFromAccepted;
-    const rawDt = filt.dtMs || 8.33;
-    const instantSpeed = (dist / Math.max(2, rawDt)) * 16.67;
-    const ema = stroke._emaSpeed !== undefined
-      ? stroke._emaSpeed * 0.65 + instantSpeed * 0.35
-      : instantSpeed;
-    stroke._emaSpeed = ema;
-    speedPx = ema;
-  }
-  if (rawPoint.timeStamp > 0) stroke._lastPointTs = rawPoint.timeStamp;
-
-  const smoothedPoint = {
-    x: filt.x,
-    y: filt.y,
-    pressure: rawPoint.pointerType === 'pen' ? smoothedPressure : rawPoint.pressure,
-    tiltX: smoothedTilt.tiltX,
-    tiltY: smoothedTilt.tiltY,
-    speed: speedPx,
-    pointerType: rawPoint.pointerType,
-    timeStamp: rawPoint.timeStamp || 0
-  };
-  stroke.points.push(smoothedPoint);
-  const profile = getDeviceProfile(state.platform?.family);
-  const rawLandingRadius = profile.input.landingStabilizePx || 0;
+function _appendCommittedPoint(stroke, committedPt, pageData, profile) {
+  stroke.points.push(committedPt);
   const stabLevel = stroke.stabilization != null ? stroke.stabilization : (state.stabilization ?? 0);
+  const rawLandingRadius = profile.input.landingStabilizePx || 0;
   const landingRadius = stabLevel >= 0.005
     ? rawLandingRadius * Math.min(1, stabLevel / 0.25)
     : 0;
@@ -239,33 +186,31 @@ function _processPointerPoint(rawPoint, pageData) {
         p0.x = p1.x - ux * back;
         p0.y = p1.y - uy * back;
         p0.pressure = p1.pressure;
+        stroke._pipeline?.syncCommittedAt?.(0, p0);
         stroke._pathLen = fastHypot(p1.x - p0.x, p1.y - p0.y) + d12;
         stroke._needsOverlayRebase = true;
         invalidateStrokeLiveWidths(stroke);
       }
     }
   }
-  if (stroke._pendingInitialPressure && rawPoint.pointerType === 'pen' && rawPoint._pressureFallback) {
-    stroke._syntheticPointCount = (stroke._syntheticPointCount || 1) + 1;
-  }
   if (stroke._pathLen === undefined) stroke._pathLen = 0;
   if (stroke.points.length >= 2) {
     const prev = stroke.points[stroke.points.length - 2];
-    stroke._pathLen += fastHypot(smoothedPoint.x - prev.x, smoothedPoint.y - prev.y);
+    stroke._pathLen += fastHypot(committedPt.x - prev.x, committedPt.y - prev.y);
   }
 
   // Aggiorna ancora "hold" solo se la punta filtrata si sposta oltre la tolleranza zoom-aware
   const holdTol = getHoldMoveTolerancePx(viewport.scale, state.platform?.family);
   if (stroke._holdAnchorX === undefined) {
-    stroke._holdAnchorX = smoothedPoint.x;
-    stroke._holdAnchorY = smoothedPoint.y;
+    stroke._holdAnchorX = committedPt.x;
+    stroke._holdAnchorY = committedPt.y;
     stroke._lastMoveTime = performance.now();
   } else {
-    const hdx = smoothedPoint.x - stroke._holdAnchorX;
-    const hdy = smoothedPoint.y - stroke._holdAnchorY;
+    const hdx = committedPt.x - stroke._holdAnchorX;
+    const hdy = committedPt.y - stroke._holdAnchorY;
     if (fastHypot(hdx, hdy) > holdTol) {
-      stroke._holdAnchorX = smoothedPoint.x;
-      stroke._holdAnchorY = smoothedPoint.y;
+      stroke._holdAnchorX = committedPt.x;
+      stroke._holdAnchorY = committedPt.y;
       stroke._lastMoveTime = performance.now();
       clearLineHoldTimer();
     }
@@ -275,6 +220,66 @@ function _processPointerPoint(rawPoint, pageData) {
     markOverlayDirty(pageData);
     drawScribbleSegment(pageData.overlayCtx, stroke,
                         pageData.overlayDpr || pageData.dpr);
+  }
+}
+
+function _processPointerPoint(rawPoint, pageData) {
+  if (state.pendingShape) return;
+  if (!state.currentStroke || !state.isDrawing) return;
+  const stroke = state.currentStroke;
+
+  const pipeline = _ensureStrokeLivePipeline(stroke, rawPoint);
+
+  if (rawPoint.pointerType === 'pen' && !rawPoint._pressureFallback) {
+    stroke._hasSeenRealPressure = true;
+  }
+
+  // iPadOS Apple Pencil a volte emette pressure=0 sul pointerdown iniziale prima
+  // del primo valore reale su pointermove: sostituisce retroattivamente il fallback 0.28
+  // per evitare il pallino spesso in testa ai tratti leggeri.
+  if (stroke._pendingInitialPressure && rawPoint.pointerType === 'pen' && !rawPoint._pressureFallback) {
+    const synCount = Math.min(stroke.points.length, stroke._syntheticPointCount || 1);
+    for (let i = 0; i < synCount; i++) {
+      stroke.points[i].pressure = rawPoint.pressure;
+    }
+    stroke._pendingInitialPressure = false;
+    stroke._syntheticPointCount = 0;
+    pipeline.seedInitialPressure(rawPoint.pressure, synCount);
+    seedLastValidPenPressure(rawPoint.pressure);
+    invalidateStrokeLiveWidths(stroke);
+    if ((stroke._drawnIdx || 0) > 0) {
+      stroke._needsOverlayRebase = true;
+    } else if (stroke.points.length >= 1 && pageData && pageData.overlayCtx) {
+      stroke._initialDotDirty = true;
+    }
+  }
+
+  if (stroke._pendingInitialPressure && rawPoint.pointerType === 'pen' && rawPoint._pressureFallback) {
+    stroke._syntheticPointCount = (stroke._syntheticPointCount || 1) + 1;
+  }
+  if (rawPoint.timeStamp > 0) stroke._lastPointTs = rawPoint.timeStamp;
+
+  const profile = getDeviceProfile(state.platform?.family);
+  const caps = getPenCapabilities();
+  const committed = pipeline.ingestFilteredSample(rawPoint, {
+    stabilization: stroke.stabilization != null ? stroke.stabilization : state.stabilization,
+    pressureSmoothing: stroke.pressureSmoothing != null
+      ? stroke.pressureSmoothing
+      : (state.pressureSmoothing ?? 0),
+    scale: viewport.scale,
+    dpr: pageData?.dpr || state.platform?.dpr || 1,
+    lazyString: stroke.lazyString !== undefined ? !!stroke.lazyString : !!state.lazyString,
+    profile,
+    caps
+  });
+  if (!committed) return;
+
+  if (Array.isArray(committed)) {
+    for (let i = 0; i < committed.length; i++) {
+      _appendCommittedPoint(stroke, committed[i], pageData, profile);
+    }
+  } else {
+    _appendCommittedPoint(stroke, committed, pageData, profile);
   }
 }
 
@@ -445,6 +450,22 @@ function _doFlush(rafTs = 0) {
     }
 
     _flushOverlayForActiveStroke(pageData, drawnIdx);
+
+    const activeStroke = state.currentStroke;
+    if (activeStroke &&
+        state.isDrawing &&
+        !state.pendingShape &&
+        !state.scribbleMode &&
+        activeStroke._pipeline?.hasLookahead?.() &&
+        !(activeStroke.lazyString && shouldSuspendPredictionForLazyString(activeStroke.stabilization ?? state.stabilization, viewport.scale))) {
+      activeStroke._pipeline.fillBridgePoints(_postFlushBridgeScratch);
+      if (_postFlushBridgeScratch.length > 0) {
+        drawPredictions(pageData, [], null, _postFlushBridgeScratch, {
+          scale: viewport.scale,
+          pressureCtx: activeStroke._pressureNormCtx || null
+        });
+      }
+    }
 
     _runPostBatchChecks(pageData);
   } finally {

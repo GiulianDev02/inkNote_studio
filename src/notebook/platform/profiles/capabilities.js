@@ -67,6 +67,32 @@ export function classifyRefreshTier(medianDtMs) {
 }
 
 /**
+ * Classifica la fascia prestazionale runtime/hardware del dispositivo (`'high' | 'balanced' | 'low'`)
+ * per scalare budget di campionamento, decimazione online ed effetti costosi su tablet datati.
+ */
+export function classifyDevicePerfTier({
+  frameMedianDtMs = null,
+  refreshTier = 'unknown',
+  deviceDpr = null,
+  hardwareConcurrency = null
+} = {}) {
+  if (Number.isFinite(frameMedianDtMs) && frameMedianDtMs > 0) {
+    if (frameMedianDtMs >= 21.5) return 'low';
+    if (frameMedianDtMs <= 11.5) return 'high';
+    if (Number.isFinite(hardwareConcurrency) && hardwareConcurrency > 0 && hardwareConcurrency <= 2) {
+      return 'low';
+    }
+    return 'balanced';
+  }
+  if (refreshTier === 'promotion') return 'high';
+  const cores = Number.isFinite(hardwareConcurrency) && hardwareConcurrency > 0 ? hardwareConcurrency : null;
+  const dpr = Number.isFinite(deviceDpr) && deviceDpr > 0 ? deviceDpr : 1;
+  if (cores !== null && cores <= 4 && dpr <= 1.5) return 'low';
+  if (cores !== null && cores <= 4) return 'balanced';
+  return 'balanced';
+}
+
+/**
  * Classifica la risoluzione di quantizzazione della pressione in base al passo
  * minimo osservato tra campioni consecutivi (`pressureStepMin`).
  * - `'none'`: stilo a pressione costante (`hasDynamicPressure === false`)
@@ -288,9 +314,22 @@ export function createPenCapabilityTracker({ maxSamples = 64, refreshInterval = 
       deltaCount: pressureDeltaCount,
       fineStepCount
     });
+    const hwCores = (typeof navigator !== 'undefined' && Number.isFinite(navigator.hardwareConcurrency))
+      ? navigator.hardwareConcurrency
+      : null;
+    const devDpr = (typeof window !== 'undefined' && Number.isFinite(window.devicePixelRatio))
+      ? window.devicePixelRatio
+      : null;
+    const perfTier = classifyDevicePerfTier({
+      frameMedianDtMs: frameMedian,
+      refreshTier,
+      deviceDpr: devDpr,
+      hardwareConcurrency: hwCores
+    });
 
     _cachedSnapshot = {
       refreshTier,
+      perfTier,
       estimatedHz,
       pointerMedianDtMs: pointerMedian,
       frameMedianDtMs: frameMedian,
@@ -469,5 +508,46 @@ export function getAdaptiveSegmentSteps(baseSteps, profile, segLen, smoothness, 
     return Math.max(adjusted, 4);
   }
   return adjusted;
+}
+
+/**
+ * Calcola il budget adattivo di campionamento e decimazione in coordinate pagina A4
+ * in base al profilo piattaforma, alle capacità reali dello stilo, alla fascia
+ * prestazionale (`perfTier`), allo zoom e alla risoluzione fisica (`dpr`).
+ */
+export function getAdaptiveSampleBudget({
+  profile = null,
+  caps = null,
+  scale = 1.0,
+  dpr = 1.0
+} = {}) {
+  const safeScale = Number.isFinite(scale) && scale > 0
+    ? Math.max(0.25, Math.min(4.0, scale))
+    : 1.0;
+  const safeDpr = Number.isFinite(dpr) && dpr > 0
+    ? Math.max(1.0, Math.min(3.5, dpr))
+    : 1.0;
+  const effScreenScale = safeScale * Math.min(2.25, safeDpr);
+  const perfTier = caps?.perfTier || 'balanced';
+  const refreshTier = caps?.refreshTier || 'unknown';
+  const family = profile?.family || 'desktop';
+
+  let minScreenPx = perfTier === 'low' ? 1.35 : (refreshTier === 'promotion' ? 0.75 : 0.95);
+  if (family === 'ios') minScreenPx *= 1.08;
+  else if (family === 'android' && perfTier === 'low') minScreenPx *= 1.12;
+
+  const baseStep = Math.max(0.14, Math.min(2.2, minScreenPx / effScreenScale));
+  const rawCollinearScreenPx = perfTier === 'low' ? 0.36 : (perfTier === 'high' ? 0.18 : 0.24);
+  const collinearTolPagePx = Math.max(0.08, Math.min(0.85, rawCollinearScreenPx / Math.max(0.35, safeScale * Math.min(2.0, safeDpr))));
+  const maxMergedSpanPx = Math.max(5.0, Math.min(22.0, 10.5 / Math.max(0.45, safeScale)));
+
+  return {
+    perfTier,
+    minStepPagePx: Math.round(baseStep * 1000) / 1000,
+    collinearTolPagePx: Math.round(collinearTolPagePx * 1000) / 1000,
+    maxMergedSpanPx: Math.round(maxMergedSpanPx * 1000) / 1000,
+    pressureMergeTol: caps?.hasDynamicPressure === false ? 1.0 : 0.022,
+    tiltMergeTolDeg: caps?.hasTilt === false ? 90 : 2.5
+  };
 }
 

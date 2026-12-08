@@ -1,5 +1,15 @@
 # InkNote Studio — Changelog
 
+## v0.6.0 — 2026-12-08
+- **Step 1 Riscrittura Pipeline di Scrittura — Cattura adattiva, buffer SoA tipizzati & finestra scorrevole live antitremore (`ink-engine/`, `capabilities.js`, `ink.js`, `tool-shared.js`)**:
+  - **Fascia prestazionale dispositivo & budget adattivo di campionamento (`capabilities.js`, `profiles/index.js`)**: introdotti `classifyDevicePerfTier` (`'high' | 'balanced' | 'low'` da `frameMedianDtMs`, refresh tier, DPR e core CPU) e `getAdaptiveSampleBudget`, scalando soglia minima di campionamento e tolleranza collineare sulla risoluzione fisica reale (`zoom * dpr`) per ridurre il numero di punti salvati sui device datati o ad alta frequenza (120–360 Hz).
+  - **Buffer compatto Structure-of-Arrays su `TypedArray` (`src/notebook/ink-engine/stroke-buffer.js`)**: `createStrokeSoABuffer` memorizza i punti committati su `Float32Array` / `Float64Array` / `Uint8Array` a raddoppio ammortizzato e zero allocazioni nel hot path, con export packed trasferibile verso Web Worker per lo Step 2 (`Tile Cache` su `OffscreenCanvas`).
+  - **Pipeline live incrementale a finestra scorrevole (`src/notebook/ink-engine/live-pipeline.js`, `ink.js`, `tool-shared.js`)**:
+    - *0% stabilizzazione*: mantiene risposta pura 1:1 immediata senza lookahead;
+    - *1–100%*: usa una finestra scorrevole a **ritardo di 1 solo punto** (tenuto visibile a latenza zero su `.prediction-canvas` tramite `fillBridgePoints`, anche al termine di `_doFlush`), applicando prima del commit su overlay `One Euro 2D FOH`, **micro-gaussiano live a 3 tap con protezione angoli** (`refineMidpointWithMicroGaussian`, evitando il doppio pass in `endInkStroke`) e **decimazione collineare online `O(1)`** (`canCollapseCollinearSample`) che elimina punti intermedi ridondanti preservando curve, picchi di pressione e transizioni di inclinazione.
+- **Documentazione, Test & Release `v0.6.0` (`ALGORITMO_SCRITTURA.md`, `live-pipeline.test.js`, `capabilities.test.js`, `package.json`, `scripts/sync-release.mjs`)**:
+  - Aggiornato `ALGORITMO_SCRITTURA.md`, aggiunti i nuovi test unitari della pipeline `ink-engine` e sincronizzata la versione `0.6.0` su Web e Desktop Tauri.
+
 ## v0.5.29 — 2026-12-08
 - **Eliminazione micro-lag iniziale, continuità velocità centroide e pre-allocazione `.prediction-canvas` (`live-stabilizer.js`, `tool-shared.js`, `capabilities.js`, `prediction.js`, `page-pool.js`)**:
   - **Sblocco avvio tratto & zero-GC in `live-stabilizer.js` / `tool-shared.js`**: corretto il fallback `farSlot` su `isProgressiveCurve` quando i primi campioni densi (es. `240 Hz`) avevano `midSlot === ringHead - 2`, mantenuto l'aggiornamento continuo di `lastFilteredX/Y` durante `isResting` (eliminando lo scatto all'indietro verso `p0` allo sblocco), reso adattivo a `observedDtMs` il fallback su timestamp coalesced coincidenti e introdotto il parametro `out` riusando `_stabResultScratch` in `_processPointerPoint` a zero allocazioni per campione.
