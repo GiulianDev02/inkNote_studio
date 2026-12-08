@@ -11,7 +11,9 @@
 import RenderWorker from './render.worker.js?worker&inline';
 import { state } from '../../shared/core/state.js';
 import { getPenCapabilities } from '../platform/profiles/index.js';
-import { isPaperDark } from './canvas-helpers.js';
+import { isPaperDark, sliderToBaseSize } from './canvas-helpers.js';
+import { getRawStrokeBBox } from './stroke-geometry.js';
+import { doesBBoxOverlapHdRegion } from './hd-zoom-helpers.js';
 import {
   isWorkerOffscreenSupported,
   createCanvasSurface,
@@ -222,6 +224,7 @@ export function cancelBackgroundPagePrewarm() {
  */
 export function schedulePagePrewarmInWorker(page, {
   dpr = page?.dpr || 1,
+  hdRegion = page?._hdRegion || null,
   inkDark = isPaperDark(state.isDarkMode, state.paperColor),
   onComplete = null,
   delayMs = 0
@@ -238,9 +241,14 @@ export function schedulePagePrewarmInWorker(page, {
     }
   }
 
+  const normalizedHdRegion = (hdRegion && hdRegion.dpr > dpr && hdRegion.w > 0 && hdRegion.h > 0)
+    ? { x: hdRegion.x, y: hdRegion.y, w: hdRegion.w, h: hdRegion.h, dpr: hdRegion.dpr }
+    : null;
+
   _prewarmQueue.push({
     page,
     dpr,
+    hdRegion: normalizedHdRegion,
     inkDark: !!inkDark,
     cancelGen: _cancelGen,
     onComplete,
@@ -287,7 +295,7 @@ async function _drainPrewarmQueue() {
         continue;
       }
 
-      const { page, dpr, inkDark, renderContext } = job;
+      const { page, dpr, hdRegion, inkDark, renderContext } = job;
       const defaultSmooth = renderContext.defaultSmoothing;
       const defaultAlgo = renderContext.defaultSmoothingAlgorithm || DEFAULT_SMOOTHING_ALGORITHM;
       const batchTasks = [];
@@ -296,8 +304,16 @@ async function _drainPrewarmQueue() {
       for (let i = 0; i < page.strokes.length && batchTasks.length < PREWARM_BATCH_SIZE; i++) {
         const stroke = page.strokes[i];
         const smooth = _getStrokeSmoothness(stroke, defaultSmooth);
-        if (!shouldPrewarmStrokeInWorker(stroke, dpr, inkDark, smooth, defaultAlgo)) continue;
-        const spec = computeStrokeBitmapSpec(stroke, dpr, inkDark, smooth, defaultAlgo);
+        let targetDpr = dpr;
+        if (hdRegion && hdRegion.dpr > dpr) {
+          const raw = getRawStrokeBBox(stroke);
+          const pad = Math.max(24, sliderToBaseSize(stroke.size) * 3 + 12);
+          if (raw && doesBBoxOverlapHdRegion(raw, hdRegion, pad)) {
+            targetDpr = hdRegion.dpr;
+          }
+        }
+        if (!shouldPrewarmStrokeInWorker(stroke, targetDpr, inkDark, smooth, defaultAlgo)) continue;
+        const spec = computeStrokeBitmapSpec(stroke, targetDpr, inkDark, smooth, defaultAlgo);
         if (!spec) continue;
         const serialized = serializeStrokeForRenderWorker(stroke);
         if (!serialized) continue;

@@ -12,6 +12,11 @@ import {
   clearCommittedStrokeOverlay,
   clearOverlay
 } from './canvas-overlay.js';
+import {
+  acquireHdLiveSurface,
+  releaseHdLiveSurface,
+  clearHdZoomRegion
+} from './hd-zoom.js';
 
 function createMockCtx() {
   const clearCalls = [];
@@ -153,5 +158,68 @@ describe('canvas-overlay selective rebase & dirty bbox clearing', () => {
     markOverlayDirty(pageData);
     clearOverlay(pageData);
     assert.equal(pageData._overlayDirty, false);
+  });
+
+  it('pools .hd-live-canvas across strokes, clears only dirtyBBox on release, and disposes only on clearHdZoomRegion', () => {
+    const hdLiveCtx = createMockCtx();
+    const hdLiveCanvas = {
+      width: 1200,
+      height: 900,
+      parentNode: null,
+      style: { opacity: '0.7', mixBlendMode: 'multiply', display: 'block', left: '', top: '', width: '', height: '' },
+      dataset: { hdLiveActive: 'true' },
+      getContext() { return hdLiveCtx; }
+    };
+    const wrapper = {
+      querySelector() { return null; },
+      appendChild(el) { el.parentNode = wrapper; }
+    };
+    hdLiveCanvas.parentNode = wrapper;
+
+    const region = { x: 100, y: 200, w: 300, h: 225, dpr: 4, pxW: 1200, pxH: 900 };
+    const pageData = {
+      wrapper,
+      overlayCtx: createMockCtx(),
+      overlayCanvas: { width: 1588, height: 2246, style: { opacity: '', mixBlendMode: '' } },
+      _hdLiveActive: true,
+      _hdLiveCanvas: hdLiveCanvas,
+      _hdLiveCtx: hdLiveCtx,
+      _hdRegion: region
+    };
+
+    const stroke = {
+      tool: 'marker',
+      size: 3,
+      _useHdLive: true,
+      points: [
+        { x: 150, y: 220, pressure: 0.5 },
+        { x: 190, y: 260, pressure: 0.6 }
+      ]
+    };
+    trackOverlayDirtyPoints(stroke, stroke.points, { target: 'hd' });
+
+    clearCommittedStrokeOverlay(pageData, stroke);
+    assert.equal(hdLiveCanvas.width, 1200, 'backing width stays allocated between strokes');
+    assert.equal(hdLiveCanvas.height, 900, 'backing height stays allocated between strokes');
+    assert.equal(hdLiveCanvas.style.display, 'none');
+    assert.equal(pageData._hdLiveClean, true);
+    assert.equal(hdLiveCtx.clearCalls.length, 1);
+    assert.ok(hdLiveCtx.clearCalls[0].w < 1200 && hdLiveCtx.clearCalls[0].h < 900);
+
+    // Next stroke at same geometry reuses pooled canvas without full clearRect
+    hdLiveCtx.clearCalls.length = 0;
+    const acquired = acquireHdLiveSurface(pageData);
+    assert.equal(acquired.canvas, hdLiveCanvas);
+    assert.equal(hdLiveCanvas.style.display, 'block');
+    assert.equal(pageData._hdLiveClean, false);
+    assert.equal(hdLiveCtx.clearCalls.length, 0);
+
+    // Exiting HD zoom disposes backing store
+    const slot = { hdCanvas: null, hdCtx: null, hdRegion: region };
+    clearHdZoomRegion(slot, pageData);
+    assert.equal(hdLiveCanvas.width, 0);
+    assert.equal(hdLiveCanvas.height, 0);
+    assert.equal(pageData._hdRegion, null);
+    releaseHdLiveSurface(pageData, { dispose: true });
   });
 });

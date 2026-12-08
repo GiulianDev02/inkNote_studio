@@ -212,13 +212,36 @@ export function clearCommittedStrokeOverlay(pageData, stroke, extraStrokes = nul
     pageData.overlayCanvas.style.mixBlendMode = '';
   }
 
+  let hdDirtyBBox = null;
+  if (stroke?._useHdLive && stroke._hdDirtyBBox) {
+    hdDirtyBBox = { ...stroke._hdDirtyBBox };
+    const mergeHdStrokeRaw = (s) => {
+      const raw = getRawStrokeBBox(s);
+      if (!raw) return;
+      const pad = computeOverlayStrokeDirtyPad(s);
+      hdDirtyBBox = mergeDirtyBBox(
+        hdDirtyBBox,
+        raw.minX - pad,
+        raw.maxX + pad,
+        raw.minY - pad,
+        raw.maxY + pad
+      );
+    };
+    mergeHdStrokeRaw(stroke);
+    if (Array.isArray(extraStrokes)) {
+      for (let i = 0; i < extraStrokes.length; i++) {
+        mergeHdStrokeRaw(extraStrokes[i]);
+      }
+    }
+  }
+
   if (stroke) {
     setNonEnumerable(stroke, '_overlayDirtyBBox', null);
     setNonEnumerable(stroke, '_hdDirtyBBox', null);
   }
 
   if (pageData._hdLiveActive || stroke?._useHdLive) {
-    releaseHdLiveSurface(pageData);
+    releaseHdLiveSurface(pageData, { dirtyBBox: hdDirtyBBox });
   }
   pageData._overlayDirty = false;
 }

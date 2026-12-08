@@ -221,7 +221,7 @@ function _drawUnifiedHighlighterPass(
   if (!layer) {
     for (let i = 0; i < hlStrokes.length; i++) {
       if (useCache) {
-        drawStrokeWithCache(ctx, hlStrokes[i], dpr, inkDark, false, dpr);
+        drawStrokeWithCache(ctx, hlStrokes[i], dpr, inkDark, false, dpr, skipCacheBuild);
       } else {
         renderFullStroke(ctx, hlStrokes[i], inkDark, null, renderOpts);
       }
@@ -314,7 +314,7 @@ export function redrawPageCanvas(pageData, forceTargetDark = state.isDarkMode, o
   ctx.scale(dpr, dpr);
 
   if (!skipBackground) {
-    drawPaperBackground(ctx, forceTargetDark);
+    drawPaperBackground(ctx, forceTargetDark, dirtyRect);
   }
 
   const isExport = !!pageData._isExport;
@@ -400,24 +400,34 @@ export function redrawPageCanvas(pageData, forceTargetDark = state.isDarkMode, o
   ctx.restore();
 
   if (!opts.skipHdSync && pageData._hdCtx && pageData._hdRegion) {
+    const hdSkipCacheBuild = opts.skipHdCacheBuild != null
+      ? Boolean(opts.skipHdCacheBuild)
+      : skipCacheBuild;
     redrawPageRegion(
       pageData._hdCtx,
       pageData,
       pageData._hdRegion,
       pageData._hdRegion.dpr,
       forceTargetDark,
-      { dirtyRect }
+      {
+        dirtyRect,
+        skipCacheBuild: hdSkipCacheBuild,
+        inkDark: opts.inkDark
+      }
     );
   }
 }
 
 /**
- * Ri-vettorializza in HD solo la porzione `region` (`{ x, y, w, h, dpr, pxW, pxH }`)
- * di una pagina molto zoommata, senza allocare bitmap dell'intera pagina A4.
+ * Ri-vettorializza/compone in HD solo la porzione `region` (`{ x, y, w, h, dpr, pxW, pxH }`)
+ * di una pagina molto zoommata, riusando le bitmap in cache quando disponibili
+ * a densità HD adeguata ed evitando di allocare canvas dell'intera pagina A4.
  */
 export function redrawPageRegion(ctx, pageData, region, hdDpr, forceTargetDark = state.isDarkMode, opts = {}) {
   if (!ctx || !pageData || !region || !(region.w > 0) || !(region.h > 0)) return;
   const dpr = hdDpr || region.dpr || 1;
+  const skipCacheBuild = !!opts.skipCacheBuild;
+  const useCache = opts.useCache !== false && !pageData._isExport;
   const inkDark = opts.inkDark != null
     ? !!opts.inkDark
     : isPaperDark(forceTargetDark, state.paperColor);
@@ -508,15 +518,20 @@ export function redrawPageRegion(ctx, pageData, region, hdDpr, forceTargetDark =
       destPy,
       destPw,
       destPh,
-      false,
-      null
+      useCache,
+      opts.renderOpts || null,
+      skipCacheBuild
     );
   }
 
   for (let i = 0; i < inkStrokes.length; i++) {
     const stroke = inkStrokes[i];
     const isTarget = !!(targetSet && targetSet.has(stroke));
-    renderFullStroke(ctx, stroke, inkDark, isTarget ? SCRIBBLE_TARGET_COLOR : null);
+    if (useCache) {
+      drawStrokeWithCache(ctx, stroke, dpr, inkDark, isTarget, dpr, skipCacheBuild);
+    } else {
+      renderFullStroke(ctx, stroke, inkDark, isTarget ? SCRIBBLE_TARGET_COLOR : null);
+    }
   }
 
   if (Array.isArray(pageData.textBoxes) && pageData.textBoxes.length > 0) {
@@ -568,5 +583,79 @@ export function renderStrokeOntoHdRegion(pageData, stroke, forceTargetDark = sta
     renderFullStroke(ctx, stroke, inkDark);
   }
   ctx.restore();
+  return true;
+}
+
+/**
+ * Ridisegna un singolo tratto isolato dentro `dirtyRect` (quando non interseca altri tratti
+ * o caselle di testo), evitando la scansione pagina e i passaggi completi di `redrawPageCanvas`.
+ */
+export function redrawSingleStrokeDirtyRect(
+  pageData,
+  stroke,
+  dirtyRect,
+  forceTargetDark = state.isDarkMode,
+  opts = {}
+) {
+  if (!pageData || !stroke || !dirtyRect) return false;
+  const clamped = clampDirtyRect(dirtyRect, PAGE_WIDTH, PAGE_HEIGHT);
+  if (!clamped) return false;
+
+  const inkDark = opts.inkDark != null
+    ? !!opts.inkDark
+    : isPaperDark(forceTargetDark, state.paperColor);
+
+  const ctx = pageData.ctx;
+  if (ctx && pageData.canvas) {
+    const dpr = pageData.dpr || 1;
+    const destPx = Math.max(0, Math.floor(clamped.minX * dpr));
+    const destPy = Math.max(0, Math.floor(clamped.minY * dpr));
+    const destPw = Math.min(pageData.canvas.width - destPx, Math.ceil(clamped.maxX * dpr) - destPx);
+    const destPh = Math.min(pageData.canvas.height - destPy, Math.ceil(clamped.maxY * dpr) - destPy);
+    if (destPw > 0 && destPh > 0) {
+      ctx.save();
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.clearRect(destPx, destPy, destPw, destPh);
+      ctx.beginPath();
+      ctx.rect(destPx, destPy, destPw, destPh);
+      ctx.clip();
+      ctx.scale(dpr, dpr);
+      drawPaperBackground(ctx, forceTargetDark, clamped);
+      renderFullStroke(ctx, stroke, inkDark, null, opts.renderOpts || null);
+      ctx.restore();
+    }
+  }
+
+  if (!opts.skipHdSync && pageData._hdCtx && pageData._hdRegion) {
+    const region = pageData._hdRegion;
+    const clipRect = {
+      minX: Math.max(region.x, clamped.minX),
+      minY: Math.max(region.y, clamped.minY),
+      maxX: Math.min(region.x + region.w, clamped.maxX),
+      maxY: Math.min(region.y + region.h, clamped.maxY)
+    };
+    if (clipRect.maxX > clipRect.minX && clipRect.maxY > clipRect.minY) {
+      const hdCtx = pageData._hdCtx;
+      const hdDpr = region.dpr || 1;
+      const regionPxW = region.pxW || Math.round(region.w * hdDpr);
+      const regionPxH = region.pxH || Math.round(region.h * hdDpr);
+      const destPx = Math.max(0, Math.floor((clipRect.minX - region.x) * hdDpr));
+      const destPy = Math.max(0, Math.floor((clipRect.minY - region.y) * hdDpr));
+      const destPw = Math.min(regionPxW - destPx, Math.ceil((clipRect.maxX - region.x) * hdDpr) - destPx);
+      const destPh = Math.min(regionPxH - destPy, Math.ceil((clipRect.maxY - region.y) * hdDpr) - destPy);
+      if (destPw > 0 && destPh > 0) {
+        hdCtx.save();
+        hdCtx.setTransform(1, 0, 0, 1, 0, 0);
+        hdCtx.clearRect(destPx, destPy, destPw, destPh);
+        hdCtx.beginPath();
+        hdCtx.rect(destPx, destPy, destPw, destPh);
+        hdCtx.clip();
+        hdCtx.setTransform(hdDpr, 0, 0, hdDpr, -region.x * hdDpr, -region.y * hdDpr);
+        drawPaperBackgroundVector(hdCtx, forceTargetDark, clipRect);
+        renderFullStroke(hdCtx, stroke, inkDark, null, opts.renderOpts || null);
+        hdCtx.restore();
+      }
+    }
+  }
   return true;
 }

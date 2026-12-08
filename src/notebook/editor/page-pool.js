@@ -99,7 +99,7 @@ class PageRendererPool {
       this._clearSlotCanvas(slot);
       const page = slot.pageIndex >= 0 ? state.pages[slot.pageIndex] : null;
       clearHdZoomRegion(slot, page);
-      releaseHdLiveSurface(page);
+      releaseHdLiveSurface(page, { dispose: true });
       if (slot.wrapper) {
         try { slot.wrapper.removeChild(slot.canvas); } catch {}
         try { slot.wrapper.removeChild(slot.hdCanvas); } catch {}
@@ -144,7 +144,7 @@ class PageRendererPool {
   _releaseSlot(slot) {
     const page = slot.pageIndex >= 0 ? state.pages[slot.pageIndex] : null;
     clearHdZoomRegion(slot, page);
-    releaseHdLiveSurface(page);
+    releaseHdLiveSurface(page, { dispose: true });
     if (page) {
       page.canvas = null;
       page.ctx = null;
@@ -232,7 +232,7 @@ class PageRendererPool {
         if (force || dprChanged || (page?._pendingBgPaint && isPageVisible(page, vpRect))) {
           _resizeSlot(existing, page, vpRect);
         } else {
-          updateHdZoomRegion(existing, page, vpRect, {
+          _updateHdZoomForSlot(existing, page, vpRect, {
             visible: isPageVisible(page, vpRect),
             dpr: existing.dpr
           });
@@ -267,6 +267,30 @@ class PageRendererPool {
 // ------------------------------------------------------------
 // Utility locali
 // ------------------------------------------------------------
+
+function _updateHdZoomForSlot(slot, page, vpRect, opts = {}) {
+  const useWorkerPrewarm = isWorkerOffscreenSupported();
+  const res = updateHdZoomRegion(slot, page, vpRect, {
+    ...opts,
+    skipCacheBuild: useWorkerPrewarm
+  });
+  if (
+    res.active &&
+    res.changed &&
+    useWorkerPrewarm &&
+    slot?.hdRegion &&
+    Array.isArray(page?.strokes) &&
+    page.strokes.length > 0
+  ) {
+    schedulePagePrewarmInWorker(page, {
+      dpr: page.dpr || 1,
+      hdRegion: slot.hdRegion,
+      inkDark: isPaperDark(state.isDarkMode, state.paperColor),
+      delayMs: 80
+    });
+  }
+  return res;
+}
 
 function _getViewportRect() {
   const vp = document.getElementById('viewport');
@@ -350,7 +374,7 @@ function _resizeSlot(slot, page, cachedVpRect = null, opts = {}) {
         redrawSelectionOverlay(page);
       }
     } else if (!(opts && opts.skipRedraw)) {
-      updateHdZoomRegion(slot, page, effectiveVpRect, {
+      _updateHdZoomForSlot(slot, page, effectiveVpRect, {
         visible,
         dpr,
         force: Boolean(opts && opts.forceRedraw)
@@ -405,8 +429,24 @@ function _resizeSlot(slot, page, cachedVpRect = null, opts = {}) {
   }
 
   page._pendingBgPaint = false;
-  syncHdZoomSlotGeometry(slot, page, effectiveVpRect, { visible, dpr, force: true });
-  redrawPageCanvas(page);
+  const hdSync = syncHdZoomSlotGeometry(slot, page, effectiveVpRect, { visible, dpr, force: true });
+  const useWorkerHdPrewarm = hdSync.active && isWorkerOffscreenSupported();
+  redrawPageCanvas(page, state.isDarkMode, {
+    skipHdCacheBuild: useWorkerHdPrewarm
+  });
+  if (
+    useWorkerHdPrewarm &&
+    slot?.hdRegion &&
+    Array.isArray(page.strokes) &&
+    page.strokes.length > 0
+  ) {
+    schedulePagePrewarmInWorker(page, {
+      dpr: dpr || 1,
+      hdRegion: slot.hdRegion,
+      inkDark: isPaperDark(state.isDarkMode, state.paperColor),
+      delayMs: 80
+    });
+  }
   if (page.index === state.activePageIndex && hasLassoSelectionItems()) {
     redrawSelectionOverlay(page);
   }

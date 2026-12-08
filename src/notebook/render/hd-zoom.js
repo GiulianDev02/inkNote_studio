@@ -59,28 +59,52 @@ export function clearHdZoomRegion(slot, page) {
     slot.hdRegion = null;
   }
   if (page) {
+    releaseHdLiveSurface(page, { dispose: true });
     page._hdCanvas = null;
     page._hdCtx = null;
     page._hdRegion = null;
   }
 }
 
-export function releaseHdLiveSurface(page) {
+export function releaseHdLiveSurface(page, { dispose = false, dirtyBBox = null } = {}) {
   if (!page) return;
   const c = page._hdLiveCanvas;
   if (c) {
     const ctx = page._hdLiveCtx;
     if (ctx && c.width > 0 && c.height > 0) {
-      ctx.save();
-      ctx.setTransform(1, 0, 0, 1, 0, 0);
-      ctx.clearRect(0, 0, c.width, c.height);
-      ctx.restore();
+      if (!dispose && dirtyBBox && page._hdRegion) {
+        const region = page._hdRegion;
+        const dpr = region.dpr || 1;
+        const x = Math.max(0, Math.floor((dirtyBBox.minX - region.x) * dpr));
+        const y = Math.max(0, Math.floor((dirtyBBox.minY - region.y) * dpr));
+        const right = Math.min(c.width, Math.ceil((dirtyBBox.maxX - region.x) * dpr));
+        const bottom = Math.min(c.height, Math.ceil((dirtyBBox.maxY - region.y) * dpr));
+        const w = Math.max(0, right - x);
+        const h = Math.max(0, bottom - y);
+        if (w > 0 && h > 0) {
+          ctx.save();
+          ctx.setTransform(1, 0, 0, 1, 0, 0);
+          ctx.clearRect(x, y, w, h);
+          ctx.restore();
+        }
+      } else {
+        ctx.save();
+        ctx.setTransform(1, 0, 0, 1, 0, 0);
+        ctx.clearRect(0, 0, c.width, c.height);
+        ctx.restore();
+      }
     }
     c.style.opacity = '';
     c.style.mixBlendMode = '';
     c.style.display = 'none';
-    c.width = 0;
-    c.height = 0;
+    if (dispose) {
+      c.width = 0;
+      c.height = 0;
+      page._hdLiveCtx = null;
+      page._hdLiveClean = false;
+    } else {
+      page._hdLiveClean = c.width > 0 && c.height > 0;
+    }
     delete c.dataset.hdLiveActive;
   }
   page._hdLiveActive = false;
@@ -114,11 +138,16 @@ export function acquireHdLiveSurface(page) {
     c.width = region.pxW;
     c.height = region.pxH;
     page._hdLiveCtx = c.getContext('2d');
-  } else if (page._hdLiveCtx) {
-    page._hdLiveCtx.save();
-    page._hdLiveCtx.setTransform(1, 0, 0, 1, 0, 0);
-    page._hdLiveCtx.clearRect(0, 0, c.width, c.height);
-    page._hdLiveCtx.restore();
+  } else {
+    if (!page._hdLiveCtx) {
+      page._hdLiveCtx = c.getContext('2d');
+    }
+    if (page._hdLiveCtx && !page._hdLiveClean) {
+      page._hdLiveCtx.save();
+      page._hdLiveCtx.setTransform(1, 0, 0, 1, 0, 0);
+      page._hdLiveCtx.clearRect(0, 0, c.width, c.height);
+      page._hdLiveCtx.restore();
+    }
   }
 
   c.style.left = `${region.x}px`;
@@ -129,6 +158,7 @@ export function acquireHdLiveSurface(page) {
   c.style.mixBlendMode = '';
   c.style.display = 'block';
   c.dataset.hdLiveActive = 'true';
+  page._hdLiveClean = false;
   page._hdLiveActive = true;
 
   return { canvas: c, ctx: page._hdLiveCtx, region };
@@ -239,7 +269,9 @@ export function syncHdZoomSlotGeometry(slot, page, vpRect, { visible, dpr, force
 export function updateHdZoomRegion(slot, page, vpRect, opts = {}) {
   const res = syncHdZoomSlotGeometry(slot, page, vpRect, opts);
   if (res.active && res.changed && slot.hdCtx && slot.hdRegion) {
-    redrawPageRegion(slot.hdCtx, page, slot.hdRegion, slot.hdRegion.dpr, state.isDarkMode);
+    redrawPageRegion(slot.hdCtx, page, slot.hdRegion, slot.hdRegion.dpr, state.isDarkMode, {
+      skipCacheBuild: Boolean(opts.skipCacheBuild)
+    });
   }
   return res;
 }

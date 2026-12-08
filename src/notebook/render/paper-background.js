@@ -80,7 +80,7 @@ export function getBackgroundCanvas(patternName, isDark, paperColor, patternColo
   return canvas;
 }
 
-export function drawPaperBackground(ctx, isDark) {
+export function drawPaperBackground(ctx, isDark, dirtyRect = null) {
   const bg = getBackgroundCanvas(
     state.bgPattern,
     isDark,
@@ -88,6 +88,23 @@ export function drawPaperBackground(ctx, isDark) {
     state.patternColor,
     state.showMargins !== false
   );
+  if (!bg) return;
+  if (dirtyRect) {
+    const sx = Math.max(0, Math.floor(dirtyRect.minX * BACKGROUND_DPR));
+    const sy = Math.max(0, Math.floor(dirtyRect.minY * BACKGROUND_DPR));
+    const sRight = Math.min(bg.width, Math.ceil(dirtyRect.maxX * BACKGROUND_DPR));
+    const sBottom = Math.min(bg.height, Math.ceil(dirtyRect.maxY * BACKGROUND_DPR));
+    const sw = sRight - sx;
+    const sh = sBottom - sy;
+    if (sw > 0 && sh > 0) {
+      ctx.drawImage(
+        bg,
+        sx, sy, sw, sh,
+        sx / BACKGROUND_DPR, sy / BACKGROUND_DPR, sw / BACKGROUND_DPR, sh / BACKGROUND_DPR
+      );
+    }
+    return;
+  }
   ctx.drawImage(bg, 0, 0, PAGE_WIDTH, PAGE_HEIGHT);
 }
 

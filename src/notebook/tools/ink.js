@@ -28,10 +28,15 @@ import {
 } from '../render/canvas-overlay.js';
 import {
   redrawPageCanvas,
+  redrawSingleStrokeDirtyRect,
   renderStrokeOntoHdRegion
 } from '../render/render.js';
 import {
   getStrokeBBox,
+  getRawStrokeBBox,
+  bboxesOverlap,
+  mergeDirtyBBox,
+  getTextBoxAABB,
   invalidateStrokeBBox,
   invalidateStrokePacked,
   setNonEnumerable
@@ -109,6 +114,80 @@ function _ensureStrokePressureContext(stroke, preloadedParams = null, preloadedC
     setNonEnumerable(stroke, '_pressureNormCtx', resolved);
   }
   return resolved;
+}
+
+function _doesDirtyRectOverlapOtherContent(pageData, targetStroke, dirtyRect) {
+  if (!pageData || !dirtyRect) return false;
+  if (state.scribbleMode && Array.isArray(state.scribbleTargets) && state.scribbleTargets.length > 0) {
+    return true;
+  }
+  if (Array.isArray(state.selectedStrokes) && state.selectedStrokes.length > 0) {
+    return true;
+  }
+  const strokes = pageData.strokes;
+  if (Array.isArray(strokes)) {
+    for (let i = 0; i < strokes.length; i++) {
+      const s = strokes[i];
+      if (!s || s === targetStroke) continue;
+      const raw = getRawStrokeBBox(s);
+      if (!raw) continue;
+      const baseSize = sliderToBaseSize(s.size);
+      const pad = s.tool === 'highlighter'
+        ? Math.max(24, baseSize * 2.5 + 10)
+        : Math.max(20, baseSize * 2 + 12);
+      if (bboxesOverlap(raw, dirtyRect, pad)) return true;
+    }
+  }
+  const textBoxes = pageData.textBoxes;
+  if (Array.isArray(textBoxes) && textBoxes.length > 0) {
+    for (let i = 0; i < textBoxes.length; i++) {
+      const tb = textBoxes[i];
+      if (!tb) continue;
+      if (tb.id === state.editingTextBoxId || tb.id === state._draggingTextBoxId) continue;
+      const w = Math.max(80, tb.width || 240);
+      const hEst = Math.max(48, tb.height || (tb._layoutCache && tb._layoutCache.height) || 400);
+      const aabb = getTextBoxAABB({ ...tb, width: w, height: hEst });
+      const tbBox = aabb
+        ? { minX: aabb.minX - 8, maxX: aabb.maxX + 8, minY: aabb.minY - 8, maxY: aabb.maxY + 12 }
+        : { minX: tb.x - 8, maxX: tb.x + w + 8, minY: tb.y - 8, maxY: tb.y + hEst + 12 };
+      if (bboxesOverlap(tbBox, dirtyRect, 0)) return true;
+    }
+  }
+  return false;
+}
+
+function _didPostSmoothChangePoints(origPts, smoothedPts, eps = 0.02) {
+  if (!Array.isArray(origPts) || !Array.isArray(smoothedPts)) return false;
+  if (origPts.length !== smoothedPts.length) return true;
+  for (let i = 0; i < origPts.length; i++) {
+    const a = origPts[i];
+    const b = smoothedPts[i];
+    if (!a || !b) return true;
+    if (Math.abs(a.x - b.x) > eps || Math.abs(a.y - b.y) > eps) return true;
+  }
+  return false;
+}
+
+function _computeCombinedStrokeDirtyRect(stroke, extraPoints, pad) {
+  let dirty = getStrokeBBox(stroke, pad);
+  if (Array.isArray(extraPoints) && extraPoints.length > 0) {
+    let minX = Infinity;
+    let maxX = -Infinity;
+    let minY = Infinity;
+    let maxY = -Infinity;
+    for (let i = 0; i < extraPoints.length; i++) {
+      const p = extraPoints[i];
+      if (!p) continue;
+      if (p.x < minX) minX = p.x;
+      if (p.x > maxX) maxX = p.x;
+      if (p.y < minY) minY = p.y;
+      if (p.y > maxY) maxY = p.y;
+    }
+    if (Number.isFinite(minX)) {
+      dirty = mergeDirtyBBox(dirty, minX - pad, maxX + pad, minY - pad, maxY + pad);
+    }
+  }
+  return dirty;
 }
 
 export function beginInkStroke(point, pageData = null) {
@@ -440,23 +519,31 @@ export function endInkStroke(pageData) {
       if (!stroke.points || stroke.points.length !== origLen) return;
       if (stroke.points[0]?.x !== origX0 || stroke.points[0]?.y !== origY0) return;
 
-      if (res && Array.isArray(res.points)) {
+      const hasValidSmoothed = Boolean(res && Array.isArray(res.points) && res.points.length > 0);
+      if (hasValidSmoothed) {
         setNonEnumerable(stroke, '_postSmoothCache', {
           key: res.cacheKey,
           points: res.points
         });
-      }
-      invalidateStrokeBitmap(stroke);
-      invalidateStrokePacked(stroke);
-      invalidateStrokeRenderVectors(stroke);
-      const pad = Math.max(28, Math.ceil(sliderToBaseSize(stroke.size) * 4 + 14));
-      const dirtyRect = getStrokeBBox(stroke, pad);
-      if (dirtyRect && pageData.ctx && pageData.canvas) {
-        redrawPageCanvas(pageData, state.isDarkMode, { dirtyRect, skipCacheBuild: true });
+        if (_didPostSmoothChangePoints(stroke.points, res.points)) {
+          invalidateStrokeBitmap(stroke);
+          invalidateStrokePacked(stroke);
+          invalidateStrokeRenderVectors(stroke);
+          const pad = Math.max(28, Math.ceil(sliderToBaseSize(stroke.size) * 4 + 14));
+          const dirtyRect = _computeCombinedStrokeDirtyRect(stroke, res.points, pad);
+          if (dirtyRect && pageData.ctx && pageData.canvas) {
+            if (_doesDirtyRectOverlapOtherContent(pageData, stroke, dirtyRect)) {
+              redrawPageCanvas(pageData, state.isDarkMode, { dirtyRect, skipCacheBuild: true });
+            } else {
+              redrawSingleStrokeDirtyRect(pageData, stroke, dirtyRect, state.isDarkMode);
+            }
+          }
+        }
       }
       if (hasCacheableNewStroke) {
         schedulePagePrewarmInWorker(pageData, {
           dpr: pageData.dpr || 1,
+          hdRegion: pageData._hdRegion || null,
           inkDark: isPaperDark(state.isDarkMode, state.paperColor),
           delayMs: 180
         });
@@ -466,6 +553,7 @@ export function endInkStroke(pageData) {
       if (hasCacheableNewStroke && pageData && Array.isArray(pageData.strokes) && pageData.strokes.includes(stroke)) {
         schedulePagePrewarmInWorker(pageData, {
           dpr: pageData.dpr || 1,
+          hdRegion: pageData._hdRegion || null,
           inkDark: isPaperDark(state.isDarkMode, state.paperColor),
           delayMs: 180
         });
@@ -474,6 +562,7 @@ export function endInkStroke(pageData) {
   } else if (hasCacheableNewStroke) {
     schedulePagePrewarmInWorker(pageData, {
       dpr: pageData.dpr || 1,
+      hdRegion: pageData._hdRegion || null,
       inkDark: prewarmInkDark,
       delayMs: 180
     });
@@ -493,7 +582,7 @@ function _renderFinalStroke(pageData, stroke, _snapped) {
   if (stroke.tool === 'highlighter' && pageData.ctx && pageData.canvas) {
     const pad = Math.max(28, Math.ceil(sliderToBaseSize(stroke.size) * 4 + 14));
     const dirtyRect = getStrokeBBox(stroke, pad);
-    if (dirtyRect) {
+    if (dirtyRect && _doesDirtyRectOverlapOtherContent(pageData, stroke, dirtyRect)) {
       redrawPageCanvas(pageData, state.isDarkMode, { dirtyRect, skipCacheBuild: true });
       return;
     }
