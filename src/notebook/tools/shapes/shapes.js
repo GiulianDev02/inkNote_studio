@@ -145,6 +145,7 @@ export function trySnapToLine(stroke, cleanPts = null) {
   if (!cand) return false;
   stroke.points = buildStraightLinePoints(cand.start, cand.end);
   stroke.smoothing = 0;
+  stroke.isShape = true;
   _invalidateStrokeCaches(stroke);
   return true;
 }
@@ -196,6 +197,7 @@ export function finalizePendingShape() {
         opacity: ps.opacity != null ? ps.opacity : 1.0,
         style: ps.style || 'solid',
         smoothing: 0,
+        isShape: true,
         points: finalPts
       };
       if (ps.inkParams) newStroke.inkParams = ps.inkParams;
@@ -281,11 +283,13 @@ function detectImplicationArrow(stroke, pageData, cleanPts) {
   if (barAStroke) {
     barAStroke.points = buildOpenPolylineStrokePoints(geom.barAEndpoints, 4);
     barAStroke.smoothing = 0;
+    barAStroke.isShape = true;
     _invalidateStrokeCaches(barAStroke);
   }
   if (barBStroke) {
     barBStroke.points = buildOpenPolylineStrokePoints(geom.barBEndpoints, 4);
     barBStroke.smoothing = 0;
+    barBStroke.isShape = true;
     _invalidateStrokeCaches(barBStroke);
   }
   if (pageData.canvas && pageData.ctx) {
@@ -300,6 +304,7 @@ function detectImplicationArrow(stroke, pageData, cleanPts) {
     geom.halfAngleDeg
   );
   stroke.smoothing = 0;
+  stroke.isShape = true;
   _invalidateStrokeCaches(stroke);
   showToast('Forma: Di conseguenza (⇒)', '⇒');
   triggerSnapAnimation(pageData);
@@ -332,6 +337,7 @@ function detectArrowTipOnLine(stroke, pageData, cleanPts) {
       }
       shaftStroke.points = buildOpenPolylineStrokePoints([{ x: tail.x, y: tail.y }, finalEnd], 4);
       shaftStroke.smoothing = 0;
+      shaftStroke.isShape = true;
       _invalidateStrokeCaches(shaftStroke);
       if (pageData.canvas && pageData.ctx) {
         redrawPageCanvas(pageData);
@@ -339,6 +345,7 @@ function detectArrowTipOnLine(stroke, pageData, cleanPts) {
     } else if (Array.isArray(match.target.smoothedPoints) && match.target.smoothedPoints.length >= 2) {
       shaftStroke.points = match.target.smoothedPoints;
       shaftStroke.smoothing = 0;
+      shaftStroke.isShape = true;
       _invalidateStrokeCaches(shaftStroke);
       if (pageData.canvas && pageData.ctx) {
         redrawPageCanvas(pageData);
@@ -353,6 +360,7 @@ function detectArrowTipOnLine(stroke, pageData, cleanPts) {
     match.wingLen
   );
   stroke.smoothing = 0;
+  stroke.isShape = true;
   _invalidateStrokeCaches(stroke);
   showToast('Forma: Punta freccia', '➡️');
   triggerSnapAnimation(pageData);
@@ -386,10 +394,12 @@ function detectThreeStrokeArrow(stroke, pageData, cleanPts) {
       }
       shaftStroke.points = buildOpenPolylineStrokePoints([{ x: tail.x, y: tail.y }, finalEnd], 4);
       shaftStroke.smoothing = 0;
+      shaftStroke.isShape = true;
       _invalidateStrokeCaches(shaftStroke);
     } else if (Array.isArray(match.target.smoothedPoints) && match.target.smoothedPoints.length >= 2) {
       shaftStroke.points = match.target.smoothedPoints;
       shaftStroke.smoothing = 0;
+      shaftStroke.isShape = true;
       _invalidateStrokeCaches(shaftStroke);
     }
   }
@@ -398,10 +408,12 @@ function detectThreeStrokeArrow(stroke, pageData, cleanPts) {
   if (wing1Stroke) {
     wing1Stroke.points = buildOpenPolylineStrokePoints([w1, finalEnd], 6);
     wing1Stroke.smoothing = 0;
+    wing1Stroke.isShape = true;
     _invalidateStrokeCaches(wing1Stroke);
   }
   stroke.points = buildOpenPolylineStrokePoints([finalEnd, w2], 6);
   stroke.smoothing = 0;
+  stroke.isShape = true;
   _invalidateStrokeCaches(stroke);
 
   if (pageData.canvas && pageData.ctx) {
@@ -436,6 +448,7 @@ function detectSingleStrokeArrow(stroke, pageData, extraStrokes, cleanPts) {
 
     stroke.points = buildOpenPolylineStrokePoints([{ x: tail.x, y: tail.y }, finalTip], 4);
     stroke.smoothing = 0;
+    stroke.isShape = true;
     _invalidateStrokeCaches(stroke);
     const headStroke = {
       tool: stroke.tool,
@@ -444,6 +457,7 @@ function detectSingleStrokeArrow(stroke, pageData, extraStrokes, cleanPts) {
       opacity: stroke.opacity != null ? stroke.opacity : 1.0,
       style: stroke.style || 'solid',
       smoothing: 0,
+      isShape: true,
       points: buildSymmetricArrowHeadPoints(finalTip, fux, fuy, wingLen)
     };
     if (stroke.inkParams) headStroke.inkParams = cloneInkParams(stroke.inkParams);
@@ -454,6 +468,7 @@ function detectSingleStrokeArrow(stroke, pageData, extraStrokes, cleanPts) {
 
     stroke.points = smoothedShaft;
     stroke.smoothing = 0;
+    stroke.isShape = true;
     _invalidateStrokeCaches(stroke);
     const headStroke = {
       tool: stroke.tool,
@@ -462,6 +477,7 @@ function detectSingleStrokeArrow(stroke, pageData, extraStrokes, cleanPts) {
       opacity: stroke.opacity != null ? stroke.opacity : 1.0,
       style: stroke.style || 'solid',
       smoothing: 0,
+      isShape: true,
       points: buildSymmetricArrowHeadPoints(finalTip, dirX, dirY, wingLen)
     };
     if (stroke.inkParams) headStroke.inkParams = cloneInkParams(stroke.inkParams);
@@ -522,6 +538,7 @@ export function detectReleaseShapeOrSymbol(stroke, pageData, extraStrokes = []) 
           if (targetStroke && Array.isArray(upd.points)) {
             targetStroke.points = upd.points;
             targetStroke.smoothing = 0;
+            targetStroke.isShape = true;
             _invalidateStrokeCaches(targetStroke);
           }
         }
@@ -531,6 +548,7 @@ export function detectReleaseShapeOrSymbol(stroke, pageData, extraStrokes = []) 
       }
       stroke.points = greekMulti.points;
       stroke.smoothing = 0;
+      stroke.isShape = true;
       _invalidateStrokeCaches(stroke);
       showToast(greekMulti.label, greekMulti.icon);
       triggerSnapAnimation(pageData);
@@ -570,6 +588,7 @@ export function detectReleaseShapeOrSymbol(stroke, pageData, extraStrokes = []) 
     if (mathMatch) {
       stroke.points = mathMatch.points;
       stroke.smoothing = 0;
+      stroke.isShape = true;
       _invalidateStrokeCaches(stroke);
       showToast(`Simbolo: ${mathMatch.label}`, mathMatch.icon);
       triggerSnapAnimation(pageData);
@@ -583,6 +602,7 @@ export function detectReleaseShapeOrSymbol(stroke, pageData, extraStrokes = []) 
     if (upperSigma) {
       stroke.points = upperSigma.points;
       stroke.smoothing = 0;
+      stroke.isShape = true;
       _invalidateStrokeCaches(stroke);
       showToast('Lettera greca: Σ', 'Σ');
       triggerSnapAnimation(pageData);
@@ -592,6 +612,7 @@ export function detectReleaseShapeOrSymbol(stroke, pageData, extraStrokes = []) 
     if (greekMatch) {
       stroke.points = greekMatch.points;
       stroke.smoothing = 0;
+      stroke.isShape = true;
       _invalidateStrokeCaches(stroke);
       showToast(greekMatch.label, greekMatch.icon);
       triggerSnapAnimation(pageData);
@@ -621,6 +642,7 @@ export function trySnapHighlighter(stroke) {
   if (!cand || cand.chordLen < 80) return false;
   stroke.points = buildStraightLinePoints(cand.start, cand.end);
   stroke.smoothing = 0;
+  stroke.isShape = true;
   _invalidateStrokeCaches(stroke);
   return true;
 }

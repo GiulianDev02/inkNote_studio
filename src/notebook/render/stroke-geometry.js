@@ -361,12 +361,20 @@ export function getSelectionBBoxFromItems(strokes, textBoxes, pad = 0) {
 
 /**
  * Calcola il numero di suddivisioni geometriche per segmento:
- *   - smoothness <= 0.005 o segmenti <= 1.2px -> 1 step (polilinea grezza 1:1 fedele)
+ *   - segmenti <= 1.2px -> 1 step (polilinea grezza 1:1 fedele)
+ *   - smoothness <= 0.005 (0%):
+ *     - se `opts?.disableZeroSparseCurve` (es. forme snappate / live) o `segLen <= 5px` -> 1 step (1:1)
+ *     - sui soli segmenti radi (`segLen > 5px`, es. tratti veloci a 60Hz) -> 2..3 micro-suddivisioni Catmull-Rom
  *   - smoothness > 0.005 e > 1.2px -> 2..8 step adattivi alla lunghezza
  */
-export function computeSegmentSteps(segLen, smoothness) {
+export function computeSegmentSteps(segLen, smoothness, opts = null) {
   const s = smoothness == null ? 0.5 : (smoothness < 0 ? 0 : (smoothness > 1 ? 1 : smoothness));
-  if (s <= 0.005 || segLen <= 1.2) return 1;
+  if (segLen <= 1.2) return 1;
+  if (s <= 0.005) {
+    if (opts && opts.disableZeroSparseCurve) return 1;
+    if (segLen <= 5.0) return 1;
+    return segLen > 14.0 ? 3 : 2;
+  }
   let base;
   if (segLen <= 3.5) base = 2;
   else if (segLen <= 9) base = 3;
@@ -382,41 +390,87 @@ export function computeSegmentSteps(segLen, smoothness) {
 /**
  * Varianti ottimizzate per piattaforma di `computeSegmentSteps`.
  */
-export function computePlatformSegmentSteps(segLen, smoothness, platform = 'desktop', caps = null) {
-  const base = computeSegmentSteps(segLen, smoothness);
+export function computePlatformSegmentSteps(segLen, smoothness, platform = 'desktop', caps = null, opts = null) {
+  const base = computeSegmentSteps(segLen, smoothness, opts);
   return getAdaptiveSegmentSteps(base, getDeviceProfile(platform), segLen, smoothness, caps);
 }
 
 /**
  * Peso di curvatura Centripetal Catmull-Rom:
- *   - smoothness <= 0.005: 0 (segmenti rettilinei puri 1:1 senza arrotondamento)
- *   - > 0.005: [0.86..1.0] per raccordi C1 continui attraverso i punti reali
+ *   - smoothness <= 0.005: 0 per `segLen <= 5px` o `disableZeroSparseCurve`, oppure rampa graduale
+ *     `[0..0.85]` sui soli segmenti radi (`segLen > 5px`) per arrotondare le curve veloci senza sfaccettature
+ *   - > 0.005: `[0.04..1.0]` con rampa progressiva continua (mai inferiore al floor sui segmenti radi)
  */
-export function computeCurveWeight(smoothness) {
+export function computeCurveWeight(smoothness, segLen = 0, opts = null) {
   const s = smoothness == null ? 0.5 : (smoothness < 0 ? 0 : (smoothness > 1 ? 1 : smoothness));
-  if (s <= 0.005) return 0;
+  let sparseFloor = 0;
+  if (!(opts && opts.disableZeroSparseCurve) && segLen > 5.0) {
+    const sparseT = Math.min(1, (segLen - 5.0) / 5.0);
+    sparseFloor = 0.85 * sparseT;
+  }
+  if (s <= 0.005) return sparseFloor;
   const t = (s - 0.005) / 0.995;
-  return Math.min(1, 0.04 + 0.96 * Math.pow(t, 0.72));
+  const sliderWeight = Math.min(1, 0.04 + 0.96 * Math.pow(t, 0.72));
+  return Math.max(sparseFloor, sliderWeight);
 }
 
 /**
  * Pre-calcola le tangenti Centripetal Catmull-Rom (α=0.5, Barry-Goldman) clampate
  * per il segmento `[p1, p2]`: matematicamente privo di loop e overshoot anche con
- * spaziature fortemente irregolari degli stili 60Hz/120Hz.
+ * spaziature fortemente irregolari degli stili 60Hz/120Hz, e protegge gli spigoli netti
+ * quando la curvatura automatica opera a `smoothness <= 0.005`.
  */
-export function prepareSegmentCurve(out, p0, p1, p2, p3, segLen, smoothness) {
+export function prepareSegmentCurve(out, p0, p1, p2, p3, segLen, smoothness, opts = null) {
   const s = smoothness == null ? 0.5 : smoothness;
   if (segLen <= 1e-4) {
     out.linear = true;
     return out;
   }
-  out.linear = false;
   const dx = p2.x - p1.x;
   const dy = p2.y - p1.y;
-  const w = computeCurveWeight(s);
+  const w = computeCurveWeight(s, segLen, opts);
+  if (w <= 1e-6) {
+    out.linear = true;
+    out.m1x = dx;
+    out.m1y = dy;
+    out.m2x = dx;
+    out.m2y = dy;
+    return out;
+  }
 
   const l01 = Math.hypot(p1.x - p0.x, p1.y - p0.y);
   const l23 = Math.hypot(p3.x - p2.x, p3.y - p2.y);
+
+  let w1 = w;
+  let w2 = w;
+  if (s <= 0.005) {
+    if (l01 > 1e-3) {
+      const cos1 = ((p1.x - p0.x) * dx + (p1.y - p0.y) * dy) / (l01 * segLen);
+      if (cos1 <= 0.35) {
+        w1 = 0;
+      } else if (cos1 < 0.65) {
+        w1 *= (cos1 - 0.35) / 0.30;
+      }
+    }
+    if (l23 > 1e-3) {
+      const cos2 = (dx * (p3.x - p2.x) + dy * (p3.y - p2.y)) / (segLen * l23);
+      if (cos2 <= 0.35) {
+        w2 = 0;
+      } else if (cos2 < 0.65) {
+        w2 *= (cos2 - 0.35) / 0.30;
+      }
+    }
+    if (w1 <= 1e-6 && w2 <= 1e-6) {
+      out.linear = true;
+      out.m1x = dx;
+      out.m1y = dy;
+      out.m2x = dx;
+      out.m2y = dy;
+      return out;
+    }
+  }
+
+  out.linear = false;
   const d12 = Math.sqrt(Math.max(1e-4, segLen));
 
   let m1x = dx;
@@ -461,10 +515,10 @@ export function prepareSegmentCurve(out, p0, p1, p2, p3, segLen, smoothness) {
   }
 
   // Equivalente al blend lineare->curva via identità Hermite (m=dx => P(t)=p1+t*dx)
-  out.m1x = dx + (m1x - dx) * w;
-  out.m1y = dy + (m1y - dy) * w;
-  out.m2x = dx + (m2x - dx) * w;
-  out.m2y = dy + (m2y - dy) * w;
+  out.m1x = dx + (m1x - dx) * w1;
+  out.m1y = dy + (m1y - dy) * w1;
+  out.m2x = dx + (m2x - dx) * w2;
+  out.m2y = dy + (m2y - dy) * w2;
   return out;
 }
 

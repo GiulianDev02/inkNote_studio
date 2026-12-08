@@ -1,5 +1,14 @@
 # InkNote Studio — Changelog
 
+## v0.5.29 — 2026-12-08
+- **Micro-curvatura Centripetal Catmull-Rom adattiva anche a `0%` sui soli segmenti radi (`stroke-geometry.js`, `ink-ribbon.js`, `stroke-renderer.js`, `pencil-grain.js`, `stroke-pdf-vector.js`, `ios.js`)**:
+  - **Soli segmenti lunghi (`segLen > 5 px`)**: in `computeSegmentSteps` e `computeCurveWeight` (`src/notebook/render/stroke-geometry.js`), quando `#smoothingSlider = 0%` (`smoothness <= 0.005`), i segmenti densi (`<= 5 px`) restano strettamente `1:1` (`steps = 1`, peso `0`), mentre i soli segmenti radi (`5..14 px` → `2` step, `> 14 px` → `3` step, con peso `0..0.85` e continuità monotonica verso `1%`) ricevono una micro-curvatura Catmull-Rom automatica nel rendering definitivo e nell'export PDF vettoriale (`ios.js` allineato a `baseSteps`), eliminando le sfaccettature poligonali sui tratti veloci o in zoom-in a costo trascurabile.
+  - **Zero impatto sul live & protezione spigoli**: `drawIncrementalBatch` e `renderPencilIncrementalSegment` (`disableZeroSparseCurve: true`) restano rigorosamente lineari durante la scrittura live; `prepareSegmentCurve` attenua a `0` la curvatura sui vertici netti (`cos <= 0.35`) per preservare angoli retti/acuti e forme legacy.
+- **Esclusione esplicita delle forme riconosciute (`shapes.js`, `shape-preview.js`, `lazo.js`, `serialization.js`, `serialization-cloud-core.js`, `stroke-bitmap-core.js`)**:
+  - Contrassegnati con `isShape: true` (persistito in history, IDB, cloud sync e worker render) tutte le linee, forme geometriche, frecce, simboli matematici/greci snappati e modifiche vertici, disabilitando la micro-curvatura sui segmenti radi (`disableZeroSparseCurve: true`).
+- **Documentazione, Test & Release `v0.5.29` (`ALGORITMO_SCRITTURA.md`, `stroke-geometry.test.js`, `stroke-renderer.test.js`, `serialization-cloud-core.test.js`, `package.json`, `scripts/sync-release.mjs`)**:
+  - Aggiornato `ALGORITMO_SCRITTURA.md`, aggiornati ed estesi i test unitari dedicati e sincronizzata la versione `0.5.29` su Web e Desktop Tauri.
+
 ## v0.5.28 — 2026-12-08
 - **Ricalibrazione progressiva dei filtri e cordino lineare proporzionale (`live-stabilizer.js`, `post-smoothing.js`, `pen-style.js`)**:
   - **Riduzione filtro base a Live `0%`**: in `applyBaseGaussianFilterInPlace` (`src/notebook/tools/filters/post-smoothing.js`) attenuata l'incidenza a zoom normale/zoom-in (`sigmaArc: 1.25 px`, `blend <= 0.38`, `maxShift <= 0.30 px`) per preservare al massimo il tratto naturale a `0%`, mantenendo la compensazione zoom-out su `captureScale` (`1.45 / captureScale`, `blend: 0.46..0.78`, `maxShift: 0.44 / captureScale`) contro gli zig-zag da bassa risoluzione.

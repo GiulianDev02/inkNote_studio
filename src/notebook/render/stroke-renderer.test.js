@@ -230,6 +230,20 @@ describe('dynamic exit taper on fountain pen strokes', () => {
     assert.equal(paths.length, 1, 'smooth curve renderFullStroke should emit 1 unified closed polygon');
     assert.equal(paths[0].filter((o) => o.op === 'M').length, 1);
     assert.equal(paths[0][paths[0].length - 1].op, 'Z');
+
+    // Freehand sparse >5px arc subdivides cleanly at 0% smoothing while snapped shape (isShape=true) stays linear
+    const freehandLineCount = paths[0].filter((o) => o.op === 'L').length;
+    assert.ok(freehandLineCount > 25, `sparse freehand curve at 0% should subdivide smoothly (lineTo=${freehandLineCount})`);
+
+    paths.length = 0;
+    const shapeStroke = {
+      ...stroke,
+      isShape: true,
+      points: stroke.points.map((p) => ({ ...p }))
+    };
+    renderFullStroke(ctx, shapeStroke, false, null, { platformFamily: 'desktop', defaultSmoothing: 0 });
+    const shapeLineCount = paths[0].filter((o) => o.op === 'L').length;
+    assert.ok(shapeLineCount < freehandLineCount, `snapped shape (isShape=true) must stay unsubdivided at 0% (${shapeLineCount} < ${freehandLineCount})`);
   });
 
   it('populates non-enumerable _liveWidths incrementally and reuses _renderVectorsCache identically across tools', () => {

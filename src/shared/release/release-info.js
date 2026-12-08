@@ -2,23 +2,34 @@
 // NON modificare manualmente: viene rigenerato ad ogni `npm run build`.
 
 export const RELEASE_INFO = Object.freeze({
-  "version": "0.5.28",
-  "builtAt": "2026-12-08T13:09:34.033Z",
+  "version": "0.5.29",
+  "builtAt": "2026-12-08T14:53:38.587Z",
   "date": "2026-12-08",
   "currentNotes": [
-    "**Ricalibrazione progressiva dei filtri e cordino lineare proporzionale (`live-stabilizer.js`, `post-smoothing.js`, `pen-style.js`)**:",
-    "**Riduzione filtro base a Live `0%`**: in `applyBaseGaussianFilterInPlace` (`src/notebook/tools/filters/post-smoothing.js`) attenuata l'incidenza a zoom normale/zoom-in (`sigmaArc: 1.25 px`, `blend <= 0.38`, `maxShift <= 0.30 px`) per preservare al massimo il tratto naturale a `0%`, mantenendo la compensazione zoom-out su `captureScale` (`1.45 / captureScale`, `blend: 0.46..0.78`, `maxShift: 0.44 / captureScale`) contro gli zig-zag da bassa risoluzione.",
-    "**Progressione molto graduale verso `100%`**:",
-    "*Stabilizzazione live XY* (`live-stabilizer.js`): spostata la curva `minCutoff` / `beta` su esponente convesso `t^1.85` (`110 Hz` a `1%`, `109 Hz` a `5%`, `101.9 Hz` a `15%`, `82.5 Hz` a `30%`, `52.0 Hz` a `50%`, `7.20 Hz` a `100%`) con `restDeadzone` spostata verso destra (`k = 0.21`, `exp = 3.2`).",
-    "*Post-tratto* (`post-smoothing.js`): convertite in curve convesse graduali ai bassi `%` le rampe di `buildGaussianSmoothedPoints` (`blend = 0.82 * s^1.45`, `sigmaArc = 0.90 + s^1.35 * 7.60`, `maxShift = 0.015 + s^1.55 * 2.485`), `computeRelaxWeight` (`s^1.55`), `fitHybridGoodNotesStroke` e `fitPolynomialStroke` (`preSmooth ~ s^1.75`, tolleranze `~ s^1.95`).",
-    "*Smorzamento pressione* (`pen-style.js`): aggiornato `computePressureSmoothingTauMs` a `0.5 + t^1.95 * 44.5 ms` (`0.6 ms` a `5%`, `1.5 ms` a `15%`, `4.6 ms` a `30%`, `45 ms` a `100%`).",
-    "**Cordino proporzionale alla percentuale**: `lazyRadius` (`live-stabilizer.js`) ora scala linearmente con lo slider (`(t * 7.20 px) / zoom`: `0.69 px` al `10%`, `2.13 px` al `30%`, `3.58 px` al `50%`, `7.20 px` al `100%`).",
-    "**Documentazione, Test & Release `v0.5.28` (`ALGORITMO_SCRITTURA.md`, `live-stabilizer.test.js`, `post-smoothing.test.js`, `pen-style.test.js`, `package.json`, `scripts/sync-release.mjs`)**:",
-    "Aggiornato `ALGORITMO_SCRITTURA.md`, aggiornati i test unitari delle curve e sincronizzata la versione `0.5.28` su Web e Desktop Tauri."
+    "**Micro-curvatura Centripetal Catmull-Rom adattiva anche a `0%` sui soli segmenti radi (`stroke-geometry.js`, `ink-ribbon.js`, `stroke-renderer.js`, `pencil-grain.js`, `stroke-pdf-vector.js`, `ios.js`)**:",
+    "**Soli segmenti lunghi (`segLen > 5 px`)**: in `computeSegmentSteps` e `computeCurveWeight` (`src/notebook/render/stroke-geometry.js`), quando `#smoothingSlider = 0%` (`smoothness <= 0.005`), i segmenti densi (`<= 5 px`) restano strettamente `1:1` (`steps = 1`, peso `0`), mentre i soli segmenti radi (`5..14 px` → `2` step, `> 14 px` → `3` step, con peso `0..0.85` e continuità monotonica verso `1%`) ricevono una micro-curvatura Catmull-Rom automatica nel rendering definitivo e nell'export PDF vettoriale (`ios.js` allineato a `baseSteps`), eliminando le sfaccettature poligonali sui tratti veloci o in zoom-in a costo trascurabile.",
+    "**Zero impatto sul live & protezione spigoli**: `drawIncrementalBatch` e `renderPencilIncrementalSegment` (`disableZeroSparseCurve: true`) restano rigorosamente lineari durante la scrittura live; `prepareSegmentCurve` attenua a `0` la curvatura sui vertici netti (`cos <= 0.35`) per preservare angoli retti/acuti e forme legacy.",
+    "**Esclusione esplicita delle forme riconosciute (`shapes.js`, `shape-preview.js`, `lazo.js`, `serialization.js`, `serialization-cloud-core.js`, `stroke-bitmap-core.js`)**:",
+    "Contrassegnati con `isShape: true` (persistito in history, IDB, cloud sync e worker render) tutte le linee, forme geometriche, frecce, simboli matematici/greci snappati e modifiche vertici, disabilitando la micro-curvatura sui segmenti radi (`disableZeroSparseCurve: true`).",
+    "**Documentazione, Test & Release `v0.5.29` (`ALGORITMO_SCRITTURA.md`, `stroke-geometry.test.js`, `stroke-renderer.test.js`, `serialization-cloud-core.test.js`, `package.json`, `scripts/sync-release.mjs`)**:",
+    "Aggiornato `ALGORITMO_SCRITTURA.md`, aggiornati ed estesi i test unitari dedicati e sincronizzata la versione `0.5.29` su Web e Desktop Tauri."
   ],
-  "notesSourceVersion": "0.5.28",
+  "notesSourceVersion": "0.5.29",
   "hasExactChangelog": true,
   "releases": [
+    {
+      "version": "0.5.29",
+      "date": "2026-12-08",
+      "items": [
+        "**Micro-curvatura Centripetal Catmull-Rom adattiva anche a `0%` sui soli segmenti radi (`stroke-geometry.js`, `ink-ribbon.js`, `stroke-renderer.js`, `pencil-grain.js`, `stroke-pdf-vector.js`, `ios.js`)**:",
+        "**Soli segmenti lunghi (`segLen > 5 px`)**: in `computeSegmentSteps` e `computeCurveWeight` (`src/notebook/render/stroke-geometry.js`), quando `#smoothingSlider = 0%` (`smoothness <= 0.005`), i segmenti densi (`<= 5 px`) restano strettamente `1:1` (`steps = 1`, peso `0`), mentre i soli segmenti radi (`5..14 px` → `2` step, `> 14 px` → `3` step, con peso `0..0.85` e continuità monotonica verso `1%`) ricevono una micro-curvatura Catmull-Rom automatica nel rendering definitivo e nell'export PDF vettoriale (`ios.js` allineato a `baseSteps`), eliminando le sfaccettature poligonali sui tratti veloci o in zoom-in a costo trascurabile.",
+        "**Zero impatto sul live & protezione spigoli**: `drawIncrementalBatch` e `renderPencilIncrementalSegment` (`disableZeroSparseCurve: true`) restano rigorosamente lineari durante la scrittura live; `prepareSegmentCurve` attenua a `0` la curvatura sui vertici netti (`cos <= 0.35`) per preservare angoli retti/acuti e forme legacy.",
+        "**Esclusione esplicita delle forme riconosciute (`shapes.js`, `shape-preview.js`, `lazo.js`, `serialization.js`, `serialization-cloud-core.js`, `stroke-bitmap-core.js`)**:",
+        "Contrassegnati con `isShape: true` (persistito in history, IDB, cloud sync e worker render) tutte le linee, forme geometriche, frecce, simboli matematici/greci snappati e modifiche vertici, disabilitando la micro-curvatura sui segmenti radi (`disableZeroSparseCurve: true`).",
+        "**Documentazione, Test & Release `v0.5.29` (`ALGORITMO_SCRITTURA.md`, `stroke-geometry.test.js`, `stroke-renderer.test.js`, `serialization-cloud-core.test.js`, `package.json`, `scripts/sync-release.mjs`)**:",
+        "Aggiornato `ALGORITMO_SCRITTURA.md`, aggiornati ed estesi i test unitari dedicati e sincronizzata la versione `0.5.29` su Web e Desktop Tauri."
+      ]
+    },
     {
       "version": "0.5.28",
       "date": "2026-12-08",

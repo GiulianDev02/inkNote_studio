@@ -164,7 +164,8 @@ export function computeStrokePdfVector(stroke, {
     platformFamily,
     defaultSmoothing
   );
-  const geom = buildContinuousInkRibbonGeometry(renderPts, widths, smoothness, platformFamily, minRenderWidth, caps);
+  const curveOpts = stroke.isShape ? { disableZeroSparseCurve: true } : null;
+  const geom = buildContinuousInkRibbonGeometry(renderPts, widths, smoothness, platformFamily, minRenderWidth, caps, curveOpts);
   if (geom.dot) {
     return {
       kind: 'fill',

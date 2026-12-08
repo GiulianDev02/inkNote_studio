@@ -94,8 +94,9 @@ export const iosProfile = Object.freeze({
     predictionDpr: 2,
     smoothPressurePass: true,
     adjustSegmentSteps(baseSteps, segLen, smoothness) {
+      if (baseSteps <= 1 || segLen <= 1.2) return 1;
       const s = smoothness == null ? 0.5 : smoothness;
-      if (s <= 0.005 || segLen <= 1.2) return 1;
+      if (s <= 0.005) return baseSteps;
       if (s > 0.70 && segLen > 34) {
         return 5;
       }

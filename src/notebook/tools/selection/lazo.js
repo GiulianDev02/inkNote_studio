@@ -626,6 +626,8 @@ function _applyResizeNow(point, targetPage = null) {
     state.vertexEditCurrentVertices = edited.vertices;
     state.vertexEditSnapAxis = edited.snappedAxis;
     stroke.points = rebuildShapeStrokePoints(state.vertexEditKind, edited.vertices);
+    stroke.smoothing = 0;
+    stroke.isShape = true;
     invalidateStrokeBBox(stroke);
     if (stroke._cacheCanvas) invalidateStrokeBitmap(stroke);
     state.selectionMoved = true;

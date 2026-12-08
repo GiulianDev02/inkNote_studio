@@ -251,7 +251,7 @@ function _buildPencilSpine(pts, widths, fromIdx, toIdx, smoothness, opts = null)
     const pr2 = p2.pressure != null ? p2.pressure : 0.5;
     const t1Norm = computeTiltNorm(p1), t2Norm = computeTiltNorm(p2);
     const segLen = fastHypot(p2.x - p1.x, p2.y - p1.y);
-    const steps = computePlatformSegmentSteps(segLen, smoothness, plat, caps);
+    const steps = computePlatformSegmentSteps(segLen, smoothness, plat, caps, opts);
     if (spine.length === 0) {
       spine.push({ x: p1.x, y: p1.y, w: w1, p: pr1, t: t1Norm });
     }
@@ -259,7 +259,7 @@ function _buildPencilSpine(pts, widths, fromIdx, toIdx, smoothness, opts = null)
       spine.push({ x: p2.x, y: p2.y, w: w2, p: pr2, t: t2Norm });
       continue;
     }
-    prepareSegmentCurve(_pencilSegCurve, p0, p1, p2, p3, segLen, smoothness);
+    prepareSegmentCurve(_pencilSegCurve, p0, p1, p2, p3, segLen, smoothness, opts);
     for (let s = 0; s < steps; s++) {
       const f = (s + 1) / steps;
       evalSegmentCurveInto(_pencilPtB, p1, p2, _pencilSegCurve, f);
@@ -276,7 +276,7 @@ function _buildPencilSpine(pts, widths, fromIdx, toIdx, smoothness, opts = null)
 }
 
 export function renderPencilIncrementalSegment(ctx, stroke, pts, batchWidths, firstSegEnd, n, smoothness, resolvedColor) {
-  const spine = _buildPencilSpine(pts, batchWidths, firstSegEnd, n - 1, smoothness);
+  const spine = _buildPencilSpine(pts, batchWidths, firstSegEnd, n - 1, smoothness, { disableZeroSparseCurve: true });
   if (spine.length === 0) return;
 
   const pattern = _graphitePatternFor(ctx, resolvedColor);

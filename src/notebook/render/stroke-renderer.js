@@ -631,6 +631,8 @@ export function renderFullStroke(ctx, stroke, forceTargetDark, overrideColor = n
   } = computeFullStrokePointsAndWidths(stroke, platformFamily, defaultSmoothing, opts);
   const rn = renderPts.length;
 
+  const curveOpts = stroke.isShape ? { disableZeroSparseCurve: true } : null;
+
   if (stroke.tool === 'pencil' && !overrideColor) {
     _renderPencilGraphiteStroke(
       ctx,
@@ -640,7 +642,7 @@ export function renderFullStroke(ctx, stroke, forceTargetDark, overrideColor = n
       smoothness,
       getEffectiveColor(stroke.color, forceTargetDark),
       opacity,
-      { platformFamily, caps: renderCaps }
+      { platformFamily, caps: renderCaps, disableZeroSparseCurve: Boolean(stroke.isShape) }
     );
     return;
   }
@@ -667,7 +669,8 @@ export function renderFullStroke(ctx, stroke, forceTargetDark, overrideColor = n
         smoothness,
         platformFamily,
         minRenderWidth,
-        renderCaps
+        renderCaps,
+        curveOpts
       );
     };
 
@@ -724,7 +727,7 @@ export function renderFullStroke(ctx, stroke, forceTargetDark, overrideColor = n
     const p3 = renderPts[i + 1 < rn ? i + 1 : rn - 1];
     const w1 = widths[i - 1], w2 = widths[i];
     const segLen = fastHypot(p2.x - p1.x, p2.y - p1.y);
-    const steps = computePlatformSegmentSteps(segLen, smoothness, platformFamily, renderCaps);
+    const steps = computePlatformSegmentSteps(segLen, smoothness, platformFamily, renderCaps, curveOpts);
     _ptA.x = p1.x;
     _ptA.y = p1.y;
     let wa = w1;
@@ -732,7 +735,7 @@ export function renderFullStroke(ctx, stroke, forceTargetDark, overrideColor = n
       drawTaperedSegment(ctx, _ptA, p2, wa, w2);
       continue;
     }
-    prepareSegmentCurve(_segCurve, p0, p1, p2, p3, segLen, smoothness);
+    prepareSegmentCurve(_segCurve, p0, p1, p2, p3, segLen, smoothness, curveOpts);
     for (let s = 0; s < steps; s++) {
       const t1 = (s + 1) / steps;
       const wb = w1 + (w2 - w1) * t1;

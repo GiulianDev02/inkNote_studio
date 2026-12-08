@@ -121,6 +121,7 @@ export function serializeStrokeForRenderWorker(stroke) {
     smoothing: stroke.smoothing,
     smoothingAlgorithm: stroke.smoothingAlgorithm || null,
     captureScale: stroke.captureScale || 1.0,
+    isShape: !!stroke.isShape,
     inkParams: stroke.inkParams ? { ...stroke.inkParams } : null,
     postSmoothCache,
     points

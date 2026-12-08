@@ -75,6 +75,9 @@ export function prepareCloudStrokePayload(raw) {
   if (Number.isFinite(s.captureScale) && s.captureScale > 0 && s.captureScale !== 1) {
     out.captureScale = s.captureScale;
   }
+  if (s.isShape) {
+    out.isShape = true;
+  }
   if (s.inkParams && typeof s.inkParams === 'object') {
     out.inkParams = s.inkParams;
   }
@@ -287,6 +290,9 @@ export async function compressPageBundle(strokes, textBoxes = []) {
     if (Number.isFinite(s.captureScale) && s.captureScale > 0 && s.captureScale !== 1) {
       metaObj.captureScale = s.captureScale;
     }
+    if (s.isShape) {
+      metaObj.isShape = true;
+    }
     if (s.inkParams && typeof s.inkParams === 'object') {
       metaObj.inkParams = s.inkParams;
     }
@@ -383,6 +389,9 @@ export async function decompressPageBundle(compressedBuf) {
     }
     if (Number.isFinite(meta.captureScale) && meta.captureScale > 0 && meta.captureScale !== 1) {
       strokeEntry.captureScale = meta.captureScale;
+    }
+    if (meta.isShape) {
+      strokeEntry.isShape = true;
     }
     if (meta.inkParams && typeof meta.inkParams === 'object') {
       strokeEntry.inkParams = meta.inkParams;

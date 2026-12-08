@@ -348,7 +348,7 @@ function _buildOutlineFromSpine(m) {
   return _ribbonRes;
 }
 
-function _computeContinuousRibbonBuffers(renderPts, widths, smoothness, platform, minRenderWidth = 0.22, capsOverride = null) {
+function _computeContinuousRibbonBuffers(renderPts, widths, smoothness, platform, minRenderWidth = 0.22, capsOverride = null, opts = null) {
   const n = renderPts ? renderPts.length : 0;
   if (n === 0) return null;
 
@@ -365,12 +365,12 @@ function _computeContinuousRibbonBuffers(renderPts, widths, smoothness, platform
     const w1 = widths[i - 1];
     const w2 = widths[i];
     const segLen = fastHypot(p2.x - p1.x, p2.y - p1.y);
-    const steps = computePlatformSegmentSteps(segLen, smoothness, platform, caps);
+    const steps = computePlatformSegmentSteps(segLen, smoothness, platform, caps, opts);
     if (steps === 1) {
       _pushSpineNode(p2.x, p2.y, Math.max(minR, w2 * 0.5));
       continue;
     }
-    prepareSegmentCurve(_ribbonSegCurve, p0, p1, p2, p3, segLen, smoothness);
+    prepareSegmentCurve(_ribbonSegCurve, p0, p1, p2, p3, segLen, smoothness, opts);
     for (let s = 0; s < steps; s++) {
       const t1 = (s + 1) / steps;
       const wb = w1 + (w2 - w1) * t1;
@@ -488,8 +488,8 @@ function _fillContinuousOutlineFromBuffers(targetCtx, res) {
   }
 }
 
-export function buildContinuousInkRibbonGeometry(renderPts, widths, smoothness, platform, minRenderWidth = 0.22, capsOverride = null) {
-  const res = _computeContinuousRibbonBuffers(renderPts, widths, smoothness, platform, minRenderWidth, capsOverride);
+export function buildContinuousInkRibbonGeometry(renderPts, widths, smoothness, platform, minRenderWidth = 0.22, capsOverride = null, opts = null) {
+  const res = _computeContinuousRibbonBuffers(renderPts, widths, smoothness, platform, minRenderWidth, capsOverride, opts);
   if (!res) {
     return { dot: null, outline: null, sharpCaps: [] };
   }
@@ -541,8 +541,8 @@ export function buildContinuousInkRibbonGeometry(renderPts, widths, smoothness, 
   return { dot: null, outline, sharpCaps };
 }
 
-export function fillContinuousInkRibbon(targetCtx, renderPts, widths, smoothness, platform, minRenderWidth = 0.22, capsOverride = null) {
-  const res = _computeContinuousRibbonBuffers(renderPts, widths, smoothness, platform, minRenderWidth, capsOverride);
+export function fillContinuousInkRibbon(targetCtx, renderPts, widths, smoothness, platform, minRenderWidth = 0.22, capsOverride = null, opts = null) {
+  const res = _computeContinuousRibbonBuffers(renderPts, widths, smoothness, platform, minRenderWidth, capsOverride, opts);
   _fillContinuousOutlineFromBuffers(targetCtx, res);
 }
 

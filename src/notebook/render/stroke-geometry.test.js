@@ -165,7 +165,9 @@ describe('stroke-geometry: broad-phase polygon & selection bbox', () => {
 
   it('computes segment interpolation steps within expected bounds', () => {
     assert.equal(computeSegmentSteps(1, 0), 1);
-    assert.equal(computeSegmentSteps(6, 0), 1);
+    assert.equal(computeSegmentSteps(5, 0), 1);
+    assert.equal(computeSegmentSteps(6, 0), 2);
+    assert.equal(computeSegmentSteps(6, 0, { disableZeroSparseCurve: true }), 1);
     assert.ok(computeSegmentSteps(12, 1) >= 4);
     assert.ok(computeSegmentSteps(6, 0.5) >= 3);
   });
@@ -340,10 +342,25 @@ describe('stroke-geometry: broad-phase polygon & selection bbox', () => {
     assert.deepEqual(recordedPaths[0], [{ op: 'A', x: dotGeom.dot.x, y: dotGeom.dot.y, r: dotGeom.dot.r }]);
   });
 
-  it('bypasses Catmull-Rom curve subdivision at smoothing=0 and keeps Centripetal Catmull-Rom loop-free when > 0', () => {
+  it('keeps <=5px 1:1 at smoothing=0, applies adaptive Catmull-Rom only on sparse >5px segments, and guards shapes/corners', () => {
     assert.equal(computeSegmentSteps(1.0, 0), 1);
-    assert.equal(computeSegmentSteps(12, 0), 1, 'smoothing=0 must render raw 1:1 segments');
+    assert.equal(computeSegmentSteps(4.8, 0), 1, 'dense segments <=5px must stay 1:1 at smoothing=0');
+    assert.equal(computeSegmentSteps(5.0, 0), 1);
+    assert.equal(computeSegmentSteps(8.0, 0), 2, 'sparse 60Hz gap (5..14px) gets 2 adaptive Catmull-Rom steps at smoothing=0');
+    assert.equal(computeSegmentSteps(18.0, 0), 3, 'wide sparse gap (>14px) gets 3 adaptive Catmull-Rom steps at smoothing=0');
+    assert.equal(computeSegmentSteps(20.0, 0, { disableZeroSparseCurve: true }), 1, 'snapped shapes bypass sparse curve at 0%');
+
+    for (const plat of ['desktop', 'ios', 'android']) {
+      assert.equal(computePlatformSegmentSteps(4.5, 0, plat), 1, `${plat}: <=5px must remain 1:1 at 0%`);
+      assert.equal(computePlatformSegmentSteps(10.0, 0, plat), 2, `${plat}: 10px gap gets 2 steps at 0%`);
+      assert.equal(computePlatformSegmentSteps(20.0, 0, plat), 3, `${plat}: 20px gap gets 3 steps at 0%`);
+      assert.equal(computePlatformSegmentSteps(20.0, 0, plat, null, { disableZeroSparseCurve: true }), 1, `${plat}: shape flag keeps 1 step`);
+    }
+
     assert.equal(computeCurveWeight(0), 0);
+    assert.equal(computeCurveWeight(0, 4.9), 0);
+    assert.ok(computeCurveWeight(0, 8.0) > 0.45 && computeCurveWeight(0, 12.0) === 0.85);
+    assert.equal(computeCurveWeight(0, 12.0, { disableZeroSparseCurve: true }), 0);
 
     assert.ok(computeSegmentSteps(2.0, 0.85) >= 2);
     assert.ok(computeSegmentSteps(6.0, 0.20) >= 3);
@@ -355,6 +372,7 @@ describe('stroke-geometry: broad-phase polygon & selection bbox', () => {
     assert.ok(computeCurveWeight(0.01) > 0 && computeCurveWeight(0.01) < 0.20, 'low smoothing=1% Catmull-Rom weight must start gently near 0');
     assert.ok(computeCurveWeight(0.01) < computeCurveWeight(0.25) && computeCurveWeight(0.25) < computeCurveWeight(0.50));
     assert.ok(computeCurveWeight(0.50) > 0.60 && computeCurveWeight(1.0) === 1.0);
+    assert.ok(computeCurveWeight(0.01, 12.0) >= computeCurveWeight(0, 12.0), 'sparse curve weight must remain monotonic from 0% to 1%');
 
     const cCurve = {};
     const cOut = {};
@@ -363,9 +381,33 @@ describe('stroke-geometry: broad-phase polygon & selection bbox', () => {
     const cp2 = { x: 40, y: 0 };
     const cp3 = { x: 60, y: 20 };
 
-    prepareSegmentCurve(cCurve, cp0, cp1, cp2, cp3, 20, 0);
+    // Dense segment (<=5px) stays strictly linear chord midpoint at 0%
+    prepareSegmentCurve(cCurve, { x: 0, y: 4 }, { x: 4, y: 0 }, { x: 8, y: 0 }, { x: 12, y: 4 }, 4, 0);
+    assert.equal(cCurve.linear, true);
+    evalSegmentCurveInto(cOut, { x: 4, y: 0 }, { x: 8, y: 0 }, cCurve, 0.5);
+    assert.ok(Math.abs(cOut.y) < 1e-6, `dense <=5px at smoothing=0 must keep exact chord midpoint (got y=${cOut.y})`);
+
+    // Snapped shape bypass (disableZeroSparseCurve) stays strictly linear even at 20px
+    prepareSegmentCurve(cCurve, cp0, cp1, cp2, cp3, 20, 0, { disableZeroSparseCurve: true });
+    assert.equal(cCurve.linear, true);
     evalSegmentCurveInto(cOut, cp1, cp2, cCurve, 0.5);
-    assert.ok(Math.abs(cOut.y) < 1e-6, `smoothing=0 must keep exact chord midpoint (got y=${cOut.y})`);
+    assert.ok(Math.abs(cOut.y) < 1e-6, `shape bypass at smoothing=0 must keep exact chord midpoint (got y=${cOut.y})`);
+
+    // Fast sparse curve (>5px) arches smoothly at smoothing=0
+    prepareSegmentCurve(cCurve, cp0, cp1, cp2, cp3, 20, 0);
+    assert.equal(cCurve.linear, false);
+    evalSegmentCurveInto(cOut, cp1, cp2, cCurve, 0.5);
+    assert.ok(cOut.y < -0.5, `sparse >5px curve at smoothing=0 must arch smoothly (got y=${cOut.y})`);
+
+    // Sharp corner guard at smoothing=0 keeps right/acute vertices straight (e.g. legacy triangle/arrowhead without isShape)
+    const sharp0 = { x: 0, y: 0 };
+    const sharp1 = { x: 20, y: 0 };
+    const sharp2 = { x: 20, y: 20 };
+    const sharp3 = { x: 0, y: 20 };
+    prepareSegmentCurve(cCurve, sharp0, sharp1, sharp2, sharp3, 20, 0);
+    assert.equal(cCurve.linear, true, '90-degree sharp corners at smoothing=0 must remain straight');
+    evalSegmentCurveInto(cOut, sharp1, sharp2, cCurve, 0.5);
+    assert.ok(Math.abs(cOut.x - 20) < 1e-6 && Math.abs(cOut.y - 10) < 1e-6);
 
     prepareSegmentCurve(cCurve, cp0, cp1, cp2, cp3, 20, 0.5);
     assert.equal(cCurve.linear, false);

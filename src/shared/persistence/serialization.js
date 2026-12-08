@@ -90,6 +90,7 @@ export function packStroke(s) {
     if (smoothing !== undefined) out.smoothing = smoothing;
     if (smoothingAlgorithm !== undefined) out.smoothingAlgorithm = smoothingAlgorithm;
     if (captureScale !== undefined) out.captureScale = captureScale;
+    if (s.isShape) out.isShape = true;
     if (inkParams) out.inkParams = inkParams;
     return out;
   }
@@ -97,6 +98,7 @@ export function packStroke(s) {
   const n = pts ? pts.length : 0;
   const opacity = s.opacity != null ? s.opacity : 1.0;
   const style = s.style || 'solid';
+  const isShape = !!s.isShape;
 
   const cached = s._packedCache;
   if (cached &&
@@ -109,6 +111,7 @@ export function packStroke(s) {
       cached.smoothing === smoothing &&
       cached.smoothingAlgorithm === smoothingAlgorithm &&
       cached.captureScale === captureScale &&
+      Boolean(cached.isShape) === isShape &&
       _sameInkParams(cached.inkParams, inkParams)) {
     return cached;
   }
@@ -137,6 +140,7 @@ export function packStroke(s) {
   if (smoothing !== undefined) packed.smoothing = smoothing;
   if (smoothingAlgorithm !== undefined) packed.smoothingAlgorithm = smoothingAlgorithm;
   if (captureScale !== undefined) packed.captureScale = captureScale;
+  if (isShape) packed.isShape = true;
   if (inkParams) packed.inkParams = inkParams;
   setNonEnumerable(s, '_packedCache', packed);
   return packed;
@@ -170,6 +174,7 @@ export function unpackStroke(s) {
     if (smoothing !== undefined) out.smoothing = smoothing;
     if (smoothingAlgorithm !== undefined) out.smoothingAlgorithm = smoothingAlgorithm;
     if (captureScale !== undefined) out.captureScale = captureScale;
+    if (s.isShape) out.isShape = true;
     if (inkParams) out.inkParams = inkParams;
     return out;
   }
@@ -194,6 +199,7 @@ export function unpackStroke(s) {
   if (smoothing !== undefined) out.smoothing = smoothing;
   if (smoothingAlgorithm !== undefined) out.smoothingAlgorithm = smoothingAlgorithm;
   if (captureScale !== undefined) out.captureScale = captureScale;
+  if (s.isShape) out.isShape = true;
   if (inkParams) out.inkParams = inkParams;
   const packedRef = {
     tool: s.tool,
@@ -207,6 +213,7 @@ export function unpackStroke(s) {
   if (smoothing !== undefined) packedRef.smoothing = smoothing;
   if (smoothingAlgorithm !== undefined) packedRef.smoothingAlgorithm = smoothingAlgorithm;
   if (captureScale !== undefined) packedRef.captureScale = captureScale;
+  if (s.isShape) packedRef.isShape = true;
   if (inkParams) packedRef.inkParams = inkParams;
   setNonEnumerable(out, '_packedCache', packedRef);
   return out;
