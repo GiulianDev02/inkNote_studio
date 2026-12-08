@@ -11,6 +11,7 @@
 import { state } from '../../shared/core/state.js';
 import { PAGE_WIDTH, sliderToBaseSize } from '../render/canvas-helpers.js';
 import { invalidateStrokeBitmap } from '../render/stroke-cache.js';
+import { invalidatePageTiles } from '../ink-engine/tile-cache.js';
 import { getRawStrokeBBox, invalidateStrokeBBox, mergeDirtyBBox } from '../render/stroke-geometry.js';
 import { redrawPageCanvas } from '../render/render.js';
 import { markPageDirty } from '../../shared/persistence/session.js';
@@ -426,6 +427,7 @@ function performEraserBatch(pageData, points) {
       invalidateStrokeBitmap(s);
       invalidateStrokeBBox(s);
     });
+    invalidatePageTiles(pageData, dirtyRect || null);
     redrawPageCanvas(pageData, state.isDarkMode, dirtyRect ? { dirtyRect } : {});
     if (pageData.pageId) markPageDirty(pageData.pageId);
   }

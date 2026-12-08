@@ -15,6 +15,7 @@ import { emit, on } from '../../shared/core/events.js';
 import { generatePageId } from '../../shared/core/helpers.js';
 import { showConfirmDialog } from '../../shared/ui-components/confirm-dialog.js';
 import { redrawPageCanvas } from '../render/render.js';
+import { invalidatePageTiles } from '../ink-engine/tile-cache.js';
 import { clearOverlay } from '../render/canvas-overlay.js';
 import { attachPointerListeners } from '../tools/dispatcher.js';
 import { pushHistory, syncHistoryToPage, dropPageHistory } from '../history/history.js';
@@ -419,6 +420,7 @@ export async function clearCurrentPage() {
   }
   page.strokes = [];
   page.textBoxes = [];
+  invalidatePageTiles(page, null);
   if (page.canvas) redrawPageCanvas(page);
   markPageDirty(page.pageId);
   scheduleSave({ markDirty: false });
@@ -447,6 +449,7 @@ export function deletePage(index) {
   }
 
   pagePool.reset();
+  invalidatePageTiles(page, null);
 
   page.wrapper.remove();
   state.pages.splice(index, 1);
@@ -632,6 +635,7 @@ function restorePageFromSnapshot(snap) {
 
   page.strokes = unpackStrokes(snap.strokes || []);
   page.textBoxes = normalizeTextBoxes(snap.textBoxes || []);
+  invalidatePageTiles(page, null);
   markPageDirty(page.pageId);
 
   if (snap.patternChanged || snap.paperAppearanceChanged) {

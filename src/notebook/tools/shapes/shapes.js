@@ -16,10 +16,12 @@ import { redrawPageCanvas, renderStrokeOntoHdRegion } from '../../render/render.
 import { clearOverlay } from '../../render/canvas-overlay.js';
 import { renderPendingShapeOnOverlay } from './shape-preview.js';
 import { invalidateStrokeBitmap } from '../../render/stroke-cache.js';
+import { invalidatePageTiles, invalidateTilesForStroke } from '../../ink-engine/tile-cache.js';
 import { invalidateStrokeBBox } from '../../render/stroke-geometry.js';
 
-function _invalidateStrokeCaches(stroke) {
+function _invalidateStrokeCaches(stroke, pageData = null) {
   if (!stroke) return;
+  if (pageData) invalidateTilesForStroke(pageData, stroke);
   invalidateStrokeBBox(stroke);
   invalidateStrokeBitmap(stroke);
 }
@@ -202,6 +204,7 @@ export function finalizePendingShape() {
       };
       if (ps.inkParams) newStroke.inkParams = ps.inkParams;
       curr.strokes.push(newStroke);
+      invalidateTilesForStroke(curr, newStroke);
 
       const inkDark = isPaperDark(state.isDarkMode, state.paperColor);
       if (curr.canvas && curr.ctx) {
@@ -281,16 +284,18 @@ function detectImplicationArrow(stroke, pageData, cleanPts) {
   const barAStroke = pageData.strokes[match.barAIndex];
   const barBStroke = pageData.strokes[match.barBIndex];
   if (barAStroke) {
+    invalidateTilesForStroke(pageData, barAStroke);
     barAStroke.points = buildOpenPolylineStrokePoints(geom.barAEndpoints, 4);
     barAStroke.smoothing = 0;
     barAStroke.isShape = true;
-    _invalidateStrokeCaches(barAStroke);
+    _invalidateStrokeCaches(barAStroke, pageData);
   }
   if (barBStroke) {
+    invalidateTilesForStroke(pageData, barBStroke);
     barBStroke.points = buildOpenPolylineStrokePoints(geom.barBEndpoints, 4);
     barBStroke.smoothing = 0;
     barBStroke.isShape = true;
-    _invalidateStrokeCaches(barBStroke);
+    _invalidateStrokeCaches(barBStroke, pageData);
   }
   if (pageData.canvas && pageData.ctx) {
     redrawPageCanvas(pageData);
@@ -335,18 +340,20 @@ function detectArrowTipOnLine(stroke, pageData, cleanPts) {
         dirX = dx / len;
         dirY = dy / len;
       }
+      invalidateTilesForStroke(pageData, shaftStroke);
       shaftStroke.points = buildOpenPolylineStrokePoints([{ x: tail.x, y: tail.y }, finalEnd], 4);
       shaftStroke.smoothing = 0;
       shaftStroke.isShape = true;
-      _invalidateStrokeCaches(shaftStroke);
+      _invalidateStrokeCaches(shaftStroke, pageData);
       if (pageData.canvas && pageData.ctx) {
         redrawPageCanvas(pageData);
       }
     } else if (Array.isArray(match.target.smoothedPoints) && match.target.smoothedPoints.length >= 2) {
+      invalidateTilesForStroke(pageData, shaftStroke);
       shaftStroke.points = match.target.smoothedPoints;
       shaftStroke.smoothing = 0;
       shaftStroke.isShape = true;
-      _invalidateStrokeCaches(shaftStroke);
+      _invalidateStrokeCaches(shaftStroke, pageData);
       if (pageData.canvas && pageData.ctx) {
         redrawPageCanvas(pageData);
       }
@@ -392,29 +399,32 @@ function detectThreeStrokeArrow(stroke, pageData, cleanPts) {
         dirX = dx / len;
         dirY = dy / len;
       }
+      invalidateTilesForStroke(pageData, shaftStroke);
       shaftStroke.points = buildOpenPolylineStrokePoints([{ x: tail.x, y: tail.y }, finalEnd], 4);
       shaftStroke.smoothing = 0;
       shaftStroke.isShape = true;
-      _invalidateStrokeCaches(shaftStroke);
+      _invalidateStrokeCaches(shaftStroke, pageData);
     } else if (Array.isArray(match.target.smoothedPoints) && match.target.smoothedPoints.length >= 2) {
+      invalidateTilesForStroke(pageData, shaftStroke);
       shaftStroke.points = match.target.smoothedPoints;
       shaftStroke.smoothing = 0;
       shaftStroke.isShape = true;
-      _invalidateStrokeCaches(shaftStroke);
+      _invalidateStrokeCaches(shaftStroke, pageData);
     }
   }
 
   const { w1, w2 } = _computeSymmetricArrowWingTips(finalEnd, dirX, dirY, match.wingLen);
   if (wing1Stroke) {
+    invalidateTilesForStroke(pageData, wing1Stroke);
     wing1Stroke.points = buildOpenPolylineStrokePoints([w1, finalEnd], 6);
     wing1Stroke.smoothing = 0;
     wing1Stroke.isShape = true;
-    _invalidateStrokeCaches(wing1Stroke);
+    _invalidateStrokeCaches(wing1Stroke, pageData);
   }
   stroke.points = buildOpenPolylineStrokePoints([finalEnd, w2], 6);
   stroke.smoothing = 0;
   stroke.isShape = true;
-  _invalidateStrokeCaches(stroke);
+  _invalidateStrokeCaches(stroke, pageData);
 
   if (pageData.canvas && pageData.ctx) {
     redrawPageCanvas(pageData);
@@ -536,12 +546,14 @@ export function detectReleaseShapeOrSymbol(stroke, pageData, extraStrokes = []) 
         for (const upd of greekMulti.updates) {
           const targetStroke = pageData.strokes[upd.strokeIndex];
           if (targetStroke && Array.isArray(upd.points)) {
+            invalidateTilesForStroke(pageData, targetStroke);
             targetStroke.points = upd.points;
             targetStroke.smoothing = 0;
             targetStroke.isShape = true;
-            _invalidateStrokeCaches(targetStroke);
+            _invalidateStrokeCaches(targetStroke, pageData);
           }
         }
+        invalidatePageTiles(pageData, null);
         if (pageData.canvas && pageData.ctx) {
           redrawPageCanvas(pageData);
         }

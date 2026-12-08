@@ -43,10 +43,11 @@ import {
   setNonEnumerable
 } from '../render/stroke-geometry.js';
 import { invalidateStrokeBitmap, isStrokeCacheable } from '../render/stroke-cache.js';
+import { invalidatePageTiles, invalidateTilesForStroke } from '../ink-engine/tile-cache.js';
 import {
   isSmoothWorkerAvailable,
   schedulePostSmoothStrokeInWorker,
-  schedulePagePrewarmInWorker
+  schedulePageTilesInWorker
 } from '../render/render-worker-client.js';
 import { acquireHdLiveSurface } from '../render/hd-zoom.js';
 import { isPointInsideHdRegion } from '../render/hd-zoom-helpers.js';
@@ -535,8 +536,10 @@ export function endInkStroke(pageData) {
   }
 
   pageData.strokes.push(stroke);
+  invalidateTilesForStroke(pageData, stroke);
   for (let i = 0; i < extraStrokes.length; i++) {
     pageData.strokes.push(extraStrokes[i]);
+    invalidateTilesForStroke(pageData, extraStrokes[i]);
   }
   _renderFinalStroke(pageData, stroke, snapped);
   for (let i = 0; i < extraStrokes.length; i++) {
@@ -562,6 +565,16 @@ export function endInkStroke(pageData) {
     }
   }
 
+  const scheduleTileRebuild = (targetInkDark) => {
+    const hd = pageData._hdRegion;
+    schedulePageTilesInWorker(pageData, {
+      visibleRect: hd || null,
+      includePrefetchRing: true,
+      inkDark: targetInkDark,
+      delayMs: 180
+    });
+  };
+
   if (shouldOffloadSmooth) {
     const origLen = pts.length;
     const origX0 = pts[0].x;
@@ -584,6 +597,11 @@ export function endInkStroke(pageData) {
           invalidateStrokeRenderVectors(stroke);
           const pad = Math.max(28, Math.ceil(sliderToBaseSize(stroke.size) * 4 + 14));
           const dirtyRect = _computeCombinedStrokeDirtyRect(stroke, res.points, pad);
+          if (dirtyRect) {
+            invalidatePageTiles(pageData, dirtyRect);
+          } else {
+            invalidateTilesForStroke(pageData, stroke);
+          }
           if (dirtyRect && pageData.ctx && pageData.canvas) {
             if (_doesDirtyRectOverlapOtherContent(pageData, stroke, dirtyRect)) {
               redrawPageCanvas(pageData, state.isDarkMode, { dirtyRect, skipCacheBuild: true });
@@ -594,31 +612,16 @@ export function endInkStroke(pageData) {
         }
       }
       if (hasCacheableNewStroke) {
-        schedulePagePrewarmInWorker(pageData, {
-          dpr: pageData.dpr || 1,
-          hdRegion: pageData._hdRegion || null,
-          inkDark: isPaperDark(state.isDarkMode, state.paperColor),
-          delayMs: 180
-        });
+        scheduleTileRebuild(isPaperDark(state.isDarkMode, state.paperColor));
       }
     }).catch(() => {
       setNonEnumerable(stroke, '_postSmoothPending', false);
       if (hasCacheableNewStroke && pageData && Array.isArray(pageData.strokes) && pageData.strokes.includes(stroke)) {
-        schedulePagePrewarmInWorker(pageData, {
-          dpr: pageData.dpr || 1,
-          hdRegion: pageData._hdRegion || null,
-          inkDark: isPaperDark(state.isDarkMode, state.paperColor),
-          delayMs: 180
-        });
+        scheduleTileRebuild(isPaperDark(state.isDarkMode, state.paperColor));
       }
     });
   } else if (hasCacheableNewStroke) {
-    schedulePagePrewarmInWorker(pageData, {
-      dpr: pageData.dpr || 1,
-      hdRegion: pageData._hdRegion || null,
-      inkDark: prewarmInkDark,
-      delayMs: 180
-    });
+    scheduleTileRebuild(prewarmInkDark);
   }
 
   return 'ink';

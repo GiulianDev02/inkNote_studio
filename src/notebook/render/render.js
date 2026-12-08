@@ -33,6 +33,7 @@ import {
 } from './stroke-geometry.js';
 import { doesBBoxOverlapHdRegion } from './hd-zoom-helpers.js';
 import { state } from '../../shared/core/state.js';
+import { getPenCapabilities } from '../platform/profiles/index.js';
 import {
   PAGE_WIDTH, PAGE_HEIGHT, isPaperDark,
   sliderToBaseSize
@@ -41,6 +42,14 @@ import { drawPaperBackground, drawPaperBackgroundVector } from './paper-backgrou
 import { drawTextBoxOnCanvas } from './text-box-render.js';
 import { renderFullStroke, renderStrokeDot, getStrokeSmoothness } from './stroke-renderer.js';
 import { computeHighlighterLayerParams, acquireClearedHighlighterLayer } from './highlighter-layer.js';
+import { TILE_SIZE, quantizeTileDpr, getTilesIntersectingRect } from '../ink-engine/tile-math.js';
+import { getCachedTile, invalidatePageTiles } from '../ink-engine/tile-cache.js';
+import {
+  collectTileStrokes,
+  blitCachedTileOntoContext,
+  renderTileTransientOntoContext,
+  buildTileCacheEntrySync
+} from '../ink-engine/tile-renderer.js';
 
 const SCRIBBLE_TARGET_COLOR = 'rgba(239, 68, 68, 0.75)';
 
@@ -271,6 +280,103 @@ function _drawUnifiedHighlighterPass(
   ctx.restore();
 }
 
+function _buildTileRenderContext() {
+  const caps = getPenCapabilities();
+  return {
+    platformFamily: state.platform?.family || 'desktop',
+    defaultSmoothing: state.smoothing,
+    defaultSmoothingAlgorithm: state.smoothingAlgorithm,
+    caps,
+    perfTier: caps?.perfTier || 'balanced'
+  };
+}
+
+function _tileIntersectsOverlaySet(tile, strokesList) {
+  if (!Array.isArray(strokesList) || strokesList.length === 0) return false;
+  for (let i = 0; i < strokesList.length; i++) {
+    const stroke = strokesList[i];
+    if (!stroke) continue;
+    const raw = getRawStrokeBBox(stroke);
+    if (!raw) continue;
+    const baseSize = sliderToBaseSize(stroke.size);
+    const pad = stroke.tool === 'highlighter'
+      ? Math.max(24, baseSize * 2.5 + 10)
+      : Math.max(20, baseSize * 2 + 12);
+    if (bboxesOverlap(raw, tile, pad)) return true;
+  }
+  return false;
+}
+
+function _renderPageStrokesWithTileCache(
+  ctx,
+  pageData,
+  clipRect,
+  drawDpr,
+  inkDark,
+  {
+    skipCacheBuild = false,
+    useCache = true,
+    renderOpts = null
+  } = {}
+) {
+  const strokes = pageData?.strokes;
+  if (!Array.isArray(strokes) || strokes.length === 0) return;
+
+  const isExport = !!pageData._isExport;
+  const selectedList = (!isExport && state.selectedStrokes && state.selectedStrokes.length > 0)
+    ? state.selectedStrokes
+    : null;
+  const targetList = (!isExport && state.scribbleMode && state.scribbleTargets && state.scribbleTargets.length > 0)
+    ? state.scribbleTargets
+    : null;
+  const selectedSet = selectedList ? new Set(selectedList) : null;
+  const targetSet = targetList ? new Set(targetList) : null;
+
+  const tileTargetDpr = quantizeTileDpr(drawDpr, 5.0);
+  const tiles = getTilesIntersectingRect(clipRect, PAGE_WIDTH, PAGE_HEIGHT, TILE_SIZE);
+  let renderContext = null;
+
+  for (let i = 0; i < tiles.length; i++) {
+    const tile = tiles[i];
+    const hasOverlayTouch =
+      _tileIntersectsOverlaySet(tile, selectedList) ||
+      _tileIntersectsOverlaySet(tile, targetList);
+
+    if (useCache && !hasOverlayTouch) {
+      let entry = getCachedTile(pageData, tile.tx, tile.ty, tileTargetDpr, inkDark, {
+        allowFallbackDpr: true,
+        allowHigherDpr: true
+      });
+      if (entry && (!entry.isFallbackDpr || skipCacheBuild)) {
+        blitCachedTileOntoContext(ctx, entry, inkDark);
+        continue;
+      }
+      if (!skipCacheBuild) {
+        if (!renderContext) renderContext = _buildTileRenderContext();
+        entry = buildTileCacheEntrySync(pageData, tile, tileTargetDpr, inkDark, {
+          perfTier: renderContext.perfTier,
+          renderContext
+        });
+        if (entry) {
+          blitCachedTileOntoContext(ctx, entry, inkDark);
+          continue;
+        }
+      }
+    }
+
+    const collected = collectTileStrokes(strokes, tile, { selectedSet, targetSet });
+    if (collected.hlStrokes.length === 0 && collected.inkStrokes.length === 0) continue;
+    if (!renderContext) renderContext = _buildTileRenderContext();
+    renderTileTransientOntoContext(ctx, tile, drawDpr, inkDark, {
+      hlStrokes: collected.hlStrokes,
+      inkStrokes: collected.inkStrokes,
+      targetSet,
+      renderOpts,
+      renderContext
+    });
+  }
+}
+
 export function redrawPageCanvas(pageData, forceTargetDark = state.isDarkMode, opts = {}) {
   const ctx = pageData.ctx;
   if (!ctx || !pageData.canvas) return;
@@ -318,59 +424,45 @@ export function redrawPageCanvas(pageData, forceTargetDark = state.isDarkMode, o
   }
 
   const isExport = !!pageData._isExport;
-  const targetSet = (!isExport && state.scribbleMode && state.scribbleTargets)
-    ? new Set(state.scribbleTargets) : null;
-  const selectedSet = (!isExport && state.selectedStrokes && state.selectedStrokes.length > 0)
-    ? new Set(state.selectedStrokes) : null;
-
-  const hlStrokes = [];
-  const inkStrokes = [];
-  for (let i = 0; i < pageData.strokes.length; i++) {
-    const stroke = pageData.strokes[i];
-    if (selectedSet && selectedSet.has(stroke)) continue;
-    if (dirtyRect) {
-      const raw = getRawStrokeBBox(stroke);
-      if (!raw) continue;
-      const baseSize = sliderToBaseSize(stroke.size);
-      const pad = stroke.tool === 'highlighter'
-        ? Math.max(24, baseSize * 2.5 + 10)
-        : Math.max(20, baseSize * 2 + 12);
-      if (!bboxesOverlap(raw, dirtyRect, pad)) continue;
+  if (isExport) {
+    const hlStrokes = [];
+    const inkStrokes = [];
+    for (let i = 0; i < pageData.strokes.length; i++) {
+      const stroke = pageData.strokes[i];
+      if (dirtyRect) {
+        const raw = getRawStrokeBBox(stroke);
+        if (!raw) continue;
+        const baseSize = sliderToBaseSize(stroke.size);
+        const pad = stroke.tool === 'highlighter'
+          ? Math.max(24, baseSize * 2.5 + 10)
+          : Math.max(20, baseSize * 2 + 12);
+        if (!bboxesOverlap(raw, dirtyRect, pad)) continue;
+      }
+      if (stroke.tool === 'highlighter') hlStrokes.push(stroke);
+      else inkStrokes.push(stroke);
     }
-    const isTarget = !!(targetSet && targetSet.has(stroke));
-    if (stroke.tool === 'highlighter' && !isTarget) {
-      hlStrokes.push(stroke);
-    } else {
-      inkStrokes.push(stroke);
+    if (hlStrokes.length > 0) {
+      _drawUnifiedHighlighterPass(
+        ctx, hlStrokes, dpr, inkDark, 0, 0, destPx, destPy, destPw, destPh,
+        false, opts.renderOpts || null, true
+      );
     }
-  }
-
-  if (hlStrokes.length > 0) {
-    _drawUnifiedHighlighterPass(
+    for (let i = 0; i < inkStrokes.length; i++) {
+      renderFullStroke(ctx, inkStrokes[i], inkDark, null, opts.renderOpts || null);
+    }
+  } else {
+    _renderPageStrokesWithTileCache(
       ctx,
-      hlStrokes,
+      pageData,
+      dirtyRect,
       dpr,
       inkDark,
-      0,
-      0,
-      destPx,
-      destPy,
-      destPw,
-      destPh,
-      !isExport,
-      opts.renderOpts || null,
-      skipCacheBuild
+      {
+        skipCacheBuild,
+        useCache: opts.useCache !== false,
+        renderOpts: opts.renderOpts || null
+      }
     );
-  }
-
-  for (let i = 0; i < inkStrokes.length; i++) {
-    const stroke = inkStrokes[i];
-    const isTarget = !!(targetSet && targetSet.has(stroke));
-    if (isExport) {
-      renderFullStroke(ctx, stroke, inkDark, null, opts.renderOpts || null);
-    } else {
-      drawStrokeWithCache(ctx, stroke, dpr, inkDark, isTarget, dpr, skipCacheBuild);
-    }
   }
 
   if (!skipTextBoxes && Array.isArray(pageData.textBoxes) && pageData.textBoxes.length > 0) {
@@ -420,8 +512,8 @@ export function redrawPageCanvas(pageData, forceTargetDark = state.isDarkMode, o
 
 /**
  * Ri-vettorializza/compone in HD solo la porzione `region` (`{ x, y, w, h, dpr, pxW, pxH }`)
- * di una pagina molto zoommata, riusando le bitmap in cache quando disponibili
- * a densità HD adeguata ed evitando di allocare canvas dell'intera pagina A4.
+ * sfruttando la Tile Cache 256×256 per inchiostri ed evidenziatori e disegnando sfondo
+ * vettoriale e caselle di testo nitide sopra la regione visibile.
  */
 export function redrawPageRegion(ctx, pageData, region, hdDpr, forceTargetDark = state.isDarkMode, opts = {}) {
   if (!ctx || !pageData || !region || !(region.w > 0) || !(region.h > 0)) return;
@@ -480,59 +572,18 @@ export function redrawPageRegion(ctx, pageData, region, hdDpr, forceTargetDark =
   ctx.setTransform(dpr, 0, 0, dpr, -region.x * dpr, -region.y * dpr);
   drawPaperBackgroundVector(ctx, forceTargetDark, clipRect);
 
-  const targetSet = (state.scribbleMode && state.scribbleTargets)
-    ? new Set(state.scribbleTargets) : null;
-  const selectedSet = (state.selectedStrokes && state.selectedStrokes.length > 0)
-    ? new Set(state.selectedStrokes) : null;
-
-  const strokes = pageData.strokes || [];
-  const hlStrokes = [];
-  const inkStrokes = [];
-  for (let i = 0; i < strokes.length; i++) {
-    const stroke = strokes[i];
-    if (selectedSet && selectedSet.has(stroke)) continue;
-    const raw = getRawStrokeBBox(stroke);
-    if (!raw) continue;
-    const baseSize = sliderToBaseSize(stroke.size);
-    const pad = stroke.tool === 'highlighter'
-      ? Math.max(24, baseSize * 2.5 + 10)
-      : Math.max(20, baseSize * 2 + 12);
-    if (!bboxesOverlap(raw, clipRect, pad)) continue;
-    const isTarget = !!(targetSet && targetSet.has(stroke));
-    if (stroke.tool === 'highlighter' && !isTarget) {
-      hlStrokes.push(stroke);
-    } else {
-      inkStrokes.push(stroke);
-    }
-  }
-
-  if (hlStrokes.length > 0) {
-    _drawUnifiedHighlighterPass(
-      ctx,
-      hlStrokes,
-      dpr,
-      inkDark,
-      region.x,
-      region.y,
-      destPx,
-      destPy,
-      destPw,
-      destPh,
+  _renderPageStrokesWithTileCache(
+    ctx,
+    pageData,
+    clipRect,
+    dpr,
+    inkDark,
+    {
+      skipCacheBuild,
       useCache,
-      opts.renderOpts || null,
-      skipCacheBuild
-    );
-  }
-
-  for (let i = 0; i < inkStrokes.length; i++) {
-    const stroke = inkStrokes[i];
-    const isTarget = !!(targetSet && targetSet.has(stroke));
-    if (useCache) {
-      drawStrokeWithCache(ctx, stroke, dpr, inkDark, isTarget, dpr, skipCacheBuild);
-    } else {
-      renderFullStroke(ctx, stroke, inkDark, isTarget ? SCRIBBLE_TARGET_COLOR : null);
+      renderOpts: opts.renderOpts || null
     }
-  }
+  );
 
   if (Array.isArray(pageData.textBoxes) && pageData.textBoxes.length > 0) {
     const selectedTextSet = (Array.isArray(state.selectedTextBoxes) && state.selectedTextBoxes.length > 0)
@@ -600,6 +651,8 @@ export function redrawSingleStrokeDirtyRect(
   if (!pageData || !stroke || !dirtyRect) return false;
   const clamped = clampDirtyRect(dirtyRect, PAGE_WIDTH, PAGE_HEIGHT);
   if (!clamped) return false;
+
+  invalidatePageTiles(pageData, clamped);
 
   const inkDark = opts.inkDark != null
     ? !!opts.inkDark

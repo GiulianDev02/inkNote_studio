@@ -8,6 +8,7 @@ import { fastHypot } from '../../shared/core/helpers.js';
 import { redrawPageCanvas } from '../render/render.js';
 import { clearOverlay, markOverlayDirty } from '../render/canvas-overlay.js';
 import { invalidateStrokeBitmap } from '../render/stroke-cache.js';
+import { invalidateTilesForStroke } from '../ink-engine/tile-cache.js';
 import { getRawStrokeBBox, invalidateStrokeBBox } from '../render/stroke-geometry.js';
 import { pushHistory } from '../history/history.js';
 import { scheduleSave } from '../../shared/persistence/autosave.js';
@@ -320,6 +321,7 @@ export function finalizeScribble(pageData) {
   if (targets.length > 0) {
     for (const t of targets) {
       invalidateStrokeBitmap(t);
+      invalidateTilesForStroke(pageData, t);
       invalidateStrokeBBox(t);
     }
     pageData.strokes = pageData.strokes.filter(s => !targets.includes(s));

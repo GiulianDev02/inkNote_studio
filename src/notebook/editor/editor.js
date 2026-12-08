@@ -31,6 +31,7 @@ import {
 } from './pages.js';
 import { pagePool } from './page-pool.js';
 import { clearStrokeCache } from '../render/stroke-cache.js';
+import { clearTileCache } from '../ink-engine/tile-cache.js';
 import {
   refreshPageCounter, setDockDrawingHidden,
   applyBgPatternToUI, applySnapTogglesToUI, applyEraserLevelToUI,
@@ -143,6 +144,7 @@ function _resetEditorWorkspace({ keepNotebook = false } = {}) {
   clearSelection({ dismissPinnedPaste: true });
   pagePool.reset();
   clearStrokeCache();
+  clearTileCache();
   const container = document.getElementById('canvasContainer');
   if (container) container.innerHTML = '';
   state.pages = [];

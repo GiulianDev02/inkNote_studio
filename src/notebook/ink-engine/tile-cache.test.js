@@ -1,0 +1,301 @@
+import { describe, it, beforeEach, afterEach } from 'node:test';
+import assert from 'node:assert/strict';
+
+import { PAGE_WIDTH, PAGE_HEIGHT } from '../render/canvas-helpers.js';
+import {
+  TILE_SIZE,
+  quantizeTileDpr,
+  computeAdaptiveTileDpr,
+  isTileDprCompatible,
+  getTileGridDimensions,
+  getTileBounds,
+  getTilesIntersectingRect,
+  planVisibleTiles
+} from './tile-math.js';
+import {
+  getTileCacheBudget,
+  getTileRevisionTokens,
+  invalidatePageTiles,
+  invalidateTilesForStroke,
+  getCachedTile,
+  shouldRenderTileInWorker,
+  installCachedTile,
+  clearTileCache,
+  getTileCacheStats
+} from './tile-cache.js';
+import {
+  collectTileStrokes,
+  blitCachedTileOntoContext,
+  buildTileCacheEntrySync
+} from './tile-renderer.js';
+
+function makeBitmap(w = 256, h = 256) {
+  let closed = false;
+  return {
+    get width() { return closed ? 0 : w; },
+    get height() { return closed ? 0 : h; },
+    get closed() { return closed; },
+    close() { closed = true; }
+  };
+}
+
+function makeStroke(x0, y0, x1, y1, tool = 'pen') {
+  return {
+    tool,
+    color: tool === 'highlighter' ? '#fde047' : '#000000',
+    size: 4,
+    opacity: tool === 'highlighter' ? 0.35 : 1,
+    smoothing: 0,
+    points: [
+      { x: x0, y: y0, pressure: 0.5 },
+      { x: x1, y: y1, pressure: 0.5 }
+    ]
+  };
+}
+
+describe('tile-math', () => {
+  it('partitions A4 794x1123 into a 4x5 grid with exact clamped edge tiles', () => {
+    const grid = getTileGridDimensions(PAGE_WIDTH, PAGE_HEIGHT, TILE_SIZE);
+    assert.deepEqual(grid, { cols: 4, rows: 5, tileSize: TILE_SIZE });
+
+    const rightEdge = getTileBounds(3, 0, PAGE_WIDTH, PAGE_HEIGHT, TILE_SIZE);
+    assert.equal(rightEdge.x, 768);
+    assert.equal(rightEdge.y, 0);
+    assert.equal(rightEdge.w, PAGE_WIDTH - 768);
+    assert.equal(rightEdge.h, 256);
+
+    const bottomCorner = getTileBounds(3, 4, PAGE_WIDTH, PAGE_HEIGHT, TILE_SIZE);
+    assert.equal(bottomCorner.x, 768);
+    assert.equal(bottomCorner.y, 1024);
+    assert.equal(bottomCorner.w, PAGE_WIDTH - 768);
+    assert.equal(bottomCorner.h, PAGE_HEIGHT - 1024);
+
+    const all = getTilesIntersectingRect(null, PAGE_WIDTH, PAGE_HEIGHT, TILE_SIZE);
+    assert.equal(all.length, 20);
+  });
+
+  it('quantizes tile DPR to exact integer internal seam pixels and caps by perfTier', () => {
+    const samples = [0.4, 0.72, 1.0, 1.15, 1.85, 2.33, 3.12, 4.7, 8.0];
+    for (const s of samples) {
+      const q = quantizeTileDpr(s, 5.0);
+      assert.equal((TILE_SIZE * q) % 1, 0, `256 * ${q} must be integer at seams`);
+    }
+
+    const lowZoomIn = computeAdaptiveTileDpr({ scale: 6.0, deviceDpr: 2.0, perfTier: 'low' });
+    const balZoomIn = computeAdaptiveTileDpr({ scale: 6.0, deviceDpr: 2.0, perfTier: 'balanced' });
+    const highZoomIn = computeAdaptiveTileDpr({ scale: 6.0, deviceDpr: 2.0, perfTier: 'high' });
+    assert.equal(lowZoomIn, 3.0);
+    assert.equal(balZoomIn, 4.0);
+    assert.equal(highZoomIn, 5.0);
+
+    const zoomOut = computeAdaptiveTileDpr({ scale: 0.5, deviceDpr: 1.0, perfTier: 'balanced' });
+    assert.equal(zoomOut, 0.75);
+
+    assert.equal(isTileDprCompatible(1.5, 1.5), true);
+    assert.equal(isTileDprCompatible(2.0, 1.5, { allowHigher: true }), true);
+    assert.equal(isTileDprCompatible(1.0, 1.5, { allowHigher: true }), false);
+    assert.equal(isTileDprCompatible(3.0, 1.0, { allowHigher: false }), false);
+  });
+
+  it('orders visible tiles center-outward and optionally appends a 1-tile prefetch ring', () => {
+    const plan = planVisibleTiles({
+      visibleRect: { minX: 280, minY: 280, maxX: 500, maxY: 500 },
+      scale: 2.0,
+      deviceDpr: 1.5,
+      perfTier: 'balanced',
+      includePrefetchRing: true
+    });
+    assert.equal(plan.targetDpr, 3.0);
+    assert.equal(plan.visibleTiles.length, 1);
+    assert.equal(plan.visibleTiles[0].tx, 1);
+    assert.equal(plan.visibleTiles[0].ty, 1);
+    assert.equal(plan.prefetchTiles.length, 8);
+    assert.equal(plan.allTiles.length, 9);
+  });
+});
+
+describe('tile-cache & tile-renderer', () => {
+  beforeEach(() => clearTileCache());
+  afterEach(() => clearTileCache());
+
+  it('installs, retrieves with DPR fallback, and rejects stale revision bitmaps safely', () => {
+    const pageData = {
+      pageId: 'tile-cache-test-p1',
+      strokes: [makeStroke(20, 20, 80, 80)]
+    };
+    const tok0 = getTileRevisionTokens(pageData, 0, 0);
+    const bmp1 = makeBitmap(512, 512);
+    const installed = installCachedTile(pageData, {
+      tx: 0,
+      ty: 0,
+      x: 0,
+      y: 0,
+      w: 256,
+      h: 256,
+      dpr: 2.0,
+      inkDark: false,
+      pageRev: tok0.pageRev,
+      tileRev: tok0.tileRev,
+      inkBitmap: bmp1
+    });
+    assert.ok(installed);
+    assert.equal(shouldRenderTileInWorker(pageData, 0, 0, 2.0, false), false);
+    assert.equal(shouldRenderTileInWorker(pageData, 0, 0, 3.0, false), true);
+
+    const exact = getCachedTile(pageData, 0, 0, 2.0, false);
+    assert.equal(exact.inkBitmap, bmp1);
+    assert.equal(exact.isFallbackDpr, undefined);
+
+    const fallback = getCachedTile(pageData, 0, 0, 3.0, false, { allowFallbackDpr: true });
+    assert.equal(fallback.inkBitmap, bmp1);
+    assert.equal(fallback.isFallbackDpr, true);
+
+    // Surgical invalidation on tile (1, 1) does not evict tile (0, 0)
+    invalidatePageTiles(pageData, { minX: 300, minY: 300, maxX: 350, maxY: 350 });
+    assert.ok(getCachedTile(pageData, 0, 0, 2.0, false));
+
+    // Invalidation touching stroke in tile (0, 0) closes bmp1 and bumps tileRev
+    invalidateTilesForStroke(pageData, pageData.strokes[0]);
+    assert.equal(bmp1.closed, true);
+    assert.equal(getCachedTile(pageData, 0, 0, 2.0, false), null);
+
+    // Stale worker result with old tok0 must be rejected and disposed immediately
+    const staleBmp = makeBitmap(512, 512);
+    const rejected = installCachedTile(pageData, {
+      tx: 0,
+      ty: 0,
+      x: 0,
+      y: 0,
+      w: 256,
+      h: 256,
+      dpr: 2.0,
+      inkDark: false,
+      pageRev: tok0.pageRev,
+      tileRev: tok0.tileRev,
+      inkBitmap: staleBmp
+    });
+    assert.equal(rejected, null);
+    assert.equal(staleBmp.closed, true);
+  });
+
+  it('auto-invalidates when pageData.strokes array reference or length changes', () => {
+    const s1 = makeStroke(20, 20, 50, 50);
+    const pageData = { pageId: 'tile-cache-mut-p1', strokes: [s1] };
+    const tok = getTileRevisionTokens(pageData, 0, 0);
+    const bmp = makeBitmap(256, 256);
+    installCachedTile(pageData, {
+      tx: 0,
+      ty: 0,
+      x: 0,
+      y: 0,
+      w: 256,
+      h: 256,
+      dpr: 1.0,
+      inkDark: false,
+      pageRev: tok.pageRev,
+      tileRev: tok.tileRev,
+      inkBitmap: bmp
+    });
+    assert.ok(getCachedTile(pageData, 0, 0, 1.0, false));
+
+    // Simulate undo/restore swapping pageData.strokes without explicit invalidate call
+    pageData.strokes = [makeStroke(30, 30, 60, 60)];
+    assert.equal(getCachedTile(pageData, 0, 0, 1.0, false), null);
+    assert.equal(bmp.closed, true);
+  });
+
+  it('evicts oldest LRU tiles cleanly when budget maxEntries is reached', () => {
+    const { maxEntries } = getTileCacheBudget('low');
+    const bitmaps = [];
+    for (let i = 0; i <= maxEntries; i++) {
+      const pageData = { pageId: `lru-page-${i}`, strokes: [makeStroke(10, 10, 40, 40)] };
+      const tok = getTileRevisionTokens(pageData, 0, 0);
+      const bmp = makeBitmap(256, 256);
+      bitmaps.push(bmp);
+      installCachedTile(pageData, {
+        tx: 0,
+        ty: 0,
+        x: 0,
+        y: 0,
+        w: 256,
+        h: 256,
+        dpr: 1.0,
+        inkDark: false,
+        pageRev: tok.pageRev,
+        tileRev: tok.tileRev,
+        inkBitmap: bmp
+      }, 'low');
+    }
+    const stats = getTileCacheStats();
+    assert.equal(stats.entries, maxEntries);
+    assert.equal(bitmaps[0].closed, true, 'oldest LRU bitmap must be closed on eviction');
+    assert.equal(bitmaps[bitmaps.length - 1].closed, false);
+  });
+
+  it('caches empty tiles as zero-pixel sentinels and separates hl/ink strokes cleanly', () => {
+    const hl = makeStroke(30, 30, 90, 90, 'highlighter');
+    const pen = makeStroke(35, 35, 110, 45, 'pen');
+    const selectedPen = makeStroke(40, 40, 80, 80, 'pen');
+    const targetPen = makeStroke(50, 50, 90, 90, 'pen');
+
+    const tile = getTileBounds(0, 0, PAGE_WIDTH, PAGE_HEIGHT, TILE_SIZE);
+    const collected = collectTileStrokes([hl, pen, selectedPen, targetPen], tile, {
+      selectedSet: new Set([selectedPen]),
+      targetSet: new Set([targetPen])
+    });
+    assert.deepEqual(collected.hlStrokes, [hl]);
+    assert.deepEqual(collected.inkStrokes, [pen, targetPen]);
+    assert.equal(collected.hasExcludedOverlap, true);
+
+    const emptyPage = { pageId: 'empty-tile-page', strokes: [] };
+    const emptyTile = getTileBounds(2, 2, PAGE_WIDTH, PAGE_HEIGHT, TILE_SIZE);
+    const emptyEntry = buildTileCacheEntrySync(emptyPage, emptyTile, 1.0, false);
+    assert.ok(emptyEntry);
+    assert.equal(emptyEntry.empty, true);
+    assert.equal(emptyEntry.pixels, 0);
+
+    // Verify blit composite modes for hlBitmap + inkBitmap
+    const ops = [];
+    const stack = [];
+    const mockCtx = {
+      globalCompositeOperation: 'source-over',
+      globalAlpha: 1,
+      save() {
+        stack.push({ comp: this.globalCompositeOperation, alpha: this.globalAlpha });
+        ops.push({ op: 'save' });
+      },
+      restore() {
+        const prev = stack.pop();
+        if (prev) {
+          this.globalCompositeOperation = prev.comp;
+          this.globalAlpha = prev.alpha;
+        }
+        ops.push({ op: 'restore' });
+      },
+      drawImage(img) {
+        ops.push({
+          op: 'drawImage',
+          img,
+          comp: this.globalCompositeOperation,
+          alpha: this.globalAlpha
+        });
+      }
+    };
+    const hlBmp = makeBitmap(256, 256);
+    const inkBmp = makeBitmap(256, 256);
+    blitCachedTileOntoContext(mockCtx, {
+      x: 0,
+      y: 0,
+      w: 256,
+      h: 256,
+      empty: false,
+      hlBitmap: hlBmp,
+      hlLayerAlpha: 0.35,
+      inkBitmap: inkBmp
+    }, false);
+    assert.equal(ops.filter((o) => o.op === 'drawImage').length, 2);
+    assert.equal(ops.find((o) => o.img === hlBmp).comp, 'multiply');
+    assert.equal(ops.find((o) => o.img === hlBmp).alpha, 0.35);
+    assert.equal(ops.find((o) => o.img === inkBmp).comp, 'source-over');
+  });
+});

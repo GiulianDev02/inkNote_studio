@@ -13,6 +13,7 @@
 
 import './selection-text.css';
 import { invalidateStrokeBitmap } from '../../render/stroke-cache.js';
+import { invalidatePageTiles, invalidateTilesForStroke } from '../../ink-engine/tile-cache.js';
 import {
   setNonEnumerable,
   getRawStrokeBBox,
@@ -320,6 +321,7 @@ export function selectStrokesInsideLasso(pageData) {
     showSelectionMenu();
     if (pageData.canvas) {
       const dirtyRect = _getSelectionDirtyRect(state.selectedStrokes, state.selectedTextBoxes);
+      if (dirtyRect) invalidatePageTiles(pageData, dirtyRect);
       redrawPageCanvas(pageData, state.isDarkMode, dirtyRect ? { dirtyRect } : {});
       redrawSelectionOverlay(pageData);
     }
@@ -386,6 +388,7 @@ export function clearSelection({ dismissPinnedPaste = false } = {}) {
     if (targetPage && targetPage.canvas) {
       _setCanvasCursor(targetPage, fallbackCursor);
       if (hadSelection) {
+        if (dirtyRect) invalidatePageTiles(targetPage, dirtyRect);
         redrawPageCanvas(targetPage, state.isDarkMode, dirtyRect ? { dirtyRect } : {});
       }
       redrawSelectionOverlay(targetPage);
@@ -775,12 +778,14 @@ export function endResizeSelection(pageData, wasMoved = false, { skipMenuReveal 
 
 export function previewSelectionColor(newColor) {
   if (!hasLassoSelection()) return;
+  const current = _resolveSelectionPage();
   for (let i = 0; i < state.selectedStrokes.length; i++) {
     const s = state.selectedStrokes[i];
     s.color = newColor;
     setNonEnumerable(s, '_styleCache', null);
     invalidateStrokePacked(s);
     invalidateStrokeBitmap(s);
+    if (current) invalidateTilesForStroke(current, s);
   }
   if (Array.isArray(state.selectedTextBoxes)) {
     for (let i = 0; i < state.selectedTextBoxes.length; i++) {
@@ -788,7 +793,6 @@ export function previewSelectionColor(newColor) {
       if (tb) tb.color = newColor;
     }
   }
-  const current = _resolveSelectionPage();
   if (current && current.canvas) {
     redrawSelectionOverlay(current);
   }
@@ -806,16 +810,17 @@ export function changeSelectionColor(newColor) {
 export function previewSelectionWidth(newWidth) {
   if (state.selectedStrokes.length === 0) return;
   const w = parseInt(newWidth, 10);
+  const current = _resolveSelectionPage();
   for (let i = 0; i < state.selectedStrokes.length; i++) {
     const s = state.selectedStrokes[i];
     s.size = w;
     setNonEnumerable(s, '_styleCache', null);
     invalidateStrokeBBox(s);
     invalidateStrokeBitmap(s);
+    if (current) invalidateTilesForStroke(current, s);
   }
   const label = document.getElementById('selectionWidthValue');
   if (label) label.innerText = w;
-  const current = _resolveSelectionPage();
   if (current && current.canvas) {
     redrawSelectionOverlay(current);
   }
@@ -969,17 +974,18 @@ export function toggleSelectionStylePopover() {
 
 export function changeSelectionStyle(newStyle) {
   if (state.selectedStrokes.length === 0 || !isValidSelectionStrokeStyle(newStyle)) return false;
+  const current = _resolveSelectionPage();
   const result = applyStyleToStrokes(state.selectedStrokes, newStyle, {
     onInvalidate: (s) => {
       setNonEnumerable(s, '_styleCache', null);
       invalidateStrokePacked(s);
       invalidateStrokeBitmap(s);
+      if (current) invalidateTilesForStroke(current, s);
     }
   });
   if (result.updatedCount === 0) return false;
 
   _syncSelectionStyleUI();
-  const current = _resolveSelectionPage();
   if (current && current.canvas) {
     redrawSelectionOverlay(current);
   }
@@ -1015,6 +1021,7 @@ export function deleteSelection() {
   state.initialStrokesSnapshot = null;
   state.initialTextBoxesSnapshot = null;
   hideSelectionMenu();
+  invalidatePageTiles(current, dirtyRect || null);
   if (current.canvas) {
     redrawPageCanvas(current, state.isDarkMode, dirtyRect ? { dirtyRect } : {});
     clearOverlay(current);
@@ -1080,6 +1087,7 @@ export function cutSelection() {
     }
     state.selectedStrokes = [];
     state.selectedTextBoxes = [];
+    invalidatePageTiles(current, dirtyRect || null);
     if (current.canvas) {
       redrawPageCanvas(current, state.isDarkMode, dirtyRect ? { dirtyRect } : {});
       clearOverlay(current);
@@ -1210,6 +1218,9 @@ function _pasteItemsIntoPage(pageData, items, dx, dy, { atPoint = null } = {}) {
   state.selectedTextBoxes = clonedTexts;
   _selectionPageId = pageData.pageId || null;
 
+  for (let i = 0; i < clonedStrokes.length; i++) {
+    invalidateTilesForStroke(pageData, clonedStrokes[i]);
+  }
   if (pageData.canvas) {
     redrawPageCanvas(pageData, state.isDarkMode);
     redrawSelectionOverlay(pageData);

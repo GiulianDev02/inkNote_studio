@@ -1,0 +1,340 @@
+/**
+ * @module notebook/ink-engine/tile-renderer
+ *
+ * Rasterizzatore puro (zero DOM) per tile logiche 256×256 condiviso tra
+ * `render.worker.js` (`OffscreenCanvas` -> `ImageBitmap`) e main thread
+ * (`HTMLCanvasElement` fallback).
+ *
+ * Separa in modo pulito:
+ *   - `hlSurface`: livello evidenziatore unificato (zero accumulo tra passate)
+ *   - `inkSurface`: inchiostri (`pen`, `pencil`, `marker` e target/forme)
+ * mantenendo le tile 100% indipendenti da pattern carta, tema sfondo e caselle di testo.
+ */
+
+import { getRawStrokeBBox, bboxesOverlap, setNonEnumerable } from '../render/stroke-geometry.js';
+import { sliderToBaseSize } from '../render/canvas-helpers.js';
+import { renderFullStroke } from '../render/stroke-renderer.js';
+import { computeHighlighterLayerParams } from '../render/highlighter-layer.js';
+import { DEFAULT_SMOOTHING_ALGORITHM } from '../tools/filters/post-smoothing.js';
+import { createCanvasSurface, releaseCanvasSurface } from '../render/canvas-factory.js';
+import {
+  getTileRevisionTokens,
+  installCachedTile
+} from './tile-cache.js';
+
+export const SCRIBBLE_TARGET_COLOR = 'rgba(239, 68, 68, 0.75)';
+
+/**
+ * Raccoglie gli indici/riferimenti dei tratti che intersecano `tile`
+ * mantenendo l'ordine originale dei tratti nella pagina.
+ */
+export function collectTileStrokes(
+  strokes,
+  tile,
+  { selectedSet = null, targetSet = null } = {}
+) {
+  const hlStrokes = [];
+  const inkStrokes = [];
+  const hlIndices = [];
+  const inkIndices = [];
+  let hasExcludedOverlap = false;
+
+  if (!Array.isArray(strokes) || !tile) {
+    return { hlStrokes, inkStrokes, hlIndices, inkIndices, hasExcludedOverlap };
+  }
+
+  for (let i = 0; i < strokes.length; i++) {
+    const stroke = strokes[i];
+    if (!stroke || !Array.isArray(stroke.points) || stroke.points.length === 0) continue;
+    const raw = getRawStrokeBBox(stroke);
+    if (!raw) continue;
+    const baseSize = sliderToBaseSize(stroke.size);
+    const pad = stroke.tool === 'highlighter'
+      ? Math.max(24, baseSize * 2.5 + 10)
+      : Math.max(20, baseSize * 2 + 12);
+    if (!bboxesOverlap(raw, tile, pad)) continue;
+
+    if (selectedSet && selectedSet.has(stroke)) {
+      hasExcludedOverlap = true;
+      continue;
+    }
+
+    const isTarget = Boolean(targetSet && targetSet.has(stroke));
+    if (isTarget) {
+      hasExcludedOverlap = true;
+    }
+
+    if (stroke.tool === 'highlighter' && !isTarget) {
+      hlStrokes.push(stroke);
+      hlIndices.push(i);
+    } else {
+      inkStrokes.push(stroke);
+      inkIndices.push(i);
+    }
+  }
+
+  return {
+    hlStrokes,
+    inkStrokes,
+    hlIndices,
+    inkIndices,
+    hasExcludedOverlap
+  };
+}
+
+function _hydratePostSmoothCache(stroke) {
+  if (
+    stroke &&
+    !stroke._postSmoothCache &&
+    stroke.postSmoothCache &&
+    typeof stroke.postSmoothCache.key === 'string' &&
+    Array.isArray(stroke.postSmoothCache.points)
+  ) {
+    setNonEnumerable(stroke, '_postSmoothCache', stroke.postSmoothCache);
+  }
+}
+
+/**
+ * Renderizza `hlStrokes` su `hlSurface` (se presente) e `inkStrokes` su `inkSurface`
+ * nelle coordinate locali `[0..pxW, 0..pxH]` della `tile`.
+ */
+export function renderTileLayersToSurfaces({
+  hlSurface = null,
+  inkSurface = null,
+  tile,
+  dpr,
+  inkDark,
+  hlStrokes = [],
+  inkStrokes = [],
+  renderContext = null,
+  targetSet = null
+}) {
+  if (!tile || !(dpr > 0)) {
+    return { ok: false, hasHl: false, hasInk: false, hlLayerAlpha: 0 };
+  }
+
+  const pxW = Math.max(1, Math.round(tile.w * dpr));
+  const pxH = Math.max(1, Math.round(tile.h * dpr));
+  const baseOpts = {
+    platformFamily: renderContext?.platformFamily || 'desktop',
+    defaultSmoothing: renderContext?.defaultSmoothing != null ? renderContext.defaultSmoothing : 0,
+    defaultSmoothingAlgorithm: renderContext?.defaultSmoothingAlgorithm || DEFAULT_SMOOTHING_ALGORITHM,
+    caps: renderContext?.caps || null
+  };
+
+  let hasHl = false;
+  let hlLayerAlpha = 0;
+  if (hlSurface && hlStrokes.length > 0) {
+    if (hlSurface.width !== pxW) hlSurface.width = pxW;
+    if (hlSurface.height !== pxH) hlSurface.height = pxH;
+    const hctx = hlSurface.getContext('2d');
+    if (hctx) {
+      hctx.save();
+      hctx.setTransform(1, 0, 0, 1, 0, 0);
+      hctx.clearRect(0, 0, pxW, pxH);
+      hctx.setTransform(dpr, 0, 0, dpr, -tile.x * dpr, -tile.y * dpr);
+      const { layerAlpha, relativeAlphas } = computeHighlighterLayerParams(hlStrokes);
+      if (layerAlpha > 0) {
+        hlLayerAlpha = layerAlpha;
+        for (let i = 0; i < hlStrokes.length; i++) {
+          const stroke = hlStrokes[i];
+          renderFullStroke(hctx, stroke, inkDark, null, {
+            ...baseOpts,
+            opaqueHighlighter: true,
+            opaqueAlpha: relativeAlphas[i]
+          });
+        }
+        hasHl = true;
+      }
+      hctx.restore();
+    }
+  }
+
+  let hasInk = false;
+  if (inkSurface && inkStrokes.length > 0) {
+    if (inkSurface.width !== pxW) inkSurface.width = pxW;
+    if (inkSurface.height !== pxH) inkSurface.height = pxH;
+    const ictx = inkSurface.getContext('2d');
+    if (ictx) {
+      ictx.save();
+      ictx.setTransform(1, 0, 0, 1, 0, 0);
+      ictx.clearRect(0, 0, pxW, pxH);
+      ictx.setTransform(dpr, 0, 0, dpr, -tile.x * dpr, -tile.y * dpr);
+      for (let i = 0; i < inkStrokes.length; i++) {
+        const stroke = inkStrokes[i];
+        _hydratePostSmoothCache(stroke);
+        const isTarget = Boolean(targetSet && targetSet.has(stroke));
+        renderFullStroke(
+          ictx,
+          stroke,
+          inkDark,
+          isTarget ? SCRIBBLE_TARGET_COLOR : null,
+          baseOpts
+        );
+      }
+      ictx.restore();
+      hasInk = true;
+    }
+  }
+
+  return { ok: true, hasHl, hasInk, hlLayerAlpha };
+}
+
+/**
+ * Compone i layer cached di una tile su un contesto di destinazione
+ * già scalato in coordinate pagina (`ctx.scale(dpr, dpr)` o `setTransform(dpr, 0, 0, dpr, -ox*dpr, -oy*dpr)`).
+ */
+export function blitCachedTileOntoContext(ctx, entry, inkDark) {
+  if (!ctx || !entry || entry.empty) return;
+  if (entry.hlBitmap && entry.hlLayerAlpha > 0) {
+    ctx.save();
+    ctx.globalCompositeOperation = inkDark ? 'screen' : 'multiply';
+    ctx.globalAlpha = entry.hlLayerAlpha;
+    ctx.drawImage(entry.hlBitmap, entry.x, entry.y, entry.w, entry.h);
+    ctx.restore();
+  }
+  if (entry.inkBitmap) {
+    ctx.drawImage(entry.inkBitmap, entry.x, entry.y, entry.w, entry.h);
+  }
+}
+
+/**
+ * Disegna direttamente una singola tile su `ctx` (senza passare per la cache, es. quando la tile
+ * contiene tratti esclusi dal Lazo o target Scribble temporanei, o con `skipCacheBuild: true`).
+ */
+export function renderTileTransientOntoContext(
+  ctx,
+  tile,
+  dpr,
+  inkDark,
+  {
+    hlStrokes = [],
+    inkStrokes = [],
+    targetSet = null,
+    renderOpts = null,
+    renderContext = null
+  } = {}
+) {
+  if (!ctx || !tile || (hlStrokes.length === 0 && inkStrokes.length === 0)) return;
+  const pxW = Math.max(1, Math.round(tile.w * dpr));
+  const pxH = Math.max(1, Math.round(tile.h * dpr));
+
+  const hlSurface = hlStrokes.length > 0 ? createCanvasSurface(pxW, pxH) : null;
+  let hlLayerAlpha = 0;
+  let hasHl = false;
+  if (hlSurface) {
+    const res = renderTileLayersToSurfaces({
+      hlSurface,
+      inkSurface: null,
+      tile,
+      dpr,
+      inkDark,
+      hlStrokes,
+      inkStrokes: [],
+      renderContext
+    });
+    hasHl = res.hasHl;
+    hlLayerAlpha = res.hlLayerAlpha;
+  } else if (hlStrokes.length > 0) {
+    for (let i = 0; i < hlStrokes.length; i++) {
+      renderFullStroke(ctx, hlStrokes[i], inkDark, null, renderOpts);
+    }
+  }
+
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(tile.x, tile.y, tile.w, tile.h);
+  ctx.clip();
+
+  if (hasHl && hlSurface && hlLayerAlpha > 0) {
+    ctx.save();
+    ctx.globalCompositeOperation = inkDark ? 'screen' : 'multiply';
+    ctx.globalAlpha = hlLayerAlpha;
+    ctx.drawImage(hlSurface, tile.x, tile.y, tile.w, tile.h);
+    ctx.restore();
+  }
+  if (hlSurface) {
+    releaseCanvasSurface(hlSurface);
+  }
+
+  for (let i = 0; i < inkStrokes.length; i++) {
+    const stroke = inkStrokes[i];
+    const isTarget = Boolean(targetSet && targetSet.has(stroke));
+    renderFullStroke(ctx, stroke, inkDark, isTarget ? SCRIBBLE_TARGET_COLOR : null, renderOpts);
+  }
+
+  ctx.restore();
+}
+
+/**
+ * Fallback sincrono su main thread: rasterizza la tile e la salva in `tileCache`.
+ */
+export function buildTileCacheEntrySync(
+  pageData,
+  tile,
+  dpr,
+  inkDark,
+  { perfTier = 'balanced', renderContext = null, preCollected = null } = {}
+) {
+  if (!pageData || !tile || !(dpr > 0)) return null;
+  const { pageRev, tileRev } = getTileRevisionTokens(pageData, tile.tx, tile.ty);
+  const collected = preCollected || collectTileStrokes(pageData.strokes, tile);
+
+  if (collected.hlStrokes.length === 0 && collected.inkStrokes.length === 0) {
+    return installCachedTile(pageData, {
+      tx: tile.tx,
+      ty: tile.ty,
+      x: tile.x,
+      y: tile.y,
+      w: tile.w,
+      h: tile.h,
+      dpr,
+      inkDark,
+      pageRev,
+      tileRev,
+      empty: true
+    }, perfTier);
+  }
+
+  const pxW = Math.max(1, Math.round(tile.w * dpr));
+  const pxH = Math.max(1, Math.round(tile.h * dpr));
+  const hlSurface = collected.hlStrokes.length > 0 ? createCanvasSurface(pxW, pxH) : null;
+  const inkSurface = collected.inkStrokes.length > 0 ? createCanvasSurface(pxW, pxH) : null;
+
+  const rendered = renderTileLayersToSurfaces({
+    hlSurface,
+    inkSurface,
+    tile,
+    dpr,
+    inkDark,
+    hlStrokes: collected.hlStrokes,
+    inkStrokes: collected.inkStrokes,
+    renderContext
+  });
+
+  if (!rendered.ok) {
+    if (hlSurface) releaseCanvasSurface(hlSurface);
+    if (inkSurface) releaseCanvasSurface(inkSurface);
+    return null;
+  }
+
+  if (!rendered.hasHl && hlSurface) releaseCanvasSurface(hlSurface);
+  if (!rendered.hasInk && inkSurface) releaseCanvasSurface(inkSurface);
+
+  return installCachedTile(pageData, {
+    tx: tile.tx,
+    ty: tile.ty,
+    x: tile.x,
+    y: tile.y,
+    w: tile.w,
+    h: tile.h,
+    dpr,
+    inkDark,
+    pageRev,
+    tileRev,
+    inkBitmap: rendered.hasInk ? inkSurface : null,
+    hlBitmap: rendered.hasHl ? hlSurface : null,
+    hlLayerAlpha: rendered.hlLayerAlpha,
+    empty: !rendered.hasInk && !rendered.hasHl
+  }, perfTier);
+}

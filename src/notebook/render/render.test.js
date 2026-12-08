@@ -11,6 +11,11 @@ import {
 } from './stroke-cache.js';
 import { computeStrokeBitmapSpec } from './stroke-bitmap-core.js';
 import {
+  getTileRevisionTokens,
+  installCachedTile,
+  clearTileCache
+} from '../ink-engine/tile-cache.js';
+import {
   drawStrokeWithCache,
   redrawPageCanvas,
   redrawPageRegion,
@@ -66,7 +71,7 @@ function createMockMainCtx() {
   };
 }
 
-describe('deferred _cacheCanvas & skipCacheBuild', () => {
+describe('deferred _cacheCanvas & tile-cache skipCacheBuild', () => {
   it('skips pending post-smooth strokes in shouldPrewarmStrokeInWorker until ready and cached', () => {
     const shortStroke = { tool: 'pen', size: 3, points: makePoints(5) };
     assert.equal(shouldPrewarmStrokeInWorker(shortStroke, 1, false, 0, 'auto'), false);
@@ -88,11 +93,12 @@ describe('deferred _cacheCanvas & skipCacheBuild', () => {
     assert.equal(shouldPrewarmStrokeInWorker(pendingStroke, 1, false, 0.3, 'auto'), true);
   });
 
-  it('draws via renderFullStroke without allocating _cacheCanvas when skipCacheBuild=true and reuses existing bitmaps', () => {
+  it('draws via renderFullStroke without allocating _cacheCanvas when skipCacheBuild=true and reuses cached tiles', () => {
     const prevShowRuled = state.paperType;
+    clearTileCache();
     try {
       const ctx = createMockMainCtx();
-      const uncachedStroke = { tool: 'pen', size: 3, color: '#000000', opacity: 1, smoothing: 0, points: makePoints(16) };
+      const uncachedStroke = { tool: 'pen', size: 3, color: '#000000', opacity: 1, smoothing: 0, points: makePoints(16, 300, 80) };
 
       drawStrokeWithCache(ctx, uncachedStroke, 1, false, false, 1, true);
       assert.equal(uncachedStroke._cacheCanvas ?? null, null, 'skipCacheBuild must not build _cacheCanvas on main thread');
@@ -100,67 +106,97 @@ describe('deferred _cacheCanvas & skipCacheBuild', () => {
       assert.ok(ctx.ops.includes('fill') || ctx.ops.includes('stroke'));
       assert.equal(ctx.ops.includes('drawImage'), false);
 
-      // Once background worker installs _cacheCanvas, redrawPageCanvas with skipCacheBuild=true uses cached drawImage
-      const cachedStroke = { tool: 'pen', size: 3, color: '#000000', opacity: 1, smoothing: 0, points: makePoints(16, 40, 80) };
-      const spec = computeStrokeBitmapSpec(cachedStroke, 1, false, 0, 'auto');
-      const fakeBitmap = { width: spec.pxW, height: spec.pxH, close() {} };
-      installStrokeBitmapEntry(cachedStroke, fakeBitmap, spec);
-
+      // Install a cached tile (0,0) covering cachedStroke, while uncachedStroke sits in uncached tile (1,0)
+      const cachedStroke = { tool: 'pen', size: 3, color: '#000000', opacity: 1, smoothing: 0, points: makePoints(16, 20, 80) };
       const pageCtx = createMockMainCtx();
       const pageData = {
+        pageId: 'render-test-main-page',
         canvas: { width: PAGE_WIDTH, height: PAGE_HEIGHT },
         ctx: pageCtx,
         dpr: 1,
         strokes: [cachedStroke, uncachedStroke],
         textBoxes: []
       };
+      const { pageRev, tileRev } = getTileRevisionTokens(pageData, 0, 0);
+      const fakeTileBitmap = { width: 256, height: 256, close() {} };
+      installCachedTile(pageData, {
+        tx: 0,
+        ty: 0,
+        x: 0,
+        y: 0,
+        w: 256,
+        h: 256,
+        dpr: 1,
+        inkDark: false,
+        pageRev,
+        tileRev,
+        inkBitmap: fakeTileBitmap
+      });
+
       redrawPageCanvas(pageData, false, {
         skipBackground: true,
         skipTextBoxes: true,
         skipCacheBuild: true
       });
-      assert.ok(pageCtx.ops.includes('drawImage'), 'already-cached stroke is blitted via drawImage');
-      assert.equal(uncachedStroke._cacheCanvas ?? null, null, 'uncached stroke stays uncached on main thread');
-
-      invalidateStrokeBitmap(cachedStroke);
+      assert.ok(pageCtx.ops.includes('drawImage'), 'already-cached tile is blitted via drawImage');
+      assert.ok(pageCtx.ops.includes('fill') || pageCtx.ops.includes('stroke'), 'uncached tile falls back to transient vector render');
+      assert.equal(uncachedStroke._cacheCanvas ?? null, null, 'uncached stroke stays free of _cacheCanvas');
     } finally {
+      clearTileCache();
       state.paperType = prevShowRuled;
     }
   });
 
-  it('reuses cached HD bitmaps in redrawPageRegion and respects skipCacheBuild/skipHdCacheBuild', () => {
-    const hdStroke = { tool: 'pen', size: 3, color: '#000000', opacity: 1, smoothing: 0, points: makePoints(16, 120, 140) };
-    const spec = computeStrokeBitmapSpec(hdStroke, 4, false, 0, 'auto');
-    const fakeBitmap = { width: spec.pxW, height: spec.pxH, close() {} };
-    installStrokeBitmapEntry(hdStroke, fakeBitmap, spec);
+  it('reuses cached HD tiles in redrawPageRegion and respects skipCacheBuild/skipHdCacheBuild', () => {
+    clearTileCache();
+    try {
+      const hdStroke = { tool: 'pen', size: 3, color: '#000000', opacity: 1, smoothing: 0, points: makePoints(10, 120, 140) };
+      const uncachedHdStroke = { tool: 'pen', size: 3, color: '#000000', opacity: 1, smoothing: 0, points: makePoints(10, 300, 180) };
+      const hdCtx = createMockMainCtx();
+      const region = { x: 100, y: 100, w: 300, h: 200, dpr: 4, pxW: 1200, pxH: 800 };
+      const pageData = {
+        pageId: 'render-test-hd-page',
+        canvas: { width: PAGE_WIDTH, height: PAGE_HEIGHT },
+        ctx: createMockMainCtx(),
+        dpr: 1,
+        _hdCtx: hdCtx,
+        _hdRegion: region,
+        strokes: [hdStroke, uncachedHdStroke],
+        textBoxes: []
+      };
 
-    const uncachedHdStroke = { tool: 'pen', size: 3, color: '#000000', opacity: 1, smoothing: 0, points: makePoints(16, 150, 180) };
-    const hdCtx = createMockMainCtx();
-    const region = { x: 100, y: 100, w: 200, h: 200, dpr: 4, pxW: 800, pxH: 800 };
-    const pageData = {
-      canvas: { width: PAGE_WIDTH, height: PAGE_HEIGHT },
-      ctx: createMockMainCtx(),
-      dpr: 1,
-      _hdCtx: hdCtx,
-      _hdRegion: region,
-      strokes: [hdStroke, uncachedHdStroke],
-      textBoxes: []
-    };
+      const { pageRev, tileRev } = getTileRevisionTokens(pageData, 0, 0);
+      const fakeHdTileBitmap = { width: 1024, height: 1024, close() {} };
+      installCachedTile(pageData, {
+        tx: 0,
+        ty: 0,
+        x: 0,
+        y: 0,
+        w: 256,
+        h: 256,
+        dpr: 4,
+        inkDark: false,
+        pageRev,
+        tileRev,
+        inkBitmap: fakeHdTileBitmap
+      });
 
-    redrawPageRegion(hdCtx, pageData, region, 4, false, { skipCacheBuild: true });
-    assert.ok(hdCtx.ops.includes('drawImage'), 'HD region blits already-cached HD bitmap');
-    assert.equal(uncachedHdStroke._cacheCanvas ?? null, null, 'skipCacheBuild skips main-thread bitmap build in HD region');
+      redrawPageRegion(hdCtx, pageData, region, 4, false, { skipCacheBuild: true });
+      assert.ok(hdCtx.ops.includes('drawImage'), 'HD region blits already-cached HD tile bitmap');
+      assert.ok(hdCtx.ops.includes('fill') || hdCtx.ops.includes('stroke'), 'uncached HD tile draws transiently');
+      assert.equal(uncachedHdStroke._cacheCanvas ?? null, null, 'skipCacheBuild skips per-stroke bitmap build in HD region');
 
-    // Forwarding skipHdCacheBuild from redrawPageCanvas prevents building uncached HD bitmaps synchronously
-    hdCtx.ops.length = 0;
-    redrawPageCanvas(pageData, false, { skipBackground: true, skipTextBoxes: true, skipCacheBuild: true, skipHdCacheBuild: true });
-    assert.ok(hdCtx.ops.includes('drawImage'));
-    assert.equal(uncachedHdStroke._cacheCanvas ?? null, null);
-
-    invalidateStrokeBitmap(hdStroke);
+      hdCtx.ops.length = 0;
+      redrawPageCanvas(pageData, false, { skipBackground: true, skipTextBoxes: true, skipCacheBuild: true, skipHdCacheBuild: true });
+      assert.ok(hdCtx.ops.includes('drawImage'));
+      assert.equal(uncachedHdStroke._cacheCanvas ?? null, null);
+    } finally {
+      clearTileCache();
+    }
   });
 
   it('redraws an isolated stroke dirtyRect on main and HD canvases via redrawSingleStrokeDirtyRect', () => {
+    clearTileCache();
     const stroke = { tool: 'pen', size: 3, color: '#000000', opacity: 1, smoothing: 0, points: makePoints(12, 120, 120) };
     const mainCtx = createMockMainCtx();
     const hdCtx = createMockMainCtx();
@@ -168,6 +204,7 @@ describe('deferred _cacheCanvas & skipCacheBuild', () => {
     state.bgPattern = 'blank';
     try {
       const pageData = {
+        pageId: 'render-test-dirty-rect',
         canvas: { width: PAGE_WIDTH, height: PAGE_HEIGHT },
         ctx: mainCtx,
         dpr: 1,
@@ -183,6 +220,7 @@ describe('deferred _cacheCanvas & skipCacheBuild', () => {
       assert.ok(hdCtx.ops.includes('clearRect'));
       assert.ok(hdCtx.ops.includes('fill') || hdCtx.ops.includes('stroke'));
     } finally {
+      clearTileCache();
       state.bgPattern = prevPattern;
     }
   });
