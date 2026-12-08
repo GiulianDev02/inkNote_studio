@@ -12,6 +12,8 @@ import {
   resolvePressureNormalizationContext,
   normalizePenPressureFast,
   computeInkStrokeWidth,
+  resolveInkWidthContext,
+  computeInkStrokeWidthFast,
   samplePressureCurve,
   extractEventTilt,
   computeTiltNorm,
@@ -466,6 +468,22 @@ describe('pen-style: cross-device pressure normalization, curve, tilt & nib cont
     const spike = active.filterTilt({ tiltX: 33, tiltY: 17, timeStamp: 108 }, { dtMs: 8 });
     assert.ok(spike.tiltX > 30.5 && spike.tiltX < 31.5, `expected damped tiltX step, got ${spike.tiltX}`);
     assert.ok(spike.tiltY < 19.5 && spike.tiltY > 18.5, `expected damped tiltY step, got ${spike.tiltY}`);
+  });
+
+  it('resolveInkWidthContext + computeInkStrokeWidthFast matches computeInkStrokeWidth across all tools', () => {
+    const params = derivePressureParams({ pressureLight: 14, pressureHeavy: 340, pressureCurve: 34, pressureSpeedWeight: 20 });
+    for (const tool of ['marker', 'pen', 'pencil', 'highlighter']) {
+      const ctx = resolveInkWidthContext(tool, 3.2, params);
+      for (const p of [0.01, 0.18, 0.5, 0.88, 1.0]) {
+        for (const t of [0, 0.45, 0.9]) {
+          for (const s of [0, 0.35, 0.8]) {
+            const ref = computeInkStrokeWidth(tool, 3.2, p, t, s, 0.92, params);
+            const fast = computeInkStrokeWidthFast(ctx, p, t, s, 0.92);
+            assert.equal(fast, ref, `mismatch for ${tool} p=${p} t=${t} s=${s}`);
+          }
+        }
+      }
+    }
   });
 });
 

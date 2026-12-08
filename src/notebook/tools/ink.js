@@ -42,7 +42,7 @@ import {
   invalidateStrokePacked,
   setNonEnumerable
 } from '../render/stroke-geometry.js';
-import { invalidateStrokeBitmap, isStrokeCacheable } from '../render/stroke-cache.js';
+import { invalidateStrokeBitmap } from '../render/stroke-cache.js';
 import { invalidatePageTiles, invalidateTilesForStroke } from '../ink-engine/tile-cache.js';
 import {
   isSmoothWorkerAvailable,
@@ -555,15 +555,6 @@ export function endInkStroke(pageData) {
   state.currentStroke = null;
 
   const prewarmInkDark = isPaperDark(state.isDarkMode, state.paperColor);
-  let hasCacheableNewStroke = isStrokeCacheable(stroke);
-  if (!hasCacheableNewStroke) {
-    for (let i = 0; i < extraStrokes.length; i++) {
-      if (isStrokeCacheable(extraStrokes[i])) {
-        hasCacheableNewStroke = true;
-        break;
-      }
-    }
-  }
 
   const scheduleTileRebuild = (targetInkDark) => {
     const hd = pageData._hdRegion;
@@ -611,16 +602,14 @@ export function endInkStroke(pageData) {
           }
         }
       }
-      if (hasCacheableNewStroke) {
-        scheduleTileRebuild(isPaperDark(state.isDarkMode, state.paperColor));
-      }
+      scheduleTileRebuild(isPaperDark(state.isDarkMode, state.paperColor));
     }).catch(() => {
       setNonEnumerable(stroke, '_postSmoothPending', false);
-      if (hasCacheableNewStroke && pageData && Array.isArray(pageData.strokes) && pageData.strokes.includes(stroke)) {
+      if (pageData && Array.isArray(pageData.strokes) && pageData.strokes.includes(stroke)) {
         scheduleTileRebuild(isPaperDark(state.isDarkMode, state.paperColor));
       }
     });
-  } else if (hasCacheableNewStroke) {
+  } else {
     scheduleTileRebuild(prewarmInkDark);
   }
 
@@ -646,7 +635,7 @@ function _renderFinalStroke(pageData, stroke, _snapped) {
 
   // Disegno diretto sul canvas principale in un'unica passata immediata
   // (popola anche _renderVectorsCache riusabile sul layer HD); la rasterizzazione
-  // di _cacheCanvas avviene in background su render.worker.js 180 ms dopo pointerup.
+  // asincrona delle tile avviene in background su render.worker.js dopo pointerup.
   const pctx = pageData.ctx;
   const dpr = pageData.dpr || 1;
   if (pctx) {

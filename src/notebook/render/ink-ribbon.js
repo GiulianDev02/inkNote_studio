@@ -552,18 +552,21 @@ export function fillContinuousInkRibbon(targetCtx, renderPts, widths, smoothness
  * sostituendo N trapezi + N cerchi separati con un unico path continuo e aggiungendo
  * al massimo 1 giunto al confine di batch in caso di cambio direzione (`turnDot < 0.992`).
  */
-export function fillContinuousBatchRibbon(targetCtx, pts, firstSegEnd, n, getWidthAt, minRenderWidth = 0.22) {
+export function fillContinuousBatchRibbon(targetCtx, pts, firstSegEnd, n, widthSource, minRenderWidth = 0.22) {
   if (!pts || firstSegEnd >= n) return;
   const startIdx = Math.max(firstSegEnd - 1, 0);
   const minR = Math.max(0.10, minRenderWidth * 0.5);
+  const isFn = typeof widthSource === 'function';
   _spineLen = 0;
 
   for (let i = startIdx; i < n; i++) {
-    _pushSpineNode(pts[i].x, pts[i].y, Math.max(minR, getWidthAt(i) * 0.5));
+    const wVal = isFn ? widthSource(i) : widthSource[i];
+    _pushSpineNode(pts[i].x, pts[i].y, Math.max(minR, wVal * 0.5));
   }
 
   const lastP = pts[n - 1];
-  const lastR = Math.max(minR, getWidthAt(n - 1) * 0.5);
+  const lastW = isFn ? widthSource(n - 1) : widthSource[n - 1];
+  const lastR = Math.max(minR, lastW * 0.5);
   if (_spineLen >= 2) {
     const tailIdx = _spineLen - 1;
     if (fastHypot(lastP.x - _spineX[tailIdx], lastP.y - _spineY[tailIdx]) < 0.40) {

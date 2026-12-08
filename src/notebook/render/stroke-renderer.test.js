@@ -333,6 +333,10 @@ describe('dynamic exit taper on fountain pen strokes', () => {
       const postRes = computeFullStrokePointsAndWidths(liveStroke, 'desktop', 0.5);
       assert.equal(postRes.renderPts, smoothedPts);
 
+      assert.ok(liveStroke._liveWidths);
+      assert.ok(liveStroke._liveWidths.baseWidths instanceof Float64Array, '_liveWidths.baseWidths must be Float64Array SoA');
+      assert.ok(cachedFull.widths instanceof Float32Array, 'computeFullStrokePointsAndWidths.widths must be Float32Array');
+
       liveStroke.points[0].pressure = 0.95;
       invalidateStrokeLiveWidths(liveStroke);
       assert.equal(liveStroke._liveWidths, null);
@@ -341,5 +345,46 @@ describe('dynamic exit taper on fountain pen strokes', () => {
       invalidateStrokeBBox(liveStroke);
       assert.equal(liveStroke._postSmoothCache, null);
     }
+  });
+
+  it('draws pencil strokes cleanly via SoA buffers and reuses cached CanvasPattern per ctx+color', () => {
+    const pencilStroke = {
+      tool: 'pencil',
+      color: '#1e293b',
+      size: 6,
+      opacity: 1,
+      style: 'solid',
+      smoothing: 0,
+      points: [
+        { x: 10, y: 10, pressure: 0.4, tiltX: 30, tiltY: 0 },
+        { x: 24, y: 16, pressure: 0.55, tiltX: 35, tiltY: 5 },
+        { x: 40, y: 24, pressure: 0.65, tiltX: 40, tiltY: 5 },
+        { x: 56, y: 34, pressure: 0.45, tiltX: 30, tiltY: 0 }
+      ]
+    };
+
+    let fillCalls = 0;
+    const mockCtx = {
+      globalCompositeOperation: 'source-over',
+      globalAlpha: 1,
+      fillStyle: '#000',
+      strokeStyle: '#000',
+      save() {},
+      restore() {},
+      setTransform() {},
+      beginPath() {},
+      moveTo() {},
+      lineTo() {},
+      arc() {},
+      rect() {},
+      closePath() {},
+      fill() { fillCalls++; }
+    };
+
+    drawIncrementalBatch(mockCtx, pencilStroke, 1, 1, 0, 0);
+    assert.ok(fillCalls >= 1, 'pencil incremental draw should emit ribbon fill and optional flakes');
+    fillCalls = 0;
+    renderFullStroke(mockCtx, pencilStroke, false, null, { platformFamily: 'desktop', defaultSmoothing: 0 });
+    assert.ok(fillCalls >= 1, 'pencil full render should emit ribbon fill');
   });
 });

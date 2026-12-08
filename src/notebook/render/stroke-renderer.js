@@ -30,6 +30,8 @@ import { fastHypot } from '../../shared/core/helpers.js';
 import {
   getPressureParams,
   computeInkStrokeWidth,
+  resolveInkWidthContext,
+  computeInkStrokeWidthFast,
   computeDirectionalNibFactor,
   computeTiltNorm,
   LEGACY_PRESSURE_PARAMS
@@ -53,8 +55,19 @@ const HL_JITTER_MAG = 1.2;
 const _ptA = { x: 0, y: 0 };
 const _ptB = { x: 0, y: 0 };
 const _segCurve = { linear: false, m1x: 0, m1y: 0, m2x: 0, m2y: 0 };
+const _widthCtxScratch = {};
+let _batchPenWidths = new Float32Array(256);
+
+function _ensureBatchPenWidthsCap(needed) {
+  if (needed <= _batchPenWidths.length) return _batchPenWidths;
+  let nextCap = _batchPenWidths.length * 2;
+  while (nextCap < needed) nextCap *= 2;
+  _batchPenWidths = new Float32Array(nextCap);
+  return _batchPenWidths;
+}
 
 function getTiltNorm(pt) {
+  if (!pt || (!pt.tiltX && !pt.tiltY)) return 0;
   return computeTiltNorm(pt);
 }
 
@@ -396,8 +409,9 @@ function _ensureLiveBaseWidths(stroke, baseSize, inkParams) {
     cache.inkParamsRef !== inkParams ||
     cache.len > n
   ) {
-    const reuseBuf = (cache && Array.isArray(cache.baseWidths)) ? cache.baseWidths : [];
-    reuseBuf.length = 0;
+    const reuseBuf = (cache && cache.baseWidths instanceof Float64Array)
+      ? cache.baseWidths
+      : new Float64Array(Math.max(128, n));
     cache = {
       ptsRef: pts,
       tool: stroke.tool,
@@ -410,20 +424,25 @@ function _ensureLiveBaseWidths(stroke, baseSize, inkParams) {
       setNonEnumerable(stroke, '_liveWidths', cache);
     }
   }
-  const baseWidths = cache.baseWidths;
+  let baseWidths = cache.baseWidths;
+  if (baseWidths.length < n) {
+    let nextCap = Math.max(128, baseWidths.length * 2);
+    while (nextCap < n) nextCap *= 2;
+    const grown = new Float64Array(nextCap);
+    if (cache.len > 0) grown.set(baseWidths.subarray(0, cache.len));
+    baseWidths = grown;
+    cache.baseWidths = grown;
+  }
   if (cache.len < n) {
-    if (baseWidths.length < n) baseWidths.length = n;
+    const wCtx = resolveInkWidthContext(stroke.tool, baseSize, inkParams, _widthCtxScratch);
     for (let i = cache.len; i < n; i++) {
       const pt = pts[i];
-      baseWidths[i] = computeStrokeWidth(
-        stroke.tool,
-        stroke.size,
+      baseWidths[i] = computeInkStrokeWidthFast(
+        wCtx,
         pt.pressure,
         getTiltNorm(pt),
         getSpeedNorm(pt),
-        1.0,
-        baseSize,
-        inkParams
+        1.0
       );
     }
     cache.len = n;
@@ -490,13 +509,15 @@ export function computeFullStrokePointsAndWidths(
   );
   const liveBaseWidths = canReuseLiveBase ? liveCache.baseWidths : null;
 
-  const widths = new Array(rn);
+  const widths = new Float32Array(rn);
   const isPen = stroke.tool === 'pen';
   if (liveBaseWidths && !isPen) {
     for (let i = 0; i < rn; i++) {
-      widths[i] = Math.max(minRenderWidth, liveBaseWidths[i]);
+      const wVal = liveBaseWidths[i];
+      widths[i] = wVal > minRenderWidth ? wVal : minRenderWidth;
     }
   } else if (liveBaseWidths && isPen) {
+    const wCtx = resolveInkWidthContext('pen', baseSize, inkParams, _widthCtxScratch);
     for (let i = 0; i < rn; i++) {
       const taper = getTaper(i, rn, 'pen', true, renderPts);
       let wRaw;
@@ -504,33 +525,30 @@ export function computeFullStrokePointsAndWidths(
         wRaw = liveBaseWidths[i];
       } else {
         const pt = renderPts[i];
-        wRaw = computeStrokeWidth(
-          'pen',
-          stroke.size,
+        wRaw = computeInkStrokeWidthFast(
+          wCtx,
           pt.pressure,
           getTiltNorm(pt),
           getSpeedNorm(pt),
-          taper,
-          baseSize,
-          inkParams
+          taper
         );
       }
-      widths[i] = Math.max(minRenderWidth, wRaw * getPointNibFactor(renderPts, i, 'pen', nibMinSpan));
+      const wOut = wRaw * getPointNibFactor(renderPts, i, 'pen', nibMinSpan);
+      widths[i] = wOut > minRenderWidth ? wOut : minRenderWidth;
     }
   } else {
+    const wCtx = resolveInkWidthContext(stroke.tool, baseSize, inkParams, _widthCtxScratch);
     for (let i = 0; i < rn; i++) {
       const pt = renderPts[i];
-      const wRaw = computeStrokeWidth(
-        stroke.tool,
-        stroke.size,
+      const wRaw = computeInkStrokeWidthFast(
+        wCtx,
         pt.pressure,
         getTiltNorm(pt),
         getSpeedNorm(pt),
-        getTaper(i, rn, stroke.tool, true, renderPts),
-        baseSize,
-        inkParams
+        getTaper(i, rn, stroke.tool, true, renderPts)
       );
-      widths[i] = Math.max(minRenderWidth, wRaw * getPointNibFactor(renderPts, i, stroke.tool, nibMinSpan));
+      const wOut = wRaw * getPointNibFactor(renderPts, i, stroke.tool, nibMinSpan);
+      widths[i] = wOut > minRenderWidth ? wOut : minRenderWidth;
     }
   }
 
@@ -840,23 +858,29 @@ export function drawIncrementalBatch(ctx, stroke, fromIdx, dpr = 1, offsetX = 0,
   const unified = canUnifyFillIncremental(stroke.tool);
   const baseWidths = _ensureLiveBaseWidths(stroke, baseSize, inkParams);
   const isPen = stroke.tool === 'pen';
-  const computeLiveWidthAt = (idx) => {
-    const rawW = baseWidths[idx];
-    if (!isPen) return Math.max(minRenderWidth, rawW);
-    const taper = getTaper(idx, n, stroke.tool, false);
-    const nib = getPointNibFactor(pts, idx, stroke.tool, nibMinSpan);
-    return Math.max(minRenderWidth, rawW * taper * nib);
-  };
+  const startIdx = Math.max(firstSegEnd - 1, 0);
 
-  // Scrittura live: mini-nastro continuo locale su batch lineare (zero suddivisioni/curve di post-smoothing)
+  let batchWidths = baseWidths;
+  if (isPen) {
+    const styled = _ensureBatchPenWidthsCap(n);
+    for (let i = startIdx; i < n; i++) {
+      const taper = getTaper(i, n, 'pen', false);
+      const nib = getPointNibFactor(pts, i, 'pen', nibMinSpan);
+      const wVal = baseWidths[i] * taper * nib;
+      styled[i] = wVal > minRenderWidth ? wVal : minRenderWidth;
+    }
+    batchWidths = styled;
+  }
+
+  // Scrittura live: mini-nastro continuo locale su batch lineare (zero closure e zero suddivisioni spline)
   if (unified) {
-    fillContinuousBatchRibbon(ctx, pts, firstSegEnd, n, computeLiveWidthAt, minRenderWidth);
+    fillContinuousBatchRibbon(ctx, pts, firstSegEnd, n, batchWidths, minRenderWidth);
   } else {
-    let w1 = computeLiveWidthAt(firstSegEnd - 1);
+    let w1 = Math.max(minRenderWidth, batchWidths[firstSegEnd - 1]);
     for (let i = firstSegEnd; i < n; i++) {
       const p1 = pts[i - 1];
       const p2 = pts[i];
-      const w2 = computeLiveWidthAt(i);
+      const w2 = Math.max(minRenderWidth, batchWidths[i]);
       drawTaperedSegment(ctx, p1, p2, w1, w2, minRenderWidth);
       w1 = w2;
     }

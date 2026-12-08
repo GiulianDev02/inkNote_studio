@@ -1,8 +1,9 @@
 /**
  * @module features/render/pencil-grain
  *
- * Motore di resa grafite/pastello per il tool Matita (tile carta,
- * nastro single-pass, scaglie di grafite deterministiche e anteprima).
+ * Motore di resa grafite/pastello per il tool Matita (tile carta con pattern
+ * memorizzato per contesto/colore, nastro single-pass su buffer SoA Float32Array
+ * preallocati e scaglie di grafite deterministiche a zero allocazioni live).
  */
 
 import {
@@ -20,6 +21,92 @@ import { createCanvasSurface } from './canvas-factory.js';
 const _pencilPtB = { x: 0, y: 0 };
 const _pencilSegCurve = { linear: false, m1x: 0, m1y: 0, m2x: 0, m2y: 0 };
 const _graphiteTileCache = new Map();
+const _graphitePatternCache = new WeakMap();
+
+// Buffer SoA riutilizzabili per eliminare allocazioni JS per ogni segmento/tratto Matita
+let _pSpineCap = 512;
+let _pSpineX = new Float32Array(_pSpineCap);
+let _pSpineY = new Float32Array(_pSpineCap);
+let _pSpineW = new Float32Array(_pSpineCap);
+let _pSpineP = new Float32Array(_pSpineCap);
+let _pSpineT = new Float32Array(_pSpineCap);
+let _pSpineLen = 0;
+
+let _pContourCap = 512;
+let _pLeftX = new Float32Array(_pContourCap);
+let _pLeftY = new Float32Array(_pContourCap);
+let _pRightX = new Float32Array(_pContourCap);
+let _pRightY = new Float32Array(_pContourCap);
+
+const _bandCap = [1024, 1024, 1024];
+const _bandBuf = [
+  new Float32Array(_bandCap[0]),
+  new Float32Array(_bandCap[1]),
+  new Float32Array(_bandCap[2])
+];
+const _bandLen = [0, 0, 0];
+
+function _ensurePSpineCap(needed) {
+  if (needed <= _pSpineCap) return;
+  let nextCap = _pSpineCap * 2;
+  while (nextCap < needed) nextCap *= 2;
+  const nx = new Float32Array(nextCap);
+  const ny = new Float32Array(nextCap);
+  const nw = new Float32Array(nextCap);
+  const np = new Float32Array(nextCap);
+  const nt = new Float32Array(nextCap);
+  if (_pSpineLen > 0) {
+    nx.set(_pSpineX.subarray(0, _pSpineLen));
+    ny.set(_pSpineY.subarray(0, _pSpineLen));
+    nw.set(_pSpineW.subarray(0, _pSpineLen));
+    np.set(_pSpineP.subarray(0, _pSpineLen));
+    nt.set(_pSpineT.subarray(0, _pSpineLen));
+  }
+  _pSpineX = nx;
+  _pSpineY = ny;
+  _pSpineW = nw;
+  _pSpineP = np;
+  _pSpineT = nt;
+  _pSpineCap = nextCap;
+}
+
+function _pushPSpine(x, y, w, p, t) {
+  if (_pSpineLen >= _pSpineCap) _ensurePSpineCap(_pSpineLen + 16);
+  const idx = _pSpineLen++;
+  _pSpineX[idx] = x;
+  _pSpineY[idx] = y;
+  _pSpineW[idx] = w;
+  _pSpineP[idx] = p;
+  _pSpineT[idx] = t;
+}
+
+function _ensurePContourCap(m) {
+  if (m <= _pContourCap) return;
+  let nextCap = _pContourCap * 2;
+  while (nextCap < m) nextCap *= 2;
+  _pLeftX = new Float32Array(nextCap);
+  _pLeftY = new Float32Array(nextCap);
+  _pRightX = new Float32Array(nextCap);
+  _pRightY = new Float32Array(nextCap);
+  _pContourCap = nextCap;
+}
+
+function _pushBandRect(band, x, y, w, h) {
+  const len = _bandLen[band];
+  if (len + 4 > _bandCap[band]) {
+    const nextCap = _bandCap[band] * 2;
+    const nextArr = new Float32Array(nextCap);
+    nextArr.set(_bandBuf[band].subarray(0, len));
+    _bandBuf[band] = nextArr;
+    _bandCap[band] = nextCap;
+  }
+  const buf = _bandBuf[band];
+  buf[len] = x;
+  buf[len + 1] = y;
+  buf[len + 2] = w;
+  buf[len + 3] = h;
+  _bandLen[band] = len + 4;
+}
 
 export function computeStrokeSeed(stroke) {
   const p0 = stroke?.points && stroke.points[0];
@@ -27,9 +114,12 @@ export function computeStrokeSeed(stroke) {
   return (((p0.x * 100) | 0) ^ ((p0.y * 100) | 0) ^ (((stroke.size || 0) * 97) | 0) ^ 0x5F3759DF) >>> 0;
 }
 
-function _getGraphiteTileCanvas(hexColor) {
+function _getGraphiteTileSurface(hexColor) {
   const key = (hexColor || '#000000').toLowerCase();
-  if (_graphiteTileCache.has(key)) return _graphiteTileCache.get(key);
+  const cached = _graphiteTileCache.get(key);
+  if (cached) {
+    return cached.bitmap || cached.canvas;
+  }
 
   const size = 96;
   const canvas = createCanvasSurface(size, size);
@@ -70,39 +160,75 @@ function _getGraphiteTileCanvas(hexColor) {
 
   if (_graphiteTileCache.size >= 24) {
     const oldest = _graphiteTileCache.keys().next().value;
+    const oldEntry = _graphiteTileCache.get(oldest);
     _graphiteTileCache.delete(oldest);
+    if (oldEntry?.bitmap && typeof oldEntry.bitmap.close === 'function') {
+      try { oldEntry.bitmap.close(); } catch {}
+    }
   }
-  _graphiteTileCache.set(key, canvas);
+
+  const entry = { canvas, bitmap: null };
+  _graphiteTileCache.set(key, entry);
+
+  // Promuove in modo asincrono a ImageBitmap GPU-friendly per i pattern futuri
+  if (typeof createImageBitmap === 'function') {
+    try {
+      createImageBitmap(canvas).then((bmp) => {
+        if (_graphiteTileCache.get(key) === entry && bmp) {
+          entry.bitmap = bmp;
+        } else if (bmp && typeof bmp.close === 'function') {
+          try { bmp.close(); } catch {}
+        }
+      }).catch(() => {});
+    } catch {}
+  }
+
   return canvas;
 }
 
 function _graphitePatternFor(ctx, resolvedColor) {
-  const tile = _getGraphiteTileCanvas(resolvedColor);
+  if (!ctx || typeof ctx.createPattern !== 'function') return null;
+  const key = (resolvedColor || '#000000').toLowerCase();
+  let perCtx = _graphitePatternCache.get(ctx);
+  if (perCtx && perCtx.has(key)) {
+    return perCtx.get(key);
+  }
+  const tile = _getGraphiteTileSurface(key);
   if (!tile) return null;
-  try { return ctx.createPattern(tile, 'repeat'); } catch { return null; }
+  try {
+    const pattern = ctx.createPattern(tile, 'repeat');
+    if (pattern) {
+      if (!perCtx) {
+        perCtx = new Map();
+        _graphitePatternCache.set(ctx, perCtx);
+      }
+      if (perCtx.size >= 24) {
+        const oldestKey = perCtx.keys().next().value;
+        perCtx.delete(oldestKey);
+      }
+      perCtx.set(key, pattern);
+    }
+    return pattern;
+  } catch {
+    return null;
+  }
 }
 
-function _traceSinglePassRibbon(ctx, spine) {
-  const m = spine.length;
+function _traceSinglePassRibbonSoA(ctx, m) {
   if (m === 0) return;
   if (m === 1) {
-    const s = spine[0];
     ctx.beginPath();
-    ctx.arc(s.x, s.y, Math.max(s.w, 0.8) * 0.5, 0, Math.PI * 2);
+    ctx.arc(_pSpineX[0], _pSpineY[0], Math.max(_pSpineW[0], 0.8) * 0.5, 0, Math.PI * 2);
     return;
   }
 
-  const leftX = new Float32Array(m);
-  const leftY = new Float32Array(m);
-  const rightX = new Float32Array(m);
-  const rightY = new Float32Array(m);
-
+  _ensurePContourCap(m);
   let lastNx = 0, lastNy = 1;
   for (let i = 0; i < m; i++) {
-    const prev = spine[i > 0 ? i - 1 : 0];
-    const next = spine[i < m - 1 ? i + 1 : m - 1];
-    const tx = next.x - prev.x;
-    const ty = next.y - prev.y;
+    const iPrev = i > 0 ? i - 1 : 0;
+    const iNext = i < m - 1 ? i + 1 : m - 1;
+    const tx = _pSpineX[iNext] - _pSpineX[iPrev];
+    const ty = _pSpineY[iNext] - _pSpineY[iPrev];
     const tLen = fastHypot(tx, ty);
     let nx = lastNx, ny = lastNy;
     if (tLen > 0.01) {
@@ -111,109 +237,142 @@ function _traceSinglePassRibbon(ctx, spine) {
       lastNx = nx;
       lastNy = ny;
     }
-    const hw = Math.max(spine[i].w, 0.8) * 0.5;
-    leftX[i] = spine[i].x + nx * hw;
-    leftY[i] = spine[i].y + ny * hw;
-    rightX[i] = spine[i].x - nx * hw;
-    rightY[i] = spine[i].y - ny * hw;
+    const sx = _pSpineX[i];
+    const sy = _pSpineY[i];
+    const hw = Math.max(_pSpineW[i], 0.8) * 0.5;
+    _pLeftX[i] = sx + nx * hw;
+    _pLeftY[i] = sy + ny * hw;
+    _pRightX[i] = sx - nx * hw;
+    _pRightY[i] = sy - ny * hw;
   }
 
   ctx.beginPath();
-  ctx.moveTo(leftX[0], leftY[0]);
+  ctx.moveTo(_pLeftX[0], _pLeftY[0]);
   for (let i = 1; i < m; i++) {
-    ctx.lineTo(leftX[i], leftY[i]);
+    ctx.lineTo(_pLeftX[i], _pLeftY[i]);
   }
-  const tail = spine[m - 1];
-  const tailPrev = spine[m - 2];
-  const endAng = Math.atan2(tail.y - tailPrev.y, tail.x - tailPrev.x);
-  ctx.arc(tail.x, tail.y, Math.max(tail.w, 0.8) * 0.5, endAng + Math.PI * 0.5, endAng - Math.PI * 0.5, true);
+  const tailIdx = m - 1;
+  const tailX = _pSpineX[tailIdx];
+  const tailY = _pSpineY[tailIdx];
+  const tailPrevX = _pSpineX[tailIdx - 1];
+  const tailPrevY = _pSpineY[tailIdx - 1];
+  const endAng = Math.atan2(tailY - tailPrevY, tailX - tailPrevX);
+  ctx.arc(tailX, tailY, Math.max(_pSpineW[tailIdx], 0.8) * 0.5, endAng + Math.PI * 0.5, endAng - Math.PI * 0.5, true);
+
   for (let i = m - 1; i >= 0; i--) {
-    ctx.lineTo(rightX[i], rightY[i]);
+    ctx.lineTo(_pRightX[i], _pRightY[i]);
   }
-  const head = spine[0];
-  const headNext = spine[1];
-  const startAng = Math.atan2(headNext.y - head.y, headNext.x - head.x);
-  ctx.arc(head.x, head.y, Math.max(head.w, 0.8) * 0.5, startAng - Math.PI * 0.5, startAng + Math.PI * 0.5, true);
+  const headX = _pSpineX[0];
+  const headY = _pSpineY[0];
+  const headNextX = _pSpineX[1];
+  const headNextY = _pSpineY[1];
+  const startAng = Math.atan2(headNextY - headY, headNextX - headX);
+  ctx.arc(headX, headY, Math.max(_pSpineW[0], 0.8) * 0.5, startAng - Math.PI * 0.5, startAng + Math.PI * 0.5, true);
   ctx.closePath();
 }
 
-function _drawPencilFlakesFromSpine(ctx, spine, resolvedColor, opacity, baseSeed, stepStartIdx = 0) {
-  const m = spine.length;
+function _drawPencilFlakesFromSoASpine(ctx, m, resolvedColor, opacity, baseSeed, stepStartIdx = 0) {
   if (m === 0) return;
 
-  const bandCoords = [[], [], []];
+  _bandLen[0] = 0;
+  _bandLen[1] = 0;
+  _bandLen[2] = 0;
   let accumDist = 0;
   let lastAnchorIdx = 0;
   let burstIdx = stepStartIdx;
 
   for (let i = 0; i < m; i++) {
-    const s = spine[i];
+    const sx = _pSpineX[i];
+    const sy = _pSpineY[i];
     if (i > 0) {
-      accumDist += fastHypot(s.x - spine[i - 1].x, s.y - spine[i - 1].y);
+      accumDist += fastHypot(sx - _pSpineX[i - 1], sy - _pSpineY[i - 1]);
       if (accumDist < 2.0 && i < m - 1) continue;
     }
 
-    const anchor = spine[lastAnchorIdx];
-    const spanLen = Math.max(2.0, fastHypot(s.x - anchor.x, s.y - anchor.y));
-    const midX = i > 0 ? (anchor.x + s.x) * 0.5 : s.x;
-    const midY = i > 0 ? (anchor.y + s.y) * 0.5 : s.y;
+    const ax = _pSpineX[lastAnchorIdx];
+    const ay = _pSpineY[lastAnchorIdx];
+    const spanLen = Math.max(2.0, fastHypot(sx - ax, sy - ay));
+    const midX = i > 0 ? (ax + sx) * 0.5 : sx;
+    const midY = i > 0 ? (ay + sy) * 0.5 : sy;
     lastAnchorIdx = i;
     accumDist = 0;
 
-    const prev = spine[i > 0 ? i - 1 : 0];
-    const next = spine[i < m - 1 ? i + 1 : m - 1];
-    const tx = next.x - prev.x;
-    const ty = next.y - prev.y;
+    const iPrev = i > 0 ? i - 1 : 0;
+    const iNext = i < m - 1 ? i + 1 : m - 1;
+    const tx = _pSpineX[iNext] - _pSpineX[iPrev];
+    const ty = _pSpineY[iNext] - _pSpineY[iPrev];
     const tLen = fastHypot(tx, ty) || 1;
     const ux = tx / tLen;
     const uy = ty / tLen;
     const nx = -uy;
     const ny = ux;
 
-    const hw = Math.max(s.w, 1.0) * 0.5;
-    const p = s.p != null ? s.p : 0.5;
-    const t = s.t != null ? s.t : 0;
+    const sw = _pSpineW[i];
+    const hw = Math.max(sw, 1.0) * 0.5;
+    const p = _pSpineP[i];
+    const t = _pSpineT[i];
 
     let rng = (baseSeed ^ ((burstIdx++) * 2654435761)) >>> 0;
-    const nextRand = () => {
-      rng = (rng * 1664525 + 1013904223) >>> 0;
-      return rng / 0xFFFFFFFF;
-    };
 
     const innerCount = Math.max(2, Math.round((spanLen / 2.2) * (1.2 + p * 1.8 + t * 2.2)));
     for (let k = 0; k < innerCount; k++) {
-      const alongOff = (nextRand() - 0.5) * spanLen * 1.1;
-      const perpOff = (nextRand() - 0.5) * 1.9 * hw;
+      rng = (rng * 1664525 + 1013904223) >>> 0;
+      const r1 = rng / 0xFFFFFFFF;
+      rng = (rng * 1664525 + 1013904223) >>> 0;
+      const r2 = rng / 0xFFFFFFFF;
+      rng = (rng * 1664525 + 1013904223) >>> 0;
+      const r3 = rng / 0xFFFFFFFF;
+      rng = (rng * 1664525 + 1013904223) >>> 0;
+      const r4 = rng / 0xFFFFFFFF;
+      rng = (rng * 1664525 + 1013904223) >>> 0;
+      const r5 = rng / 0xFFFFFFFF;
+
+      const alongOff = (r1 - 0.5) * spanLen * 1.1;
+      const perpOff = (r2 - 0.5) * 1.9 * hw;
       const gx = midX + ux * alongOff + nx * perpOff;
       const gy = midY + uy * alongOff + ny * perpOff;
-      const gW = 0.55 + nextRand() * (0.65 + Math.min(0.85, hw * 0.14));
-      const gH = gW * (0.65 + nextRand() * 0.55);
-      const band = p > 0.65 ? (nextRand() > 0.45 ? 2 : 1) : (p > 0.30 ? (nextRand() > 0.5 ? 1 : 0) : 0);
-      bandCoords[band].push(gx - gW * 0.5, gy - gH * 0.5, gW, gH);
+      const gW = 0.55 + r3 * (0.65 + Math.min(0.85, hw * 0.14));
+      const gH = gW * (0.65 + r4 * 0.55);
+      const band = p > 0.65 ? (r5 > 0.45 ? 2 : 1) : (p > 0.30 ? (r5 > 0.5 ? 1 : 0) : 0);
+      _pushBandRect(band, gx - gW * 0.5, gy - gH * 0.5, gW, gH);
     }
 
     const outerCount = Math.max(1, Math.round((spanLen / 2.4) * (0.6 + p * 0.9 + t * 3.4)));
     for (let k = 0; k < outerCount; k++) {
-      const side = nextRand() > 0.5 ? 1 : -1;
-      const spread = 0.80 + nextRand() * (0.45 + t * 0.82);
-      const alongOff = (nextRand() - 0.5) * spanLen * 1.15;
+      rng = (rng * 1664525 + 1013904223) >>> 0;
+      const r1 = rng / 0xFFFFFFFF;
+      rng = (rng * 1664525 + 1013904223) >>> 0;
+      const r2 = rng / 0xFFFFFFFF;
+      rng = (rng * 1664525 + 1013904223) >>> 0;
+      const r3 = rng / 0xFFFFFFFF;
+      rng = (rng * 1664525 + 1013904223) >>> 0;
+      const r4 = rng / 0xFFFFFFFF;
+      rng = (rng * 1664525 + 1013904223) >>> 0;
+      const r5 = rng / 0xFFFFFFFF;
+      rng = (rng * 1664525 + 1013904223) >>> 0;
+      const r6 = rng / 0xFFFFFFFF;
+
+      const side = r1 > 0.5 ? 1 : -1;
+      const spread = 0.80 + r2 * (0.45 + t * 0.82);
+      const alongOff = (r3 - 0.5) * spanLen * 1.15;
       const gx = midX + ux * alongOff + nx * (side * hw * spread);
       const gy = midY + uy * alongOff + ny * (side * hw * spread);
-      const fW = 0.45 + nextRand() * (0.75 + t * 0.45);
-      const fH = fW * (0.65 + nextRand() * 0.6);
-      const band = nextRand() > 0.72 ? 1 : 0;
-      bandCoords[band].push(gx - fW * 0.5, gy - fH * 0.5, fW, fH);
+      const fW = 0.45 + r4 * (0.75 + t * 0.45);
+      const fH = fW * (0.65 + r5 * 0.6);
+      const band = r6 > 0.72 ? 1 : 0;
+      _pushBandRect(band, gx - fW * 0.5, gy - fH * 0.5, fW, fH);
     }
   }
 
   const bandAlphas = [0.13, 0.26, 0.42];
   ctx.fillStyle = resolvedColor;
   for (let b = 0; b < 3; b++) {
-    const arr = bandCoords[b];
-    if (arr.length === 0) continue;
+    const len = _bandLen[b];
+    if (len === 0) continue;
+    const arr = _bandBuf[b];
     ctx.globalAlpha = opacity * bandAlphas[b];
     ctx.beginPath();
-    for (let j = 0; j < arr.length; j += 4) {
+    for (let j = 0; j < len; j += 4) {
       ctx.rect(arr[j], arr[j + 1], arr[j + 2], arr[j + 3]);
     }
     ctx.fill();
@@ -232,13 +391,15 @@ export function renderPencilDot(ctx, pt, w, resolvedColor, opacity, seed) {
   ctx.arc(pt.x, pt.y, r, 0, Math.PI * 2);
   ctx.fill();
 
-  const tilt = computeTiltNorm(pt);
-  _drawPencilFlakesFromSpine(ctx, [{ x: pt.x, y: pt.y, w, p, t: tilt }], resolvedColor, opacity, seed, 0);
+  const tilt = (!pt.tiltX && !pt.tiltY) ? 0 : computeTiltNorm(pt);
+  _pSpineLen = 0;
+  _pushPSpine(pt.x, pt.y, w, p, tilt);
+  _drawPencilFlakesFromSoASpine(ctx, 1, resolvedColor, opacity, seed, 0);
   ctx.restore();
 }
 
-function _buildPencilSpine(pts, widths, fromIdx, toIdx, smoothness, opts = null) {
-  const spine = [];
+function _buildPencilSpineSoA(pts, widths, fromIdx, toIdx, smoothness, opts = null) {
+  _pSpineLen = 0;
   const caps = opts?.caps || getPenCapabilities();
   const plat = opts?.platformFamily || state.platform?.family;
   for (let i = Math.max(1, fromIdx); i <= toIdx; i++) {
@@ -249,62 +410,63 @@ function _buildPencilSpine(pts, widths, fromIdx, toIdx, smoothness, opts = null)
     const w1 = widths[i - 1], w2 = widths[i];
     const pr1 = p1.pressure != null ? p1.pressure : 0.5;
     const pr2 = p2.pressure != null ? p2.pressure : 0.5;
-    const t1Norm = computeTiltNorm(p1), t2Norm = computeTiltNorm(p2);
+    const t1Norm = (!p1.tiltX && !p1.tiltY) ? 0 : computeTiltNorm(p1);
+    const t2Norm = (!p2.tiltX && !p2.tiltY) ? 0 : computeTiltNorm(p2);
     const segLen = fastHypot(p2.x - p1.x, p2.y - p1.y);
     const steps = computePlatformSegmentSteps(segLen, smoothness, plat, caps, opts);
-    if (spine.length === 0) {
-      spine.push({ x: p1.x, y: p1.y, w: w1, p: pr1, t: t1Norm });
+    if (_pSpineLen === 0) {
+      _pushPSpine(p1.x, p1.y, w1, pr1, t1Norm);
     }
     if (steps === 1) {
-      spine.push({ x: p2.x, y: p2.y, w: w2, p: pr2, t: t2Norm });
+      _pushPSpine(p2.x, p2.y, w2, pr2, t2Norm);
       continue;
     }
     prepareSegmentCurve(_pencilSegCurve, p0, p1, p2, p3, segLen, smoothness, opts);
     for (let s = 0; s < steps; s++) {
       const f = (s + 1) / steps;
       evalSegmentCurveInto(_pencilPtB, p1, p2, _pencilSegCurve, f);
-      spine.push({
-        x: _pencilPtB.x,
-        y: _pencilPtB.y,
-        w: w1 + (w2 - w1) * f,
-        p: pr1 + (pr2 - pr1) * f,
-        t: t1Norm + (t2Norm - t1Norm) * f
-      });
+      _pushPSpine(
+        _pencilPtB.x,
+        _pencilPtB.y,
+        w1 + (w2 - w1) * f,
+        pr1 + (pr2 - pr1) * f,
+        t1Norm + (t2Norm - t1Norm) * f
+      );
     }
   }
-  return spine;
+  return _pSpineLen;
 }
 
 export function renderPencilIncrementalSegment(ctx, stroke, pts, batchWidths, firstSegEnd, n, smoothness, resolvedColor) {
-  const spine = _buildPencilSpine(pts, batchWidths, firstSegEnd, n - 1, smoothness, { disableZeroSparseCurve: true });
-  if (spine.length === 0) return;
+  const m = _buildPencilSpineSoA(pts, batchWidths, firstSegEnd, n - 1, smoothness, { disableZeroSparseCurve: true });
+  if (m === 0) return;
 
   const pattern = _graphitePatternFor(ctx, resolvedColor);
   ctx.globalCompositeOperation = 'source-over';
-  _traceSinglePassRibbon(ctx, spine);
+  _traceSinglePassRibbonSoA(ctx, m);
   ctx.fillStyle = pattern || resolvedColor;
   ctx.globalAlpha = pattern ? 0.56 : 0.42;
   ctx.fill();
-  _drawPencilFlakesFromSpine(ctx, spine, resolvedColor, 1.0, computeStrokeSeed(stroke), firstSegEnd * 4);
+  _drawPencilFlakesFromSoASpine(ctx, m, resolvedColor, 1.0, computeStrokeSeed(stroke), firstSegEnd * 4);
 }
 
 export function renderPencilGraphiteStroke(ctx, stroke, pts, widths, smoothness, resolvedColor, opacity, opts = null) {
-  const spine = _buildPencilSpine(pts, widths, 1, pts.length - 1, smoothness, opts);
-  if (spine.length === 0) return;
+  const m = _buildPencilSpineSoA(pts, widths, 1, pts.length - 1, smoothness, opts);
+  if (m === 0) return;
 
   ctx.save();
   ctx.globalCompositeOperation = 'source-over';
   const pattern = _graphitePatternFor(ctx, resolvedColor);
   let sumP = 0;
-  for (let i = 0; i < spine.length; i++) sumP += spine[i].p;
-  const avgP = sumP / spine.length;
+  for (let i = 0; i < m; i++) sumP += _pSpineP[i];
+  const avgP = sumP / m;
 
-  _traceSinglePassRibbon(ctx, spine);
+  _traceSinglePassRibbonSoA(ctx, m);
   ctx.fillStyle = pattern || resolvedColor;
   ctx.globalAlpha = opacity * (pattern ? (0.48 + avgP * 0.28) : 0.42);
   ctx.fill();
 
-  _drawPencilFlakesFromSpine(ctx, spine, resolvedColor, opacity, computeStrokeSeed(stroke), 0);
+  _drawPencilFlakesFromSoASpine(ctx, m, resolvedColor, opacity, computeStrokeSeed(stroke), 0);
   ctx.restore();
 }
 
@@ -314,23 +476,29 @@ export function renderPencilPreviewStroke(ctx, pts, widths, resolvedColor, opaci
     renderPencilDot(ctx, pts[0], widths[0], resolvedColor, opacity, 0x5F3759DF);
     return;
   }
-  const spine = pts.map((pt, idx) => ({
-    x: pt.x,
-    y: pt.y,
-    w: widths[idx] != null ? widths[idx] : 3,
-    p: pt.pressure != null ? pt.pressure : 0.5,
-    t: computeTiltNorm(pt)
-  }));
+  const n = pts.length;
+  _pSpineLen = 0;
+  let sumP = 0;
+  for (let i = 0; i < n; i++) {
+    const pt = pts[i];
+    const p = pt.pressure != null ? pt.pressure : 0.5;
+    sumP += p;
+    _pushPSpine(
+      pt.x,
+      pt.y,
+      widths[i] != null ? widths[i] : 3,
+      p,
+      (!pt.tiltX && !pt.tiltY) ? 0 : computeTiltNorm(pt)
+    );
+  }
   ctx.save();
   ctx.globalCompositeOperation = 'source-over';
   const pattern = _graphitePatternFor(ctx, resolvedColor);
-  let sumP = 0;
-  for (let i = 0; i < spine.length; i++) sumP += spine[i].p;
-  const avgP = sumP / spine.length;
-  _traceSinglePassRibbon(ctx, spine);
+  const avgP = sumP / n;
+  _traceSinglePassRibbonSoA(ctx, n);
   ctx.fillStyle = pattern || resolvedColor;
   ctx.globalAlpha = opacity * (pattern ? (0.48 + avgP * 0.28) : 0.42);
   ctx.fill();
-  _drawPencilFlakesFromSpine(ctx, spine, resolvedColor, opacity, 0x5F3759DF, 0);
+  _drawPencilFlakesFromSoASpine(ctx, n, resolvedColor, opacity, 0x5F3759DF, 0);
   ctx.restore();
 }

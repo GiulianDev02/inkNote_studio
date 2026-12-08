@@ -552,6 +552,90 @@ export function computeTiltNorm(pt) {
 }
 
 /**
+ * Pre-risolve una sola volta per tratto (o batch live) i parametri scalari dello strumento
+ * (`pen`, `pencil`, `marker`, `highlighter`) evitando lookup e controlli ripetuti per punto.
+ */
+export function resolveInkWidthContext(tool, baseSize, inkParams = null, out = null) {
+  const params = inkParams || LEGACY_PRESSURE_PARAMS;
+  const lightMul = Number.isFinite(params.lightMul) ? params.lightMul : LEGACY_PRESSURE_PARAMS.lightMul;
+  const heavyMul = Number.isFinite(params.heavyMul) ? params.heavyMul : LEGACY_PRESSURE_PARAMS.heavyMul;
+  const curve = Number.isFinite(params.curve) ? params.curve : LEGACY_PRESSURE_PARAMS.curve;
+  const speedWeight = Number.isFinite(params.speedWeight) ? params.speedWeight : LEGACY_PRESSURE_PARAMS.speedWeight;
+
+  const ctx = out || {};
+  ctx.tool = tool;
+  ctx.baseSize = baseSize;
+
+  if (tool === 'pen') {
+    ctx.lightMul = lightMul;
+    ctx.range = Math.max(0.05, heavyMul - lightMul);
+    ctx.curve = curve;
+    ctx.effectiveSpeedW = speedWeight > 0 ? Math.min(0.48, speedWeight * 1.45 + 0.08) : 0;
+  } else if (tool === 'pencil') {
+    const pencilLight = Math.max(0.28, lightMul * 0.85);
+    const pencilHeavy = Math.max(pencilLight + 0.15, Math.min(2.6, heavyMul * 0.72));
+    ctx.lightMul = pencilLight;
+    ctx.range = pencilHeavy - pencilLight;
+    ctx.curve = Math.max(0.65, curve * 0.85);
+    ctx.effectiveSpeedW = Math.max(0.10, speedWeight * 0.65);
+  } else if (tool === 'marker') {
+    const markerLight = _clamp(lightMul * 1.05, 0.14, 0.50);
+    const markerHeavy = _clamp(1.08 + (heavyMul - 1.0) * 0.06, 1.12, 1.32);
+    ctx.lightMul = markerLight;
+    ctx.range = markerHeavy - markerLight;
+    ctx.curve = _clamp(0.75 + curve * 0.25, 0.82, 1.45);
+    ctx.effectiveSpeedW = speedWeight > 0 ? Math.min(0.10, speedWeight * 0.36 + 0.03) : 0;
+  } else if (tool === 'highlighter') {
+    ctx.lightMul = baseSize * 4.0;
+    ctx.range = 0;
+    ctx.curve = 1;
+    ctx.effectiveSpeedW = 0.15;
+  } else {
+    ctx.lightMul = 1;
+    ctx.range = 0;
+    ctx.curve = 1;
+    ctx.effectiveSpeedW = 0;
+  }
+  return ctx;
+}
+
+/**
+ * Fast-path zero-allocazione per calcolo spessore su un contesto `resolveInkWidthContext`.
+ * Identico bit-a-bit a `computeInkStrokeWidth`.
+ */
+export function computeInkStrokeWidthFast(ctx, pressure, tiltNorm = 0, speedNorm = 0, taper = 1.0) {
+  const p = pressure == null ? 0.5 : (pressure < 0 ? 0 : (pressure > 1 ? 1 : pressure));
+  const tNorm = tiltNorm <= 0 ? 0 : (tiltNorm >= 1 ? 1 : tiltNorm);
+  const sNorm = speedNorm <= 0 ? 0 : (speedNorm >= 1 ? 1 : speedNorm);
+  const tool = ctx.tool;
+  const baseSize = ctx.baseSize;
+  let w = baseSize;
+
+  if (tool === 'marker') {
+    const mNorm = Math.pow(p, ctx.curve);
+    const knee = (3.6 * mNorm) / (1 + 2.6 * mNorm);
+    w = baseSize * (ctx.lightMul + knee * ctx.range);
+    if (tNorm > 0) w *= (1 + tNorm * 0.04);
+    if (sNorm > 0 && ctx.effectiveSpeedW > 0) w *= (1 - sNorm * ctx.effectiveSpeedW);
+  } else if (tool === 'pen') {
+    w = baseSize * (ctx.lightMul + Math.pow(p, ctx.curve) * ctx.range);
+    if (tNorm > 0) w *= (1 + tNorm * 0.82);
+    if (sNorm > 0 && ctx.effectiveSpeedW > 0) w *= (1 - sNorm * ctx.effectiveSpeedW);
+  } else if (tool === 'pencil') {
+    w = baseSize * (ctx.lightMul + Math.pow(p, ctx.curve) * ctx.range);
+    if (tNorm > 0) w *= (1 + tNorm * 1.45);
+    if (sNorm > 0) w *= (1 - sNorm * ctx.effectiveSpeedW);
+  } else if (tool === 'highlighter') {
+    w = ctx.lightMul * (0.85 + p * 0.30) * (1 - sNorm * 0.15);
+  }
+
+  const res = w * (taper != null ? taper : 1.0);
+  return res > 0.18 ? res : 0.18;
+}
+
+const _sharedWidthCtx = {};
+
+/**
  * Calcola lo spessore finale di un punto dello stroke dato tool, pressione, tilt e velocità:
  *   - `'marker'` (Penna): molto sottile a sfioramento, stabile (~0.95-1.0x) a scrittura normale
  *   - `'pen'` (Stilografica): ampia escursione dinamica su pressione leggera/forte, inclinazione e velocità
@@ -567,58 +651,8 @@ export function computeInkStrokeWidth(
   taper = 1.0,
   inkParams = null
 ) {
-  const p = _clamp01(pressure == null ? 0.5 : pressure);
-  const tNorm = _clamp01(tiltNorm || 0);
-  const sNorm = _clamp01(speedNorm || 0);
-  const params = inkParams || LEGACY_PRESSURE_PARAMS;
-  let w = baseSize;
-
-  if (tool === 'pen') {
-    const lightMul = Number.isFinite(params.lightMul) ? params.lightMul : LEGACY_PRESSURE_PARAMS.lightMul;
-    const heavyMul = Number.isFinite(params.heavyMul) ? params.heavyMul : LEGACY_PRESSURE_PARAMS.heavyMul;
-    const curve = Number.isFinite(params.curve) ? params.curve : LEGACY_PRESSURE_PARAMS.curve;
-    const speedWeight = Number.isFinite(params.speedWeight) ? params.speedWeight : LEGACY_PRESSURE_PARAMS.speedWeight;
-
-    const range = Math.max(0.05, heavyMul - lightMul);
-    w = baseSize * (lightMul + Math.pow(p, curve) * range);
-    w *= (1 + tNorm * 0.82);
-    const effectiveSpeedW = speedWeight > 0 ? Math.min(0.48, speedWeight * 1.45 + 0.08) : 0;
-    w *= (1 - sNorm * effectiveSpeedW);
-  } else if (tool === 'pencil') {
-    const lightMul = Number.isFinite(params.lightMul) ? params.lightMul : LEGACY_PRESSURE_PARAMS.lightMul;
-    const heavyMul = Number.isFinite(params.heavyMul) ? params.heavyMul : LEGACY_PRESSURE_PARAMS.heavyMul;
-    const curve = Number.isFinite(params.curve) ? params.curve : LEGACY_PRESSURE_PARAMS.curve;
-    const speedWeight = Number.isFinite(params.speedWeight) ? params.speedWeight : LEGACY_PRESSURE_PARAMS.speedWeight;
-
-    const pencilLight = Math.max(0.28, lightMul * 0.85);
-    const pencilHeavy = Math.max(pencilLight + 0.15, Math.min(2.6, heavyMul * 0.72));
-    const pencilCurve = Math.max(0.65, curve * 0.85);
-    w = baseSize * (pencilLight + Math.pow(p, pencilCurve) * (pencilHeavy - pencilLight));
-    w *= (1 + tNorm * 1.45);
-    w *= (1 - sNorm * Math.max(0.10, speedWeight * 0.65));
-  } else if (tool === 'marker') {
-    const lightMul = Number.isFinite(params.lightMul) ? params.lightMul : LEGACY_PRESSURE_PARAMS.lightMul;
-    const heavyMul = Number.isFinite(params.heavyMul) ? params.heavyMul : LEGACY_PRESSURE_PARAMS.heavyMul;
-    const curve = Number.isFinite(params.curve) ? params.curve : LEGACY_PRESSURE_PARAMS.curve;
-    const speedWeight = Number.isFinite(params.speedWeight) ? params.speedWeight : LEGACY_PRESSURE_PARAMS.speedWeight;
-
-    const markerLight = _clamp(lightMul * 1.05, 0.14, 0.50);
-    const markerHeavy = _clamp(1.08 + (heavyMul - 1.0) * 0.06, 1.12, 1.32);
-    const markerCurve = _clamp(0.75 + curve * 0.25, 0.82, 1.45);
-    const mNorm = Math.pow(p, markerCurve);
-    const knee = (3.6 * mNorm) / (1 + 2.6 * mNorm);
-    w = baseSize * (markerLight + knee * (markerHeavy - markerLight));
-    w *= (1 + tNorm * 0.04);
-    const markerSpeedW = speedWeight > 0 ? Math.min(0.10, speedWeight * 0.36 + 0.03) : 0;
-    w *= (1 - sNorm * markerSpeedW);
-  } else if (tool === 'highlighter') {
-    const base = baseSize * 4.0;
-    const pressureMul = 0.85 + p * 0.30;
-    const speedMul = 1 - sNorm * 0.15;
-    w = base * pressureMul * speedMul;
-  }
-
-  return Math.max(0.18, w * (taper != null ? taper : 1.0));
+  const ctx = resolveInkWidthContext(tool, baseSize, inkParams, _sharedWidthCtx);
+  return computeInkStrokeWidthFast(ctx, pressure, tiltNorm, speedNorm, taper);
 }
 
 /**
