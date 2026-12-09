@@ -1,5 +1,10 @@
 # InkNote Studio — Changelog
 
+## v0.6.1 — 2026-12-09
+- **Scrittura più immediata, fluida e naturale**: eliminati i piccoli ritardi durante la scrittura veloce e migliorata la resa delle curve anche con i filtri di stabilizzazione a zero, così i tratti restano scorrevoli e privi di scalini anche ingrandendo molto il foglio.
+- **Comportamento coerente a qualsiasi livello di zoom**: scrivere lontano o molto vicino al foglio applica ora la stessa pulizia e stabilizzazione al tratto, evitando perdite di dettaglio quando si scrive in panoramica.
+- **Controlli della pipeline in Impostazioni → Input & Penna**: spostate le preferenze generali dello stilo (incluso l'auto-range della pressione) e aggiunti gli interruttori dedicati per attivare o disattivare singolarmente ogni filtro della scrittura, lasciando nel menu dello strumento solo le regolazioni specifiche di penna, matita o stilografica.
+
 ## v0.6.0 — 2026-12-08
 - **Step 1 Riscrittura Pipeline di Scrittura — Cattura adattiva, buffer SoA tipizzati & finestra scorrevole live antitremore (`ink-engine/`, `capabilities.js`, `ink.js`, `tool-shared.js`)**:
   - **Fascia prestazionale dispositivo & budget adattivo di campionamento (`capabilities.js`, `profiles/index.js`)**: introdotti `classifyDevicePerfTier` (`'high' | 'balanced' | 'low'` da `frameMedianDtMs`, refresh tier, DPR e core CPU) e `getAdaptiveSampleBudget`, scalando soglia minima di campionamento e tolleranza collineare sulla risoluzione fisica reale (`zoom * dpr`) per ridurre il numero di punti salvati sui device datati o ad alta frequenza (120–360 Hz).

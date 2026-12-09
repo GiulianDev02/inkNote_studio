@@ -119,7 +119,13 @@ export function renderTileLayersToSurfaces({
     platformFamily: renderContext?.platformFamily || 'desktop',
     defaultSmoothing: renderContext?.defaultSmoothing != null ? renderContext.defaultSmoothing : 0,
     defaultSmoothingAlgorithm: renderContext?.defaultSmoothingAlgorithm || DEFAULT_SMOOTHING_ALGORITHM,
-    caps: renderContext?.caps || null
+    caps: renderContext?.caps || null,
+    ...(renderContext?.inkPipeline
+      ? {
+          enableSplineCurves: renderContext.inkPipeline.enableSplineCurves !== false,
+          enablePostSmoothing: renderContext.inkPipeline.enablePostSmoothing !== false
+        }
+      : {})
   };
 
   let hasHl = false;
@@ -257,10 +263,18 @@ export function renderTileTransientOntoContext(
     releaseCanvasSurface(hlSurface);
   }
 
+  const effectiveRenderOpts = renderContext?.inkPipeline
+    ? {
+        enableSplineCurves: renderContext.inkPipeline.enableSplineCurves !== false,
+        enablePostSmoothing: renderContext.inkPipeline.enablePostSmoothing !== false,
+        ...(renderOpts || {})
+      }
+    : renderOpts;
+
   for (let i = 0; i < inkStrokes.length; i++) {
     const stroke = inkStrokes[i];
     const isTarget = Boolean(targetSet && targetSet.has(stroke));
-    renderFullStroke(ctx, stroke, inkDark, isTarget ? SCRIBBLE_TARGET_COLOR : null, renderOpts);
+    renderFullStroke(ctx, stroke, inkDark, isTarget ? SCRIBBLE_TARGET_COLOR : null, effectiveRenderOpts);
   }
 
   ctx.restore();

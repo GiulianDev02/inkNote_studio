@@ -7,8 +7,7 @@
 import { state, viewport } from '../../shared/core/state.js';
 import {
   getDeviceProfile,
-  getPenCapabilities,
-  getAdaptiveSampleBudget
+  getPenCapabilities
 } from '../platform/profiles/index.js';
 import { SHAPE_CAPABLE_TOOLS, isPaperDark, sliderToBaseSize } from '../render/canvas-helpers.js';
 import { emit } from '../../shared/core/events.js';
@@ -38,7 +37,6 @@ import {
   bboxesOverlap,
   mergeDirtyBBox,
   getTextBoxAABB,
-  invalidateStrokeBBox,
   invalidateStrokePacked,
   setNonEnumerable
 } from '../render/stroke-geometry.js';
@@ -66,16 +64,14 @@ import {
   resolvePressureNormalizationContext
 } from './ink/pen-style.js';
 import {
-  getZoomAwareDedupMinDistPx,
-  getHardOverlapDistPx,
-  dedupOrMergeSample
-} from './filters/dedup.js';
-import {
   createStrokeStabilizer,
   shouldSuspendPredictionForLazyString
 } from './filters/live-stabilizer.js';
-import { applyBaseGaussianFilterInPlace } from './filters/post-smoothing.js';
-import { createLiveInkPipeline } from '../ink-engine/live-pipeline.js';
+import { getInkPipelineConfig } from '../ink-engine/pipeline-config.js';
+import { capturePointerEventBatchToBuffer } from '../ink-engine/input-buffer.js';
+import { copyRawAnchorPoint } from '../ink-engine/preprocess.js';
+import { createLiveFilter } from '../ink-engine/live-filter.js';
+import { shouldOffloadPostSmoothing } from '../ink-engine/post-filter.js';
 import { finalizeScribble } from './scribble.js';
 import { pushHistory } from '../history/history.js';
 import { scheduleSave } from '../../shared/persistence/autosave.js';
@@ -84,33 +80,9 @@ import {
 } from './pointer-utils.js';
 import { fastHypot } from '../../shared/core/helpers.js';
 import {
-  pushPointsToBatch, getPendingBatchPoints, scheduleFlush,
+  getPendingBatchPoints, scheduleFlush,
   isPredictionSupported, drawPredictions, clearLineHoldTimer
 } from './tool-shared.js';
-import { extractPointerEventsBatch } from './raw-pointer-helpers.js';
-
-const _moveBridgeScratch = [];
-
-let _cachedMoveBudget = null;
-let _cachedMoveBudgetProfile = null;
-let _cachedMoveBudgetCaps = null;
-let _cachedMoveBudgetScale = NaN;
-let _cachedMoveBudgetDpr = NaN;
-
-function _getCachedMoveBudget(profile, caps, scale, dpr) {
-  if (!_cachedMoveBudget ||
-      _cachedMoveBudgetProfile !== profile ||
-      _cachedMoveBudgetCaps !== caps ||
-      _cachedMoveBudgetScale !== scale ||
-      _cachedMoveBudgetDpr !== dpr) {
-    _cachedMoveBudget = getAdaptiveSampleBudget({ profile, caps, scale, dpr });
-    _cachedMoveBudgetProfile = profile;
-    _cachedMoveBudgetCaps = caps;
-    _cachedMoveBudgetScale = scale;
-    _cachedMoveBudgetDpr = dpr;
-  }
-  return _cachedMoveBudget;
-}
 
 function _ensureStrokePressureContext(stroke, preloadedParams = null, preloadedCaps = null) {
   const params = preloadedParams || getPressureParams();
@@ -245,7 +217,7 @@ export function beginInkStroke(point, pageData = null) {
     platform: startProfile,
     dtMsHint: startCaps.pointerMedianDtMs || startCaps.frameMedianDtMs
   });
-  const pipeline = createLiveInkPipeline({
+  const liveFilter = createLiveFilter({
     initialPoint: point,
     platform: startProfile,
     caps: startCaps,
@@ -285,8 +257,8 @@ export function beginInkStroke(point, pageData = null) {
     points
   };
   setNonEnumerable(state.currentStroke, '_deviceProfile', startProfile);
-  setNonEnumerable(state.currentStroke, '_pipeline', pipeline);
-  setNonEnumerable(state.currentStroke, '_liveMicroSmoothed', false);
+  setNonEnumerable(state.currentStroke, '_pipeline', liveFilter);
+  setNonEnumerable(state.currentStroke, '_lastRawAcceptedPt', copyRawAnchorPoint({}, initialPt));
   _ensureStrokePressureContext(state.currentStroke, startInkParams, startCaps);
 
   if (pageData && pageData.overlayCtx) {
@@ -366,72 +338,35 @@ export function moveInkStroke(pageData, e) {
     return;
   }
 
-  if (!state.currentStroke) return;
-  const events = extractPointerEventsBatch(e);
+  const stroke = state.currentStroke;
+  if (!stroke) return;
 
-  let cachedProfile = state.currentStroke._deviceProfile || null;
-  let cachedCaps = null;
-  let cachedPressureCtx = null;
+  let cachedProfile = stroke._deviceProfile || null;
+  if (!cachedProfile) {
+    cachedProfile = getDeviceProfile(state.platform?.family);
+    setNonEnumerable(stroke, '_deviceProfile', cachedProfile);
+  }
+  const cachedCaps = getPenCapabilities();
+  const cachedPressureCtx = _ensureStrokePressureContext(stroke, null, cachedCaps);
 
-  if (events.length > 0) {
-    if (!cachedProfile) {
-      cachedProfile = getDeviceProfile(state.platform?.family);
-      setNonEnumerable(state.currentStroke, '_deviceProfile', cachedProfile);
-    }
-    cachedCaps = getPenCapabilities();
-    const zoomMinDist = getZoomAwareDedupMinDistPx(cachedProfile, {
-      refreshTier: cachedCaps.refreshTier,
-      scale: viewport.scale
-    });
-    const budget = _getCachedMoveBudget(
-      cachedProfile,
-      cachedCaps,
-      viewport.scale,
-      pageData?.dpr || state.platform?.dpr || 1
-    );
-    const stabLevel = state.currentStroke.stabilization != null
-      ? state.currentStroke.stabilization
-      : (state.stabilization ?? 0.30);
-    const minDist = (stabLevel >= 0.005 || budget.perfTier === 'low')
-      ? Math.max(zoomMinDist, Math.min(viewport.scale < 1.0 ? 1.65 : 0.95, budget.minStepPagePx * 0.78))
-      : zoomMinDist;
-    const hardMinDist = getHardOverlapDistPx(minDist);
-
-    const strokePts = state.currentStroke.points;
-    const lastStrokePt = strokePts && strokePts.length > 0 ? strokePts[strokePts.length - 1] : null;
-    const pending = getPendingBatchPoints();
-    cachedPressureCtx = _ensureStrokePressureContext(state.currentStroke, null, cachedCaps);
-    const points = [];
-    for (const ev of events) {
-      const pt = getCanvasCoords(ev, pageData.canvas, e.pointerType, cachedPressureCtx);
+  // STAGE 1: cattura coalesced puramente sincrona nel buffer rAF (zero dedup o filtri su pointermove)
+  const queuedCount = capturePointerEventBatchToBuffer(e, pageData.canvas, {
+    fallbackPointerType: e.pointerType,
+    pressureCtx: cachedPressureCtx,
+    onPoint: (pt) => {
       if (pt.pointerType === 'pen' && !pt._pressureFallback) {
-        state.currentStroke._hasSeenRealPressure = true;
+        stroke._hasSeenRealPressure = true;
       }
-      if (minDist > 0) {
-        if (points.length > 0) {
-          if (dedupOrMergeSample(points[points.length - 1], pt, minDist, { allowMerge: true, hardMinDist })) {
-            continue;
-          }
-        } else if (pending.length > 0 && !(state.currentStroke._pendingInitialPressure && !pt._pressureFallback)) {
-          if (dedupOrMergeSample(pending[pending.length - 1], pt, minDist, { allowMerge: true, hardMinDist })) {
-            continue;
-          }
-        } else if (lastStrokePt && !(state.currentStroke._pendingInitialPressure && !pt._pressureFallback)) {
-          if (dedupOrMergeSample(lastStrokePt, pt, minDist, { allowMerge: false, hardMinDist })) {
-            continue;
-          }
-        }
-      }
-      points.push(pt);
     }
-    if (points.length > 0) {
-      pushPointsToBatch(points);
-      scheduleFlush(pageData);
-    }
+  });
+  if (queuedCount > 0) {
+    scheduleFlush(pageData);
   }
 
   if (e.pointerType === 'pen' && !state.scribbleMode) {
-    if (state.lazyString && shouldSuspendPredictionForLazyString(state.stabilization, viewport.scale, state.platform?.family)) {
+    const pipelineCfg = getInkPipelineConfig();
+    if (!pipelineCfg.enablePrediction ||
+        (state.lazyString && shouldSuspendPredictionForLazyString(state.stabilization, viewport.scale, state.platform?.family))) {
       if (pageData._lastPredBBox) {
         clearPredictions(pageData);
       }
@@ -439,16 +374,9 @@ export function moveInkStroke(pageData, e) {
     }
 
     const predicted = isPredictionSupported(e) ? e.getPredictedEvents() : null;
-    const pending = getPendingBatchPoints();
-    const pipeline = state.currentStroke._pipeline;
-    let bridgePoints = pending;
-    if (pipeline && typeof pipeline.fillBridgePoints === 'function' && pipeline.hasLookahead()) {
-      pipeline.fillBridgePoints(_moveBridgeScratch);
-      for (let i = 0; i < pending.length; i++) _moveBridgeScratch.push(pending[i]);
-      bridgePoints = _moveBridgeScratch;
-    }
-    const latestStrokePt = state.currentStroke?.points?.length
-      ? state.currentStroke.points[state.currentStroke.points.length - 1]
+    const bridgePoints = getPendingBatchPoints();
+    const latestStrokePt = stroke.points?.length
+      ? stroke.points[stroke.points.length - 1]
       : null;
     const hasPredicted = Array.isArray(predicted) && predicted.length > 0;
     const hasVisibleBridge = bridgePoints.length > 0 &&
@@ -460,7 +388,7 @@ export function moveInkStroke(pageData, e) {
       drawPredictions(pageData, hasPredicted ? predicted : [], rect, bridgePoints, {
         profile: cachedProfile,
         caps: cachedCaps,
-        pressureCtx: cachedPressureCtx || state.currentStroke._pressureNormCtx || null,
+        pressureCtx: cachedPressureCtx,
         scale: viewport.scale
       });
     } else if (pageData._lastPredBBox) {
@@ -495,26 +423,27 @@ export function endInkStroke(pageData) {
 
   const stroke = state.currentStroke;
   const pts = stroke.points;
+  const pipelineCfg = getInkPipelineConfig();
 
   if (stroke._pipeline && typeof stroke._pipeline.flushPending === 'function') {
     const flushedPts = stroke._pipeline.flushPending({
       lazyString: Boolean(stroke.lazyString),
       stabilization: stroke.stabilization != null ? stroke.stabilization : state.stabilization,
       scale: viewport.scale,
-      lastCommittedPoint: pts[pts.length - 1]
+      decoupleZoom: pipelineCfg.decoupleZoom,
+      lastCommittedPoint: pts[pts.length - 1],
+      pipelineConfig: pipelineCfg
     });
     for (let i = 0; i < flushedPts.length; i++) {
       pts.push(flushedPts[i]);
     }
-    if (stroke._pipeline.hasLiveMicroSmoothed()) {
-      setNonEnumerable(stroke, '_liveMicroSmoothed', true);
-    }
     setNonEnumerable(stroke, '_pipeline', null);
-  } else if (stroke.lazyString && pts.length >= 2 && stroke._stabilizer && typeof stroke._stabilizer.flushTail === 'function') {
+  } else if (pipelineCfg.enableLiveSpatialFilter && stroke.lazyString && pts.length >= 2 && stroke._stabilizer && typeof stroke._stabilizer.flushTail === 'function') {
     const tailPts = stroke._stabilizer.flushTail({
       lazyString: true,
       stabilization: stroke.stabilization != null ? stroke.stabilization : state.stabilization,
       scale: viewport.scale,
+      decoupleZoom: pipelineCfg.decoupleZoom,
       speedPx: stroke._emaSpeed || pts[pts.length - 1].speed || 0,
       prevPoint: pts[pts.length - 2],
       lastPressure: pts[pts.length - 1].pressure
@@ -539,20 +468,12 @@ export function endInkStroke(pageData) {
     }
   }
 
-  if (!snapped && stroke.tool !== 'highlighter' && pts.length >= 4 && !stroke._liveMicroSmoothed) {
-    if (applyBaseGaussianFilterInPlace(pts, { captureScale: stroke.captureScale })) {
-      invalidateStrokeBBox(stroke);
-    }
-  }
-
-  const shouldOffloadSmooth = (
-    !snapped &&
-    stroke.tool !== 'highlighter' &&
-    (!stroke.style || stroke.style === 'solid') &&
-    pts.length >= 4 &&
-    getStrokeSmoothness(stroke) > 0.005 &&
-    isSmoothWorkerAvailable()
-  );
+  const shouldOffloadSmooth = shouldOffloadPostSmoothing(stroke, {
+    snapped,
+    smoothness: getStrokeSmoothness(stroke),
+    isWorkerAvailable: isSmoothWorkerAvailable(),
+    enablePostSmoothing: pipelineCfg.enablePostSmoothing
+  });
 
   if (shouldOffloadSmooth) {
     setNonEnumerable(stroke, '_postSmoothPending', true);

@@ -6,7 +6,6 @@ import {
   DEFAULT_SMOOTHING_ALGORITHM,
   normalizeSmoothingAlgorithm,
   buildGaussianSmoothedPoints,
-  applyBaseGaussianFilterInPlace,
   classifyStrokeIntent,
   fitHybridGoodNotesStroke,
   fitPolynomialStroke,
@@ -417,76 +416,11 @@ describe('filters/post-smoothing: Automatico (Ibrido), Scrittura, e Disegno (Flu
     }
   });
 
-  it('applyBaseGaussianFilterInPlace damps diagonal MPP ripple and zoom-out zigzags via captureScale while preserving sharp corners', () => {
-    // 1. Diagonal line at scale 1.0 with +-0.65px MPP periodic grid wobble (~7.5px period)
-    const diagPts = [];
-    for (let i = 0; i <= 40; i++) {
-      const s = i * 2.2;
-      const w = (i > 0 && i < 40) ? Math.sin(i * 1.85) * 0.65 : 0;
-      const nx = Math.SQRT1_2;
-      const ny = Math.SQRT1_2;
-      diagPts.push({
-        x: 50 + s * Math.SQRT1_2 + nx * w,
-        y: 250 - s * Math.SQRT1_2 + ny * w,
-        pressure: 0.45
-      });
-    }
-    const diagBefore = diagPts.map((p) => ({ ...p }));
-    const changedDiag = applyBaseGaussianFilterInPlace(diagPts, { captureScale: 1.0 });
-    assert.equal(changedDiag, true);
-    assert.deepEqual(diagPts[0], diagBefore[0], 'start endpoint must remain untouched');
-    assert.deepEqual(diagPts[diagPts.length - 1], diagBefore[diagBefore.length - 1], 'end endpoint must remain untouched');
-
-    const rmsPerp = (arr) => {
-      let sum = 0;
-      for (let i = 1; i < arr.length - 1; i++) {
-        // Distance to line x + y = 300
-        const d = Math.abs(arr[i].x + arr[i].y - 300) * Math.SQRT1_2;
-        sum += d * d;
-      }
-      return Math.sqrt(sum / (arr.length - 2));
-    };
-    const beforeRms = rmsPerp(diagBefore);
-    const afterRms = rmsPerp(diagPts);
-    assert.ok(afterRms < beforeRms * 0.92 && afterRms > beforeRms * 0.72, `0% base Gaussian gently trims diagonal MPP ripple without over-filtering (${afterRms} vs ${beforeRms})`);
-
-    // 2. Zoom-out stroke (captureScale=0.35) with amplified quantization zigzag
-    const zoomOutZig = [];
-    for (let i = 0; i <= 30; i++) {
-      const jitter = (i > 0 && i < 30) ? ((i % 2 === 0 ? 1 : -1) * 1.8) : 0;
-      zoomOutZig.push({ x: 40 + i * 3.0, y: 120 + jitter, pressure: 0.5 });
-    }
-    const zigBeforeRms = Math.sqrt(
-      zoomOutZig.slice(1, -1).reduce((s, p) => s + (p.y - 120) * (p.y - 120), 0) / (zoomOutZig.length - 2)
-    );
-    applyBaseGaussianFilterInPlace(zoomOutZig, { captureScale: 0.35 });
-    const zigAfterRms = Math.sqrt(
-      zoomOutZig.slice(1, -1).reduce((s, p) => s + (p.y - 120) * (p.y - 120), 0) / (zoomOutZig.length - 2)
-    );
-    assert.ok(zigAfterRms < zigBeforeRms * 0.45, `zoom-out zigzag must attenuate strongly (${zigAfterRms} vs ${zigBeforeRms})`);
-
-    // 3. Sharp 90-deg corner must stay crisp even under zoom-out
-    const cornerL = [];
-    for (let i = 0; i <= 10; i++) cornerL.push({ x: 100, y: 100 + i * 2.5, pressure: 0.5 });
-    for (let i = 1; i <= 10; i++) cornerL.push({ x: 100 + i * 2.5, y: 125, pressure: 0.5 });
-    applyBaseGaussianFilterInPlace(cornerL, { captureScale: 0.35 });
-    const cornerDrift = Math.hypot(cornerL[10].x - 100, cornerL[10].y - 125);
-    assert.ok(cornerDrift < 0.35, `sharp L-corner must remain crisp (drift=${cornerDrift}px)`);
-
-    // 4. Small cursive letter 'e' loop must preserve its vertical span
-    const smallE = [];
-    for (let i = 0; i <= 24; i++) {
-      const t = i / 24;
-      const a = t * Math.PI * 2.15;
-      smallE.push({
-        x: 50 + t * 14 + Math.cos(a) * 5,
-        y: 100 - Math.sin(a) * 7,
-        pressure: 0.45
-      });
-    }
-    const spanYBefore = Math.max(...smallE.map((p) => p.y)) - Math.min(...smallE.map((p) => p.y));
-    applyBaseGaussianFilterInPlace(smallE, { captureScale: 1.0 });
-    const spanYAfter = Math.max(...smallE.map((p) => p.y)) - Math.min(...smallE.map((p) => p.y));
-    assert.ok(spanYAfter >= spanYBefore * 0.94, `small cursive letter span must remain intact (${spanYAfter} vs ${spanYBefore})`);
+  it('keeps 0% computePostSmoothedPoints strictly 1:1 without mutating stroke points', () => {
+    const rawPts = makeZigzagCurve(16, 1.5);
+    const snapshot = rawPts.map((p) => ({ ...p }));
+    const out0 = computePostSmoothedPoints(rawPts, 0, 'auto', 'desktop', 1.0);
+    assert.equal(out0, rawPts);
+    assert.deepEqual(rawPts, snapshot);
   });
 });

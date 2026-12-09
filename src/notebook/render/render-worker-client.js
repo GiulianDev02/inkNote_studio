@@ -26,6 +26,7 @@ import {
 } from '../ink-engine/tile-cache.js';
 import { collectTileStrokes } from '../ink-engine/tile-renderer.js';
 import { normalizeSmoothingAlgorithm, DEFAULT_SMOOTHING_ALGORITHM } from '../tools/filters/post-smoothing.js';
+import { getInkPipelineConfig } from '../ink-engine/pipeline-config.js';
 import { paintLibraryThumbnailOntoSurface } from '../../library/library-thumbnail-core.js';
 
 function _getStrokeSmoothness(stroke, fallback = 0) {
@@ -126,6 +127,7 @@ function _getRenderContextSnapshot() {
     platformFamily: state.platform?.family || 'desktop',
     defaultSmoothing: state.smoothing,
     defaultSmoothingAlgorithm: state.smoothingAlgorithm || DEFAULT_SMOOTHING_ALGORITHM,
+    inkPipeline: getInkPipelineConfig(),
     caps,
     perfTier: caps?.perfTier || 'balanced'
   };
@@ -142,6 +144,7 @@ export async function schedulePostSmoothStrokeInWorker(stroke, renderContext = n
   if (!(smoothness > 0.005)) return null;
 
   const ctxSnap = renderContext || _getRenderContextSnapshot();
+  if (ctxSnap.inkPipeline && ctxSnap.inkPipeline.enablePostSmoothing === false) return null;
   const platform = ctxSnap.platformFamily || 'desktop';
   const algo = normalizeSmoothingAlgorithm(
     stroke.smoothingAlgorithm || ctxSnap.defaultSmoothingAlgorithm || DEFAULT_SMOOTHING_ALGORITHM

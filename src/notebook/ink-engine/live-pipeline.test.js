@@ -1,115 +1,121 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 
-import {
-  canCollapseCollinearSample,
-  refineMidpointWithMicroGaussian,
-  createLiveInkPipeline
-} from './live-pipeline.js';
+import { createLiveFilter } from './live-filter.js';
+import { createLiveInkPipeline } from './live-pipeline.js';
+import { shouldOffloadPostSmoothing } from './post-filter.js';
+import { normalizeInkPipelineConfig } from './pipeline-config.js';
 
-describe('ink-engine: adaptive decimation + 1-point sliding antitremor', () => {
-  it('collapses redundant collinear samples while preserving corners, pressure swells, and tilt transitions', () => {
-    const budget = {
-      collinearTolPagePx: 0.25,
-      maxMergedSpanPx: 14,
-      pressureMergeTol: 0.02,
-      tiltMergeTolDeg: 2.5
-    };
-
-    const a = { x: 10, y: 10, pressure: 0.4, tiltX: 0, tiltY: 0 };
-    const bCollinear = { x: 13, y: 13.05, pressure: 0.405, tiltX: 0.5, tiltY: 0 };
-    const c = { x: 16, y: 16, pressure: 0.41, tiltX: 1, tiltY: 0 };
-    assert.equal(canCollapseCollinearSample(a, bCollinear, c, budget), true);
-
-    const bCorner = { x: 13, y: 15.5, pressure: 0.405, tiltX: 0.5, tiltY: 0 };
-    assert.equal(canCollapseCollinearSample(a, bCorner, c, budget), false);
-
-    const bPressurePeak = { x: 13, y: 13, pressure: 0.72, tiltX: 0.5, tiltY: 0 };
-    assert.equal(canCollapseCollinearSample(a, bPressurePeak, c, budget), false);
-
-    const bTiltJump = { x: 13, y: 13, pressure: 0.405, tiltX: 12, tiltY: 0 };
-    assert.equal(canCollapseCollinearSample(a, bTiltJump, c, budget), false);
-  });
-
-  it('refines interior points with zoom-aware 3-tap micro-gaussian while protecting sharp corners', () => {
-    const prev = { x: 10, y: 10 };
-    const midZig = { x: 15, y: 11.4 };
-    const next = { x: 20, y: 10 };
-    const changed = refineMidpointWithMicroGaussian(prev, midZig, next, {
-      stabilization: 0.30,
-      scale: 0.40
-    });
-    assert.equal(changed, true);
-    assert.ok(midZig.y < 11.4, 'zoom-out diagonal/zig-zag ripple should relax smoothly');
-
-    const cPrev = { x: 10, y: 10 };
-    const cCorner = { x: 10, y: 30 };
-    const cNext = { x: 30, y: 30 };
-    const cornerMoved = refineMidpointWithMicroGaussian(cPrev, cCorner, cNext, {
-      stabilization: 0.80,
-      scale: 1.0
-    });
-    assert.equal(cornerMoved, false, '90-degree corner must stay crisp without rounding shift');
-    assert.equal(cCorner.x, 10);
-    assert.equal(cCorner.y, 30);
-  });
-
-  it('preserves 1:1 points at 0% bypass and cuts stored straight-line points via 1-point lookahead at 30%', () => {
+describe('ink-engine: Stage 3 pure live filter (zero lookahead) & Stage 4 post-filter gate', () => {
+  it('commits every accepted point immediately with zero lookahead and zero decimation', () => {
     const p0 = { x: 20, y: 20, pressure: 0.45, tiltX: 0, tiltY: 0, pointerType: 'pen', timeStamp: 1000 };
 
-    // 0% bypass: immediate commit, zero lookahead
+    // 0% stabilization: pure 1:1 immediate commit
     const bypassPts = [{ ...p0 }];
-    const bypassPipe = createLiveInkPipeline({ initialPoint: p0, platform: 'desktop', committedPoints: bypassPts });
+    const bypassFilter = createLiveFilter({ initialPoint: p0, platform: 'desktop', committedPoints: bypassPts });
     for (let i = 1; i <= 10; i++) {
-      const c = bypassPipe.ingestFilteredSample(
+      const c = bypassFilter.ingestSample(
         { x: 20 + i * 4, y: 20 + i * 2, pressure: 0.45, tiltX: 0, tiltY: 0, pointerType: 'pen', timeStamp: 1000 + i * 8.33 },
-        { stabilization: 0, scale: 1.0, dpr: 1.5 }
+        { stabilization: 0, scale: 1.0 }
       );
       assert.ok(c && !Array.isArray(c));
+      assert.equal(c.x, 20 + i * 4);
+      assert.equal(c.y, 20 + i * 2);
       bypassPts.push(c);
     }
-    assert.equal(bypassPipe.hasLookahead(), false);
     assert.equal(bypassPts.length, 11);
-    assert.equal(bypassPipe.getStats().committedCount, 11);
+    assert.equal(bypassFilter.getStats().committedCount, 11);
 
-    // 30% stabilized straight stroke at dense 240Hz: 1-point lookahead bridge + major collinear point reduction
+    // 30% stabilized straight stroke: NO lookahead delay and NO collinear deletion in Stage 3
     const committedPts = [{ ...p0 }];
-    const pipe30 = createLiveInkPipeline({
+    const filter30 = createLiveFilter({
       initialPoint: p0,
-      platform: 'android',
-      caps: { perfTier: 'low', refreshTier: 'standard', hasDynamicPressure: true, hasTilt: false },
+      platform: 'desktop',
       committedPoints: committedPts
     });
-    const bridgeScratch = [];
-    for (let i = 1; i <= 40; i++) {
-      const c = pipe30.ingestFilteredSample(
-        { x: 20 + i * 1.8, y: 20 + i * 0.9, pressure: 0.45, tiltX: 0, tiltY: 0, pointerType: 'pen', timeStamp: 1000 + i * 4.16 },
-        { stabilization: 0.30, scale: 1.0, dpr: 1.5 }
+    for (let i = 1; i <= 25; i++) {
+      const c = filter30.ingestSample(
+        { x: 20 + i * 3, y: 20 + i * 1.5, pressure: 0.45, tiltX: 0, tiltY: 0, pointerType: 'pen', timeStamp: 1000 + i * 8.33 },
+        { stabilization: 0.30, scale: 1.0 }
       );
-      if (c) committedPts.push(c);
+      assert.ok(c, `sample ${i} above deadzone must commit immediately without 1-point lookahead`);
+      committedPts.push(c);
     }
-    assert.equal(pipe30.hasLookahead(), true);
-    pipe30.fillBridgePoints(bridgeScratch);
-    assert.equal(bridgeScratch.length, 1, '1-point lookahead must stay visible in prediction bridge');
-
-    const flushed = pipe30.flushPending({ stabilization: 0.30, scale: 1.0 });
-    for (const f of flushed) committedPts.push(f);
-    assert.equal(pipe30.hasLookahead(), false);
-
-    const stats = pipe30.getStats();
-    assert.ok(stats.droppedCollinearCount >= 15, `expected substantial collinear decimation, got ${stats.droppedCollinearCount}`);
-    assert.ok(committedPts.length < 28, `expected <= 27 stored points vs 41 raw, got ${committedPts.length}`);
-    assert.equal(stats.committedCount, committedPts.length);
+    assert.equal(committedPts.length, 26);
+    assert.equal(filter30.getStats().committedCount, 26);
   });
 
-  it('supports standalone mode without committedPoints array and handles flushPending with lazyString', () => {
-    const p0 = { x: 10, y: 10, pressure: 0.5, tiltX: 0, tiltY: 0, pointerType: 'pen', timeStamp: 1000 };
+  it('independently toggles enableLiveSpatialFilter, enablePressureSmoothing, enableTiltSmoothing, and decoupleZoom', () => {
+    const p0 = { x: 100, y: 100, pressure: 0.2, tiltX: 10, tiltY: 0, pointerType: 'pen', timeStamp: 1000 };
+
+    // Disable spatial filter while keeping pressure smoothing active
+    const spatialOffFilter = createLiveFilter({ initialPoint: p0, platform: 'desktop' });
+    const cfgNoSpatial = normalizeInkPipelineConfig({
+      enableLiveSpatialFilter: false,
+      enablePressureSmoothing: true,
+      enableTiltSmoothing: false
+    });
+    const out1 = spatialOffFilter.ingestSample(
+      { x: 112, y: 104, pressure: 0.85, tiltX: 35, tiltY: 12, pointerType: 'pen', timeStamp: 1016 },
+      { stabilization: 0.85, pressureSmoothing: 0.80, scale: 1.0, pipelineConfig: cfgNoSpatial }
+    );
+    assert.equal(out1.x, 112, 'disabled spatial filter must leave X 1:1 even at 85% slider');
+    assert.equal(out1.y, 104, 'disabled spatial filter must leave Y 1:1 even at 85% slider');
+    assert.ok(out1.pressure < 0.85 && out1.pressure > 0.2, 'enabled pressure smoothing still damps pressure jump');
+    assert.equal(out1.tiltX, 35, 'disabled tilt smoothing must pass raw tiltX 1:1');
+    assert.equal(out1.tiltY, 12, 'disabled tilt smoothing must pass raw tiltY 1:1');
+
+    // Disable pressure smoothing while tilt smoothing stays enabled
+    const pressureOffFilter = createLiveFilter({ initialPoint: p0, platform: 'desktop' });
+    const cfgNoPressure = normalizeInkPipelineConfig({
+      enableLiveSpatialFilter: true,
+      enablePressureSmoothing: false,
+      enableTiltSmoothing: true
+    });
+    const out2 = pressureOffFilter.ingestSample(
+      { x: 120, y: 105, pressure: 0.85, tiltX: 40, tiltY: 0, pointerType: 'pen', timeStamp: 1016 },
+      { stabilization: 0.40, pressureSmoothing: 0.90, scale: 1.0, pipelineConfig: cfgNoPressure }
+    );
+    assert.equal(out2.pressure, 0.85, 'disabled pressure smoothing must pass raw pressure 1:1');
+    assert.ok(out2.tiltX < 40 && out2.tiltX > 10, 'enabled tilt smoothing EMA must smooth tilt jump');
+
+    // decoupleZoom=true keeps identical trajectory across zoom 1.0 and zoom 3.0
+    const fZoom1 = createLiveFilter({ initialPoint: p0, platform: 'desktop' });
+    const fZoom3 = createLiveFilter({ initialPoint: p0, platform: 'desktop' });
+    const cfgDecoupled = normalizeInkPipelineConfig({ decoupleZoom: true });
+    for (let i = 1; i <= 10; i++) {
+      const sample = {
+        x: 100 + i * 2.5,
+        y: 100 + (i % 2 === 0 ? 1.2 : -1.2),
+        pressure: 0.5,
+        tiltX: 0,
+        tiltY: 0,
+        pointerType: 'pen',
+        timeStamp: 1000 + i * 16.67
+      };
+      const a = fZoom1.ingestSample(sample, { stabilization: 0.65, scale: 1.0, pipelineConfig: cfgDecoupled });
+      const b = fZoom3.ingestSample(sample, { stabilization: 0.65, scale: 3.0, pipelineConfig: cfgDecoupled });
+      assert.ok(a && b);
+      assert.ok(Math.abs(a.x - b.x) < 1e-9 && Math.abs(a.y - b.y) < 1e-9, 'decoupled zoom must filter identically at 1x and 3x');
+    }
+  });
+
+  it('supports facade createLiveInkPipeline, seedInitialPressure, and lazyString flushPending', () => {
+    const p0 = { x: 10, y: 10, pressure: 0.1, _pressureFallback: true, tiltX: 0, tiltY: 0, pointerType: 'pen', timeStamp: 1000 };
     const pipe = createLiveInkPipeline({ initialPoint: p0, platform: 'desktop' });
-    let count = 1;
-    for (let i = 1; i <= 12; i++) {
-      const c = pipe.ingestFilteredSample(
+    pipe.seedInitialPressure(0.42);
+
+    const fbPt = pipe.ingestSample(
+      { x: 22, y: 14, pressure: 0.05, _pressureFallback: true, tiltX: 0, tiltY: 0, pointerType: 'pen', timeStamp: 1008 },
+      { stabilization: 0.30, pressureSmoothing: 0, pipelineConfig: normalizeInkPipelineConfig({ enablePressureSmoothing: false }) }
+    );
+    assert.equal(fbPt.pressure, 0.42, 'fallback point uses seeded pressure even when smoothing is bypassed');
+
+    let count = pipe.getStats().committedCount;
+    for (let i = 2; i <= 12; i++) {
+      const c = pipe.ingestSample(
         { x: 10 + i * 12, y: 10 + i * 4, pressure: 0.5, tiltX: 0, tiltY: 0, pointerType: 'pen', timeStamp: 1000 + i * 8 },
-        { stabilization: 0.50, lazyString: true, scale: 1.0, dpr: 1.0 }
+        { stabilization: 0.50, lazyString: true, scale: 1.0 }
       );
       if (c) count++;
     }
@@ -117,5 +123,26 @@ describe('ink-engine: adaptive decimation + 1-point sliding antitremor', () => {
     count += flushed.length;
     assert.equal(pipe.getStats().committedCount, count);
     assert.ok(count >= 4);
+  });
+
+  it('evaluates Stage 4 shouldOffloadPostSmoothing gate accurately', () => {
+    const stroke = {
+      tool: 'pen',
+      style: 'solid',
+      points: [
+        { x: 0, y: 0 },
+        { x: 10, y: 0 },
+        { x: 20, y: 0 },
+        { x: 30, y: 0 }
+      ]
+    };
+
+    assert.equal(shouldOffloadPostSmoothing(stroke, { snapped: false, smoothness: 0.35, isWorkerAvailable: true, enablePostSmoothing: true }), true);
+    assert.equal(shouldOffloadPostSmoothing(stroke, { snapped: false, smoothness: 0.35, isWorkerAvailable: true, enablePostSmoothing: false }), false);
+    assert.equal(shouldOffloadPostSmoothing(stroke, { snapped: false, smoothness: 0, isWorkerAvailable: true, enablePostSmoothing: true }), false);
+    assert.equal(shouldOffloadPostSmoothing(stroke, { snapped: true, smoothness: 0.50, isWorkerAvailable: true, enablePostSmoothing: true }), false);
+    assert.equal(shouldOffloadPostSmoothing({ ...stroke, tool: 'highlighter' }, { snapped: false, smoothness: 0.50, isWorkerAvailable: true, enablePostSmoothing: true }), false);
+    assert.equal(shouldOffloadPostSmoothing({ ...stroke, style: 'dashed' }, { snapped: false, smoothness: 0.50, isWorkerAvailable: true, enablePostSmoothing: true }), false);
+    assert.equal(shouldOffloadPostSmoothing(stroke, { snapped: false, smoothness: 0.50, isWorkerAvailable: false, enablePostSmoothing: true }), false);
   });
 });

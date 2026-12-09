@@ -19,6 +19,10 @@
 
 import { state } from './state.js';
 import { emit, on } from './events.js';
+import {
+  DEFAULT_INK_PIPELINE_CONFIG,
+  normalizeInkPipelineConfig
+} from '../../notebook/ink-engine/pipeline-config.js';
 
 const STORAGE_KEY = 'inknote_settings';
 
@@ -44,6 +48,7 @@ export const DEFAULT_SETTINGS = {
   palmRejection: true,
   horizontalScrollLock: true,
   autoHideDock: false,
+  inkPipeline: { ...DEFAULT_INK_PIPELINE_CONFIG },
 
   // Sidebar pagine (thumbnails, drag, delete)
   // open:    se true, la sidebar viene mostrata al boot
@@ -137,6 +142,7 @@ function _normalizeSettings(raw) {
   out.autoHideDock = !!out.autoHideDock;
   out.horizontalScrollLock = out.horizontalScrollLock !== false;
   out.adaptivePressure = out.adaptivePressure !== false;
+  out.inkPipeline = normalizeInkPipelineConfig(out.inkPipeline);
 
   const validSorts = ['updatedAt', 'createdAt', 'title', 'pageCount'];
   if (!validSorts.includes(out.librarySortBy)) out.librarySortBy = 'updatedAt';

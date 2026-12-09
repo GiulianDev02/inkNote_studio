@@ -254,9 +254,6 @@ export function mountToolbar() {
       _applyMenuToDOM();
       _syncMainMenuButtonsUI();
     }
-    if (changed.includes('adaptivePressure')) {
-      applyAdaptivePressureToUI();
-    }
   });
 
   onToolbarSettingsChanged(({ changed }) => {
@@ -1195,7 +1192,6 @@ function _syncToolConfigPopoverControls(toolName) {
   if (smoothingAlgoSelect) smoothingAlgoSelect.value = smoothingAlgo;
 
   applyStrokeStyleToUI(toolName);
-  applyAdaptivePressureToUI();
 }
 
 export function applyActiveToolToUI() {
@@ -1652,17 +1648,6 @@ export function updateSmoothingAlgorithm(algo) {
   _activateToolFromConfigPopover();
   const select = document.getElementById('smoothingAlgoSelect');
   if (select) select.value = nextAlgo;
-}
-
-export function applyAdaptivePressureToUI() {
-  const el = document.getElementById('adaptivePressureToggle');
-  if (!el) return;
-  el.checked = getSettings().adaptivePressure !== false;
-}
-
-export function updateAdaptivePressure(enabled) {
-  updateSettings({ adaptivePressure: !!enabled }, { persist: true });
-  applyAdaptivePressureToUI();
 }
 
 // ============================================================

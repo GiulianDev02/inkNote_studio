@@ -24,9 +24,10 @@ function _clamp01(val) {
   return _clamp(val, 0, 1);
 }
 
-export function getStabilizerParams(stabilization = 0.30, scale = 1.0, platform = 'desktop', lazyString = false) {
+export function getStabilizerParams(stabilization = 0.30, scale = 1.0, platform = 'desktop', lazyString = false, decoupleZoom = true) {
   const s = _clamp01(stabilization == null ? 0.30 : stabilization);
   const vpScale = Math.max(0.25, Number.isFinite(scale) ? scale : 1.0);
+  const geomScale = decoupleZoom ? 1.0 : vpScale;
   const profile = getDeviceProfile(platform);
   const plat = profile.family;
   const stabCfg = profile.stabilizer;
@@ -61,22 +62,22 @@ export function getStabilizerParams(stabilization = 0.30, scale = 1.0, platform 
   const fastSlope = 0.12 + 0.63 * Math.pow(Math.max(0, 1 - Math.pow(t, 2.2)), 1.6);
   const dCutoff = 9.0 - Math.pow(t, 1.35) * 4.5;
 
-  // Cordino proporzionale alla percentuale dello slider: da ~0 px a 1% fino a 7.20 px / zoom al 100%
+  // Cordino proporzionale alla percentuale dello slider: con decoupleZoom resta uniforme sullo zoom
   const isLazy = !!lazyString;
   const lazyRadius = isLazy
-    ? ((t * 7.20) / vpScale)
+    ? ((t * 7.20) / geomScale)
     : 0;
 
   const baseDeadzone = Math.pow(t, 2.5) * 0.115;
   const profileMinDeadzone = typeof stabCfg.minDeadzonePx === 'function'
     ? stabCfg.minDeadzonePx(s)
     : (stabCfg.minDeadzonePx || 0);
-  const deadzone = Math.min(1.0, Math.max(profileMinDeadzone, baseDeadzone) / vpScale);
+  const deadzone = Math.min(1.0, Math.max(profileMinDeadzone, baseDeadzone) / geomScale);
 
   // Anti-tremolio stazionario con curva Hill spostata verso destra (k = 0.21, exp = 3.2):
   // quasi assente nei bassi valori (1..20%) per non alterare dettagli o stacco 0->1,
   // efficace nella fascia media/alta (50..100%) per bloccare il tremolio a punta ferma.
-  const restMax = Math.min(2.1, Math.max(deadzone, (stabCfg.restDeadzoneMinPx || 1.38) / vpScale));
+  const restMax = Math.min(2.1, Math.max(deadzone, (stabCfg.restDeadzoneMinPx || 1.38) / geomScale));
   const t32 = Math.pow(t, 3.2);
   const k32 = Math.pow(0.21, 3.2);
   const restHill = _clamp01((t32 / (t32 + k32)) * (1 + k32));
@@ -202,6 +203,7 @@ export function createStrokeStabilizer(initialPoint = null, {
   let _cachedCfgScale = NaN;
   let _cachedCfgPlat = '';
   let _cachedCfgLazy = null;
+  let _cachedCfgDecoupleZoom = null;
 
   const _emitResult = (out, accepted, x, y, pressure, distFromAccepted, dtMs) => {
     if (out) {
@@ -218,12 +220,13 @@ export function createStrokeStabilizer(initialPoint = null, {
 
   return {
 
-    filterPoint(rawPoint, { stabilization, smoothing, scale = 1.0, platform: overridePlat = null, lazyString = false, out = null } = {}) {
+    filterPoint(rawPoint, { stabilization, smoothing, scale = 1.0, decoupleZoom = true, platform: overridePlat = null, lazyString = false, out = null } = {}) {
       const rawLevel = stabilization !== undefined
         ? stabilization
         : (smoothing !== undefined ? smoothing : 0.30);
       const effLevel = rawLevel == null ? 0.30 : (Number.isFinite(rawLevel) ? rawLevel : 0.30);
       const vpScale = Math.max(0.25, Number.isFinite(scale) ? scale : 1.0);
+      const isDecouple = decoupleZoom !== false;
       const effPlat = overridePlat || defaultPlatform;
       const isLazy = !!lazyString;
 
@@ -232,13 +235,15 @@ export function createStrokeStabilizer(initialPoint = null, {
           effLevel !== _cachedCfgLevel ||
           vpScale !== _cachedCfgScale ||
           effPlat !== _cachedCfgPlat ||
-          isLazy !== _cachedCfgLazy) {
-        cfg = getStabilizerParams(effLevel, vpScale, effPlat, isLazy);
+          isLazy !== _cachedCfgLazy ||
+          isDecouple !== _cachedCfgDecoupleZoom) {
+        cfg = getStabilizerParams(effLevel, vpScale, effPlat, isLazy, isDecouple);
         _cachedCfg = cfg;
         _cachedCfgLevel = effLevel;
         _cachedCfgScale = vpScale;
         _cachedCfgPlat = effPlat;
         _cachedCfgLazy = isLazy;
+        _cachedCfgDecoupleZoom = isDecouple;
       }
       const ts = Number.isFinite(rawPoint.timeStamp) ? rawPoint.timeStamp : 0;
 
@@ -387,8 +392,9 @@ export function createStrokeStabilizer(initialPoint = null, {
 
       const dtSec = Math.max(0.002, effectiveDtMs * 0.001);
       const velDtSec = rawDtMs > 50 ? _clamp(rawDtMs * 0.001, dtSec, 1.0) : dtSec;
-      const vx = (inputDx * vpScale) / velDtSec;
-      const vy = (inputDy * vpScale) / velDtSec;
+      const velScale = isDecouple ? 1.0 : vpScale;
+      const vx = (inputDx * velScale) / velDtSec;
+      const vy = (inputDy * velScale) / velDtSec;
 
       if (moveCount === 1) {
         edx = vx;
@@ -437,7 +443,7 @@ export function createStrokeStabilizer(initialPoint = null, {
      *   - stacco lento/fermo (<= 35 px/s) -> nessuno scatto sulla punta
      *   - stacco fluido/veloce -> arco quadratico tangente in 2–5 punti verso `lastRaw`
      */
-    flushTail({ lazyString = false, stabilization = 0.30, scale = 1.0, speedPx = 0, prevPoint = null, lastPressure = null } = {}) {
+    flushTail({ lazyString = false, stabilization = 0.30, scale = 1.0, decoupleZoom = true, speedPx = 0, prevPoint = null, lastPressure = null } = {}) {
       if (!hasInit || !hasLazyUsed || !lazyString || stabilization < 0.005) return [];
       const gx = lastRawX - lastAcceptX;
       const gy = lastRawY - lastAcceptY;
@@ -445,8 +451,9 @@ export function createStrokeStabilizer(initialPoint = null, {
       if (gapLen < 1.25) return [];
 
       const vpScale = Math.max(0.25, Number.isFinite(scale) ? scale : 1.0);
+      const velScale = decoupleZoom !== false ? 1.0 : vpScale;
       const speedFromCord = Math.hypot(edx, edy);
-      const speedFromEma = (Number.isFinite(speedPx) ? speedPx : 0) * 60 * vpScale;
+      const speedFromEma = (Number.isFinite(speedPx) ? speedPx : 0) * 60 * velScale;
       const vScreen = moveCount >= 2 ? speedFromCord : Math.max(speedFromCord, speedFromEma);
       if (vScreen <= 35) return [];
 
@@ -480,7 +487,7 @@ export function createStrokeStabilizer(initialPoint = null, {
 
       const steps = Math.max(2, Math.min(5, Math.ceil(reach / 3.5)));
       const out = [];
-      const baseSpeed = Number.isFinite(speedPx) ? speedPx : (vScreen / (60 * vpScale));
+      const baseSpeed = Number.isFinite(speedPx) ? speedPx : (vScreen / (60 * velScale));
       const basePressure = Number.isFinite(lastPressure) ? lastPressure : lastRawPressure;
       for (let k = 1; k <= steps; k++) {
         const u = k / steps;

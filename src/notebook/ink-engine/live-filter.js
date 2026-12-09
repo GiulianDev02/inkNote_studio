@@ -1,0 +1,254 @@
+/**
+ * @module notebook/ink-engine/live-filter
+ *
+ * STAGE 3 — Filtraggio Live Puro (zero decimazione, zero finestra di lookahead):
+ *   - Ogni modulo è attivabile/disattivabile singolarmente:
+ *     1. `enableLiveSpatialFilter`: One Euro Filter 2D FOH (+ lazyString opzionale)
+ *     2. `enablePressureSmoothing`: filtro temporale EMA esponenziale sulla pressione
+ *     3. `enableTiltSmoothing`: filtro temporale EMA sull'inclinazione dello stilo
+ *     4. `decoupleZoom`: mantiene costante il filtraggio in coordinate documento
+ *   - Commit immediato a 0 punti di ritardo (`_lookahead` eliminato).
+ */
+
+import { createStrokeStabilizer } from '../tools/filters/live-stabilizer.js';
+import { createPressureSmoother, createTiltSmoother } from '../tools/ink/pen-style.js';
+import { getInkPipelineConfig } from './pipeline-config.js';
+
+export function createLiveFilter({
+  initialPoint,
+  platform = 'desktop',
+  caps = null,
+  dtMsHint = null,
+  pointerType = 'pen',
+  stabilizer = null,
+  pressureSmoother = null,
+  tiltSmoother = null,
+  committedPoints = null
+} = {}) {
+  if (!initialPoint) {
+    throw new Error('createLiveFilter requires an initialPoint');
+  }
+
+  const hintDt = dtMsHint ?? caps?.pointerMedianDtMs ?? caps?.frameMedianDtMs ?? null;
+  const stab = stabilizer || createStrokeStabilizer(initialPoint, { platform, dtMsHint: hintDt });
+  const pSmooth = pressureSmoother || createPressureSmoother(initialPoint.pressure, {
+    initialTimeStamp: initialPoint.timeStamp,
+    dtMsHint: hintDt
+  });
+  const tSmooth = tiltSmoother || createTiltSmoother(initialPoint.tiltX, initialPoint.tiltY, {
+    initialTimeStamp: initialPoint.timeStamp,
+    dtMsHint: hintDt
+  });
+
+  const externalPoints = Array.isArray(committedPoints) ? committedPoints : null;
+
+  const _stabScratch = {
+    accepted: false,
+    x: initialPoint.x,
+    y: initialPoint.y,
+    pressure: initialPoint.pressure,
+    distFromAccepted: 0,
+    dtMs: 16.67
+  };
+
+  let _standaloneCount = 1;
+  let _lastStandalonePrev = {
+    x: initialPoint.x,
+    y: initialPoint.y,
+    pressure: initialPoint.pressure,
+    tiltX: initialPoint.tiltX || 0,
+    tiltY: initialPoint.tiltY || 0,
+    speed: 0,
+    timeStamp: initialPoint.timeStamp || 0
+  };
+  let _lastStandaloneCurr = { ..._lastStandalonePrev };
+  let _lastRawTs = Number.isFinite(initialPoint.timeStamp) && initialPoint.timeStamp > 0
+    ? initialPoint.timeStamp
+    : 0;
+  let _lastFallbackPressure = (!initialPoint._pressureFallback && Number.isFinite(initialPoint.pressure))
+    ? initialPoint.pressure
+    : 0.5;
+
+  let _emaSpeed = 0;
+  let _hasEmaSpeed = false;
+  let _lastFlushScale = 1.0;
+  let _lastFlushStab = 0.30;
+  let _lastFlushDecoupleZoom = true;
+
+  function _getCommittedCount() {
+    return externalPoints ? externalPoints.length : _standaloneCount;
+  }
+
+  function _getLastCommittedPoint() {
+    if (externalPoints) {
+      return externalPoints.length > 0 ? externalPoints[externalPoints.length - 1] : null;
+    }
+    return _standaloneCount > 0 ? _lastStandaloneCurr : null;
+  }
+
+  function _getPrevCommittedPoint() {
+    if (externalPoints) {
+      return externalPoints.length >= 2 ? externalPoints[externalPoints.length - 2] : null;
+    }
+    return _standaloneCount >= 2 ? _lastStandalonePrev : null;
+  }
+
+  function _recordStandaloneCommit(pt) {
+    if (externalPoints || !pt) return;
+    _lastStandalonePrev = { ..._lastStandaloneCurr };
+    _lastStandaloneCurr = { ...pt };
+    _standaloneCount++;
+  }
+
+  function _resolveDtMs(rawPoint) {
+    const ts = Number.isFinite(rawPoint.timeStamp) ? rawPoint.timeStamp : 0;
+    let dtMs = hintDt && hintDt >= 3 && hintDt <= 34 ? hintDt : 16.67;
+    if (ts > 0 && _lastRawTs > 0 && ts > _lastRawTs) {
+      dtMs = Math.max(2, Math.min(48, ts - _lastRawTs));
+    }
+    if (ts > 0) _lastRawTs = ts;
+    return dtMs;
+  }
+
+  return {
+    stabilizer: stab,
+    pressureSmoother: pSmooth,
+    tiltSmoother: tSmooth,
+
+    getStats() {
+      return {
+        committedCount: _getCommittedCount(),
+        emaSpeed: _emaSpeed
+      };
+    },
+
+    seedInitialPressure(pressure) {
+      if (!Number.isFinite(pressure)) return;
+      _lastFallbackPressure = pressure;
+      if (typeof pSmooth.seedInitialPressure === 'function') {
+        pSmooth.seedInitialPressure(pressure);
+      }
+      if (!externalPoints) {
+        _lastStandaloneCurr.pressure = pressure;
+        _lastStandalonePrev.pressure = pressure;
+      }
+    },
+
+    ingestSample(rawPoint, {
+      stabilization = 0.30,
+      pressureSmoothing = 0,
+      scale = 1.0,
+      lazyString = false,
+      pipelineConfig = null
+    } = {}) {
+      if (!rawPoint) return null;
+
+      const cfg = pipelineConfig ? pipelineConfig : getInkPipelineConfig();
+      const effStab = cfg.enableLiveSpatialFilter
+        ? (stabilization == null ? 0.30 : stabilization)
+        : 0;
+      const effScale = Math.max(0.25, Number.isFinite(scale) ? scale : 1.0);
+      const decoupleZoom = cfg.decoupleZoom !== false;
+      _lastFlushScale = effScale;
+      _lastFlushStab = effStab;
+      _lastFlushDecoupleZoom = decoupleZoom;
+
+      const filt = stab.filterPoint(rawPoint, {
+        stabilization: effStab,
+        scale: effScale,
+        decoupleZoom,
+        lazyString: cfg.enableLiveSpatialFilter ? !!lazyString : false,
+        out: _stabScratch
+      });
+
+      const dtMs = filt.dtMs || _resolveDtMs(rawPoint);
+
+      let outPressure;
+      if (rawPoint.pointerType === 'pen') {
+        if (cfg.enablePressureSmoothing) {
+          outPressure = pSmooth.filterPressure(rawPoint, {
+            pressureSmoothing: pressureSmoothing ?? 0,
+            dtMs
+          });
+        } else {
+          if (!rawPoint._pressureFallback && Number.isFinite(rawPoint.pressure)) {
+            _lastFallbackPressure = rawPoint.pressure;
+          }
+          outPressure = rawPoint._pressureFallback ? _lastFallbackPressure : rawPoint.pressure;
+        }
+      } else {
+        outPressure = rawPoint.pressure;
+      }
+
+      let outTiltX;
+      let outTiltY;
+      if (cfg.enableTiltSmoothing) {
+        const smoothedTilt = tSmooth.filterTilt(rawPoint, { dtMs });
+        outTiltX = smoothedTilt.tiltX;
+        outTiltY = smoothedTilt.tiltY;
+      } else {
+        outTiltX = rawPoint.tiltX || 0;
+        outTiltY = rawPoint.tiltY || 0;
+      }
+
+      if (!filt.accepted) return null;
+
+      const lastCommitted = _getLastCommittedPoint();
+      if (lastCommitted) {
+        const dist = Math.hypot(filt.x - lastCommitted.x, filt.y - lastCommitted.y);
+        const instantSpeed = (dist / Math.max(2, dtMs)) * 16.67;
+        _emaSpeed = _hasEmaSpeed ? (_emaSpeed * 0.65 + instantSpeed * 0.35) : instantSpeed;
+        _hasEmaSpeed = true;
+      }
+
+      const pt = {
+        x: filt.x,
+        y: filt.y,
+        pressure: outPressure,
+        tiltX: outTiltX,
+        tiltY: outTiltY,
+        speed: _hasEmaSpeed ? _emaSpeed : 0,
+        pointerType: rawPoint.pointerType || pointerType || 'pen',
+        timeStamp: rawPoint.timeStamp || 0
+      };
+      _recordStandaloneCommit(pt);
+      return pt;
+    },
+
+    flushPending({
+      lazyString = false,
+      stabilization = null,
+      scale = null,
+      decoupleZoom = null,
+      lastCommittedPoint = null,
+      pipelineConfig = null
+    } = {}) {
+      const cfg = pipelineConfig ? pipelineConfig : getInkPipelineConfig();
+      const effStab = cfg.enableLiveSpatialFilter
+        ? (stabilization != null ? stabilization : _lastFlushStab)
+        : 0;
+      const effScale = scale != null ? scale : _lastFlushScale;
+      const effDecouple = decoupleZoom != null ? !!decoupleZoom : _lastFlushDecoupleZoom;
+      const n = _getCommittedCount();
+      if (!cfg.enableLiveSpatialFilter || !lazyString || n < 2 || typeof stab.flushTail !== 'function') {
+        return [];
+      }
+
+      const prev = _getPrevCommittedPoint() || lastCommittedPoint;
+      const lastP = _getLastCommittedPoint()?.pressure ?? lastCommittedPoint?.pressure;
+      const tailPts = stab.flushTail({
+        lazyString: true,
+        stabilization: effStab,
+        scale: effScale,
+        decoupleZoom: effDecouple,
+        speedPx: _hasEmaSpeed ? _emaSpeed : 0,
+        prevPoint: prev,
+        lastPressure: lastP
+      });
+      for (let i = 0; i < tailPts.length; i++) {
+        _recordStandaloneCommit(tailPts[i]);
+      }
+      return tailPts;
+    }
+  };
+}

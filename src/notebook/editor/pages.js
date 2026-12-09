@@ -658,14 +658,27 @@ function restorePageFromSnapshot(snap) {
 on('history:restore', restorePageFromSnapshot);
 
 on('settings:changed', ({ changed } = {}) => {
-  if (!Array.isArray(changed) || !changed.includes('horizontalScrollLock')) return;
+  if (!Array.isArray(changed)) return;
   if (state.pages.length === 0) return;
-  invalidateClampCache();
-  const c = clampViewport(viewport.x, viewport.y);
-  if (c.x !== viewport.x || c.y !== viewport.y) {
-    viewport.x = c.x;
-    viewport.y = c.y;
-    applyTransform(true);
-    scheduleResolutionRefresh();
+
+  if (changed.includes('inkPipeline')) {
+    for (let i = 0; i < state.pages.length; i++) {
+      const p = state.pages[i];
+      invalidatePageTiles(p);
+      if (p.canvas && p.ctx) {
+        redrawPageCanvas(p, state.isDarkMode, { skipCacheBuild: false });
+      }
+    }
+  }
+
+  if (changed.includes('horizontalScrollLock')) {
+    invalidateClampCache();
+    const c = clampViewport(viewport.x, viewport.y);
+    if (c.x !== viewport.x || c.y !== viewport.y) {
+      viewport.x = c.x;
+      viewport.y = c.y;
+      applyTransform(true);
+      scheduleResolutionRefresh();
+    }
   }
 });

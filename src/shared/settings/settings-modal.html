@@ -239,6 +239,110 @@
                  class="w-full cursor-pointer" style="touch-action: pan-y;">
           <p class="text-[10px] text-slate-500 mt-0.5">Più alto = scorrimento inerziale più lungo. 50 = valore predefinito.</p>
         </div>
+
+        <div class="rounded-xl border border-slate-200 dark:border-slate-700/80 bg-slate-50/70 dark:bg-slate-800/40 p-3">
+          <label class="flex items-start gap-2.5 cursor-pointer">
+            <input type="checkbox" id="adaptivePressureCheck" checked
+                   class="mt-0.5 shrink-0">
+            <span>
+              <span class="block font-semibold text-slate-800 dark:text-slate-200">Auto-range pressione stilo</span>
+              <span class="block text-[10px] text-slate-500 dark:text-slate-400 mt-0.5 leading-relaxed">
+                Adatta automaticamente in tempo reale il minimo e massimo della forza rilevata dallo stilo (consigliato su iPad/Apple Pencil; disattiva per risposta fissa 1:1).
+              </span>
+            </span>
+          </label>
+        </div>
+
+        <div class="rounded-xl border border-slate-200 dark:border-slate-700/80 bg-slate-50/70 dark:bg-slate-800/40 p-3 space-y-2.5">
+          <div>
+            <span class="block font-semibold text-slate-800 dark:text-slate-200">Moduli pipeline di scrittura (A/B test)</span>
+            <span class="block text-[10px] text-slate-500 dark:text-slate-400 mt-0.5 leading-relaxed">
+              Attiva o disattiva singolarmente ogni stadio dell'inchiostro per valutarne l'effetto reale durante la scrittura e al rilascio.
+            </span>
+          </div>
+
+          <div class="space-y-2 pt-1 border-t border-slate-200/80 dark:border-slate-700/60">
+            <label class="flex items-start gap-2.5 cursor-pointer">
+              <input type="checkbox" id="settingPipeDedup" checked class="mt-0.5 shrink-0">
+              <span>
+                <span class="block font-medium text-slate-800 dark:text-slate-200">Deduplica campioni ravvicinati</span>
+                <span class="block text-[10px] text-slate-500 dark:text-slate-400">Scarta micro-movimenti ridondanti nella fase iniziale.</span>
+              </span>
+            </label>
+
+            <label class="flex items-start gap-2.5 cursor-pointer">
+              <input type="checkbox" id="settingPipeCentroidMerge" checked class="mt-0.5 shrink-0">
+              <span>
+                <span class="block font-medium text-slate-800 dark:text-slate-200">Fusione micro-cluster (centroide)</span>
+                <span class="block text-[10px] text-slate-500 dark:text-slate-400">Accorpa punti ravvicinati nel loro baricentro per ridurre il rumore.</span>
+              </span>
+            </label>
+
+            <label class="flex items-start gap-2.5 cursor-pointer">
+              <input type="checkbox" id="settingPipeLandingFix" checked class="mt-0.5 shrink-0">
+              <span>
+                <span class="block font-medium text-slate-800 dark:text-slate-200">Correzione atterraggio punta</span>
+                <span class="block text-[10px] text-slate-500 dark:text-slate-400">Attenua il micro-uncino al primissimo appoggio sullo schermo.</span>
+              </span>
+            </label>
+
+            <label class="flex items-start gap-2.5 cursor-pointer">
+              <input type="checkbox" id="settingPipeDecoupleZoom" checked class="mt-0.5 shrink-0">
+              <span>
+                <span class="block font-medium text-slate-800 dark:text-slate-200">Slega filtraggio dallo zoom</span>
+                <span class="block text-[10px] text-slate-500 dark:text-slate-400">Mantiene uniforme la risposta dei filtri a qualsiasi livello di zoom.</span>
+              </span>
+            </label>
+
+            <label class="flex items-start gap-2.5 cursor-pointer">
+              <input type="checkbox" id="settingPipeLiveSpatial" checked class="mt-0.5 shrink-0">
+              <span>
+                <span class="block font-medium text-slate-800 dark:text-slate-200">Filtro spaziale live</span>
+                <span class="block text-[10px] text-slate-500 dark:text-slate-400">Stabilizzazione in tempo reale delle coordinate ed effetto cordino.</span>
+              </span>
+            </label>
+
+            <label class="flex items-start gap-2.5 cursor-pointer">
+              <input type="checkbox" id="settingPipePressureSmooth" checked class="mt-0.5 shrink-0">
+              <span>
+                <span class="block font-medium text-slate-800 dark:text-slate-200">Smorzamento pressione nel tempo</span>
+                <span class="block text-[10px] text-slate-500 dark:text-slate-400">Riduce sbalzi e gradini nella forza della penna durante il tratto.</span>
+              </span>
+            </label>
+
+            <label class="flex items-start gap-2.5 cursor-pointer">
+              <input type="checkbox" id="settingPipeTiltSmooth" checked class="mt-0.5 shrink-0">
+              <span>
+                <span class="block font-medium text-slate-800 dark:text-slate-200">Smorzamento inclinazione stilo</span>
+                <span class="block text-[10px] text-slate-500 dark:text-slate-400">Rende più graduale l'inclinazione di matita e stilografica.</span>
+              </span>
+            </label>
+
+            <label class="flex items-start gap-2.5 cursor-pointer">
+              <input type="checkbox" id="settingPipePrediction" checked class="mt-0.5 shrink-0">
+              <span>
+                <span class="block font-medium text-slate-800 dark:text-slate-200">Predizione punta a schermo</span>
+                <span class="block text-[10px] text-slate-500 dark:text-slate-400">Anticipa graficamente i prossimi millimetri per ridurre la latenza percepita.</span>
+              </span>
+            </label>
+
+            <label class="flex items-start gap-2.5 cursor-pointer">
+              <input type="checkbox" id="settingPipeSplineCurves" checked class="mt-0.5 shrink-0">
+              <span>
+                <span class="block font-medium text-slate-800 dark:text-slate-200">Curve spline continue</span>
+                <span class="block text-[10px] text-slate-500 dark:text-slate-400">Sostituisce i segmenti dritti tra i punti con curve organiche anche a 0% filtro.</span>
+              </span>
+            </label>
+
+            <label class="flex items-start gap-2.5 cursor-pointer">
+              <input type="checkbox" id="settingPipePostSmooth" checked class="mt-0.5 shrink-0">
+              <span>
+                <span class="block font-medium text-slate-800 dark:text-slate-200">Arrotondamento post-tratto</span>
+                <span class="block text-[10px] text-slate-500 dark:text-slate-400">Ottimizza e rifinisce la geometria finale al sollevamento dello stilo.</span>
+              </span>
+            </label>
+          </div>
+        </div>
       </div>
 
       <!-- TAB 3: INCHIOSTRO -->

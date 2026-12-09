@@ -231,9 +231,14 @@ describe('dynamic exit taper on fountain pen strokes', () => {
     assert.equal(paths[0].filter((o) => o.op === 'M').length, 1);
     assert.equal(paths[0][paths[0].length - 1].op, 'Z');
 
-    // Freehand sparse >5px arc subdivides cleanly at 0% smoothing while snapped shape (isShape=true) stays linear
+    // Freehand >1.2px arc subdivides cleanly at 0% smoothing while snapped shape (isShape=true) or enableSplineCurves=false stays linear
     const freehandLineCount = paths[0].filter((o) => o.op === 'L').length;
-    assert.ok(freehandLineCount > 25, `sparse freehand curve at 0% should subdivide smoothly (lineTo=${freehandLineCount})`);
+    assert.ok(freehandLineCount > 25, `freehand curve at 0% should subdivide smoothly (lineTo=${freehandLineCount})`);
+
+    paths.length = 0;
+    renderFullStroke(ctx, stroke, false, null, { platformFamily: 'desktop', defaultSmoothing: 0, enableSplineCurves: false });
+    const noSplineLineCount = paths[0].filter((o) => o.op === 'L').length;
+    assert.ok(noSplineLineCount < freehandLineCount, `enableSplineCurves=false must stay unsubdivided (${noSplineLineCount} < ${freehandLineCount})`);
 
     paths.length = 0;
     const shapeStroke = {
@@ -243,7 +248,31 @@ describe('dynamic exit taper on fountain pen strokes', () => {
     };
     renderFullStroke(ctx, shapeStroke, false, null, { platformFamily: 'desktop', defaultSmoothing: 0 });
     const shapeLineCount = paths[0].filter((o) => o.op === 'L').length;
-    assert.ok(shapeLineCount < freehandLineCount, `snapped shape (isShape=true) must stay unsubdivided at 0% (${shapeLineCount} < ${freehandLineCount})`);
+    assert.equal(shapeLineCount, noSplineLineCount, 'snapped shape (isShape=true) matches unsubdivided linear outline');
+
+    // Dense 3px handwriting also curves smoothly at 0% when enableSplineCurves is true
+    const densePts = [
+      { x: 10, y: 10, pressure: 0.5 },
+      { x: 13, y: 11, pressure: 0.5 },
+      { x: 16, y: 13, pressure: 0.5 },
+      { x: 19, y: 16, pressure: 0.5 }
+    ];
+    paths.length = 0;
+    renderFullStroke(ctx, { ...stroke, points: densePts }, false, null, { platformFamily: 'desktop', defaultSmoothing: 0, enableSplineCurves: true });
+    const denseCurvedCount = paths[0].filter((o) => o.op === 'L').length;
+    paths.length = 0;
+    renderFullStroke(ctx, { ...stroke, points: densePts }, false, null, { platformFamily: 'desktop', defaultSmoothing: 0, enableSplineCurves: false });
+    const denseLinearCount = paths[0].filter((o) => o.op === 'L').length;
+    assert.ok(denseCurvedCount > denseLinearCount, `dense 3px handwriting curves at 0% (${denseCurvedCount} > ${denseLinearCount})`);
+
+    // enablePostSmoothing=false returns raw points even when _postSmoothCache is populated
+    const postStroke = { ...stroke, smoothing: 0.6 };
+    setNonEnumerable(postStroke, '_postSmoothCache', {
+      key: '5|60|auto|desktop|100',
+      points: stroke.points.map((p) => ({ ...p, x: p.x + 5 }))
+    });
+    const postResOff = computeFullStrokePointsAndWidths(postStroke, 'desktop', 0.6, { enablePostSmoothing: false });
+    assert.equal(postResOff.renderPts, postStroke.points, 'enablePostSmoothing=false must ignore _postSmoothCache');
   });
 
   it('populates non-enumerable _liveWidths incrementally and reuses _renderVectorsCache identically across tools', () => {

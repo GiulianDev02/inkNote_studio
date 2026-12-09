@@ -1,0 +1,57 @@
+/**
+ * @module notebook/ink-engine/pipeline-config
+ *
+ * Configurazione centralizzata a 4 stadi della pipeline di scrittura, con flag
+ * booleani indipendenti per abilitare/disabilitare manualmente ogni singolo modulo
+ * durante test A/B o diagnostica.
+ */
+
+import { state } from '../../shared/core/state.js';
+
+export const DEFAULT_INK_PIPELINE_CONFIG = Object.freeze({
+  // Stage 2: Pre-processing
+  enableDedup: true,
+  enableCentroidMerge: true,
+  enableLandingFix: true,
+
+  // Disaccoppiamento dallo zoom (Stage 2 + Stage 3)
+  decoupleZoom: true,
+
+  // Stage 3: Live filtering (zero lookahead)
+  enableLiveSpatialFilter: true,
+  enablePressureSmoothing: true,
+  enableTiltSmoothing: true,
+
+  // Rendering live & finale
+  enablePrediction: true,
+  enableSplineCurves: true,
+
+  // Stage 4: Post-writing smoothing
+  enablePostSmoothing: true
+});
+
+export const INK_PIPELINE_KEYS = Object.freeze(Object.keys(DEFAULT_INK_PIPELINE_CONFIG));
+
+export function normalizeInkPipelineConfig(raw) {
+  const src = raw && typeof raw === 'object' ? raw : {};
+  return {
+    enableDedup: src.enableDedup !== false,
+    enableCentroidMerge: src.enableCentroidMerge !== false,
+    enableLandingFix: src.enableLandingFix !== false,
+    decoupleZoom: src.decoupleZoom !== false,
+    enableLiveSpatialFilter: src.enableLiveSpatialFilter !== false,
+    enablePressureSmoothing: src.enablePressureSmoothing !== false,
+    enableTiltSmoothing: src.enableTiltSmoothing !== false,
+    enablePrediction: src.enablePrediction !== false,
+    enableSplineCurves: src.enableSplineCurves !== false,
+    enablePostSmoothing: src.enablePostSmoothing !== false
+  };
+}
+
+export function getInkPipelineConfig(override = null) {
+  const base = state.settings?.inkPipeline || DEFAULT_INK_PIPELINE_CONFIG;
+  if (!override || typeof override !== 'object') {
+    return normalizeInkPipelineConfig(base);
+  }
+  return normalizeInkPipelineConfig({ ...base, ...override });
+}

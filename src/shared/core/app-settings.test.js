@@ -86,4 +86,25 @@ describe('app-settings: updateSettings & resetSettings', () => {
     assert.equal(persistedAfterReset.dockSize, DEFAULT_SETTINGS.dockSize);
     assert.equal(persistedAfterReset.pressureSensitivity, DEFAULT_SETTINGS.pressureSensitivity);
   });
+
+  it('persists adaptivePressure and individual inkPipeline toggles and resets them cleanly', () => {
+    const updated = updateSettings({
+      adaptivePressure: false,
+      inkPipeline: {
+        enableDedup: false,
+        decoupleZoom: false,
+        enablePostSmoothing: false
+      }
+    }, { persist: true });
+
+    assert.equal(updated.adaptivePressure, false);
+    assert.equal(updated.inkPipeline.enableDedup, false);
+    assert.equal(updated.inkPipeline.decoupleZoom, false);
+    assert.equal(updated.inkPipeline.enablePostSmoothing, false);
+    assert.equal(updated.inkPipeline.enableLiveSpatialFilter, true);
+
+    const restored = resetSettings({ persist: true });
+    assert.equal(restored.adaptivePressure, DEFAULT_SETTINGS.adaptivePressure);
+    assert.deepEqual(restored.inkPipeline, DEFAULT_SETTINGS.inkPipeline);
+  });
 });

@@ -43,6 +43,29 @@ let _activeTab = 'appearance';
 /** @type {typeof DEFAULT_SETTINGS|null} */
 let _draftSnapshot = null;
 
+const PIPE_CHECK_FIELDS = Object.freeze([
+  ['settingPipeDedup', 'enableDedup'],
+  ['settingPipeCentroidMerge', 'enableCentroidMerge'],
+  ['settingPipeLandingFix', 'enableLandingFix'],
+  ['settingPipeDecoupleZoom', 'decoupleZoom'],
+  ['settingPipeLiveSpatial', 'enableLiveSpatialFilter'],
+  ['settingPipePressureSmooth', 'enablePressureSmoothing'],
+  ['settingPipeTiltSmooth', 'enableTiltSmoothing'],
+  ['settingPipePrediction', 'enablePrediction'],
+  ['settingPipeSplineCurves', 'enableSplineCurves'],
+  ['settingPipePostSmooth', 'enablePostSmoothing']
+]);
+
+function _readInkPipelineFromModal(fallback = null) {
+  const base = { ...(DEFAULT_SETTINGS.inkPipeline || {}), ...(fallback || {}) };
+  for (let i = 0; i < PIPE_CHECK_FIELDS.length; i++) {
+    const [elId, key] = PIPE_CHECK_FIELDS[i];
+    const el = document.getElementById(elId);
+    if (el) base[key] = !!el.checked;
+  }
+  return base;
+}
+
 function _ensureModalController() {
   if (_settingsModalCtrl) return _settingsModalCtrl;
   const modal = document.getElementById('settingsModal');
@@ -185,6 +208,14 @@ function _syncModalControlsFromSettings(s) {
   if (fingerEl) fingerEl.checked = s.palmRejection === false;
   const hLockEl = document.getElementById('horizontalScrollLockCheck');
   if (hLockEl) hLockEl.checked = s.horizontalScrollLock !== false;
+  const adaptiveEl = document.getElementById('adaptivePressureCheck');
+  if (adaptiveEl) adaptiveEl.checked = s.adaptivePressure !== false;
+  const pipe = s.inkPipeline || DEFAULT_SETTINGS.inkPipeline || {};
+  for (let i = 0; i < PIPE_CHECK_FIELDS.length; i++) {
+    const [elId, key] = PIPE_CHECK_FIELDS[i];
+    const el = document.getElementById(elId);
+    if (el) el.checked = pipe[key] !== false;
+  }
 
   _setValue('pressureSensitivitySlider', s.pressureSensitivity);
   _setValue('pressureLightSlider',       s.pressureLight);
@@ -204,7 +235,8 @@ export function openSettingsModal() {
     const snap = getSettings();
     _draftSnapshot = {
       ...snap,
-      pagesSidebar: { ...(snap.pagesSidebar || {}) }
+      pagesSidebar: { ...(snap.pagesSidebar || {}) },
+      inkPipeline: { ...(snap.inkPipeline || {}) }
     };
     _isOpen = true;
   }
@@ -266,6 +298,9 @@ export function confirmSettings() {
   const palmRejection = fingerEl ? !fingerEl.checked : s.palmRejection;
   const hLockEl      = document.getElementById('horizontalScrollLockCheck');
   const horizontalScrollLock = hLockEl ? !!hLockEl.checked : s.horizontalScrollLock !== false;
+  const adaptiveEl   = document.getElementById('adaptivePressureCheck');
+  const adaptivePressure = adaptiveEl ? !!adaptiveEl.checked : s.adaptivePressure !== false;
+  const inkPipeline  = _readInkPipelineFromModal(s.inkPipeline);
 
   const pressureSensitivity = _getIntValue('pressureSensitivitySlider', s.pressureSensitivity);
   const pressureLight       = _getIntValue('pressureLightSlider', s.pressureLight);
@@ -285,6 +320,8 @@ export function confirmSettings() {
     libraryShowPagePreview,
     palmRejection,
     horizontalScrollLock,
+    adaptivePressure,
+    inkPipeline,
     pressureSensitivity,
     pressureLight,
     pressureHeavy,
@@ -376,6 +413,20 @@ function _bindAll() {
     ?.addEventListener('change', (e) => {
       updateSettings({ horizontalScrollLock: !!e.target.checked }, { persist: false });
     });
+
+  document.getElementById('adaptivePressureCheck')
+    ?.addEventListener('change', (e) => {
+      updateSettings({ adaptivePressure: !!e.target.checked }, { persist: false });
+    });
+
+  PIPE_CHECK_FIELDS.forEach(([elId, key]) => {
+    document.getElementById(elId)?.addEventListener('change', (e) => {
+      const current = getSettings().inkPipeline || DEFAULT_SETTINGS.inkPipeline;
+      updateSettings({
+        inkPipeline: { ...current, [key]: !!e.target.checked }
+      }, { persist: false });
+    });
+  });
 
   [
     'pressureSensitivitySlider',

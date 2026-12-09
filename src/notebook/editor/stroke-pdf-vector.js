@@ -15,6 +15,7 @@ import {
   computeFullStrokePointsAndWidths
 } from '../render/stroke-renderer.js';
 import { buildContinuousInkRibbonGeometry } from '../render/ink-ribbon.js';
+import { getInkPipelineConfig } from '../ink-engine/pipeline-config.js';
 
 function _fmt(n) {
   if (!Number.isFinite(n)) return '0';
@@ -159,12 +160,17 @@ export function computeStrokePdfVector(stroke, {
     };
   }
 
+  const pipeCfg = getInkPipelineConfig();
   const { minRenderWidth, smoothness, renderPts, widths } = computeFullStrokePointsAndWidths(
     stroke,
     platformFamily,
-    defaultSmoothing
+    defaultSmoothing,
+    { enablePostSmoothing: pipeCfg.enablePostSmoothing }
   );
-  const curveOpts = stroke.isShape ? { disableZeroSparseCurve: true } : null;
+  const curveOpts = {
+    disableZeroSparseCurve: Boolean(stroke.isShape),
+    enableSplineCurves: pipeCfg.enableSplineCurves
+  };
   const geom = buildContinuousInkRibbonGeometry(renderPts, widths, smoothness, platformFamily, minRenderWidth, caps, curveOpts);
   if (geom.dot) {
     return {

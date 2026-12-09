@@ -1,0 +1,118 @@
+/**
+ * @module notebook/ink-engine/input-buffer
+ *
+ * STAGE 1 — Cattura Input & Buffering (`pointermove` -> buffer rAF):
+ *   - Estrazione puramente sincrona dei sottocampioni coalesced (`extractPointerEventsBatch`)
+ *   - Conversione in coordinate logiche pagina (0..PAGE_WIDTH, 0..PAGE_HEIGHT) + tilt + pressione
+ *   - Accodamento a zero allocazioni nel doppio buffer preallocato `_bufferA` / `_bufferB`
+ *   - Nessun calcolo di deduplica, centroide, stabilizzazione o budget su `pointermove`
+ */
+
+import { recordDisplayFrameInterval } from '../platform/profiles/index.js';
+import { getCanvasCoords, resetPointPool } from '../tools/pointer-utils.js';
+import { extractPointerEventsBatch } from '../tools/raw-pointer-helpers.js';
+
+const _bufferA = [];
+const _bufferB = [];
+let _activeBuffer = _bufferA;
+
+const _flushState = { rafId: null, pageData: null, handler: null };
+let _lastRafFrameTs = 0;
+
+export function takePendingBatch() {
+  const batch = _activeBuffer;
+  _activeBuffer = (_activeBuffer === _bufferA) ? _bufferB : _bufferA;
+  _activeBuffer.length = 0;
+  return batch;
+}
+
+export function pushPointsToBatch(points) {
+  if (!Array.isArray(points) || points.length === 0) return;
+  for (let i = 0; i < points.length; i++) {
+    _activeBuffer.push(points[i]);
+  }
+}
+
+export function pushSinglePointToBatch(point) {
+  if (point) _activeBuffer.push(point);
+}
+
+export function getPendingBatchPoints() {
+  return _activeBuffer;
+}
+
+/**
+ * Estrae e converte gli eventi coalesced di un `pointermove` direttamente nel
+ * buffer rAF attivo senza alcuna decimazione sincrona.
+ * Ritorna il numero di campioni accodati.
+ */
+export function capturePointerEventBatchToBuffer(e, canvas, {
+  fallbackPointerType = null,
+  pressureCtx = null,
+  onPoint = null
+} = {}) {
+  if (!e || !canvas) return 0;
+  const events = extractPointerEventsBatch(e);
+  if (events.length === 0) return 0;
+
+  const fallbackType = fallbackPointerType || e.pointerType || '';
+  for (let i = 0; i < events.length; i++) {
+    const pt = getCanvasCoords(events[i], canvas, fallbackType, pressureCtx);
+    if (onPoint) onPoint(pt);
+    _activeBuffer.push(pt);
+  }
+  return events.length;
+}
+
+function _onRafTick(rafTs = 0) {
+  _flushState.rafId = null;
+  if (Number.isFinite(rafTs) && rafTs > 0) {
+    if (_lastRafFrameTs > 0) {
+      recordDisplayFrameInterval(rafTs - _lastRafFrameTs);
+    }
+    _lastRafFrameTs = rafTs;
+  }
+  const pageData = _flushState.pageData;
+  const handler = _flushState.handler;
+  const batch = takePendingBatch();
+  _flushState.pageData = null;
+  try {
+    if (handler) handler(pageData, batch);
+  } finally {
+    batch.length = 0;
+    resetPointPool();
+  }
+}
+
+export function scheduleInputFlush(pageData, handler) {
+  _flushState.pageData = pageData;
+  if (handler) _flushState.handler = handler;
+  if (_flushState.rafId !== null) return;
+  _flushState.rafId = requestAnimationFrame(_onRafTick);
+}
+
+export function cancelInputFlush() {
+  if (_flushState.rafId !== null) {
+    cancelAnimationFrame(_flushState.rafId);
+    _flushState.rafId = null;
+  }
+  _activeBuffer.length = 0;
+  _flushState.pageData = null;
+  resetPointPool();
+}
+
+export function forceInputFlushNow(pageData, handler) {
+  if (_flushState.rafId !== null) {
+    cancelAnimationFrame(_flushState.rafId);
+    _flushState.rafId = null;
+  }
+  const batch = takePendingBatch();
+  _flushState.pageData = null;
+  const targetHandler = handler || _flushState.handler;
+  try {
+    if (targetHandler) targetHandler(pageData, batch);
+  } finally {
+    batch.length = 0;
+    resetPointPool();
+  }
+}

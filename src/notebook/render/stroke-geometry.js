@@ -361,19 +361,22 @@ export function getSelectionBBoxFromItems(strokes, textBoxes, pad = 0) {
 
 /**
  * Calcola il numero di suddivisioni geometriche per segmento:
- *   - segmenti <= 1.2px -> 1 step (polilinea grezza 1:1 fedele)
+ *   - se `opts?.enableSplineCurves === false` o `segLen <= 1.2px` -> 1 step (spezzata lineare pura)
  *   - smoothness <= 0.005 (0%):
- *     - se `opts?.disableZeroSparseCurve` (es. forme snappate / live) o `segLen <= 5px` -> 1 step (1:1)
- *     - sui soli segmenti radi (`segLen > 5px`, es. tratti veloci a 60Hz) -> 2..3 micro-suddivisioni Catmull-Rom
+ *     - se `opts?.disableZeroSparseCurve` (es. forme snappate / live) -> 1 step (1:1)
+ *     - sui segmenti di scrittura libera (`segLen > 1.2px`) -> 2..4 suddivisioni Catmull-Rom
+ *       così anche a 0% filtro e zoom elevato le curve restano continue e organiche
  *   - smoothness > 0.005 e > 1.2px -> 2..8 step adattivi alla lunghezza
  */
 export function computeSegmentSteps(segLen, smoothness, opts = null) {
+  if (opts && opts.enableSplineCurves === false) return 1;
   const s = smoothness == null ? 0.5 : (smoothness < 0 ? 0 : (smoothness > 1 ? 1 : smoothness));
   if (segLen <= 1.2) return 1;
   if (s <= 0.005) {
     if (opts && opts.disableZeroSparseCurve) return 1;
-    if (segLen <= 5.0) return 1;
-    return segLen > 14.0 ? 3 : 2;
+    if (segLen <= 5.0) return 2;
+    if (segLen <= 14.0) return 3;
+    return 4;
   }
   let base;
   if (segLen <= 3.5) base = 2;
@@ -397,15 +400,17 @@ export function computePlatformSegmentSteps(segLen, smoothness, platform = 'desk
 
 /**
  * Peso di curvatura Centripetal Catmull-Rom:
- *   - smoothness <= 0.005: 0 per `segLen <= 5px` o `disableZeroSparseCurve`, oppure rampa graduale
- *     `[0..0.85]` sui soli segmenti radi (`segLen > 5px`) per arrotondare le curve veloci senza sfaccettature
- *   - > 0.005: `[0.04..1.0]` con rampa progressiva continua (mai inferiore al floor sui segmenti radi)
+ *   - `opts?.enableSplineCurves === false` -> 0 (spezzata lineare)
+ *   - smoothness <= 0.005: 0 se `disableZeroSparseCurve` o `segLen <= 1.2px`, altrimenti rampa graduale
+ *     `[0..0.85]` sui segmenti > 1.2px per eliminare l'aspetto poligonale allo zoom senza alterare spigoli
+ *   - > 0.005: `[0.04..1.0]` con rampa progressiva continua
  */
 export function computeCurveWeight(smoothness, segLen = 0, opts = null) {
+  if (opts && opts.enableSplineCurves === false) return 0;
   const s = smoothness == null ? 0.5 : (smoothness < 0 ? 0 : (smoothness > 1 ? 1 : smoothness));
   let sparseFloor = 0;
-  if (!(opts && opts.disableZeroSparseCurve) && segLen > 5.0) {
-    const sparseT = Math.min(1, (segLen - 5.0) / 5.0);
+  if (!(opts && opts.disableZeroSparseCurve) && segLen > 1.2) {
+    const sparseT = Math.min(1, (segLen - 1.2) / 3.8);
     sparseFloor = 0.85 * sparseT;
   }
   if (s <= 0.005) return sparseFloor;

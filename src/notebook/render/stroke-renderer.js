@@ -19,6 +19,7 @@ import {
   normalizeSmoothingAlgorithm,
   DEFAULT_SMOOTHING_ALGORITHM
 } from '../tools/filters/post-smoothing.js';
+import { getInkPipelineConfig } from '../ink-engine/pipeline-config.js';
 import { state } from '../../shared/core/state.js';
 import {
   hexToRgbA,
@@ -467,7 +468,11 @@ export function computeFullStrokePointsAndWidths(
     opts?.defaultSmoothingAlgorithm || state.smoothingAlgorithm || DEFAULT_SMOOTHING_ALGORITHM
   );
   const algo = normalizeSmoothingAlgorithm(stroke?.smoothingAlgorithm || defaultAlgo);
-  const skipPostSmooth = Boolean(opts?.skipPostSmooth || stroke?._postSmoothPending);
+  const pipeCfg = getInkPipelineConfig();
+  const enablePostSmoothing = opts?.enablePostSmoothing != null
+    ? Boolean(opts.enablePostSmoothing)
+    : pipeCfg.enablePostSmoothing;
+  const skipPostSmooth = Boolean(opts?.skipPostSmooth || stroke?._postSmoothPending || !enablePostSmoothing);
   const renderPts = skipPostSmooth
     ? pts
     : getPostSmoothedStrokePoints(stroke, smoothness, resolvedPlatform, algo);
@@ -650,7 +655,14 @@ export function renderFullStroke(ctx, stroke, forceTargetDark, overrideColor = n
   } = computeFullStrokePointsAndWidths(stroke, platformFamily, defaultSmoothing, opts);
   const rn = renderPts.length;
 
-  const curveOpts = stroke.isShape ? { disableZeroSparseCurve: true } : null;
+  const pipeCfg = getInkPipelineConfig();
+  const enableSplineCurves = opts?.enableSplineCurves != null
+    ? Boolean(opts.enableSplineCurves)
+    : pipeCfg.enableSplineCurves;
+  const curveOpts = {
+    disableZeroSparseCurve: Boolean(stroke.isShape),
+    enableSplineCurves
+  };
 
   if (stroke.tool === 'pencil' && !overrideColor) {
     _renderPencilGraphiteStroke(
@@ -661,7 +673,12 @@ export function renderFullStroke(ctx, stroke, forceTargetDark, overrideColor = n
       smoothness,
       getEffectiveColor(stroke.color, forceTargetDark),
       opacity,
-      { platformFamily, caps: renderCaps, disableZeroSparseCurve: Boolean(stroke.isShape) }
+      {
+        platformFamily,
+        caps: renderCaps,
+        disableZeroSparseCurve: Boolean(stroke.isShape),
+        enableSplineCurves
+      }
     );
     return;
   }

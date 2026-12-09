@@ -148,7 +148,8 @@ describe('filters/live-stabilizer: One Euro FOH, progressive ramp, bypass 0%, an
     const tLazy50 = getStabilizerParams(0.50, 1.0, 'desktop', true);
     const tLazy70 = getStabilizerParams(0.70, 1.0, 'desktop', true);
     const tLazy100 = getStabilizerParams(1.0, 1.0, 'desktop', true);
-    const tLazyZoom2 = getStabilizerParams(0.70, 2.0, 'desktop', true);
+    const tLazyZoom2Decoupled = getStabilizerParams(0.70, 2.0, 'desktop', true, true);
+    const tLazyZoom2Coupled = getStabilizerParams(0.70, 2.0, 'desktop', true, false);
 
     assert.equal(tBypass.mode, 'bypass');
     assert.equal(tLow1.mode, 'one-euro');
@@ -162,7 +163,8 @@ describe('filters/live-stabilizer: One Euro FOH, progressive ramp, bypass 0%, an
     assert.ok(Math.abs(tLazy50.lazyRadius - 3.58) < 0.05, `lazyString at 50% scales linearly (~3.58px, got ${tLazy50.lazyRadius})`);
     assert.ok(tLazy70.lazyRadius >= 4.9 && tLazy70.lazyRadius <= 5.2, `lazyString at 70% scales linearly (~5.03px, got ${tLazy70.lazyRadius})`);
     assert.ok(tLazy100.lazyRadius >= 7.0 && tLazy100.lazyRadius <= 7.4, `100% lazyRadius caps at ~7.2px (got ${tLazy100.lazyRadius})`);
-    assert.ok(Math.abs(tLazyZoom2.lazyRadius - tLazy70.lazyRadius * 0.5) < 1e-6, 'lazyRadius scales inversely with viewport scale');
+    assert.ok(Math.abs(tLazyZoom2Decoupled.lazyRadius - tLazy70.lazyRadius) < 1e-6, 'decoupled lazyRadius stays invariant in document coordinates across zoom');
+    assert.ok(Math.abs(tLazyZoom2Coupled.lazyRadius - tLazy70.lazyRadius * 0.5) < 1e-6, 'coupled lazyRadius scales inversely with viewport scale');
 
     assert.ok(tLow1.minCutoff >= 105, `slider=1 starts near 1:1 (~110Hz, got ${tLow1.minCutoff})`);
     assert.ok(tLow15.minCutoff >= 98, `slider=15 stays ultra-gradual (~102Hz, got ${tLow15.minCutoff})`);
