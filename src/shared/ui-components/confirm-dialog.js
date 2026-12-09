@@ -13,11 +13,15 @@ export function showConfirmDialog({
   confirmText = 'Conferma',
   cancelText = 'Annulla',
   danger = false,
-  checkbox = null
+  checkbox = null,
+  zIndexClass = 'z-[110]'
 } = {}) {
   return new Promise((resolve) => {
+    const safeZClass = (typeof zIndexClass === 'string' && /^z-\[\d+\]$/.test(zIndexClass.trim()))
+      ? zIndexClass.trim()
+      : 'z-[110]';
     const overlay = document.createElement('div');
-    overlay.className = 'fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-[110] flex items-center justify-center p-4';
+    overlay.className = `fixed inset-0 bg-slate-900/60 backdrop-blur-sm ${safeZClass} flex items-center justify-center p-4`;
     overlay.setAttribute('role', 'dialog');
     overlay.setAttribute('aria-modal', 'true');
 

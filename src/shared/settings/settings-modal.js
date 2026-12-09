@@ -20,6 +20,7 @@ import {
 } from '../core/app-settings.js';
 import { closeAllFloatingMenus } from '../ui-components/floating-menu.js';
 import { registerModal } from '../ui-components/modal.js';
+import { showConfirmDialog } from '../ui-components/confirm-dialog.js';
 import {
   getPWAInstallState,
   onPWAStatusChanged,
@@ -36,6 +37,7 @@ import settingsHtml from './settings-modal.html?raw';
 
 let _mounted = false;
 let _isOpen  = false;
+let _isResetConfirmOpen = false;
 let _settingsModalCtrl = null;
 let _activeTab = 'appearance';
 /** @type {typeof DEFAULT_SETTINGS|null} */
@@ -429,9 +431,24 @@ function _bindAll() {
   });
 }
 
-function _resetAllSettings() {
-  const next = resetSettings({ persist: false });
-  _syncModalControlsFromSettings(next);
+async function _resetAllSettings() {
+  if (_isResetConfirmOpen) return;
+  _isResetConfirmOpen = true;
+  try {
+    const confirmed = await showConfirmDialog({
+      title: 'Ripristinare tutte le impostazioni?',
+      message: 'Tutti i parametri di aspetto, input e pressione torneranno ai valori predefiniti. Potrai comunque annullare finché non premi Salva.',
+      confirmText: 'Ripristina',
+      cancelText: 'Annulla',
+      danger: true,
+      zIndexClass: 'z-[120]'
+    });
+    if (!confirmed || !_isOpen) return;
+    const next = resetSettings({ persist: false });
+    _syncModalControlsFromSettings(next);
+  } finally {
+    _isResetConfirmOpen = false;
+  }
 }
 
 function _resetPressureDefaults() {
