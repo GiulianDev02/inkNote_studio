@@ -780,15 +780,6 @@ export function setupViewportGestures() {
   // ----------------------------------------------------------
   // WHEEL
   // ----------------------------------------------------------
-  let _wheelResTimer = null;
-  const _scheduleWheelResolutionRefresh = () => {
-    if (_wheelResTimer !== null) clearTimeout(_wheelResTimer);
-    _wheelResTimer = setTimeout(() => {
-      _wheelResTimer = null;
-      scheduleResolutionRefresh();
-    }, 180);
-  };
-
   viewportEl.addEventListener('wheel', (e) => {
     e.preventDefault();
     _cancelTouchLongPress();
@@ -810,7 +801,6 @@ export function setupViewportGestures() {
         pivot,
         newScale
       );
-      _scheduleWheelResolutionRefresh();
     } else {
       const c0 = clampViewport(viewport.x, viewport.y);
       if (!(c0.bounds && c0.bounds.isLockedCentered)) {
@@ -821,10 +811,6 @@ export function setupViewportGestures() {
       viewport.x = c.x;
       viewport.y = c.y;
       applyTransform();
-      const s = viewport.scale || 1;
-      if (s > 1.35 || s < 0.85) {
-        _scheduleWheelResolutionRefresh();
-      }
     }
   }, { passive: false });
 }

@@ -9,6 +9,7 @@ import {
   shouldSkipSubpixelPredictionRedraw,
   resolvePredictionDpr,
   ensurePredictionCanvas,
+  releasePredictionCanvasForPage,
   drawPredictions,
   clearPredictions
 } from './prediction.js';
@@ -293,5 +294,73 @@ describe('prediction context & polyline bridging', () => {
     assert.equal(pooledCanvas.width, PAGE_WIDTH);
     assert.equal(pooledCanvas.height, PAGE_HEIGHT);
     assert.equal(pageData._predDpr, 1);
+  });
+
+  it('lazily creates one shared prediction canvas singleton and detaches cleanly when switching pages or releasing', () => {
+    const prevDoc = globalThis.document;
+    let createdCount = 0;
+    const sharedCtx = {
+      save() {},
+      setTransform() {},
+      clearRect() {},
+      restore() {}
+    };
+    const fakeCanvas = {
+      className: '',
+      width: 0,
+      height: 0,
+      parentNode: null,
+      addEventListener() {},
+      getContext() { return sharedCtx; }
+    };
+    globalThis.document = {
+      createElement(tag) {
+        assert.equal(tag, 'canvas');
+        createdCount++;
+        return fakeCanvas;
+      }
+    };
+    const makeWrapper = () => {
+      const children = new Set();
+      return {
+        children,
+        appendChild(el) {
+          if (el.parentNode && el.parentNode.children) el.parentNode.children.delete(el);
+          el.parentNode = this;
+          children.add(el);
+        },
+        removeChild(el) {
+          children.delete(el);
+          if (el.parentNode === this) el.parentNode = null;
+        }
+      };
+    };
+
+    const pageA = { wrapper: makeWrapper() };
+    const pageB = { wrapper: makeWrapper() };
+    const opts = { profile: { family: 'desktop', rendering: { predictionDpr: 1 } }, caps: { refreshTier: 'standard' } };
+
+    try {
+      const ctxA = ensurePredictionCanvas(pageA, opts);
+      assert.equal(ctxA, sharedCtx);
+      assert.equal(createdCount, 1);
+      assert.equal(pageA._predCanvas, fakeCanvas);
+      assert.equal(pageA.wrapper.children.has(fakeCanvas), true);
+
+      const ctxB = ensurePredictionCanvas(pageB, opts);
+      assert.equal(ctxB, sharedCtx);
+      assert.equal(createdCount, 1, 'reuses the single shared prediction canvas without creating a second one');
+      assert.equal(pageA._predCanvas, null);
+      assert.equal(pageA.wrapper.children.has(fakeCanvas), false);
+      assert.equal(pageB._predCanvas, fakeCanvas);
+      assert.equal(pageB.wrapper.children.has(fakeCanvas), true);
+
+      releasePredictionCanvasForPage(pageB);
+      assert.equal(pageB._predCanvas, null);
+      assert.equal(pageB._predCtx, null);
+      assert.equal(pageB.wrapper.children.has(fakeCanvas), false);
+    } finally {
+      globalThis.document = prevDoc;
+    }
   });
 });

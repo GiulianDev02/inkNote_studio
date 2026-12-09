@@ -1,4 +1,4 @@
-# Algoritmo e Pipeline di Scrittura — InkNote Studio (`v0.6.2`)
+# Algoritmo e Pipeline di Scrittura — InkNote Studio (`v0.6.3`)
 
 > **Documento tecnico interno per sviluppatori.**  
 > Descrive l'intero flusso della pipeline di scrittura in ordine **sequenziale** e **parallelo**, indicando per ogni operazione il file sorgente, la funzione richiamata, le condizioni di esecuzione e i relativi flag di controllo A/B (`pipeline-config.js`).
@@ -105,7 +105,7 @@ flowchart TD
      - `live-stabilizer.js :: createStrokeStabilizer(...)`
      - `live-filter.js :: createLiveFilter(...)`
      - `preprocess.js :: copyRawAnchorPoint({}, initialPt)`
-   - Disegna il punto iniziale con `stroke-renderer.js :: renderStrokeDot(...)` su `.hd-live-canvas` (se il punto ricade dentro `pageData._hdRegion`, acquisita via `hd-zoom.js :: acquireHdLiveSurface`) oppure su `.overlay-canvas`, registrando la dirty region (`canvas-overlay.js :: trackOverlayDirtyPoints`).
+   - Disegna il punto iniziale con `stroke-renderer.js :: renderStrokeDot(...)` su `.hd-live-canvas` (se il punto ricade dentro `pageData._hdRegion`, acquisita via `hd-zoom.js :: acquireHdLiveSurface`) oppure su `.overlay-canvas`, registrando la dirty region (`canvas-overlay.js :: trackOverlayDirtyPoints`). Se `pointerType === 'pen'`, `!scribbleMode` e `enablePrediction` è attivo, acquisisce su richiesta l'unico canvas condiviso `.prediction-canvas` tramite `prediction.js :: ensurePredictionCanvas(pageData)`.
 
 ---
 
@@ -120,7 +120,7 @@ Dentro `ink.js :: moveInkStroke(pageData, e)` vengono eseguiti in ordine:
 |---|---|---|---|
 | **1A** | **Stadio 1: Cattura sincrona** | `ink-engine/input-buffer.js :: capturePointerEventBatchToBuffer(e, canvas, opts)` | Chiama `raw-pointer-helpers.js :: extractPointerEventsBatch(e)` (`getCoalescedEvents()` o `[e]`). Per ogni evento chiama `pointer-utils.js :: getCanvasCoords(...)` (usa `_pointPool` zero-GC) e accoda in `_activeBuffer` (`_bufferA` o `_bufferB`). **Nessuna deduplica o filtro geometrico sincrono.** |
 | **1A.2** | **Prenotazione VSync `rAF`** | `tools/tool-shared.js :: scheduleFlush(pageData)` → `ink-engine/input-buffer.js :: scheduleInputFlush(pageData, _onRafFlushBatch)` | Se `queuedCount > 0` e nessun `rAF` è già pendente, chiama `requestAnimationFrame(_onRafTick)`. |
-| **1B** | **Preview predittiva** *(parallelo al prossimo VSync, solo `pointerType === 'pen'` e `!scribbleMode`)* | `ink.js :: moveInkStroke` → `render/prediction.js :: drawPredictions(pageData, predicted, rect, bridgePoints, opts)` | Se `pipelineCfg.enablePrediction` è `true` e il cordino non supera `0.35 px` (`live-stabilizer.js :: shouldSuspendPredictionForLazyString`), acquisisce `e.getPredictedEvents()` + i punti reali ancora non processati nel buffer (`getPendingBatchPoints()`). Salta ridisegni sub-pixel (`shouldSkipSubpixelPredictionRedraw`). Se mancano eventi predetti HW e `stab >= 0.5%`, estrapola 2 punti cinematici (`_appendKinematicScratch` su `computeDynamicPredictionHorizonMs`). Calcola lo spessore con `pen-style.js :: computePredictionWidth` e disegna su `.prediction-canvas` (`desynchronized: true`) pulendo il solo `_lastPredBBox`. |
+| **1B** | **Preview predittiva** *(parallelo al prossimo VSync, solo `pointerType === 'pen'` e `!scribbleMode`)* | `ink.js :: moveInkStroke` → `render/prediction.js :: drawPredictions(pageData, predicted, rect, bridgePoints, opts)` | Se `pipelineCfg.enablePrediction` è `true` e il cordino non supera `0.35 px` (`live-stabilizer.js :: shouldSuspendPredictionForLazyString`), acquisisce `e.getPredictedEvents()` + i punti reali ancora non processati nel buffer (`getPendingBatchPoints()`). Salta ridisegni sub-pixel (`shouldSkipSubpixelPredictionRedraw`). Se mancano eventi predetti HW e `stab >= 0.5%`, estrapola 2 punti cinematici (`_appendKinematicScratch` su `computeDynamicPredictionHorizonMs`). Calcola lo spessore con `pen-style.js :: computePredictionWidth` e disegna sull'unico singleton lazy `.prediction-canvas` (`desynchronized: true`, scollegato allo switch pagina/slot via `releasePredictionCanvasForPage`) pulendo il solo `_lastPredBBox`. |
 
 ---
 
@@ -250,3 +250,17 @@ Allo scattare del frame display:
 | **Scale cutoff One Euro live** | `1.00x` | `1.35x` | `1.08x` |
 | **Landing hook fix (Stadio 2)** | `0` (disattivo) | `2.6 px` | `2.0 px` |
 | **DPR max Overlay / Zoom / Pred** | `2.0x` / `1.5x` / fino `2.0x` | `3.0x` / `1.85x` (cap `3.8x`) / `2.0x` | `2.5x` / `1.65x` (cap `3.6x`) / `1x..2x` |
+
+---
+
+## 6. Gestione `PageRendererPool`, Zoom-Out, Worker Tiles & Resilienza GPU (`v0.6.3`)
+
+- **Pool dinamico fino a 24 slot (`page-pool-helpers.js`, `page-pool.js`)**:
+  - `ZOOM_OUT_MAX_POOL_SLOTS = 24`: supporta griglie fino a 24 pagine visibili contemporaneamente in zoom-out spinto.
+  - Budget VRAM adattivo (`computePoolTargetDpr` / `computePoolOverlayDpr`): sotto `scale < 0.85`, riduce il DPR in base al numero di pagine visibili (`<= 0.75` oltre `8` pagine, `<= 0.55` oltre `14` pagine, minimo `0.45`); limita `.overlay-canvas` a `<= 0.75` sotto `0.6x`.
+  - **Eliminazione canvas predizione per-slot**: rimossa la pre-allocazione `{ desynchronized: true }` su ogni `PageSlot`; esiste un solo singleton DOM/GPU in `prediction.js`, acquisito on-demand durante il tratto con stilo (`releasePredictionCanvasForPage` allo sgancio).
+- **Prevenzione pagine nere durante zoom/pan rapidi (`page-pool.js`, `pages.js`, `editor.js`, `gestures.js`, `render-worker-client.js`)**:
+  - `pagePool.ensureVisibleSlots(activeIndex)` (richiamato con throttle `75 ms` da `scheduleVisibleSlotEnsure()` anche durante `viewport.isPinching === true`) assegna subito gli slot alle pagine scoperte senza attendere la fine del gesto e senza ridimensionare gli slot già montati.
+  - `_resizeSlot()` dipinge immediatamente la sola carta (`_paintPaperOnly`) sul backing buffer appena azzerato quando i tratti vengono demandati al Worker asincrono (`_pendingBgPaint`), evitando trasparenze sullo sfondo scuro `#131416`.
+  - `schedulePageTilesInWorker` concatena eventuali callback `onComplete` dei job sostituiti in `_prewarmQueue` garantendo sempre il completamento anche con code sovrapposte o pagine senza tratti/tile pendenti.
+  - Ridimensionamenti DPR non critici time-sliced (`POOL_FRAME_BUDGET_MS = 10 ms` su `rAF`), lettura unica della geometria viewport (`_snapshotViewportGeometry` passata a `syncHdZoomSlotGeometry`), sincronizzazione automatica del canvas base alla disattivazione del layer HD (`_hdMainStale`) e listener `contextlost`/`contextrestored` su canvas base, HD e prediction.

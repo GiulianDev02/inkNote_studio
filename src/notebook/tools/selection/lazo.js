@@ -1214,7 +1214,8 @@ function _pasteItemsIntoPage(pageData, items, dx, dy, { atPoint = null } = {}) {
     invalidateTilesForStroke(pageData, clonedStrokes[i]);
   }
   if (pageData.canvas) {
-    redrawPageCanvas(pageData, state.isDarkMode);
+    const pasteDirty = getSelectionBBoxFromItems(clonedStrokes, clonedTexts, 36);
+    redrawPageCanvas(pageData, state.isDarkMode, pasteDirty ? { dirtyRect: pasteDirty } : {});
     redrawSelectionOverlay(pageData);
   }
   showSelectionMenu();

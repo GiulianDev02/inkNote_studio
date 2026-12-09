@@ -160,11 +160,7 @@ function _getGraphiteTileSurface(hexColor) {
 
   if (_graphiteTileCache.size >= 24) {
     const oldest = _graphiteTileCache.keys().next().value;
-    const oldEntry = _graphiteTileCache.get(oldest);
     _graphiteTileCache.delete(oldest);
-    if (oldEntry?.bitmap && typeof oldEntry.bitmap.close === 'function') {
-      try { oldEntry.bitmap.close(); } catch {}
-    }
   }
 
   const entry = { canvas, bitmap: null };

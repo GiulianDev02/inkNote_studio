@@ -2,15 +2,26 @@
 // NON modificare manualmente: viene rigenerato ad ogni `npm run build`.
 
 export const RELEASE_INFO = Object.freeze({
-  "version": "0.6.2",
-  "builtAt": "2026-12-09T19:13:56.883Z",
+  "version": "0.6.3",
+  "builtAt": "2026-12-09T20:30:15.419Z",
   "date": "2026-12-09",
   "currentNotes": [
-    "**Accesso Google su app desktop risolto**: il pulsante di login sull'app desktop si apre ora direttamente nel browser di sistema (senza ricaricare l'app dentro una finestra popup bloccata) e completa l'accesso in modo affidabile su Windows e macOS."
+    "**Pagine sempre visibili anche con zoom molto ridotto**: risolto il problema per cui alcune pagine del taccuino potevano apparire nere riducendo molto lo zoom o scorrendo velocemente tra molte pagine contemporaneamente; la resa dei fogli si adatta ora in modo graduale e leggero senza lasciare aree vuote.",
+    "**Meno consumo di memoria grafica e recupero automatico**: eliminati i livelli grafici superflui pre-allocati sulle pagine non attive e introdotto il ripristino automatico dei fogli se il sistema azzera temporaneamente la memoria grafica.",
+    "**Interfaccia e strumenti più reattivi**: ridotti i rallentamenti durante il pizzico, lo scorrimento con la rotella e l'uso di gomma, forme, cancellazione a scarabocchio e copia/incolla della selezione."
   ],
-  "notesSourceVersion": "0.6.2",
+  "notesSourceVersion": "0.6.3",
   "hasExactChangelog": true,
   "releases": [
+    {
+      "version": "0.6.3",
+      "date": "2026-12-09",
+      "items": [
+        "**Pagine sempre visibili anche con zoom molto ridotto**: risolto il problema per cui alcune pagine del taccuino potevano apparire nere riducendo molto lo zoom o scorrendo velocemente tra molte pagine contemporaneamente; la resa dei fogli si adatta ora in modo graduale e leggero senza lasciare aree vuote.",
+        "**Meno consumo di memoria grafica e recupero automatico**: eliminati i livelli grafici superflui pre-allocati sulle pagine non attive e introdotto il ripristino automatico dei fogli se il sistema azzera temporaneamente la memoria grafica.",
+        "**Interfaccia e strumenti più reattivi**: ridotti i rallentamenti durante il pizzico, lo scorrimento con la rotella e l'uso di gomma, forme, cancellazione a scarabocchio e copia/incolla della selezione."
+      ]
+    },
     {
       "version": "0.6.2",
       "date": "2026-12-09",

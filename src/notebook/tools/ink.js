@@ -50,7 +50,7 @@ import {
 import { acquireHdLiveSurface } from '../render/hd-zoom.js';
 import { isPointInsideHdRegion } from '../render/hd-zoom-helpers.js';
 import { renderPendingShapeOnOverlay } from './shapes/shape-preview.js';
-import { clearPredictions } from '../render/prediction.js';
+import { clearPredictions, ensurePredictionCanvas } from '../render/prediction.js';
 import {
   finalizePendingShape, applyAngleSnap,
   detectReleaseShapeOrSymbol, trySnapHighlighter,
@@ -260,6 +260,10 @@ export function beginInkStroke(point, pageData = null) {
   setNonEnumerable(state.currentStroke, '_pipeline', liveFilter);
   setNonEnumerable(state.currentStroke, '_lastRawAcceptedPt', copyRawAnchorPoint({}, initialPt));
   _ensureStrokePressureContext(state.currentStroke, startInkParams, startCaps);
+
+  if (pageData && point.pointerType === 'pen' && !state.scribbleMode && getInkPipelineConfig().enablePrediction) {
+    ensurePredictionCanvas(pageData, { profile: startProfile, caps: startCaps });
+  }
 
   if (pageData && pageData.overlayCtx) {
     const stroke = state.currentStroke;

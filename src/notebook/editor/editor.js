@@ -25,10 +25,12 @@ import {
 import { packStrokes, unpackStrokes } from '../../shared/persistence/serialization.js';
 import { showProgressDialog } from '../../shared/ui-components/progress-dialog.js';
 import {
-  createNewPageDOM, scheduleResolutionRefresh, updateActivePageFromViewport,
-  installViewportResizeObserver, refreshCanvasResolution, centerViewport,
-  cancelPendingPageTimers, getViewportDockClearance
+  createNewPageDOM, scheduleResolutionRefresh, scheduleVisibleSlotEnsure,
+  updateActivePageFromViewport, installViewportResizeObserver,
+  refreshCanvasResolution, centerViewport, cancelPendingPageTimers,
+  getViewportDockClearance
 } from './pages.js';
+import { invalidateStrokeRect } from '../tools/pointer-utils.js';
 import { pagePool } from './page-pool.js';
 import { clearStrokeCache } from '../render/stroke-cache.js';
 import { clearTileCache } from '../ink-engine/tile-cache.js';
@@ -119,6 +121,7 @@ function _scheduleSelectionMenuReposition() {
 
 export function initEditorHandlers() {
   setViewportChangeHandler(() => {
+    scheduleVisibleSlotEnsure();
     if (!viewport.isPinching) {
       scheduleResolutionRefresh();
       updateActivePageFromViewport();
@@ -127,8 +130,12 @@ export function initEditorHandlers() {
       _scheduleSelectionMenuReposition();
     }
   });
-  window.addEventListener('resize', () => updateActivePageFromViewport());
+  window.addEventListener('resize', () => {
+    invalidateStrokeRect();
+    updateActivePageFromViewport();
+  });
   on('toolbar:menu-changed', () => {
+    invalidateStrokeRect();
     if (hasLassoSelection() || isPinnedPasteMode() || (state.selectedTextBoxId && !state.editingTextBoxId)) {
       _scheduleSelectionMenuReposition();
     }

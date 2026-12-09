@@ -10,20 +10,31 @@
 
 import { state } from '../../../shared/core/state.js';
 import { showToast } from '../../../shared/ui-components/toast.js';
-import { isPaperDark } from '../../render/canvas-helpers.js';
+import { isPaperDark, sliderToBaseSize } from '../../render/canvas-helpers.js';
 import { renderFullStroke } from '../../render/stroke-renderer.js';
 import { redrawPageCanvas, renderStrokeOntoHdRegion } from '../../render/render.js';
 import { clearOverlay } from '../../render/canvas-overlay.js';
 import { renderPendingShapeOnOverlay } from './shape-preview.js';
 import { invalidateStrokeBitmap } from '../../render/stroke-cache.js';
 import { invalidatePageTiles, invalidateTilesForStroke } from '../../ink-engine/tile-cache.js';
-import { invalidateStrokeBBox } from '../../render/stroke-geometry.js';
+import { getRawStrokeBBox, invalidateStrokeBBox, mergeDirtyBBox } from '../../render/stroke-geometry.js';
 
 function _invalidateStrokeCaches(stroke, pageData = null) {
   if (!stroke) return;
   if (pageData) invalidateTilesForStroke(pageData, stroke);
   invalidateStrokeBBox(stroke);
   invalidateStrokeBitmap(stroke);
+}
+
+function _mergeStrokeIntoDirty(dirty, stroke) {
+  if (!stroke) return dirty;
+  const raw = getRawStrokeBBox(stroke);
+  if (!raw) return dirty;
+  const baseSize = sliderToBaseSize(stroke.size);
+  const pad = stroke.tool === 'highlighter'
+    ? Math.max(24, baseSize * 2.5 + 12)
+    : Math.max(20, baseSize * 2.5 + 14);
+  return mergeDirtyBBox(dirty, raw.minX - pad, raw.maxX + pad, raw.minY - pad, raw.maxY + pad);
 }
 import { pushHistory } from '../../history/history.js';
 import { scheduleSave } from '../../../shared/persistence/autosave.js';
@@ -283,22 +294,27 @@ function detectImplicationArrow(stroke, pageData, cleanPts) {
   const geom = buildImplicationArrowGeometry(match, { snapAxis: !!state.snapLines });
   const barAStroke = pageData.strokes[match.barAIndex];
   const barBStroke = pageData.strokes[match.barBIndex];
+  let dirtyRect = null;
   if (barAStroke) {
+    dirtyRect = _mergeStrokeIntoDirty(dirtyRect, barAStroke);
     invalidateTilesForStroke(pageData, barAStroke);
     barAStroke.points = buildOpenPolylineStrokePoints(geom.barAEndpoints, 4);
     barAStroke.smoothing = 0;
     barAStroke.isShape = true;
     _invalidateStrokeCaches(barAStroke, pageData);
+    dirtyRect = _mergeStrokeIntoDirty(dirtyRect, barAStroke);
   }
   if (barBStroke) {
+    dirtyRect = _mergeStrokeIntoDirty(dirtyRect, barBStroke);
     invalidateTilesForStroke(pageData, barBStroke);
     barBStroke.points = buildOpenPolylineStrokePoints(geom.barBEndpoints, 4);
     barBStroke.smoothing = 0;
     barBStroke.isShape = true;
     _invalidateStrokeCaches(barBStroke, pageData);
+    dirtyRect = _mergeStrokeIntoDirty(dirtyRect, barBStroke);
   }
   if (pageData.canvas && pageData.ctx) {
-    redrawPageCanvas(pageData);
+    redrawPageCanvas(pageData, state.isDarkMode, dirtyRect ? { dirtyRect } : {});
   }
 
   stroke.points = buildSymmetricArrowHeadPoints(
@@ -340,22 +356,26 @@ function detectArrowTipOnLine(stroke, pageData, cleanPts) {
         dirX = dx / len;
         dirY = dy / len;
       }
+      let dirtyRect = _mergeStrokeIntoDirty(null, shaftStroke);
       invalidateTilesForStroke(pageData, shaftStroke);
       shaftStroke.points = buildOpenPolylineStrokePoints([{ x: tail.x, y: tail.y }, finalEnd], 4);
       shaftStroke.smoothing = 0;
       shaftStroke.isShape = true;
       _invalidateStrokeCaches(shaftStroke, pageData);
+      dirtyRect = _mergeStrokeIntoDirty(dirtyRect, shaftStroke);
       if (pageData.canvas && pageData.ctx) {
-        redrawPageCanvas(pageData);
+        redrawPageCanvas(pageData, state.isDarkMode, dirtyRect ? { dirtyRect } : {});
       }
     } else if (Array.isArray(match.target.smoothedPoints) && match.target.smoothedPoints.length >= 2) {
+      let dirtyRect = _mergeStrokeIntoDirty(null, shaftStroke);
       invalidateTilesForStroke(pageData, shaftStroke);
       shaftStroke.points = match.target.smoothedPoints;
       shaftStroke.smoothing = 0;
       shaftStroke.isShape = true;
       _invalidateStrokeCaches(shaftStroke, pageData);
+      dirtyRect = _mergeStrokeIntoDirty(dirtyRect, shaftStroke);
       if (pageData.canvas && pageData.ctx) {
-        redrawPageCanvas(pageData);
+        redrawPageCanvas(pageData, state.isDarkMode, dirtyRect ? { dirtyRect } : {});
       }
     }
   }
@@ -386,6 +406,7 @@ function detectThreeStrokeArrow(stroke, pageData, cleanPts) {
   let dirX = match.target.dirX;
   let dirY = match.target.dirY;
 
+  let dirtyRect = null;
   if (shaftStroke) {
     if (match.isStraight) {
       if (state.snapLines) {
@@ -399,35 +420,42 @@ function detectThreeStrokeArrow(stroke, pageData, cleanPts) {
         dirX = dx / len;
         dirY = dy / len;
       }
+      dirtyRect = _mergeStrokeIntoDirty(dirtyRect, shaftStroke);
       invalidateTilesForStroke(pageData, shaftStroke);
       shaftStroke.points = buildOpenPolylineStrokePoints([{ x: tail.x, y: tail.y }, finalEnd], 4);
       shaftStroke.smoothing = 0;
       shaftStroke.isShape = true;
       _invalidateStrokeCaches(shaftStroke, pageData);
+      dirtyRect = _mergeStrokeIntoDirty(dirtyRect, shaftStroke);
     } else if (Array.isArray(match.target.smoothedPoints) && match.target.smoothedPoints.length >= 2) {
+      dirtyRect = _mergeStrokeIntoDirty(dirtyRect, shaftStroke);
       invalidateTilesForStroke(pageData, shaftStroke);
       shaftStroke.points = match.target.smoothedPoints;
       shaftStroke.smoothing = 0;
       shaftStroke.isShape = true;
       _invalidateStrokeCaches(shaftStroke, pageData);
+      dirtyRect = _mergeStrokeIntoDirty(dirtyRect, shaftStroke);
     }
   }
 
   const { w1, w2 } = _computeSymmetricArrowWingTips(finalEnd, dirX, dirY, match.wingLen);
   if (wing1Stroke) {
+    dirtyRect = _mergeStrokeIntoDirty(dirtyRect, wing1Stroke);
     invalidateTilesForStroke(pageData, wing1Stroke);
     wing1Stroke.points = buildOpenPolylineStrokePoints([w1, finalEnd], 6);
     wing1Stroke.smoothing = 0;
     wing1Stroke.isShape = true;
     _invalidateStrokeCaches(wing1Stroke, pageData);
+    dirtyRect = _mergeStrokeIntoDirty(dirtyRect, wing1Stroke);
   }
   stroke.points = buildOpenPolylineStrokePoints([finalEnd, w2], 6);
   stroke.smoothing = 0;
   stroke.isShape = true;
   _invalidateStrokeCaches(stroke, pageData);
+  dirtyRect = _mergeStrokeIntoDirty(dirtyRect, stroke);
 
   if (pageData.canvas && pageData.ctx) {
-    redrawPageCanvas(pageData);
+    redrawPageCanvas(pageData, state.isDarkMode, dirtyRect ? { dirtyRect } : {});
   }
   showToast('Forma: Freccia', '➡️');
   triggerSnapAnimation(pageData);
@@ -543,19 +571,22 @@ export function detectReleaseShapeOrSymbol(stroke, pageData, extraStrokes = []) 
     const greekMulti = recognizeGreekMultiStroke(pts, pageData.strokes);
     if (greekMulti) {
       if (Array.isArray(greekMulti.updates) && greekMulti.updates.length > 0) {
+        let dirtyRect = null;
         for (const upd of greekMulti.updates) {
           const targetStroke = pageData.strokes[upd.strokeIndex];
           if (targetStroke && Array.isArray(upd.points)) {
+            dirtyRect = _mergeStrokeIntoDirty(dirtyRect, targetStroke);
             invalidateTilesForStroke(pageData, targetStroke);
             targetStroke.points = upd.points;
             targetStroke.smoothing = 0;
             targetStroke.isShape = true;
             _invalidateStrokeCaches(targetStroke, pageData);
+            dirtyRect = _mergeStrokeIntoDirty(dirtyRect, targetStroke);
           }
         }
-        invalidatePageTiles(pageData, null);
+        invalidatePageTiles(pageData, dirtyRect || null);
         if (pageData.canvas && pageData.ctx) {
-          redrawPageCanvas(pageData);
+          redrawPageCanvas(pageData, state.isDarkMode, dirtyRect ? { dirtyRect } : {});
         }
       }
       stroke.points = greekMulti.points;

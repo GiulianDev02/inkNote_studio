@@ -9,7 +9,7 @@ import { redrawPageCanvas } from '../render/render.js';
 import { clearOverlay, markOverlayDirty } from '../render/canvas-overlay.js';
 import { invalidateStrokeBitmap } from '../render/stroke-cache.js';
 import { invalidateTilesForStroke } from '../ink-engine/tile-cache.js';
-import { getRawStrokeBBox, invalidateStrokeBBox } from '../render/stroke-geometry.js';
+import { getRawStrokeBBox, invalidateStrokeBBox, mergeDirtyBBox } from '../render/stroke-geometry.js';
 import { pushHistory } from '../history/history.js';
 import { scheduleSave } from '../../shared/persistence/autosave.js';
 
@@ -233,7 +233,8 @@ export function checkForScribble(pageData) {
     state.scribbleMode = true;
     state.scribbleTargets = findStrokesIntersectingScribble(pts, pageData);
     _lastScribbleTargetCheckTime = performance.now();
-    redrawPageCanvas(pageData);
+    const dirtyRect = _computeStrokesDirtyRect(state.scribbleTargets);
+    redrawPageCanvas(pageData, state.isDarkMode, dirtyRect ? { dirtyRect } : {});
     clearOverlay(pageData);
     markOverlayDirty(pageData);
     drawScribbleStroke(pageData.overlayCtx, state.currentStroke, overlayDpr);
@@ -245,15 +246,35 @@ export function checkForScribble(pageData) {
     const now = performance.now();
     if (now - _lastScribbleTargetCheckTime < SCRIBBLE_TARGET_INTERVAL_MS) return;
     _lastScribbleTargetCheckTime = now;
+    const prevTargets = state.scribbleTargets;
     const newTargets = findStrokesIntersectingScribble(pts, pageData);
-    if (newTargets.length !== state.scribbleTargets.length) {
+    if (newTargets.length !== prevTargets.length) {
+      const combined = new Set([...prevTargets, ...newTargets]);
+      const dirtyRect = _computeStrokesDirtyRect(Array.from(combined));
       state.scribbleTargets = newTargets;
-      redrawPageCanvas(pageData);
+      redrawPageCanvas(pageData, state.isDarkMode, dirtyRect ? { dirtyRect } : {});
       clearOverlay(pageData);
       markOverlayDirty(pageData);
       drawScribbleStroke(pageData.overlayCtx, state.currentStroke, overlayDpr);
     }
   }
+}
+
+function _computeStrokesDirtyRect(strokes) {
+  if (!Array.isArray(strokes) || strokes.length === 0) return null;
+  let dirty = null;
+  for (let i = 0; i < strokes.length; i++) {
+    const s = strokes[i];
+    if (!s) continue;
+    const raw = getRawStrokeBBox(s);
+    if (!raw) continue;
+    const baseSize = sliderToBaseSize(s.size);
+    const pad = s.tool === 'highlighter'
+      ? Math.max(24, baseSize * 2.5 + 12)
+      : Math.max(20, baseSize * 2.5 + 14);
+    dirty = mergeDirtyBBox(dirty, raw.minX - pad, raw.maxX + pad, raw.minY - pad, raw.maxY + pad);
+  }
+  return dirty;
 }
 
 function pointToSegmentDistSq(px, py, ax, ay, bx, by) {
@@ -274,15 +295,37 @@ function findStrokesIntersectingScribble(scribblePoints, pageData) {
   if (scribblePoints.length === 0 || pageData.strokes.length === 0) return [];
 
   let sbMinX = Infinity, sbMaxX = -Infinity, sbMinY = Infinity, sbMaxY = -Infinity;
-  for (const p of scribblePoints) {
+  for (let i = 0; i < scribblePoints.length; i++) {
+    const p = scribblePoints[i];
     if (p.x < sbMinX) sbMinX = p.x; if (p.x > sbMaxX) sbMaxX = p.x;
     if (p.y < sbMinY) sbMinY = p.y; if (p.y > sbMaxY) sbMaxY = p.y;
   }
   sbMinX -= SCRIBBLE_BBOX_PAD; sbMaxX += SCRIBBLE_BBOX_PAD;
   sbMinY -= SCRIBBLE_BBOX_PAD; sbMaxY += SCRIBBLE_BBOX_PAD;
 
+  const segCount = Math.max(0, scribblePoints.length - 1);
+  const segAX = new Float64Array(segCount);
+  const segAY = new Float64Array(segCount);
+  const segBX = new Float64Array(segCount);
+  const segBY = new Float64Array(segCount);
+  const segMidX = new Float64Array(segCount);
+  const segMidY = new Float64Array(segCount);
+  const segHalfLen = new Float64Array(segCount);
+  for (let i = 0; i < segCount; i++) {
+    const a = scribblePoints[i];
+    const b = scribblePoints[i + 1];
+    segAX[i] = a.x;
+    segAY[i] = a.y;
+    segBX[i] = b.x;
+    segBY[i] = b.y;
+    segMidX[i] = (a.x + b.x) * 0.5;
+    segMidY[i] = (a.y + b.y) * 0.5;
+    segHalfLen[i] = fastHypot(b.x - a.x, b.y - a.y) * 0.5;
+  }
+
   const targets = [];
-  for (const stroke of pageData.strokes) {
+  for (let sIdx = 0; sIdx < pageData.strokes.length; sIdx++) {
+    const stroke = pageData.strokes[sIdx];
     const raw = getRawStrokeBBox(stroke);
     if (!raw) continue;
     if (raw.maxX < sbMinX || raw.minX > sbMaxX || raw.maxY < sbMinY || raw.minY > sbMaxY) continue;
@@ -292,18 +335,16 @@ function findStrokesIntersectingScribble(scribblePoints, pageData) {
     const thresholdSq = threshold * threshold;
 
     let hit = false;
-    for (const sp of stroke.points) {
-      for (let i = 1; i < scribblePoints.length; i++) {
-        const a = scribblePoints[i - 1];
-        const b = scribblePoints[i];
-        const abLen = fastHypot(b.x - a.x, b.y - a.y);
-        const midX = (a.x + b.x) * 0.5;
-        const midY = (a.y + b.y) * 0.5;
-        const quickR = abLen * 0.5 + threshold;
-        const dmx = sp.x - midX, dmy = sp.y - midY;
+    const pts = stroke.points;
+    for (let pIdx = 0; pIdx < pts.length; pIdx++) {
+      const sp = pts[pIdx];
+      for (let i = 0; i < segCount; i++) {
+        const quickR = segHalfLen[i] + threshold;
+        const dmx = sp.x - segMidX[i];
+        const dmy = sp.y - segMidY[i];
         if (dmx * dmx + dmy * dmy > quickR * quickR) continue;
 
-        const dSq = pointToSegmentDistSq(sp.x, sp.y, a.x, a.y, b.x, b.y);
+        const dSq = pointToSegmentDistSq(sp.x, sp.y, segAX[i], segAY[i], segBX[i], segBY[i]);
         if (dSq < thresholdSq) { hit = true; break; }
       }
       if (hit) break;
@@ -318,6 +359,9 @@ export function finalizeScribble(pageData) {
   const targets = findStrokesIntersectingScribble(
     state.currentStroke ? state.currentStroke.points : [], pageData
   );
+  const prevTargets = Array.isArray(state.scribbleTargets) ? state.scribbleTargets : [];
+  const affected = new Set([...prevTargets, ...targets]);
+  const dirtyRect = _computeStrokesDirtyRect(Array.from(affected));
   if (targets.length > 0) {
     for (const t of targets) {
       invalidateStrokeBitmap(t);
@@ -332,7 +376,9 @@ export function finalizeScribble(pageData) {
   state.scribbleTargets = [];
   _lastScribbleTargetCheckTime = 0;
   _lastScribbleCheckTime = 0;
-  redrawPageCanvas(pageData);
+  if (dirtyRect) {
+    redrawPageCanvas(pageData, state.isDarkMode, { dirtyRect });
+  }
   clearOverlay(pageData);
   return true;
 }

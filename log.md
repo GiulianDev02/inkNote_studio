@@ -1,5 +1,10 @@
 # InkNote Studio — Changelog
 
+## v0.6.3 — 2026-12-09
+- **Pagine sempre visibili anche con zoom molto ridotto**: risolto il problema per cui alcune pagine del taccuino potevano apparire nere riducendo molto lo zoom o scorrendo velocemente tra molte pagine contemporaneamente; la resa dei fogli si adatta ora in modo graduale e leggero senza lasciare aree vuote.
+- **Meno consumo di memoria grafica e recupero automatico**: eliminati i livelli grafici superflui pre-allocati sulle pagine non attive e introdotto il ripristino automatico dei fogli se il sistema azzera temporaneamente la memoria grafica.
+- **Interfaccia e strumenti più reattivi**: ridotti i rallentamenti durante il pizzico, lo scorrimento con la rotella e l'uso di gomma, forme, cancellazione a scarabocchio e copia/incolla della selezione.
+
 ## v0.6.2 — 2026-12-09
 - **Accesso Google su app desktop risolto**: il pulsante di login sull'app desktop si apre ora direttamente nel browser di sistema (senza ricaricare l'app dentro una finestra popup bloccata) e completa l'accesso in modo affidabile su Windows e macOS.
 

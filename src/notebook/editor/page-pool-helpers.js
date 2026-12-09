@@ -7,7 +7,7 @@
 
 export const ZOOM_OUT_DPR_THRESHOLD = 0.85;
 export const ZOOM_OUT_MIN_DPR = 0.45;
-export const ZOOM_OUT_MAX_POOL_SLOTS = 12;
+export const ZOOM_OUT_MAX_POOL_SLOTS = 24;
 
 /**
  * Calcola il DPR target di una pagina in base allo zoom e alla visibilità nel viewport.
@@ -18,6 +18,7 @@ export function computePoolTargetDpr({
   deviceDpr = 1,
   scale = 1,
   visible = true,
+  visibleCount = 1,
   maxZoomDprBoost = 1.3,
   maxRenderDpr = 4,
   isIOS = false,
@@ -30,10 +31,15 @@ export function computePoolTargetDpr({
 
   if (safeScale < ZOOM_OUT_DPR_THRESHOLD) {
     const zoomOutFactor = Math.max(0.42, Math.min(1, safeScale * 1.35));
-    const rawZoomOutDpr = Math.max(
+    let rawZoomOutDpr = Math.max(
       ZOOM_OUT_MIN_DPR,
       Math.min(safeDeviceDpr, safeDeviceDpr * zoomOutFactor)
     );
+    if (visibleCount > 14) {
+      rawZoomOutDpr = Math.min(rawZoomOutDpr, ZOOM_OUT_MIN_DPR + 0.10);
+    } else if (visibleCount > 8) {
+      rawZoomOutDpr = Math.min(rawZoomOutDpr, 0.75);
+    }
     return Math.round(rawZoomOutDpr * 20) / 20;
   }
 
@@ -49,7 +55,7 @@ export function computePoolTargetDpr({
 
 /**
  * Calcola il DPR dell'overlay temporaneo della slot.
- * Durante zoom-out spinto limita l'overlay a max 1.0x per dimezzare i buffer GPU inattivi.
+ * Durante zoom-out spinto limita l'overlay a max 0.75x–1.0x per alleggerire i buffer GPU inattivi.
  */
 export function computePoolOverlayDpr({
   pageDpr = 1,
@@ -59,7 +65,8 @@ export function computePoolOverlayDpr({
   const safePageDpr = Math.max(ZOOM_OUT_MIN_DPR, Number.isFinite(pageDpr) ? pageDpr : 1);
   const safeMax = Math.max(ZOOM_OUT_MIN_DPR, Number.isFinite(maxOverlayDpr) ? maxOverlayDpr : 1.5);
   const safeScale = (Number.isFinite(scale) && scale > 0) ? scale : 1;
-  const cap = safeScale < ZOOM_OUT_DPR_THRESHOLD ? Math.min(safeMax, 1.0) : safeMax;
+  const zoomOutCap = safeScale < 0.6 ? 0.75 : 1.0;
+  const cap = safeScale < ZOOM_OUT_DPR_THRESHOLD ? Math.min(safeMax, zoomOutCap) : safeMax;
   return Math.min(safePageDpr, cap);
 }
 

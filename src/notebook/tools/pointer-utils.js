@@ -55,11 +55,15 @@ export function invalidateStrokeRect() {
 }
 
 export function getCanvasRect(canvas) {
+  const winW = typeof window !== 'undefined' ? window.innerWidth : 0;
+  const winH = typeof window !== 'undefined' ? window.innerHeight : 0;
   if (_strokeRect &&
       _strokeRect._cacheCanvas === canvas &&
       _strokeRect._cacheVpScale === viewport.scale &&
       _strokeRect._cacheVpX === viewport.x &&
-      _strokeRect._cacheVpY === viewport.y) {
+      _strokeRect._cacheVpY === viewport.y &&
+      _strokeRect._cacheWinW === winW &&
+      _strokeRect._cacheWinH === winH) {
     return _strokeRect;
   }
   const r = canvas.getBoundingClientRect();
@@ -75,7 +79,9 @@ export function getCanvasRect(canvas) {
     _cacheCanvas: canvas,
     _cacheVpScale: viewport.scale,
     _cacheVpX: viewport.x,
-    _cacheVpY: viewport.y
+    _cacheVpY: viewport.y,
+    _cacheWinW: winW,
+    _cacheWinH: winH
   };
   return _strokeRect;
 }

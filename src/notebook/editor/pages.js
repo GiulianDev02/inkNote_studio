@@ -40,10 +40,13 @@ import {
 } from '../viewport/transform.js';
 import { computeDockTopClearance } from './hud-layout.js';
 import { pagePool } from './page-pool.js';
+import { invalidateStrokeRect } from '../tools/pointer-utils.js';
 import { unpackStrokes } from '../../shared/persistence/serialization.js';
 import { attachLazyStrokes } from '../../shared/persistence/lazy-strokes.js';
 
 let _resolutionRefreshTimer = null;
+let _visibleSlotEnsureTimer = null;
+let _lastVisibleSlotEnsureTs = 0;
 let _viewportResizeObserver = null;
 let _lastVpW = 0;
 let _lastVpH = 0;
@@ -242,6 +245,7 @@ export function installViewportResizeObserver() {
     _lastVpW = newW;
     _lastVpH = newH;
 
+    invalidateStrokeRect();
     invalidateClampCache();
     const c = clampViewport(viewport.x, viewport.y);
     viewport.x = c.x;
@@ -360,7 +364,34 @@ export function cancelPendingPageTimers() {
     clearTimeout(_resolutionRefreshTimer);
     _resolutionRefreshTimer = null;
   }
+  if (_visibleSlotEnsureTimer !== null) {
+    clearTimeout(_visibleSlotEnsureTimer);
+    _visibleSlotEnsureTimer = null;
+  }
   _programmaticScrollUntil = 0;
+}
+
+const VISIBLE_SLOT_ENSURE_THROTTLE_MS = 75;
+
+export function scheduleVisibleSlotEnsure() {
+  if (state.pages.length === 0) return;
+  const now = performance.now();
+  const elapsed = now - _lastVisibleSlotEnsureTs;
+  if (elapsed >= VISIBLE_SLOT_ENSURE_THROTTLE_MS) {
+    if (_visibleSlotEnsureTimer !== null) {
+      clearTimeout(_visibleSlotEnsureTimer);
+      _visibleSlotEnsureTimer = null;
+    }
+    _lastVisibleSlotEnsureTs = now;
+    pagePool.ensureVisibleSlots(state.activePageIndex);
+    return;
+  }
+  if (_visibleSlotEnsureTimer !== null) return;
+  _visibleSlotEnsureTimer = setTimeout(() => {
+    _visibleSlotEnsureTimer = null;
+    _lastVisibleSlotEnsureTs = performance.now();
+    pagePool.ensureVisibleSlots(state.activePageIndex);
+  }, VISIBLE_SLOT_ENSURE_THROTTLE_MS - elapsed);
 }
 
 export function refreshCanvasResolution(force = false) {
@@ -369,7 +400,7 @@ export function refreshCanvasResolution(force = false) {
 
 export function scheduleResolutionRefresh() {
   if (_resolutionRefreshTimer) clearTimeout(_resolutionRefreshTimer);
-  const delay = (viewport.scale || 1) < 0.85 ? 140 : 200;
+  const delay = (viewport.scale || 1) < 0.85 ? 120 : 180;
   _resolutionRefreshTimer = setTimeout(() => {
     _resolutionRefreshTimer = null;
     refreshCanvasResolution(true);

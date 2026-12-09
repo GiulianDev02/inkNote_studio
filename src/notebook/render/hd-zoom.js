@@ -168,7 +168,7 @@ export function acquireHdLiveSurface(page) {
  * Allinea la geometria del canvas HD della slot allo zoom/viewport corrente.
  * Ritorna `{ active: boolean, changed: boolean }`.
  */
-export function syncHdZoomSlotGeometry(slot, page, vpRect, { visible, dpr, force = false } = {}) {
+export function syncHdZoomSlotGeometry(slot, page, vpRect, { visible, dpr, force = false, pageRect: providedPageRect = null } = {}) {
   if (!force && state.isDrawing && page?._hdLiveActive && page === state.currentPageForPointer && slot?.hdRegion) {
     return { active: true, changed: false };
   }
@@ -182,7 +182,7 @@ export function syncHdZoomSlotGeometry(slot, page, vpRect, { visible, dpr, force
   const deviceDpr = state.platform?.dpr || window.devicePixelRatio || 1;
   const scale = viewport?.scale || 1;
   const idealDpr = deviceDpr * scale;
-  const pageRect = page.wrapper.getBoundingClientRect();
+  const pageRect = providedPageRect || page.wrapper.getBoundingClientRect();
 
   if (!force && slot.hdRegion) {
     const vis = computeVisiblePageRect({

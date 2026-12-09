@@ -249,15 +249,30 @@ export function schedulePageTilesInWorker(page, {
   onComplete = null,
   delayMs = 0
 } = {}) {
-  if (!page || !Array.isArray(page.strokes) || page.strokes.length === 0) {
-    if (onComplete) onComplete(page, 0);
-    return;
-  }
-
+  const chainedCompletes = [];
   for (let i = _prewarmQueue.length - 1; i >= 0; i--) {
-    if (_prewarmQueue[i].page === page) {
+    const oldJob = _prewarmQueue[i];
+    if (oldJob.page === page) {
+      if (typeof oldJob.onComplete === 'function') {
+        chainedCompletes.push(oldJob.onComplete);
+      }
       _prewarmQueue.splice(i, 1);
     }
+  }
+  const mergedOnComplete = (chainedCompletes.length > 0 || typeof onComplete === 'function')
+    ? (donePage, appliedCount) => {
+        for (let i = chainedCompletes.length - 1; i >= 0; i--) {
+          try { chainedCompletes[i](donePage, appliedCount); } catch {}
+        }
+        if (typeof onComplete === 'function') {
+          onComplete(donePage, appliedCount);
+        }
+      }
+    : null;
+
+  if (!page || !Array.isArray(page.strokes) || page.strokes.length === 0) {
+    if (mergedOnComplete) mergedOnComplete(page, 0);
+    return;
   }
 
   const renderContext = _getRenderContextSnapshot();
@@ -288,7 +303,7 @@ export function schedulePageTilesInWorker(page, {
   }
 
   if (pendingTiles.length === 0) {
-    if (onComplete) onComplete(page, 0);
+    if (mergedOnComplete) mergedOnComplete(page, 0);
     return;
   }
 
@@ -301,7 +316,7 @@ export function schedulePageTilesInWorker(page, {
     inkDark: !!inkDark,
     cancelGen: _cancelGen,
     onTileBatch,
-    onComplete,
+    onComplete: mergedOnComplete,
     renderContext
   });
 

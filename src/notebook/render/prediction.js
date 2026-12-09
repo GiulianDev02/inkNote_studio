@@ -172,12 +172,72 @@ export function resolvePredictionDpr(opts = null) {
   return _getPredictionDpr(opts?.profile, opts?.caps);
 }
 
+let _sharedPredCanvas = null;
+let _sharedPredCtx = null;
+let _sharedPredDpr = 0;
+let _sharedPredOwnerPage = null;
+
+function _attachPredictionContextLossHandlers(canvas) {
+  if (!canvas || canvas._predCtxLossAttached || typeof canvas.addEventListener !== 'function') return;
+  canvas._predCtxLossAttached = true;
+  canvas.addEventListener('contextlost', (e) => {
+    if (e && typeof e.preventDefault === 'function') e.preventDefault();
+    if (_sharedPredCanvas === canvas) {
+      _sharedPredCtx = null;
+      _sharedPredDpr = 0;
+    }
+    if (_sharedPredOwnerPage && _sharedPredOwnerPage._predCanvas === canvas) {
+      _sharedPredOwnerPage._predCtx = null;
+      _sharedPredOwnerPage._predDpr = 0;
+      _sharedPredOwnerPage._lastPredBBox = null;
+    }
+  }, { passive: false });
+  canvas.addEventListener('contextrestored', () => {
+    const nextCtx = acquirePredictionContext(canvas);
+    if (_sharedPredCanvas === canvas) {
+      _sharedPredCtx = nextCtx;
+    }
+    if (_sharedPredOwnerPage && _sharedPredOwnerPage._predCanvas === canvas) {
+      _sharedPredOwnerPage._predCtx = nextCtx;
+    }
+  });
+}
+
+export function releasePredictionCanvasForPage(pageData) {
+  if (!pageData) return;
+  const c = pageData._predCanvas;
+  if (c) {
+    if (pageData._predCtx && c.width > 0 && c.height > 0) {
+      try {
+        pageData._predCtx.save();
+        pageData._predCtx.setTransform(1, 0, 0, 1, 0, 0);
+        pageData._predCtx.clearRect(0, 0, c.width, c.height);
+        pageData._predCtx.restore();
+      } catch {}
+    }
+    if (c.parentNode && typeof c.parentNode.removeChild === 'function') {
+      try { c.parentNode.removeChild(c); } catch {}
+    }
+  }
+  if (_sharedPredOwnerPage === pageData) {
+    _sharedPredOwnerPage = null;
+  }
+  pageData._predCanvas = null;
+  pageData._predCtx = null;
+  pageData._predDpr = 0;
+  pageData._lastPredBBox = null;
+  pageData._lastPredTipX = NaN;
+  pageData._lastPredTipY = NaN;
+  pageData._lastPredStroke = null;
+}
+
 export function ensurePredictionCanvas(pageData, opts = null) {
   if (!pageData || !pageData.wrapper) return null;
   const dpr = _getPredictionDpr(opts?.profile, opts?.caps);
   const reqW = Math.floor(PAGE_WIDTH * dpr);
   const reqH = Math.floor(PAGE_HEIGHT * dpr);
-  if (pageData._predCanvas) {
+
+  if (pageData._predCanvas && pageData._predCanvas !== _sharedPredCanvas) {
     if ('parentNode' in pageData._predCanvas &&
         pageData._predCanvas.parentNode !== pageData.wrapper &&
         typeof pageData.wrapper.appendChild === 'function') {
@@ -197,14 +257,39 @@ export function ensurePredictionCanvas(pageData, opts = null) {
     }
     return pageData._predCtx;
   }
-  const c = document.createElement('canvas');
-  c.className = 'prediction-canvas';
-  c.width = reqW;
-  c.height = reqH;
-  pageData.wrapper.appendChild(c);
-  pageData._predCanvas = c;
-  pageData._predCtx = acquirePredictionContext(c);
-  pageData._predDpr = dpr;
+
+  if (!_sharedPredCanvas) {
+    _sharedPredCanvas = document.createElement('canvas');
+    _sharedPredCanvas.className = 'prediction-canvas';
+    _attachPredictionContextLossHandlers(_sharedPredCanvas);
+  }
+
+  if (_sharedPredOwnerPage && _sharedPredOwnerPage !== pageData) {
+    releasePredictionCanvasForPage(_sharedPredOwnerPage);
+  }
+
+  if (_sharedPredCanvas.parentNode !== pageData.wrapper &&
+      typeof pageData.wrapper.appendChild === 'function') {
+    pageData.wrapper.appendChild(_sharedPredCanvas);
+  }
+
+  if (_sharedPredDpr !== dpr || _sharedPredCanvas.width !== reqW || _sharedPredCanvas.height !== reqH) {
+    _sharedPredCanvas.width = reqW;
+    _sharedPredCanvas.height = reqH;
+    _sharedPredCtx = acquirePredictionContext(_sharedPredCanvas);
+    _sharedPredDpr = dpr;
+    pageData._lastPredBBox = null;
+    pageData._lastPredTipX = NaN;
+    pageData._lastPredTipY = NaN;
+    pageData._lastPredStroke = null;
+  } else if (!_sharedPredCtx) {
+    _sharedPredCtx = acquirePredictionContext(_sharedPredCanvas);
+  }
+
+  _sharedPredOwnerPage = pageData;
+  pageData._predCanvas = _sharedPredCanvas;
+  pageData._predCtx = _sharedPredCtx;
+  pageData._predDpr = _sharedPredDpr;
   return pageData._predCtx;
 }
 

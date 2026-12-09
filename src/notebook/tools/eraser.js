@@ -359,8 +359,10 @@ function performEraserBatch(pageData, points) {
           Math.min(a.y, b.y) - sPad,
           Math.max(a.y, b.y) + sPad
         );
-        const segLen = Math.hypot(b.x - a.x, b.y - a.y);
-        const steps = segLen > subStep ? Math.ceil(segLen / subStep) : 1;
+        const segDx = b.x - a.x;
+        const segDy = b.y - a.y;
+        const segLenSq = segDx * segDx + segDy * segDy;
+        const steps = segLenSq > subStep * subStep ? Math.ceil(Math.sqrt(segLenSq) / subStep) : 1;
         const pA = a.pressure ?? 0.5;
         const pB = b.pressure ?? 0.5;
         const txA = a.tiltX || 0;
