@@ -140,14 +140,6 @@ export function isPinnedPasteMode() {
   return _pinnedPasteMode && hasLassoClipboard();
 }
 
-export function dismissPinnedPasteBar() {
-  _pinnedPasteMode = false;
-  _pinnedBarAnchor = null;
-  if (!hasLassoSelection()) {
-    hideSelectionMenu();
-  }
-}
-
 function _notifySelectionChanged(activateLasso = false) {
   window.dispatchEvent(new CustomEvent('inknote:selection-changed', {
     detail: { activateLasso }

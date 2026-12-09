@@ -42,7 +42,7 @@ import {
   invalidateStrokePacked,
   setNonEnumerable
 } from '../render/stroke-geometry.js';
-import { invalidateStrokeBitmap, isStrokeCacheable } from '../render/stroke-cache.js';
+import { invalidateStrokeBitmap } from '../render/stroke-cache.js';
 import { invalidatePageTiles, invalidateTilesForStroke } from '../ink-engine/tile-cache.js';
 import {
   isSmoothWorkerAvailable,
@@ -90,6 +90,27 @@ import {
 import { extractPointerEventsBatch } from './raw-pointer-helpers.js';
 
 const _moveBridgeScratch = [];
+
+let _cachedMoveBudget = null;
+let _cachedMoveBudgetProfile = null;
+let _cachedMoveBudgetCaps = null;
+let _cachedMoveBudgetScale = NaN;
+let _cachedMoveBudgetDpr = NaN;
+
+function _getCachedMoveBudget(profile, caps, scale, dpr) {
+  if (!_cachedMoveBudget ||
+      _cachedMoveBudgetProfile !== profile ||
+      _cachedMoveBudgetCaps !== caps ||
+      _cachedMoveBudgetScale !== scale ||
+      _cachedMoveBudgetDpr !== dpr) {
+    _cachedMoveBudget = getAdaptiveSampleBudget({ profile, caps, scale, dpr });
+    _cachedMoveBudgetProfile = profile;
+    _cachedMoveBudgetCaps = caps;
+    _cachedMoveBudgetScale = scale;
+    _cachedMoveBudgetDpr = dpr;
+  }
+  return _cachedMoveBudget;
+}
 
 function _ensureStrokePressureContext(stroke, preloadedParams = null, preloadedCaps = null) {
   const params = preloadedParams || getPressureParams();
@@ -203,6 +224,7 @@ export function beginInkStroke(point, pageData = null) {
     seedLastValidPenPressure(point.pressure);
   }
   const now = performance.now();
+  const startProfile = getDeviceProfile(state.platform?.family);
   const startInkParams = getPressureParams();
   const startCaps = getPenCapabilities();
   const initialPt = {
@@ -210,6 +232,7 @@ export function beginInkStroke(point, pageData = null) {
     tiltX: point.tiltX, tiltY: point.tiltY, speed: 0, pointerType: point.pointerType,
     timeStamp: point.timeStamp || 0
   };
+  const points = [initialPt];
   const pressureSmoother = createPressureSmoother(initialPt.pressure, {
     initialTimeStamp: initialPt.timeStamp,
     dtMsHint: startCaps.pointerMedianDtMs || startCaps.frameMedianDtMs
@@ -219,17 +242,18 @@ export function beginInkStroke(point, pageData = null) {
     dtMsHint: startCaps.pointerMedianDtMs || startCaps.frameMedianDtMs
   });
   const stabilizer = createStrokeStabilizer(initialPt, {
-    platform: state.platform.family,
+    platform: startProfile,
     dtMsHint: startCaps.pointerMedianDtMs || startCaps.frameMedianDtMs
   });
   const pipeline = createLiveInkPipeline({
     initialPoint: point,
-    platform: state.platform.family,
+    platform: startProfile,
     caps: startCaps,
     pointerType: point.pointerType,
     stabilizer,
     pressureSmoother,
-    tiltSmoother
+    tiltSmoother,
+    committedPoints: points
   });
 
   state.currentStroke = {
@@ -258,12 +282,9 @@ export function beginInkStroke(point, pageData = null) {
     _stabilizer: stabilizer,
     _drawnIdx: 0,
     _lastSnapCheck: 0,
-    points: [{
-      x: point.x, y: point.y, pressure: point.pressure,
-      tiltX: point.tiltX, tiltY: point.tiltY, speed: 0, pointerType: point.pointerType,
-      timeStamp: point.timeStamp || 0
-    }]
+    points
   };
+  setNonEnumerable(state.currentStroke, '_deviceProfile', startProfile);
   setNonEnumerable(state.currentStroke, '_pipeline', pipeline);
   setNonEnumerable(state.currentStroke, '_liveMicroSmoothed', false);
   _ensureStrokePressureContext(state.currentStroke, startInkParams, startCaps);
@@ -348,23 +369,26 @@ export function moveInkStroke(pageData, e) {
   if (!state.currentStroke) return;
   const events = extractPointerEventsBatch(e);
 
-  let cachedProfile = null;
+  let cachedProfile = state.currentStroke._deviceProfile || null;
   let cachedCaps = null;
   let cachedPressureCtx = null;
 
   if (events.length > 0) {
-    cachedProfile = getDeviceProfile(state.platform?.family);
+    if (!cachedProfile) {
+      cachedProfile = getDeviceProfile(state.platform?.family);
+      setNonEnumerable(state.currentStroke, '_deviceProfile', cachedProfile);
+    }
     cachedCaps = getPenCapabilities();
     const zoomMinDist = getZoomAwareDedupMinDistPx(cachedProfile, {
       refreshTier: cachedCaps.refreshTier,
       scale: viewport.scale
     });
-    const budget = getAdaptiveSampleBudget({
-      profile: cachedProfile,
-      caps: cachedCaps,
-      scale: viewport.scale,
-      dpr: pageData?.dpr || state.platform?.dpr || 1
-    });
+    const budget = _getCachedMoveBudget(
+      cachedProfile,
+      cachedCaps,
+      viewport.scale,
+      pageData?.dpr || state.platform?.dpr || 1
+    );
     const stabLevel = state.currentStroke.stabilization != null
       ? state.currentStroke.stabilization
       : (state.stabilization ?? 0.30);
@@ -485,7 +509,6 @@ export function endInkStroke(pageData) {
     if (stroke._pipeline.hasLiveMicroSmoothed()) {
       setNonEnumerable(stroke, '_liveMicroSmoothed', true);
     }
-    setNonEnumerable(stroke, '_soaBuffer', stroke._pipeline.soa.exportPackedData());
     setNonEnumerable(stroke, '_pipeline', null);
   } else if (stroke.lazyString && pts.length >= 2 && stroke._stabilizer && typeof stroke._stabilizer.flushTail === 'function') {
     const tailPts = stroke._stabilizer.flushTail({
@@ -555,15 +578,6 @@ export function endInkStroke(pageData) {
   state.currentStroke = null;
 
   const prewarmInkDark = isPaperDark(state.isDarkMode, state.paperColor);
-  let hasCacheableNewStroke = isStrokeCacheable(stroke);
-  if (!hasCacheableNewStroke) {
-    for (let i = 0; i < extraStrokes.length; i++) {
-      if (isStrokeCacheable(extraStrokes[i])) {
-        hasCacheableNewStroke = true;
-        break;
-      }
-    }
-  }
 
   const scheduleTileRebuild = (targetInkDark) => {
     const hd = pageData._hdRegion;
@@ -611,16 +625,14 @@ export function endInkStroke(pageData) {
           }
         }
       }
-      if (hasCacheableNewStroke) {
-        scheduleTileRebuild(isPaperDark(state.isDarkMode, state.paperColor));
-      }
+      scheduleTileRebuild(isPaperDark(state.isDarkMode, state.paperColor));
     }).catch(() => {
       setNonEnumerable(stroke, '_postSmoothPending', false);
-      if (hasCacheableNewStroke && pageData && Array.isArray(pageData.strokes) && pageData.strokes.includes(stroke)) {
+      if (pageData && Array.isArray(pageData.strokes) && pageData.strokes.includes(stroke)) {
         scheduleTileRebuild(isPaperDark(state.isDarkMode, state.paperColor));
       }
     });
-  } else if (hasCacheableNewStroke) {
+  } else {
     scheduleTileRebuild(prewarmInkDark);
   }
 

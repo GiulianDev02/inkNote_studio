@@ -466,8 +466,6 @@ function _tryHideMenu(menu) {
 // MENU CONTESTUALE
 // ============================================================
 
-export function getMainMenu() { return _mainMenu; }
-
 export function setMainMenu(menu, opts = {}) {
   _setMainMenu(menu, opts);
 }
@@ -1527,28 +1525,6 @@ export function toggleSnapGreekLetters() {
   applySnapTogglesToUI();
 }
 
-export function toggleSnapShapes() {
-  const s = getToolbarSettings();
-  const next = !(
-    s.snapCircles ||
-    s.snapRectangles ||
-    s.snapTriangles ||
-    s.snapArrows ||
-    s.snapMathSymbols ||
-    s.snapGreekLetters
-  );
-  updateToolbarSettings({
-    snapShapes: next,
-    snapCircles: next,
-    snapRectangles: next,
-    snapTriangles: next,
-    snapArrows: next,
-    snapMathSymbols: next,
-    snapGreekLetters: next
-  });
-  applySnapTogglesToUI();
-}
-
 export function setLineAngleOrigin(origin) {
   const next = origin === 'y' ? 'y' : 'x';
   if (getToolbarSettings().lineAngleOrigin === next) return;
@@ -2517,15 +2493,6 @@ const _colorPopover = createColorPopoverController({
   closeAllEditorMenus
 });
 
-export function showColorPickerPopover(triggerEl = null) {
-  if (state.activeTool === 'eraser') return;
-  _colorPopover.show(triggerEl);
-}
-
-export function repositionColorPickerPopover() {
-  _colorPopover.reposition();
-}
-
 export function repositionEditorPopovers() {
   _colorPopover.reposition();
   _repositionToolConfigPopover();
@@ -2568,9 +2535,4 @@ export function initCompactFullscreenSync() {
     }
     setTimeout(() => window.dispatchEvent(new Event('resize')), 50);
   });
-}
-
-export function toggleTheme() {
-  const next = state.isDarkMode ? 'light' : 'dark';
-  updateSettings({ theme: next });
 }

@@ -1,33 +1,13 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { createStrokeSoABuffer, SOA_FLAG_PRESSURE_FALLBACK } from './stroke-buffer.js';
 import {
   canCollapseCollinearSample,
   refineMidpointWithMicroGaussian,
   createLiveInkPipeline
 } from './live-pipeline.js';
 
-describe('ink-engine: TypedArray SoA buffer + adaptive decimation + 1-point sliding antitremor', () => {
-  it('stores and grows compact TypedArray SoA stroke samples with zero object churn', () => {
-    const soa = createStrokeSoABuffer(16);
-    for (let i = 0; i < 40; i++) {
-      soa.push(i * 2.5, i * 1.25, 0.3 + i * 0.01, 5, -3, 1.5, 1000 + i * 8, i === 0 ? SOA_FLAG_PRESSURE_FALLBACK : 0);
-    }
-    assert.equal(soa.getLength(), 40);
-    assert.ok(soa.getCapacity() >= 40);
-
-    soa.setPressureAt(0, 0.42, true);
-    const p0 = soa.toPointObject(0, 'pen');
-    assert.ok(Math.abs(p0.pressure - 0.42) < 1e-6);
-    assert.ok(Math.abs(p0.x - 0) < 1e-6);
-
-    const packed = soa.exportPackedData();
-    assert.equal(packed.count, 40);
-    assert.ok(packed.x instanceof Float32Array && packed.x.length === 40);
-    assert.ok(packed.timeStamp instanceof Float64Array && packed.timeStamp.length === 40);
-  });
-
+describe('ink-engine: adaptive decimation + 1-point sliding antitremor', () => {
   it('collapses redundant collinear samples while preserving corners, pressure swells, and tilt transitions', () => {
     const budget = {
       collinearTolPagePx: 0.25,
@@ -78,8 +58,8 @@ describe('ink-engine: TypedArray SoA buffer + adaptive decimation + 1-point slid
     const p0 = { x: 20, y: 20, pressure: 0.45, tiltX: 0, tiltY: 0, pointerType: 'pen', timeStamp: 1000 };
 
     // 0% bypass: immediate commit, zero lookahead
-    const bypassPipe = createLiveInkPipeline({ initialPoint: p0, platform: 'desktop' });
-    const bypassPts = [p0];
+    const bypassPts = [{ ...p0 }];
+    const bypassPipe = createLiveInkPipeline({ initialPoint: p0, platform: 'desktop', committedPoints: bypassPts });
     for (let i = 1; i <= 10; i++) {
       const c = bypassPipe.ingestFilteredSample(
         { x: 20 + i * 4, y: 20 + i * 2, pressure: 0.45, tiltX: 0, tiltY: 0, pointerType: 'pen', timeStamp: 1000 + i * 8.33 },
@@ -90,14 +70,16 @@ describe('ink-engine: TypedArray SoA buffer + adaptive decimation + 1-point slid
     }
     assert.equal(bypassPipe.hasLookahead(), false);
     assert.equal(bypassPts.length, 11);
+    assert.equal(bypassPipe.getStats().committedCount, 11);
 
     // 30% stabilized straight stroke at dense 240Hz: 1-point lookahead bridge + major collinear point reduction
+    const committedPts = [{ ...p0 }];
     const pipe30 = createLiveInkPipeline({
       initialPoint: p0,
       platform: 'android',
-      caps: { perfTier: 'low', refreshTier: 'standard', hasDynamicPressure: true, hasTilt: false }
+      caps: { perfTier: 'low', refreshTier: 'standard', hasDynamicPressure: true, hasTilt: false },
+      committedPoints: committedPts
     });
-    const committedPts = [p0];
     const bridgeScratch = [];
     for (let i = 1; i <= 40; i++) {
       const c = pipe30.ingestFilteredSample(
@@ -117,6 +99,23 @@ describe('ink-engine: TypedArray SoA buffer + adaptive decimation + 1-point slid
     const stats = pipe30.getStats();
     assert.ok(stats.droppedCollinearCount >= 15, `expected substantial collinear decimation, got ${stats.droppedCollinearCount}`);
     assert.ok(committedPts.length < 28, `expected <= 27 stored points vs 41 raw, got ${committedPts.length}`);
-    assert.equal(pipe30.soa.getLength(), committedPts.length);
+    assert.equal(stats.committedCount, committedPts.length);
+  });
+
+  it('supports standalone mode without committedPoints array and handles flushPending with lazyString', () => {
+    const p0 = { x: 10, y: 10, pressure: 0.5, tiltX: 0, tiltY: 0, pointerType: 'pen', timeStamp: 1000 };
+    const pipe = createLiveInkPipeline({ initialPoint: p0, platform: 'desktop' });
+    let count = 1;
+    for (let i = 1; i <= 12; i++) {
+      const c = pipe.ingestFilteredSample(
+        { x: 10 + i * 12, y: 10 + i * 4, pressure: 0.5, tiltX: 0, tiltY: 0, pointerType: 'pen', timeStamp: 1000 + i * 8 },
+        { stabilization: 0.50, lazyString: true, scale: 1.0, dpr: 1.0 }
+      );
+      if (c) count++;
+    }
+    const flushed = pipe.flushPending({ lazyString: true, stabilization: 0.50, scale: 1.0 });
+    count += flushed.length;
+    assert.equal(pipe.getStats().committedCount, count);
+    assert.ok(count >= 4);
   });
 });

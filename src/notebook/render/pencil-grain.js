@@ -38,8 +38,8 @@ let _pLeftY = new Float32Array(_pContourCap);
 let _pRightX = new Float32Array(_pContourCap);
 let _pRightY = new Float32Array(_pContourCap);
 
-let _bandCap = [1024, 1024, 1024];
-let _bandBuf = [
+const _bandCap = [1024, 1024, 1024];
+const _bandBuf = [
   new Float32Array(_bandCap[0]),
   new Float32Array(_bandCap[1]),
   new Float32Array(_bandCap[2])
@@ -92,7 +92,7 @@ function _ensurePContourCap(m) {
 }
 
 function _pushBandRect(band, x, y, w, h) {
-  let len = _bandLen[band];
+  const len = _bandLen[band];
   if (len + 4 > _bandCap[band]) {
     const nextCap = _bandCap[band] * 2;
     const nextArr = new Float32Array(nextCap);

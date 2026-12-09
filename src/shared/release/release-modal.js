@@ -387,7 +387,3 @@ export function openReleaseModal() {
   _syncBugPanelVisibility();
   ctrl.open();
 }
-
-export function closeReleaseModal() {
-  _modalCtrl?.close('programmatic');
-}

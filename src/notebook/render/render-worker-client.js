@@ -11,23 +11,13 @@
 import RenderWorker from './render.worker.js?worker&inline';
 import { state, viewport } from '../../shared/core/state.js';
 import { getDeviceProfile, getPenCapabilities } from '../platform/profiles/index.js';
-import { isPaperDark, sliderToBaseSize, PAGE_WIDTH, PAGE_HEIGHT } from './canvas-helpers.js';
-import { getRawStrokeBBox } from './stroke-geometry.js';
-import { doesBBoxOverlapHdRegion } from './hd-zoom-helpers.js';
+import { isPaperDark, PAGE_WIDTH, PAGE_HEIGHT } from './canvas-helpers.js';
 import {
   isWorkerOffscreenSupported,
   createCanvasSurface,
   releaseCanvasSurface
 } from './canvas-factory.js';
-import {
-  computeStrokeBitmapSpec,
-  serializeStrokeForRenderWorker,
-  renderStrokeOntoSurface
-} from './stroke-bitmap-core.js';
-import {
-  installStrokeBitmapEntry,
-  shouldPrewarmStrokeInWorker
-} from './stroke-cache.js';
+import { serializeStrokeForRenderWorker } from './stroke-bitmap-core.js';
 import { planVisibleTiles } from '../ink-engine/tile-math.js';
 import {
   getTileRevisionTokens,
@@ -35,8 +25,6 @@ import {
   shouldRenderTileInWorker
 } from '../ink-engine/tile-cache.js';
 import { collectTileStrokes } from '../ink-engine/tile-renderer.js';
-
-export { shouldPrewarmStrokeInWorker };
 import { normalizeSmoothingAlgorithm, DEFAULT_SMOOTHING_ALGORITHM } from '../tools/filters/post-smoothing.js';
 import { paintLibraryThumbnailOntoSurface } from '../../library/library-thumbnail-core.js';
 
@@ -46,7 +34,6 @@ function _getStrokeSmoothness(stroke, fallback = 0) {
 
 // Micro-batch piccoli: su Surface Go 1 permette di interrompere il background
 // nel giro di pochi millisecondi se l'utente tocca il foglio con la stilo.
-const PREWARM_BATCH_SIZE = 6;
 const TILE_PREWARM_BATCH_SIZE = 4;
 const RESUME_DELAY_MS = 180;
 
@@ -318,48 +305,6 @@ export function schedulePageTilesInWorker(page, {
   _enqueuePrewarmTimer(delayMs);
 }
 
-/**
- * Accoda il pre-warm dei tratti pesanti di una pagina (o post-zoom) nel Worker.
- * Quando tutti i batch della pagina sono pronti (e la pagina non è diventata visibile
- * nel frattempo con invalidazione), invoca `onComplete(page, appliedCount)`.
- */
-export function schedulePagePrewarmInWorker(page, {
-  dpr = page?.dpr || 1,
-  hdRegion = page?._hdRegion || null,
-  inkDark = isPaperDark(state.isDarkMode, state.paperColor),
-  onComplete = null,
-  delayMs = 0
-} = {}) {
-  if (!page || !Array.isArray(page.strokes) || page.strokes.length === 0) {
-    if (onComplete) onComplete(page, 0);
-    return;
-  }
-
-  // Rimuovi eventuale job già in coda per la stessa pagina
-  for (let i = _prewarmQueue.length - 1; i >= 0; i--) {
-    if (_prewarmQueue[i].page === page) {
-      _prewarmQueue.splice(i, 1);
-    }
-  }
-
-  const normalizedHdRegion = (hdRegion && hdRegion.dpr > dpr && hdRegion.w > 0 && hdRegion.h > 0)
-    ? { x: hdRegion.x, y: hdRegion.y, w: hdRegion.w, h: hdRegion.h, dpr: hdRegion.dpr }
-    : null;
-
-  _prewarmQueue.push({
-    kind: 'strokes',
-    page,
-    dpr,
-    hdRegion: normalizedHdRegion,
-    inkDark: !!inkDark,
-    cancelGen: _cancelGen,
-    onComplete,
-    renderContext: _getRenderContextSnapshot()
-  });
-
-  _enqueuePrewarmTimer(delayMs);
-}
-
 async function _processTileJobBatch(job) {
   const { page, dpr, tiles, inkDark, renderContext } = job;
   const tasks = [];
@@ -490,75 +435,7 @@ async function _drainPrewarmQueue() {
         }
         continue;
       }
-
-      const { page, dpr, hdRegion, inkDark, renderContext } = job;
-      const defaultSmooth = renderContext.defaultSmoothing;
-      const defaultAlgo = renderContext.defaultSmoothingAlgorithm || DEFAULT_SMOOTHING_ALGORITHM;
-      const batchTasks = [];
-      const strokeRefs = [];
-
-      for (let i = 0; i < page.strokes.length && batchTasks.length < PREWARM_BATCH_SIZE; i++) {
-        const stroke = page.strokes[i];
-        const smooth = _getStrokeSmoothness(stroke, defaultSmooth);
-        let targetDpr = dpr;
-        if (hdRegion && hdRegion.dpr > dpr) {
-          const raw = getRawStrokeBBox(stroke);
-          const pad = Math.max(24, sliderToBaseSize(stroke.size) * 3 + 12);
-          if (raw && doesBBoxOverlapHdRegion(raw, hdRegion, pad)) {
-            targetDpr = hdRegion.dpr;
-          }
-        }
-        if (!shouldPrewarmStrokeInWorker(stroke, targetDpr, inkDark, smooth, defaultAlgo)) continue;
-        const spec = computeStrokeBitmapSpec(stroke, targetDpr, inkDark, smooth, defaultAlgo);
-        if (!spec) continue;
-        const serialized = serializeStrokeForRenderWorker(stroke);
-        if (!serialized) continue;
-        batchTasks.push({ idx: batchTasks.length, stroke: serialized, spec });
-        strokeRefs.push(stroke);
-      }
-
-      if (batchTasks.length === 0) {
-        _prewarmQueue.shift();
-        if (job.onComplete) job.onComplete(page, job._applied || 0);
-        continue;
-      }
-
-      const expectedGen = _prewarmGen;
-      const results = await _callWorker('renderStrokeBitmaps', {
-        tasks: batchTasks,
-        renderContext
-      });
-
-      if (!Array.isArray(results)) {
-        // Fallback o worker disabilitato
-        _prewarmQueue.shift();
-        if (job.onComplete) job.onComplete(page, job._applied || 0);
-        continue;
-      }
-
-      if (_pausedForDrawing || expectedGen !== _prewarmGen) {
-        _releaseResultBitmaps(results);
-        break;
-      }
-
-      let applied = 0;
-      for (let r = 0; r < results.length; r++) {
-        const res = results[r];
-        const targetStroke = res && strokeRefs[res.idx];
-        if (!targetStroke || !res.bitmap || !res.spec) {
-          if (res?.bitmap) releaseCanvasSurface(res.bitmap);
-          continue;
-        }
-        const installed = installStrokeBitmapEntry(targetStroke, res.bitmap, res.spec);
-        if (installed) applied++;
-      }
-      job._applied = (job._applied || 0) + applied;
-
-      // Se tutti i tratti di questa pagina sono ora cachati (o nulla più resta), chiudi il job
-      if (applied === 0) {
-        _prewarmQueue.shift();
-        if (job.onComplete) job.onComplete(page, job._applied);
-      }
+      _prewarmQueue.shift();
     }
   } catch {
     // Silenzioso: se il worker fallisce, le callback vengono drenate e il main thread renderizza comunque
@@ -622,21 +499,4 @@ export function terminateRenderWorker() {
     for (const p of _pending.values()) p.reject(new Error('render worker terminated'));
     _pending.clear();
   }
-}
-
-/**
- * Helper puro utile anche nei test per verificare se un singolo tratto può essere rasterizzato
- * con lo stesso renderer su una superficie qualsiasi.
- */
-export function buildSingleStrokeSurfaceFallback(stroke, dpr, isDark, smoothness, renderContext = null) {
-  const spec = computeStrokeBitmapSpec(stroke, dpr, isDark, smoothness);
-  if (!spec) return null;
-  const surface = createCanvasSurface(spec.pxW, spec.pxH);
-  if (!surface) return null;
-  const ok = renderStrokeOntoSurface(surface, stroke, spec, renderContext);
-  if (!ok) {
-    releaseCanvasSurface(surface);
-    return null;
-  }
-  return { surface, spec };
 }

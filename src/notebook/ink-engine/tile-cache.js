@@ -111,14 +111,6 @@ export function ensurePageTileMeta(pageData) {
   return meta;
 }
 
-export function syncPageTileStrokesTracking(pageData) {
-  if (!pageData || typeof pageData !== 'object') return;
-  const meta = ensurePageTileMeta(pageData);
-  if (!meta) return;
-  meta.strokesRef = Array.isArray(pageData.strokes) ? pageData.strokes : null;
-  meta.strokesLen = meta.strokesRef ? meta.strokesRef.length : 0;
-}
-
 export function getTileRevisionTokens(pageData, tx, ty) {
   const meta = ensurePageTileMeta(pageData);
   if (!meta) return { pageRev: 0, tileRev: 0 };

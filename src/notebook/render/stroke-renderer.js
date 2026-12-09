@@ -327,7 +327,7 @@ export function renderStrokeDot(ctx, dpr, stroke, inkDark, {
     ctx.globalAlpha = opacity;
     const baseSize = sliderToBaseSize(stroke.size);
     const inkParams = stroke.inkParams || LEGACY_PRESSURE_PARAMS;
-    const minRenderWidth = getDeviceProfile(state.platform?.family).pressure.minRenderWidthPx;
+    const minRenderWidth = (stroke?._deviceProfile || getDeviceProfile(state.platform?.family)).pressure.minRenderWidthPx;
     const minDotWidth = Math.max(minRenderWidth, 0.72);
     const w = Math.max(minDotWidth, computeStrokeWidth(stroke.tool, stroke.size, pt.pressure, getTiltNorm(pt), getSpeedNorm(pt), 1.0, baseSize, inkParams));
     ctx.beginPath(); ctx.arc(pt.x, pt.y, w / 2, 0, Math.PI * 2); ctx.fill();
@@ -457,7 +457,8 @@ export function computeFullStrokePointsAndWidths(
   opts = null
 ) {
   const pts = stroke?.points || [];
-  const profile = getDeviceProfile(platformFamily);
+  const profile = opts?.profile ||
+    ((platformFamily === state.platform?.family && stroke?._deviceProfile) ? stroke._deviceProfile : getDeviceProfile(platformFamily));
   const resolvedPlatform = profile.family;
   const minRenderWidth = profile.pressure.minRenderWidthPx;
   const nibMinSpan = profile.rendering.nibTangentMinSpanPx || 0;
@@ -850,7 +851,7 @@ export function drawIncrementalBatch(ctx, stroke, fromIdx, dpr = 1, offsetX = 0,
     return;
   }
 
-  const profile = getDeviceProfile(state.platform?.family);
+  const profile = stroke?._deviceProfile || getDeviceProfile(state.platform?.family);
   const minRenderWidth = profile.pressure.minRenderWidthPx;
   const nibMinSpan = profile.rendering.nibTangentMinSpanPx || 0;
 

@@ -98,14 +98,6 @@ function _refreshActiveModal() {
   }
 }
 
-export function getUnreadTransfersCount() {
-  return _incomingTransfers.length;
-}
-
-export function getCurrentSharingProfile() {
-  return _profile;
-}
-
 export async function copyMyInviteLink() {
   return copyInviteLinkForHandle(_profile?.handle || '');
 }

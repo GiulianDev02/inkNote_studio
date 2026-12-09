@@ -7,7 +7,6 @@
  *   - Miniature Pagina 1 per la libreria
  */
 
-import { renderStrokeOntoSurface } from './stroke-bitmap-core.js';
 import { renderTileLayersToSurfaces } from '../ink-engine/tile-renderer.js';
 import { computePostSmoothedPoints, normalizeSmoothingAlgorithm } from '../tools/filters/post-smoothing.js';
 import {
@@ -160,30 +159,6 @@ self.onmessage = async (e) => {
           hlBitmap,
           hlLayerAlpha: rendered.hlLayerAlpha || 0
         });
-      }
-
-      self.postMessage({ id, ok: true, result: results }, transfer);
-      return;
-    }
-
-    if (type === 'renderStrokeBitmaps') {
-      const { tasks = [], renderContext = null } = e.data;
-      const results = [];
-      const transfer = [];
-
-      for (let i = 0; i < tasks.length; i++) {
-        const task = tasks[i];
-        if (!task || !task.stroke || !task.spec) continue;
-        const surface = _ensureOffscreen(task.spec.pxW, task.spec.pxH);
-        const ok = renderStrokeOntoSurface(surface, task.stroke, task.spec, renderContext);
-        if (!ok) continue;
-        const bitmap = await _exportBitmap(surface);
-        results.push({
-          idx: task.idx,
-          spec: task.spec,
-          bitmap
-        });
-        transfer.push(bitmap);
       }
 
       self.postMessage({ id, ok: true, result: results }, transfer);

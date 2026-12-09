@@ -635,8 +635,6 @@ export function detectReleaseShapeOrSymbol(stroke, pageData, extraStrokes = []) 
   return false;
 }
 
-export const detectAndSnapShape = detectReleaseShapeOrSymbol;
-
 function triggerSnapAnimation(pageData) {
   if (!pageData?.wrapper) return;
   pageData.wrapper.classList.add('shape-snapped');

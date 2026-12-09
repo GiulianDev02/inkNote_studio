@@ -31,14 +31,6 @@ export function getTauriInvoke(win = typeof window !== 'undefined' ? window : nu
   return null;
 }
 
-export async function tauriInvoke(cmd, args = undefined, options = undefined, win = undefined) {
-  const invoke = getTauriInvoke(win);
-  if (!invoke) {
-    throw new Error('Bridge desktop Tauri non disponibile');
-  }
-  return invoke(cmd, args, options);
-}
-
 export async function normalizeExportBytes(data) {
   if (data instanceof Uint8Array) {
     return data;

@@ -169,14 +169,3 @@ export function initTabSync(handlers = {}) {
 export function broadcastTabEvent(type, payload = {}) {
   return _getDefaultController().broadcast(type, payload);
 }
-
-export function getTabId() {
-  return _getDefaultController().tabId;
-}
-
-export function destroyTabSync() {
-  if (_defaultController) {
-    _defaultController.destroy();
-    _defaultController = null;
-  }
-}

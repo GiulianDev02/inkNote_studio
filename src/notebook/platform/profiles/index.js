@@ -33,6 +33,9 @@ export function resolveProfileFamily(familyOrPlatform) {
  * Restituisce il profilo associato alla famiglia richiesta (default `'desktop'`).
  */
 export function getDeviceProfile(familyOrPlatform = 'desktop') {
+  if (familyOrPlatform && typeof familyOrPlatform === 'object' && familyOrPlatform.stabilizer && familyOrPlatform.family) {
+    return familyOrPlatform;
+  }
   const key = resolveProfileFamily(familyOrPlatform);
   return PROFILES[key] || desktopProfile;
 }
@@ -80,10 +83,6 @@ export function recordDisplayFrameInterval(dtMs) {
 
 export function getPenCapabilities(opts) {
   return _penCapabilityTracker.getSnapshot(opts);
-}
-
-export function resetPenCapabilities() {
-  _penCapabilityTracker.reset();
 }
 
 export {

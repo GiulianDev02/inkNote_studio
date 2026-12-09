@@ -859,9 +859,3 @@ function hidePullIndicator() {
   ind.classList.add('hidden');
   ind.classList.remove('flex');
 }
-
-// ============================================================
-// TOGGLE FINGER WRITING
-// ============================================================
-
-export function toggleFingerWriting() {}

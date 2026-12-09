@@ -257,11 +257,3 @@ export function openHelpModal({ tab = 'guide' } = {}) {
 export function closeShortcutsModal() {
   _modalCtrl?.close('programmatic');
 }
-
-export function toggleShortcutsModal({ tab = 'shortcuts' } = {}) {
-  if (isShortcutsModalOpen()) {
-    closeShortcutsModal();
-  } else {
-    openShortcutsModal({ tab });
-  }
-}

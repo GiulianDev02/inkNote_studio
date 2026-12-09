@@ -3,13 +3,6 @@ import assert from 'node:assert/strict';
 
 import { state } from '../../shared/core/state.js';
 import { PAGE_WIDTH, PAGE_HEIGHT } from './canvas-helpers.js';
-import { setNonEnumerable } from './stroke-geometry.js';
-import {
-  installStrokeBitmapEntry,
-  invalidateStrokeBitmap,
-  shouldPrewarmStrokeInWorker
-} from './stroke-cache.js';
-import { computeStrokeBitmapSpec } from './stroke-bitmap-core.js';
 import {
   getTileRevisionTokens,
   installCachedTile,
@@ -71,28 +64,7 @@ function createMockMainCtx() {
   };
 }
 
-describe('deferred _cacheCanvas & tile-cache skipCacheBuild', () => {
-  it('skips pending post-smooth strokes in shouldPrewarmStrokeInWorker until ready and cached', () => {
-    const shortStroke = { tool: 'pen', size: 3, points: makePoints(5) };
-    assert.equal(shouldPrewarmStrokeInWorker(shortStroke, 1, false, 0, 'auto'), false);
-
-    const pendingStroke = { tool: 'pen', size: 3, smoothing: 0.3, points: makePoints(14) };
-    setNonEnumerable(pendingStroke, '_postSmoothPending', true);
-    assert.equal(shouldPrewarmStrokeInWorker(pendingStroke, 1, false, 0.3, 'auto'), false);
-
-    setNonEnumerable(pendingStroke, '_postSmoothPending', false);
-    assert.equal(shouldPrewarmStrokeInWorker(pendingStroke, 1, false, 0.3, 'auto'), true);
-
-    const spec = computeStrokeBitmapSpec(pendingStroke, 1, false, 0.3, 'auto');
-    assert.ok(spec);
-    const fakeBitmap = { width: spec.pxW, height: spec.pxH, close() {} };
-    installStrokeBitmapEntry(pendingStroke, fakeBitmap, spec);
-    assert.equal(shouldPrewarmStrokeInWorker(pendingStroke, 1, false, 0.3, 'auto'), false);
-
-    invalidateStrokeBitmap(pendingStroke);
-    assert.equal(shouldPrewarmStrokeInWorker(pendingStroke, 1, false, 0.3, 'auto'), true);
-  });
-
+describe('tile-cache & skipCacheBuild', () => {
   it('draws via renderFullStroke without allocating _cacheCanvas when skipCacheBuild=true and reuses cached tiles', () => {
     const prevShowRuled = state.paperType;
     clearTileCache();

@@ -1,26 +1,22 @@
 /**
  * @module notebook/ink-engine/live-pipeline
  *
- * Step 1 della nuova pipeline di scrittura (`v0.6.0`):
+ * Step 1 della pipeline di scrittura (`v0.6.0`):
  *   1. Cattura campioni con budget adattivo per piattaforma (`iOS`, `Android`, `Surface/Desktop`),
  *      risoluzione fisica (`dpr * scale`) e fascia prestazionale (`perfTier`).
  *   2. Finestra scorrevole a ritardo di 1 solo punto (`lookahead`) quando attiva la stabilizzazione:
- *      - mantiene la punta immediata visibile sul layer di predizione (`getBridgePointsInto`)
+ *      - mantiene la punta immediata visibile sul layer di predizione (`fillBridgePoints`)
  *      - applica al punto in uscita dalla punta il filtro `One Euro 2D FOH` + micro-gaussiano
  *        live a 3 tap con protezione angoli, eliminando lo scatto al `pointerup`
  *      - esegue decimazione collineare online O(1) sui punti ancora non committati, salvando
  *        solo i punti necessari per geometria, pressione e inclinazione.
- *   3. Backing su buffer compatto `TypedArray` SoA (`stroke-buffer.js`) a zero allocazioni.
+ *   3. Legge direttamente i punti committati (`committedPoints` / stato leggero di coda)
+ *      senza duplicare buffer `TypedArray` paralleli a fine tratto.
  */
 
 import { getAdaptiveSampleBudget } from '../platform/profiles/capabilities.js';
 import { createStrokeStabilizer } from '../tools/filters/live-stabilizer.js';
 import { createPressureSmoother, createTiltSmoother } from '../tools/ink/pen-style.js';
-import {
-  createStrokeSoABuffer,
-  SOA_FLAG_MICRO_SMOOTHED,
-  SOA_FLAG_PRESSURE_FALLBACK
-} from './stroke-buffer.js';
 
 function _clamp(val, min, max) {
   return val < min ? min : (val > max ? max : val);
@@ -143,6 +139,17 @@ export function refineMidpointWithMicroGaussian(prev, mid, next, {
   return true;
 }
 
+function _copyPointFields(dst, src) {
+  dst.x = src.x;
+  dst.y = src.y;
+  dst.pressure = src.pressure;
+  dst.tiltX = src.tiltX || 0;
+  dst.tiltY = src.tiltY || 0;
+  dst.speed = src.speed || 0;
+  dst.timeStamp = src.timeStamp || 0;
+  dst.isSyntheticFallback = Boolean(src.isSyntheticFallback || src._pressureFallback);
+}
+
 export function createLiveInkPipeline({
   initialPoint,
   platform = 'desktop',
@@ -151,7 +158,8 @@ export function createLiveInkPipeline({
   pointerType = 'pen',
   stabilizer = null,
   pressureSmoother = null,
-  tiltSmoother = null
+  tiltSmoother = null,
+  committedPoints = null
 } = {}) {
   if (!initialPoint) {
     throw new Error('createLiveInkPipeline requires an initialPoint');
@@ -168,18 +176,7 @@ export function createLiveInkPipeline({
     dtMsHint: hintDt
   });
 
-  const soa = createStrokeSoABuffer(128);
-  const initFlags = initialPoint._pressureFallback ? SOA_FLAG_PRESSURE_FALLBACK : 0;
-  soa.push(
-    initialPoint.x,
-    initialPoint.y,
-    initialPoint.pressure,
-    initialPoint.tiltX || 0,
-    initialPoint.tiltY || 0,
-    0,
-    initialPoint.timeStamp || 0,
-    initFlags
-  );
+  const externalPoints = Array.isArray(committedPoints) ? committedPoints : null;
 
   const _stabScratch = {
     accepted: false,
@@ -190,6 +187,18 @@ export function createLiveInkPipeline({
     dtMs: 16.67
   };
 
+  // Fallback leggero per uso standalone (test senza array `stroke.points` esterno)
+  let _standaloneCount = 1;
+  const _prevCommittedScratch = {
+    x: initialPoint.x,
+    y: initialPoint.y,
+    pressure: initialPoint.pressure,
+    tiltX: initialPoint.tiltX || 0,
+    tiltY: initialPoint.tiltY || 0,
+    speed: 0,
+    timeStamp: initialPoint.timeStamp || 0,
+    isSyntheticFallback: Boolean(initialPoint._pressureFallback)
+  };
   const _lastCommittedScratch = {
     x: initialPoint.x,
     y: initialPoint.y,
@@ -197,7 +206,8 @@ export function createLiveInkPipeline({
     tiltX: initialPoint.tiltX || 0,
     tiltY: initialPoint.tiltY || 0,
     speed: 0,
-    timeStamp: initialPoint.timeStamp || 0
+    timeStamp: initialPoint.timeStamp || 0,
+    isSyntheticFallback: Boolean(initialPoint._pressureFallback)
   };
 
   const _lookahead = {
@@ -232,20 +242,65 @@ export function createLiveInkPipeline({
   let _lastFlushScale = 1.0;
   let _lastFlushStab = 0.30;
 
+  let _cachedBudget = null;
+  let _budgetProfile = null;
+  let _budgetCaps = null;
+  let _budgetScale = NaN;
+  let _budgetDpr = NaN;
+
+  function _getBudget(profile, runtimeCaps, scale, dpr) {
+    const effCaps = runtimeCaps || caps;
+    if (!_cachedBudget ||
+        _budgetProfile !== profile ||
+        _budgetCaps !== effCaps ||
+        _budgetScale !== scale ||
+        _budgetDpr !== dpr) {
+      _cachedBudget = getAdaptiveSampleBudget({
+        profile,
+        caps: effCaps,
+        scale,
+        dpr
+      });
+      _budgetProfile = profile;
+      _budgetCaps = effCaps;
+      _budgetScale = scale;
+      _budgetDpr = dpr;
+    }
+    return _cachedBudget;
+  }
+
+  function _getCommittedCount() {
+    return externalPoints ? externalPoints.length : _standaloneCount;
+  }
+
+  function _getLastCommittedPoint() {
+    if (externalPoints) {
+      return externalPoints.length > 0 ? externalPoints[externalPoints.length - 1] : null;
+    }
+    return _standaloneCount > 0 ? _lastCommittedScratch : null;
+  }
+
+  function _getPrevCommittedPoint() {
+    if (externalPoints) {
+      return externalPoints.length >= 2 ? externalPoints[externalPoints.length - 2] : null;
+    }
+    return _standaloneCount >= 2 ? _prevCommittedScratch : null;
+  }
+
+  function _recordStandaloneCommit(pt) {
+    if (externalPoints) return;
+    if (_standaloneCount >= 1) {
+      _copyPointFields(_prevCommittedScratch, _lastCommittedScratch);
+    }
+    _copyPointFields(_lastCommittedScratch, pt);
+    _standaloneCount++;
+  }
+
   function _commitSlot(slot, microSmoothed = false) {
-    const flags = (slot.isSyntheticFallback ? SOA_FLAG_PRESSURE_FALLBACK : 0) |
-      (microSmoothed ? SOA_FLAG_MICRO_SMOOTHED : 0);
-    soa.push(
-      slot.x,
-      slot.y,
-      slot.pressure,
-      slot.tiltX,
-      slot.tiltY,
-      slot.speed,
-      slot.timeStamp,
-      flags
-    );
-    return {
+    if (microSmoothed) {
+      _hasLiveMicroSmoothed = true;
+    }
+    const pt = {
       x: slot.x,
       y: slot.y,
       pressure: slot.pressure,
@@ -255,6 +310,8 @@ export function createLiveInkPipeline({
       pointerType: slot.pointerType,
       timeStamp: slot.timeStamp
     };
+    _recordStandaloneCommit(slot);
+    return pt;
   }
 
   function _copySlot(dst, src) {
@@ -270,7 +327,6 @@ export function createLiveInkPipeline({
   }
 
   return {
-    soa,
     stabilizer: stab,
     pressureSmoother: pSmooth,
     tiltSmoother: tSmooth,
@@ -285,21 +341,27 @@ export function createLiveInkPipeline({
 
     getStats() {
       return {
-        committedCount: soa.getLength(),
+        committedCount: _getCommittedCount(),
         droppedCollinearCount: _droppedCollinearCount,
         hasLookahead: _lookahead.active,
         hasLiveMicroSmoothed: _hasLiveMicroSmoothed
       };
     },
 
-    seedInitialPressure(pressure, syntheticCount = 1) {
+    seedInitialPressure(pressure, _syntheticCount = 1) {
       if (!Number.isFinite(pressure)) return;
       if (typeof pSmooth.seedInitialPressure === 'function') {
         pSmooth.seedInitialPressure(pressure);
       }
-      const limit = Math.min(soa.getLength(), Math.max(1, syntheticCount | 0));
-      for (let i = 0; i < limit; i++) {
-        soa.setPressureAt(i, pressure, true);
+      if (!externalPoints) {
+        if (_lastCommittedScratch.isSyntheticFallback) {
+          _lastCommittedScratch.pressure = pressure;
+          _lastCommittedScratch.isSyntheticFallback = false;
+        }
+        if (_prevCommittedScratch.isSyntheticFallback) {
+          _prevCommittedScratch.pressure = pressure;
+          _prevCommittedScratch.isSyntheticFallback = false;
+        }
       }
       if (_lookahead.active && _lookahead.isSyntheticFallback) {
         _lookahead.pressure = pressure;
@@ -308,18 +370,13 @@ export function createLiveInkPipeline({
     },
 
     syncCommittedAt(idx, pt) {
-      if (!pt) return;
-      soa.updateAt(
-        idx,
-        pt.x,
-        pt.y,
-        pt.pressure,
-        pt.tiltX || 0,
-        pt.tiltY || 0,
-        pt.speed || 0,
-        pt.timeStamp || 0,
-        null
-      );
+      if (externalPoints || !pt) return;
+      const lastIdx = _standaloneCount - 1;
+      if (idx === lastIdx) {
+        _copyPointFields(_lastCommittedScratch, pt);
+      } else if (idx === lastIdx - 1) {
+        _copyPointFields(_prevCommittedScratch, pt);
+      }
     },
 
     /**
@@ -367,13 +424,13 @@ export function createLiveInkPipeline({
       });
       if (!filt.accepted) return null;
 
-      const committedLen = soa.getLength();
+      const committedLen = _getCommittedCount();
+      const lastCommitted = _getLastCommittedPoint();
       let prevX = _lookahead.active ? _lookahead.x : 0;
       let prevY = _lookahead.active ? _lookahead.y : 0;
-      if (!_lookahead.active && committedLen > 0) {
-        soa.readInto(committedLen - 1, _lastCommittedScratch);
-        prevX = _lastCommittedScratch.x;
-        prevY = _lastCommittedScratch.y;
+      if (!_lookahead.active && lastCommitted) {
+        prevX = lastCommitted.x;
+        prevY = lastCommitted.y;
       }
 
       if (_lookahead.active || committedLen > 0) {
@@ -402,18 +459,8 @@ export function createLiveInkPipeline({
           // Se lo slider passa a 0% a metà tratto, scarica prima il lookahead
           const flushed = _commitSlot(_lookahead, false);
           _lookahead.active = false;
-          // Non perdere il candidato corrente: verrà messo nel buffer dal chiamante se gestito
-          soa.push(
-            _candidateScratch.x,
-            _candidateScratch.y,
-            _candidateScratch.pressure,
-            _candidateScratch.tiltX,
-            _candidateScratch.tiltY,
-            _candidateScratch.speed,
-            _candidateScratch.timeStamp,
-            _candidateScratch.isSyntheticFallback ? SOA_FLAG_PRESSURE_FALLBACK : 0
-          );
-          return [flushed, _commitCandidateDirect(_candidateScratch)];
+          const direct = _commitSlot(_candidateScratch, false);
+          return [flushed, direct];
         }
         return _commitSlot(_candidateScratch, false);
       }
@@ -425,16 +472,8 @@ export function createLiveInkPipeline({
       }
 
       // Valuta il punto `_lookahead` con contesto completo `(lastCommitted, _lookahead, _candidateScratch)`
-      const lastIdx = soa.getLength() - 1;
-      const lastCommitted = soa.readInto(lastIdx, _lastCommittedScratch);
-
-      if (enableDecimation && lastCommitted && soa.getLength() >= 2) {
-        const budget = getAdaptiveSampleBudget({
-          profile,
-          caps: runtimeCaps || caps,
-          scale: effScale,
-          dpr
-        });
+      if (enableDecimation && lastCommitted && committedLen >= 2) {
+        const budget = _getBudget(profile, runtimeCaps, effScale, dpr);
         if (canCollapseCollinearSample(lastCommitted, _lookahead, _candidateScratch, budget)) {
           _droppedCollinearCount++;
           _copySlot(_lookahead, _candidateScratch);
@@ -449,9 +488,6 @@ export function createLiveInkPipeline({
           stabilization: effStab,
           scale: effScale
         });
-        if (didMicroSmooth) {
-          _hasLiveMicroSmoothed = true;
-        }
       }
 
       const committed = _commitSlot(_lookahead, didMicroSmooth);
@@ -474,14 +510,16 @@ export function createLiveInkPipeline({
 
       const effStab = stabilization != null ? stabilization : _lastFlushStab;
       const effScale = scale != null ? scale : _lastFlushScale;
-      if (lazyString && soa.getLength() >= 2 && typeof stab.flushTail === 'function') {
-        const n = soa.getLength();
+      const n = _getCommittedCount() + (externalPoints ? out.length : 0);
+      if (lazyString && n >= 2 && typeof stab.flushTail === 'function') {
         const prev = out.length >= 2
           ? out[out.length - 2]
-          : (soa.readInto(n - 2, _lastCommittedScratch) || lastCommittedPoint);
+          : (out.length === 1
+            ? (_getLastCommittedPoint() || lastCommittedPoint)
+            : (_getPrevCommittedPoint() || lastCommittedPoint));
         const lastP = out.length >= 1
           ? out[out.length - 1].pressure
-          : soa.toPointObject(n - 1)?.pressure;
+          : (_getLastCommittedPoint()?.pressure ?? lastCommittedPoint?.pressure);
         const tailPts = stab.flushTail({
           lazyString: true,
           stabilization: effStab,
@@ -492,33 +530,11 @@ export function createLiveInkPipeline({
         });
         for (let i = 0; i < tailPts.length; i++) {
           const tp = tailPts[i];
-          soa.push(
-            tp.x,
-            tp.y,
-            tp.pressure,
-            tp.tiltX || 0,
-            tp.tiltY || 0,
-            tp.speed || 0,
-            tp.timeStamp || 0,
-            0
-          );
+          _recordStandaloneCommit(tp);
           out.push(tp);
         }
       }
       return out;
     }
   };
-
-  function _commitCandidateDirect(slot) {
-    return {
-      x: slot.x,
-      y: slot.y,
-      pressure: slot.pressure,
-      tiltX: slot.tiltX,
-      tiltY: slot.tiltY,
-      speed: slot.speed,
-      pointerType: slot.pointerType,
-      timeStamp: slot.timeStamp
-    };
-  }
 }

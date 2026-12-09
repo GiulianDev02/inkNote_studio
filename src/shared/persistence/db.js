@@ -1068,14 +1068,6 @@ export function deleteLibraryItemsFromDB({
   });
 }
 
-export function deleteFolderFromDB(folderId, { deleteContents = false, fromCloudSync = false } = {}) {
-  return deleteLibraryItemsFromDB({
-    folderIds: folderId ? [folderId] : [],
-    deleteFolderContents: deleteContents,
-    fromCloudSync
-  });
-}
-
 export async function getGuestLibrarySummary() {
   const [notebooks, folders] = await Promise.all([
     loadAllNotebooksFromDB({ ownerUid: null }),

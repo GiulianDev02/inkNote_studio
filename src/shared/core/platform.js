@@ -12,7 +12,7 @@
  * @see core/state.js — espone `state.platform`
  */
 
-import { emit, on } from './events.js';
+import { emit } from './events.js';
 
 /**
  * @typedef {'ios'|'android'|'desktop'} PlatformFamily
@@ -346,8 +346,4 @@ export function initPlatform({
     platform: targetState.platform,
     destroy
   };
-}
-
-export function onPlatformChanged(fn) {
-  return on('platform:changed', fn);
 }

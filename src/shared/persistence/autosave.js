@@ -33,10 +33,6 @@ function _cancelScheduled() {
   }
 }
 
-export function hasPendingSave() {
-  return _timer !== null || _idleId !== null;
-}
-
 export function scheduleSave(opts = {}) {
   if (!getCurrentNotebook()) return Promise.resolve();
 

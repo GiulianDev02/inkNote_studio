@@ -7,7 +7,6 @@
 
 import { on } from '../../core/events.js';
 
-export const SYNC_TOMBSTONES_KEY = 'inknote_sync_tombstones_v1';
 export const SYNC_TOMBSTONES_KEY_PREFIX = 'inknote_sync_tombstones_v1_';
 export const SYNC_STATE_KEY_PREFIX = 'inknote_sync_state_v1_';
 export const SYNC_USAGE_KEY_PREFIX = 'inknote_sync_usage_v1_';

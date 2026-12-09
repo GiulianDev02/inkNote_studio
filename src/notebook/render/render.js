@@ -45,82 +45,12 @@ import { computeHighlighterLayerParams, acquireClearedHighlighterLayer } from '.
 import { TILE_SIZE, quantizeTileDpr, getTilesIntersectingRect } from '../ink-engine/tile-math.js';
 import { getCachedTile, invalidatePageTiles } from '../ink-engine/tile-cache.js';
 import {
+  SCRIBBLE_TARGET_COLOR,
   collectTileStrokes,
   blitCachedTileOntoContext,
   renderTileTransientOntoContext,
   buildTileCacheEntrySync
 } from '../ink-engine/tile-renderer.js';
-
-const SCRIBBLE_TARGET_COLOR = 'rgba(239, 68, 68, 0.75)';
-
-// ============================================================
-// BBOX HELPERS (used by ink.js, dispatcher.js)
-// ============================================================
-
-export function getStrokeBBoxCanvas(stroke, pad = 24) {
-  const raw = getRawStrokeBBox(stroke);
-  if (!raw) return null;
-  return {
-    minX: raw.minX - pad, maxX: raw.maxX + pad,
-    minY: raw.minY - pad, maxY: raw.maxY + pad
-  };
-}
-
-/**
- * Copia il bbox dell'overlay sulla main canvas, poi pulisce la stessa
- * area dall'overlay e RESETTA lo stile CSS di preview (mixBlendMode +
- * opacity). Il reset CSS è necessario perché durante lo stroke
- * highlighter l'overlay ha `mix-blend-mode: multiply; opacity: X` via
- * CSS, e va pulito per evitare bleed visivo sulla main.
- *
- * opts.alpha        — globalAlpha al blit (default 1.0)
- * opts.compositeOp  — globalCompositeOperation al blit (default 'source-over')
- */
-export function blitAndClearBBox(pageData, bbox, opts = {}) {
-  if (!pageData || !bbox) return;
-  const pctx = pageData.ctx;
-  const octx = pageData.overlayCtx;
-  if (!pctx || !octx) return;
-  const pDpr = pageData.dpr || 1;
-  const oDpr = pageData.overlayDpr || pDpr;
-
-  const px = Math.max(0, Math.floor(bbox.minX * pDpr));
-  const py = Math.max(0, Math.floor(bbox.minY * pDpr));
-  const pRight = Math.ceil(bbox.maxX * pDpr);
-  const pBottom = Math.ceil(bbox.maxY * pDpr);
-  const pw = Math.max(0, pRight - px);
-  const ph = Math.max(0, pBottom - py);
-
-  const ox = Math.max(0, Math.floor(bbox.minX * oDpr));
-  const oy = Math.max(0, Math.floor(bbox.minY * oDpr));
-  const oRight = Math.ceil(bbox.maxX * oDpr);
-  const oBottom = Math.ceil(bbox.maxY * oDpr);
-  const ow = Math.max(0, oRight - ox);
-  const oh = Math.max(0, oBottom - oy);
-
-  if (pw > 0 && ph > 0 && ow > 0 && oh > 0) {
-    const alpha = opts.alpha != null ? opts.alpha : 1;
-    const compositeOp = opts.compositeOp || 'source-over';
-
-    pctx.save();
-    pctx.setTransform(1, 0, 0, 1, 0, 0);
-    pctx.globalCompositeOperation = compositeOp;
-    pctx.globalAlpha = alpha;
-    pctx.drawImage(pageData.overlayCanvas, ox, oy, ow, oh, px, py, pw, ph);
-    pctx.restore();
-
-    octx.save();
-    octx.setTransform(1, 0, 0, 1, 0, 0);
-    octx.clearRect(ox, oy, ow, oh);
-    octx.restore();
-  }
-
-  // Reset CSS preview (mixBlendMode + opacity) sull'overlay.
-  if (pageData.overlayCanvas) {
-    pageData.overlayCanvas.style.opacity = '';
-    pageData.overlayCanvas.style.mixBlendMode = '';
-  }
-}
 
 // ============================================================
 // REDRAW PAGE

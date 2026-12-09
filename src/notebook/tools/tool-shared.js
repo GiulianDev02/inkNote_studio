@@ -129,10 +129,14 @@ export function getPendingBatchPoints() {
 
 const _postFlushBridgeScratch = [];
 
-function _ensureStrokeLivePipeline(stroke, rawPoint) {
+function _ensureStrokeLivePipeline(stroke, rawPoint, preloadedProfile = null, preloadedCaps = null) {
   if (stroke._pipeline) return stroke._pipeline;
   const firstPt = stroke.points[0] || rawPoint;
-  const caps = getPenCapabilities();
+  const profile = preloadedProfile || stroke._deviceProfile || getDeviceProfile(state.platform?.family);
+  if (!stroke._deviceProfile) {
+    setNonEnumerable(stroke, '_deviceProfile', profile);
+  }
+  const caps = preloadedCaps || getPenCapabilities();
   if (!stroke._pressureSmoother) {
     stroke._pressureSmoother = createPressureSmoother(firstPt.pressure, {
       initialTimeStamp: firstPt.timeStamp,
@@ -141,7 +145,7 @@ function _ensureStrokeLivePipeline(stroke, rawPoint) {
   }
   if (!stroke._stabilizer) {
     stroke._stabilizer = createStrokeStabilizer(firstPt, {
-      platform: state.platform.family,
+      platform: profile,
       dtMsHint: caps.pointerMedianDtMs || caps.frameMedianDtMs
     });
   }
@@ -153,12 +157,13 @@ function _ensureStrokeLivePipeline(stroke, rawPoint) {
   }
   const pipeline = createLiveInkPipeline({
     initialPoint: firstPt,
-    platform: state.platform.family,
+    platform: profile,
     caps,
     pointerType: firstPt.pointerType || 'pen',
     stabilizer: stroke._stabilizer,
     pressureSmoother: stroke._pressureSmoother,
-    tiltSmoother: stroke._tiltSmoother
+    tiltSmoother: stroke._tiltSmoother,
+    committedPoints: stroke.points
   });
   setNonEnumerable(stroke, '_pipeline', pipeline);
   return pipeline;
@@ -200,7 +205,7 @@ function _appendCommittedPoint(stroke, committedPt, pageData, profile) {
   }
 
   // Aggiorna ancora "hold" solo se la punta filtrata si sposta oltre la tolleranza zoom-aware
-  const holdTol = getHoldMoveTolerancePx(viewport.scale, state.platform?.family);
+  const holdTol = getHoldMoveTolerancePx(viewport.scale, profile);
   if (stroke._holdAnchorX === undefined) {
     stroke._holdAnchorX = committedPt.x;
     stroke._holdAnchorY = committedPt.y;
@@ -223,12 +228,18 @@ function _appendCommittedPoint(stroke, committedPt, pageData, profile) {
   }
 }
 
-function _processPointerPoint(rawPoint, pageData) {
+function _processPointerPoint(rawPoint, pageData, preloadedProfile = null, preloadedCaps = null) {
   if (state.pendingShape) return;
   if (!state.currentStroke || !state.isDrawing) return;
   const stroke = state.currentStroke;
 
-  const pipeline = _ensureStrokeLivePipeline(stroke, rawPoint);
+  let profile = preloadedProfile || stroke._deviceProfile;
+  if (!profile) {
+    profile = getDeviceProfile(state.platform?.family);
+    setNonEnumerable(stroke, '_deviceProfile', profile);
+  }
+  const caps = preloadedCaps || getPenCapabilities();
+  const pipeline = _ensureStrokeLivePipeline(stroke, rawPoint, profile, caps);
 
   if (rawPoint.pointerType === 'pen' && !rawPoint._pressureFallback) {
     stroke._hasSeenRealPressure = true;
@@ -259,8 +270,6 @@ function _processPointerPoint(rawPoint, pageData) {
   }
   if (rawPoint.timeStamp > 0) stroke._lastPointTs = rawPoint.timeStamp;
 
-  const profile = getDeviceProfile(state.platform?.family);
-  const caps = getPenCapabilities();
   const committed = pipeline.ingestFilteredSample(rawPoint, {
     stabilization: stroke.stabilization != null ? stroke.stabilization : state.stabilization,
     pressureSmoothing: stroke.pressureSmoothing != null
@@ -442,11 +451,13 @@ function _doFlush(rafTs = 0) {
     clearPredictions(pageData);
 
     const drawnIdx = state.currentStroke._drawnIdx || 0;
+    const batchProfile = state.currentStroke._deviceProfile || getDeviceProfile(state.platform?.family);
+    const batchCaps = getPenCapabilities();
 
     for (const rawPoint of batch) {
       if (state.pendingShape) break;
       if (!state.currentStroke || !state.isDrawing) break;
-      _processPointerPoint(rawPoint, pageData);
+      _processPointerPoint(rawPoint, pageData, batchProfile, batchCaps);
     }
 
     _flushOverlayForActiveStroke(pageData, drawnIdx);
@@ -461,6 +472,8 @@ function _doFlush(rafTs = 0) {
       activeStroke._pipeline.fillBridgePoints(_postFlushBridgeScratch);
       if (_postFlushBridgeScratch.length > 0) {
         drawPredictions(pageData, [], null, _postFlushBridgeScratch, {
+          profile: batchProfile,
+          caps: batchCaps,
           scale: viewport.scale,
           pressureCtx: activeStroke._pressureNormCtx || null
         });
@@ -492,11 +505,13 @@ export function forceFlushNow(pageData) {
     if (state.pendingShape) return;
 
     const drawnIdx = state.currentStroke._drawnIdx || 0;
+    const batchProfile = state.currentStroke._deviceProfile || getDeviceProfile(state.platform?.family);
+    const batchCaps = getPenCapabilities();
 
     for (const rawPoint of batch) {
       if (state.pendingShape) break;
       if (!state.currentStroke || !state.isDrawing) break;
-      _processPointerPoint(rawPoint, pageData);
+      _processPointerPoint(rawPoint, pageData, batchProfile, batchCaps);
     }
 
     _flushOverlayForActiveStroke(pageData, drawnIdx);

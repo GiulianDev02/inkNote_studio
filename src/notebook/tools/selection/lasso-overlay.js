@@ -153,10 +153,6 @@ export function findClosestPointInItems(target, strokes = [], textBoxes = []) {
   return closest;
 }
 
-export function findClosestPointInSelection(target) {
-  return findClosestPointInItems(target, state.selectedStrokes, state.selectedTextBoxes);
-}
-
 function _drawCornerGrip(ctx, p, scale, accent, isActive) {
   const half = 4.2 / scale;
   const r = 1.8 / scale;

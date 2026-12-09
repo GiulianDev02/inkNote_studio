@@ -10,7 +10,6 @@
 
 import { PAGE_WIDTH, PAGE_HEIGHT } from '../../render/canvas-helpers.js';
 import {
-  getSelectionBBoxFromItems,
   getTextBoxCorners,
   normalizeTextBoxAngle
 } from '../../render/stroke-geometry.js';
@@ -892,8 +891,4 @@ export function getBBoxCenter(bbox) {
     x: (bbox.minX + bbox.maxX) * 0.5,
     y: (bbox.minY + bbox.maxY) * 0.5
   };
-}
-
-export function getSelectionItemsRealBBox(strokes, textBoxes) {
-  return getSelectionBBoxFromItems(strokes, textBoxes, 0);
 }

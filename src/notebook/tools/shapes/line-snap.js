@@ -12,7 +12,6 @@ import { getDeviceProfile } from '../../platform/profiles/index.js';
 
 export const LINE_ANGLE_ENGAGE_DEG  = 4;
 export const LINE_ANGLE_RELEASE_DEG = 8;
-export const VALID_LINE_ANGLE_ORIGINS = ['x', 'y'];
 
 const HOLD_MAX_RMS_BASE        = 2.5;
 const HOLD_MAX_RMS_FACTOR      = 0.024;
