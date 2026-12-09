@@ -263,6 +263,7 @@ export function parseDesktopAuthBridgeParams(search = typeof window !== 'undefin
   }
 
   const rawHint = (params.get('login_hint') || '').trim().slice(0, 320);
+  const inApp = params.get('inapp') === '1';
 
   return {
     isBridge: true,
@@ -270,7 +271,8 @@ export function parseDesktopAuthBridgeParams(search = typeof window !== 'undefin
     port,
     state: stateValue,
     mode: rawMode,
-    loginHint: rawHint
+    loginHint: rawHint,
+    inApp
   };
 }
 
@@ -312,7 +314,8 @@ export function buildDesktopAuthBridgeUrl({
   port,
   state,
   mode = 'signin',
-  loginHint = ''
+  loginHint = '',
+  inApp = false
 } = {}) {
   const cleanBase = sanitizeHttpBaseUrl(baseUrl);
   if (!cleanBase) {
@@ -332,6 +335,9 @@ export function buildDesktopAuthBridgeUrl({
   url.searchParams.set('mode', safeMode);
   url.searchParams.set('port', String(port));
   url.searchParams.set('state', state);
+  if (inApp) {
+    url.searchParams.set('inapp', '1');
+  }
   if (typeof loginHint === 'string' && loginHint.trim()) {
     url.searchParams.set('login_hint', loginHint.trim().slice(0, 320));
   }
@@ -359,13 +365,54 @@ export async function openExternalUrl(
   }
 }
 
+export async function openDesktopOAuthPopup(
+  url,
+  state,
+  {
+    runtimeWin = typeof window !== 'undefined' ? window : null,
+    tauriInvokeFn = null
+  } = {}
+) {
+  const safeUrl = String(url || '').trim();
+  if (!/^https?:\/\//i.test(safeUrl)) {
+    throw new Error('URL popup OAuth non valido');
+  }
+  if (!isValidOAuthState(state)) {
+    throw new Error('Parametro state OAuth non valido');
+  }
+  const invoke = typeof tauriInvokeFn === 'function' ? tauriInvokeFn : getTauriInvoke(runtimeWin);
+  if (!invoke) {
+    throw new Error('Bridge popup OAuth desktop non disponibile');
+  }
+  await invoke('desktop_oauth_open_popup', { url: safeUrl, state });
+}
+
+let _activeDesktopOAuth = null;
+
+export function hasActiveDesktopOAuth() {
+  return Boolean(_activeDesktopOAuth && _activeDesktopOAuth.state);
+}
+
+export async function cancelActiveDesktopOAuth() {
+  const current = _activeDesktopOAuth;
+  if (!current || !current.state) return false;
+  try {
+    await current.invoke('desktop_oauth_cancel', { state: current.state });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 export async function runDesktopGoogleOAuth({
   bridgeBaseUrl,
   mode = 'signin',
   loginHint = '',
   timeoutMs = DEFAULT_OAUTH_TIMEOUT_MS,
+  useInAppPopup = true,
   runtimeWin = typeof window !== 'undefined' ? window : null,
   tauriInvokeFn = null,
+  openPopupFn = null,
   openUrlFn = null
 } = {}) {
   const invoke = typeof tauriInvokeFn === 'function' ? tauriInvokeFn : getTauriInvoke(runtimeWin);
@@ -375,6 +422,10 @@ export async function runDesktopGoogleOAuth({
     throw err;
   }
 
+  if (_activeDesktopOAuth?.state) {
+    await cancelActiveDesktopOAuth();
+  }
+
   const state = generateOAuthState();
   const startResult = await invoke('desktop_oauth_start', { state });
   const port = typeof startResult === 'number' ? startResult : Number(startResult?.port);
@@ -382,60 +433,84 @@ export async function runDesktopGoogleOAuth({
     throw new Error('Porta loopback desktop non valida');
   }
 
-  let authUrl;
+  _activeDesktopOAuth = { state, invoke };
+
   try {
-    authUrl = buildDesktopAuthBridgeUrl({
+    const usePopup = useInAppPopup !== false && typeof openUrlFn !== 'function';
+    let authUrl = buildDesktopAuthBridgeUrl({
       baseUrl: bridgeBaseUrl,
       port,
       state,
       mode,
-      loginHint
+      loginHint,
+      inApp: usePopup
     });
+
+    if (usePopup) {
+      const popupLauncher = typeof openPopupFn === 'function'
+        ? openPopupFn
+        : (targetUrl, targetState) => openDesktopOAuthPopup(targetUrl, targetState, {
+            runtimeWin,
+            tauriInvokeFn: invoke
+          });
+      try {
+        await popupLauncher(authUrl, state);
+      } catch (popupErr) {
+        console.warn('[desktop-auth] popup interno non disponibile, fallback su browser esterno:', popupErr);
+        authUrl = buildDesktopAuthBridgeUrl({
+          baseUrl: bridgeBaseUrl,
+          port,
+          state,
+          mode,
+          loginHint,
+          inApp: false
+        });
+        await openExternalUrl(authUrl, { runtimeWin, tauriInvokeFn: invoke });
+      }
+    } else {
+      const openFn = typeof openUrlFn === 'function'
+        ? openUrlFn
+        : (targetUrl) => openExternalUrl(targetUrl, { runtimeWin, tauriInvokeFn: invoke });
+      await openFn(authUrl);
+    }
+
+    const payload = await invoke('desktop_oauth_wait', {
+      state,
+      timeoutMs: Math.max(15000, Number(timeoutMs) || DEFAULT_OAUTH_TIMEOUT_MS)
+    });
+
+    if (!payload || typeof payload !== 'object') {
+      const err = new Error('Risposta OAuth desktop non valida');
+      err.code = 'auth/desktop-oauth-failed';
+      throw err;
+    }
+
+    if (payload.cancelled) {
+      const err = new Error('Autorizzazione Google annullata.');
+      err.code = 'auth/popup-closed-by-user';
+      throw err;
+    }
+
+    if (payload.error) {
+      const err = new Error(payload.errorMessage || 'Autorizzazione Google non riuscita');
+      err.code = typeof payload.error === 'string' && payload.error.startsWith('auth/')
+        ? payload.error
+        : 'auth/desktop-oauth-failed';
+      throw err;
+    }
+
+    return {
+      idToken: typeof payload.idToken === 'string' ? payload.idToken : '',
+      accessToken: typeof payload.accessToken === 'string' ? payload.accessToken : '',
+      email: typeof payload.email === 'string' ? payload.email : '',
+      mode: payload.mode === 'contacts' ? 'contacts' : 'signin'
+    };
   } catch (err) {
     await invoke('desktop_oauth_cancel', { state }).catch(() => {});
     throw err;
+  } finally {
+    if (_activeDesktopOAuth?.state === state) {
+      _activeDesktopOAuth = null;
+    }
   }
-
-  const openFn = typeof openUrlFn === 'function'
-    ? openUrlFn
-    : (targetUrl) => openExternalUrl(targetUrl, { runtimeWin, tauriInvokeFn: invoke });
-
-  try {
-    await openFn(authUrl);
-  } catch (err) {
-    await invoke('desktop_oauth_cancel', { state }).catch(() => {});
-    throw err;
-  }
-
-  const payload = await invoke('desktop_oauth_wait', {
-    state,
-    timeoutMs: Math.max(15000, Number(timeoutMs) || DEFAULT_OAUTH_TIMEOUT_MS)
-  });
-
-  if (!payload || typeof payload !== 'object') {
-    const err = new Error('Risposta OAuth desktop non valida');
-    err.code = 'auth/desktop-oauth-failed';
-    throw err;
-  }
-
-  if (payload.cancelled) {
-    const err = new Error('Autorizzazione Google annullata.');
-    err.code = 'auth/popup-closed-by-user';
-    throw err;
-  }
-
-  if (payload.error) {
-    const err = new Error(payload.errorMessage || 'Autorizzazione Google non riuscita');
-    err.code = typeof payload.error === 'string' && payload.error.startsWith('auth/')
-      ? payload.error
-      : 'auth/desktop-oauth-failed';
-    throw err;
-  }
-
-  return {
-    idToken: typeof payload.idToken === 'string' ? payload.idToken : '',
-    accessToken: typeof payload.accessToken === 'string' ? payload.accessToken : '',
-    email: typeof payload.email === 'string' ? payload.email : '',
-    mode: payload.mode === 'contacts' ? 'contacts' : 'signin'
-  };
 }

@@ -20,6 +20,7 @@ describe('Tauri IPC contract between desktop-bridge.js and src-tauri/src/lib.rs'
     'desktop_write_file',
     'desktop_open_external_url',
     'desktop_oauth_start',
+    'desktop_oauth_open_popup',
     'desktop_oauth_wait',
     'desktop_oauth_cancel'
   ];
@@ -52,6 +53,9 @@ describe('Tauri IPC contract between desktop-bridge.js and src-tauri/src/lib.rs'
 
     assert.match(bridgeSrc, /'desktop_open_external_url',\s*\{\s*url:/);
     assert.match(rustLibSrc, /fn\s+desktop_open_external_url[\s\S]*?url:\s*String/);
+
+    assert.match(bridgeSrc, /'desktop_oauth_open_popup',\s*\{\s*url:\s*safeUrl,\s*state\s*\}/);
+    assert.match(rustLibSrc, /fn\s+desktop_oauth_open_popup[\s\S]*?url:\s*String[\s\S]*?state:\s*String/);
 
     assert.match(bridgeSrc, /'desktop_oauth_wait',\s*\{[\s\S]*?state,[\s\S]*?timeoutMs:/);
     assert.match(rustLibSrc, /fn\s+desktop_oauth_wait[\s\S]*?state:\s*String[\s\S]*?timeout_ms:\s*Option<u64>/);

@@ -42,7 +42,7 @@ import {
   invalidateStrokePacked,
   setNonEnumerable
 } from '../render/stroke-geometry.js';
-import { invalidateStrokeBitmap } from '../render/stroke-cache.js';
+import { invalidateStrokeBitmap, isStrokeCacheable } from '../render/stroke-cache.js';
 import { invalidatePageTiles, invalidateTilesForStroke } from '../ink-engine/tile-cache.js';
 import {
   isSmoothWorkerAvailable,
@@ -555,6 +555,15 @@ export function endInkStroke(pageData) {
   state.currentStroke = null;
 
   const prewarmInkDark = isPaperDark(state.isDarkMode, state.paperColor);
+  let hasCacheableNewStroke = isStrokeCacheable(stroke);
+  if (!hasCacheableNewStroke) {
+    for (let i = 0; i < extraStrokes.length; i++) {
+      if (isStrokeCacheable(extraStrokes[i])) {
+        hasCacheableNewStroke = true;
+        break;
+      }
+    }
+  }
 
   const scheduleTileRebuild = (targetInkDark) => {
     const hd = pageData._hdRegion;
@@ -602,14 +611,16 @@ export function endInkStroke(pageData) {
           }
         }
       }
-      scheduleTileRebuild(isPaperDark(state.isDarkMode, state.paperColor));
+      if (hasCacheableNewStroke) {
+        scheduleTileRebuild(isPaperDark(state.isDarkMode, state.paperColor));
+      }
     }).catch(() => {
       setNonEnumerable(stroke, '_postSmoothPending', false);
-      if (pageData && Array.isArray(pageData.strokes) && pageData.strokes.includes(stroke)) {
+      if (hasCacheableNewStroke && pageData && Array.isArray(pageData.strokes) && pageData.strokes.includes(stroke)) {
         scheduleTileRebuild(isPaperDark(state.isDarkMode, state.paperColor));
       }
     });
-  } else {
+  } else if (hasCacheableNewStroke) {
     scheduleTileRebuild(prewarmInkDark);
   }
 

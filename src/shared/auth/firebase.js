@@ -254,6 +254,71 @@ export async function requestContactsPopupRaw({ loginHint = '' } = {}) {
   };
 }
 
+const BRIDGE_REDIRECT_MODE_KEY = 'inknote_desktop_bridge_redirect_mode';
+
+export async function signInWithGoogleRedirectRaw({ loginHint = '' } = {}) {
+  if (!auth) {
+    throw new Error('Firebase Auth non configurato');
+  }
+  const provider = new GoogleAuthProvider();
+  const customParams = { prompt: 'select_account' };
+  if (loginHint) customParams.login_hint = loginHint;
+  provider.setCustomParameters(customParams);
+  sessionStorage.setItem(BRIDGE_REDIRECT_MODE_KEY, 'signin');
+  await signInWithRedirect(auth, provider);
+}
+
+export async function requestContactsRedirectRaw({ loginHint = '' } = {}) {
+  if (!auth) {
+    throw new Error('Firebase Auth non configurato');
+  }
+  const contactsProvider = new GoogleAuthProvider();
+  SCOPES.forEach((scope) => contactsProvider.addScope(scope));
+  const customParams = {
+    prompt: 'consent',
+    include_granted_scopes: 'true'
+  };
+  if (loginHint) customParams.login_hint = loginHint;
+  contactsProvider.setCustomParameters(customParams);
+  sessionStorage.setItem(BRIDGE_REDIRECT_MODE_KEY, 'contacts');
+  await signInWithRedirect(auth, contactsProvider);
+}
+
+export async function consumeBridgeRedirectResult() {
+  if (!auth) return null;
+  let pendingMode = '';
+  try {
+    pendingMode = sessionStorage.getItem(BRIDGE_REDIRECT_MODE_KEY) || '';
+  } catch {
+    // ignore storage errors
+  }
+  try {
+    const result = await getRedirectResult(auth);
+    try {
+      sessionStorage.removeItem(BRIDGE_REDIRECT_MODE_KEY);
+    } catch {
+      // ignore storage errors
+    }
+    if (!result) return null;
+    const cred = GoogleAuthProvider.credentialFromResult(result);
+    if (pendingMode === 'contacts' && cred?.accessToken) {
+      await _assertContactsTokenHasScope(cred.accessToken);
+    }
+    return {
+      idToken: cred?.idToken || '',
+      accessToken: cred?.accessToken || '',
+      email: result.user?.email || ''
+    };
+  } catch (err) {
+    try {
+      sessionStorage.removeItem(BRIDGE_REDIRECT_MODE_KEY);
+    } catch {
+      // ignore storage errors
+    }
+    throw err;
+  }
+}
+
 export async function signInWithGoogle() {
   if (!auth || !googleProvider) {
     throw new Error('Firebase Auth non configurato');

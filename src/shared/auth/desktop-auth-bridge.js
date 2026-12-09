@@ -19,7 +19,10 @@ import {
 import {
   isFirebaseReady,
   signInWithGooglePopupRaw,
-  requestContactsPopupRaw
+  requestContactsPopupRaw,
+  signInWithGoogleRedirectRaw,
+  requestContactsRedirectRaw,
+  consumeBridgeRedirectResult
 } from './firebase.js';
 import { formatAuthErrorMessage } from './firebase-config-helpers.js';
 
@@ -177,29 +180,108 @@ export function mountDesktopAuthBridge() {
   }
 
   let busy = false;
+  let completedOrCancelled = false;
+  let isRedirecting = false;
   let lastPayload = null;
   const fallbackUrl = buildLoopbackCallbackUrls(parsed.port)[0];
 
+  const sendCancelBeacon = () => {
+    if (completedOrCancelled || isRedirecting || !fallbackUrl) return;
+    if (typeof navigator === 'undefined' || typeof navigator.sendBeacon !== 'function') return;
+    const cancelPayload = buildDesktopAuthPayload({
+      state: parsed.state,
+      mode: parsed.mode,
+      cancelled: true
+    });
+    const formBody = new URLSearchParams();
+    for (const [k, v] of Object.entries(cancelPayload)) {
+      formBody.set(k, typeof v === 'boolean' ? (v ? 'true' : 'false') : String(v ?? ''));
+    }
+    try {
+      navigator.sendBeacon(fallbackUrl, formBody);
+      completedOrCancelled = true;
+    } catch {
+      // ignore unload beacon error
+    }
+  };
+
+  window.addEventListener('pagehide', sendCancelBeacon);
+
+  const deliverSuccessResult = async (authResult) => {
+    const payload = buildDesktopAuthPayload({
+      state: parsed.state,
+      mode: parsed.mode,
+      idToken: authResult.idToken,
+      accessToken: authResult.accessToken,
+      email: authResult.email
+    });
+    lastPayload = payload;
+
+    setStatus('info', 'Invio credenziali all’app desktop in corso...');
+    const delivery = await _postCallbackJson(parsed.port, payload);
+    if (delivery.ok) {
+      completedOrCancelled = true;
+      setStatus('success', 'Accesso completato! Questa finestra si chiuderà automaticamente.');
+      continueBtn.classList.add('hidden');
+      cancelBtn.textContent = 'Chiudi';
+      setTimeout(() => {
+        try { window.close(); } catch { /* ignore */ }
+      }, 250);
+      return;
+    }
+
+    // Alcuni browser (es. Safari su HTTPS -> HTTP 127.0.0.1) bloccano fetch ma consentono form POST top-level
+    if (fallbackUrl) {
+      completedOrCancelled = true;
+      fallbackFormBtn.classList.remove('hidden');
+      setStatus('info', 'Reindirizzamento all’app desktop... Se non avviene automaticamente, premi il pulsante verde qui sotto.');
+      _submitPostForm(fallbackUrl, payload);
+    } else {
+      setStatus('error', 'Impossibile contattare l’app desktop in esecuzione su questo computer.');
+    }
+  };
+
   fallbackFormBtn.addEventListener('click', () => {
     if (!lastPayload || !fallbackUrl) return;
+    completedOrCancelled = true;
     _submitPostForm(fallbackUrl, lastPayload);
   });
 
   cancelBtn.addEventListener('click', async () => {
-    if (busy) return;
+    completedOrCancelled = true;
+    continueBtn.disabled = true;
     const cancelPayload = buildDesktopAuthPayload({
       state: parsed.state,
       mode: parsed.mode,
       cancelled: true
     });
     await _postCallbackJson(parsed.port, cancelPayload);
-    setStatus('info', 'Operazione annullata. Puoi chiudere questa scheda.');
-    continueBtn.disabled = true;
+    setStatus('info', 'Operazione annullata. Puoi chiudere questa finestra.');
     try { window.close(); } catch { /* ignore */ }
   });
 
+  // Se la pagina ritorna da un redirect Google dentro il popup WebView, consegna subito le credenziali.
+  void (async () => {
+    try {
+      const redirectResult = await consumeBridgeRedirectResult();
+      if (redirectResult && (redirectResult.idToken || redirectResult.accessToken)) {
+        busy = true;
+        continueBtn.disabled = true;
+        await deliverSuccessResult(redirectResult);
+      }
+    } catch (err) {
+      const friendly = formatAuthErrorMessage(err) || err?.message || 'Accesso Google non riuscito.';
+      setStatus('error', friendly);
+    } finally {
+      if (!completedOrCancelled) {
+        busy = false;
+        continueBtn.disabled = false;
+      }
+    }
+  })();
+
   continueBtn.addEventListener('click', async () => {
-    if (busy) return;
+    if (busy || completedOrCancelled) return;
     busy = true;
     continueBtn.disabled = true;
     setStatus('info', 'Apertura finestra di accesso Google...');
@@ -209,36 +291,31 @@ export function mountDesktopAuthBridge() {
         ? await requestContactsPopupRaw({ loginHint: parsed.loginHint })
         : await signInWithGooglePopupRaw({ loginHint: parsed.loginHint });
 
-      const payload = buildDesktopAuthPayload({
-        state: parsed.state,
-        mode: parsed.mode,
-        idToken: authResult.idToken,
-        accessToken: authResult.accessToken,
-        email: authResult.email
-      });
-      lastPayload = payload;
-
-      setStatus('info', 'Invio credenziali all’app desktop in corso...');
-      const delivery = await _postCallbackJson(parsed.port, payload);
-      if (delivery.ok) {
-        setStatus('success', 'Accesso completato! Puoi chiudere questa scheda e tornare a InkNote Studio.');
-        continueBtn.classList.add('hidden');
-        cancelBtn.textContent = 'Chiudi scheda';
-        setTimeout(() => {
-          try { window.close(); } catch { /* ignore */ }
-        }, 500);
-        return;
-      }
-
-      // Alcuni browser (es. Safari su HTTPS -> HTTP 127.0.0.1) bloccano fetch ma consentono form POST top-level
-      if (fallbackUrl) {
-        fallbackFormBtn.classList.remove('hidden');
-        setStatus('info', 'Reindirizzamento all’app desktop... Se non avviene automaticamente, premi il pulsante verde qui sotto.');
-        _submitPostForm(fallbackUrl, payload);
-      } else {
-        setStatus('error', 'Impossibile contattare l’app desktop in esecuzione su questo computer.');
-      }
+      await deliverSuccessResult(authResult);
     } catch (err) {
+      const code = typeof err?.code === 'string' ? err.code : '';
+      if (
+        parsed.inApp &&
+        (code === 'auth/popup-blocked' || code === 'auth/operation-not-supported-in-this-environment')
+      ) {
+        try {
+          isRedirecting = true;
+          setStatus('info', 'Reindirizzamento a Google in corso...');
+          if (isContacts) {
+            await requestContactsRedirectRaw({ loginHint: parsed.loginHint });
+          } else {
+            await signInWithGoogleRedirectRaw({ loginHint: parsed.loginHint });
+          }
+          return;
+        } catch (redirectErr) {
+          isRedirecting = false;
+          const redirectFriendly = formatAuthErrorMessage(redirectErr) || redirectErr?.message || 'Accesso Google non riuscito.';
+          setStatus('error', redirectFriendly);
+          continueBtn.disabled = false;
+          return;
+        }
+      }
+
       const friendly = formatAuthErrorMessage(err) || err?.message || 'Accesso Google non riuscito.';
       setStatus('error', friendly);
       continueBtn.disabled = false;

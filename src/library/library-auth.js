@@ -9,6 +9,11 @@ import { showConfirmDialog } from '../shared/ui-components/confirm-dialog.js';
 import { authState } from '../shared/core/state.js';
 import { signInWithGoogle, signOutGoogle, onAuthChange } from '../shared/auth/firebase.js';
 import {
+  isTauriRuntime,
+  hasActiveDesktopOAuth,
+  cancelActiveDesktopOAuth
+} from '../shared/platform/desktop-bridge.js';
+import {
   setActiveLibraryOwnerUid,
   getGuestLibrarySummary,
   assignGuestLibraryItemsToOwner
@@ -46,6 +51,7 @@ const AUTH_SPINNER_SVG = `
 let _currentAccountUid;
 let _authQueue = Promise.resolve();
 let _authBusy = false;
+let _authBusyKind = null; // 'signin' | 'logout' | null
 let _initialTransitionDone = false;
 let _resolveInitialTransition = null;
 const _initialTransitionPromise = new Promise((resolve) => {
@@ -128,10 +134,13 @@ function _syncTriggerButtonDOM(btnId, contentId) {
   const content = document.getElementById(contentId);
   if (!btn || !content) return;
 
-  btn.disabled = _authBusy;
+  const canCancelPendingSignIn = _authBusy && _authBusyKind === 'signin' && isTauriRuntime();
+  btn.disabled = _authBusy && !canCancelPendingSignIn;
 
   if (_authBusy) {
-    btn.title = 'Operazione account in corso...';
+    btn.title = canCancelPendingSignIn
+      ? 'Accesso in corso — clicca per annullare'
+      : 'Operazione account in corso...';
     content.className = 'flex items-center justify-center w-full h-full';
     content.innerHTML = AUTH_SPINNER_SVG;
     return;
@@ -301,7 +310,20 @@ function _enqueueAuthTransition(user) {
 }
 
 async function _handleAuthClick(triggerId) {
-  if (authState.loading || _authBusy) return;
+  if (_authBusy) {
+    if (_authBusyKind === 'signin' && (hasActiveDesktopOAuth() || isTauriRuntime())) {
+      const cancelled = await cancelActiveDesktopOAuth();
+      if (cancelled) {
+        showToast('Accesso annullato', 'ℹ️');
+      } else {
+        _authBusy = false;
+        _authBusyKind = null;
+        _updateAuthUI();
+      }
+    }
+    return;
+  }
+  if (authState.loading) return;
 
   if (authState.user) {
     toggleUserMenuForTrigger(document.getElementById(triggerId));
@@ -309,6 +331,7 @@ async function _handleAuthClick(triggerId) {
   }
 
   _authBusy = true;
+  _authBusyKind = 'signin';
   _updateAuthUI();
   try {
     const user = await signInWithGoogle();
@@ -324,6 +347,7 @@ async function _handleAuthClick(triggerId) {
     }
   } finally {
     _authBusy = false;
+    _authBusyKind = null;
     _updateAuthUI();
   }
 }
@@ -332,6 +356,7 @@ async function _handleLogout() {
   if (_authBusy) return;
   closeAllAuthDropdowns();
   _authBusy = true;
+  _authBusyKind = 'logout';
   _updateAuthUI();
 
   const progress = showProgressDialog('Disconnessione in corso...');
@@ -353,6 +378,7 @@ async function _handleLogout() {
     showToast('Logout fallito', '❌');
   } finally {
     _authBusy = false;
+    _authBusyKind = null;
     _updateAuthUI();
     progress.close();
   }

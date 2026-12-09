@@ -4,14 +4,17 @@ use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
-use tauri::{ipc::InvokeBody, State};
+use tauri::{ipc::InvokeBody, Manager, State, WebviewUrl, WebviewWindowBuilder, WindowEvent};
 use tauri_plugin_dialog::DialogExt;
 use tauri_plugin_opener::OpenerExt;
+
+const OAUTH_POPUP_LABEL_PREFIX: &str = "oauth-popup-";
 
 #[derive(Default)]
 struct DesktopBridgeState {
     approved_save_paths: Mutex<HashSet<String>>,
     oauth_slots: Arc<(Mutex<HashMap<String, OAuthSlot>>, Condvar)>,
+    oauth_popup_states: Mutex<HashMap<String, String>>,
 }
 
 #[derive(Default)]
@@ -360,26 +363,60 @@ fn desktop_open_external_url(app: tauri::AppHandle, url: String) -> Result<(), S
         .map_err(|e| e.to_string())
 }
 
+fn close_oauth_popup_windows(app: &tauri::AppHandle, bridge: &DesktopBridgeState) {
+    let labels: Vec<String> = {
+        let mut popups = bridge.oauth_popup_states.lock().unwrap();
+        popups.drain().map(|(label, _)| label).collect()
+    };
+    for label in labels {
+        if let Some(win) = app.get_webview_window(&label) {
+            let _ = win.destroy();
+        }
+    }
+    for (label, win) in app.webview_windows() {
+        if label.starts_with(OAUTH_POPUP_LABEL_PREFIX) {
+            let _ = win.destroy();
+        }
+    }
+}
+
+fn is_allowed_oauth_popup_url(url: &str) -> bool {
+    url.starts_with("https://")
+        || url.starts_with("http://localhost:")
+        || url.starts_with("http://127.0.0.1:")
+}
+
 #[tauri::command]
-fn desktop_oauth_start(bridge: State<'_, DesktopBridgeState>, state: String) -> Result<u16, String> {
+fn desktop_oauth_start(
+    app: tauri::AppHandle,
+    bridge: State<'_, DesktopBridgeState>,
+    state: String,
+) -> Result<u16, String> {
     if !is_valid_oauth_state(&state) {
         return Err("Parametro state non valido".to_string());
+    }
+
+    // Chiudi eventuali popup/slot residui da tentativi precedenti per evitare thread o socket appesi.
+    close_oauth_popup_windows(&app, &bridge);
+    {
+        let (lock, cvar) = &*bridge.oauth_slots;
+        let mut map = lock.lock().unwrap();
+        for slot in map.values_mut() {
+            if !slot.cancelled && slot.result.is_none() {
+                slot.cancelled = true;
+            }
+        }
+        map.insert(state.clone(), OAuthSlot::default());
+        cvar.notify_all();
     }
 
     let listener = TcpListener::bind("127.0.0.1:0").map_err(|e| e.to_string())?;
     let port = listener.local_addr().map_err(|e| e.to_string())?.port();
     listener.set_nonblocking(true).map_err(|e| e.to_string())?;
 
-    {
-        let (lock, _) = &*bridge.oauth_slots;
-        lock.lock()
-            .unwrap()
-            .insert(state.clone(), OAuthSlot::default());
-    }
-
     let slots = Arc::clone(&bridge.oauth_slots);
     std::thread::spawn(move || {
-        let deadline = Instant::now() + Duration::from_secs(240);
+        let deadline = Instant::now() + Duration::from_secs(200);
         while Instant::now() < deadline {
             {
                 let (lock, _) = &*slots;
@@ -408,7 +445,60 @@ fn desktop_oauth_start(bridge: State<'_, DesktopBridgeState>, state: String) -> 
 }
 
 #[tauri::command]
+async fn desktop_oauth_open_popup(
+    app: tauri::AppHandle,
+    bridge: State<'_, DesktopBridgeState>,
+    url: String,
+    state: String,
+) -> Result<(), String> {
+    if !is_valid_oauth_state(&state) {
+        return Err("Parametro state non valido".to_string());
+    }
+    if !is_allowed_oauth_popup_url(&url) {
+        return Err("URL popup non consentito".to_string());
+    }
+
+    let parsed_url = url
+        .parse()
+        .map_err(|_| "URL popup non valido".to_string())?;
+
+    close_oauth_popup_windows(&app, &bridge);
+
+    let suffix_len = state.len().min(16);
+    let label = format!("{OAUTH_POPUP_LABEL_PREFIX}{}", &state[..suffix_len]);
+    bridge
+        .oauth_popup_states
+        .lock()
+        .unwrap()
+        .insert(label.clone(), state);
+
+    let mut builder =
+        WebviewWindowBuilder::new(&app, &label, WebviewUrl::External(parsed_url))
+            .title("Accedi con Google — InkNote Studio")
+            .inner_size(480.0, 680.0)
+            .min_inner_size(380.0, 520.0)
+            .center()
+            .resizable(true)
+            .focused(true);
+
+    #[cfg(target_os = "macos")]
+    {
+        builder = builder.user_agent(
+            "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.6 Safari/605.1.15",
+        );
+    }
+
+    if let Err(err) = builder.build() {
+        bridge.oauth_popup_states.lock().unwrap().remove(&label);
+        return Err(err.to_string());
+    }
+
+    Ok(())
+}
+
+#[tauri::command]
 async fn desktop_oauth_wait(
+    app: tauri::AppHandle,
     bridge: State<'_, DesktopBridgeState>,
     state: String,
     timeout_ms: Option<u64>,
@@ -417,7 +507,7 @@ async fn desktop_oauth_wait(
     let wait_duration =
         Duration::from_millis(timeout_ms.unwrap_or(180_000).clamp(15_000, 300_000));
 
-    tauri::async_runtime::spawn_blocking(move || {
+    let outcome = tauri::async_runtime::spawn_blocking(move || {
         let (lock, cvar) = &*slots;
         let deadline = Instant::now() + wait_duration;
         let mut map = lock.lock().unwrap();
@@ -460,17 +550,27 @@ async fn desktop_oauth_wait(
         }
     })
     .await
-    .map_err(|e| e.to_string())?
+    .map_err(|e| e.to_string())?;
+
+    close_oauth_popup_windows(&app, &bridge);
+    outcome
 }
 
 #[tauri::command]
-fn desktop_oauth_cancel(bridge: State<'_, DesktopBridgeState>, state: String) -> Result<(), String> {
-    let (lock, cvar) = &*bridge.oauth_slots;
-    let mut map = lock.lock().unwrap();
-    if let Some(slot) = map.get_mut(&state) {
-        slot.cancelled = true;
+fn desktop_oauth_cancel(
+    app: tauri::AppHandle,
+    bridge: State<'_, DesktopBridgeState>,
+    state: String,
+) -> Result<(), String> {
+    {
+        let (lock, cvar) = &*bridge.oauth_slots;
+        let mut map = lock.lock().unwrap();
+        if let Some(slot) = map.get_mut(&state) {
+            slot.cancelled = true;
+        }
+        cvar.notify_all();
     }
-    cvar.notify_all();
+    close_oauth_popup_windows(&app, &bridge);
     Ok(())
 }
 
@@ -480,11 +580,35 @@ pub fn run() {
         .manage(DesktopBridgeState::default())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
+        .on_window_event(|window, event| {
+            let label = window.label();
+            if !label.starts_with(OAUTH_POPUP_LABEL_PREFIX) {
+                return;
+            }
+            if matches!(event, WindowEvent::CloseRequested { .. } | WindowEvent::Destroyed) {
+                let bridge = window.state::<DesktopBridgeState>();
+                let target_state = {
+                    let mut popups = bridge.oauth_popup_states.lock().unwrap();
+                    popups.remove(label)
+                };
+                if let Some(state_id) = target_state {
+                    let (lock, cvar) = &*bridge.oauth_slots;
+                    let mut map = lock.lock().unwrap();
+                    if let Some(slot) = map.get_mut(&state_id) {
+                        if !slot.cancelled && slot.result.is_none() {
+                            slot.cancelled = true;
+                            cvar.notify_all();
+                        }
+                    }
+                }
+            }
+        })
         .invoke_handler(tauri::generate_handler![
             desktop_pick_save_path,
             desktop_write_file,
             desktop_open_external_url,
             desktop_oauth_start,
+            desktop_oauth_open_popup,
             desktop_oauth_wait,
             desktop_oauth_cancel,
         ])
