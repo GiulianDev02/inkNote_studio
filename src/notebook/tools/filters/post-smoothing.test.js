@@ -5,13 +5,10 @@ import {
   SMOOTHING_ALGORITHMS,
   DEFAULT_SMOOTHING_ALGORITHM,
   normalizeSmoothingAlgorithm,
-  computeRelaxWeight,
   buildGaussianSmoothedPoints,
-  buildRelaxedPoints,
   applyBaseGaussianFilterInPlace,
   classifyStrokeIntent,
   fitHybridGoodNotesStroke,
-  fitNaturalOneNoteStroke,
   fitPolynomialStroke,
   computePostSmoothedPoints,
   getPostSmoothedStrokePoints
@@ -122,38 +119,6 @@ describe('filters/post-smoothing: Automatico (Ibrido), Scrittura, e Disegno (Flu
     assert.ok(iosOut[2].pressure < deskOut[2].pressure, `iOS Gaussian pressure smoothing should attenuate spikes more (${iosOut[2].pressure} vs ${deskOut[2].pressure})`);
   });
 
-  it('relaxes zigzag micro-wobble progressively via computeRelaxWeight / buildRelaxedPoints', () => {
-    assert.equal(computeRelaxWeight(0), 0);
-    assert.ok(computeRelaxWeight(0.50) > computeRelaxWeight(0.15));
-    assert.ok(computeRelaxWeight(0.85) > computeRelaxWeight(0.50));
-
-    const zigzag = [];
-    for (let i = 0; i <= 16; i++) {
-      zigzag.push({ x: i * 10, y: 100 + (i % 2 === 0 ? 3.5 : -3.5), pressure: 0.5 });
-    }
-    const rawPts = buildRelaxedPoints(zigzag, 0);
-    const midPts = buildRelaxedPoints(zigzag, 0.65);
-    const highPts = buildRelaxedPoints(zigzag, 0.90);
-
-    assert.equal(rawPts, zigzag);
-    assert.equal(highPts[0], zigzag[0]);
-    assert.equal(highPts[highPts.length - 1], zigzag[zigzag.length - 1]);
-
-    const avgDev = (arr) => arr.slice(1, -1).reduce((s, p) => s + Math.abs(p.y - 100), 0) / (arr.length - 2);
-    assert.ok(avgDev(midPts) < avgDev(zigzag) * 0.95);
-    assert.ok(avgDev(highPts) < avgDev(midPts) * 0.5);
-
-    const sharpL = [
-      { x: 0, y: 0, pressure: 0.5 },
-      { x: 0, y: 20, pressure: 0.5 },
-      { x: 0, y: 40, pressure: 0.5 },
-      { x: 20, y: 40, pressure: 0.5 },
-      { x: 40, y: 40, pressure: 0.5 }
-    ];
-    const sharpSmoothed = buildRelaxedPoints(sharpL, 0.20);
-    assert.ok(Math.hypot(sharpSmoothed[2].x - 0, sharpSmoothed[2].y - 40) < 0.6);
-  });
-
   it('Hybrid (Scrittura) fits smooth Cubic Beziers on noisy waves while keeping sharp L corners intact', () => {
     const wavy = makeZigzagCurve(24, 2.2);
     const smoothed = fitHybridGoodNotesStroke(wavy, 0.55, 'desktop', 1.0);
@@ -195,31 +160,16 @@ describe('filters/post-smoothing: Automatico (Ibrido), Scrittura, e Disegno (Flu
     assert.ok(Number.isFinite(mid.pressure) && mid.pressure >= 0.4 && mid.pressure <= 0.6);
   });
 
-  it('Natural densifies sparse 60Hz segments and compensates zoom-out captureScale', () => {
-    const sparse = [
-      { x: 0, y: 100, pressure: 0.3, pointerType: 'pen' },
-      { x: 32, y: 103, pressure: 0.5, pointerType: 'pen' },
-      { x: 64, y: 97, pressure: 0.7, pointerType: 'pen' },
-      { x: 96, y: 100, pressure: 0.5, pointerType: 'pen' }
-    ];
-    const normalZoom = fitNaturalOneNoteStroke(sparse, 0.45, 'desktop', 1.0);
-    const zoomedOut = fitNaturalOneNoteStroke(sparse, 0.45, 'desktop', 0.4);
-    assert.ok(normalZoom.length > sparse.length, 'Sparse long steps should refine into smooth dense arc');
-    const midNormal = normalZoom[Math.floor(normalZoom.length / 2)].y;
-    const midZoomOut = zoomedOut[Math.floor(zoomedOut.length / 2)].y;
-    assert.ok(Math.abs(midZoomOut - 100) <= Math.abs(midNormal - 100) + 0.2);
-
-    // Normalizing speed by captureScale enables fast-speed densification under zoom-out
-    const slowPageSpeedZoomedOut = [
+  it('compensates zoom-in/out effective speed in Hybrid post-smoothing', () => {
+    // Normalizing speed by captureScale enables fast-speed densification under zoom-in
+    const slowPageSpeed = [
       { x: 0, y: 110, pressure: 0.5, speed: 1.5, pointerType: 'pen' },
       { x: 10, y: 102, pressure: 0.5, speed: 1.5, pointerType: 'pen' },
       { x: 20, y: 102, pressure: 0.5, speed: 1.5, pointerType: 'pen' },
       { x: 30, y: 110, pressure: 0.5, speed: 1.5, pointerType: 'pen' }
     ];
-    // At captureScale=1.0, effectiveSpeed=1.5 <= 1.8 -> threshold 9/10/11 (not densified on 10px segment in fitHybrid edge threshold 9*0.72=6.48 vs 9)
-    // With maxStepPx=10 and speed=1.5: captureScale=1.0 gives threshold=10 (<=10, no split), captureScale=1.8 gives effectiveSpeed=2.7>1.8 -> threshold=7.2 (<10, densifies!)
-    const hybScale1 = fitHybridGoodNotesStroke(slowPageSpeedZoomedOut, 0.02, 'desktop', 1.0);
-    const hybScaleZoomIn = fitHybridGoodNotesStroke(slowPageSpeedZoomedOut, 0.02, 'desktop', 1.8);
+    const hybScale1 = fitHybridGoodNotesStroke(slowPageSpeed, 0.02, 'desktop', 1.0);
+    const hybScaleZoomIn = fitHybridGoodNotesStroke(slowPageSpeed, 0.02, 'desktop', 1.8);
     assert.ok(hybScaleZoomIn.length >= hybScale1.length);
   });
 
@@ -461,7 +411,7 @@ describe('filters/post-smoothing: Automatico (Ibrido), Scrittura, e Disegno (Flu
 
     for (const s of [0.50, 1.00]) {
       const hyb = fitHybridGoodNotesStroke(letterE, s, 'desktop', 1.0);
-      const gau = fitNaturalOneNoteStroke(letterE, s, 'desktop', 1.0);
+      const gau = buildGaussianSmoothedPoints(letterE, s, 'desktop');
       assert.ok(ySpan(hyb) >= rawSpan * 0.92, `hybrid at post=${s} must preserve small letter span`);
       assert.ok(ySpan(gau) >= rawSpan * 0.88, `gaussian at post=${s} must avoid warping small characters`);
     }

@@ -6,9 +6,6 @@ import {
   PREDICTION_ALPHA,
   acquirePredictionContext,
   computeDynamicPredictionHorizonMs,
-  computePredictionPolylinePoints,
-  computeKinematicPredictionPoints,
-  computeTaperedPredictionSegments,
   shouldSkipSubpixelPredictionRedraw,
   resolvePredictionDpr,
   ensurePredictionCanvas,
@@ -82,74 +79,106 @@ describe('prediction context & polyline bridging', () => {
     assert.equal(fallbackCalls.length, 2);
   });
 
-  it('bridges last flushed point, pending coalesced points, and predicted client events accurately', () => {
-    const rect = { left: 100, top: 50, width: PAGE_WIDTH * 2, height: PAGE_HEIGHT * 2 };
-    const lastPoint = { x: 100, y: 120 };
-    const bridgePoints = [{ x: 108, y: 124 }, { x: 115, y: 130 }];
-    // Rect is 2x screen size, so client delta (240, 270) maps to page (120, 135)
-    const predictedEvents = [
-      { clientX: 100 + 125 * 2, clientY: 50 + 138 * 2 },
-      { clientX: 100 + 134 * 2, clientY: 50 + 144 * 2 }
-    ];
+  it('bridges last flushed point, pending coalesced points, and predicted client events onto canvas', () => {
+    const prevStroke = state.currentStroke;
+    try {
+      const { ops, pageData } = createMockPredPage();
+      const rect = { left: 100, top: 50, width: PAGE_WIDTH * 2, height: PAGE_HEIGHT * 2 };
+      state.currentStroke = {
+        tool: 'pen',
+        size: 3,
+        color: '#000000',
+        opacity: 1.0,
+        stabilization: 0.30,
+        points: [{ x: 100, y: 120, pressure: 0.5, timeStamp: 1000 }]
+      };
+      const bridgePoints = [{ x: 108, y: 124 }, { x: 115, y: 130 }];
+      // Rect is 2x screen size, so client delta maps to page (125, 138) and (134, 144)
+      const predictedEvents = [
+        { clientX: 100 + 125 * 2, clientY: 50 + 138 * 2 },
+        { clientX: 100 + 134 * 2, clientY: 50 + 144 * 2 }
+      ];
 
-    const poly = computePredictionPolylinePoints(lastPoint, bridgePoints, predictedEvents, rect);
-    assert.ok(poly);
-    assert.deepEqual(poly.pts, [
-      [100, 120],
-      [108, 124],
-      [115, 130],
-      [125, 138],
-      [134, 144]
-    ]);
-    assert.equal(poly.minX, 100);
-    assert.equal(poly.maxX, 134);
-    assert.equal(poly.minY, 120);
-    assert.equal(poly.maxY, 144);
+      drawPredictions(pageData, predictedEvents, rect, bridgePoints, { scale: 1 });
+      const moveOps = ops.filter((o) => o.op === 'moveTo');
+      const quadOps = ops.filter((o) => o.op === 'quad');
+      assert.equal(moveOps[0].x, 100);
+      assert.equal(moveOps[0].y, 120);
+      assert.equal(quadOps[quadOps.length - 1].x, 134);
+      assert.equal(quadOps[quadOps.length - 1].y, 144);
+      assert.ok(pageData._lastPredBBox);
 
-    assert.equal(computePredictionPolylinePoints(lastPoint, [], [], rect), null);
+      ops.length = 0;
+      clearPredictions(pageData);
+      drawPredictions(pageData, [], rect, [], { scale: 1 });
+      assert.equal(ops.filter((o) => o.op === 'stroke').length, 0);
+    } finally {
+      state.currentStroke = prevStroke;
+    }
   });
 
-  it('synthesizes clamped kinematic lookahead points only when moving consistently', () => {
-    const moving = [
-      { x: 100, y: 100, timeStamp: 1000 },
-      { x: 108, y: 102, timeStamp: 1008 },
-      { x: 117, y: 104, timeStamp: 1016 }
-    ];
-    const kin = computeKinematicPredictionPoints(moving, []);
-    assert.equal(kin.length, 2);
-    assert.ok(kin[0][0] > 117 && kin[1][0] > kin[0][0]);
-    assert.ok(Math.hypot(kin[1][0] - 117, kin[1][1] - 104) <= 28.01);
+  it('synthesizes clamped kinematic lookahead only when moving consistently without reversal', () => {
+    const prevStroke = state.currentStroke;
+    try {
+      const { ops, pageData } = createMockPredPage();
+      const rect = { left: 0, top: 0, width: PAGE_WIDTH, height: PAGE_HEIGHT };
 
-    // Stationary micro-jitter must not emit fake lookahead
-    const stationary = [
-      { x: 100, y: 100, timeStamp: 1000 },
-      { x: 100.3, y: 100.2, timeStamp: 1008 }
-    ];
-    assert.deepEqual(computeKinematicPredictionPoints(stationary, []), []);
+      // 1. Consistent forward motion -> draws lookahead beyond tip (117, 104), clamped <= 28px
+      state.currentStroke = {
+        tool: 'pen',
+        size: 3,
+        color: '#000000',
+        opacity: 1.0,
+        stabilization: 0.30,
+        points: [
+          { x: 100, y: 100, pressure: 0.5, timeStamp: 1000 },
+          { x: 108, y: 102, pressure: 0.5, timeStamp: 1008 },
+          { x: 117, y: 104, pressure: 0.5, timeStamp: 1016 }
+        ]
+      };
+      drawPredictions(pageData, [], rect, [], { scale: 1 });
+      const forwardQuads = ops.filter((o) => o.op === 'quad');
+      assert.ok(forwardQuads.length >= 2);
+      const tip = forwardQuads[forwardQuads.length - 1];
+      assert.ok(tip.x > 117 && Math.hypot(tip.x - 117, tip.y - 104) <= 28.01);
 
-    // Sharp reversal must suppress overshoot
-    const reversal = [
-      { x: 100, y: 100, timeStamp: 1000 },
-      { x: 120, y: 100, timeStamp: 1008 },
-      { x: 110, y: 100, timeStamp: 1016 }
-    ];
-    assert.deepEqual(computeKinematicPredictionPoints(reversal, []), []);
-  });
+      // 2. Stationary micro-jitter (< 1.2px) must not emit fake lookahead
+      clearPredictions(pageData);
+      ops.length = 0;
+      state.currentStroke = {
+        tool: 'pen',
+        size: 3,
+        color: '#000000',
+        opacity: 1.0,
+        stabilization: 0.30,
+        points: [
+          { x: 100, y: 100, pressure: 0.5, timeStamp: 1000 },
+          { x: 100.3, y: 100.2, pressure: 0.5, timeStamp: 1008 }
+        ]
+      };
+      drawPredictions(pageData, [], rect, [], { scale: 1 });
+      assert.equal(ops.filter((o) => o.op === 'stroke').length, 0);
 
-  it('produces smooth midpoint quadratic segments with progressive tip tapering for pen', () => {
-    const pts = [[0, 0], [10, 2], [22, 10], [34, 24]];
-    const segs = computeTaperedPredictionSegments(pts, 4.0, { tool: 'pen' });
-    assert.equal(segs.length, 3);
-    assert.equal(segs[0].width, 4.0);
-    assert.ok(segs[1].width < segs[0].width);
-    assert.ok(segs[2].width < segs[1].width);
-    // Continuity from segment end to next segment start
-    assert.equal(segs[0].x1, segs[1].x0);
-    assert.equal(segs[1].x1, segs[2].x0);
-
-    // Highlighter stays constant width
-    const hlSegs = computeTaperedPredictionSegments(pts, 12.0, { tool: 'highlighter' });
-    assert.ok(hlSegs.every((s) => s.width === 12.0));
+      // 3. Sharp reversal must suppress overshoot
+      clearPredictions(pageData);
+      ops.length = 0;
+      state.currentStroke = {
+        tool: 'pen',
+        size: 3,
+        color: '#000000',
+        opacity: 1.0,
+        stabilization: 0.30,
+        points: [
+          { x: 100, y: 100, pressure: 0.5, timeStamp: 1000 },
+          { x: 120, y: 100, pressure: 0.5, timeStamp: 1008 },
+          { x: 110, y: 100, pressure: 0.5, timeStamp: 1016 }
+        ]
+      };
+      drawPredictions(pageData, [], rect, [], { scale: 1 });
+      assert.equal(ops.filter((o) => o.op === 'stroke').length, 0);
+    } finally {
+      state.currentStroke = prevStroke;
+    }
   });
 
   it('adapts kinematic prediction horizon dynamically to display refresh interval and stabilizer tier', () => {
@@ -205,7 +234,7 @@ describe('prediction context & polyline bridging', () => {
       assert.equal(afterMoveOps.filter((o) => o.op === 'clearRect').length, 1);
       assert.equal(afterMoveOps.filter((o) => o.op === 'stroke').length, 1);
 
-      // 4. Tapered pen stroke (stabilization > 0) matches computeTaperedPredictionSegments segment count & widths
+      // 4. Tapered pen stroke (stabilization > 0) draws progressive tapered quadratic segments
       clearPredictions(pageData);
       assert.equal(pageData._lastPredBBox, null);
       ops.length = 0;

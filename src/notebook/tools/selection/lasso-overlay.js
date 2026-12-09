@@ -8,7 +8,7 @@
 
 import { state, viewport } from '../../../shared/core/state.js';
 import { PAGE_WIDTH, PAGE_HEIGHT, isPaperDark, roundRect } from '../../render/canvas-helpers.js';
-import { getSelectionBBoxFromItems, getTextBoxCorners } from '../../render/stroke-geometry.js';
+import { getSelectionBBoxFromItems } from '../../render/stroke-geometry.js';
 import { clearOverlay, markOverlayDirty } from '../../render/canvas-overlay.js';
 import { drawTextBoxOnCanvas } from '../../render/text-box-render.js';
 import { drawStrokeWithCache } from '../../render/render.js';
@@ -70,11 +70,6 @@ export function getVisualBoundingBox(realBBox = null, shapeGeo = null) {
   return getVisualBoundingBoxFromReal(real, viewport.scale);
 }
 
-export function isPointInBBox(pt, bbox) {
-  if (!pt || !bbox) return false;
-  return pt.x >= bbox.minX && pt.x <= bbox.maxX && pt.y >= bbox.minY && pt.y <= bbox.maxY;
-}
-
 export function getHandlePositions(bbox) {
   if (!bbox) return {};
   return {
@@ -121,36 +116,6 @@ export function isPointInActiveSelectionBody(point, visualBBox = null, shapeGeo 
     shapeGeo: geo,
     scale: viewport.scale
   });
-}
-
-export function findClosestPointInItems(target, strokes = [], textBoxes = []) {
-  if (!target) return null;
-  let closest = null;
-  let minDist = Infinity;
-  if (Array.isArray(strokes)) {
-    for (let sIdx = 0; sIdx < strokes.length; sIdx++) {
-      const stroke = strokes[sIdx];
-      if (!stroke || !Array.isArray(stroke.points)) continue;
-      for (let i = 0; i < stroke.points.length; i++) {
-        const p = stroke.points[i];
-        const d = Math.hypot(p.x - target.x, p.y - target.y);
-        if (d < minDist) { minDist = d; closest = { x: p.x, y: p.y }; }
-      }
-    }
-  }
-  if (Array.isArray(textBoxes)) {
-    for (let tIdx = 0; tIdx < textBoxes.length; tIdx++) {
-      const tb = textBoxes[tIdx];
-      if (!tb) continue;
-      const corners = getTextBoxCorners(tb);
-      for (let i = 0; i < corners.length; i++) {
-        const c = corners[i];
-        const d = Math.hypot(c.x - target.x, c.y - target.y);
-        if (d < minDist) { minDist = d; closest = c; }
-      }
-    }
-  }
-  return closest;
 }
 
 function _drawCornerGrip(ctx, p, scale, accent, isActive) {

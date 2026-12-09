@@ -10,7 +10,6 @@
  *   5. Larghezza dinamica per l'anteprima predittiva e campionamento SVG della curva in Impostazioni
  */
 
-import { detectPlatformInfo } from '../../../shared/core/platform.js';
 import { state } from '../../../shared/core/state.js';
 import { getDeviceProfile } from '../../platform/profiles/index.js';
 
@@ -32,14 +31,6 @@ function _clamp(val, min, max) {
 
 function _clamp01(val) {
   return _clamp(val, 0, 1);
-}
-
-/**
- * Rileva la piattaforma di input penna (`'ios' | 'android' | 'desktop'`).
- * Wrapper retrocompatibile sopra `shared/core/platform.js::detectPlatformInfo`.
- */
-export function detectInkPlatform(nav = typeof navigator !== 'undefined' ? navigator : null) {
-  return detectPlatformInfo({ navigatorObj: nav, windowObj: null, documentObj: null }).family;
 }
 
 /**

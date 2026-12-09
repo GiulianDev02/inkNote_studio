@@ -34,15 +34,6 @@ function _clamp01(v) {
   return _clamp(v, 0, 1);
 }
 
-/**
- * Peso di filtro gaussiano [0..1] per il pass di armonizzazione post-tratto.
- */
-export function computeRelaxWeight(smoothness) {
-  const s = smoothness == null ? 0 : (smoothness < 0 ? 0 : (smoothness > 1 ? 1 : smoothness));
-  if (s <= 0.005) return 0;
-  return 0.78 * Math.pow(s, 1.55);
-}
-
 let _gaussBufCap = 2048;
 let _gaussArc = new Float64Array(_gaussBufCap);
 let _gaussTime = new Float64Array(_gaussBufCap);
@@ -231,10 +222,6 @@ export function buildGaussianSmoothedPoints(pts, smoothness, platform = null) {
     src = out;
   }
   return src;
-}
-
-export function buildRelaxedPoints(pts, smoothness, platform = null) {
-  return buildGaussianSmoothedPoints(pts, smoothness, platform);
 }
 
 let _baseGaussCap = 1024;
@@ -1023,22 +1010,7 @@ export function fitHybridGoodNotesStroke(pts, smoothness, platform = null, captu
 }
 
 // ============================================================
-// 2. GAUSSIAN SPATIAL-TEMPORAL CONVOLUTION HELPER
-// ============================================================
-
-export function fitNaturalOneNoteStroke(pts, smoothness, platform = null, captureScale = 1.0) {
-  if (!Array.isArray(pts) || pts.length < 4) return pts;
-  const s = _clamp01(smoothness == null ? 0 : smoothness);
-  if (s <= 0.005) return pts;
-
-  const scaleComp = _clamp(1 + Math.max(0, 1.0 - (captureScale || 1.0)) * 0.25, 1.0, 1.18);
-  const effectiveSmooth = _clamp01(s * scaleComp);
-  const dense = _densifySparseSegments(pts, 11, captureScale);
-  return buildGaussianSmoothedPoints(dense, effectiveSmooth, platform);
-}
-
-// ============================================================
-// 3. POLYNOMIAL ("Disegno (Fluido)"): Chebyshev Orthogonal Least-Squares
+// 2. POLYNOMIAL ("Disegno (Fluido)"): Chebyshev Orthogonal Least-Squares
 // ============================================================
 
 function _chebyshevValues(deg, t) {

@@ -288,8 +288,8 @@ export function updateSettings(partial, opts = {}) {
   return _current;
 }
 
-export function resetSettings() {
-  return updateSettings({ ...DEFAULT_SETTINGS });
+export function resetSettings(opts = {}) {
+  return updateSettings({ ...DEFAULT_SETTINGS }, opts);
 }
 
 export function onSettingsChanged(fn) {

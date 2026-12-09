@@ -385,10 +385,6 @@ export function initBackNavigation(options = {}) {
   return _singleton;
 }
 
-export function getBackNavigation() {
-  return _singleton;
-}
-
 export function pushEditorBackState(notebookId, folderId) {
   _singleton?.pushEditor(notebookId, folderId);
 }

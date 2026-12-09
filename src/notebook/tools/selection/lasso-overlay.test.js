@@ -2,11 +2,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   getVisualBoundingBoxFromReal,
-  isPointInBBox,
   getHandlePositions,
   getEdgeHandlePositions,
-  hitTestHandleAtScale,
-  findClosestPointInItems
+  hitTestHandleAtScale
 } from './lasso-overlay.js';
 
 test('getVisualBoundingBoxFromReal enforces minimum scaled box centered around small selection', () => {
@@ -38,10 +36,8 @@ test('getVisualBoundingBoxFromReal enforces minimum scaled box centered around s
   });
 });
 
-test('isPointInBBox and hitTestHandleAtScale respect boundaries and zoom scale', () => {
+test('hitTestHandleAtScale and handle positions respect boundaries and zoom scale', () => {
   const bbox = { minX: 50, maxX: 150, minY: 60, maxY: 160, width: 100, height: 100 };
-  assert.equal(isPointInBBox({ x: 50, y: 100 }, bbox), true);
-  assert.equal(isPointInBBox({ x: 151, y: 100 }, bbox), false);
 
   const handles = getHandlePositions(bbox);
   assert.deepEqual(handles, {
@@ -69,29 +65,4 @@ test('isPointInBBox and hitTestHandleAtScale respect boundaries and zoom scale',
   assert.equal(hitTestHandleAtScale({ x: 100, y: 188 }, bbox, 1), 'rotate');
   // At 2x zoom corner hit radius is 7.5px, so distance 10 misses
   assert.equal(hitTestHandleAtScale({ x: 60, y: 60 }, bbox, 2), null);
-});
-
-test('findClosestPointInItems inspects both stroke points and textbox corners', () => {
-  const closestStrokePt = findClosestPointInItems(
-    { x: 11, y: 21 },
-    [{ points: [{ x: 10, y: 20 }, { x: 80, y: 80 }] }],
-    [{ x: 200, y: 200, width: 100, height: 40 }]
-  );
-  assert.deepEqual(closestStrokePt, { x: 10, y: 20 });
-
-  const closestCorner = findClosestPointInItems(
-    { x: 298, y: 242 },
-    [{ points: [{ x: 10, y: 20 }] }],
-    [{ x: 200, y: 200, width: 100, height: 40 }]
-  );
-  assert.deepEqual(closestCorner, { x: 300, y: 240 });
-
-  // Rotated 90° clockwise around center (250, 220): width 100, height 40 -> corners span x:[230..270], y:[170..270]
-  const rotatedCorner = findClosestPointInItems(
-    { x: 268, y: 268 },
-    [],
-    [{ x: 200, y: 200, width: 100, height: 40, angle: Math.PI / 2 }]
-  );
-  assert.ok(Math.abs(rotatedCorner.x - 270) < 1e-6);
-  assert.ok(Math.abs(rotatedCorner.y - 270) < 1e-6);
 });

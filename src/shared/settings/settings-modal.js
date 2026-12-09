@@ -16,7 +16,7 @@
 import { state } from '../core/state.js';
 import { emit } from '../core/events.js';
 import {
-  DEFAULT_SETTINGS, getSettings, updateSettings
+  DEFAULT_SETTINGS, getSettings, updateSettings, resetSettings
 } from '../core/app-settings.js';
 import { closeAllFloatingMenus } from '../ui-components/floating-menu.js';
 import { registerModal } from '../ui-components/modal.js';
@@ -165,16 +165,7 @@ function _syncSettingsFullscreenCard(active = isAppFullscreen()) {
   if (red) red.style.display = active ? '' : 'none';
 }
 
-export function openSettingsModal() {
-  closeAllFloatingMenus();
-  mountSettingsModal();
-
-  if (!_isOpen) {
-    _draftSnapshot = { ...getSettings() };
-    _isOpen = true;
-  }
-
-  const s = getSettings();
+function _syncModalControlsFromSettings(s) {
   _syncSegmentedGroup('settingTheme', s.theme);
   _syncSegmentedGroup('settingPrintTheme', s.printTheme);
   _syncSegmentedGroup('settingHandedness', s.handedness);
@@ -200,6 +191,24 @@ export function openSettingsModal() {
   _setValue('pressureSpeedWeightSlider', s.pressureSpeedWeight);
   _setValue('scrollSensitivitySlider',   s.scrollSensitivity);
 
+  _refreshLabels();
+}
+
+export function openSettingsModal() {
+  closeAllFloatingMenus();
+  mountSettingsModal();
+
+  if (!_isOpen) {
+    const snap = getSettings();
+    _draftSnapshot = {
+      ...snap,
+      pagesSidebar: { ...(snap.pagesSidebar || {}) }
+    };
+    _isOpen = true;
+  }
+
+  _syncModalControlsFromSettings(getSettings());
+
   const platformBadge = document.getElementById('inkPlatformBadge');
   if (platformBadge) {
     const plat = state.platform.family;
@@ -208,7 +217,6 @@ export function openSettingsModal() {
       : (plat === 'android' ? 'Profilo Android' : 'Profilo Desktop / Surface');
   }
 
-  _refreshLabels();
   _syncSettingsFullscreenCard();
   _syncSettingsPwaCard();
   _setActiveSettingsTab(_activeTab);
@@ -411,6 +419,7 @@ function _bindAll() {
     if (_isOpen) _syncSettingsPwaCard();
   });
 
+  document.getElementById('resetSettingsBtn')  ?.addEventListener('click', _resetAllSettings);
   document.getElementById('confirmSettingsBtn')?.addEventListener('click', confirmSettings);
   document.getElementById('cancelSettingsBtn') ?.addEventListener('click', () => closeSettingsModal());
   document.getElementById('closeSettingsBtn')  ?.addEventListener('click', () => closeSettingsModal());
@@ -418,6 +427,11 @@ function _bindAll() {
   document.getElementById('settingsHelpBtn')   ?.addEventListener('click', () => {
     emit('help:open', { tab: 'guide' });
   });
+}
+
+function _resetAllSettings() {
+  const next = resetSettings({ persist: false });
+  _syncModalControlsFromSettings(next);
 }
 
 function _resetPressureDefaults() {

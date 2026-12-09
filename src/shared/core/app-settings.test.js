@@ -1,0 +1,89 @@
+import { describe, it, beforeEach, afterEach } from 'node:test';
+import assert from 'node:assert/strict';
+
+import { state } from './state.js';
+import {
+  DEFAULT_SETTINGS,
+  getSettings,
+  updateSettings,
+  resetSettings
+} from './app-settings.js';
+
+describe('app-settings: updateSettings & resetSettings', () => {
+  const prevWindow = globalThis.window;
+  const prevDocument = globalThis.document;
+  const prevLocalStorage = globalThis.localStorage;
+  let storageData;
+
+  beforeEach(() => {
+    storageData = new Map();
+    const classSet = new Set();
+    const dataset = {};
+    globalThis.localStorage = {
+      getItem: (k) => (storageData.has(k) ? storageData.get(k) : null),
+      setItem: (k, v) => storageData.set(k, String(v)),
+      removeItem: (k) => storageData.delete(k)
+    };
+    globalThis.window = {
+      matchMedia: () => ({ matches: false, addEventListener() {} })
+    };
+    globalThis.document = {
+      body: {
+        classList: {
+          toggle(name, force) {
+            if (force === undefined) {
+              if (classSet.has(name)) classSet.delete(name);
+              else classSet.add(name);
+            } else if (force) {
+              classSet.add(name);
+            } else {
+              classSet.delete(name);
+            }
+          },
+          contains: (name) => classSet.has(name)
+        },
+        dataset
+      }
+    };
+  });
+
+  afterEach(() => {
+    resetSettings({ persist: false });
+    globalThis.window = prevWindow;
+    globalThis.document = prevDocument;
+    globalThis.localStorage = prevLocalStorage;
+  });
+
+  it('resetSettings restores all defaults and supports persist: false preview mode', () => {
+    updateSettings({
+      theme: 'dark',
+      dockSize: 'large',
+      handedness: 'left',
+      pressureSensitivity: 85,
+      palmRejection: false,
+      pagesSidebar: { open: true, position: 'right' }
+    }, { persist: true });
+
+    const beforeResetSaved = JSON.parse(storageData.get('inknote_settings'));
+    assert.equal(beforeResetSaved.theme, 'dark');
+    assert.equal(getSettings().handedness, 'left');
+    assert.equal(state.fingerWriting, true);
+
+    const previewed = resetSettings({ persist: false });
+    assert.equal(previewed.theme, DEFAULT_SETTINGS.theme);
+    assert.equal(previewed.dockSize, DEFAULT_SETTINGS.dockSize);
+    assert.equal(previewed.handedness, DEFAULT_SETTINGS.handedness);
+    assert.equal(previewed.pressureSensitivity, DEFAULT_SETTINGS.pressureSensitivity);
+    assert.equal(previewed.palmRejection, DEFAULT_SETTINGS.palmRejection);
+    assert.deepEqual(previewed.pagesSidebar, DEFAULT_SETTINGS.pagesSidebar);
+    assert.equal(state.fingerWriting, false);
+    // persist: false leaves localStorage untouched until confirmed
+    assert.equal(JSON.parse(storageData.get('inknote_settings')).theme, 'dark');
+
+    resetSettings();
+    const persistedAfterReset = JSON.parse(storageData.get('inknote_settings'));
+    assert.equal(persistedAfterReset.theme, DEFAULT_SETTINGS.theme);
+    assert.equal(persistedAfterReset.dockSize, DEFAULT_SETTINGS.dockSize);
+    assert.equal(persistedAfterReset.pressureSensitivity, DEFAULT_SETTINGS.pressureSensitivity);
+  });
+});

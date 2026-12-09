@@ -4,7 +4,6 @@ import assert from 'node:assert/strict';
 import {
   DEFAULT_PRESSURE_SENSITIVITY,
   LEGACY_PRESSURE_PARAMS,
-  detectInkPlatform,
   derivePressureParams,
   getPressureParams,
   cloneInkParams,
@@ -26,12 +25,6 @@ import {
 import { state } from '../../../shared/core/state.js';
 
 describe('pen-style: cross-device pressure normalization, curve, tilt & nib contrast', () => {
-  it('detects iPadOS MacIntel+touch vs desktop', () => {
-    assert.equal(detectInkPlatform({ userAgent: 'Mozilla/5.0 (iPad; CPU OS 17_0)', platform: 'iPad', maxTouchPoints: 5 }), 'ios');
-    assert.equal(detectInkPlatform({ userAgent: 'Mozilla/5.0 (Macintosh)', platform: 'MacIntel', maxTouchPoints: 5 }), 'ios');
-    assert.equal(detectInkPlatform({ userAgent: 'Mozilla/5.0 (Windows NT 10.0)', platform: 'Win32', maxTouchPoints: 10 }), 'desktop');
-  });
-
   it('expands iPad Apple Pencil raw range naturally instead of compressing flat', () => {
     const light = normalizePenPressure(0.08, { platform: 'ios', sensitivity: 50 });
     const mid   = normalizePenPressure(0.28, { platform: 'ios', sensitivity: 50 });
