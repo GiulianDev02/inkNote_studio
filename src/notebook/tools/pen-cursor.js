@@ -81,6 +81,10 @@ function _applyPenCursorFrame() {
 
 export function updatePenCursor(e, pageData) {
   if (!e || !pageData || !pageData.canvas) return;
+  if (!shouldShowPenCursor(e)) {
+    hidePenCursor();
+    return;
+  }
   _ensurePenCursor();
   _penCursorLastX = e.clientX;
   _penCursorLastY = e.clientY;

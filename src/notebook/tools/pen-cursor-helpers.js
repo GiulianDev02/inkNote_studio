@@ -13,8 +13,8 @@ import {
 
 export const INK_CURSOR_TOOLS = Object.freeze(['pen', 'pencil', 'marker', 'highlighter']);
 
-export const PEN_CURSOR_MIN_PX = 4.5;
-export const PEN_CURSOR_MAX_PX = 72;
+export const PEN_CURSOR_MIN_PX = 3.0;
+export const PEN_CURSOR_MAX_PX = 44;
 
 export function isInkCursorTool(tool) {
   return INK_CURSOR_TOOLS.includes(tool);
@@ -57,9 +57,9 @@ export function computePenCursorDiameterPx({
   const scale = canvasRectWidth > 0 ? (canvasRectWidth / safePageWidth) : 1;
   const baseSize = sliderToBaseSize(strokeWidth);
   const canvasDiam = tool === 'highlighter'
-    ? baseSize * 4.0
-    : baseSize * 1.85;
-  const tipOffsetPx = 2.5 * Math.min(scale, 1.5);
+    ? baseSize * 2.5
+    : baseSize * 1.35;
+  const tipOffsetPx = 0.6 * Math.min(scale, 1.5);
   const rawScreenDiam = canvasDiam * scale + tipOffsetPx;
   const clamped = Math.max(PEN_CURSOR_MIN_PX, Math.min(PEN_CURSOR_MAX_PX, rawScreenDiam));
   return Math.round(clamped * 10) / 10;
@@ -91,12 +91,12 @@ export function computePenCursorAppearance({
     : resolvedColor;
 
   const borderColor = fillIsDark
-    ? 'rgba(255, 255, 255, 0.92)'
-    : 'rgba(15, 23, 42, 0.80)';
+    ? 'rgba(255, 255, 255, 0.90)'
+    : 'rgba(15, 23, 42, 0.78)';
 
   const outerShadow = fillIsDark
-    ? '0 0 0 1px rgba(15, 23, 42, 0.24)'
-    : '0 0 0 1px rgba(255, 255, 255, 0.55)';
+    ? '0 0 1px rgba(15, 23, 42, 0.28)'
+    : '0 0 1px rgba(255, 255, 255, 0.45)';
 
   return {
     resolvedColor,

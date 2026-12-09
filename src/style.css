@@ -602,11 +602,10 @@ body.dark .eraser-cursor {
   z-index: 9998;
   border-radius: 50%;
   box-sizing: border-box;
-  border: 1.25px solid rgba(255, 255, 255, 0.92);
+  border: 1px solid rgba(255, 255, 255, 0.90);
   transform: translate(-50%, -50%);
   will-change: transform, width, height;
   opacity: 0;
-  transition: opacity 0.08s ease;
 }
 
 .pen-cursor.visible {
