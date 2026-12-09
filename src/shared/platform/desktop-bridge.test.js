@@ -2,6 +2,8 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   isTauriRuntime,
+  isTauriOAuthPopupWindow,
+  shouldMountDesktopAuthBridge,
   normalizeExportBytes,
   resolveExportDialogFilters,
   saveExportFile,
@@ -18,11 +20,20 @@ import {
 } from './desktop-bridge.js';
 
 describe('desktop-bridge platform helpers', () => {
-  it('detects Tauri v2 runtime safely', () => {
+  it('detects Tauri v2 runtime and OAuth popup window safely', () => {
     assert.equal(isTauriRuntime(null), false);
     assert.equal(isTauriRuntime({}), false);
     assert.equal(isTauriRuntime({ __TAURI_INTERNALS__: { invoke() {} } }), true);
     assert.equal(isTauriRuntime({ __TAURI__: { core: { invoke() {} } } }), true);
+
+    assert.equal(isTauriOAuthPopupWindow({ __TAURI_INTERNALS__: { metadata: { currentWindow: { label: 'main' } } } }), false);
+    assert.equal(isTauriOAuthPopupWindow({ __TAURI_INTERNALS__: { metadata: { currentWindow: { label: 'oauth-popup-abc' } } } }), true);
+    assert.equal(isTauriOAuthPopupWindow({ __TAURI_INTERNALS__: {}, __INKNOTE_OAUTH_POPUP__: true }), true);
+
+    assert.equal(shouldMountDesktopAuthBridge('?desktop_auth=1&port=54321', {}), true);
+    assert.equal(shouldMountDesktopAuthBridge('?desktop_auth=1&port=54321', { __TAURI_INTERNALS__: { metadata: { currentWindow: { label: 'main' } } } }), false);
+    assert.equal(shouldMountDesktopAuthBridge('?desktop_auth=1&port=54321', { __TAURI_INTERNALS__: {}, __INKNOTE_OAUTH_POPUP__: true }), true);
+    assert.equal(shouldMountDesktopAuthBridge('', { __INKNOTE_OAUTH_POPUP__: true }), false);
   });
 
   it('resolves export dialog filters from extensions or filename', () => {
@@ -177,12 +188,12 @@ describe('desktop-bridge platform helpers', () => {
     assert.equal(parseDesktopAuthBridgeParams('?desktop_auth=1&port=54321&state=' + state + '&mode=evil').valid, false);
   });
 
-  it('orchestrates desktop OAuth with in-app popup by default, fallback to external browser, and active cancellation', async () => {
+  it('orchestrates desktop OAuth via system browser by default, supports opt-in in-app popup + fallback, and handles cancellation', async () => {
     const invocations = [];
     const invoke = async (cmd, args) => {
       invocations.push({ cmd, args });
       if (cmd === 'desktop_oauth_start') return 49152;
-      if (cmd === 'desktop_oauth_open_popup') return null;
+      if (cmd === 'desktop_open_external_url') return null;
       if (cmd === 'desktop_oauth_wait') {
         return { idToken: 'id-tok-123', accessToken: 'acc-tok-456', email: 'u@example.com', mode: 'signin' };
       }
@@ -202,15 +213,32 @@ describe('desktop-bridge platform helpers', () => {
       mode: 'signin'
     });
     assert.equal(invocations[0].cmd, 'desktop_oauth_start');
-    assert.equal(invocations[1].cmd, 'desktop_oauth_open_popup');
-    assert.match(invocations[1].args.url, /^https:\/\/inknote-studio\.web\.app\/\?desktop_auth=1&mode=signin&port=49152&state=.*&inapp=1$/);
+    assert.equal(invocations[1].cmd, 'desktop_open_external_url');
+    assert.match(invocations[1].args.url, /^https:\/\/inknote-studio\.web\.app\/\?desktop_auth=1&mode=signin&port=49152&state=[^&]+$/);
+    assert.doesNotMatch(invocations[1].args.url, /inapp=1/);
     assert.equal(invocations[2].cmd, 'desktop_oauth_wait');
     assert.equal(hasActiveDesktopOAuth(), false);
 
-    // Fallback al browser esterno se popup interno fallisce
+    // Opt-in popup interno con fallback al browser esterno se popup interno fallisce
+    const popupInvocations = [];
+    await runDesktopGoogleOAuth({
+      bridgeBaseUrl: 'https://inknote-studio.web.app',
+      useInAppPopup: true,
+      tauriInvokeFn: async (cmd, args) => {
+        popupInvocations.push({ cmd, args });
+        if (cmd === 'desktop_oauth_start') return 49153;
+        if (cmd === 'desktop_oauth_open_popup') return null;
+        if (cmd === 'desktop_oauth_wait') return { idToken: 'id-pop', mode: 'signin' };
+        return null;
+      }
+    });
+    assert.equal(popupInvocations[1].cmd, 'desktop_oauth_open_popup');
+    assert.match(popupInvocations[1].args.url, /^https:\/\/inknote-studio\.web\.app\/\?desktop_auth=1&mode=signin&port=49153&state=.*&inapp=1$/);
+
     const fallbackInvocations = [];
     await runDesktopGoogleOAuth({
       bridgeBaseUrl: 'https://inknote-studio.web.app',
+      useInAppPopup: true,
       tauriInvokeFn: async (cmd, args) => {
         fallbackInvocations.push({ cmd, args });
         if (cmd === 'desktop_oauth_start') return 49154;

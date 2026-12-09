@@ -1,5 +1,8 @@
 # InkNote Studio — Changelog
 
+## v0.6.2 — 2026-12-09
+- **Accesso Google su app desktop risolto**: il pulsante di login sull'app desktop si apre ora direttamente nel browser di sistema (senza ricaricare l'app dentro una finestra popup bloccata) e completa l'accesso in modo affidabile su Windows e macOS.
+
 ## v0.6.1 — 2026-12-09
 - **Scrittura più immediata, fluida e naturale**: eliminati i piccoli ritardi durante la scrittura veloce e migliorata la resa delle curve anche con i filtri di stabilizzazione a zero, così i tratti restano scorrevoli e privi di scalini anche ingrandendo molto il foglio.
 - **Comportamento coerente a qualsiasi livello di zoom**: scrivere lontano o molto vicino al foglio applica ora la stessa pulizia e stabilizzazione al tratto, evitando perdite di dettaglio quando si scrive in panoramica.

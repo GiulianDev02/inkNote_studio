@@ -20,6 +20,13 @@ export function isTauriRuntime(win = typeof window !== 'undefined' ? window : nu
   return Boolean(win.__TAURI_INTERNALS__ || win.__TAURI__);
 }
 
+export function isTauriOAuthPopupWindow(win = typeof window !== 'undefined' ? window : null) {
+  if (!win || typeof win !== 'object') return false;
+  if (win.__INKNOTE_OAUTH_POPUP__ === true) return true;
+  const label = win.__TAURI_INTERNALS__?.metadata?.currentWindow?.label;
+  return typeof label === 'string' && label.startsWith('oauth-popup-');
+}
+
 export function getTauriInvoke(win = typeof window !== 'undefined' ? window : null) {
   if (!win || typeof win !== 'object') return null;
   if (typeof win.__TAURI_INTERNALS__?.invoke === 'function') {
@@ -220,6 +227,15 @@ export function isDesktopAuthBridgeRequest(search = typeof window !== 'undefined
   return new URLSearchParams(search).get('desktop_auth') === '1';
 }
 
+export function shouldMountDesktopAuthBridge(
+  search = typeof window !== 'undefined' ? window.location.search : '',
+  win = typeof window !== 'undefined' ? window : null
+) {
+  if (!isDesktopAuthBridgeRequest(search)) return false;
+  if (!isTauriRuntime(win)) return true;
+  return isTauriOAuthPopupWindow(win);
+}
+
 export function parseDesktopAuthBridgeParams(search = typeof window !== 'undefined' ? window.location.search : '') {
   const params = new URLSearchParams(typeof search === 'string' ? search : '');
   if (params.get('desktop_auth') !== '1') {
@@ -401,7 +417,7 @@ export async function runDesktopGoogleOAuth({
   mode = 'signin',
   loginHint = '',
   timeoutMs = DEFAULT_OAUTH_TIMEOUT_MS,
-  useInAppPopup = true,
+  useInAppPopup = false,
   runtimeWin = typeof window !== 'undefined' ? window : null,
   tauriInvokeFn = null,
   openPopupFn = null,
@@ -428,7 +444,7 @@ export async function runDesktopGoogleOAuth({
   _activeDesktopOAuth = { state, invoke };
 
   try {
-    const usePopup = useInAppPopup !== false && typeof openUrlFn !== 'function';
+    const usePopup = useInAppPopup === true && typeof openUrlFn !== 'function';
     let authUrl = buildDesktopAuthBridgeUrl({
       baseUrl: bridgeBaseUrl,
       port,

@@ -2,17 +2,22 @@
 // NON modificare manualmente: viene rigenerato ad ogni `npm run build`.
 
 export const RELEASE_INFO = Object.freeze({
-  "version": "0.6.1",
-  "builtAt": "2026-12-09T16:51:49.304Z",
+  "version": "0.6.2",
+  "builtAt": "2026-12-09T19:13:56.883Z",
   "date": "2026-12-09",
   "currentNotes": [
-    "**Scrittura più immediata, fluida e naturale**: eliminati i piccoli ritardi durante la scrittura veloce e migliorata la resa delle curve anche con i filtri di stabilizzazione a zero, così i tratti restano scorrevoli e privi di scalini anche ingrandendo molto il foglio.",
-    "**Comportamento coerente a qualsiasi livello di zoom**: scrivere lontano o molto vicino al foglio applica ora la stessa pulizia e stabilizzazione al tratto, evitando perdite di dettaglio quando si scrive in panoramica.",
-    "**Controlli della pipeline in Impostazioni → Input & Penna**: spostate le preferenze generali dello stilo (incluso l'auto-range della pressione) e aggiunti gli interruttori dedicati per attivare o disattivare singolarmente ogni filtro della scrittura, lasciando nel menu dello strumento solo le regolazioni specifiche di penna, matita o stilografica."
+    "**Accesso Google su app desktop risolto**: il pulsante di login sull'app desktop si apre ora direttamente nel browser di sistema (senza ricaricare l'app dentro una finestra popup bloccata) e completa l'accesso in modo affidabile su Windows e macOS."
   ],
-  "notesSourceVersion": "0.6.1",
+  "notesSourceVersion": "0.6.2",
   "hasExactChangelog": true,
   "releases": [
+    {
+      "version": "0.6.2",
+      "date": "2026-12-09",
+      "items": [
+        "**Accesso Google su app desktop risolto**: il pulsante di login sull'app desktop si apre ora direttamente nel browser di sistema (senza ricaricare l'app dentro una finestra popup bloccata) e completa l'accesso in modo affidabile su Windows e macOS."
+      ]
+    },
     {
       "version": "0.6.1",
       "date": "2026-12-09",

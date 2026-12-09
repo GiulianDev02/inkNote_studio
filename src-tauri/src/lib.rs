@@ -479,7 +479,8 @@ async fn desktop_oauth_open_popup(
             .min_inner_size(380.0, 520.0)
             .center()
             .resizable(true)
-            .focused(true);
+            .focused(true)
+            .initialization_script("window.__INKNOTE_OAUTH_POPUP__ = true;");
 
     #[cfg(target_os = "macos")]
     {
