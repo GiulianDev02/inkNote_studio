@@ -101,12 +101,7 @@ flowchart TD
    - Normalizza la pressione tramite contesto pre-risolto `_getSharedPressureCtx()` → `pen-style.js :: normalizePenPressureFast(...)`.
 4. **Inizializzazione stato e filtri** — `src/notebook/tools/ink.js :: beginInkStroke(point, pageData)`
    - Crea `state.currentStroke` congelando `inkParams` (`pen-style.js :: cloneInkParams`) e `_pressureNormCtx` (`_ensureStrokePressureContext`).
-   - Inizializza in sequenza i filtri per-tratto:
-     - `pen-style.js :: createPressureSmoother(...)`
-     - `pen-style.js :: createTiltSmoother(...)`
-     - `live-stabilizer.js :: createStrokeStabilizer(...)`
-     - `live-filter.js :: createLiveFilter(...)`
-     - `preprocess.js :: copyRawAnchorPoint({}, initialPt)`
+   - Crea l'istanza `stroke._pipeline` tramite `live-filter.js :: createLiveFilter(...)`, che incapsula e inizializza internamente i tre filtri Stadio 3 per-tratto (`live-stabilizer.js :: createStrokeStabilizer`, `pen-style.js :: createPressureSmoother`, `pen-style.js :: createTiltSmoother`), oltre all'ancora grezza `preprocess.js :: copyRawAnchorPoint({}, initialPt)`.
    - Disegna il punto iniziale con `stroke-renderer.js :: renderStrokeDot(...)` su `.hd-live-canvas` (se il punto ricade dentro `pageData._hdRegion`, acquisita via `hd-zoom.js :: acquireHdLiveSurface`) oppure su `.overlay-canvas`, registrando la dirty region (`canvas-overlay.js :: trackOverlayDirtyPoints`). Se `pointerType === 'pen'`, `!scribbleMode` e `enablePrediction` è attivo, acquisisce su richiesta l'unico canvas condiviso `.prediction-canvas` tramite `prediction.js :: ensurePredictionCanvas(pageData)`.
 
 ---

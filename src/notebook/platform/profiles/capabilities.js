@@ -552,36 +552,6 @@ export function mergeLocalCentroidPoint(target, incoming) {
 }
 
 /**
- * Adatta la costante temporale di smoothing della pressione (`pressureTauMs`) alla
- * risoluzione reale dello stilo rilevata a runtime:
- *   - `'high'` (2048–4096+ livelli): preserva le micro-variazioni native (su iOS accorcia leggermente
- *     il tau da 28ms a ~20ms; su desktop/android lascia `0` = zero lag e zero matematica extra).
- *   - `'medium'` (~512–1024 livelli): interpolazione lieve (10ms su desktop/android) per eliminare rumore.
- *   - `'low'` (<= 256 livelli): smussa i gradini discreti (~18ms su desktop/android, 30ms su iOS)
- *     senza introdurre ritardo spaziale XY.
- */
-export function getAdaptivePressureTauMs(profile, caps = null) {
-  const base = profile?.stabilizer?.pressureTauMs || 0;
-  if (!caps || caps.hasDynamicPressure === false) {
-    return base;
-  }
-  const tier = caps.pressureResolutionTier;
-  if (!tier || tier === 'unknown') {
-    return base;
-  }
-  if (tier === 'high') {
-    return base > 0 ? Math.max(14, Math.round(base * 0.72)) : 0;
-  }
-  if (tier === 'medium') {
-    return base > 0 ? base : 10;
-  }
-  if (tier === 'low') {
-    return base > 0 ? Math.max(base, 30) : 18;
-  }
-  return base;
-}
-
-/**
  * Adatta la risoluzione DPR del canvas di predizione:
  * mantiene `1` su schermi 1x / Android 60Hz, usa il DPR nativo (es. `1.5` su Surface Go 1,
  * fino a `2` su desktop HiDPI) quando usa il dirty-bbox O(1), e attiva `2` su iOS / 120Hz.
@@ -617,45 +587,3 @@ export function getAdaptiveSegmentSteps(baseSteps, profile, segLen, smoothness, 
   }
   return adjusted;
 }
-
-/**
- * Calcola il budget adattivo di campionamento e decimazione in coordinate pagina A4
- * in base al profilo piattaforma, alle capacità reali dello stilo, alla fascia
- * prestazionale (`perfTier`), allo zoom e alla risoluzione fisica (`dpr`).
- */
-export function getAdaptiveSampleBudget({
-  profile = null,
-  caps = null,
-  scale = 1.0,
-  dpr = 1.0
-} = {}) {
-  const safeScale = Number.isFinite(scale) && scale > 0
-    ? Math.max(0.25, Math.min(4.0, scale))
-    : 1.0;
-  const safeDpr = Number.isFinite(dpr) && dpr > 0
-    ? Math.max(1.0, Math.min(3.5, dpr))
-    : 1.0;
-  const effScreenScale = safeScale * Math.min(2.25, safeDpr);
-  const perfTier = caps?.perfTier || 'balanced';
-  const refreshTier = caps?.refreshTier || 'unknown';
-  const family = profile?.family || 'desktop';
-
-  let minScreenPx = perfTier === 'low' ? 1.35 : (refreshTier === 'promotion' ? 0.75 : 0.95);
-  if (family === 'ios') minScreenPx *= 1.08;
-  else if (family === 'android' && perfTier === 'low') minScreenPx *= 1.12;
-
-  const baseStep = Math.max(0.14, Math.min(2.2, minScreenPx / effScreenScale));
-  const rawCollinearScreenPx = perfTier === 'low' ? 0.36 : (perfTier === 'high' ? 0.18 : 0.24);
-  const collinearTolPagePx = Math.max(0.08, Math.min(0.85, rawCollinearScreenPx / Math.max(0.35, safeScale * Math.min(2.0, safeDpr))));
-  const maxMergedSpanPx = Math.max(5.0, Math.min(22.0, 10.5 / Math.max(0.45, safeScale)));
-
-  return {
-    perfTier,
-    minStepPagePx: Math.round(baseStep * 1000) / 1000,
-    collinearTolPagePx: Math.round(collinearTolPagePx * 1000) / 1000,
-    maxMergedSpanPx: Math.round(maxMergedSpanPx * 1000) / 1000,
-    pressureMergeTol: caps?.hasDynamicPressure === false ? 1.0 : 0.022,
-    tiltMergeTolDeg: caps?.hasTilt === false ? 90 : 2.5
-  };
-}
-

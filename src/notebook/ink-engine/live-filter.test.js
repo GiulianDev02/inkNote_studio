@@ -2,7 +2,6 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 
 import { createLiveFilter } from './live-filter.js';
-import { createLiveInkPipeline } from './live-pipeline.js';
 import { shouldOffloadPostSmoothing } from './post-filter.js';
 import { normalizeInkPipelineConfig } from './pipeline-config.js';
 
@@ -100,9 +99,9 @@ describe('ink-engine: Stage 3 pure live filter (zero lookahead) & Stage 4 post-f
     }
   });
 
-  it('supports facade createLiveInkPipeline, seedInitialPressure, and lazyString flushPending', () => {
+  it('supports seedInitialPressure and lazyString flushPending directly via createLiveFilter', () => {
     const p0 = { x: 10, y: 10, pressure: 0.1, _pressureFallback: true, tiltX: 0, tiltY: 0, pointerType: 'pen', timeStamp: 1000 };
-    const pipe = createLiveInkPipeline({ initialPoint: p0, platform: 'desktop' });
+    const pipe = createLiveFilter({ initialPoint: p0, platform: 'desktop' });
     pipe.seedInitialPressure(0.42);
 
     const fbPt = pipe.ingestSample(

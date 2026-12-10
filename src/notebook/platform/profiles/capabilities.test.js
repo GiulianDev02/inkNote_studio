@@ -9,9 +9,7 @@ import {
   getTierPipelineConfig,
   createPenCapabilityTracker,
   getAdaptiveDedupMinDistPx,
-  getAdaptiveSampleBudget,
   mergeLocalCentroidPoint,
-  getAdaptivePressureTauMs,
   getAdaptivePredictionDpr,
   getAdaptiveSegmentSteps
 } from './capabilities.js';
@@ -121,12 +119,7 @@ describe('platform capabilities: refresh tier, dynamic vs flat pressure, hover &
     assert.equal(lowSnap.hasDynamicPressure, true);
     assert.equal(lowSnap.pressureResolutionTier, 'low');
 
-    // Surface Go 1 (desktop 1.5x 60Hz): zero extra pressureTauMs, native 1.5x predictionDpr & <=3 seg steps
-    assert.equal(getAdaptivePressureTauMs(desktopProfile, highSnap), 0);
-    assert.equal(getAdaptivePressureTauMs(desktopProfile, lowSnap), 18);
-    assert.ok(getAdaptivePressureTauMs(iosProfile, highSnap) < iosProfile.stabilizer.pressureTauMs);
-    assert.equal(getAdaptivePressureTauMs(androidProfile, lowSnap), 18);
-
+    // Surface Go 1 (desktop 1.5x 60Hz): native 1.5x predictionDpr & <=3 seg steps
     assert.equal(getAdaptivePredictionDpr(desktopProfile, { deviceDpr: 1.0, refreshTier: 'standard' }), 1);
     assert.equal(getAdaptivePredictionDpr(desktopProfile, { deviceDpr: 1.5, refreshTier: 'standard' }), 1.5);
     assert.equal(getAdaptivePredictionDpr(desktopProfile, { deviceDpr: 2.0, refreshTier: 'standard' }), 2);
@@ -254,35 +247,12 @@ describe('platform capabilities: refresh tier, dynamic vs flat pressure, hover &
     assert.ok(Math.abs(wrappedSnap.frameMedianDtMs - 16.67) < 0.01);
   });
 
-  it('classifies device perfTier and scales adaptive sample budgets across DPR, zoom, and old devices', () => {
+  it('classifies device perfTier and resolves startup tier pipeline config across hardware profiles', () => {
     assert.equal(classifyDevicePerfTier({ frameMedianDtMs: 8.33, refreshTier: 'promotion' }), 'high');
-    assert.equal(classifyDevicePerfTier({ frameMedianDtMs: 16.67, hardwareConcurrency: 8 }), 'balanced');
+    assert.equal(classifyDevicePerfTier({ frameMedianDtMs: 16.67, hardwareConcurrency: 8 }), 'high');
+    assert.equal(classifyDevicePerfTier({ frameMedianDtMs: 16.67, hardwareConcurrency: 4, deviceMemory: 8 }), 'balanced');
     assert.equal(classifyDevicePerfTier({ frameMedianDtMs: 25.0, hardwareConcurrency: 4 }), 'low');
     assert.equal(classifyDevicePerfTier({ hardwareConcurrency: 4, deviceDpr: 1.5 }), 'low');
-
-    const lowBudget = getAdaptiveSampleBudget({
-      profile: androidProfile,
-      caps: { perfTier: 'low', refreshTier: 'standard', hasDynamicPressure: true, hasTilt: true },
-      scale: 1.0,
-      dpr: 1.5
-    });
-    const highBudget = getAdaptiveSampleBudget({
-      profile: iosProfile,
-      caps: { perfTier: 'high', refreshTier: 'promotion', hasDynamicPressure: true, hasTilt: true },
-      scale: 1.0,
-      dpr: 2.0
-    });
-    const zoomOutBudget = getAdaptiveSampleBudget({
-      profile: desktopProfile,
-      caps: { perfTier: 'balanced', refreshTier: 'standard', hasDynamicPressure: true, hasTilt: true },
-      scale: 0.4,
-      dpr: 1.5
-    });
-
-    assert.ok(lowBudget.minStepPagePx > highBudget.minStepPagePx, 'low-perf device keeps larger sample spacing to cut point count');
-    assert.ok(lowBudget.collinearTolPagePx > highBudget.collinearTolPagePx);
-    assert.ok(zoomOutBudget.minStepPagePx > highBudget.minStepPagePx);
-    assert.ok(zoomOutBudget.maxMergedSpanPx > highBudget.maxMergedSpanPx);
 
     // Startup-only perfTier classification from hardware specs & fixed runtime tracker
     assert.equal(resolveStartupDevicePerfTier({ hardwareConcurrency: 2, deviceMemory: 4, deviceDpr: 1.5 }), 'low');

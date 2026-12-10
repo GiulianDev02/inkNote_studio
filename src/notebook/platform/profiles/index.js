@@ -47,9 +47,7 @@ import {
   resolveStartupDevicePerfTier,
   getTierPipelineConfig,
   getAdaptiveDedupMinDistPx,
-  getAdaptiveSampleBudget,
   mergeLocalCentroidPoint,
-  getAdaptivePressureTauMs,
   getAdaptivePredictionDpr,
   getAdaptiveSegmentSteps
 } from './capabilities.js';
@@ -110,9 +108,7 @@ export {
   resolveStartupDevicePerfTier,
   getTierPipelineConfig,
   getAdaptiveDedupMinDistPx,
-  getAdaptiveSampleBudget,
   mergeLocalCentroidPoint,
-  getAdaptivePressureTauMs,
   getAdaptivePredictionDpr,
   getAdaptiveSegmentSteps
 };

@@ -64,12 +64,9 @@ import {
 import {
   getPressureParams,
   cloneInkParams,
-  createPressureSmoother,
-  createTiltSmoother,
   resolvePressureNormalizationContext
 } from './ink/pen-style.js';
 import {
-  createStrokeStabilizer,
   shouldSuspendPredictionForLazyString
 } from './filters/live-stabilizer.js';
 import { getInkPipelineConfig } from '../ink-engine/pipeline-config.js';
@@ -200,26 +197,11 @@ export function beginInkStroke(point, pageData = null, rawEvent = null) {
     timeStamp: point.timeStamp || 0
   };
   const points = [initialPt];
-  const pressureSmoother = createPressureSmoother(initialPt.pressure, {
-    initialTimeStamp: initialPt.timeStamp,
-    dtMsHint: startCaps.pointerMedianDtMs || startCaps.frameMedianDtMs
-  });
-  const tiltSmoother = createTiltSmoother(initialPt.tiltX, initialPt.tiltY, {
-    initialTimeStamp: initialPt.timeStamp,
-    dtMsHint: startCaps.pointerMedianDtMs || startCaps.frameMedianDtMs
-  });
-  const stabilizer = createStrokeStabilizer(initialPt, {
-    platform: startProfile,
-    dtMsHint: startCaps.pointerMedianDtMs || startCaps.frameMedianDtMs
-  });
   const liveFilter = createLiveFilter({
     initialPoint: point,
     platform: startProfile,
     caps: startCaps,
     pointerType: point.pointerType,
-    stabilizer,
-    pressureSmoother,
-    tiltSmoother,
     committedPoints: points
   });
 
@@ -244,9 +226,6 @@ export function beginInkStroke(point, pageData = null, rawEvent = null) {
     _hasSeenRealPressure: point.pointerType === 'pen' && !hasSyntheticInitial,
     _syntheticPointCount: hasSyntheticInitial ? 1 : 0,
     _needsOverlayRebase: false,
-    _pressureSmoother: pressureSmoother,
-    _tiltSmoother: tiltSmoother,
-    _stabilizer: stabilizer,
     _drawnIdx: 0,
     _lastSnapCheck: 0,
     points
@@ -488,19 +467,6 @@ export function endInkStroke(pageData) {
       pts.push(flushedPts[i]);
     }
     setNonEnumerable(stroke, '_pipeline', null);
-  } else if (pipelineCfg.enableLiveSpatialFilter && stroke.lazyString && pts.length >= 2 && stroke._stabilizer && typeof stroke._stabilizer.flushTail === 'function') {
-    const tailPts = stroke._stabilizer.flushTail({
-      lazyString: true,
-      stabilization: stroke.stabilization != null ? stroke.stabilization : state.stabilization,
-      scale: viewport.scale,
-      decoupleZoom: pipelineCfg.decoupleZoom,
-      speedPx: stroke._emaSpeed || pts[pts.length - 1].speed || 0,
-      prevPoint: pts[pts.length - 2],
-      lastPressure: pts[pts.length - 1].pressure
-    });
-    for (let i = 0; i < tailPts.length; i++) {
-      pts.push(tailPts[i]);
-    }
   }
 
   const extraStrokes = [];

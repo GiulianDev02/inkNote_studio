@@ -40,8 +40,6 @@ import {
 } from '../platform/profiles/index.js';
 import { checkForScribble, drawScribbleSegment } from './scribble.js';
 import { trySnapLineDuringDraw, trySnapGeometricShapeDuringDraw } from './shapes/shapes.js';
-import { createStrokeStabilizer } from './filters/live-stabilizer.js';
-import { createPressureSmoother, createTiltSmoother } from './ink/pen-style.js';
 import { getInkPipelineConfig } from '../ink-engine/pipeline-config.js';
 import {
   pushPointsToBatch,
@@ -120,32 +118,11 @@ function _ensureStrokeLivePipeline(stroke, rawPoint, preloadedProfile = null, pr
     setNonEnumerable(stroke, '_deviceProfile', profile);
   }
   const caps = preloadedCaps || getPenCapabilities();
-  if (!stroke._pressureSmoother) {
-    stroke._pressureSmoother = createPressureSmoother(firstPt.pressure, {
-      initialTimeStamp: firstPt.timeStamp,
-      dtMsHint: caps.pointerMedianDtMs || caps.frameMedianDtMs
-    });
-  }
-  if (!stroke._stabilizer) {
-    stroke._stabilizer = createStrokeStabilizer(firstPt, {
-      platform: profile,
-      dtMsHint: caps.pointerMedianDtMs || caps.frameMedianDtMs
-    });
-  }
-  if (!stroke._tiltSmoother) {
-    stroke._tiltSmoother = createTiltSmoother(firstPt.tiltX, firstPt.tiltY, {
-      initialTimeStamp: firstPt.timeStamp,
-      dtMsHint: caps.pointerMedianDtMs || caps.frameMedianDtMs
-    });
-  }
   const filter = createLiveFilter({
     initialPoint: firstPt,
     platform: profile,
     caps,
     pointerType: firstPt.pointerType || 'pen',
-    stabilizer: stroke._stabilizer,
-    pressureSmoother: stroke._pressureSmoother,
-    tiltSmoother: stroke._tiltSmoother,
     committedPoints: stroke.points
   });
   setNonEnumerable(stroke, '_pipeline', filter);
@@ -487,12 +464,6 @@ export function cancelFlush() {
 export function forceFlushNow(pageData) {
   forceInputFlushNow(pageData, _onForceFlushBatch);
 }
-
-on('settings:changed', ({ settings }) => {
-  if (settings && !settings.delegatedInk) {
-    clearDelegatedInkPresenter();
-  }
-});
 
 on('settings:changed', ({ settings }) => {
   if (settings && !settings.delegatedInk) {
