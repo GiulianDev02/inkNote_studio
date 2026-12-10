@@ -91,9 +91,18 @@ function _findBoxById(boxId) {
   return null;
 }
 
+let _sharedTextMeasureCtx = null;
 function _measureCanvasCtx(pageData) {
-  return (pageData && (pageData.ctx || pageData.overlayCtx)) ||
-    document.createElement('canvas').getContext('2d');
+  if (pageData && (pageData.ctx || pageData.overlayCtx)) {
+    return pageData.ctx || pageData.overlayCtx;
+  }
+  if (!_sharedTextMeasureCtx && typeof document !== 'undefined') {
+    const c = document.createElement('canvas');
+    c.width = 1;
+    c.height = 1;
+    _sharedTextMeasureCtx = c.getContext('2d');
+  }
+  return _sharedTextMeasureCtx;
 }
 
 export function getActiveTextBox() {

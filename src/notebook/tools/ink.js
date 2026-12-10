@@ -222,7 +222,9 @@ export function beginInkStroke(point, pageData = null, rawEvent = null) {
     pressureSmoothing: state.pressureSmoothing ?? 0,
     smoothing: state.smoothing,
     smoothingAlgorithm: state.smoothingAlgorithm || 'auto',
-    captureScale: startPipelineCfg.decoupleZoom !== false ? 1.0 : (viewport.scale || 1.0),
+    captureScale: startPipelineCfg.decoupleZoom !== false
+      ? Math.min(1.0, viewport.scale || 1.0)
+      : (viewport.scale || 1.0),
     inkParams: cloneInkParams(startInkParams),
     startTime: now,
     _lastMoveTime: now,

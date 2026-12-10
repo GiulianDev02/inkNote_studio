@@ -46,7 +46,7 @@ function _ensurePenCursor() {
 
 export function syncBodyInkCursorClass() {
   if (typeof document === 'undefined' || !document.body) return;
-  const active = _isPenCursorEnabled() && isInkCursorTool(state.activeTool) && !state._penEraserActive;
+  const active = isInkCursorTool(state.activeTool) || state.activeTool === 'eraser' || !!state._penEraserActive;
   document.body.classList.toggle('ink-cursor-active', active);
 }
 
@@ -177,6 +177,7 @@ if (typeof document !== 'undefined') {
 }
 
 if (typeof window !== 'undefined') {
+  window.addEventListener('inknote:notebook-opened', _refreshIfVisible);
   window.addEventListener('inknote:notebook-closed', hidePenCursor);
   window.addEventListener('blur', hidePenCursor);
 }

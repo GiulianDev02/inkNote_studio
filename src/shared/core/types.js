@@ -146,7 +146,6 @@
  * @property {TextBox[]} textBoxes
  * @property {number} [dpr]           device pixel ratio canvas principale
  * @property {number} [overlayDpr]    dpr overlay (limitato a 1.5)
- * @property {boolean} [_wasVisible]  cache visibilità (per refreshCanvasResolution)
  * @property {HTMLCanvasElement} [_predCanvas]  canvas prediction events
  * @property {CanvasRenderingContext2D} [_predCtx]
  */

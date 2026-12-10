@@ -145,7 +145,11 @@ export async function schedulePostSmoothStrokeInWorker(stroke, renderContext = n
   const pts = stroke?.points;
   if (!Array.isArray(pts) || pts.length < 4) return null;
   const smoothness = _getStrokeSmoothness(stroke, state.smoothing);
-  if (!(smoothness > 0.005)) return null;
+  const captureScale = (Number.isFinite(stroke.captureScale) && stroke.captureScale > 0)
+    ? stroke.captureScale
+    : 1.0;
+  const hasZoomOutCapture = !stroke.isShape && captureScale < 0.90;
+  if (!(smoothness > 0.005) && !hasZoomOutCapture) return null;
 
   const ctxSnap = renderContext || _getRenderContextSnapshot();
   if (ctxSnap.inkPipeline && ctxSnap.inkPipeline.enablePostSmoothing === false) return null;
@@ -153,10 +157,6 @@ export async function schedulePostSmoothStrokeInWorker(stroke, renderContext = n
   const algo = normalizeSmoothingAlgorithm(
     stroke.smoothingAlgorithm || ctxSnap.defaultSmoothingAlgorithm || DEFAULT_SMOOTHING_ALGORITHM
   );
-  const decoupleZoom = !ctxSnap.inkPipeline || ctxSnap.inkPipeline.decoupleZoom !== false;
-  const captureScale = decoupleZoom
-    ? 1.0
-    : ((Number.isFinite(stroke.captureScale) && stroke.captureScale > 0) ? stroke.captureScale : 1.0);
   const cacheKey = `${pts.length}|${Math.round(smoothness * 100)}|${algo}|${platform}|${Math.round(captureScale * 100)}`;
 
   const serializedPts = new Array(pts.length);
@@ -362,6 +362,7 @@ async function _processTileJobBatch(job) {
     return localIdx;
   };
 
+  const batchStartCursor = job.cursor;
   while (job.cursor < tiles.length && tasks.length < TILE_PREWARM_BATCH_SIZE) {
     const tile = tiles[job.cursor++];
     if (!tile) continue;
@@ -421,6 +422,7 @@ async function _processTileJobBatch(job) {
   }
 
   if (_pausedForDrawing || expectedGen !== _prewarmGen) {
+    job.cursor = batchStartCursor;
     _releaseResultBitmaps(results);
     return { paused: true, applied: 0 };
   }

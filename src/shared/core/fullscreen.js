@@ -131,19 +131,40 @@ export function setAppFullscreen(targetActive) {
   }
 
   _fallbackActive = false;
-  const wasNative = _hasNativeElement() || _nativeActive;
-  _nativeActive = false;
-  _notify();
+  const hasNativeEl = _hasNativeElement();
+  const wasNative = hasNativeEl || _nativeActive;
 
   if (wasNative && typeof document !== 'undefined') {
     const exit = document.exitFullscreen || document.webkitExitFullscreen;
     if (typeof exit === 'function') {
+      if (!hasNativeEl) {
+        _nativeActive = false;
+        _notify();
+      }
       try {
         const res = exit.call(document);
-        if (res && typeof res.catch === 'function') res.catch(() => {});
-      } catch {}
+        if (res && typeof res.then === 'function') {
+          res.then(() => {
+            _nativeActive = _hasNativeElement();
+            _notify();
+          }).catch(() => {
+            _nativeActive = _hasNativeElement();
+            _notify();
+          });
+        } else if (hasNativeEl) {
+          _nativeActive = _hasNativeElement();
+          _notify();
+        }
+      } catch {
+        _nativeActive = _hasNativeElement();
+        _notify();
+      }
+      return isAppFullscreen();
     }
   }
+
+  _nativeActive = false;
+  _notify();
   return false;
 }
 

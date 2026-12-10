@@ -517,5 +517,51 @@ describe('filters/live-stabilizer: One Euro FOH, progressive ramp, bypass 0%, an
     assert.equal(rTie.accepted, true);
     assert.ok(Number.isFinite(rTie.x) && rTie.x > 52);
   });
+
+  it('strengthens zoom-out (scale=0.45) live tremor damping via screen-space velocity tracking while keeping 1x/3x untouched', () => {
+    const cfg1x = getStabilizerParams(0.45, 1.0, 'desktop', false, true);
+    const cfg3x = getStabilizerParams(0.45, 3.0, 'desktop', false, true);
+    const cfgZoomOut = getStabilizerParams(0.45, 0.45, 'desktop', false, true);
+    const cfg1xLow = getStabilizerParams(0.15, 1.0, 'desktop', false, true);
+    const cfgZoomOutLow = getStabilizerParams(0.15, 0.45, 'desktop', false, true);
+
+    assert.equal(cfg1x.minCutoff, cfg3x.minCutoff, 'zoom-in 3x remains decoupled identically to 1x');
+    assert.equal(cfg1x.restDeadzone, cfg3x.restDeadzone, 'zoom-in 3x restDeadzone remains decoupled');
+    assert.ok(cfgZoomOut.minCutoff < cfg1x.minCutoff, 'zoom-out scale=0.45 lowers minCutoff to compensate coarse screen pixels');
+    assert.ok(cfgZoomOutLow.restDeadzone > cfg1xLow.restDeadzone, 'zoom-out scale=0.45 raises restDeadzone floor at low stabilization');
+
+    // Moving horizontally across zoom-out canvas (~4px/frame document = ~1.8px/frame on screen) with +-2.2px zig-zag jitter
+    const trace = [];
+    for (let i = 0; i <= 28; i++) {
+      trace.push({
+        x: 50 + i * 4.0,
+        y: 150 + (i > 0 && i < 28 ? (i % 2 === 0 ? 2.2 : -2.2) : 0),
+        pressure: 0.5,
+        timeStamp: 1000 + i * 16.67
+      });
+    }
+    const runAtScale = (scale, stabilization = 0.45) => {
+      const stab = createStrokeStabilizer(trace[0], { platform: 'desktop' });
+      const ys = [trace[0].y];
+      for (let i = 1; i < trace.length; i++) {
+        const res = stab.filterPoint(trace[i], { stabilization, scale, decoupleZoom: true });
+        if (res.accepted) ys.push(res.y);
+      }
+      return ys.reduce((acc, y) => acc + Math.abs(y - 150), 0) / Math.max(1, ys.length);
+    };
+
+    const err1x = runAtScale(1.0, 0.45);
+    const errZoomOut = runAtScale(0.45, 0.45);
+    assert.ok(
+      errZoomOut < err1x * 0.97,
+      `zoom-out scale=0.45 must damp screen-space zig-zag jitter stronger than 1x (${errZoomOut} vs ${err1x})`
+    );
+    const err1xHigh = runAtScale(1.0, 0.85);
+    const errZoomOutHigh = runAtScale(0.45, 0.85);
+    assert.ok(
+      errZoomOutHigh < err1xHigh * 0.95,
+      `zoom-out scale=0.45 at 85% must damp stronger than 1x (${errZoomOutHigh} vs ${err1xHigh})`
+    );
+  });
 });
 

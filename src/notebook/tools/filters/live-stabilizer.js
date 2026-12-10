@@ -73,13 +73,18 @@ export function getStabilizerParams(stabilization = 0.30, scale = 1.0, platform 
   const t32 = Math.pow(t, 3.2);
   const k32 = Math.pow(0.21, 3.2);
   const restHill = clamp01((t32 / (t32 + k32)) * (1 + k32));
-  const restDeadzone = deadzone + restHill * Math.max(0, restMax - deadzone);
+  const zoomOutCutFactor = vpScale < 0.90 ? clamp(0.42 + 0.58 * vpScale, 0.55, 1.0) : 1.0;
+  const zoomOutRestFloor = vpScale < 0.90 ? clamp((0.55 / vpScale) * Math.min(1, t / 0.25), 0, 1.65) : 0;
+  const restDeadzone = Math.max(
+    deadzone + restHill * Math.max(0, restMax - deadzone),
+    zoomOutRestFloor
+  );
 
   return {
     mode: isLazy ? 'lazy-string' : 'one-euro',
     platform: plat,
     s,
-    minCutoff: minCutoff * cutoffScale,
+    minCutoff: minCutoff * cutoffScale * zoomOutCutFactor,
     beta: beta * cutoffScale,
     fastSlope: fastSlope * cutoffScale,
     dCutoff,
@@ -384,7 +389,7 @@ export function createStrokeStabilizer(initialPoint = null, {
 
       const dtSec = Math.max(0.002, effectiveDtMs * 0.001);
       const velDtSec = rawDtMs > 50 ? clamp(rawDtMs * 0.001, dtSec, 1.0) : dtSec;
-      const velScale = isDecouple ? 1.0 : vpScale;
+      const velScale = isDecouple ? Math.min(1.0, vpScale) : vpScale;
       const vx = (inputDx * velScale) / velDtSec;
       const vy = (inputDy * velScale) / velDtSec;
 

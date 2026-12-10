@@ -1,4 +1,4 @@
-# Algoritmo e Pipeline di Scrittura — InkNote Studio (`v0.6.7`)
+# Algoritmo e Pipeline di Scrittura — InkNote Studio (`v0.6.8`)
 
 > **Documento tecnico interno per sviluppatori.**  
 > Descrive l'intero flusso della pipeline di scrittura in ordine **sequenziale** e **parallelo**, indicando per ogni operazione il file sorgente, la funzione richiamata, le condizioni di esecuzione e i relativi flag di controllo A/B (`pipeline-config.js`).
@@ -74,7 +74,7 @@ flowchart TD
     PU_COMPACT --> PU_PUSH_ARR["pageData.strokes.push(stroke)<br/>tile-cache.js :: invalidateTilesForStroke"]
     PU_PUSH_ARR --> PU_FINAL["<b>Rendering immediato su canvas principale</b><br/>ink.js :: _renderFinalStroke<br/>stroke-renderer.js :: renderFullStroke (+ Catmull-Rom)<br/>+ clearCommittedStrokeOverlay + scheduleSave + pushHistory"]
 
-    PU_FINAL --> S4_CHK{"post-filter.js :: shouldOffloadPostSmoothing<br/>(enablePostSmoothing && slider &gt; 0.5% && !snapped)?"}
+    PU_FINAL --> S4_CHK{"post-filter.js :: shouldOffloadPostSmoothing<br/>(enablePostSmoothing && (slider &gt; 0.5% || zoom-out &lt; 0.90) && !snapped)?"}
 
     S4_CHK -->|"Sì (Worker async)"| W_SMOOTH["<b>STADIO 4 — Post-Smoothing off-thread</b><br/>render-worker-client.js :: schedulePostSmoothStrokeInWorker<br/>render.worker.js ('smoothStroke')<br/>post-smoothing.js :: computePostSmoothedPoints"]
     W_SMOOTH --> W_PATCH["Salva _postSmoothCache (non distruttivo)<br/>Invalida cache/tile + redraw dirtyRect<br/>(redrawPageCanvas / redrawSingleStrokeDirtyRect)"]
@@ -101,7 +101,7 @@ flowchart TD
    - Estrae inclinazione: `e.tiltX/Y` oppure fallback `altitudeAngle/azimuthAngle` via `pen-style.js :: extractEventTilt(e)`.
    - Normalizza la pressione tramite contesto pre-risolto `_getSharedPressureCtx()` → `pen-style.js :: normalizePenPressureFast(...)`.
 4. **Inizializzazione stato e filtri** — `src/notebook/tools/ink.js :: beginInkStroke(point, pageData)`
-   - Crea `state.currentStroke` congelando `inkParams` (`pen-style.js :: cloneInkParams`) e `_pressureNormCtx` (`_ensureStrokePressureContext`).
+   - Crea `state.currentStroke` congelando `inkParams` (`pen-style.js :: cloneInkParams`), `_pressureNormCtx` (`_ensureStrokePressureContext`) e `captureScale` (`Math.min(1.0, viewport.scale || 1.0)` quando `decoupleZoom !== false`, altrimenti `viewport.scale || 1.0`, preservando il disaccoppiamento in zoom-in ma tracciando il sottocampionamento screen-space in zoom-out).
    - Crea l'istanza `stroke._pipeline` tramite `live-filter.js :: createLiveFilter(...)`, che incapsula e inizializza internamente i tre filtri Stadio 3 per-tratto (`live-stabilizer.js :: createStrokeStabilizer`, `pen-style.js :: createPressureSmoother`, `pen-style.js :: createTiltSmoother`), oltre all'ancora grezza `preprocess.js :: copyRawAnchorPoint({}, initialPt)`.
    - Se `enablePrediction && enableHoverPrediction`, consuma l'eventuale traiettoria recente in aria da `ink-engine/hover-buffer.js :: consumeHoverPreContactTrail(point, pageData.index)` (anello separato zero-GC con `maxAgeMs = 85`, `maxAnchorGapPx = 32`, scartato appena arrivano `2` punti reali a contatto senza mai entrare in `stroke.points`).
    - Disegna il punto iniziale con `stroke-renderer.js :: renderStrokeDot(...)` su `.hd-live-canvas` (se il punto ricade dentro `pageData._hdRegion`, acquisita via `hd-zoom.js :: acquireHdLiveSurface`) oppure su `.overlay-canvas`, registrando la dirty region (`canvas-overlay.js :: trackOverlayDirtyPoints`). Se `pointerType === 'pen'`, `!scribbleMode` e `enablePrediction` è attivo, acquisisce su richiesta l'unico canvas condiviso `.prediction-canvas` tramite `prediction.js :: ensurePredictionCanvas(pageData)` e, in presenza di `hoverTrail` valido, avvia subito `prediction.js :: drawPredictions(...)` dal punto di contatto in avanti.
@@ -113,7 +113,7 @@ flowchart TD
 - Ogni evento `pointermove` entra in `dispatcher.js :: handlePointerMove(e, pageData)`:
   - Verifica `palmRejection`, aggiorna telemetria con `recordPenCapabilityEvent(e)`.
   - Se non c'è un tratto attivo ma lo stilo è già in contatto (`buttons & 1 !== 0` oppure `pressure > 0.004`, tipico di un appoggio lento in cui `pointerdown` è andato perso), recupera automaticamente l'avvio chiamando `handlePointerDown(e, pageData)` invece di scartare l'evento; altrimenti, in hover puro (`pointerType === 'pen'`, senza pressione né tool di selezione/testo/gomma), aggiorna `hover-buffer.js :: recordPenHoverSample(...)` se `enableHoverPrediction` è attivo, e applica `profile.input.shouldIgnoreUnpressedPenMove(e, state)` (`desktop.js`, `ios.js`, `android.js`) per scartare hover fuori contatto durante lo stroke attivo.
-  - Se c'è un tratto attivo (non shape/lazo/gomma), instrada a `ink.js :: moveInkStroke(pageData, e)` e aggiorna `stroke.captureScale` fissandolo a `1.0` quando `pipelineCfg.decoupleZoom !== false`.
+  - Se c'è un tratto attivo (non shape/lazo/gomma), instrada a `ink.js :: moveInkStroke(pageData, e)` mantenendo il `captureScale` iniziale del tratto (`Math.min(1.0, scale)` se `decoupleZoom !== false`).
 
 Dentro `ink.js :: moveInkStroke(pageData, e)` vengono eseguiti in ordine:
 
@@ -154,7 +154,7 @@ Allo scattare del frame display:
 
    | Modulo parallelo (Stadio 3) | File e Funzione | Flag A/B | Comportamento |
    |---|---|---|---|
-   | **1. Stabilizzazione XY** | `tools/filters/live-stabilizer.js :: filterPoint` (`getStabilizerParams`) | `enableLiveSpatialFilter`, `decoupleZoom` | A `0%` (o flag off): **bypass puro 1:1** + deadzone minima `0.01 px`. Tra `1–100%`: **One Euro 2D isotropico FOH** con curva continua graduale (`expFrac = t^1.65`, da `110 Hz / beta 2.40` fino a `18.0 Hz / beta 0.24`), deadzone stazionaria (`restDeadzone`) + rilevatore progressione curve su ring buffer `16` campioni + cordino opzionale (`lazyString`, raggio `t^1.35 * 3.60 px`). Se `decoupleZoom = true`, scala effettiva fissata a `1.0`. |
+   | **1. Stabilizzazione XY** | `tools/filters/live-stabilizer.js :: filterPoint` (`getStabilizerParams`) | `enableLiveSpatialFilter`, `decoupleZoom` | A `0%` (o flag off): **bypass puro 1:1** + deadzone minima `0.01 px`. Tra `1–100%`: **One Euro 2D isotropico FOH** con curva continua graduale (`expFrac = t^1.65`, da `110 Hz / beta 2.40` fino a `18.0 Hz / beta 0.24`), deadzone stazionaria (`restDeadzone`) + rilevatore progressione curve su ring buffer `16` campioni + cordino opzionale (`lazyString`, raggio `t^1.35 * 3.60 px`). Con `decoupleZoom = true`, gli zoom `>= 1.0` restano identici a `1.0`, mentre in **zoom-out** (`vpScale < 0.90`) `velScale = Math.min(1.0, vpScale)`, `zoomOutCutFactor` e `zoomOutRestFloor` compensano la granularità dei pixel su schermo. |
    | **2. Smorzamento Pressione** | `tools/ink/pen-style.js :: filterPressure` (`computePressureSmoothingTauMs`) | `enablePressureSmoothing` | Eseguito anche se XY è sotto deadzone, usando lo stesso `dtMs`. A `0%` (o flag off): **bypass 1:1** (`tauMs = 0`). Tra `1–100%`: EMA temporale $w = 1 - e^{-\Delta t / \tau}$ con $\tau = 0.5 + t^{1.95} \cdot 44.5\text{ ms}$. La normalizzazione adattiva applica un floor attenuato (`rawFloor = 0.45 * minObs`, `halfMinObs = 0.70 * minObs`, clamp inferiore `Math.max(raw * 0.80, raw - floor)`) preservando la sensibilità ai tratti leggeri dopo tratti forti e isolando l'evidenziatore. |
    | **3. Smorzamento Inclinazione** | `tools/ink/pen-style.js :: filterTilt` | `enableTiltSmoothing` | EMA temporale leggero (`tauMs = 22 ms`) su `tiltX` / `tiltY` con arrotondamento a 2 decimali; se disattivo passa i gradi grezzi. |
 
@@ -190,16 +190,18 @@ Allo scattare del frame display:
    - Se attivo cordino (`stroke.lazyString`), chiama `live-filter.js :: flushPending()` → `live-stabilizer.js :: flushTail()` (genera 2–5 punti tangenti di chiusura se la velocità finale `> 35 px/s`, altrimenti nessuno scatto).
    - Riconoscimento forme / raddrizzamento al rilascio (`shapes.js :: trySnapHighlighter` per highlighter; `detectReleaseShapeOrSymbol` per gli altri strumenti).
    - Se `post-filter.js :: shouldCompactPostStroke(...)` è `true` (`enablePostCompaction && !snapped && !stroke.isShape && points.length >= 6`), esegue `post-compaction.js :: compactStrokePointsPostWrite(points)` rimuovendo i soli campioni collineari ridondanti (`posTolPx = 0.18 px`, `maxSpanPx = 22 px`) preservando angoli, inversioni, pressione (`pressureTol = 0.015`) e tilt (`tiltTolDeg = 2°`), invalidando poi `_bbox` e cache vettoriali (`invalidateStrokeBBox`).
-   - Valuta ammissibilità Stadio 4 con `post-filter.js :: shouldOffloadPostSmoothing(...)` (richiede: `enablePostSmoothing = true`, `!snapped`, `tool !== 'highlighter'`, `style === 'solid'`, `points.length >= 4`, `smoothness > 0.005`, Worker disponibile). Se `true`, imposta `stroke._postSmoothPending = true`.
+   - Valuta ammissibilità Stadio 4 con `post-filter.js :: shouldOffloadPostSmoothing(...)` (richiede: `enablePostSmoothing = true`, `!snapped`, `tool !== 'highlighter'`, `style === 'solid'`, `points.length >= 4`, Worker disponibile, e `smoothness > 0.005` oppure tratto non-forma catturato in zoom-out `!stroke.isShape && captureScale < 0.90`). Se `true`, imposta `stroke._postSmoothPending = true`.
    - Aggiunge lo stroke a `pageData.strokes`, invalida le tile toccate (`tile-cache.js :: invalidateTilesForStroke`), esegue `_renderFinalStroke(pageData, stroke, snapped)` sul canvas principale (ed eventuale `_hdCtx`), rimuove la traccia temporanea dall'overlay (`canvas-overlay.js :: clearCommittedStrokeOverlay`), salva (`autosave.js :: scheduleSave`) e registra cronologia (`history.js :: pushHistory`).
 
 3. **Biforcazione asincrona in background (Web Worker `render.worker.js`)**:
    - **Caso A (`shouldOffloadSmooth === true`) — STADIO 4 Post-Writing Smoothing non distruttivo**:
-     1. `render-worker-client.js :: schedulePostSmoothStrokeInWorker(stroke)` invia i punti serializzati al worker (`type: 'smoothStroke'`).
+     1. `render-worker-client.js :: schedulePostSmoothStrokeInWorker(stroke)` invia i punti serializzati al worker (`type: 'smoothStroke'`) mantenendo lo stesso `captureScale` e formato `cacheKey` di `getPostSmoothedStrokePoints` (`len|smoothPct|algo|platform|captureScalePct`).
      2. `render/render.worker.js` chiama `filters/post-smoothing.js :: computePostSmoothedPoints`:
+        - applica una pulizia gaussiana pre-densificazione (`buildGaussianSmoothedPoints`) **prima** di `_densifySparseSegments` così che i picchi a zig-zag non vengano amplificati dalle spline né fissati come false cuspidi (`cornerMinLeg = 6.5 * zoomOutBoost` / `7.0 * zoomOutBoost`);
+        - in zoom-out (`captureScale < 0.90`), attiva il fairing proporzionale (`zoomOutSeverity`, `zoomOutBoost`) anche a `smoothness = 0` per prevenire scalini e tremolii al successivo zoom-in;
         - `'auto'`: `classifyStrokeIntent` (`>= 11 px` di corda) → instrada `'writing'` a `fitHybridGoodNotesStroke` e `'drawing'` a `fitPolynomialStroke`;
-        - `'hybrid'`: `buildGaussianSmoothedPoints` + protezione cuspidi + fitting cubiche di Bézier di Schneider;
-        - `'polynomial'`: Catmull-Rom + split spigoli + polinomi ortogonali di Chebyshev (grado 3–5).
+        - `'hybrid'`: doppio pass gaussiano in zoom-out (`cs < 0.85`), protezione cuspidi su corda scalata e fitting cubiche di Bézier di Schneider con `maxErrorPx` compensato;
+        - `'polynomial'`: denoising gaussiano + densificazione + split spigoli + polinomi ortogonali di Chebyshev (grado 3–5).
      3. Al completamento sul Main Thread: memorizza il risultato in `stroke._postSmoothCache` (senza modificare `stroke.points`). Se i punti differiscono oltre `0.02 px` (`ink.js :: _didPostSmoothChangePoints`), invalida vettori/tile (`invalidateStrokePacked`, `invalidateStrokeRenderVectors`, `invalidatePageTiles`) e ridisegna la sola `dirtyRect` (`redrawPageCanvas` o `redrawSingleStrokeDirtyRect`).
      4. Al termine chiama `scheduleTileRebuild`.
    - **Caso B (`shouldOffloadSmooth === false`) — Rasterizzazione Tile diretta**:
@@ -217,7 +219,7 @@ Allo scattare del frame display:
   4. **Suddivisione spline Centripetal Catmull-Rom** (`render/stroke-geometry.js`, controllata da `enableSplineCurves`):
      - `computeSegmentSteps(segLen, smoothness, opts)`: `<= 1.2 px` resta a `1` step; sopra `1.2 px` usa `2..4` step anche a `0%` (fino a `8` con smoothing attivo).
      - `computeCurveWeight(smoothness, segLen, opts)`: rampa `[0..0.85]` sopra `1.2 px` a `0%`, `[0.04..1.0]` con slider `> 0%`.
-     - `prepareSegmentCurve` + `evalSegmentCurveInto`: protegge gli spigoli vivi (`cos <= 0.35` forza `w = 0`) e resta lineare `1:1` su forme snappate (`stroke.isShape === true`) o con `enableSplineCurves === false`.
+     - `prepareSegmentCurve` + `evalSegmentCurveInto`: protegge gli spigoli vivi (`cos <= 0.35` forza `w = 0`, con transizione Hermite smoothstep su `cos ∈ [0.35..0.72]` quando `s <= 0.005`) e resta lineare `1:1` su forme snappate (`stroke.isShape === true`) o con `enableSplineCurves === false`.
 - **Export PDF (`stroke-pdf-vector.js` / `pdf-export.worker.js`)**: utilizza gli stessi punti (`_postSmoothCache` o `stroke.points`), spessori e suddivisioni `stroke-geometry.js` producendo grafica 100% vettoriale.
 
 ---

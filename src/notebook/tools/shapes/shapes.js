@@ -16,7 +16,38 @@ import { redrawPageCanvas, renderStrokeOntoHdRegion } from '../../render/render.
 import { clearOverlay } from '../../render/canvas-overlay.js';
 import { renderPendingShapeOnOverlay } from './shape-preview.js';
 import { invalidatePageTiles, invalidateTilesForStroke } from '../../ink-engine/tile-cache.js';
-import { getRawStrokeBBox, invalidateStrokeBBox, mergeDirtyBBox } from '../../render/stroke-geometry.js';
+import { doesDirtyRectOverlapOtherStrokes, invalidateSpatialIndex } from '../../ink-engine/spatial-index.js';
+import {
+  getRawStrokeBBox,
+  getStrokeBBox,
+  bboxesOverlap,
+  getTextBoxAABB,
+  invalidateStrokeBBox,
+  mergeDirtyBBox
+} from '../../render/stroke-geometry.js';
+
+function _doesShapeDirtyRectOverlapOtherContent(pageData, targetStroke, dirtyRect) {
+  if (!pageData || !dirtyRect) return false;
+  if (doesDirtyRectOverlapOtherStrokes(pageData, targetStroke, dirtyRect)) {
+    return true;
+  }
+  const textBoxes = pageData.textBoxes;
+  if (Array.isArray(textBoxes) && textBoxes.length > 0) {
+    for (let i = 0; i < textBoxes.length; i++) {
+      const tb = textBoxes[i];
+      if (!tb) continue;
+      if (tb.id === state.editingTextBoxId || tb.id === state._draggingTextBoxId) continue;
+      const w = Math.max(80, tb.width || 240);
+      const hEst = Math.max(48, tb.height || (tb._layoutCache && tb._layoutCache.height) || 400);
+      const aabb = getTextBoxAABB({ ...tb, width: w, height: hEst });
+      const tbBox = aabb
+        ? { minX: aabb.minX - 8, maxX: aabb.maxX + 8, minY: aabb.minY - 8, maxY: aabb.maxY + 12 }
+        : { minX: tb.x - 8, maxX: tb.x + w + 8, minY: tb.y - 8, maxY: tb.y + hEst + 12 };
+      if (bboxesOverlap(tbBox, dirtyRect, 0)) return true;
+    }
+  }
+  return false;
+}
 
 function _invalidateStrokeCaches(stroke, pageData = null) {
   if (!stroke) return;
@@ -214,17 +245,29 @@ export function finalizePendingShape() {
       };
       if (ps.inkParams) newStroke.inkParams = ps.inkParams;
       curr.strokes.push(newStroke);
+      invalidateSpatialIndex(curr);
       invalidateTilesForStroke(curr, newStroke);
 
       const inkDark = isPaperDark(state.isDarkMode, state.paperColor);
-      if (curr.canvas && curr.ctx) {
-        const pctx = curr.ctx, dpr = curr.dpr || 1;
-        pctx.save(); pctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-        renderFullStroke(pctx, newStroke, inkDark);
-        pctx.restore();
+      let handledUnified = false;
+      if (newStroke.tool === 'highlighter' && curr.ctx && curr.canvas) {
+        const pad = Math.max(28, Math.ceil(sliderToBaseSize(newStroke.size) * 4 + 14));
+        const dirtyRect = getStrokeBBox(newStroke, pad);
+        if (dirtyRect && _doesShapeDirtyRectOverlapOtherContent(curr, newStroke, dirtyRect)) {
+          redrawPageCanvas(curr, state.isDarkMode, { dirtyRect, skipCacheBuild: true });
+          handledUnified = true;
+        }
       }
-      if (curr._hdCtx && curr._hdRegion) {
-        renderStrokeOntoHdRegion(curr, newStroke, state.isDarkMode);
+      if (!handledUnified) {
+        if (curr.canvas && curr.ctx) {
+          const pctx = curr.ctx, dpr = curr.dpr || 1;
+          pctx.save(); pctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+          renderFullStroke(pctx, newStroke, inkDark);
+          pctx.restore();
+        }
+        if (curr._hdCtx && curr._hdRegion) {
+          renderStrokeOntoHdRegion(curr, newStroke, state.isDarkMode);
+        }
       }
       clearOverlay(curr);
       triggerSnapAnimation(curr);

@@ -421,8 +421,6 @@ export async function openNotebook(id) {
 
     refreshPageCounter();
     resetHistory();
-
-    await _yieldToPaint();
     if (!_openGuard.isCurrent(myToken)) return;
 
     if (wasUpgraded) {

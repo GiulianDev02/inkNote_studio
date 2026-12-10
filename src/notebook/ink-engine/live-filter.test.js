@@ -143,5 +143,9 @@ describe('ink-engine: Stage 3 pure live filter (zero lookahead) & Stage 4 post-f
     assert.equal(shouldOffloadPostSmoothing({ ...stroke, tool: 'highlighter' }, { snapped: false, smoothness: 0.50, isWorkerAvailable: true, enablePostSmoothing: true }), false);
     assert.equal(shouldOffloadPostSmoothing({ ...stroke, style: 'dashed' }, { snapped: false, smoothness: 0.50, isWorkerAvailable: true, enablePostSmoothing: true }), false);
     assert.equal(shouldOffloadPostSmoothing(stroke, { snapped: false, smoothness: 0.50, isWorkerAvailable: false, enablePostSmoothing: true }), false);
+
+    // Zoom-out captureScale < 0.90 triggers Stage 4 fairing even when smoothness slider is 0 (unless shape)
+    assert.equal(shouldOffloadPostSmoothing({ ...stroke, captureScale: 0.45 }, { snapped: false, smoothness: 0, isWorkerAvailable: true, enablePostSmoothing: true }), true);
+    assert.equal(shouldOffloadPostSmoothing({ ...stroke, captureScale: 0.45, isShape: true }, { snapped: false, smoothness: 0, isWorkerAvailable: true, enablePostSmoothing: true }), false);
   });
 });

@@ -437,16 +437,18 @@ export function prepareSegmentCurve(out, p0, p1, p2, p3, segLen, smoothness, opt
       const cos1 = ((p1.x - p0.x) * dx + (p1.y - p0.y) * dy) / (l01 * segLen);
       if (cos1 <= 0.35) {
         w1 = 0;
-      } else if (cos1 < 0.65) {
-        w1 *= (cos1 - 0.35) / 0.30;
+      } else if (cos1 < 0.72) {
+        const u = (cos1 - 0.35) / 0.37;
+        w1 *= u * u * (3 - 2 * u);
       }
     }
     if (l23 > 1e-3) {
       const cos2 = (dx * (p3.x - p2.x) + dy * (p3.y - p2.y)) / (segLen * l23);
       if (cos2 <= 0.35) {
         w2 = 0;
-      } else if (cos2 < 0.65) {
-        w2 *= (cos2 - 0.35) / 0.30;
+      } else if (cos2 < 0.72) {
+        const u = (cos2 - 0.35) / 0.37;
+        w2 *= u * u * (3 - 2 * u);
       }
     }
     if (w1 <= 1e-6 && w2 <= 1e-6) {

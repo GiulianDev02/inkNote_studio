@@ -184,6 +184,9 @@ function cloneStrokeSegment(stroke, points) {
     ...(stroke.opacity !== undefined ? { opacity: stroke.opacity } : {}),
     ...(stroke.style !== undefined ? { style: stroke.style } : {}),
     ...(Number.isFinite(stroke.smoothing) ? { smoothing: stroke.smoothing } : {}),
+    ...(stroke.smoothingAlgorithm !== undefined ? { smoothingAlgorithm: stroke.smoothingAlgorithm } : {}),
+    ...(Number.isFinite(stroke.captureScale) ? { captureScale: stroke.captureScale } : {}),
+    ...(stroke.isShape !== undefined ? { isShape: stroke.isShape } : {}),
     ...(stroke.inkParams ? { inkParams: cloneInkParams(stroke.inkParams) } : {}),
     points
   };

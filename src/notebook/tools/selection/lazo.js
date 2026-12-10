@@ -141,9 +141,18 @@ function _notifySelectionChanged(activateLasso = false) {
   }));
 }
 
+let _sharedMeasureCtx = null;
 function _measureCtx(pageData) {
-  return (pageData && (pageData.ctx || pageData.overlayCtx)) ||
-    document.createElement('canvas').getContext('2d');
+  if (pageData && (pageData.ctx || pageData.overlayCtx)) {
+    return pageData.ctx || pageData.overlayCtx;
+  }
+  if (!_sharedMeasureCtx && typeof document !== 'undefined') {
+    const c = document.createElement('canvas');
+    c.width = 1;
+    c.height = 1;
+    _sharedMeasureCtx = c.getContext('2d');
+  }
+  return _sharedMeasureCtx;
 }
 
 function _getSelectionDirtyRect(strokes, textBoxes) {

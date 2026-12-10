@@ -2,17 +2,28 @@
 // NON modificare manualmente: viene rigenerato ad ogni `npm run build`.
 
 export const RELEASE_INFO = Object.freeze({
-  "version": "0.6.7",
-  "builtAt": "2026-12-10T15:45:13.875Z",
+  "version": "0.6.8",
+  "builtAt": "2026-12-10T17:06:50.314Z",
   "date": "2026-12-10",
   "currentNotes": [
-    "**Menu e pannelli più reattivi**: chiusura automatica più immediata quando si tocca fuori dai riquadri aperti, insieme a scorciatoie da tastiera e passaggio a schermo intero senza operazioni ripetute.",
-    "**Salvataggio e chiusura più fluidi**: eliminati doppi aggiornamenti al cambio titolo del quaderno, alle scorciatoie di annullamento e alla chiusura della scheda o dell'app.",
-    "**Pulizia e ottimizzazione interna**: rimossi frammenti superati e unificate le funzioni di base condivise tra scrittura, gomma e selezione per alleggerire il codice."
+    "**Scrittura nitida anche da lontano**: scrivere con lo zoom ridotto non produce più lettere seghettate o tremolanti quando si ingrandisce successivamente il foglio, mantenendo curve fluide e tratti puliti.",
+    "**Avvio immediato con stilo su tablet e PC**: eliminata l'attesa iniziale in cui la penna veniva rilevata solo al passaggio senza poter cliccare o iniziare subito a scrivere.",
+    "**Puntatore pulito sul foglio**: rimosso il mirino a croce di sistema durante la scrittura e con la gomma, mostrando solo l'indicatore della punta o nessun cursore.",
+    "**Evidenziatore, gomma e vista d'insieme più coerenti**: uniformato il colore delle forme sovrapposte con l'evidenziatore, conservata la fluidità dei tratti divisi con la gomma di precisione e migliorato l'aggiornamento immediato del tema chiaro/scuro e dell'uscita da schermo intero."
   ],
-  "notesSourceVersion": "0.6.7",
+  "notesSourceVersion": "0.6.8",
   "hasExactChangelog": true,
   "releases": [
+    {
+      "version": "0.6.8",
+      "date": "2026-12-10",
+      "items": [
+        "**Scrittura nitida anche da lontano**: scrivere con lo zoom ridotto non produce più lettere seghettate o tremolanti quando si ingrandisce successivamente il foglio, mantenendo curve fluide e tratti puliti.",
+        "**Avvio immediato con stilo su tablet e PC**: eliminata l'attesa iniziale in cui la penna veniva rilevata solo al passaggio senza poter cliccare o iniziare subito a scrivere.",
+        "**Puntatore pulito sul foglio**: rimosso il mirino a croce di sistema durante la scrittura e con la gomma, mostrando solo l'indicatore della punta o nessun cursore.",
+        "**Evidenziatore, gomma e vista d'insieme più coerenti**: uniformato il colore delle forme sovrapposte con l'evidenziatore, conservata la fluidità dei tratti divisi con la gomma di precisione e migliorato l'aggiornamento immediato del tema chiaro/scuro e dell'uscita da schermo intero."
+      ]
+    },
     {
       "version": "0.6.7",
       "date": "2026-12-10",

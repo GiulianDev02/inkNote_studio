@@ -62,7 +62,6 @@ import { createInitialPlatformState } from './platform.js';
  * @property {Stroke[]} strokes
  * @property {Array} textBoxes
  * @property {number} [dpr]
- * @property {boolean} [_wasVisible]
  * @property {number} [overlayDpr]  DPR usata per l'overlay (limitato a 2)
  */
 

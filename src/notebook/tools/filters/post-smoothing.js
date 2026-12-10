@@ -814,25 +814,38 @@ function _sampleCubicBezierChains(origPts, origArc, curves) {
 
 export function fitHybridGoodNotesStroke(pts, smoothness, platform = null, captureScale = 1.0) {
   if (!Array.isArray(pts) || pts.length < 4) return pts;
-  const s = clamp01(smoothness == null ? 0 : smoothness);
+  const cs = (Number.isFinite(captureScale) && captureScale > 0) ? captureScale : 1.0;
+  const zoomOutSeverity = cs < 0.90 ? clamp01((0.90 - cs) / 0.55) : 0;
+  const rawS = clamp01(smoothness == null ? 0 : smoothness);
+  const s = (rawS <= 0.005 && zoomOutSeverity > 0)
+    ? (0.24 * zoomOutSeverity)
+    : rawS;
   if (s <= 0.005) return pts;
 
-  const workPts = _densifySparseSegments(pts, 9, captureScale);
   const origArc = _computeCumArc(pts);
-  const scaleComp = clamp(1 / Math.sqrt(Math.max(0.35, captureScale || 1.0)), 0.85, 1.35);
+  const zoomOutBoost = cs < 1.0
+    ? clamp(1 / Math.pow(Math.max(0.32, cs), 0.85), 1.0, 2.35)
+    : clamp(1 / Math.sqrt(cs), 0.85, 1.0);
+  const scaleComp = clamp(1 / Math.sqrt(Math.max(0.35, cs)), 0.85, 1.35);
 
-  const meanSpeed = _computeMeanSpeed(pts, captureScale);
+  const meanSpeed = _computeMeanSpeed(pts, cs);
   const speedFactor = meanSpeed == null ? 1.0 : (meanSpeed < 1.1 ? 1.15 : (meanSpeed > 3.0 ? 0.85 : 1.0));
 
-  const preSmoothLevel = clamp((Math.pow(s, 1.75) * 0.26 * speedFactor) * scaleComp, 0, 0.28);
-  const prePts = buildGaussianSmoothedPoints(workPts, preSmoothLevel, platform);
+  const preSmoothCap = cs < 0.90 ? (0.34 + 0.20 * zoomOutSeverity) : 0.34;
+  const preSmoothLevel = clamp(Math.pow(s, 1.22) * 0.62 * speedFactor * zoomOutBoost, 0, preSmoothCap);
+  let denoisedPts = buildGaussianSmoothedPoints(pts, preSmoothLevel, platform);
+  if (cs < 0.85 && denoisedPts.length >= 6) {
+    denoisedPts = buildGaussianSmoothedPoints(denoisedPts, clamp(preSmoothLevel * 0.72, 0.06, 0.34), platform);
+  }
+  const prePts = _densifySparseSegments(denoisedPts, 9, cs);
   const preArc = _computeCumArc(prePts);
 
   const cornerCos = 0.28 - Math.pow(s, 1.25) * 0.22;
-  const corners = _findCornerIndices(prePts, preArc, cornerCos, 5.0);
+  const cornerMinLeg = 6.5 * zoomOutBoost;
+  const corners = _findCornerIndices(prePts, preArc, cornerCos, cornerMinLeg);
   const boundaries = [0, ...corners, prePts.length - 1];
 
-  const maxErrorPx = (0.02 + Math.pow(s, 1.95) * 1.18) * scaleComp;
+  const maxErrorPx = (0.04 + Math.pow(s, 1.35) * 0.95) * (cs < 1.0 ? zoomOutBoost : scaleComp);
   const errorSq = maxErrorPx * maxErrorPx;
 
   const allCurves = [];
@@ -998,23 +1011,32 @@ function _fitPolyRecursive(pts, arc, first, last, deg, maxErrThreshold, outSpans
 
 export function fitPolynomialStroke(pts, smoothness, captureScale = 1.0, platform = null) {
   if (!Array.isArray(pts) || pts.length < 4) return pts;
-  const s = clamp01(smoothness == null ? 0 : smoothness);
+  const cs = (Number.isFinite(captureScale) && captureScale > 0) ? captureScale : 1.0;
+  const zoomOutSeverity = cs < 0.90 ? clamp01((0.90 - cs) / 0.55) : 0;
+  const rawS = clamp01(smoothness == null ? 0 : smoothness);
+  const s = (rawS <= 0.005 && zoomOutSeverity > 0)
+    ? (0.24 * zoomOutSeverity)
+    : rawS;
   if (s <= 0.005) return pts;
 
-  const densePts = _densifySparseSegments(pts, 10, captureScale);
-  const scaleComp = clamp(1 / Math.sqrt(Math.max(0.35, captureScale || 1.0)), 0.85, 1.35);
+  const zoomOutBoost = cs < 1.0
+    ? clamp(1 / Math.pow(Math.max(0.32, cs), 0.85), 1.0, 2.35)
+    : clamp(1 / Math.sqrt(cs), 0.85, 1.0);
+  const scaleComp = clamp(1 / Math.sqrt(Math.max(0.35, cs)), 0.85, 1.35);
 
-  const meanSpeed = _computeMeanSpeed(pts, captureScale);
+  const meanSpeed = _computeMeanSpeed(pts, cs);
   const speedFactor = (meanSpeed != null && meanSpeed < 1.1) ? 1.16 : 1.0;
-  const preSmooth = clamp((Math.pow(s, 1.75) * 0.26 * speedFactor) * scaleComp, 0, 0.28);
-  const workPts = buildGaussianSmoothedPoints(densePts, preSmooth, platform);
+  const preSmoothCap = cs < 0.90 ? (0.34 + 0.18 * zoomOutSeverity) : 0.34;
+  const preSmooth = clamp(Math.pow(s, 1.25) * 0.56 * speedFactor * zoomOutBoost, 0, preSmoothCap);
+  const denoisedPts = buildGaussianSmoothedPoints(pts, preSmooth, platform);
+  const workPts = _densifySparseSegments(denoisedPts, 10, cs);
   const arc = _computeCumArc(workPts);
 
   const deg = s < 0.45 ? 5 : (s < 0.78 ? 4 : 3);
-  const maxErrThreshold = (0.04 + Math.pow(s, 1.95) * 8.96) * scaleComp;
+  const maxErrThreshold = (0.04 + Math.pow(s, 1.75) * 8.96) * (cs < 1.0 ? zoomOutBoost : scaleComp);
 
   const cornerCos = 0.20 - Math.pow(s, 1.25) * 0.54;
-  const corners = _findCornerIndices(workPts, arc, cornerCos, 7.0);
+  const corners = _findCornerIndices(workPts, arc, cornerCos, 7.0 * zoomOutBoost);
   const boundaries = [0, ...corners, workPts.length - 1];
 
   const spans = [];
@@ -1103,21 +1125,22 @@ export function computePostSmoothedPoints(pts, {
   captureScale = 1.0
 } = {}) {
   if (!Array.isArray(pts) || pts.length < 4) return pts;
+  const cs = (Number.isFinite(captureScale) && captureScale > 0) ? captureScale : 1.0;
   const s = clamp01(smoothness == null ? 0 : smoothness);
-  if (s <= 0.005) return pts;
+  if (s <= 0.005 && cs >= 0.90) return pts;
 
   const algo = normalizeSmoothingAlgorithm(algorithm);
   if (algo === 'auto') {
     const intent = classifyStrokeIntent(pts);
     if (intent === 'drawing') {
-      return fitPolynomialStroke(pts, s, captureScale, platform);
+      return fitPolynomialStroke(pts, s, cs, platform);
     }
-    return fitHybridGoodNotesStroke(pts, s, platform, captureScale);
+    return fitHybridGoodNotesStroke(pts, s, platform, cs);
   }
   if (algo === 'polynomial') {
-    return fitPolynomialStroke(pts, s, captureScale, platform);
+    return fitPolynomialStroke(pts, s, cs, platform);
   }
-  return fitHybridGoodNotesStroke(pts, s, platform, captureScale);
+  return fitHybridGoodNotesStroke(pts, s, platform, cs);
 }
 
 /**
@@ -1132,13 +1155,14 @@ export function getPostSmoothedStrokePoints(
 ) {
   const pts = stroke?.points;
   if (!Array.isArray(pts) || pts.length < 4) return pts;
-  const s = clamp01(smoothness == null ? 0 : smoothness);
-  if (s <= 0.005) return pts;
-
-  const algo = normalizeSmoothingAlgorithm(stroke?.smoothingAlgorithm || defaultAlgorithm);
   const captureScale = (stroke && Number.isFinite(stroke.captureScale) && stroke.captureScale > 0)
     ? stroke.captureScale
     : 1.0;
+  const hasZoomOutCapture = !stroke?.isShape && captureScale < 0.90;
+  const s = clamp01(smoothness == null ? 0 : smoothness);
+  if (s <= 0.005 && !hasZoomOutCapture) return pts;
+
+  const algo = normalizeSmoothingAlgorithm(stroke?.smoothingAlgorithm || defaultAlgorithm);
   const platKey = platformFamily || 'desktop';
   const cacheKey = `${pts.length}|${Math.round(s * 100)}|${algo}|${platKey}|${Math.round(captureScale * 100)}`;
 

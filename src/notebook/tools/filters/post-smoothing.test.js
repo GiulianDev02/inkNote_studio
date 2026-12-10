@@ -425,4 +425,62 @@ describe('filters/post-smoothing: Automatico (Ibrido), Scrittura, e Disegno (Flu
     assert.equal(out0, rawPts);
     assert.deepEqual(rawPts, snapshot);
   });
+
+  it('eliminates zoom-out (captureScale=0.45) zig-zag tremor at smoothness=0 and 0.30 while preserving 1x=0% bypass and corners', () => {
+    const zoomOutWave = makeZigzagCurve(28, 2.6);
+    const curvatureEnergy = (arr) => {
+      let e = 0;
+      for (let i = 1; i < arr.length - 1; i++) {
+        const dx = arr[i + 1].x - 2 * arr[i].x + arr[i - 1].x;
+        const dy = arr[i + 1].y - 2 * arr[i].y + arr[i - 1].y;
+        e += dx * dx + dy * dy;
+      }
+      return e / Math.max(1, arr.length - 2);
+    };
+    const rawEnergy = curvatureEnergy(zoomOutWave);
+
+    for (const algo of ['auto', 'hybrid', 'polynomial']) {
+      const out0 = computePostSmoothedPoints(zoomOutWave, {
+        smoothness: 0,
+        algorithm: algo,
+        platform: 'desktop',
+        captureScale: 0.45
+      });
+      assert.notEqual(out0, zoomOutWave, `zoom-out captureScale=0.45 should engage fairing even at 0% (${algo})`);
+      assert.ok(
+        curvatureEnergy(out0) < rawEnergy * 0.45,
+        `zoom-out 0% fairing (${algo}) must cleanly suppress zig-zag energy (${curvatureEnergy(out0)} vs ${rawEnergy})`
+      );
+
+      const out30 = computePostSmoothedPoints(zoomOutWave, {
+        smoothness: 0.30,
+        algorithm: algo,
+        platform: 'desktop',
+        captureScale: 0.45
+      });
+      assert.ok(
+        curvatureEnergy(out30) < rawEnergy * 0.25,
+        `zoom-out 30% fairing (${algo}) must eliminate zig-zag tremor (${curvatureEnergy(out30)} vs ${rawEnergy})`
+      );
+    }
+
+    // Sharp L corner under zoom-out must still stay crisp while preserving small letter span
+    const letterL = [];
+    for (let i = 0; i <= 8; i++) letterL.push({ x: 100, y: 100 + i * 10, pressure: 0.5, pointerType: 'pen' });
+    for (let i = 1; i <= 6; i++) letterL.push({ x: 100 + i * 10, y: 180, pressure: 0.5, pointerType: 'pen' });
+    const fittedZoomOutL = fitHybridGoodNotesStroke(letterL, 0.30, 'desktop', 0.45);
+    const cornerDist = fittedZoomOutL.reduce(
+      (best, p) => Math.min(best, Math.hypot(p.x - 100, p.y - 180)),
+      Infinity
+    );
+    assert.ok(cornerDist < 2.5, `zoom-out L corner should stay accurate (got ${cornerDist}px)`);
+
+    // 1x zoom at 0% still stays exact 1:1 bypass via getPostSmoothedStrokePoints
+    const stroke1x = { tool: 'pen', style: 'solid', captureScale: 1.0, points: zoomOutWave };
+    assert.equal(getPostSmoothedStrokePoints(stroke1x, 0, 'desktop', 'auto'), zoomOutWave);
+
+    // Shape stroke at zoom-out captureScale=0.45 and smoothness=0 does not run post-smoothing
+    const shapeStroke = { tool: 'pen', style: 'solid', isShape: true, captureScale: 0.45, points: zoomOutWave };
+    assert.equal(getPostSmoothedStrokePoints(shapeStroke, 0, 'desktop', 'auto'), zoomOutWave);
+  });
 });

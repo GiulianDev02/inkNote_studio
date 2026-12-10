@@ -22,13 +22,12 @@ export function isInkCursorTool(tool) {
 }
 
 export function getDefaultCanvasCursorForTool(tool, {
-  penEraserActive = false,
-  showPenCursor = true
+  penEraserActive = false
 } = {}) {
-  if (penEraserActive) return 'crosshair';
+  if (penEraserActive) return 'none';
   if (tool === 'text') return 'text';
-  if (isInkCursorTool(tool)) return showPenCursor !== false ? 'none' : 'crosshair';
-  return 'crosshair';
+  if (isInkCursorTool(tool) || tool === 'eraser') return 'none';
+  return 'default';
 }
 
 export function shouldShowPenCursorForInput({

@@ -200,7 +200,6 @@ export function zoomByFactor(factor) {
     center,
     newScale
   );
-  scheduleResolutionRefresh();
 }
 
 export function resetZoom() {
@@ -220,8 +219,8 @@ export function resetZoom() {
     viewport.x = c.x;
     viewport.y = c.y;
     applyTransform();
+    scheduleResolutionRefresh();
   }
-  scheduleResolutionRefresh();
 }
 
 export function installViewportResizeObserver() {

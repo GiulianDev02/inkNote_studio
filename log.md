@@ -1,5 +1,11 @@
 # InkNote Studio — Changelog
 
+## v0.6.8 — 2026-12-10
+- **Scrittura nitida anche da lontano**: scrivere con lo zoom ridotto non produce più lettere seghettate o tremolanti quando si ingrandisce successivamente il foglio, mantenendo curve fluide e tratti puliti.
+- **Avvio immediato con stilo su tablet e PC**: eliminata l'attesa iniziale in cui la penna veniva rilevata solo al passaggio senza poter cliccare o iniziare subito a scrivere.
+- **Puntatore pulito sul foglio**: rimosso il mirino a croce di sistema durante la scrittura e con la gomma, mostrando solo l'indicatore della punta o nessun cursore.
+- **Evidenziatore, gomma e vista d'insieme più coerenti**: uniformato il colore delle forme sovrapposte con l'evidenziatore, conservata la fluidità dei tratti divisi con la gomma di precisione e migliorato l'aggiornamento immediato del tema chiaro/scuro e dell'uscita da schermo intero.
+
 ## v0.6.7 — 2026-12-10
 - **Menu e pannelli più reattivi**: chiusura automatica più immediata quando si tocca fuori dai riquadri aperti, insieme a scorciatoie da tastiera e passaggio a schermo intero senza operazioni ripetute.
 - **Salvataggio e chiusura più fluidi**: eliminati doppi aggiornamenti al cambio titolo del quaderno, alle scorciatoie di annullamento e alla chiusura della scheda o dell'app.

@@ -301,7 +301,7 @@ kbd,
 }
 
 #viewport {
-  cursor: crosshair;
+  cursor: default;
   width: 100%;
   flex: 1 1 0%;
   min-height: 0;
@@ -386,7 +386,7 @@ body.dark .page-wrapper {
 
 body.ink-cursor-active .page-wrapper,
 body.ink-cursor-active .page-canvas {
-  cursor: none;
+  cursor: none !important;
 }
 
 .overlay-canvas {

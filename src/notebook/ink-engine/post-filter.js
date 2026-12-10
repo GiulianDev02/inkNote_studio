@@ -48,7 +48,11 @@ export function shouldOffloadPostSmoothing(stroke, {
   if (!enabled) return false;
   if (stroke.tool === 'highlighter') return false;
   if (stroke.style && stroke.style !== 'solid') return false;
-  if (!(smoothness > 0.005)) return false;
+  const hasZoomOutCapture = !stroke.isShape &&
+    Number.isFinite(stroke.captureScale) &&
+    stroke.captureScale > 0 &&
+    stroke.captureScale < 0.90;
+  if (!(smoothness > 0.005) && !hasZoomOutCapture) return false;
   return Boolean(isWorkerAvailable);
 }
 

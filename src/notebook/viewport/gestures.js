@@ -680,7 +680,7 @@ export function setupViewportGestures() {
   const onPointerEnd = (e) => {
     if (_isPenEvent(e)) {
       const now = performance.now();
-      if (viewportEl.contains(e.target)) {
+      if (typeof Node !== 'undefined' && e.target instanceof Node && viewportEl.contains(e.target)) {
         _palmTracker.onPenUp(now);
       } else {
         _palmTracker.onGlobalPenEnd(now);

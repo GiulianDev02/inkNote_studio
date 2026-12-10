@@ -43,6 +43,7 @@ import {
   centerViewport, scheduleResolutionRefresh
 } from './notebook/editor/pages.js';
 import { redrawPageCanvas } from './notebook/render/render.js';
+import { overviewCompositor } from './notebook/editor/overview-compositor.js';
 import { redrawSelectionOverlay } from './notebook/tools/selection/lasso-overlay.js';
 import {
   hasLassoSelection,
@@ -180,15 +181,7 @@ window.addEventListener('load', async () => {
     showToast('Archivio locale non disponibile: impossibile salvare o aprire i quaderni.', '❌', 7000);
   }
 
-  // 4b. Gestisci il ritorno dal redirect Google (mobile).
-  // Su desktop è no-op (nessun redirect).
-  try {
-    await handleRedirectResult();
-  } catch (err) {
-    console.error('[main] redirect handler failed:', err);
-  }
-
-  // 5. Handler editor + adapter cross-layer + binding UI (ora tutti gli id esistono).
+  // 4b. Handler editor + adapter cross-layer + binding UI IMMEDIATI (non bloccati da Auth/Redirect).
   registerSessionAdapters({ getToolbarSettingsForSave, normalizeTextBoxes });
   registerHistoryTextAdapters({ commitActiveTextBox, resetTextToolState });
   registerSyncNotebookHandlers({ openNotebook, closeNotebookIfOpen });
@@ -232,20 +225,23 @@ window.addEventListener('load', async () => {
   initSettingsPressurePreview();
   bindLibraryUI();
 
-  // 6. Al cambio tema effettivo (manuale o da sistema) ridisegna le pagine.
+  // 5. Al cambio tema effettivo (manuale o da sistema) ridisegna le pagine e la vista overview.
   onSettingsChanged(({ changed }) => {
     if (!changed.includes('theme') && !changed.includes('theme.effective')) return;
     state.pages.forEach(p => {
-      if (p._wasVisible !== false && p.canvas) {
+      if (p.canvas) {
         redrawPageCanvas(p);
         if (p.index === state.activePageIndex && hasLassoSelection()) {
           redrawSelectionOverlay(p);
         }
       }
     });
+    if (overviewCompositor.isActive()) {
+      overviewCompositor.scheduleRender();
+    }
   });
 
-  // 7. All'init/reset toolbar-settings (openNotebook, resetToolbarSettings)
+  // 6. All'init/reset toolbar-settings (openNotebook, resetToolbarSettings)
   //    riallinea la UI della toolbar ai nuovi valori.
   onToolbarSettingsChanged(({ changed }) => {
     if (changed.includes('init') || changed.includes('reset')) {
@@ -260,18 +256,7 @@ window.addEventListener('load', async () => {
     scheduleSave({ markDirty: false });
   });
 
-  // 8. Attendi la prima risoluzione Auth + primo rendering della libreria scoped,
-  //    quindi attiva gesti / tastiera / tasto Indietro.
-  await waitForInitialAuth(2500);
-  let initialTransitionResolved = false;
-  await Promise.race([
-    waitForInitialAuthTransition().then(() => { initialTransitionResolved = true; }),
-    new Promise((resolve) => setTimeout(resolve, 1500))
-  ]);
-  if (!initialTransitionResolved) {
-    setLibraryLoading(false);
-    await renderLibraryView();
-  }
+  // 7. Attiva subito viewport, gesti penna/touch, scorciatoie e navigazione senza attendere rete/Auth.
   centerViewport();
   setupSystemMenuSuppression();
   setupViewportGestures();
@@ -292,7 +277,7 @@ window.addEventListener('load', async () => {
   applySnapTogglesToUI();
   renderRecentColors();
 
-  // 9. Coordinamento multi-tab (BroadcastChannel) e supporto PWA offline/installabile.
+  // 8. Coordinamento multi-tab (BroadcastChannel) e supporto PWA offline/installabile.
   setTabSyncOwnerResolver(getActiveLibraryOwnerUid);
   initTabSync({
     'library:mutated': (payload) => {
@@ -353,6 +338,25 @@ window.addEventListener('load', async () => {
   });
 
   window.addEventListener('resize', scheduleResolutionRefresh);
+
+  // 9. Gestisci il redirect OAuth e la risoluzione Auth iniziale in background
+  //    senza mai congelare hover/click/scrittura all'avvio su Surface o desktop.
+  void handleRedirectResult().catch((err) => {
+    console.error('[main] redirect handler failed:', err);
+  });
+
+  void (async () => {
+    await waitForInitialAuth(900);
+    let initialTransitionResolved = false;
+    await Promise.race([
+      waitForInitialAuthTransition().then(() => { initialTransitionResolved = true; }),
+      new Promise((resolve) => setTimeout(resolve, 650))
+    ]);
+    if (!initialTransitionResolved) {
+      setLibraryLoading(false);
+      await renderLibraryView();
+    }
+  })();
 });
 
 function _dismissTopTransientUI() {

@@ -19,15 +19,15 @@ test('isInkCursorTool identifies writing tools only', () => {
   }
 });
 
-test('getDefaultCanvasCursorForTool hides system cursor only for active writing tools when showPenCursor is enabled', () => {
+test('getDefaultCanvasCursorForTool hides system cursor for writing/eraser tools (dot or none) and avoids crosshair', () => {
   assert.equal(getDefaultCanvasCursorForTool('pen'), 'none');
   assert.equal(getDefaultCanvasCursorForTool('marker'), 'none');
   assert.equal(getDefaultCanvasCursorForTool('pencil'), 'none');
   assert.equal(getDefaultCanvasCursorForTool('highlighter'), 'none');
-  assert.equal(getDefaultCanvasCursorForTool('pen', { showPenCursor: false }), 'crosshair');
-  assert.equal(getDefaultCanvasCursorForTool('pen', { penEraserActive: true }), 'crosshair');
-  assert.equal(getDefaultCanvasCursorForTool('eraser'), 'crosshair');
-  assert.equal(getDefaultCanvasCursorForTool('lasso'), 'crosshair');
+  assert.equal(getDefaultCanvasCursorForTool('pen', { showPenCursor: false }), 'none');
+  assert.equal(getDefaultCanvasCursorForTool('pen', { penEraserActive: true }), 'none');
+  assert.equal(getDefaultCanvasCursorForTool('eraser'), 'none');
+  assert.equal(getDefaultCanvasCursorForTool('lasso'), 'default');
   assert.equal(getDefaultCanvasCursorForTool('text'), 'text');
 });
 
