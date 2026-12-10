@@ -386,6 +386,7 @@ export async function openNotebook(id) {
     if (targetPage) {
       const vp = document.getElementById('viewport');
       viewport.scale = 1.0;
+      viewport.fitWidthAnchored = false;
       const pageLeft = targetPage.wrapper.offsetLeft;
       const pageW = targetPage.wrapper.offsetWidth || PAGE_WIDTH;
       viewport.x = vp.clientWidth / 2 - (pageLeft + pageW / 2) * viewport.scale;

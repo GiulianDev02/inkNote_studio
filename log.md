@@ -1,5 +1,9 @@
 # InkNote Studio — Changelog
 
+## v0.6.11 — 2026-12-10
+- **Blocco rapido dello zoom**: aggiunto un pulsante lucchetto direttamente accanto ai controlli dello zoom per fissare l'ingrandimento attuale ed evitare zoom accidentali durante la scrittura, continuando a scorrere il foglio liberamente.
+- **Aggancio magnetico ai bordi dello schermo**: avvicinando il foglio ai lati dello schermo durante lo zoom, la larghezza della pagina si ancora automaticamente a quella dello schermo (anche ridimensionando la finestra) finché non si forza un nuovo zoom.
+
 ## v0.6.10 — 2026-12-10
 - **Curve fluide e armoniose già mentre scrivi**: le linee curve della penna vengono ora disegnate con raccordi morbidi in tempo reale anche senza attivare la stabilizzazione o l'arrotondamento, eliminando l'aspetto poligonale o spigoloso sia al 100% di zoom sia da vicino.
 - **Stabilizzazione più intelligente tra zoom lontano e vicino**: il filtro live attenua ora con maggiore efficacia i micro-tremolii quando si scrive a zoom ridotto o al 100%, aprendosi progressivamente quando ci si avvicina al foglio dove la mano ha più precisione.

@@ -885,6 +885,48 @@ body.dark .hud-zoom-pct:hover {
   color: var(--ink-accent-text);
 }
 
+.hud-zoom-divider {
+  width: 1px;
+  height: 16px;
+  background: var(--ink-border);
+  margin: 0 1px;
+  flex-shrink: 0;
+}
+
+.hud-zoom-btn:disabled,
+.hud-zoom-pct:disabled {
+  opacity: 0.42;
+  pointer-events: none;
+  cursor: default;
+}
+
+.hud-zoom-lock-btn .zoom-lock-icon-closed {
+  display: none;
+}
+
+.hud-zoom-lock-btn[aria-pressed="true"] {
+  background: var(--ink-accent-soft);
+  color: var(--ink-accent-text);
+}
+
+.hud-zoom-lock-btn[aria-pressed="true"] .zoom-lock-icon-open {
+  display: none;
+}
+
+.hud-zoom-lock-btn[aria-pressed="true"] .zoom-lock-icon-closed {
+  display: block;
+}
+
+.hud-zoom-lock-btn[aria-pressed="true"]:hover {
+  background: var(--ink-accent-soft);
+  color: var(--ink-accent-text);
+}
+
+body.dark .hud-zoom-lock-btn[aria-pressed="true"] {
+  background: var(--ink-accent-soft);
+  color: var(--ink-accent-text);
+}
+
 /* ============================================================
    TOAST HUD (#toastNotification) — coerente con --ink-* in light & dark
    ============================================================ */

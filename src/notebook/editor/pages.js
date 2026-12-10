@@ -36,8 +36,10 @@ import {
 import { finalizePendingShape } from '../tools/shapes/shapes.js';
 import { normalizeTextBoxes } from '../tools/text-helpers.js';
 import {
-  applyTransform, applyPinchTransform, clampViewport, invalidateClampCache
+  applyTransform, applyPinchTransform, clampViewport, invalidateClampCache,
+  getViewportFitWidthMetrics
 } from '../viewport/transform.js';
+import { computeFitWidthScale, resolveStepZoomWithSnap } from '../viewport/zoom-snap.js';
 import { computeDockTopClearance } from './hud-layout.js';
 import { pagePool } from './page-pool.js';
 import { overviewCompositor } from './overview-compositor.js';
@@ -184,10 +186,28 @@ export function centerViewport() {
 }
 
 export function zoomByFactor(factor) {
-  const newScale = Math.min(
-    Math.max(viewport.scale * factor, viewport.minScale),
-    viewport.maxScale
-  );
+  if (state.zoomLocked) return;
+  const metrics = getViewportFitWidthMetrics();
+  let newScale;
+  if (metrics) {
+    const resolved = resolveStepZoomWithSnap({
+      currentScale: viewport.scale,
+      factor,
+      fitWidthScale: metrics.fitWidthScale,
+      viewportWidth: metrics.viewportWidth,
+      anchored: Boolean(viewport.fitWidthAnchored),
+      minScale: viewport.minScale,
+      maxScale: viewport.maxScale
+    });
+    newScale = resolved.scale;
+    viewport.fitWidthAnchored = resolved.anchored;
+  } else {
+    newScale = Math.min(
+      Math.max(viewport.scale * factor, viewport.minScale),
+      viewport.maxScale
+    );
+    viewport.fitWidthAnchored = false;
+  }
   if (newScale === viewport.scale) return;
   const vp = document.getElementById('viewport');
   const rect = vp ? vp.getBoundingClientRect() : null;
@@ -203,6 +223,9 @@ export function zoomByFactor(factor) {
 }
 
 export function resetZoom() {
+  if (state.zoomLocked) return;
+  const metrics = getViewportFitWidthMetrics();
+  viewport.fitWidthAnchored = Boolean(metrics && Math.abs(metrics.fitWidthScale - 1.0) <= 0.002);
   const vp = document.getElementById('viewport');
   if (vp) {
     const rect = vp.getBoundingClientRect();
@@ -236,8 +259,23 @@ export function installViewportResizeObserver() {
     const newH = vp.clientHeight;
     if (newW === _lastVpW && newH === _lastVpH) return;
 
-    const canvasCX = (_lastVpW / 2 - viewport.x) / viewport.scale;
-    const canvasCY = (_lastVpH / 2 - viewport.y) / viewport.scale;
+    const prevScale = viewport.scale || 1;
+    const canvasCX = (_lastVpW / 2 - viewport.x) / prevScale;
+    const canvasCY = (_lastVpH / 2 - viewport.y) / prevScale;
+
+    if (viewport.fitWidthAnchored && newW > 0) {
+      const firstPage = state.pages[0]?.wrapper;
+      const pageBaseW = (firstPage && firstPage.offsetWidth > 0) ? firstPage.offsetWidth : PAGE_WIDTH;
+      const nextFit = computeFitWidthScale({
+        viewportWidth: newW,
+        pageWidth: pageBaseW,
+        minScale: viewport.minScale,
+        maxScale: viewport.maxScale
+      });
+      if (Number.isFinite(nextFit) && nextFit > 0) {
+        viewport.scale = nextFit;
+      }
+    }
 
     viewport.x = newW / 2 - canvasCX * viewport.scale;
     viewport.y = newH / 2 - canvasCY * viewport.scale;
@@ -252,7 +290,7 @@ export function installViewportResizeObserver() {
     viewport.y = c.y;
     applyTransform();
     const s = viewport.scale || 1;
-    if (s > 1.35 || s < 0.85) {
+    if (viewport.fitWidthAnchored || s > 1.35 || s < 0.85) {
       scheduleResolutionRefresh();
     }
   });

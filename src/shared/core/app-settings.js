@@ -47,6 +47,7 @@ export const DEFAULT_SETTINGS = {
   scrollSensitivity: 50,
   palmRejection: true,
   horizontalScrollLock: true,
+  zoomLocked: false,
   showPenCursor: true,
   delegatedInk: false,
   autoHideDock: false,
@@ -143,6 +144,7 @@ function _normalizeSettings(raw) {
 
   out.autoHideDock = !!out.autoHideDock;
   out.horizontalScrollLock = out.horizontalScrollLock !== false;
+  out.zoomLocked = !!out.zoomLocked;
   out.showPenCursor = out.showPenCursor !== false;
   out.delegatedInk = !!out.delegatedInk;
   out.adaptivePressure = out.adaptivePressure !== false;
@@ -211,6 +213,7 @@ function _syncRuntime(settings) {
   // Letto da gestures.js e dispatcher.js per decidere chi disegna.
   state.fingerWriting = !state.palmRejection;
   state.horizontalScrollLock = settings.horizontalScrollLock !== false;
+  state.zoomLocked = !!settings.zoomLocked;
   state.settings      = Object.freeze({ ...settings });
 }
 

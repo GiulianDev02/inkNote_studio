@@ -6,6 +6,7 @@
 
 import { viewport, state } from '../../shared/core/state.js';
 import { computeHorizontalBounds } from './viewport-bounds.js';
+import { computeFitWidthScale } from './zoom-snap.js';
 import { overviewCompositor } from '../editor/overview-compositor.js';
 
 let _viewportChangeHandler = null;
@@ -75,6 +76,42 @@ function _computeClampBounds() {
     maxY: Math.max(TOP_OVERSCROLL_PX, deltaY)
   };
   return bounds;
+}
+
+/**
+ * Restituisce i parametri correnti di adattamento alla larghezza viewport senza reflow ripetuti.
+ * @returns {{ fitWidthScale: number, viewportWidth: number, pageWidth: number } | null}
+ */
+export function getViewportFitWidthMetrics() {
+  const vpEl = document.getElementById('viewport');
+  const container = document.getElementById('canvasContainer');
+  if (!vpEl || !container) return null;
+
+  const cacheKey = `${state.pages.length}|${window.innerWidth}|${window.innerHeight}`;
+  let vw;
+  let pageW1;
+  if (_clampCache && _clampCache.key === cacheKey) {
+    vw = _clampCache.vw;
+    pageW1 = _clampCache.pageW1;
+  } else {
+    vw = vpEl.clientWidth;
+    const firstPage = state.pages[0]?.wrapper || container.querySelector('.page-wrapper');
+    pageW1 = (firstPage && firstPage.offsetWidth > 0) ? firstPage.offsetWidth : container.offsetWidth;
+  }
+
+  const fitWidthScale = computeFitWidthScale({
+    viewportWidth: vw,
+    pageWidth: pageW1,
+    minScale: viewport.minScale,
+    maxScale: viewport.maxScale
+  });
+  if (!Number.isFinite(fitWidthScale) || fitWidthScale <= 0) return null;
+
+  return {
+    fitWidthScale,
+    viewportWidth: vw,
+    pageWidth: pageW1
+  };
 }
 
 /**

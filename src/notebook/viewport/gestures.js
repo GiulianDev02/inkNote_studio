@@ -28,8 +28,13 @@ import {
 } from '../tools/selection/lazo.js';
 import {
   applyTransform, applyPinchTransform,
-  clampViewport, invalidateClampCache
+  clampViewport, invalidateClampCache,
+  getViewportFitWidthMetrics
 } from './transform.js';
+import {
+  resolvePinchScaleWithSnap,
+  resolveWheelScaleWithSnap
+} from './zoom-snap.js';
 import {
   createPalmRejectionTracker,
   isPenPointerType,
@@ -80,8 +85,13 @@ const _palmTracker = createPalmRejectionTracker({ isIOS: state.platform.isIOS })
 let _panStartTime = 0;
 let _gestureStartTime = 0;
 let _gestureOriginTransform = { x: 0, y: 0, scale: 1 };
+let _gestureOriginFitAnchored = false;
 let _panCommitted = false;
 let _pinchCommitted = false;
+let _pinchBreakoutLocked = false;
+let _wheelBreakoutAccum = 0;
+let _wheelSnapCooldownUntil = 0;
+let _wheelLastZoomTs = 0;
 let _startedAtBottom = false;
 let _scrollDecisionMade = false;
 let _scrollAxisLocked = false;
@@ -269,6 +279,7 @@ function _cancelCurrentGesture(rollbackPosition) {
       viewport.x = _gestureOriginTransform.x;
       viewport.y = _gestureOriginTransform.y;
       viewport.scale = _gestureOriginTransform.scale;
+      viewport.fitWidthAnchored = _gestureOriginFitAnchored;
       applyTransform(false);
     }
   }
@@ -276,6 +287,7 @@ function _cancelCurrentGesture(rollbackPosition) {
   viewport.isPinching = false;
   _panCommitted = false;
   _pinchCommitted = false;
+  _pinchBreakoutLocked = false;
   _startedAtBottom = false;
   _scrollDecisionMade = false;
   _scrollAxisLocked = false;
@@ -456,6 +468,7 @@ export function setupViewportGestures() {
     if (!hadPointers) {
       _gestureStartTime = now;
       _gestureOriginTransform = { x: viewport.x, y: viewport.y, scale: viewport.scale };
+      _gestureOriginFitAnchored = Boolean(viewport.fitWidthAnchored);
     }
 
     const count = viewport.activePointers.size;
@@ -528,6 +541,7 @@ export function setupViewportGestures() {
       _panCommitted = false;
       viewport.isPinching = true;
       _pinchCommitted = false;
+      _pinchBreakoutLocked = false;
       _startedAtBottom = false;
       hideSelectionStylePopover();
       hidePasteContextMenu();
@@ -659,17 +673,60 @@ export function setupViewportGestures() {
       }
 
       if (viewport.pinchStartDist > 0) {
+        if (state.zoomLocked) {
+          applyPinchTransform(
+            viewport.pinchStartCenter,
+            viewport.pinchStartTransform,
+            _pinchCenter,
+            viewport.pinchStartTransform.scale
+          );
+          return;
+        }
+
         const factor = currentDist / viewport.pinchStartDist;
-        const targetScale = Math.min(
+        const rawScale = Math.min(
           Math.max(viewport.pinchStartTransform.scale * factor, viewport.minScale),
           viewport.maxScale
         );
-        applyPinchTransform(
-          viewport.pinchStartCenter,
-          viewport.pinchStartTransform,
-          _pinchCenter,
-          targetScale
-        );
+        const metrics = getViewportFitWidthMetrics();
+        if (metrics) {
+          const resolved = resolvePinchScaleWithSnap({
+            rawScale,
+            fitWidthScale: metrics.fitWidthScale,
+            viewportWidth: metrics.viewportWidth,
+            anchored: Boolean(viewport.fitWidthAnchored),
+            breakoutLocked: _pinchBreakoutLocked,
+            minScale: viewport.minScale,
+            maxScale: viewport.maxScale
+          });
+          viewport.fitWidthAnchored = resolved.anchored;
+          _pinchBreakoutLocked = resolved.breakoutLocked;
+
+          applyPinchTransform(
+            viewport.pinchStartCenter,
+            viewport.pinchStartTransform,
+            _pinchCenter,
+            resolved.scale
+          );
+
+          if (resolved.snappedNow || resolved.brokeOutNow) {
+            viewport.pinchStartDist = currentDist;
+            viewport.pinchStartCenter = { x: _pinchCenter.x, y: _pinchCenter.y };
+            viewport.pinchStartTransform = {
+              x: viewport.x,
+              y: viewport.y,
+              scale: viewport.scale
+            };
+          }
+        } else {
+          viewport.fitWidthAnchored = false;
+          applyPinchTransform(
+            viewport.pinchStartCenter,
+            viewport.pinchStartTransform,
+            _pinchCenter,
+            rawScale
+          );
+        }
       }
     }
   };
@@ -792,12 +849,38 @@ export function setupViewportGestures() {
     hidePasteContextMenu();
     _cancelMomentum();
     if (e.ctrlKey) {
+      if (state.zoomLocked) return;
       const clampedDelta = Math.max(-50, Math.min(50, e.deltaY));
       const zoomFactor = Math.exp(-clampedDelta * 0.01);
-      const newScale = Math.min(
-        Math.max(viewport.scale * zoomFactor, viewport.minScale),
-        viewport.maxScale
-      );
+      const metrics = getViewportFitWidthMetrics();
+      let newScale;
+      if (metrics) {
+        const resolved = resolveWheelScaleWithSnap({
+          currentScale: viewport.scale,
+          zoomFactor,
+          deltaY: clampedDelta,
+          fitWidthScale: metrics.fitWidthScale,
+          viewportWidth: metrics.viewportWidth,
+          anchored: Boolean(viewport.fitWidthAnchored),
+          breakoutAccum: _wheelBreakoutAccum,
+          now,
+          cooldownUntil: _wheelSnapCooldownUntil,
+          lastWheelTs: _wheelLastZoomTs,
+          minScale: viewport.minScale,
+          maxScale: viewport.maxScale
+        });
+        newScale = resolved.scale;
+        viewport.fitWidthAnchored = resolved.anchored;
+        _wheelBreakoutAccum = resolved.breakoutAccum;
+        _wheelSnapCooldownUntil = resolved.cooldownUntil;
+        _wheelLastZoomTs = now;
+      } else {
+        newScale = Math.min(
+          Math.max(viewport.scale * zoomFactor, viewport.minScale),
+          viewport.maxScale
+        );
+        viewport.fitWidthAnchored = false;
+      }
       if (newScale === viewport.scale) return;
       const pivot = { x: e.clientX, y: e.clientY };
       applyPinchTransform(

@@ -2,18 +2,24 @@
 // NON modificare manualmente: viene rigenerato ad ogni `npm run build`.
 
 export const RELEASE_INFO = Object.freeze({
-  "version": "0.6.10",
-  "builtAt": "2026-12-10T18:58:49.374Z",
+  "version": "0.6.11",
+  "builtAt": "2026-12-10T20:19:37.406Z",
   "date": "2026-12-10",
   "currentNotes": [
-    "**Curve fluide e armoniose già mentre scrivi**: le linee curve della penna vengono ora disegnate con raccordi morbidi in tempo reale anche senza attivare la stabilizzazione o l'arrotondamento, eliminando l'aspetto poligonale o spigoloso sia al 100% di zoom sia da vicino.",
-    "**Stabilizzazione più intelligente tra zoom lontano e vicino**: il filtro live attenua ora con maggiore efficacia i micro-tremolii quando si scrive a zoom ridotto o al 100%, aprendosi progressivamente quando ci si avvicina al foglio dove la mano ha più precisione.",
-    "**Tratti diagonali più puliti su PC e Surface anche a filtri a zero**: l'attenuazione delle ondulazioni diagonali lente dello stilo interviene ora selettivamente sia in diretta sia dopo il rilascio anche con i cursori di stabilizzazione e arrotondamento a 0.",
-    "**Massima nitidezza allo zoom su tutti i dispositivi**: corretta la resa dell'inchiostro ad alta densità su schermi come Surface Go e impedito che riquadri temporanei a bassa risoluzione sgranino i tratti mentre si ingrandisce il foglio."
+    "**Blocco rapido dello zoom**: aggiunto un pulsante lucchetto direttamente accanto ai controlli dello zoom per fissare l'ingrandimento attuale ed evitare zoom accidentali durante la scrittura, continuando a scorrere il foglio liberamente.",
+    "**Aggancio magnetico ai bordi dello schermo**: avvicinando il foglio ai lati dello schermo durante lo zoom, la larghezza della pagina si ancora automaticamente a quella dello schermo (anche ridimensionando la finestra) finché non si forza un nuovo zoom."
   ],
-  "notesSourceVersion": "0.6.10",
+  "notesSourceVersion": "0.6.11",
   "hasExactChangelog": true,
   "releases": [
+    {
+      "version": "0.6.11",
+      "date": "2026-12-10",
+      "items": [
+        "**Blocco rapido dello zoom**: aggiunto un pulsante lucchetto direttamente accanto ai controlli dello zoom per fissare l'ingrandimento attuale ed evitare zoom accidentali durante la scrittura, continuando a scorrere il foglio liberamente.",
+        "**Aggancio magnetico ai bordi dello schermo**: avvicinando il foglio ai lati dello schermo durante lo zoom, la larghezza della pagina si ancora automaticamente a quella dello schermo (anche ridimensionando la finestra) finché non si forza un nuovo zoom."
+      ]
+    },
     {
       "version": "0.6.10",
       "date": "2026-12-10",

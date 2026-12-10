@@ -191,6 +191,11 @@ export const state = {
    * @type {boolean}
    */
   horizontalScrollLock: true,
+  /**
+   * Blocco manuale dello zoom (impedisce cambi scala lasciando attivo lo scorrimento).
+   * @type {boolean}
+   */
+  zoomLocked: false,
 
   // --- Disegno in corso (hot path) ---
   /** @type {boolean} */
@@ -295,6 +300,8 @@ export const viewport = {
   minScale: 0.25,
   /** @type {number} */
   maxScale: 4.0,
+  /** @type {boolean} true quando lo zoom è ancorato magneticamente alla larghezza schermo */
+  fitWidthAnchored: false,
 
   /** @type {Map<number, {x:number, y:number, pointerType:string}>} */
   activePointers: new Map(),

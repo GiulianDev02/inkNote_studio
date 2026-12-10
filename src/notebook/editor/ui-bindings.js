@@ -34,7 +34,7 @@ import {
   resolveDefaultUndoRedoPosition,
   getUndoRedoDimensions
 } from './hud-layout.js';
-import { getSettings, onSettingsChanged } from '../../shared/core/app-settings.js';
+import { getSettings, updateSettings, onSettingsChanged } from '../../shared/core/app-settings.js';
 import {
   clearSelection, deleteSelectedStrokes,
   copySelection, cutSelection, pasteSelection, duplicateSelection,
@@ -194,13 +194,17 @@ export function bindEditorUI() {
       clearCurrentPage();
     });
 
-  // --- Zoom bar (- / 100% / +) ---
+  // --- Zoom bar (- / 100% / + / lock) ---
   document.getElementById('zoomOutBtn')
     ?.addEventListener('click', () => zoomByFactor(1 / 1.2));
   document.getElementById('resetZoomBtn')
     ?.addEventListener('click', resetZoom);
   document.getElementById('zoomInBtn')
     ?.addEventListener('click', () => zoomByFactor(1.2));
+  document.getElementById('zoomLockBtn')
+    ?.addEventListener('click', () => {
+      updateSettings({ zoomLocked: !state.zoomLocked });
+    });
 
   // --- Selection menu ---
   const selMenu = document.getElementById('selectionMenu');
@@ -286,7 +290,32 @@ export function bindEditorUI() {
   applyEraserModeToUI();
   applySnapTogglesToUI();
   applyEraserLevelToUI();
+  applyZoomLockToUI();
+  onSettingsChanged(({ changed }) => {
+    if (Array.isArray(changed) && changed.includes('zoomLocked')) {
+      applyZoomLockToUI();
+    }
+  });
   initUndoRedoDrag();
+}
+
+function applyZoomLockToUI() {
+  const locked = Boolean(state.zoomLocked);
+  const badge = document.getElementById('zoomBadge');
+  if (badge) badge.dataset.zoomLocked = locked ? 'true' : 'false';
+  const lockBtn = document.getElementById('zoomLockBtn');
+  if (lockBtn) {
+    lockBtn.setAttribute('aria-pressed', locked ? 'true' : 'false');
+    const label = locked ? 'Sblocca zoom' : 'Blocca zoom';
+    lockBtn.title = label;
+    lockBtn.setAttribute('aria-label', label);
+  }
+  const zoomOutBtn = document.getElementById('zoomOutBtn');
+  const resetZoomBtn = document.getElementById('resetZoomBtn');
+  const zoomInBtn = document.getElementById('zoomInBtn');
+  if (zoomOutBtn) zoomOutBtn.disabled = locked;
+  if (resetZoomBtn) resetZoomBtn.disabled = locked;
+  if (zoomInBtn) zoomInBtn.disabled = locked;
 }
 
 function applyEraserModeToUI() {
