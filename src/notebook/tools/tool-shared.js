@@ -23,9 +23,16 @@ import {
 import { releaseHdLiveSurface } from '../render/hd-zoom.js';
 import { isPointInsideHdRegion } from '../render/hd-zoom-helpers.js';
 import { state, viewport } from '../../shared/core/state.js';
+import { on } from '../../shared/core/events.js';
 import {
   SHAPE_CAPABLE_TOOLS, isPaperDark
 } from '../render/canvas-helpers.js';
+import {
+  shouldUseDelegatedInk,
+  isDelegatedInkReady,
+  updateDelegatedInkTrail,
+  clearDelegatedInkPresenter
+} from '../render/delegated-ink.js';
 import { fastHypot, setNonEnumerable } from '../../shared/core/helpers.js';
 import {
   getDeviceProfile,
@@ -429,6 +436,33 @@ function _onRafFlushBatch(pageData, batch) {
   if (state.pendingShape) return;
   clearPredictions(pageData);
   _processFlushedBatch(pageData, batch);
+
+  const stroke = state.currentStroke;
+  const presentationArea = pageData.canvas || pageData.wrapper;
+  if (stroke &&
+      stroke._lastRawPointerEvent &&
+      state.settings?.delegatedInk === true &&
+      isDelegatedInkReady(presentationArea) &&
+      shouldUseDelegatedInk({
+        enabled: true,
+        tool: stroke.tool,
+        scribbleMode: !!state.scribbleMode,
+        hasPendingShape: !!state.pendingShape
+      })) {
+    updateDelegatedInkTrail(stroke._lastRawPointerEvent, {
+      enabled: true,
+      tool: stroke.tool,
+      color: stroke.color,
+      strokeWidth: stroke.size,
+      isDarkMode: state.isDarkMode,
+      paperColor: state.paperColor,
+      scale: viewport.scale || 1.0,
+      scribbleMode: !!state.scribbleMode,
+      hasPendingShape: !!state.pendingShape,
+      presentationArea
+    });
+  }
+
   _runPostBatchChecks(pageData);
 }
 
@@ -453,6 +487,12 @@ export function cancelFlush() {
 export function forceFlushNow(pageData) {
   forceInputFlushNow(pageData, _onForceFlushBatch);
 }
+
+on('settings:changed', ({ settings }) => {
+  if (settings && !settings.delegatedInk) {
+    clearDelegatedInkPresenter();
+  }
+});
 
 export {
   pushPointsToBatch,

@@ -12,6 +12,7 @@ import { state } from '../../shared/core/state.js';
 import { PAGE_WIDTH, sliderToBaseSize } from '../render/canvas-helpers.js';
 import { invalidateStrokeBitmap } from '../render/stroke-cache.js';
 import { invalidatePageTiles } from '../ink-engine/tile-cache.js';
+import { querySpatialIndicesForRect, invalidateSpatialIndex } from '../ink-engine/spatial-index.js';
 import { getRawStrokeBBox, invalidateStrokeBBox, mergeDirtyBBox } from '../render/stroke-geometry.js';
 import { redrawPageCanvas } from '../render/render.js';
 import { markPageDirty } from '../../shared/persistence/session.js';
@@ -250,10 +251,18 @@ function performEraserBatch(pageData, points) {
       : Math.max(20, baseSize * 2.5 + 14);
   };
 
+  const candidateIndices = querySpatialIndicesForRect(
+    pageData,
+    { minX: batchMinX, maxX: batchMaxX, minY: batchMinY, maxY: batchMaxY },
+    48
+  );
+
   if (mode === 'stroke') {
     const hitSet = new Set();
-    for (let sIdx = 0; sIdx < pageData.strokes.length; sIdx++) {
+    for (let k = 0; k < candidateIndices.length; k++) {
+      const sIdx = candidateIndices[k];
       const stroke = pageData.strokes[sIdx];
+      if (!stroke) continue;
       if (!stroke.points || stroke.points.length === 0) {
         hitSet.add(stroke);
         anyChanged = true;
@@ -297,12 +306,13 @@ function performEraserBatch(pageData, points) {
   } else {
     const nextStrokes = [];
     const subStep = Math.max(3, radius * 0.35);
+    const candidateIdxSet = new Set(candidateIndices);
 
     for (let sIdx = 0; sIdx < pageData.strokes.length; sIdx++) {
       const stroke = pageData.strokes[sIdx];
-      const pts = stroke.points;
+      const pts = stroke?.points;
       if (!pts || pts.length === 0) continue;
-      if (!strokeBBoxOverlaps(stroke)) {
+      if (!candidateIdxSet.has(sIdx) || !strokeBBoxOverlaps(stroke)) {
         nextStrokes.push(stroke);
         continue;
       }
@@ -429,6 +439,7 @@ function performEraserBatch(pageData, points) {
       invalidateStrokeBitmap(s);
       invalidateStrokeBBox(s);
     });
+    invalidateSpatialIndex(pageData);
     invalidatePageTiles(pageData, dirtyRect || null);
     redrawPageCanvas(pageData, state.isDarkMode, dirtyRect ? { dirtyRect } : {});
     if (pageData.pageId) markPageDirty(pageData.pageId);

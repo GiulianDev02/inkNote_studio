@@ -31,8 +31,9 @@ import {
   cancelEraserFrame, consumeEraserModified
 } from './eraser.js';
 import {
-  updatePenCursor, hidePenCursor, shouldShowPenCursor, syncBodyInkCursorClass
+  updatePenCursor, hidePenCursor, shouldShowPenCursor, syncBodyInkCursorClass, notifyPenLift
 } from './pen-cursor.js';
+import { overviewCompositor } from '../editor/overview-compositor.js';
 import { clearPredictions } from '../render/prediction.js';
 import { flushHistory, pushHistory, syncHistoryToPage } from '../history/history.js';
 import { scheduleSave } from '../../shared/persistence/autosave.js';
@@ -126,6 +127,9 @@ export function attachPointerListeners(pageData) {
   const target = pageData.wrapper;
 
   target.addEventListener('pointerdown', (e) => {
+    if (overviewCompositor.isActive()) {
+      overviewCompositor.forceExitForInteraction({ activeIndex: pageData.index });
+    }
     if (!pageData.canvas) pagePool.forceAssign(pageData.index);
     if (!pageData.canvas) return; // pool esaurito, impossibile
     if (pageData._pendingBgPaint) {
@@ -136,12 +140,31 @@ export function attachPointerListeners(pageData) {
   });
 
   target.addEventListener('pointermove', (e) => {
+    if (!pageData.canvas) {
+      const isPenOrEraser = e.pointerType === 'pen' || e.pointerType === 'eraser' || isPenEraser(e);
+      const isPressedPenMove = isPenOrEraser && (
+        (typeof e.buttons === 'number' && (e.buttons & 1) !== 0) ||
+        (Number.isFinite(e.pressure) && e.pressure > 0.004)
+      );
+      if (!isPressedPenMove) return;
+      if (overviewCompositor.isActive()) {
+        overviewCompositor.forceExitForInteraction({ activeIndex: pageData.index });
+      }
+      pagePool.forceAssign(pageData.index);
+      if (pageData._pendingBgPaint) {
+        pageData._pendingBgPaint = false;
+        redrawPageCanvas(pageData);
+      }
+    }
     if (!pageData.canvas) return;
     handlePointerMove(e, pageData);
   }, { passive: false });
 
   target.addEventListener('pointerup', (e) => {
     _markPenActivity(e);
+    if (e.pointerType === 'pen' || e.pointerType === 'eraser' || isPenEraser(e)) {
+      notifyPenLift();
+    }
     if (!pageData.canvas) return;
     handlePointerUp(e, pageData);
   });
@@ -153,6 +176,9 @@ export function attachPointerListeners(pageData) {
   });
   target.addEventListener('pointercancel', (e) => {
     _markPenActivity(e);
+    if (e.pointerType === 'pen' || e.pointerType === 'eraser' || isPenEraser(e)) {
+      notifyPenLift();
+    }
     if (!pageData.canvas) return;
     handlePointerCancel(e, pageData);
   });
@@ -367,7 +393,7 @@ export function handlePointerDown(e, pageData) {
     return beginEraserStroke(point, pageData);
   }
 
-  return beginInkStroke(point, pageData);
+  return beginInkStroke(point, pageData, e);
 }
 
 export function handlePointerMove(e, pageData) {
@@ -409,6 +435,22 @@ export function handlePointerMove(e, pageData) {
       updateCursorForSelection(e, pageData);
     } else if (state.activeTool === 'text') {
       updateCursorForText(e, pageData);
+    }
+  }
+  if (!state.isDrawing &&
+      !state.currentStroke &&
+      !state.isDraggingSelection &&
+      !state.isResizingSelection &&
+      !viewport.isPanning &&
+      !viewport.isPinching &&
+      (viewport.activePointers?.size || 0) <= 1) {
+    const penOrEraser = e.pointerType === 'pen' || e.pointerType === 'eraser' || isPenEraser(e);
+    const isPressedPenMove = penOrEraser && (
+      (typeof e.buttons === 'number' && (e.buttons & 1) !== 0) ||
+      (Number.isFinite(e.pressure) && e.pressure > 0.004)
+    );
+    if (isPressedPenMove && !e.target?.closest?.('.text-box-editor-wrap, #textSelectionMenu, #pasteContextMenu')) {
+      return handlePointerDown(e, pageData);
     }
   }
   if (!state.isDrawing) return;
@@ -497,7 +539,8 @@ export function handlePointerUp(e, pageData) {
 
   state._penEraserActive = false;
   syncBodyInkCursorClass();
-  hidePenCursor();
+  if (isPenLike) notifyPenLift();
+  else hidePenCursor();
   forceFlushNow(pageData);
   clearPredictions(pageData, true);
 
@@ -612,7 +655,11 @@ export function handlePointerCancel(e, pageData) {
 
   emit('editor:dock-drawing-hidden', { hidden: false });
   hideEraserCursor();
-  hidePenCursor();
+  if (e && (e.pointerType === 'pen' || e.pointerType === 'eraser' || isPenEraser(e))) {
+    notifyPenLift();
+  } else {
+    hidePenCursor();
+  }
   clearLineHoldTimer();
 
   try {
@@ -693,7 +740,7 @@ export function abortCurrentDrawing() {
   emit('editor:dock-drawing-hidden', { hidden: false });
   if (state.pendingShape) finalizePendingShape();
   hideEraserCursor();
-  hidePenCursor();
+  notifyPenLift();
   cancelFlush();
   cancelEraserFrame();
   const currPage = state.currentPageForPointer || state.pages[state.activePageIndex];

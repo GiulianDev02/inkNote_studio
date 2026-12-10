@@ -1,4 +1,4 @@
-# Algoritmo e Pipeline di Scrittura — InkNote Studio (`v0.6.3`)
+# Algoritmo e Pipeline di Scrittura — InkNote Studio (`v0.6.4`)
 
 > **Documento tecnico interno per sviluppatori.**  
 > Descrive l'intero flusso della pipeline di scrittura in ordine **sequenziale** e **parallelo**, indicando per ogni operazione il file sorgente, la funzione richiamata, le condizioni di esecuzione e i relativi flag di controllo A/B (`pipeline-config.js`).
@@ -26,7 +26,9 @@ flowchart TD
     PM_MOVE -->|"Ramo A (Sincrono)"| S1_BUF["<b>STADIO 1 — Cattura & Buffer rAF</b><br/>input-buffer.js :: capturePointerEventBatchToBuffer<br/>raw-pointer-helpers.js :: extractPointerEventsBatch<br/>pointer-utils.js :: getCanvasCoords → _bufferA/_bufferB"]
     S1_BUF --> S1_RAF["Prenota 1 tick VSync<br/>tool-shared.js :: scheduleFlush<br/>input-buffer.js :: scheduleInputFlush"]
 
-    PM_MOVE -->|"Ramo B (Parallelo immediato, solo penna)"| PRED_CHK{"enablePrediction = true<br/>e cordino &lt; 0.35 px?"}
+    PM_MOVE -->|"Ramo B (Parallelo immediato, pen/marker)"| DI_CHK{"delegatedInk = true?"}
+    DI_CHK -->|Sì| DI_TRAIL["<b>Delegated Ink forzato</b> (updateInkTrailStartPoint)<br/>delegated-ink.js :: syncDelegatedInkPresenter<br/>(sospende .prediction-canvas se status = 'ready')"]
+    DI_CHK -->|No| PRED_CHK{"enablePrediction = true<br/>e cordino &lt; 0.35 px?"}
     PRED_CHK -->|Sì| PRED_DRAW["<b>Preview bassa latenza</b> su .prediction-canvas<br/>prediction.js :: drawPredictions<br/>(getPredictedEvents + bridgePoints + cinematica)"]
     PRED_CHK -->|No| PRED_CLR["prediction.js :: clearPredictions"]
 
@@ -111,8 +113,10 @@ flowchart TD
 
 ### Fase 1 — Movimento (`pointermove`) — *2 rami nello stesso handler*
 
-Ogni evento `pointermove` entra in `dispatcher.js :: handlePointerMove(e, pageData)`:
-- Verifica `palmRejection`, scarta eventi hover fuori contatto secondo `profile.input.shouldIgnoreUnpressedPenMove(e, state)` (`desktop.js`, `ios.js`, `android.js`), aggiorna telemetria con `recordPenCapabilityEvent(e)` e instrada a `ink.js :: moveInkStroke(pageData, e)` (se non è in corso una shape/lazo/gomma).
+- Ogni evento `pointermove` entra in `dispatcher.js :: handlePointerMove(e, pageData)`:
+  - Verifica `palmRejection`, aggiorna telemetria con `recordPenCapabilityEvent(e)`.
+  - Se non c'è un tratto attivo ma lo stilo è già in contatto (`buttons & 1 !== 0` oppure `pressure > 0.004`, tipico di un appoggio lento in cui `pointerdown` è andato perso), recupera automaticamente l'avvio chiamando `handlePointerDown(e, pageData)` invece di scartare l'evento; altrimenti applica `profile.input.shouldIgnoreUnpressedPenMove(e, state)` (`desktop.js`, `ios.js`, `android.js`) per scartare hover fuori contatto.
+  - Se c'è un tratto attivo (non shape/lazo/gomma), instrada a `ink.js :: moveInkStroke(pageData, e)` e aggiorna `stroke.captureScale` fissandolo a `1.0` quando `pipelineCfg.decoupleZoom !== false`.
 
 Dentro `ink.js :: moveInkStroke(pageData, e)` vengono eseguiti in ordine:
 
@@ -120,7 +124,7 @@ Dentro `ink.js :: moveInkStroke(pageData, e)` vengono eseguiti in ordine:
 |---|---|---|---|
 | **1A** | **Stadio 1: Cattura sincrona** | `ink-engine/input-buffer.js :: capturePointerEventBatchToBuffer(e, canvas, opts)` | Chiama `raw-pointer-helpers.js :: extractPointerEventsBatch(e)` (`getCoalescedEvents()` o `[e]`). Per ogni evento chiama `pointer-utils.js :: getCanvasCoords(...)` (usa `_pointPool` zero-GC) e accoda in `_activeBuffer` (`_bufferA` o `_bufferB`). **Nessuna deduplica o filtro geometrico sincrono.** |
 | **1A.2** | **Prenotazione VSync `rAF`** | `tools/tool-shared.js :: scheduleFlush(pageData)` → `ink-engine/input-buffer.js :: scheduleInputFlush(pageData, _onRafFlushBatch)` | Se `queuedCount > 0` e nessun `rAF` è già pendente, chiama `requestAnimationFrame(_onRafTick)`. |
-| **1B** | **Preview predittiva** *(parallelo al prossimo VSync, solo `pointerType === 'pen'` e `!scribbleMode`)* | `ink.js :: moveInkStroke` → `render/prediction.js :: drawPredictions(pageData, predicted, rect, bridgePoints, opts)` | Se `pipelineCfg.enablePrediction` è `true` e il cordino non supera `0.35 px` (`live-stabilizer.js :: shouldSuspendPredictionForLazyString`), acquisisce `e.getPredictedEvents()` + i punti reali ancora non processati nel buffer (`getPendingBatchPoints()`). Salta ridisegni sub-pixel (`shouldSkipSubpixelPredictionRedraw`). Se mancano eventi predetti HW e `stab >= 0.5%`, estrapola 2 punti cinematici (`_appendKinematicScratch` su `computeDynamicPredictionHorizonMs`). Calcola lo spessore con `pen-style.js :: computePredictionWidth` e disegna sull'unico singleton lazy `.prediction-canvas` (`desynchronized: true`, scollegato allo switch pagina/slot via `releasePredictionCanvasForPage`) pulendo il solo `_lastPredBBox`. |
+| **1B** | **Delegated Ink (opt-in) / Preview predittiva** *(parallelo al prossimo VSync, `pointerType === 'pen'` e `!scribbleMode`)* | `render/delegated-ink.js` / `render/prediction.js :: drawPredictions` | Se `state.settings.delegatedInk === true` e `shouldUseDelegatedInk(...)` (`'pen'` o `'marker'`, forzato anche con filtri attivi), acquisisce `navigator.ink.requestPresenter` sul `#viewport`, registra il puntatore live durante il flush `rAF` via `updateInkTrailStartPoint` e sopprime `.prediction-canvas` finché `isDelegatedInkReady()` è `true`. Altrimenti, se `pipelineCfg.enablePrediction` è `true` e il cordino non supera `0.35 px` (`live-stabilizer.js :: shouldSuspendPredictionForLazyString`), acquisisce `e.getPredictedEvents()` + i punti reali ancora non processati nel buffer (`getPendingBatchPoints()`), salta ridisegni sub-pixel e disegna sull'unico singleton lazy `.prediction-canvas` (`desynchronized: true`, scollegato allo switch pagina/slot via `releasePredictionCanvasForPage`). |
 
 ---
 
@@ -153,8 +157,8 @@ Allo scattare del frame display:
 
    | Modulo parallelo (Stadio 3) | File e Funzione | Flag A/B | Comportamento |
    |---|---|---|---|
-   | **1. Stabilizzazione XY** | `tools/filters/live-stabilizer.js :: filterPoint` (`getStabilizerParams`) | `enableLiveSpatialFilter`, `decoupleZoom` | A `0%` (o flag off): **bypass puro 1:1** + deadzone minima `0.01 px`. Tra `1–100%`: **One Euro 2D isotropico FOH** (curva continua fino a `7.20 Hz`), deadzone stazionaria (`restDeadzone`) + rilevatore progressione curve su ring buffer `16` campioni + cordino opzionale (`lazyString`). Se `decoupleZoom = true`, scala effettiva fissata a `1.0`. |
-   | **2. Smorzamento Pressione** | `tools/ink/pen-style.js :: filterPressure` (`computePressureSmoothingTauMs`) | `enablePressureSmoothing` | Eseguito anche se XY è sotto deadzone, usando lo stesso `dtMs`. A `0%` (o flag off): **bypass 1:1** (`tauMs = 0`). Tra `1–100%`: EMA temporale $w = 1 - e^{-\Delta t / \tau}$ con $\tau = 0.5 + t^{1.95} \cdot 44.5\text{ ms}$. |
+   | **1. Stabilizzazione XY** | `tools/filters/live-stabilizer.js :: filterPoint` (`getStabilizerParams`) | `enableLiveSpatialFilter`, `decoupleZoom` | A `0%` (o flag off): **bypass puro 1:1** + deadzone minima `0.01 px`. Tra `1–100%`: **One Euro 2D isotropico FOH** con curva continua graduale (`expFrac = t^1.65`, da `110 Hz / beta 2.40` fino a `18.0 Hz / beta 0.24`), deadzone stazionaria (`restDeadzone`) + rilevatore progressione curve su ring buffer `16` campioni + cordino opzionale (`lazyString`, raggio `t^1.35 * 3.60 px`). Se `decoupleZoom = true`, scala effettiva fissata a `1.0`. |
+   | **2. Smorzamento Pressione** | `tools/ink/pen-style.js :: filterPressure` (`computePressureSmoothingTauMs`) | `enablePressureSmoothing` | Eseguito anche se XY è sotto deadzone, usando lo stesso `dtMs`. A `0%` (o flag off): **bypass 1:1** (`tauMs = 0`). Tra `1–100%`: EMA temporale $w = 1 - e^{-\Delta t / \tau}$ con $\tau = 0.5 + t^{1.95} \cdot 44.5\text{ ms}$. La normalizzazione adattiva applica un floor attenuato (`rawFloor = 0.45 * minObs`, `halfMinObs = 0.70 * minObs`, clamp inferiore `Math.max(raw * 0.80, raw - floor)`) preservando la sensibilità ai tratti leggeri dopo tratti forti e isolando l'evidenziatore. |
    | **3. Smorzamento Inclinazione** | `tools/ink/pen-style.js :: filterTilt` | `enableTiltSmoothing` | EMA temporale leggero (`tauMs = 22 ms`) su `tiltX` / `tiltY` con arrotondamento a 2 decimali; se disattivo passa i gradi grezzi. |
 
    - **Commit immediato** *(se `filt.accepted === true`)*:
@@ -222,8 +226,8 @@ Allo scattare del frame display:
 
 ## 4. Configurazione pipeline (`pipeline-config.js` & UI)
 
-- **Impostazioni → Input & Penna** (`src/shared/settings/settings-modal.*`, salvate in `state.settings.inkPipeline`):
-  - Controlli hardware globali: *Sensibilità pressione*, *Auto-range pressione stilo* (`adaptivePressure`), *Esclusione palmo* (`palmRejection`).
+- **Impostazioni → Input & Penna** (`src/shared/settings/settings-modal.*`, salvate in `state.settings` e `state.settings.inkPipeline`):
+  - Controlli hardware globali: *Sensibilità pressione*, *Auto-range pressione stilo* (`adaptivePressure`), *Esclusione palmo* (`palmRejection`), *Indicatore punta penna in hover* (`showPenCursor`, default `true`, con cooldown `260 ms` allo stacco in `pen-cursor-helpers.js :: PEN_CURSOR_LIFT_COOLDOWN_MS` per evitare sfarfallii vicino al foglio) e *Delegated Ink (`navigator.ink`)* (`delegatedInk`, default `false`, forzato su `'pen'`/`'marker'` quando attivo).
   - **10 interruttori A/B (`src/notebook/ink-engine/pipeline-config.js`, tutti `true` di default)**:
     1. `enableDedup` — Deduplica spaziale (Stadio 2)
     2. `enableCentroidMerge` — Fusione centroide micro-cluster (Stadio 2)
@@ -253,14 +257,17 @@ Allo scattare del frame display:
 
 ---
 
-## 6. Gestione `PageRendererPool`, Zoom-Out, Worker Tiles & Resilienza GPU (`v0.6.3`)
+## 6. Indice Spaziale, Piramide Tile Multi-LOD, `OverviewCompositor` & Pool (`v0.6.4`)
 
-- **Pool dinamico fino a 24 slot (`page-pool-helpers.js`, `page-pool.js`)**:
-  - `ZOOM_OUT_MAX_POOL_SLOTS = 24`: supporta griglie fino a 24 pagine visibili contemporaneamente in zoom-out spinto.
-  - Budget VRAM adattivo (`computePoolTargetDpr` / `computePoolOverlayDpr`): sotto `scale < 0.85`, riduce il DPR in base al numero di pagine visibili (`<= 0.75` oltre `8` pagine, `<= 0.55` oltre `14` pagine, minimo `0.45`); limita `.overlay-canvas` a `<= 0.75` sotto `0.6x`.
-  - **Eliminazione canvas predizione per-slot**: rimossa la pre-allocazione `{ desynchronized: true }` su ogni `PageSlot`; esiste un solo singleton DOM/GPU in `prediction.js`, acquisito on-demand durante il tratto con stilo (`releasePredictionCanvasForPage` allo sgancio).
-- **Prevenzione pagine nere durante zoom/pan rapidi (`page-pool.js`, `pages.js`, `editor.js`, `gestures.js`, `render-worker-client.js`)**:
-  - `pagePool.ensureVisibleSlots(activeIndex)` (richiamato con throttle `75 ms` da `scheduleVisibleSlotEnsure()` anche durante `viewport.isPinching === true`) assegna subito gli slot alle pagine scoperte senza attendere la fine del gesto e senza ridimensionare gli slot già montati.
-  - `_resizeSlot()` dipinge immediatamente la sola carta (`_paintPaperOnly`) sul backing buffer appena azzerato quando i tratti vengono demandati al Worker asincrono (`_pendingBgPaint`), evitando trasparenze sullo sfondo scuro `#131416`.
-  - `schedulePageTilesInWorker` concatena eventuali callback `onComplete` dei job sostituiti in `_prewarmQueue` garantendo sempre il completamento anche con code sovrapposte o pagine senza tratti/tile pendenti.
-  - Ridimensionamenti DPR non critici time-sliced (`POOL_FRAME_BUDGET_MS = 10 ms` su `rAF`), lettura unica della geometria viewport (`_snapshotViewportGeometry` passata a `syncHdZoomSlotGeometry`), sincronizzazione automatica del canvas base alla disattivazione del layer HD (`_hdMainStale`) e listener `contextlost`/`contextrestored` su canvas base, HD e prediction.
+- **Indice spaziale uniforme per pagina (`src/notebook/ink-engine/spatial-index.js`)**:
+  - Griglia `64×64 px` sull'area A4 (`13×18 = 234` celle) memorizzata non-enumerabile in `pageData._spatialIndex`, con invalidazione automatica su mutazione di `page.strokes` o `invalidateSpatialIndex(pageData)`.
+  - Sostituisce le scansioni lineari `O(N)` (`querySpatialIndicesForRect`) nei rendering parziali, `tile-renderer.js :: collectTileStrokes`, `eraser.js`, `scribble.js` e `selection/lazo.js`.
+- **Piramide MIP/LOD di Tile 256×256 (`tile-math.js`, `tile-cache.js`, `render-worker-client.js`)**:
+  - Classifica ogni tile in tre bande: `lod0` (`<= 0.625`, panoramica `0.5x = 128×128 px`), `lod1` (`0.75x–1.5x`, zoom standard) e `lod2` (`>= 1.75x`, zoom HD).
+  - In `getCachedTile`, se la banda richiesta manca, cerca secondo `getTileLodFallbackOrder` (prima alta risoluzione da ridimensionare, poi bassa) e genera all'occorrenza una entry `lod0` leggera tramite downsample (`buildLod0EntryFromSource`), mantenendo uno strato base panoramico sempre pronto nell'LRU.
+- **Vista Panoramica Composita su singola surface (`overview-compositor.js`, `overview-compositor-helpers.js`, `page-pool.js`, `notebook-page.html`)**:
+  - Quando `scale < 0.72` (e non sono attivi disegno in corso, editing testo o selezione lazo), attiva `<canvas id="overviewCanvas">` fisso al viewport (`#canvasContainer.overview-mode`) che compone in un unico passaggio carta, tile `lod0`/`TileCache` e caselle di testo delle pagine visibili, limitando `pagePool` a `<= 3` slot montati e azzerando i blackout da eccesso di backing buffer GPU.
+  - Su `pointerdown`, `pointermove` premuto, `zoomIn` o inizio editing/selezione sopra soglia, `overviewCompositor.forceExitForInteraction()` smonta subito l'overview e assegna lo slot della pagina interessata.
+- **Nitidezza a zoom 100% e pool resiliente (`page-pool-helpers.js`, `page-pool.js`, `prediction.js`)**:
+  - `computePoolTargetDpr` garantisce un pavimento nitido (`crispBaseDpr = max(deviceDpr, min(1.5, maxRenderDpr))`) sulle pagine visibili non-iOS già da `scale >= 0.95` (zoom 100%).
+  - Mantiene il singleton `.prediction-canvas` acquisito solo su richiesta, ridimensionamenti DPR time-sliced (`POOL_FRAME_BUDGET_MS = 10 ms`) e listener `contextlost`/`contextrestored` su canvas base, HD e prediction.

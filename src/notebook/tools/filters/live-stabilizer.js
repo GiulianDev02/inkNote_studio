@@ -53,19 +53,18 @@ export function getStabilizerParams(stabilization = 0.30, scale = 1.0, platform 
   const cutoffScale = plat === 'ios' ? 1.35 : (plat === 'android' ? 1.08 : 1.0);
   const t = _clamp01((s - 0.005) / 0.995);
 
-  // Curva unica C-infinito molto graduale nella fascia bassa (expFrac = t^1.85):
-  // parte pressoché trasparente 1:1 (110 Hz a 1%, 109 Hz a 5%, 102 Hz a 15%, 82.5 Hz a 30%),
-  // accompagna dolcemente fino a 52 Hz al 50% e converge progressivamente al tetto 7.20 Hz (100%).
-  const expFrac = Math.pow(t, 1.85);
-  const minCutoff = 110.0 * Math.pow(7.20 / 110.0, expFrac);
-  const beta = 2.40 * Math.pow(0.132 / 2.40, expFrac);
-  const fastSlope = 0.12 + 0.63 * Math.pow(Math.max(0, 1 - Math.pow(t, 2.2)), 1.6);
-  const dCutoff = 9.0 - Math.pow(t, 1.35) * 4.5;
+  // Curva unica C-infinito più graduale lungo l'intera corsa (expFrac = t^1.65) con tetto massimo
+  // contenuto a 18.0 Hz (beta 0.24) per mantenere leggibile anche la scrittura corsiva minuta al 100%.
+  const expFrac = Math.pow(t, 1.65);
+  const minCutoff = 110.0 * Math.pow(18.0 / 110.0, expFrac);
+  const beta = 2.40 * Math.pow(0.24 / 2.40, expFrac);
+  const fastSlope = 0.14 + 0.61 * Math.pow(Math.max(0, 1 - Math.pow(t, 2.2)), 1.6);
+  const dCutoff = 9.0 - Math.pow(t, 1.35) * 3.5;
 
-  // Cordino proporzionale alla percentuale dello slider: con decoupleZoom resta uniforme sullo zoom
+  // Cordino progressivo più dolce e con raggio massimo dimezzato (max 3.60 px) per evitare deformazioni oltre il 50%
   const isLazy = !!lazyString;
   const lazyRadius = isLazy
-    ? ((t * 7.20) / geomScale)
+    ? ((Math.pow(t, 1.35) * 3.60) / geomScale)
     : 0;
 
   const baseDeadzone = Math.pow(t, 2.5) * 0.115;
@@ -108,7 +107,7 @@ export function shouldSuspendPredictionForLazyString(stabilization = 0.30, _scal
   const s = _clamp01(stabilization == null ? 0.30 : stabilization);
   if (s < 0.005) return false;
   const t = _clamp01((s - 0.005) / 0.995);
-  return (t * 7.20) >= 0.35;
+  return (Math.pow(t, 1.35) * 3.60) >= 0.35;
 }
 
 /**

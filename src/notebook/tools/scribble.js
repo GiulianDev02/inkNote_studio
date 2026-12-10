@@ -9,6 +9,7 @@ import { redrawPageCanvas } from '../render/render.js';
 import { clearOverlay, markOverlayDirty } from '../render/canvas-overlay.js';
 import { invalidateStrokeBitmap } from '../render/stroke-cache.js';
 import { invalidateTilesForStroke } from '../ink-engine/tile-cache.js';
+import { querySpatialIndicesForRect, invalidateSpatialIndex } from '../ink-engine/spatial-index.js';
 import { getRawStrokeBBox, invalidateStrokeBBox, mergeDirtyBBox } from '../render/stroke-geometry.js';
 import { pushHistory } from '../history/history.js';
 import { scheduleSave } from '../../shared/persistence/autosave.js';
@@ -323,9 +324,15 @@ function findStrokesIntersectingScribble(scribblePoints, pageData) {
     segHalfLen[i] = fastHypot(b.x - a.x, b.y - a.y) * 0.5;
   }
 
+  const candidateIndices = querySpatialIndicesForRect(
+    pageData,
+    { minX: sbMinX, maxX: sbMaxX, minY: sbMinY, maxY: sbMaxY },
+    SCRIBBLE_BBOX_PAD + 32
+  );
   const targets = [];
-  for (let sIdx = 0; sIdx < pageData.strokes.length; sIdx++) {
-    const stroke = pageData.strokes[sIdx];
+  for (let k = 0; k < candidateIndices.length; k++) {
+    const stroke = pageData.strokes[candidateIndices[k]];
+    if (!stroke) continue;
     const raw = getRawStrokeBBox(stroke);
     if (!raw) continue;
     if (raw.maxX < sbMinX || raw.minX > sbMaxX || raw.maxY < sbMinY || raw.minY > sbMaxY) continue;
@@ -369,6 +376,7 @@ export function finalizeScribble(pageData) {
       invalidateStrokeBBox(t);
     }
     pageData.strokes = pageData.strokes.filter(s => !targets.includes(s));
+    invalidateSpatialIndex(pageData);
     scheduleSave({ pageId: pageData?.pageId });
     pushHistory();
   }

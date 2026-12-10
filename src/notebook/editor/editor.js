@@ -32,6 +32,7 @@ import {
 } from './pages.js';
 import { invalidateStrokeRect } from '../tools/pointer-utils.js';
 import { pagePool } from './page-pool.js';
+import { overviewCompositor } from './overview-compositor.js';
 import { clearStrokeCache } from '../render/stroke-cache.js';
 import { clearTileCache } from '../ink-engine/tile-cache.js';
 import {
@@ -149,6 +150,7 @@ function _resetEditorWorkspace({ keepNotebook = false } = {}) {
   cancelPendingPageTimers();
   abortCurrentDrawing();
   clearSelection({ dismissPinnedPaste: true });
+  overviewCompositor.reset();
   pagePool.reset();
   clearStrokeCache();
   clearTileCache();

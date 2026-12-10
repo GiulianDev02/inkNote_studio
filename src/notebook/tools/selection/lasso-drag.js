@@ -256,7 +256,8 @@ export function createLassoDragController({
 
     if (targetPage && targetPage.canvas) {
       setCanvasCursor(targetPage, getDefaultCanvasCursorForTool(state.activeTool, {
-        penEraserActive: !!state._penEraserActive
+        penEraserActive: !!state._penEraserActive,
+        showPenCursor: state.settings?.showPenCursor !== false
       }));
       redrawSelectionOverlay(targetPage);
     }

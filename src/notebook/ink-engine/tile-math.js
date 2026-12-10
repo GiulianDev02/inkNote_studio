@@ -10,6 +10,9 @@ import { PAGE_WIDTH, PAGE_HEIGHT } from '../render/canvas-helpers.js';
 
 export const TILE_SIZE = 256;
 
+export const TILE_LOD_OVERVIEW_DPR = 0.5;
+export const TILE_LOD_BANDS = Object.freeze(['lod0', 'lod1', 'lod2']);
+
 // Passi multipli di 0.25 (e 0.5 oltre 2.0): garantiscono che `256 * tileDpr`
 // sia sempre un intero esatto sui bordi interni della griglia (zero cuciture).
 export const TILE_DPR_STEPS = Object.freeze([
@@ -21,6 +24,25 @@ const TIER_MAX_TILE_DPR = Object.freeze({
   balanced: 4.0,
   high: 5.0
 });
+
+/**
+ * Classifica un DPR tile nella banda piramidale MIP/LOD:
+ *   - `'lod0'`: panoramic/overview (`<= 0.625`, tipicamente 0.5x = 128×128px per tile)
+ *   - `'lod1'`: zoom standard (`0.75x..1.5x`)
+ *   - `'lod2'`: zoom HD (`>= 1.75x`)
+ */
+export function resolveTileLodBand(dpr) {
+  if (!(dpr > 0)) return 'lod1';
+  if (dpr <= 0.625) return 'lod0';
+  if (dpr <= 1.625) return 'lod1';
+  return 'lod2';
+}
+
+export function getTileLodFallbackOrder(targetBand) {
+  if (targetBand === 'lod0') return ['lod0', 'lod1', 'lod2'];
+  if (targetBand === 'lod1') return ['lod1', 'lod2', 'lod0'];
+  return ['lod2', 'lod1', 'lod0'];
+}
 
 /**
  * Quantizza il DPR richiesto su uno step discreto sicuro in `[0.5 .. maxDpr]`.

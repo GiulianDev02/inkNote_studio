@@ -18,6 +18,17 @@ let _penCursorRaf = null;
 let _penCursorLastX = 0;
 let _penCursorLastY = 0;
 let _penCursorPageData = null;
+let _lastPenLiftTs = 0;
+let _lastPointerType = 'mouse';
+
+function _isPenCursorEnabled() {
+  return state.settings?.showPenCursor !== false;
+}
+
+export function notifyPenLift(ts = (typeof performance !== 'undefined' ? performance.now() : Date.now())) {
+  _lastPenLiftTs = Number.isFinite(ts) ? ts : 0;
+  hidePenCursor();
+}
 
 function _ensurePenCursor() {
   if (_penCursorEl) return _penCursorEl;
@@ -35,7 +46,7 @@ function _ensurePenCursor() {
 
 export function syncBodyInkCursorClass() {
   if (typeof document === 'undefined' || !document.body) return;
-  const active = isInkCursorTool(state.activeTool) && !state._penEraserActive;
+  const active = _isPenCursorEnabled() && isInkCursorTool(state.activeTool) && !state._penEraserActive;
   document.body.classList.toggle('ink-cursor-active', active);
 }
 
@@ -44,7 +55,22 @@ function _applyPenCursorFrame() {
   const el = _penCursorEl;
   const pageData = _penCursorPageData;
   if (!el || !pageData || !pageData.canvas) return;
-  if (state.isDrawing || !isInkCursorTool(state.activeTool) || state._penEraserActive || state.scribbleMode) {
+  const now = typeof performance !== 'undefined' ? performance.now() : Date.now();
+  const canShow = shouldShowPenCursorForInput({
+    activeTool: state.activeTool,
+    showPenCursor: _isPenCursorEnabled(),
+    pointerType: _lastPointerType,
+    penEraserActive: !!state._penEraserActive,
+    scribbleMode: !!state.scribbleMode,
+    isPanning: !!viewport.isPanning,
+    isPinching: !!viewport.isPinching,
+    isDrawing: !!state.isDrawing || !!state.currentStroke,
+    isPressed: false,
+    activePointerCount: viewport.activePointers?.size || 0,
+    lastPenLiftTs: _lastPenLiftTs,
+    now
+  });
+  if (!canShow) {
     el.classList.remove('visible');
     return;
   }
@@ -81,6 +107,7 @@ function _applyPenCursorFrame() {
 
 export function updatePenCursor(e, pageData) {
   if (!e || !pageData || !pageData.canvas) return;
+  _lastPointerType = e?.pointerType || 'mouse';
   if (!shouldShowPenCursor(e)) {
     hidePenCursor();
     return;
@@ -111,23 +138,27 @@ export function shouldShowPenCursor(e) {
       (e.pointerType === 'pen' && Number.isFinite(e.pressure) && e.pressure > 0)
     )
   );
+  const now = typeof performance !== 'undefined' ? performance.now() : Date.now();
   return shouldShowPenCursorForInput({
     activeTool: state.activeTool,
+    showPenCursor: _isPenCursorEnabled(),
     pointerType: e?.pointerType || 'mouse',
     penEraserActive: !!state._penEraserActive,
     eventIsPenEraser: isPenEraser(e),
     scribbleMode: !!state.scribbleMode,
     isPanning: !!viewport.isPanning,
     isPinching: !!viewport.isPinching,
-    isDrawing: !!state.isDrawing,
+    isDrawing: !!state.isDrawing || !!state.currentStroke,
     isPressed,
-    activePointerCount: viewport.activePointers?.size || 0
+    activePointerCount: viewport.activePointers?.size || 0,
+    lastPenLiftTs: _lastPenLiftTs,
+    now
   });
 }
 
 function _refreshIfVisible() {
   syncBodyInkCursorClass();
-  if (!isInkCursorTool(state.activeTool) || state._penEraserActive) {
+  if (!_isPenCursorEnabled() || !isInkCursorTool(state.activeTool) || state._penEraserActive) {
     hidePenCursor();
     return;
   }

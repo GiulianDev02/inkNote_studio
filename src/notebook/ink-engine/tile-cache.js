@@ -8,9 +8,13 @@
 
 import { getRawStrokeBBox, setNonEnumerable } from '../render/stroke-geometry.js';
 import { PAGE_WIDTH, PAGE_HEIGHT, sliderToBaseSize } from '../render/canvas-helpers.js';
-import { releaseCanvasSurface } from '../render/canvas-factory.js';
+import { createCanvasSurface, releaseCanvasSurface } from '../render/canvas-factory.js';
 import {
   TILE_SIZE,
+  TILE_LOD_BANDS,
+  TILE_LOD_OVERVIEW_DPR,
+  resolveTileLodBand,
+  getTileLodFallbackOrder,
   getTilesIntersectingRect,
   isTileDprCompatible
 } from './tile-math.js';
@@ -41,8 +45,8 @@ function _resolvePageKey(pageData) {
   return id;
 }
 
-function _buildEntryKey(pageKey, tx, ty) {
-  return `${pageKey}|${tx}|${ty}`;
+function _buildEntryKey(pageKey, tx, ty, lodBand = 'lod1') {
+  return `${pageKey}|${lodBand}|${tx}|${ty}`;
 }
 
 function _releaseEntrySurfaces(entry) {
@@ -65,15 +69,27 @@ export function getTileCacheBudget(perfTier = 'balanced') {
   return TILE_BUDGETS[perfTier] || TILE_BUDGETS.balanced;
 }
 
+function _pickEvictionKey() {
+  let fallbackKey = null;
+  for (const [k, entry] of _cache.entries()) {
+    if (!fallbackKey) fallbackKey = k;
+    if (entry?.lodBand !== 'lod0') {
+      return k;
+    }
+  }
+  return fallbackKey;
+}
+
 function _evictToBudget(incomingPixels, perfTier = 'balanced') {
   const { maxEntries, maxPixels } = getTileCacheBudget(perfTier);
   while (
     _cache.size > 0 &&
     (_cache.size >= maxEntries || _totalPixels + incomingPixels > maxPixels)
   ) {
-    const oldestKey = _cache.keys().next().value;
-    const oldEntry = _cache.get(oldestKey);
-    _cache.delete(oldestKey);
+    const evictKey = _pickEvictionKey();
+    if (!evictKey) break;
+    const oldEntry = _cache.get(evictKey);
+    _cache.delete(evictKey);
     _releaseEntrySurfaces(oldEntry);
   }
 }
@@ -122,7 +138,8 @@ export function getTileRevisionTokens(pageData, tx, ty) {
 }
 
 /**
- * Invalida tutte le tile (intera pagina) oppure le sole tile che intersecano `rect`.
+ * Invalida tutte le tile (intera pagina) oppure le sole tile che intersecano `rect`
+ * su tutte le bande piramidali (`lod0`, `lod1`, `lod2`).
  */
 export function invalidatePageTiles(pageData, rect = null) {
   if (!pageData || typeof pageData !== 'object') return 0;
@@ -150,11 +167,13 @@ export function invalidatePageTiles(pageData, rect = null) {
   for (let i = 0; i < touched.length; i++) {
     const t = touched[i];
     meta.tileRevs[t.key] = (meta.tileRevs[t.key] || 0) + 1;
-    const cacheKey = _buildEntryKey(meta.pageKey, t.tx, t.ty);
-    const old = _cache.get(cacheKey);
-    if (old) {
-      _cache.delete(cacheKey);
-      _releaseEntrySurfaces(old);
+    for (let b = 0; b < TILE_LOD_BANDS.length; b++) {
+      const cacheKey = _buildEntryKey(meta.pageKey, t.tx, t.ty, TILE_LOD_BANDS[b]);
+      const old = _cache.get(cacheKey);
+      if (old) {
+        _cache.delete(cacheKey);
+        _releaseEntrySurfaces(old);
+      }
     }
   }
   meta.strokesRef = Array.isArray(pageData.strokes) ? pageData.strokes : null;
@@ -196,22 +215,8 @@ function _isEntrySurfaceValid(entry) {
   return Boolean(entry.inkBitmap || entry.hlBitmap);
 }
 
-/**
- * Cerca una tile in cache per `(pageData, tx, ty)` alla revisione corrente e `inkDark`.
- * Se `allowFallbackDpr = true`, ritorna anche una tile a DPR diverso quando serve
- * un preview istantaneo durante zoom/pan prima che il Worker completi il nuovo DPR.
- */
-export function getCachedTile(
-  pageData,
-  tx,
-  ty,
-  targetDpr,
-  inkDark,
-  { allowFallbackDpr = false, allowHigherDpr = true } = {}
-) {
-  const meta = ensurePageTileMeta(pageData);
-  if (!meta) return null;
-  const cacheKey = _buildEntryKey(meta.pageKey, tx, ty);
+function _readValidBandEntry(meta, tx, ty, band, inkDark) {
+  const cacheKey = _buildEntryKey(meta.pageKey, tx, ty, band);
   const entry = _cache.get(cacheKey);
   if (!entry) return null;
 
@@ -229,23 +234,61 @@ export function getCachedTile(
     _releaseEntrySurfaces(entry);
     return null;
   }
+  return { cacheKey, entry };
+}
 
-  const exactMatch = entry.empty || isTileDprCompatible(entry.dpr, targetDpr, { allowHigher: allowHigherDpr });
-  if (!exactMatch && !allowFallbackDpr) {
+/**
+ * Cerca una tile in cache per `(pageData, tx, ty)` alla revisione corrente e `inkDark`
+ * nella banda LOD corrispondente a `targetDpr`, con fallback opzionale sulle altre bande MIP.
+ */
+export function getCachedTile(
+  pageData,
+  tx,
+  ty,
+  targetDpr,
+  inkDark,
+  { allowFallbackDpr = false, allowHigherDpr = true, allowCrossLodFallback = allowFallbackDpr } = {}
+) {
+  const meta = ensurePageTileMeta(pageData);
+  if (!meta) return null;
+  const targetBand = resolveTileLodBand(targetDpr);
+
+  const primary = _readValidBandEntry(meta, tx, ty, targetBand, inkDark);
+  if (primary) {
+    const exactMatch = primary.entry.empty || isTileDprCompatible(primary.entry.dpr, targetDpr, { allowHigher: allowHigherDpr });
+    if (exactMatch || allowFallbackDpr) {
+      _cache.delete(primary.cacheKey);
+      _cache.set(primary.cacheKey, primary.entry);
+      return exactMatch ? primary.entry : { ...primary.entry, isFallbackDpr: true };
+    }
+  }
+
+  if (!allowFallbackDpr && !allowCrossLodFallback) {
     return null;
   }
 
-  // LRU touch O(1)
-  _cache.delete(cacheKey);
-  _cache.set(cacheKey, entry);
+  const order = getTileLodFallbackOrder(targetBand);
+  for (let i = 0; i < order.length; i++) {
+    const band = order[i];
+    if (band === targetBand) continue;
+    const hit = _readValidBandEntry(meta, tx, ty, band, inkDark);
+    if (!hit) continue;
+    const compatible = hit.entry.empty || isTileDprCompatible(hit.entry.dpr, targetDpr, { allowHigher: allowHigherDpr });
+    if (compatible || allowFallbackDpr) {
+      _cache.delete(hit.cacheKey);
+      _cache.set(hit.cacheKey, hit.entry);
+      return compatible ? hit.entry : { ...hit.entry, isFallbackDpr: true };
+    }
+  }
 
-  return exactMatch ? entry : { ...entry, isFallbackDpr: true };
+  return null;
 }
 
 export function shouldRenderTileInWorker(pageData, tx, ty, targetDpr, inkDark) {
   const exact = getCachedTile(pageData, tx, ty, targetDpr, inkDark, {
     allowFallbackDpr: false,
-    allowHigherDpr: false
+    allowHigherDpr: false,
+    allowCrossLodFallback: false
   });
   return !exact;
 }
@@ -282,13 +325,14 @@ export function installCachedTile(
     return null;
   }
 
+  const lodBand = resolveTileLodBand(dpr);
   const pxW = Math.max(1, Math.round(w * dpr));
   const pxH = Math.max(1, Math.round(h * dpr));
   const pixels = empty
     ? 0
     : ((inkBitmap ? pxW * pxH : 0) + (hlBitmap ? pxW * pxH : 0));
 
-  const cacheKey = _buildEntryKey(meta.pageKey, tx, ty);
+  const cacheKey = _buildEntryKey(meta.pageKey, tx, ty, lodBand);
   const existing = _cache.get(cacheKey);
   if (existing) {
     _cache.delete(cacheKey);
@@ -300,6 +344,7 @@ export function installCachedTile(
   const entry = {
     key: cacheKey,
     pageKey: meta.pageKey,
+    lodBand,
     tx,
     ty,
     x,
@@ -322,6 +367,79 @@ export function installCachedTile(
   _cache.set(cacheKey, entry);
   _totalPixels += pixels;
   return entry;
+}
+
+function _downsampleSurface(srcBitmap, dstW, dstH) {
+  if (!srcBitmap) return null;
+  const surface = createCanvasSurface(dstW, dstH);
+  if (!surface) return null;
+  const ctx = surface.getContext?.('2d');
+  if (!ctx || typeof ctx.drawImage !== 'function') {
+    releaseCanvasSurface(surface);
+    return null;
+  }
+  ctx.save();
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.clearRect(0, 0, dstW, dstH);
+  if ('imageSmoothingEnabled' in ctx) ctx.imageSmoothingEnabled = true;
+  if ('imageSmoothingQuality' in ctx) ctx.imageSmoothingQuality = 'medium';
+  ctx.drawImage(srcBitmap, 0, 0, dstW, dstH);
+  ctx.restore();
+  return surface;
+}
+
+/**
+ * Ricava e mette in cache una tile panoramica `lod0` (`0.5x`) riducendo direttamente
+ * una tile `lod1`/`lod2` già rasterizzata, evitando una seconda passata vettoriale.
+ */
+export function buildLod0EntryFromSource(pageData, sourceEntry, perfTier = 'balanced') {
+  if (!pageData || !sourceEntry) return null;
+  if (sourceEntry.lodBand === 'lod0') return sourceEntry;
+  const meta = ensurePageTileMeta(pageData);
+  if (!meta) return null;
+  const expectedTileRev = meta.tileRevs[`${sourceEntry.tx}:${sourceEntry.ty}`] || 0;
+  if (sourceEntry.pageRev !== meta.pageRev || sourceEntry.tileRev !== expectedTileRev) {
+    return null;
+  }
+
+  if (sourceEntry.empty) {
+    return installCachedTile(pageData, {
+      tx: sourceEntry.tx,
+      ty: sourceEntry.ty,
+      x: sourceEntry.x,
+      y: sourceEntry.y,
+      w: sourceEntry.w,
+      h: sourceEntry.h,
+      dpr: TILE_LOD_OVERVIEW_DPR,
+      inkDark: sourceEntry.inkDark,
+      pageRev: sourceEntry.pageRev,
+      tileRev: sourceEntry.tileRev,
+      empty: true
+    }, perfTier);
+  }
+
+  const dstW = Math.max(1, Math.round(sourceEntry.w * TILE_LOD_OVERVIEW_DPR));
+  const dstH = Math.max(1, Math.round(sourceEntry.h * TILE_LOD_OVERVIEW_DPR));
+  const inkDown = sourceEntry.inkBitmap ? _downsampleSurface(sourceEntry.inkBitmap, dstW, dstH) : null;
+  const hlDown = sourceEntry.hlBitmap ? _downsampleSurface(sourceEntry.hlBitmap, dstW, dstH) : null;
+  if (!inkDown && !hlDown) return null;
+
+  return installCachedTile(pageData, {
+    tx: sourceEntry.tx,
+    ty: sourceEntry.ty,
+    x: sourceEntry.x,
+    y: sourceEntry.y,
+    w: sourceEntry.w,
+    h: sourceEntry.h,
+    dpr: TILE_LOD_OVERVIEW_DPR,
+    inkDark: sourceEntry.inkDark,
+    pageRev: sourceEntry.pageRev,
+    tileRev: sourceEntry.tileRev,
+    inkBitmap: inkDown,
+    hlBitmap: hlDown,
+    hlLayerAlpha: sourceEntry.hlLayerAlpha,
+    empty: false
+  }, perfTier);
 }
 
 /**

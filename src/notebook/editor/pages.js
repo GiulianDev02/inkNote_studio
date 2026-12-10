@@ -40,6 +40,7 @@ import {
 } from '../viewport/transform.js';
 import { computeDockTopClearance } from './hud-layout.js';
 import { pagePool } from './page-pool.js';
+import { overviewCompositor } from './overview-compositor.js';
 import { invalidateStrokeRect } from '../tools/pointer-utils.js';
 import { unpackStrokes } from '../../shared/persistence/serialization.js';
 import { attachLazyStrokes } from '../../shared/persistence/lazy-strokes.js';
@@ -417,6 +418,7 @@ export function changeBackgroundPattern(pattern) {
   state.pages.forEach(p => {
     if (p.canvas) redrawPageCanvas(p);
   });
+  overviewCompositor.scheduleRender();
   pushHistory();
 
   window.dispatchEvent(new CustomEvent('inknote:pages-changed'));
@@ -453,6 +455,7 @@ export async function clearCurrentPage() {
   page.textBoxes = [];
   invalidatePageTiles(page, null);
   if (page.canvas) redrawPageCanvas(page);
+  overviewCompositor.scheduleRender();
   markPageDirty(page.pageId);
   scheduleSave({ markDirty: false });
   if (isActive) pushHistory();
@@ -684,6 +687,7 @@ function restorePageFromSnapshot(snap) {
   emit('editor:page-count-changed');
   invalidateClampCache();
   refreshCanvasResolution(false);
+  overviewCompositor.scheduleRender();
 }
 
 on('history:restore', restorePageFromSnapshot);

@@ -15,20 +15,25 @@ export const INK_CURSOR_TOOLS = Object.freeze(['pen', 'pencil', 'marker', 'highl
 
 export const PEN_CURSOR_MIN_PX = 3.0;
 export const PEN_CURSOR_MAX_PX = 44;
+export const PEN_CURSOR_LIFT_COOLDOWN_MS = 260;
 
 export function isInkCursorTool(tool) {
   return INK_CURSOR_TOOLS.includes(tool);
 }
 
-export function getDefaultCanvasCursorForTool(tool, { penEraserActive = false } = {}) {
+export function getDefaultCanvasCursorForTool(tool, {
+  penEraserActive = false,
+  showPenCursor = true
+} = {}) {
   if (penEraserActive) return 'crosshair';
   if (tool === 'text') return 'text';
-  if (isInkCursorTool(tool)) return 'none';
+  if (isInkCursorTool(tool)) return showPenCursor !== false ? 'none' : 'crosshair';
   return 'crosshair';
 }
 
 export function shouldShowPenCursorForInput({
   activeTool,
+  showPenCursor = true,
   pointerType = 'mouse',
   penEraserActive = false,
   eventIsPenEraser = false,
@@ -37,13 +42,25 @@ export function shouldShowPenCursorForInput({
   isPinching = false,
   isDrawing = false,
   isPressed = false,
-  activePointerCount = 0
+  activePointerCount = 0,
+  lastPenLiftTs = 0,
+  now = 0,
+  liftCooldownMs = PEN_CURSOR_LIFT_COOLDOWN_MS
 } = {}) {
+  if (showPenCursor === false) return false;
   if (!isInkCursorTool(activeTool)) return false;
   if (pointerType === 'touch' || pointerType === 'eraser') return false;
   if (penEraserActive || eventIsPenEraser) return false;
   if (scribbleMode || isPanning || isPinching || isDrawing || isPressed) return false;
   if (activePointerCount > 1) return false;
+  if (
+    pointerType === 'pen' &&
+    lastPenLiftTs > 0 &&
+    now >= lastPenLiftTs &&
+    (now - lastPenLiftTs) < liftCooldownMs
+  ) {
+    return false;
+  }
   return true;
 }
 

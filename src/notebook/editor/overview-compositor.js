@@ -1,0 +1,236 @@
+/**
+ * @module notebook/editor/overview-compositor
+ *
+ * Vista panoramica composita su una singola surface `<canvas id="overviewCanvas">`
+ * durante zoom-out spinto (`scale < 0.72` fuori da disegno/testo/selezione attivo):
+ * legge direttamente le tile a basso DPR (`lod0`, 0.5x = 128×128px) dalla `TileCache`
+ * ed evita l'allocazione di decine di triplette di canvas per-pagina.
+ */
+
+import { state, viewport } from '../../shared/core/state.js';
+import { PAGE_WIDTH, PAGE_HEIGHT, isPaperDark } from '../render/canvas-helpers.js';
+import { getPenCapabilities } from '../platform/profiles/index.js';
+import { isWorkerOffscreenSupported } from '../render/canvas-factory.js';
+import { drawPaperBackground } from '../render/paper-background.js';
+import { drawTextBoxOnCanvas } from '../render/text-box-render.js';
+import { TILE_SIZE, TILE_LOD_OVERVIEW_DPR, getTilesIntersectingRect } from '../ink-engine/tile-math.js';
+import { getCachedTile, buildLod0EntryFromSource } from '../ink-engine/tile-cache.js';
+import { collectTileStrokes, blitCachedTileOntoContext, renderTileTransientOntoContext } from '../ink-engine/tile-renderer.js';
+import { schedulePageTilesInWorker } from '../render/render-worker-client.js';
+import { hasLassoSelectionItems } from '../tools/selection/lasso-overlay.js';
+import {
+  OVERVIEW_ZOOM_THRESHOLD,
+  shouldUseOverviewCompositor
+} from './overview-compositor-helpers.js';
+
+export { OVERVIEW_ZOOM_THRESHOLD, shouldUseOverviewCompositor };
+
+const OVERVIEW_MAX_DOWNSAMPLES_PER_FRAME = 4;
+
+class OverviewCompositor {
+  constructor() {
+    this._raf = null;
+    this._active = false;
+  }
+
+  isActive() {
+    return shouldUseOverviewCompositor({
+      scale: viewport?.scale || 1,
+      isDrawing: !!state.isDrawing,
+      editingTextBoxId: state.editingTextBoxId,
+      hasSelection: hasLassoSelectionItems(),
+      pageCount: Array.isArray(state.pages) ? state.pages.length : 0
+    });
+  }
+
+  syncVisibility({ active = this.isActive() } = {}) {
+    if (typeof document === 'undefined') {
+      this._active = !!active;
+      return this._active;
+    }
+    const container = document.getElementById('canvasContainer');
+    const canvas = document.getElementById('overviewCanvas');
+    if (container) {
+      container.classList.toggle('overview-mode', !!active);
+    }
+    if (canvas) {
+      canvas.classList.toggle('hidden', !active);
+      if (!active && (canvas.width > 0 || canvas.height > 0)) {
+        canvas.width = 0;
+        canvas.height = 0;
+      }
+    }
+    this._active = !!active;
+    return this._active;
+  }
+
+  forceExitForInteraction() {
+    if (this._raf !== null && typeof cancelAnimationFrame === 'function') {
+      cancelAnimationFrame(this._raf);
+      this._raf = null;
+    }
+    this.syncVisibility({ active: false });
+  }
+
+  reset() {
+    this.forceExitForInteraction();
+  }
+
+  scheduleRender() {
+    const active = this.isActive();
+    if (!active) {
+      this.forceExitForInteraction();
+      return;
+    }
+    this.syncVisibility({ active: true });
+    if (this._raf !== null || typeof requestAnimationFrame !== 'function') return;
+    this._raf = requestAnimationFrame(() => {
+      this._raf = null;
+      this.renderVisiblePages();
+    });
+  }
+
+  renderVisiblePages() {
+    if (typeof document === 'undefined') return false;
+    const active = this.isActive();
+    if (!active) {
+      this.syncVisibility({ active: false });
+      return false;
+    }
+
+    const vpEl = document.getElementById('viewport');
+    const ov = document.getElementById('overviewCanvas');
+    if (!vpEl || !ov) return false;
+
+    this.syncVisibility({ active: true });
+
+    const vpRect = vpEl.getBoundingClientRect();
+    const cssW = Math.max(1, Math.round(vpRect.width));
+    const cssH = Math.max(1, Math.round(vpRect.height));
+    const dpr = Math.max(1, Math.min(2, state.platform?.dpr || (typeof window !== 'undefined' ? window.devicePixelRatio : 1) || 1));
+    const pxW = Math.max(1, Math.round(cssW * dpr));
+    const pxH = Math.max(1, Math.round(cssH * dpr));
+
+    if (ov.width !== pxW) ov.width = pxW;
+    if (ov.height !== pxH) ov.height = pxH;
+
+    const ctx = ov.getContext?.('2d');
+    if (!ctx) return false;
+
+    ctx.save();
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.clearRect(0, 0, pxW, pxH);
+    ctx.restore();
+
+    const pages = Array.isArray(state.pages) ? state.pages : [];
+    if (pages.length === 0) return true;
+
+    const workerOk = isWorkerOffscreenSupported();
+    const caps = getPenCapabilities();
+    const perfTier = caps?.perfTier || 'balanced';
+    const inkDark = isPaperDark(state.isDarkMode, state.paperColor);
+    const allTiles = getTilesIntersectingRect(null, PAGE_WIDTH, PAGE_HEIGHT, TILE_SIZE);
+    let downsampleBudget = OVERVIEW_MAX_DOWNSAMPLES_PER_FRAME;
+    let renderContext = null;
+
+    for (let i = 0; i < pages.length; i++) {
+      const page = pages[i];
+      if (!page || !page.wrapper) continue;
+      const pRect = page.wrapper.getBoundingClientRect();
+      if (
+        pRect.right < vpRect.left ||
+        pRect.left > vpRect.right ||
+        pRect.bottom < vpRect.top ||
+        pRect.top > vpRect.bottom
+      ) {
+        continue;
+      }
+
+      const rx = pRect.left - vpRect.left;
+      const ry = pRect.top - vpRect.top;
+      const rw = pRect.width;
+      const rh = pRect.height;
+      if (!(rw > 1) || !(rh > 1)) continue;
+
+      const sx = rw / PAGE_WIDTH;
+      const sy = rh / PAGE_HEIGHT;
+
+      ctx.save();
+      ctx.setTransform(dpr * sx, 0, 0, dpr * sy, rx * dpr, ry * dpr);
+      ctx.beginPath();
+      ctx.rect(0, 0, PAGE_WIDTH, PAGE_HEIGHT);
+      ctx.clip();
+
+      drawPaperBackground(ctx, state.isDarkMode);
+
+      const strokes = Array.isArray(page.strokes) ? page.strokes : [];
+      if (strokes.length > 0) {
+        let missingTiles = false;
+        const allowImmediateTransient = !workerOk || (i === state.activePageIndex && strokes.length <= 150);
+
+        for (let t = 0; t < allTiles.length; t++) {
+          const tile = allTiles[t];
+          const entry = getCachedTile(page, tile.tx, tile.ty, TILE_LOD_OVERVIEW_DPR, inkDark, {
+            allowFallbackDpr: true,
+            allowHigherDpr: true,
+            allowCrossLodFallback: true
+          });
+          if (entry) {
+            if (entry.lodBand !== 'lod0' && downsampleBudget > 0) {
+              downsampleBudget--;
+              buildLod0EntryFromSource(page, entry, perfTier);
+            }
+            blitCachedTileOntoContext(ctx, entry, inkDark);
+          } else {
+            missingTiles = true;
+            if (allowImmediateTransient) {
+              const collected = collectTileStrokes(page, tile);
+              if (collected.hlStrokes.length > 0 || collected.inkStrokes.length > 0) {
+                if (!renderContext) {
+                  renderContext = {
+                    platformFamily: state.platform?.family || 'desktop',
+                    defaultSmoothing: state.smoothing,
+                    defaultSmoothingAlgorithm: state.smoothingAlgorithm,
+                    caps
+                  };
+                }
+                renderTileTransientOntoContext(ctx, tile, TILE_LOD_OVERVIEW_DPR, inkDark, {
+                  hlStrokes: collected.hlStrokes,
+                  inkStrokes: collected.inkStrokes,
+                  renderContext
+                });
+              }
+            }
+          }
+        }
+
+        if (missingTiles && workerOk) {
+          schedulePageTilesInWorker(page, {
+            targetDpr: TILE_LOD_OVERVIEW_DPR,
+            includePrefetchRing: false,
+            inkDark,
+            delayMs: 0,
+            priority: i === state.activePageIndex ? 'normal' : 'low',
+            onTileBatch: () => this.scheduleRender(),
+            onComplete: () => this.scheduleRender()
+          });
+        }
+      }
+
+      if (Array.isArray(page.textBoxes) && page.textBoxes.length > 0) {
+        for (let j = 0; j < page.textBoxes.length; j++) {
+          const tb = page.textBoxes[j];
+          if (!tb) continue;
+          if (tb.id === state.editingTextBoxId || tb.id === state._draggingTextBoxId) continue;
+          drawTextBoxOnCanvas(ctx, tb, inkDark);
+        }
+      }
+
+      ctx.restore();
+    }
+
+    return true;
+  }
+}
+
+export const overviewCompositor = new OverviewCompositor();

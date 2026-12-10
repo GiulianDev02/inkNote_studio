@@ -47,6 +47,8 @@ export const DEFAULT_SETTINGS = {
   scrollSensitivity: 50,
   palmRejection: true,
   horizontalScrollLock: true,
+  showPenCursor: true,
+  delegatedInk: false,
   autoHideDock: false,
   inkPipeline: { ...DEFAULT_INK_PIPELINE_CONFIG },
 
@@ -141,6 +143,8 @@ function _normalizeSettings(raw) {
 
   out.autoHideDock = !!out.autoHideDock;
   out.horizontalScrollLock = out.horizontalScrollLock !== false;
+  out.showPenCursor = out.showPenCursor !== false;
+  out.delegatedInk = !!out.delegatedInk;
   out.adaptivePressure = out.adaptivePressure !== false;
   out.inkPipeline = normalizeInkPipelineConfig(out.inkPipeline);
 

@@ -32,6 +32,10 @@ import {
   toggleAppFullscreen,
   onAppFullscreenChange
 } from '../core/fullscreen.js';
+import {
+  isDelegatedInkSupported,
+  clearDelegatedInkPresenter
+} from '../../notebook/render/delegated-ink.js';
 
 import settingsHtml from './settings-modal.html?raw';
 
@@ -210,6 +214,10 @@ function _syncModalControlsFromSettings(s) {
   if (hLockEl) hLockEl.checked = s.horizontalScrollLock !== false;
   const adaptiveEl = document.getElementById('adaptivePressureCheck');
   if (adaptiveEl) adaptiveEl.checked = s.adaptivePressure !== false;
+  const showPenCursorEl = document.getElementById('showPenCursorCheck');
+  if (showPenCursorEl) showPenCursorEl.checked = s.showPenCursor !== false;
+  const delegatedInkEl = document.getElementById('delegatedInkCheck');
+  if (delegatedInkEl) delegatedInkEl.checked = !!s.delegatedInk;
   const pipe = s.inkPipeline || DEFAULT_SETTINGS.inkPipeline || {};
   for (let i = 0; i < PIPE_CHECK_FIELDS.length; i++) {
     const [elId, key] = PIPE_CHECK_FIELDS[i];
@@ -249,6 +257,13 @@ export function openSettingsModal() {
     platformBadge.textContent = plat === 'ios'
       ? 'Profilo iPad / Apple Pencil'
       : (plat === 'android' ? 'Profilo Android' : 'Profilo Desktop / Surface');
+  }
+
+  const delegatedHint = document.getElementById('delegatedInkSupportHint');
+  if (delegatedHint) {
+    delegatedHint.textContent = isDelegatedInkSupported()
+      ? 'Supportato da questo browser/dispositivo.'
+      : 'Non supportato da questo browser/dispositivo (resterà inattivo).';
   }
 
   _syncSettingsFullscreenCard();
@@ -300,6 +315,10 @@ export function confirmSettings() {
   const horizontalScrollLock = hLockEl ? !!hLockEl.checked : s.horizontalScrollLock !== false;
   const adaptiveEl   = document.getElementById('adaptivePressureCheck');
   const adaptivePressure = adaptiveEl ? !!adaptiveEl.checked : s.adaptivePressure !== false;
+  const showPenCursorEl = document.getElementById('showPenCursorCheck');
+  const showPenCursor = showPenCursorEl ? !!showPenCursorEl.checked : s.showPenCursor !== false;
+  const delegatedInkEl = document.getElementById('delegatedInkCheck');
+  const delegatedInk = delegatedInkEl ? !!delegatedInkEl.checked : !!s.delegatedInk;
   const inkPipeline  = _readInkPipelineFromModal(s.inkPipeline);
 
   const pressureSensitivity = _getIntValue('pressureSensitivitySlider', s.pressureSensitivity);
@@ -307,6 +326,10 @@ export function confirmSettings() {
   const pressureHeavy       = _getIntValue('pressureHeavySlider', s.pressureHeavy);
   const pressureCurve       = _getIntValue('pressureCurveSlider', s.pressureCurve);
   const pressureSpeedWeight = _getIntValue('pressureSpeedWeightSlider', s.pressureSpeedWeight);
+
+  if (!delegatedInk) {
+    clearDelegatedInkPresenter();
+  }
 
   updateSettings({
     theme,
@@ -321,6 +344,8 @@ export function confirmSettings() {
     palmRejection,
     horizontalScrollLock,
     adaptivePressure,
+    showPenCursor,
+    delegatedInk,
     inkPipeline,
     pressureSensitivity,
     pressureLight,
@@ -417,6 +442,18 @@ function _bindAll() {
   document.getElementById('adaptivePressureCheck')
     ?.addEventListener('change', (e) => {
       updateSettings({ adaptivePressure: !!e.target.checked }, { persist: false });
+    });
+
+  document.getElementById('showPenCursorCheck')
+    ?.addEventListener('change', (e) => {
+      updateSettings({ showPenCursor: !!e.target.checked }, { persist: false });
+    });
+
+  document.getElementById('delegatedInkCheck')
+    ?.addEventListener('change', (e) => {
+      const enabled = !!e.target.checked;
+      if (!enabled) clearDelegatedInkPresenter();
+      updateSettings({ delegatedInk: enabled }, { persist: false });
     });
 
   PIPE_CHECK_FIELDS.forEach(([elId, key]) => {

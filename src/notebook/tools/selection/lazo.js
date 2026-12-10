@@ -14,6 +14,7 @@
 import './selection-text.css';
 import { invalidateStrokeBitmap } from '../../render/stroke-cache.js';
 import { invalidatePageTiles, invalidateTilesForStroke } from '../../ink-engine/tile-cache.js';
+import { querySpatialIndicesForRect, invalidateSpatialIndex } from '../../ink-engine/spatial-index.js';
 import {
   setNonEnumerable,
   getRawStrokeBBox,
@@ -266,41 +267,54 @@ export function selectStrokesInsideLasso(pageData) {
       minY: Math.min(p0.y, p1.y),
       maxY: Math.max(p0.y, p1.y)
     };
-    state.selectedStrokes = selectInk
-      ? pageData.strokes.filter(stroke => {
-          const sb = getRawStrokeBBox(stroke);
-          if (!bboxesOverlap(sb, rect)) return false;
-          if (sb.minX >= rect.minX && sb.maxX <= rect.maxX &&
-              sb.minY >= rect.minY && sb.maxY <= rect.maxY) {
-            return true;
+    const selectedStrokes = [];
+    if (selectInk) {
+      const candidateIndices = querySpatialIndicesForRect(pageData, rect, 32);
+      for (let k = 0; k < candidateIndices.length; k++) {
+        const stroke = pageData.strokes[candidateIndices[k]];
+        if (!stroke) continue;
+        const sb = getRawStrokeBBox(stroke);
+        if (!bboxesOverlap(sb, rect)) continue;
+        if (sb.minX >= rect.minX && sb.maxX <= rect.maxX &&
+            sb.minY >= rect.minY && sb.maxY <= rect.maxY) {
+          selectedStrokes.push(stroke);
+          continue;
+        }
+        const pts = stroke.points;
+        for (let i = 0; i < pts.length; i++) {
+          const pt = pts[i];
+          if (pt.x >= rect.minX && pt.x <= rect.maxX &&
+              pt.y >= rect.minY && pt.y <= rect.maxY) {
+            selectedStrokes.push(stroke);
+            break;
           }
-          const pts = stroke.points;
-          for (let i = 0; i < pts.length; i++) {
-            const pt = pts[i];
-            if (pt.x >= rect.minX && pt.x <= rect.maxX &&
-                pt.y >= rect.minY && pt.y <= rect.maxY) {
-              return true;
-            }
-          }
-          return false;
-        })
-      : [];
+        }
+      }
+    }
+    state.selectedStrokes = selectedStrokes;
     state.selectedTextBoxes = (selectText && Array.isArray(pageData.textBoxes))
       ? pageData.textBoxes.filter(tb => _isTextBoxInRect(tb, rect, ctx))
       : [];
   } else {
     const polyBBox = computePolygonBBox(path);
-    state.selectedStrokes = selectInk && polyBBox
-      ? pageData.strokes.filter(stroke => {
-          const sb = getRawStrokeBBox(stroke);
-          if (!bboxesOverlap(sb, polyBBox)) return false;
-          const pts = stroke.points;
-          for (let i = 0; i < pts.length; i++) {
-            if (_isPointInPolygonGeom(pts[i], path)) return true;
+    const selectedStrokes = [];
+    if (selectInk && polyBBox) {
+      const candidateIndices = querySpatialIndicesForRect(pageData, polyBBox, 32);
+      for (let k = 0; k < candidateIndices.length; k++) {
+        const stroke = pageData.strokes[candidateIndices[k]];
+        if (!stroke) continue;
+        const sb = getRawStrokeBBox(stroke);
+        if (!bboxesOverlap(sb, polyBBox)) continue;
+        const pts = stroke.points;
+        for (let i = 0; i < pts.length; i++) {
+          if (_isPointInPolygonGeom(pts[i], path)) {
+            selectedStrokes.push(stroke);
+            break;
           }
-          return false;
-        })
-      : [];
+        }
+      }
+    }
+    state.selectedStrokes = selectedStrokes;
     state.selectedTextBoxes = (selectText && Array.isArray(pageData.textBoxes))
       ? pageData.textBoxes.filter(tb => _isTextBoxInPolygon(tb, path, ctx))
       : [];
@@ -375,7 +389,8 @@ export function clearSelection({ dismissPinnedPaste = false } = {}) {
     const activePage = state.pages[state.activePageIndex];
     const targetPage = selPage || activePage;
     const fallbackCursor = getDefaultCanvasCursorForTool(state.activeTool, {
-      penEraserActive: !!state._penEraserActive
+      penEraserActive: !!state._penEraserActive,
+      showPenCursor: state.settings?.showPenCursor !== false
     });
     if (targetPage && targetPage.canvas) {
       _setCanvasCursor(targetPage, fallbackCursor);
@@ -432,7 +447,10 @@ function _cancelResizeFrame() {
 }
 
 function _getSelectionCursorForHandle(handle, active = false) {
-  if (!handle) return getDefaultCanvasCursorForTool(state.activeTool);
+  if (!handle) return getDefaultCanvasCursorForTool(state.activeTool, {
+    penEraserActive: !!state._penEraserActive,
+    showPenCursor: state.settings?.showPenCursor !== false
+  });
   if (handle === 'rotate' || handle.startsWith('vertex:')) {
     return active ? 'grabbing' : 'grab';
   }
@@ -754,13 +772,15 @@ export function endResizeSelection(pageData, wasMoved = false, { skipMenuReveal 
 
   if (targetPage && targetPage.canvas) {
     _setCanvasCursor(targetPage, getDefaultCanvasCursorForTool(state.activeTool, {
-      penEraserActive: !!state._penEraserActive
+      penEraserActive: !!state._penEraserActive,
+      showPenCursor: state.settings?.showPenCursor !== false
     }));
     // Ridisegna overlay per rimuovere il badge attivo e aggiornare eventuali maniglie forma
     redrawSelectionOverlay(targetPage);
   }
   _setSelectionMenuInteracting(false, { skipMenuReveal });
   if (finalMoved) {
+    invalidateSpatialIndex(targetPage);
     if (targetPage?.pageId) markPageDirty(targetPage.pageId);
     pushHistory();
     scheduleSave();
@@ -1558,7 +1578,8 @@ export function canStartLassoDragOnTouch(e) {
 export function updateCursorForSelection(e, pageData) {
   if (!pageData || !pageData.canvas) return;
   const fallbackCursor = getDefaultCanvasCursorForTool(state.activeTool, {
-    penEraserActive: !!state._penEraserActive
+    penEraserActive: !!state._penEraserActive,
+    showPenCursor: state.settings?.showPenCursor !== false
   });
   if (state.activeTool !== 'lasso' || !hasLassoSelection()) {
     _setCanvasCursor(pageData, fallbackCursor);
@@ -1687,5 +1708,6 @@ export function moveSelectionDrag(pageData, rawPoint) {
 }
 
 export function endSelectionDrag(pageData, wasMoved, opts = {}) {
+  if (wasMoved && pageData) invalidateSpatialIndex(pageData);
   _dragCtrl.end(pageData, wasMoved, opts);
 }

@@ -517,7 +517,8 @@ const TOOL_TO_MENU = {
 
 function _syncPageCursorsForActiveTool() {
   const nextCursor = getDefaultCanvasCursorForTool(state.activeTool, {
-    penEraserActive: !!state._penEraserActive
+    penEraserActive: !!state._penEraserActive,
+    showPenCursor: state.settings?.showPenCursor !== false
   });
   syncBodyInkCursorClass();
   state.pages.forEach(p => {

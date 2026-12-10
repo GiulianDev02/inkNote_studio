@@ -33,7 +33,6 @@ import {
 } from '../render/render.js';
 import {
   getStrokeBBox,
-  getRawStrokeBBox,
   bboxesOverlap,
   mergeDirtyBBox,
   getTextBoxAABB,
@@ -42,6 +41,7 @@ import {
 } from '../render/stroke-geometry.js';
 import { invalidateStrokeBitmap } from '../render/stroke-cache.js';
 import { invalidatePageTiles, invalidateTilesForStroke } from '../ink-engine/tile-cache.js';
+import { doesDirtyRectOverlapOtherStrokes, invalidateSpatialIndex } from '../ink-engine/spatial-index.js';
 import {
   isSmoothWorkerAvailable,
   schedulePostSmoothStrokeInWorker,
@@ -51,6 +51,12 @@ import { acquireHdLiveSurface } from '../render/hd-zoom.js';
 import { isPointInsideHdRegion } from '../render/hd-zoom-helpers.js';
 import { renderPendingShapeOnOverlay } from './shapes/shape-preview.js';
 import { clearPredictions, ensurePredictionCanvas } from '../render/prediction.js';
+import {
+  shouldUseDelegatedInk,
+  syncDelegatedInkPresenter,
+  isDelegatedInkReady,
+  updateDelegatedInkTrail
+} from '../render/delegated-ink.js';
 import {
   finalizePendingShape, applyAngleSnap,
   detectReleaseShapeOrSymbol, trySnapHighlighter,
@@ -122,19 +128,8 @@ function _doesDirtyRectOverlapOtherContent(pageData, targetStroke, dirtyRect) {
   if (Array.isArray(state.selectedStrokes) && state.selectedStrokes.length > 0) {
     return true;
   }
-  const strokes = pageData.strokes;
-  if (Array.isArray(strokes)) {
-    for (let i = 0; i < strokes.length; i++) {
-      const s = strokes[i];
-      if (!s || s === targetStroke) continue;
-      const raw = getRawStrokeBBox(s);
-      if (!raw) continue;
-      const baseSize = sliderToBaseSize(s.size);
-      const pad = s.tool === 'highlighter'
-        ? Math.max(24, baseSize * 2.5 + 10)
-        : Math.max(20, baseSize * 2 + 12);
-      if (bboxesOverlap(raw, dirtyRect, pad)) return true;
-    }
+  if (doesDirtyRectOverlapOtherStrokes(pageData, targetStroke, dirtyRect)) {
+    return true;
   }
   const textBoxes = pageData.textBoxes;
   if (Array.isArray(textBoxes) && textBoxes.length > 0) {
@@ -188,7 +183,7 @@ function _computeCombinedStrokeDirtyRect(stroke, extraPoints, pad) {
   return dirty;
 }
 
-export function beginInkStroke(point, pageData = null) {
+export function beginInkStroke(point, pageData = null, rawEvent = null) {
   clearLineHoldTimer();
   resetLastValidPenPressure();
   const hasSyntheticInitial = point.pointerType === 'pen' && !!point._pressureFallback;
@@ -199,6 +194,7 @@ export function beginInkStroke(point, pageData = null) {
   const startProfile = getDeviceProfile(state.platform?.family);
   const startInkParams = getPressureParams();
   const startCaps = getPenCapabilities();
+  const startPipelineCfg = getInkPipelineConfig();
   const initialPt = {
     x: point.x, y: point.y, pressure: point.pressure,
     tiltX: point.tiltX, tiltY: point.tiltY, speed: 0, pointerType: point.pointerType,
@@ -239,7 +235,7 @@ export function beginInkStroke(point, pageData = null) {
     pressureSmoothing: state.pressureSmoothing ?? 0,
     smoothing: state.smoothing,
     smoothingAlgorithm: state.smoothingAlgorithm || 'auto',
-    captureScale: viewport.scale || 1.0,
+    captureScale: startPipelineCfg.decoupleZoom !== false ? 1.0 : (viewport.scale || 1.0),
     inkParams: cloneInkParams(startInkParams),
     startTime: now,
     _lastMoveTime: now,
@@ -259,9 +255,41 @@ export function beginInkStroke(point, pageData = null) {
   setNonEnumerable(state.currentStroke, '_deviceProfile', startProfile);
   setNonEnumerable(state.currentStroke, '_pipeline', liveFilter);
   setNonEnumerable(state.currentStroke, '_lastRawAcceptedPt', copyRawAnchorPoint({}, initialPt));
+  setNonEnumerable(state.currentStroke, '_lastRawPointerEvent', rawEvent || null);
   _ensureStrokePressureContext(state.currentStroke, startInkParams, startCaps);
 
-  if (pageData && point.pointerType === 'pen' && !state.scribbleMode && getInkPipelineConfig().enablePrediction) {
+  const presentationArea = pageData ? (pageData.canvas || pageData.wrapper) : null;
+  const delegatedWanted = Boolean(
+    pageData &&
+    point.pointerType === 'pen' &&
+    state.settings?.delegatedInk === true &&
+    shouldUseDelegatedInk({
+      enabled: true,
+      tool: state.activeTool,
+      scribbleMode: !!state.scribbleMode,
+      hasPendingShape: !!state.pendingShape
+    })
+  );
+  if (delegatedWanted && presentationArea) {
+    syncDelegatedInkPresenter(presentationArea, { enabled: true });
+    if (rawEvent && isDelegatedInkReady(presentationArea)) {
+      updateDelegatedInkTrail(rawEvent, {
+        enabled: true,
+        tool: state.activeTool,
+        color: state.currentColor,
+        strokeWidth: state.strokeWidth,
+        isDarkMode: state.isDarkMode,
+        paperColor: state.paperColor,
+        scale: viewport.scale || 1.0,
+        scribbleMode: !!state.scribbleMode,
+        hasPendingShape: !!state.pendingShape,
+        presentationArea
+      });
+    }
+  }
+  const delegatedReady = delegatedWanted && isDelegatedInkReady(presentationArea);
+
+  if (!delegatedReady && pageData && point.pointerType === 'pen' && !state.scribbleMode && startPipelineCfg.enablePrediction) {
     ensurePredictionCanvas(pageData, { profile: startProfile, caps: startCaps });
   }
 
@@ -344,6 +372,7 @@ export function moveInkStroke(pageData, e) {
 
   const stroke = state.currentStroke;
   if (!stroke) return;
+  setNonEnumerable(stroke, '_lastRawPointerEvent', e);
 
   let cachedProfile = stroke._deviceProfile || null;
   if (!cachedProfile) {
@@ -369,6 +398,23 @@ export function moveInkStroke(pageData, e) {
 
   if (e.pointerType === 'pen' && !state.scribbleMode) {
     const pipelineCfg = getInkPipelineConfig();
+    const presentationArea = pageData.canvas || pageData.wrapper;
+    const delegatedWanted = state.settings?.delegatedInk === true && shouldUseDelegatedInk({
+      enabled: true,
+      tool: stroke.tool,
+      scribbleMode: !!state.scribbleMode,
+      hasPendingShape: !!state.pendingShape
+    });
+    if (delegatedWanted && presentationArea) {
+      syncDelegatedInkPresenter(presentationArea, { enabled: true });
+      if (isDelegatedInkReady(presentationArea)) {
+        if (pageData._lastPredBBox) {
+          clearPredictions(pageData);
+        }
+        return;
+      }
+    }
+
     if (!pipelineCfg.enablePrediction ||
         (state.lazyString && shouldSuspendPredictionForLazyString(state.stabilization, viewport.scale, state.platform?.family))) {
       if (pageData._lastPredBBox) {
@@ -426,6 +472,7 @@ export function endInkStroke(pageData) {
   }
 
   const stroke = state.currentStroke;
+  setNonEnumerable(stroke, '_lastRawPointerEvent', null);
   const pts = stroke.points;
   const pipelineCfg = getInkPipelineConfig();
 
@@ -534,6 +581,7 @@ export function endInkStroke(pageData) {
           invalidateStrokeBitmap(stroke);
           invalidateStrokePacked(stroke);
           invalidateStrokeRenderVectors(stroke);
+          invalidateSpatialIndex(pageData);
           const pad = Math.max(28, Math.ceil(sliderToBaseSize(stroke.size) * 4 + 14));
           const dirtyRect = _computeCombinedStrokeDirtyRect(stroke, res.points, pad);
           if (dirtyRect) {

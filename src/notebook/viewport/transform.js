@@ -6,6 +6,7 @@
 
 import { viewport, state } from '../../shared/core/state.js';
 import { computeHorizontalBounds } from './viewport-bounds.js';
+import { overviewCompositor } from '../editor/overview-compositor.js';
 
 let _viewportChangeHandler = null;
 export function setViewportChangeHandler(fn) { _viewportChangeHandler = fn; }
@@ -135,6 +136,7 @@ export function applyTransform(animate = false) {
   container.style.transform = `translate(${viewport.x}px, ${viewport.y}px) scale(${viewport.scale})`;
   const zoomText = document.getElementById('zoomText');
   if (zoomText) zoomText.innerText = `${Math.round(viewport.scale * 100)}%`;
+  overviewCompositor.scheduleRender();
   if (_viewportChangeHandler) _viewportChangeHandler();
 }
 

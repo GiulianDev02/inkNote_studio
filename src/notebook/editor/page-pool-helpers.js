@@ -43,9 +43,12 @@ export function computePoolTargetDpr({
     return Math.round(rawZoomOutDpr * 20) / 20;
   }
 
+  const crispBaseDpr = (!isIOS && visible && safeScale >= 0.95)
+    ? Math.max(safeDeviceDpr, Math.min(1.5, maxRenderDpr))
+    : safeDeviceDpr;
   const zoom = Math.max(1, safeScale);
   const extra = Math.min(zoom, maxZoomDprBoost);
-  let highDpr = Math.min(safeDeviceDpr * extra, maxRenderDpr);
+  let highDpr = Math.min(crispBaseDpr * extra, maxRenderDpr);
   if (isIOS && pageWidth > 0 && pageHeight > 0 && maxCanvasPixels > 0) {
     const safeMaxDpr = Math.sqrt(maxCanvasPixels / (pageWidth * pageHeight));
     highDpr = Math.min(highDpr, safeMaxDpr);

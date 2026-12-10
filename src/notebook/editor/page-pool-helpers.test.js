@@ -17,6 +17,7 @@ describe('page-pool-helpers: zoom-out DPR scaling and dynamic visible pool', () 
     const desktop1x = computePoolTargetDpr({ deviceDpr: 1.0, scale: 0.25, visible: true });
 
     assert.equal(full100, 1.5);
+    assert.equal(computePoolTargetDpr({ deviceDpr: 1.0, scale: 1.0, visible: true }), 1.5);
     assert.ok(mid50 < full100 && mid50 >= 0.9, `expected 50% DPR ~1.0 on 1.5x screen, got ${mid50}`);
     assert.ok(deep25 <= 0.7 && deep25 >= ZOOM_OUT_MIN_DPR, `expected 25% DPR ~0.65 on 1.5x screen, got ${deep25}`);
     assert.equal(desktop1x, ZOOM_OUT_MIN_DPR);

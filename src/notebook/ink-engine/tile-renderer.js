@@ -21,17 +21,19 @@ import {
   getTileRevisionTokens,
   installCachedTile
 } from './tile-cache.js';
+import { querySpatialIndicesForRect } from './spatial-index.js';
 
 export const SCRIBBLE_TARGET_COLOR = 'rgba(239, 68, 68, 0.75)';
 
 /**
  * Raccoglie gli indici/riferimenti dei tratti che intersecano `tile`
  * mantenendo l'ordine originale dei tratti nella pagina.
+ * Accetta sia l'array `strokes` sia `pageData` per sfruttare la griglia spaziale O(K).
  */
 export function collectTileStrokes(
-  strokes,
+  strokesOrPage,
   tile,
-  { selectedSet = null, targetSet = null } = {}
+  { selectedSet = null, targetSet = null, pageData = null, queryPad = 48 } = {}
 ) {
   const hlStrokes = [];
   const inkStrokes = [];
@@ -39,11 +41,24 @@ export function collectTileStrokes(
   const inkIndices = [];
   let hasExcludedOverlap = false;
 
+  const resolvedPage = (!Array.isArray(strokesOrPage) && strokesOrPage && Array.isArray(strokesOrPage.strokes))
+    ? strokesOrPage
+    : pageData;
+  const strokes = Array.isArray(strokesOrPage)
+    ? strokesOrPage
+    : resolvedPage?.strokes;
+
   if (!Array.isArray(strokes) || !tile) {
     return { hlStrokes, inkStrokes, hlIndices, inkIndices, hasExcludedOverlap };
   }
 
-  for (let i = 0; i < strokes.length; i++) {
+  const candidateIndices = resolvedPage
+    ? querySpatialIndicesForRect(resolvedPage, tile, queryPad)
+    : null;
+  const iterLen = candidateIndices ? candidateIndices.length : strokes.length;
+
+  for (let k = 0; k < iterLen; k++) {
+    const i = candidateIndices ? candidateIndices[k] : k;
     const stroke = strokes[i];
     if (!stroke || !Array.isArray(stroke.points) || stroke.points.length === 0) continue;
     const raw = getRawStrokeBBox(stroke);
@@ -292,7 +307,7 @@ export function buildTileCacheEntrySync(
 ) {
   if (!pageData || !tile || !(dpr > 0)) return null;
   const { pageRev, tileRev } = getTileRevisionTokens(pageData, tile.tx, tile.ty);
-  const collected = preCollected || collectTileStrokes(pageData.strokes, tile);
+  const collected = preCollected || collectTileStrokes(pageData, tile);
 
   if (collected.hlStrokes.length === 0 && collected.inkStrokes.length === 0) {
     return installCachedTile(pageData, {

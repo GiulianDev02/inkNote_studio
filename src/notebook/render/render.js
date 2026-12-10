@@ -44,6 +44,7 @@ import { renderFullStroke, renderStrokeDot, getStrokeSmoothness } from './stroke
 import { computeHighlighterLayerParams, acquireClearedHighlighterLayer } from './highlighter-layer.js';
 import { TILE_SIZE, quantizeTileDpr, getTilesIntersectingRect } from '../ink-engine/tile-math.js';
 import { getCachedTile, invalidatePageTiles } from '../ink-engine/tile-cache.js';
+import { querySpatialIndicesForRect } from '../ink-engine/spatial-index.js';
 import {
   SCRIBBLE_TARGET_COLOR,
   collectTileStrokes,
@@ -294,7 +295,7 @@ function _renderPageStrokesWithTileCache(
       }
     }
 
-    const collected = collectTileStrokes(strokes, tile, { selectedSet, targetSet });
+    const collected = collectTileStrokes(pageData, tile, { selectedSet, targetSet });
     if (collected.hlStrokes.length === 0 && collected.inkStrokes.length === 0) continue;
     if (!renderContext) renderContext = _buildTileRenderContext();
     renderTileTransientOntoContext(ctx, tile, drawDpr, inkDark, {
@@ -357,8 +358,12 @@ export function redrawPageCanvas(pageData, forceTargetDark = state.isDarkMode, o
   if (isExport) {
     const hlStrokes = [];
     const inkStrokes = [];
-    for (let i = 0; i < pageData.strokes.length; i++) {
+    const exportIndices = dirtyRect ? querySpatialIndicesForRect(pageData, dirtyRect, 48) : null;
+    const iterCount = exportIndices ? exportIndices.length : pageData.strokes.length;
+    for (let k = 0; k < iterCount; k++) {
+      const i = exportIndices ? exportIndices[k] : k;
       const stroke = pageData.strokes[i];
+      if (!stroke) continue;
       if (dirtyRect) {
         const raw = getRawStrokeBBox(stroke);
         if (!raw) continue;

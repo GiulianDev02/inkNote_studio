@@ -19,22 +19,26 @@ test('isInkCursorTool identifies writing tools only', () => {
   }
 });
 
-test('getDefaultCanvasCursorForTool hides system cursor only for active writing tools', () => {
+test('getDefaultCanvasCursorForTool hides system cursor only for active writing tools when showPenCursor is enabled', () => {
   assert.equal(getDefaultCanvasCursorForTool('pen'), 'none');
   assert.equal(getDefaultCanvasCursorForTool('marker'), 'none');
   assert.equal(getDefaultCanvasCursorForTool('pencil'), 'none');
   assert.equal(getDefaultCanvasCursorForTool('highlighter'), 'none');
+  assert.equal(getDefaultCanvasCursorForTool('pen', { showPenCursor: false }), 'crosshair');
   assert.equal(getDefaultCanvasCursorForTool('pen', { penEraserActive: true }), 'crosshair');
   assert.equal(getDefaultCanvasCursorForTool('eraser'), 'crosshair');
   assert.equal(getDefaultCanvasCursorForTool('lasso'), 'crosshair');
   assert.equal(getDefaultCanvasCursorForTool('text'), 'text');
 });
 
-test('shouldShowPenCursorForInput suppresses dot on touch, eraser, scribble, and gestures', () => {
+test('shouldShowPenCursorForInput suppresses dot on touch, eraser, scribble, gestures, setting off, and lift cooldown', () => {
   assert.equal(shouldShowPenCursorForInput({ activeTool: 'pen', pointerType: 'pen' }), true);
   assert.equal(shouldShowPenCursorForInput({ activeTool: 'marker', pointerType: 'mouse' }), true);
   assert.equal(shouldShowPenCursorForInput({ activeTool: 'highlighter', pointerType: 'pen' }), true);
 
+  assert.equal(shouldShowPenCursorForInput({ activeTool: 'pen', pointerType: 'pen', showPenCursor: false }), false);
+  assert.equal(shouldShowPenCursorForInput({ activeTool: 'pen', pointerType: 'pen', lastPenLiftTs: 1000, now: 1120 }), false);
+  assert.equal(shouldShowPenCursorForInput({ activeTool: 'pen', pointerType: 'pen', lastPenLiftTs: 1000, now: 1350 }), true);
   assert.equal(shouldShowPenCursorForInput({ activeTool: 'pen', pointerType: 'touch' }), false);
   assert.equal(shouldShowPenCursorForInput({ activeTool: 'pen', pointerType: 'eraser' }), false);
   assert.equal(shouldShowPenCursorForInput({ activeTool: 'pen', pointerType: 'pen', penEraserActive: true }), false);

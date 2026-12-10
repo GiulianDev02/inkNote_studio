@@ -18,7 +18,7 @@ import {
   releaseCanvasSurface
 } from './canvas-factory.js';
 import { serializeStrokeForRenderWorker } from './stroke-bitmap-core.js';
-import { planVisibleTiles } from '../ink-engine/tile-math.js';
+import { planVisibleTiles, resolveTileLodBand } from '../ink-engine/tile-math.js';
 import {
   getTileRevisionTokens,
   installCachedTile,
@@ -149,9 +149,10 @@ export async function schedulePostSmoothStrokeInWorker(stroke, renderContext = n
   const algo = normalizeSmoothingAlgorithm(
     stroke.smoothingAlgorithm || ctxSnap.defaultSmoothingAlgorithm || DEFAULT_SMOOTHING_ALGORITHM
   );
-  const captureScale = (Number.isFinite(stroke.captureScale) && stroke.captureScale > 0)
-    ? stroke.captureScale
-    : 1.0;
+  const decoupleZoom = !ctxSnap.inkPipeline || ctxSnap.inkPipeline.decoupleZoom !== false;
+  const captureScale = decoupleZoom
+    ? 1.0
+    : ((Number.isFinite(stroke.captureScale) && stroke.captureScale > 0) ? stroke.captureScale : 1.0);
   const cacheKey = `${pts.length}|${Math.round(smoothness * 100)}|${algo}|${platform}|${Math.round(captureScale * 100)}`;
 
   const serializedPts = new Array(pts.length);
@@ -247,12 +248,33 @@ export function schedulePageTilesInWorker(page, {
   inkDark = isPaperDark(state.isDarkMode, state.paperColor),
   onTileBatch = null,
   onComplete = null,
-  delayMs = 0
+  delayMs = 0,
+  priority = 'normal'
 } = {}) {
+  const renderContext = _getRenderContextSnapshot();
+  const profile = getDeviceProfile(renderContext.platformFamily);
+  const scale = viewport?.scale || 1;
+  const deviceDpr = state.platform?.dpr || (typeof window !== 'undefined' ? window.devicePixelRatio : 1) || 1;
+  const maxRenderDpr = profile.rendering?.maxRenderDpr != null ? profile.rendering.maxRenderDpr : 5.0;
+
+  const plan = planVisibleTiles({
+    visibleRect,
+    scale,
+    deviceDpr,
+    perfTier: renderContext.perfTier,
+    maxRenderDpr,
+    maxZoomDpr: 5.5,
+    pageWidth: PAGE_WIDTH,
+    pageHeight: PAGE_HEIGHT,
+    includePrefetchRing
+  });
+  const effDpr = (targetDpr != null && targetDpr > 0) ? targetDpr : plan.targetDpr;
+  const lodBand = resolveTileLodBand(effDpr);
+
   const chainedCompletes = [];
   for (let i = _prewarmQueue.length - 1; i >= 0; i--) {
     const oldJob = _prewarmQueue[i];
-    if (oldJob.page === page) {
+    if (oldJob.page === page && oldJob.lodBand === lodBand) {
       if (typeof oldJob.onComplete === 'function') {
         chainedCompletes.push(oldJob.onComplete);
       }
@@ -275,25 +297,6 @@ export function schedulePageTilesInWorker(page, {
     return;
   }
 
-  const renderContext = _getRenderContextSnapshot();
-  const profile = getDeviceProfile(renderContext.platformFamily);
-  const scale = viewport?.scale || 1;
-  const deviceDpr = state.platform?.dpr || (typeof window !== 'undefined' ? window.devicePixelRatio : 1) || 1;
-  const maxRenderDpr = profile.rendering?.maxRenderDpr != null ? profile.rendering.maxRenderDpr : 5.0;
-
-  const plan = planVisibleTiles({
-    visibleRect,
-    scale,
-    deviceDpr,
-    perfTier: renderContext.perfTier,
-    maxRenderDpr,
-    maxZoomDpr: 5.5,
-    pageWidth: PAGE_WIDTH,
-    pageHeight: PAGE_HEIGHT,
-    includePrefetchRing
-  });
-  const effDpr = (targetDpr != null && targetDpr > 0) ? targetDpr : plan.targetDpr;
-
   const pendingTiles = [];
   for (let i = 0; i < plan.allTiles.length; i++) {
     const t = plan.allTiles[i];
@@ -307,10 +310,12 @@ export function schedulePageTilesInWorker(page, {
     return;
   }
 
-  _prewarmQueue.push({
+  const jobEntry = {
     kind: 'tiles',
     page,
     dpr: effDpr,
+    lodBand,
+    priority,
     tiles: pendingTiles,
     cursor: 0,
     inkDark: !!inkDark,
@@ -318,7 +323,15 @@ export function schedulePageTilesInWorker(page, {
     onTileBatch,
     onComplete: mergedOnComplete,
     renderContext
-  });
+  };
+
+  if (priority === 'high') {
+    const lowIdx = _prewarmQueue.findIndex(j => j.priority === 'low');
+    if (lowIdx >= 0) _prewarmQueue.splice(lowIdx, 0, jobEntry);
+    else _prewarmQueue.push(jobEntry);
+  } else {
+    _prewarmQueue.push(jobEntry);
+  }
 
   _enqueuePrewarmTimer(delayMs);
 }
@@ -346,7 +359,7 @@ async function _processTileJobBatch(job) {
     if (!shouldRenderTileInWorker(page, tile.tx, tile.ty, dpr, inkDark)) continue;
 
     const { pageRev, tileRev } = getTileRevisionTokens(page, tile.tx, tile.ty);
-    const collected = collectTileStrokes(page.strokes, tile);
+    const collected = collectTileStrokes(page, tile);
     let touchesPendingSmooth = false;
     for (let i = 0; i < collected.inkStrokes.length; i++) {
       if (collected.inkStrokes[i]?._postSmoothPending) {

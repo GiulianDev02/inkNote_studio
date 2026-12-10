@@ -4,6 +4,8 @@ import assert from 'node:assert/strict';
 import { PAGE_WIDTH, PAGE_HEIGHT } from '../render/canvas-helpers.js';
 import {
   TILE_SIZE,
+  TILE_LOD_OVERVIEW_DPR,
+  resolveTileLodBand,
   quantizeTileDpr,
   computeAdaptiveTileDpr,
   isTileDprCompatible,
@@ -18,6 +20,7 @@ import {
   invalidatePageTiles,
   invalidateTilesForStroke,
   getCachedTile,
+  buildLod0EntryFromSource,
   shouldRenderTileInWorker,
   installCachedTile,
   clearTileCache,
@@ -297,5 +300,66 @@ describe('tile-cache & tile-renderer', () => {
     assert.equal(ops.find((o) => o.img === hlBmp).comp, 'multiply');
     assert.equal(ops.find((o) => o.img === hlBmp).alpha, 0.35);
     assert.equal(ops.find((o) => o.img === inkBmp).comp, 'source-over');
+  });
+
+  it('maintains separate lod0/lod1/lod2 pyramid bands, cross-LOD fallback, lod0 LRU retention, and multi-band invalidation', () => {
+    assert.equal(resolveTileLodBand(0.5), 'lod0');
+    assert.equal(resolveTileLodBand(1.25), 'lod1');
+    assert.equal(resolveTileLodBand(2.5), 'lod2');
+
+    const pageData = { pageId: 'lod-test-p1', strokes: [makeStroke(20, 20, 80, 80)] };
+    const tok = getTileRevisionTokens(pageData, 0, 0);
+    const lod0Bmp = makeBitmap(128, 128);
+    const lod2Bmp = makeBitmap(640, 640);
+
+    installCachedTile(pageData, {
+      tx: 0, ty: 0, x: 0, y: 0, w: 256, h: 256,
+      dpr: TILE_LOD_OVERVIEW_DPR, inkDark: false,
+      pageRev: tok.pageRev, tileRev: tok.tileRev,
+      inkBitmap: lod0Bmp
+    }, 'low');
+
+    installCachedTile(pageData, {
+      tx: 0, ty: 0, x: 0, y: 0, w: 256, h: 256,
+      dpr: 2.5, inkDark: false,
+      pageRev: tok.pageRev, tileRev: tok.tileRev,
+      inkBitmap: lod2Bmp
+    }, 'low');
+
+    assert.equal(getCachedTile(pageData, 0, 0, 0.5, false).inkBitmap, lod0Bmp);
+    assert.equal(getCachedTile(pageData, 0, 0, 2.5, false).inkBitmap, lod2Bmp);
+
+    // Cross-LOD fallback for uncached lod1 (1.0x) returns cached lod2 with allowFallbackDpr
+    const fallbackMid = getCachedTile(pageData, 0, 0, 1.0, false, { allowFallbackDpr: true });
+    assert.equal(fallbackMid.inkBitmap, lod2Bmp);
+    assert.equal(getCachedTile(pageData, 0, 0, 1.0, false, { allowFallbackDpr: false }), null);
+
+    // Fill cache to force eviction under 'low' budget: lod0 overview survives while lod2 entries evict
+    const { maxEntries } = getTileCacheBudget('low');
+    for (let i = 0; i < maxEntries + 2; i++) {
+      const p = { pageId: `lod-filler-${i}`, strokes: [makeStroke(10, 10, 40, 40)] };
+      const t = getTileRevisionTokens(p, 0, 0);
+      installCachedTile(p, {
+        tx: 0, ty: 0, x: 0, y: 0, w: 256, h: 256,
+        dpr: 2.0, inkDark: false,
+        pageRev: t.pageRev, tileRev: t.tileRev,
+        inkBitmap: makeBitmap(256, 256)
+      }, 'low');
+    }
+    assert.equal(lod0Bmp.closed, false, 'lod0 overview tile should be retained across lod2 LRU churn');
+    assert.equal(lod2Bmp.closed, true, 'lod2 tile should evict before lod0');
+
+    // Empty source entry builds empty lod0 without allocating surfaces
+    const emptyEntry = buildLod0EntryFromSource(pageData, {
+      tx: 1, ty: 1, x: 256, y: 256, w: 256, h: 256,
+      dpr: 1.5, lodBand: 'lod1', inkDark: false,
+      pageRev: tok.pageRev, tileRev: 0, empty: true
+    });
+    assert.ok(emptyEntry && emptyEntry.empty && emptyEntry.lodBand === 'lod0');
+
+    // Surgical invalidation clears all LOD bands for touched tiles
+    invalidatePageTiles(pageData, { minX: 10, minY: 10, maxX: 60, maxY: 60 });
+    assert.equal(lod0Bmp.closed, true);
+    assert.equal(getCachedTile(pageData, 0, 0, 0.5, false), null);
   });
 });

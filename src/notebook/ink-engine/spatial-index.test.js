@@ -1,0 +1,89 @@
+import { describe, it } from 'node:test';
+import assert from 'node:assert/strict';
+
+import {
+  SPATIAL_CELL_SIZE,
+  SPATIAL_COLS,
+  SPATIAL_ROWS,
+  SPATIAL_CELL_COUNT,
+  ensureSpatialIndex,
+  invalidateSpatialIndex,
+  querySpatialIndicesForRect,
+  doesDirtyRectOverlapOtherStrokes
+} from './spatial-index.js';
+import { invalidateStrokeBBox } from '../render/stroke-geometry.js';
+
+function makeStroke(x0, y0, x1, y1, tool = 'pen', size = 6) {
+  return {
+    tool,
+    size,
+    points: [
+      { x: x0, y: y0, pressure: 0.5 },
+      { x: x1, y: y1, pressure: 0.5 }
+    ]
+  };
+}
+
+describe('ink-engine/spatial-index', () => {
+  it('indexes A4 strokes into a 64px 13x18 grid non-enumerably and preserves ascending draw order', () => {
+    assert.equal(SPATIAL_CELL_SIZE, 64);
+    assert.equal(SPATIAL_COLS, 13);
+    assert.equal(SPATIAL_ROWS, 18);
+    assert.equal(SPATIAL_CELL_COUNT, 234);
+
+    const s0 = makeStroke(20, 20, 90, 90);
+    const s1 = makeStroke(500, 700, 620, 760);
+    const s2 = makeStroke(70, 70, 180, 160);
+    const pageData = { pageId: 'sp-1', strokes: [s0, s1, s2] };
+
+    const idx = ensureSpatialIndex(pageData);
+    assert.ok(idx);
+    assert.equal(Object.keys(pageData).includes('_spatialIndex'), false);
+
+    const topLeft = querySpatialIndicesForRect(pageData, { minX: 10, minY: 10, maxX: 120, maxY: 120 }, 16);
+    assert.deepEqual(topLeft, [0, 2]);
+
+    const bottomRight = querySpatialIndicesForRect(pageData, { minX: 520, minY: 680, maxX: 600, maxY: 750 }, 16);
+    assert.deepEqual(bottomRight, [1]);
+
+    const empty = querySpatialIndicesForRect(pageData, { minX: 250, minY: 400, maxX: 320, maxY: 450 }, 8);
+    assert.deepEqual(empty, []);
+  });
+
+  it('auto-rebuilds when strokes array length/reference changes and respects explicit invalidation', () => {
+    const s0 = makeStroke(30, 30, 60, 60);
+    const pageData = { pageId: 'sp-2', strokes: [s0] };
+    assert.deepEqual(querySpatialIndicesForRect(pageData, { minX: 20, minY: 20, maxX: 80, maxY: 80 }, 12), [0]);
+
+    const s1 = makeStroke(40, 40, 70, 70);
+    pageData.strokes.push(s1);
+    assert.deepEqual(querySpatialIndicesForRect(pageData, { minX: 20, minY: 20, maxX: 80, maxY: 80 }, 12), [0, 1]);
+
+    // In-place coordinate mutation requires invalidateSpatialIndex
+    s1.points[0].x = 400;
+    s1.points[0].y = 400;
+    s1.points[1].x = 430;
+    s1.points[1].y = 430;
+    invalidateStrokeBBox(s1);
+    invalidateSpatialIndex(pageData);
+
+    assert.deepEqual(querySpatialIndicesForRect(pageData, { minX: 20, minY: 20, maxX: 80, maxY: 80 }, 12), [0]);
+    assert.deepEqual(querySpatialIndicesForRect(pageData, { minX: 390, minY: 390, maxX: 440, maxY: 440 }, 12), [1]);
+  });
+
+  it('detects dirty-rect overlap against neighboring strokes while ignoring targetStroke', () => {
+    const target = makeStroke(40, 40, 100, 100);
+    const neighbor = makeStroke(112, 50, 160, 110);
+    const distant = makeStroke(500, 800, 600, 850);
+    const pageData = { pageId: 'sp-3', strokes: [target, neighbor, distant] };
+
+    assert.equal(
+      doesDirtyRectOverlapOtherStrokes(pageData, target, { minX: 20, minY: 20, maxX: 110, maxY: 110 }),
+      true
+    );
+    assert.equal(
+      doesDirtyRectOverlapOtherStrokes(pageData, target, { minX: 0, minY: 0, maxX: 50, maxY: 50 }),
+      false
+    );
+  });
+});

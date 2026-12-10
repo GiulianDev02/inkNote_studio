@@ -34,6 +34,7 @@ import {
   updateHdZoomRegion
 } from '../render/hd-zoom.js';
 import { releasePredictionCanvasForPage } from '../render/prediction.js';
+import { overviewCompositor } from './overview-compositor.js';
 
 const POOL_SIZE = 5;
 const POOL_RADIUS = 2;
@@ -195,6 +196,7 @@ class PageRendererPool {
   reset() {
     this._cancelDeferredWork();
     cancelBackgroundPagePrewarm();
+    overviewCompositor.reset();
     for (const slot of this.slots) {
       this._clearSlotCanvas(slot);
       const page = slot.pageIndex >= 0 ? state.pages[slot.pageIndex] : null;
@@ -300,7 +302,8 @@ class PageRendererPool {
     page.overlayDpr = 0;
     page._hdMainStale = false;
     slot.canvas.style.cursor = getDefaultCanvasCursorForTool(state.activeTool, {
-      penEraserActive: !!state._penEraserActive
+      penEraserActive: !!state._penEraserActive,
+      showPenCursor: state.settings?.showPenCursor !== false
     });
 
     _resizeSlot(slot, page, opts.vpRect || null, opts);
@@ -314,6 +317,11 @@ class PageRendererPool {
    */
   ensureVisibleSlots(activeIndex = state.activePageIndex) {
     if (state.pages.length === 0) return;
+    if (overviewCompositor.isActive()) {
+      overviewCompositor.scheduleRender();
+      return;
+    }
+    overviewCompositor.syncVisibility({ active: false });
     const { vpRect, visibleIndices, visibleSet, rectByIndex } = _snapshotViewportGeometry();
     if (visibleIndices.length === 0) return;
 
@@ -398,17 +406,36 @@ class PageRendererPool {
     if (state.pages.length === 0) return;
     this._cancelDeferredWork();
 
+    const overviewActive = overviewCompositor.isActive();
+    overviewCompositor.syncVisibility({ active: overviewActive });
+
     const { vpRect, visibleIndices, visibleSet, rectByIndex } = _snapshotViewportGeometry();
     const visibleCount = visibleIndices.length;
     const { neededIndices, targetSlotCount } = computeNeededPoolPages({
       totalPages: state.pages.length,
       activeIndex,
-      visibleIndices,
-      poolRadius: POOL_RADIUS,
-      minSlots: POOL_SIZE,
-      maxSlots: Math.max(ZOOM_OUT_MAX_POOL_SLOTS, visibleCount)
+      visibleIndices: overviewActive ? [activeIndex] : visibleIndices,
+      poolRadius: overviewActive ? 1 : POOL_RADIUS,
+      minSlots: overviewActive ? 3 : POOL_SIZE,
+      maxSlots: overviewActive ? 3 : Math.max(ZOOM_OUT_MAX_POOL_SLOTS, visibleCount)
     });
     const neededSet = new Set(neededIndices);
+
+    if (overviewActive) {
+      for (const slot of this.slots) {
+        if (slot.pageIndex >= 0 && !neededSet.has(slot.pageIndex)) {
+          this._releaseSlot(slot);
+        }
+      }
+      while (this.slots.length > 3) {
+        const last = this.slots[this.slots.length - 1];
+        if (last.pageIndex >= 0) break;
+        this._disposeSlotBuffers(last);
+        this.slots.pop();
+      }
+      overviewCompositor.scheduleRender();
+      return;
+    }
 
     for (const slot of this.slots) {
       if (slot.pageIndex >= 0 && !neededSet.has(slot.pageIndex)) {

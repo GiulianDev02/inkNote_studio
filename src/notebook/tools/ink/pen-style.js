@@ -176,8 +176,8 @@ export function resolvePressureNormalizationContext({
     const validSpan = maxObs === null || minObs === null || (maxObs - minObs) >= 0.22;
     hasFloor = minObs !== null && minObs >= 0.045 && minObs <= 0.24 && validSpan;
     if (hasFloor) {
-      rawFloor = minObs * 0.75;
-      halfMinObs = minObs * 0.5;
+      rawFloor = minObs * 0.45;
+      halfMinObs = minObs * 0.70;
     }
 
     if (profile.family === 'ios') {
@@ -237,12 +237,13 @@ export function normalizePenPressureFast(rawPressure, ctx, isDrawing = false, la
   if (ctx.adaptiveActive && raw > 0) {
     if (ctx.hasFloor) {
       if (raw >= ctx.minObs) {
-        effectiveRaw = Math.max(raw * 0.65, raw - ctx.rawFloor);
+        effectiveRaw = Math.max(raw * 0.80, raw - ctx.rawFloor);
         totalGain = ctx.fullFloorTotalGain;
       } else if (raw > ctx.halfMinObs) {
-        const t = (raw - ctx.halfMinObs) / ctx.halfMinObs;
+        const span = Math.max(1e-6, ctx.minObs - ctx.halfMinObs);
+        const t = (raw - ctx.halfMinObs) / span;
         const effectiveFloor = ctx.rawFloor * t;
-        effectiveRaw = Math.max(raw * 0.65, raw - effectiveFloor);
+        effectiveRaw = Math.max(raw * 0.80, raw - effectiveFloor);
         const maxObs = ctx.maxObs;
         const effectiveMax = maxObs !== null ? Math.max(0.25, maxObs - effectiveFloor) : 1.0;
         totalGain = _computeAdaptivePlatformGain(ctx.profile, ctx.hasEligibleMax, effectiveMax, effectiveFloor) * ctx.userGain;
@@ -304,16 +305,18 @@ export function normalizePenPressure(rawPressure, {
     const validSpan = maxObs === null || minObs === null || (maxObs - minObs) >= 0.22;
     let effectiveFloor = 0;
     if (minObs !== null && minObs >= 0.045 && minObs <= 0.24 && validSpan) {
-      const rawFloor = minObs * 0.75;
+      const rawFloor = minObs * 0.45;
+      const halfMinObs = minObs * 0.70;
       if (raw >= minObs) {
         effectiveFloor = rawFloor;
-      } else if (raw > minObs * 0.5) {
-        const t = (raw - minObs * 0.5) / (minObs * 0.5);
+      } else if (raw > halfMinObs) {
+        const span = Math.max(1e-6, minObs - halfMinObs);
+        const t = (raw - halfMinObs) / span;
         effectiveFloor = rawFloor * t;
       }
     }
     if (effectiveFloor > 0) {
-      effectiveRaw = Math.max(raw * 0.65, raw - effectiveFloor);
+      effectiveRaw = Math.max(raw * 0.80, raw - effectiveFloor);
     }
 
     const effectiveMax = maxObs !== null ? Math.max(0.25, maxObs - effectiveFloor) : 1.0;

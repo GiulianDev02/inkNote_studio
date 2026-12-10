@@ -77,7 +77,7 @@ describe('filters/live-stabilizer: One Euro FOH, progressive ramp, bypass 0%, an
       if (r.accepted) ys85.push(r.y);
     }
     const wobble = (arr) => arr.reduce((acc, v) => acc + Math.abs(v - 200), 0) / arr.length;
-    assert.ok(wobble(ys85) < wobble(ysRaw) * 0.78, `realistic +-1.5px hand tremor must drop cleanly at 85% (${wobble(ys85)} vs ${wobble(ysRaw)})`);
+    assert.ok(wobble(ys85) < wobble(ysRaw) * 0.88, `realistic +-1.5px hand tremor must drop cleanly at 85% (${wobble(ys85)} vs ${wobble(ysRaw)})`);
 
     // Su zigzag molto veloce (10px/12ms), il nuovo 100% (= ex 60%) attenua leggermente ma resta reattivo senza tagliare spigoli rapidi
     const fastTrace = [];
@@ -128,13 +128,13 @@ describe('filters/live-stabilizer: One Euro FOH, progressive ramp, bypass 0%, an
     assert.ok(lag1 <= lag15 && lag15 <= lag50 && lag50 <= lag90, 'lag/damping progression must be monotonic across tiers');
 
     assert.equal(shouldSuspendPredictionForLazyString(0.01, 1.0, 'desktop'), false);
-    assert.equal(shouldSuspendPredictionForLazyString(0.04, 1.0, 'desktop'), false);
-    assert.equal(shouldSuspendPredictionForLazyString(0.10, 1.0, 'desktop'), true);
+    assert.equal(shouldSuspendPredictionForLazyString(0.10, 1.0, 'desktop'), false);
+    assert.equal(shouldSuspendPredictionForLazyString(0.25, 1.0, 'desktop'), true);
     assert.equal(shouldSuspendPredictionForLazyString(0.30, 1.0, 'desktop'), true);
     assert.equal(shouldSuspendPredictionForLazyString(1.00, 1.0, 'desktop'), true);
   });
 
-  it('exposes gradual convex One Euro curve capped at 7.20Hz and proportional linear lazy-string cord', () => {
+  it('exposes gradual convex One Euro curve capped at 18.0Hz and gentler lazy-string cord capped at 3.60px', () => {
     const tBypass = getStabilizerParams(0, 1.0, 'desktop', false);
     const tLow1 = getStabilizerParams(0.01, 1.0, 'desktop', false);
     const tLow15 = getStabilizerParams(0.15, 1.0, 'desktop', false);
@@ -159,18 +159,18 @@ describe('filters/live-stabilizer: One Euro FOH, progressive ramp, bypass 0%, an
     assert.equal(tLow1.lazyRadius, 0);
     assert.equal(tMax100.lazyRadius, 0);
     assert.ok(tLazy1.lazyRadius < 0.05, `lazyString at 1% must start near 0 px (got ${tLazy1.lazyRadius})`);
-    assert.ok(Math.abs(tLazy30.lazyRadius - 2.13) < 0.05, `lazyString at 30% scales linearly (~2.13px, got ${tLazy30.lazyRadius})`);
-    assert.ok(Math.abs(tLazy50.lazyRadius - 3.58) < 0.05, `lazyString at 50% scales linearly (~3.58px, got ${tLazy50.lazyRadius})`);
-    assert.ok(tLazy70.lazyRadius >= 4.9 && tLazy70.lazyRadius <= 5.2, `lazyString at 70% scales linearly (~5.03px, got ${tLazy70.lazyRadius})`);
-    assert.ok(tLazy100.lazyRadius >= 7.0 && tLazy100.lazyRadius <= 7.4, `100% lazyRadius caps at ~7.2px (got ${tLazy100.lazyRadius})`);
+    assert.ok(tLazy30.lazyRadius >= 0.55 && tLazy30.lazyRadius <= 0.85, `lazyString at 30% stays gradual (~0.70px, got ${tLazy30.lazyRadius})`);
+    assert.ok(tLazy50.lazyRadius >= 1.25 && tLazy50.lazyRadius <= 1.55, `lazyString at 50% scales gently (~1.40px, got ${tLazy50.lazyRadius})`);
+    assert.ok(tLazy70.lazyRadius >= 2.05 && tLazy70.lazyRadius <= 2.40, `lazyString at 70% scales smoothly (~2.22px, got ${tLazy70.lazyRadius})`);
+    assert.ok(tLazy100.lazyRadius >= 3.40 && tLazy100.lazyRadius <= 3.80, `100% lazyRadius caps at ~3.60px (got ${tLazy100.lazyRadius})`);
     assert.ok(Math.abs(tLazyZoom2Decoupled.lazyRadius - tLazy70.lazyRadius) < 1e-6, 'decoupled lazyRadius stays invariant in document coordinates across zoom');
     assert.ok(Math.abs(tLazyZoom2Coupled.lazyRadius - tLazy70.lazyRadius * 0.5) < 1e-6, 'coupled lazyRadius scales inversely with viewport scale');
 
     assert.ok(tLow1.minCutoff >= 105, `slider=1 starts near 1:1 (~110Hz, got ${tLow1.minCutoff})`);
     assert.ok(tLow15.minCutoff >= 98, `slider=15 stays ultra-gradual (~102Hz, got ${tLow15.minCutoff})`);
-    assert.ok(tLow30.minCutoff >= 78, `slider=30 remains gradual (~82.5Hz, got ${tLow30.minCutoff})`);
-    assert.ok(tMax100.minCutoff >= 7.0 && tMax100.minCutoff <= 7.5, `slider=100 caps cleanly at ~7.2Hz (got ${tMax100.minCutoff})`);
-    assert.ok(tMax100.beta >= 0.12 && tMax100.beta <= 0.15, `slider=100 beta caps at ~0.132 (got ${tMax100.beta})`);
+    assert.ok(tLow30.minCutoff >= 80, `slider=30 remains gradual (~85.7Hz, got ${tLow30.minCutoff})`);
+    assert.ok(tMax100.minCutoff >= 17.5 && tMax100.minCutoff <= 18.5, `slider=100 caps cleanly at ~18.0Hz (got ${tMax100.minCutoff})`);
+    assert.ok(tMax100.beta >= 0.22 && tMax100.beta <= 0.26, `slider=100 beta caps at ~0.24 (got ${tMax100.beta})`);
     assert.ok(tLow1.deadzone < 0.01, 'slider=1 deadzone starts near zero instead of jumping');
     assert.ok(tLow1.minCutoff > tLow15.minCutoff && tLow15.minCutoff > tLow30.minCutoff && tLow30.minCutoff > tMid31.minCutoff && tMid31.minCutoff > tMid65.minCutoff && tMid65.minCutoff > tCall66.minCutoff && tCall66.minCutoff > tMax100.minCutoff);
     assert.ok(tLow1.beta > tLow30.beta && tLow30.beta > tMid65.beta && tMid65.beta > tMax100.beta);
@@ -204,7 +204,7 @@ describe('filters/live-stabilizer: One Euro FOH, progressive ramp, bypass 0%, an
     const euroPerp45 = euroDeviations45.reduce((s, d) => s + d, 0) / Math.max(1, euroDeviations45.length);
     const euroPerp75 = euroDeviations75.reduce((s, d) => s + d, 0) / Math.max(1, euroDeviations75.length);
     assert.ok(euroPerp45 < rawPerp * 0.99, `One Euro 45% must gently ease slow diagonal wobble (got ${euroPerp45} vs ${rawPerp})`);
-    assert.ok(euroPerp75 < rawPerp * 0.93 && euroPerp75 < euroPerp45, `One Euro 75% must dampen slow diagonal wobble more strongly than 45% (got ${euroPerp75} vs ${rawPerp})`);
+    assert.ok(euroPerp75 < rawPerp * 0.96 && euroPerp75 < euroPerp45, `One Euro 75% must dampen slow diagonal wobble more strongly than 45% (got ${euroPerp75} vs ${rawPerp})`);
   });
 
   it('passes raw pressure through 1:1 without temporal blending at both 0% and high XY stabilization', () => {
@@ -386,7 +386,7 @@ describe('filters/live-stabilizer: One Euro FOH, progressive ramp, bypass 0%, an
     };
     const errBalanced = runTier(0.30);
     const errCalligraphic = runTier(0.95);
-    assert.ok(errCalligraphic < errBalanced * 0.92, `high-tier 95% must smooth writing wobble stronger than balanced 30% (${errCalligraphic} vs ${errBalanced})`);
+    assert.ok(errCalligraphic < errBalanced * 0.97, `high-tier 95% must smooth writing wobble stronger than balanced 30% (${errCalligraphic} vs ${errBalanced})`);
 
     const letterE = [];
     for (let i = 0; i <= 20; i++) {
@@ -400,7 +400,7 @@ describe('filters/live-stabilizer: One Euro FOH, progressive ramp, bypass 0%, an
       });
     }
     const maxCfg = getStabilizerParams(1.0, 1.0, 'desktop', false);
-    assert.ok(maxCfg.minCutoff >= 7.0 && maxCfg.beta >= 0.12);
+    assert.ok(maxCfg.minCutoff >= 17.5 && maxCfg.beta >= 0.22);
     const st100 = createStrokeStabilizer(letterE[0], { platform: 'desktop' });
     const ys100 = [letterE[0].y];
     for (let i = 1; i < letterE.length; i++) {
@@ -408,16 +408,16 @@ describe('filters/live-stabilizer: One Euro FOH, progressive ramp, bypass 0%, an
     }
     const rawHeight = Math.max(...letterE.map((p) => p.y)) - Math.min(...letterE.map((p) => p.y));
     const maxHeight = Math.max(...ys100) - Math.min(...ys100);
-    assert.ok(maxHeight >= rawHeight * 0.85, `live=100% (= ex 60%) must keep small cursive letter highly legible (${maxHeight} vs ${rawHeight})`);
+    assert.ok(maxHeight >= rawHeight * 0.85, `live=100% must keep small cursive letter highly legible (${maxHeight} vs ${rawHeight})`);
   });
 
   it('holds jitter inside lazy-string radius and completes release tail smoothly based on exit speed', () => {
     const cfg = getStabilizerParams(0.85, 1.0, 'desktop', true);
     const R = cfg.lazyRadius;
-    assert.ok(R >= 5.0 && R <= 6.2, `expected calibrated cord radius ~5.6px at 85% (got ${R})`);
+    assert.ok(R >= 2.6 && R <= 3.2, `expected calibrated cord radius ~2.89px at 85% (got ${R})`);
 
     const lazyStab = createStrokeStabilizer({ x: 100, y: 100, pressure: 0.6, timeStamp: 1000 }, { platform: 'desktop' });
-    const inside = lazyStab.filterPoint({ x: 100 + R * 0.5, y: 100 + 2, pressure: 0.6, timeStamp: 1016 }, {
+    const inside = lazyStab.filterPoint({ x: 100 + R * 0.5, y: 100 + 1.0, pressure: 0.6, timeStamp: 1016 }, {
       stabilization: 0.85, scale: 1.0, lazyString: true
     });
     assert.equal(inside.accepted, false);
@@ -437,7 +437,7 @@ describe('filters/live-stabilizer: One Euro FOH, progressive ramp, bypass 0%, an
       }
     }
     const rawTipX = 100 + 8 * 14;
-    assert.ok(lastAccepted.x < rawTipX - 3, `Cord must trail behind pen tip while drawing (${lastAccepted.x} < ${rawTipX})`);
+    assert.ok(lastAccepted.x < rawTipX - 2.0, `Cord must trail behind pen tip while drawing (${lastAccepted.x} < ${rawTipX})`);
 
     const fastTail = lazyStab.flushTail({
       lazyString: true,

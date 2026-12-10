@@ -175,7 +175,8 @@ export function updateCursorForText(e, pageData) {
   if (!pageData || !pageData.canvas) return;
   if (state.activeTool !== 'text') {
     _setCanvasCursor(pageData, getDefaultCanvasCursorForTool(state.activeTool, {
-      penEraserActive: !!state._penEraserActive
+      penEraserActive: !!state._penEraserActive,
+      showPenCursor: state.settings?.showPenCursor !== false
     }));
     return;
   }
@@ -657,7 +658,8 @@ export function clearTextBoxSelection() {
     if (found && found.pageData && found.pageData.canvas) {
       clearOverlay(found.pageData);
       found.pageData.canvas.style.cursor = getDefaultCanvasCursorForTool(state.activeTool, {
-        penEraserActive: !!state._penEraserActive
+        penEraserActive: !!state._penEraserActive,
+        showPenCursor: state.settings?.showPenCursor !== false
       });
     }
     _notifyTextSelectionChanged();

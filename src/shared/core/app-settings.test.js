@@ -87,9 +87,11 @@ describe('app-settings: updateSettings & resetSettings', () => {
     assert.equal(persistedAfterReset.pressureSensitivity, DEFAULT_SETTINGS.pressureSensitivity);
   });
 
-  it('persists adaptivePressure and individual inkPipeline toggles and resets them cleanly', () => {
+  it('persists adaptivePressure, showPenCursor, delegatedInk and individual inkPipeline toggles and resets them cleanly', () => {
     const updated = updateSettings({
       adaptivePressure: false,
+      showPenCursor: false,
+      delegatedInk: true,
       inkPipeline: {
         enableDedup: false,
         decoupleZoom: false,
@@ -98,6 +100,8 @@ describe('app-settings: updateSettings & resetSettings', () => {
     }, { persist: true });
 
     assert.equal(updated.adaptivePressure, false);
+    assert.equal(updated.showPenCursor, false);
+    assert.equal(updated.delegatedInk, true);
     assert.equal(updated.inkPipeline.enableDedup, false);
     assert.equal(updated.inkPipeline.decoupleZoom, false);
     assert.equal(updated.inkPipeline.enablePostSmoothing, false);
@@ -105,6 +109,8 @@ describe('app-settings: updateSettings & resetSettings', () => {
 
     const restored = resetSettings({ persist: true });
     assert.equal(restored.adaptivePressure, DEFAULT_SETTINGS.adaptivePressure);
+    assert.equal(restored.showPenCursor, true);
+    assert.equal(restored.delegatedInk, false);
     assert.deepEqual(restored.inkPipeline, DEFAULT_SETTINGS.inkPipeline);
   });
 });

@@ -2,17 +2,30 @@
 // NON modificare manualmente: viene rigenerato ad ogni `npm run build`.
 
 export const RELEASE_INFO = Object.freeze({
-  "version": "0.6.3",
-  "builtAt": "2026-12-09T20:30:15.419Z",
-  "date": "2026-12-09",
+  "version": "0.6.4",
+  "builtAt": "2026-12-10T08:26:05.187Z",
+  "date": "2026-12-10",
   "currentNotes": [
-    "**Pagine sempre visibili anche con zoom molto ridotto**: risolto il problema per cui alcune pagine del taccuino potevano apparire nere riducendo molto lo zoom o scorrendo velocemente tra molte pagine contemporaneamente; la resa dei fogli si adatta ora in modo graduale e leggero senza lasciare aree vuote.",
-    "**Meno consumo di memoria grafica e recupero automatico**: eliminati i livelli grafici superflui pre-allocati sulle pagine non attive e introdotto il ripristino automatico dei fogli se il sistema azzera temporaneamente la memoria grafica.",
-    "**Interfaccia e strumenti più reattivi**: ridotti i rallentamenti durante il pizzico, lo scorrimento con la rotella e l'uso di gomma, forme, cancellazione a scarabocchio e copia/incolla della selezione."
+    "**Panoramica fluida anche con molte pagine**: riducendo molto lo zoom, tutte le pagine del taccuino vengono ora mostrate insieme su un'unica vista leggera e nitida senza schermate nere o ritardi al ritorno allo zoom normale.",
+    "**Scrittura nitida e coerente a ogni ingrandimento**: scrivere al 100% di zoom o più vicino mantiene la stessa precisione e qualità grafica del tratto, con una resa più pulita dei fogli anche su schermi standard.",
+    "**Tratti leggeri più affidabili e cursore della penna discreto**: migliorata la rilevazione quando si appoggia lentamente la punta sullo schermo e reso più tollerante il tratto leggero anche dopo aver premuto con forza; il pallino della penna scompare subito al contatto, non lampeggia quando si solleva la punta e può essere attivato o disattivato dalle Impostazioni.",
+    "**Stabilizzazione live e cordino più progressivi**: la regolazione dello stabilizzatore e dell'effetto cordino risponde ora in modo molto più graduale lungo tutta la corsa senza deformare la scrittura ai valori più alti.",
+    "**Anteprima a bassissima latenza opzionale**: aggiunta nelle Impostazioni la possibilità di attivare l'inchiostro accelerato di sistema per penna e stilografica, insieme a una ricerca interna più veloce con gomma, lazo e cancellazione a scarabocchio su pagine molto dense."
   ],
-  "notesSourceVersion": "0.6.3",
+  "notesSourceVersion": "0.6.4",
   "hasExactChangelog": true,
   "releases": [
+    {
+      "version": "0.6.4",
+      "date": "2026-12-10",
+      "items": [
+        "**Panoramica fluida anche con molte pagine**: riducendo molto lo zoom, tutte le pagine del taccuino vengono ora mostrate insieme su un'unica vista leggera e nitida senza schermate nere o ritardi al ritorno allo zoom normale.",
+        "**Scrittura nitida e coerente a ogni ingrandimento**: scrivere al 100% di zoom o più vicino mantiene la stessa precisione e qualità grafica del tratto, con una resa più pulita dei fogli anche su schermi standard.",
+        "**Tratti leggeri più affidabili e cursore della penna discreto**: migliorata la rilevazione quando si appoggia lentamente la punta sullo schermo e reso più tollerante il tratto leggero anche dopo aver premuto con forza; il pallino della penna scompare subito al contatto, non lampeggia quando si solleva la punta e può essere attivato o disattivato dalle Impostazioni.",
+        "**Stabilizzazione live e cordino più progressivi**: la regolazione dello stabilizzatore e dell'effetto cordino risponde ora in modo molto più graduale lungo tutta la corsa senza deformare la scrittura ai valori più alti.",
+        "**Anteprima a bassissima latenza opzionale**: aggiunta nelle Impostazioni la possibilità di attivare l'inchiostro accelerato di sistema per penna e stilografica, insieme a una ricerca interna più veloce con gomma, lazo e cancellazione a scarabocchio su pagine molto dense."
+      ]
+    },
     {
       "version": "0.6.3",
       "date": "2026-12-09",
