@@ -1,4 +1,4 @@
-name: Build Desktop (Windows & macOS)
+name: Build Desktop (Windows only)
 
 on:
   push:
