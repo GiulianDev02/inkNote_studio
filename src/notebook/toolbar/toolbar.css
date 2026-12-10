@@ -37,6 +37,68 @@ body[data-dock-size="large"] {
   --dock-icon-size: 24px;
 }
 
+body.plat-touch[data-dock-size="small"] {
+  --dock-btn-h: 36px;
+  --dock-font-size: 14px;
+  --dock-px: 9px;
+  --dock-range-w: 54px;
+  --dock-swatch-size: 22px;
+  --dock-divider-h: 20px;
+  --dock-icon-size: 19px;
+}
+
+body.plat-touch[data-dock-size="medium"] {
+  --dock-btn-h: 44px;
+  --dock-font-size: 16px;
+  --dock-px: 12px;
+  --dock-range-w: 66px;
+  --dock-swatch-size: 27px;
+  --dock-divider-h: 26px;
+  --dock-icon-size: 22px;
+}
+
+body.plat-touch[data-dock-size="large"] {
+  --dock-btn-h: 50px;
+  --dock-font-size: 20px;
+  --dock-px: 15px;
+  --dock-range-w: 84px;
+  --dock-swatch-size: 30px;
+  --dock-divider-h: 28px;
+  --dock-icon-size: 25px;
+}
+
+@media (pointer: coarse) {
+  body[data-dock-size="small"] {
+    --dock-btn-h: 36px;
+    --dock-font-size: 14px;
+    --dock-px: 9px;
+    --dock-range-w: 54px;
+    --dock-swatch-size: 22px;
+    --dock-divider-h: 20px;
+    --dock-icon-size: 19px;
+  }
+
+  body[data-dock-size="medium"] {
+    --dock-btn-h: 44px;
+    --dock-font-size: 16px;
+    --dock-px: 12px;
+    --dock-range-w: 66px;
+    --dock-swatch-size: 27px;
+    --dock-divider-h: 26px;
+    --dock-icon-size: 22px;
+  }
+
+  body[data-dock-size="large"] {
+    --dock-btn-h: 50px;
+    --dock-font-size: 20px;
+    --dock-px: 15px;
+    --dock-range-w: 84px;
+    --dock-swatch-size: 30px;
+    --dock-divider-h: 28px;
+    --dock-icon-size: 25px;
+  }
+}
+
 /* ============================================================
    HEADER (mainbar)
    ============================================================ */
@@ -143,14 +205,84 @@ body.dark .main-menu-btn.active {
   font-size: 16px;
 }
 
+body.plat-touch .dock-icon-btn,
+body.plat-touch #backToLibraryBtn,
+body.plat-touch .main-menu-btn {
+  height: 40px;
+}
+
+body.plat-touch .dock-icon-btn {
+  width: 40px;
+}
+
+body.plat-touch #backToLibraryBtn {
+  width: auto;
+  min-width: 40px;
+  padding-left: 0.7rem;
+  padding-right: 0.7rem;
+}
+
+body.plat-touch .main-menu-btn {
+  min-width: 40px;
+  padding: 0 0.65rem;
+}
+
+body.plat-touch .secondary-toolbar {
+  min-height: 52px;
+  padding-top: 5px;
+  padding-bottom: 5px;
+}
+
+body.plat-touch .secondary-toolbar-scroll {
+  gap: 0.55rem;
+  padding: 3px 6px;
+}
+
+body.plat-touch #colorPalette,
+body.plat-touch #textColorPalette,
+body.plat-touch #recentColorsContainer {
+  gap: 0.45rem;
+}
+
+body.plat-touch #recentColorsContainer > * + * {
+  margin-left: 0;
+}
+
 @media (pointer: coarse) {
   .dock-icon-btn,
-  #backToLibraryBtn {
-    width: 38px;
-    height: 38px;
+  #backToLibraryBtn,
+  .main-menu-btn {
+    height: 40px;
+  }
+  .dock-icon-btn {
+    width: 40px;
   }
   #backToLibraryBtn {
     width: auto;
+    min-width: 40px;
+    padding-left: 0.7rem;
+    padding-right: 0.7rem;
+  }
+  .main-menu-btn {
+    min-width: 40px;
+    padding: 0 0.65rem;
+  }
+  .secondary-toolbar {
+    min-height: 52px;
+    padding-top: 5px;
+    padding-bottom: 5px;
+  }
+  .secondary-toolbar-scroll {
+    gap: 0.55rem;
+    padding: 3px 6px;
+  }
+  #colorPalette,
+  #textColorPalette,
+  #recentColorsContainer {
+    gap: 0.45rem;
+  }
+  #recentColorsContainer > * + * {
+    margin-left: 0;
   }
 }
 
@@ -539,7 +671,7 @@ body.compact-mode #headerRight .dock-icon-btn {
 body.compact-mode #mainHeader {
   display: inline-flex;
   position: fixed;
-  top: 10px;
+  top: var(--compact-header-top, 10px);
   left: 50%;
   transform: translateX(-50%);
   width: auto;
@@ -561,7 +693,7 @@ body.compact-mode .secondary-toolbar-clip {
 
 body.compact-mode #secondaryToolbar {
   position: fixed;
-  top: 62px;
+  top: var(--compact-secondary-top, 62px);
   left: 50%;
   transform: translateX(-50%);
   width: max-content;
@@ -575,6 +707,86 @@ body.compact-mode #secondaryToolbar {
   border-radius: 12px;
   box-shadow: var(--ink-elevation-float);
   z-index: 41;
+}
+
+body.compact-mode.plat-touch {
+  --compact-header-top: 10px;
+  --compact-secondary-top: 72px;
+}
+
+body.compact-mode.plat-touch #mainHeader {
+  padding: 6px 10px;
+  gap: 6px;
+  border-radius: 16px;
+}
+
+body.compact-mode.plat-touch #backToLibraryBtn,
+body.compact-mode.plat-touch #headerRight .dock-icon-btn {
+  width: 42px;
+  min-width: 42px;
+  height: 42px;
+  border-radius: 10px;
+}
+
+body.compact-mode.plat-touch #headerRight {
+  gap: 6px;
+}
+
+body.compact-mode.plat-touch #mainMenuBar {
+  gap: 4px;
+}
+
+body.compact-mode.plat-touch .main-menu-btn {
+  height: 42px;
+  min-width: 44px;
+  padding: 0 0.72rem;
+  border-radius: 10px;
+}
+
+body.compact-mode.plat-touch #secondaryToolbar {
+  padding: 6px 12px;
+  border-radius: 14px;
+}
+
+@media (pointer: coarse) {
+  body.compact-mode {
+    --compact-header-top: 10px;
+    --compact-secondary-top: 72px;
+  }
+
+  body.compact-mode #mainHeader {
+    padding: 6px 10px;
+    gap: 6px;
+    border-radius: 16px;
+  }
+
+  body.compact-mode #backToLibraryBtn,
+  body.compact-mode #headerRight .dock-icon-btn {
+    width: 42px;
+    min-width: 42px;
+    height: 42px;
+    border-radius: 10px;
+  }
+
+  body.compact-mode #headerRight {
+    gap: 6px;
+  }
+
+  body.compact-mode #mainMenuBar {
+    gap: 4px;
+  }
+
+  body.compact-mode .main-menu-btn {
+    height: 42px;
+    min-width: 44px;
+    padding: 0 0.72rem;
+    border-radius: 10px;
+  }
+
+  body.compact-mode #secondaryToolbar {
+    padding: 6px 12px;
+    border-radius: 14px;
+  }
 }
 
 body.compact-mode:not(.dock-hover-preview).dock-auto-hidden #secondaryToolbar,
@@ -717,6 +929,20 @@ body.compact-mode.dark #secondaryToolbar {
     height: 34px;
     padding: 0;
   }
+
+  body.plat-touch #backToLibraryBtn,
+  body.plat-touch #headerRight .dock-icon-btn {
+    width: 38px;
+    min-width: 38px;
+    height: 38px;
+  }
+
+  body.plat-touch .main-menu-btn {
+    min-width: 34px;
+    max-width: 46px;
+    height: 38px;
+    padding: 0;
+  }
 }
 
 @media (max-width: 640px) {
@@ -824,6 +1050,40 @@ body.compact-mode.dark #secondaryToolbar {
   #secondaryToolbar .ui-dock-color-picker {
     width: 20px;
     height: 20px;
+  }
+
+  body.compact-mode.plat-touch {
+    --compact-secondary-top: 66px;
+  }
+
+  body.plat-touch #headerRight .dock-icon-btn,
+  body.compact-mode.plat-touch #headerRight .dock-icon-btn,
+  body.plat-touch #backToLibraryBtn,
+  body.compact-mode.plat-touch #backToLibraryBtn {
+    width: 36px;
+    min-width: 36px;
+    height: 36px;
+  }
+
+  body.plat-touch .main-menu-btn,
+  body.compact-mode.plat-touch .main-menu-btn {
+    min-width: 32px;
+    max-width: 40px;
+    height: 36px;
+    padding: 0;
+  }
+
+  body.plat-touch #secondaryToolbar .tool-btn--stationery {
+    height: 40px;
+    padding-left: 7px;
+    padding-right: 6px;
+  }
+
+  body.plat-touch #secondaryToolbar .ui-dock-swatch,
+  body.plat-touch #secondaryToolbar .ui-dock-color-trigger,
+  body.plat-touch #secondaryToolbar .ui-dock-color-picker {
+    width: 24px;
+    height: 24px;
   }
 }
 
@@ -1052,7 +1312,63 @@ body.dark .main-menu-btn.will-hide {
 body[data-dock-size="small"] .ui-icon-dock { width: 18px; height: 18px; }
 body[data-dock-size="large"] .ui-icon-dock { width: 26px; height: 26px; }
 
+body.plat-touch[data-dock-size="small"] .ui-icon-dock { width: 20px; height: 20px; }
+body.plat-touch[data-dock-size="medium"] .ui-icon-dock { width: 24px; height: 24px; }
+body.plat-touch[data-dock-size="large"] .ui-icon-dock { width: 27px; height: 27px; }
+
 body.compact-mode .ui-icon { width: 16px; height: 16px; }
+body.compact-mode.plat-touch .ui-icon { width: 19px; height: 19px; }
+body.compact-mode.plat-touch .ui-icon-sm { width: 18px; height: 18px; }
+
+@media (pointer: coarse) {
+  body[data-dock-size="small"] .ui-icon-dock { width: 20px; height: 20px; }
+  body[data-dock-size="medium"] .ui-icon-dock { width: 24px; height: 24px; }
+  body[data-dock-size="large"] .ui-icon-dock { width: 27px; height: 27px; }
+  body.compact-mode .ui-icon { width: 19px; height: 19px; }
+  body.compact-mode .ui-icon-sm { width: 18px; height: 18px; }
+}
+
+body.plat-touch .tool-config-styles .ui-dock-btn--style {
+  height: 36px;
+}
+
+body.plat-touch .page-pattern-btn {
+  padding: 9px 6px;
+  font-size: 0.74rem;
+}
+
+body.plat-touch .page-margin-toggle {
+  min-height: 40px;
+  padding: 8px 10px;
+}
+
+body.plat-touch .page-colors-reset {
+  min-height: 38px;
+}
+
+body.plat-touch .page-color-field input[type="color"] {
+  height: 34px;
+}
+
+@media (pointer: coarse) {
+  .tool-config-styles .ui-dock-btn--style {
+    height: 36px;
+  }
+  .page-pattern-btn {
+    padding: 9px 6px;
+    font-size: 0.74rem;
+  }
+  .page-margin-toggle {
+    min-height: 40px;
+    padding: 8px 10px;
+  }
+  .page-colors-reset {
+    min-height: 38px;
+  }
+  .page-color-field input[type="color"] {
+    height: 34px;
+  }
+}
 
 .main-menu-btn > * { pointer-events: none; }
 

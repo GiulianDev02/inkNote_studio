@@ -1,5 +1,8 @@
 # InkNote Studio — Changelog
 
+## v0.6.12 — 2026-12-10
+- **Toolbar e dock a schermo intero più comodi su tablet**: su iPad, Surface e tablet Android i pulsanti della barra principale, degli strumenti, delle selezioni, dei colori e dei controlli zoom sono ora leggermente più ampi e distanziati per toccarli comodamente con le dita, soprattutto nella modalità dock a schermo intero.
+
 ## v0.6.11 — 2026-12-10
 - **Blocco rapido dello zoom**: aggiunto un pulsante lucchetto direttamente accanto ai controlli dello zoom per fissare l'ingrandimento attuale ed evitare zoom accidentali durante la scrittura, continuando a scorrere il foglio liberamente.
 - **Aggancio magnetico ai bordi dello schermo**: avvicinando il foglio ai lati dello schermo durante lo zoom, la larghezza della pagina si ancora automaticamente a quella dello schermo (anche ridimensionando la finestra) finché non si forza un nuovo zoom.

@@ -345,7 +345,19 @@ body.dock-auto-hidden ink-tool-dock {
 
 body.compact-mode .ui-dock,
 body.compact-mode ink-tool-dock {
-  top: 68px;
+  top: var(--compact-dock-top, 68px);
+}
+
+body.compact-mode.plat-touch .ui-dock,
+body.compact-mode.plat-touch ink-tool-dock {
+  --compact-dock-top: 76px;
+}
+
+@media (pointer: coarse) {
+  body.compact-mode .ui-dock,
+  body.compact-mode ink-tool-dock {
+    --compact-dock-top: 76px;
+  }
 }
 
 .ui-dock-row {
@@ -946,6 +958,131 @@ body.dark .ui-cp-sv-area {
 
   .ui-dock-range--wide {
     width: calc(var(--dock-range-w, 60px) * 1.3);
+  }
+}
+
+/* ============================================================
+   TOUCH & TABLET ERGONOMICS (iPad, Surface, Android tablet)
+   ============================================================ */
+body.plat-touch .ui-dock-group {
+  gap: 0.42rem;
+}
+
+body.plat-touch .ui-dock-btn {
+  min-width: 38px;
+  height: 38px;
+  padding: 0 10px;
+  border-radius: 9px;
+}
+
+body.plat-touch .ui-dock-btn--tool {
+  min-height: var(--dock-btn-h, 44px);
+  height: auto;
+  padding-left: var(--dock-px, 12px);
+  padding-right: var(--dock-px, 12px);
+  border-radius: 10px;
+}
+
+body.plat-touch .ui-dock-btn--chip {
+  height: 34px;
+  padding: 0 10px;
+}
+
+body.plat-touch .ui-dock-btn--style {
+  width: 42px;
+  height: 34px;
+}
+
+body.plat-touch .ui-dock-btn--eraser {
+  width: 38px;
+  height: 38px;
+}
+
+body.plat-touch .ui-dock-select {
+  height: 38px;
+  padding: 0 26px 0 10px;
+  border-radius: 9px;
+}
+
+body.plat-touch .ui-dock-select--compact {
+  padding: 0 22px 0 8px;
+  min-width: 60px;
+}
+
+body.plat-touch .ui-dock-toggle {
+  min-height: 38px;
+  padding: 0.35rem 0.65rem;
+  border-radius: 9px;
+}
+
+body.plat-touch .ui-dock-checkbox {
+  width: 1.15rem;
+  height: 1.15rem;
+}
+
+@media (pointer: coarse) {
+  .ui-dock-group {
+    gap: 0.42rem;
+  }
+  .ui-dock-btn {
+    min-width: 38px;
+    height: 38px;
+    padding: 0 10px;
+    border-radius: 9px;
+  }
+  .ui-dock-btn--tool {
+    min-height: var(--dock-btn-h, 44px);
+    height: auto;
+    padding-left: var(--dock-px, 12px);
+    padding-right: var(--dock-px, 12px);
+    border-radius: 10px;
+  }
+  .ui-dock-btn--chip {
+    height: 34px;
+    padding: 0 10px;
+  }
+  .ui-dock-btn--style {
+    width: 42px;
+    height: 34px;
+  }
+  .ui-dock-btn--eraser {
+    width: 38px;
+    height: 38px;
+  }
+  .ui-dock-select {
+    height: 38px;
+    padding: 0 26px 0 10px;
+    border-radius: 9px;
+  }
+  .ui-dock-select--compact {
+    padding: 0 22px 0 8px;
+    min-width: 60px;
+  }
+  .ui-dock-toggle {
+    min-height: 38px;
+    padding: 0.35rem 0.65rem;
+    border-radius: 9px;
+  }
+  .ui-dock-checkbox {
+    width: 1.15rem;
+    height: 1.15rem;
+  }
+}
+
+@media (max-width: 480px) {
+  body.plat-touch .ui-dock-btn.text-dock-btn {
+    min-width: 32px;
+    height: 34px;
+    padding: 0 7px;
+  }
+
+  body.plat-touch .ui-dock-select {
+    height: 34px;
+  }
+
+  body.plat-touch .ui-dock-toggle {
+    min-height: 34px;
+    padding: 4px 8px;
   }
 }
 
