@@ -173,7 +173,8 @@ export async function schedulePostSmoothStrokeInWorker(stroke, renderContext = n
     (!stroke.style || stroke.style === 'solid') &&
     hasSlowDesktopPenDiagonal(pts, platform, {
       enableDiagonalWobbleFilter,
-      physicalDensityRatio
+      physicalDensityRatio,
+      captureScale
     });
 
   if (!(smoothness > 0.005) && !hasZoomOutCapture && !needsZeroDiagWobble) return null;

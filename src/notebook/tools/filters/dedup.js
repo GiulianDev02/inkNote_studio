@@ -31,14 +31,11 @@ export function getZoomAwareDedupMinDistPx(profile, {
   if (!(baseMin > 0)) return 0;
   const tierFactor = refreshTier === 'promotion' ? 0.54 : 0.66;
   const safeScale = Number.isFinite(scale) && scale > 0
-    ? Math.max(0.25, Math.min(4.0, scale))
+    ? Math.max(0.25, Math.min(6.0, scale))
     : 1.0;
-  const invScale = 1 / safeScale;
   const relPhys = resolveRelativePhysicalDensity(profile?.family || 'desktop', physicalDensityRatio);
-  const maxPageDist = (safeScale < 1.0 ? 1.65 : 0.68) * relPhys;
-  return Math.round(
-    Math.min(maxPageDist, Math.max(0.12 * relPhys, baseMin * tierFactor * invScale * relPhys)) * 1000
-  ) / 1000;
+  const screenDist = Math.max(0.32, Math.min(1.55, baseMin * tierFactor * 2.9)) * relPhys;
+  return Math.round((screenDist / safeScale) * 1000) / 1000;
 }
 
 /**

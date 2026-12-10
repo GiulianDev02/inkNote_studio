@@ -434,7 +434,13 @@ function _buildPencilSpineSoA(pts, widths, fromIdx, toIdx, smoothness, opts = nu
 }
 
 export function renderPencilIncrementalSegment(ctx, stroke, pts, batchWidths, firstSegEnd, n, smoothness, resolvedColor) {
-  const m = _buildPencilSpineSoA(pts, batchWidths, firstSegEnd, n - 1, smoothness, { disableZeroSparseCurve: true });
+  const cs = (stroke && Number.isFinite(stroke.captureScale) && stroke.captureScale > 0)
+    ? stroke.captureScale
+    : 1.0;
+  const m = _buildPencilSpineSoA(pts, batchWidths, firstSegEnd, n - 1, smoothness, {
+    disableZeroSparseCurve: true,
+    captureScale: cs
+  });
   if (m === 0) return;
 
   const pattern = _graphitePatternFor(ctx, resolvedColor);

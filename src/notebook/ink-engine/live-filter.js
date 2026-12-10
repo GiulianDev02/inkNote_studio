@@ -1,15 +1,17 @@
 /**
  * @module notebook/ink-engine/live-filter
  *
- * STAGE 3 — Filtraggio Live Puro (zero decimazione, zero finestra di lookahead):
- *   - Ogni modulo è attivabile/disattivabile singolarmente:
+ * STAGE 2.5 + STAGE 3 — Filtraggio Live Puro (zero decimazione, zero lookahead):
+ *   - Stage 2.5 (`enableBaseMicroJitterFilter`): filtro base anti-jitter pre-live in px fisici
+ *   - Stage 3 (`live-filter`): ogni modulo è attivabile/disattivabile singolarmente:
  *     1. `enableLiveSpatialFilter`: One Euro Filter 2D FOH (+ lazyString opzionale)
  *     2. `enablePressureSmoothing`: filtro temporale EMA esponenziale sulla pressione
  *     3. `enableTiltSmoothing`: filtro temporale EMA sull'inclinazione dello stilo
- *     4. `decoupleZoom`: mantiene costante il filtraggio in coordinate documento
+ *     4. `decoupleZoom`: calibra soglie e risposta sui millimetri fisici dello schermo
  *   - Commit immediato a 0 punti di ritardo (`_lookahead` eliminato).
  */
 
+import { createBaseJitterFilter } from './base-jitter-filter.js';
 import { createStrokeStabilizer } from '../tools/filters/live-stabilizer.js';
 import { createPressureSmoother, createTiltSmoother } from '../tools/ink/pen-style.js';
 import { getInkPipelineConfig } from './pipeline-config.js';
@@ -21,6 +23,7 @@ export function createLiveFilter({
   dtMsHint = null,
   pointerType = 'pen',
   physicalDensityRatio = null,
+  baseJitterFilter = null,
   stabilizer = null,
   pressureSmoother = null,
   tiltSmoother = null,
@@ -31,6 +34,11 @@ export function createLiveFilter({
   }
 
   const hintDt = dtMsHint ?? caps?.pointerMedianDtMs ?? caps?.frameMedianDtMs ?? null;
+  const baseJitter = baseJitterFilter || createBaseJitterFilter(initialPoint, {
+    platform,
+    dtMsHint: hintDt,
+    physicalDensityRatio
+  });
   const stab = stabilizer || createStrokeStabilizer(initialPoint, {
     platform,
     dtMsHint: hintDt,
@@ -46,6 +54,18 @@ export function createLiveFilter({
   });
 
   const externalPoints = Array.isArray(committedPoints) ? committedPoints : null;
+
+  const _baseJitterScratch = {
+    x: initialPoint.x,
+    y: initialPoint.y,
+    pressure: initialPoint.pressure,
+    tiltX: initialPoint.tiltX || 0,
+    tiltY: initialPoint.tiltY || 0,
+    pointerType: initialPoint.pointerType || pointerType || 'pen',
+    timeStamp: initialPoint.timeStamp || 0,
+    _pressureFallback: Boolean(initialPoint._pressureFallback),
+    _clusterCount: initialPoint._clusterCount || 1
+  };
 
   const _stabScratch = {
     accepted: false,
@@ -162,7 +182,16 @@ export function createLiveFilter({
       _lastFlushDecoupleZoom = decoupleZoom;
       _lastFlushPhysicalDensity = effDensity;
 
-      const filt = stab.filterPoint(rawPoint, {
+      const stage25Point = (cfg.enableBaseMicroJitterFilter !== false && baseJitter)
+        ? baseJitter.filterSample(rawPoint, {
+            scale: effScale,
+            decoupleZoom,
+            physicalDensityRatio: effDensity,
+            out: _baseJitterScratch
+          })
+        : rawPoint;
+
+      const filt = stab.filterPoint(stage25Point, {
         stabilization: effStab,
         scale: effScale,
         decoupleZoom,

@@ -135,7 +135,9 @@ function _appendCommittedPoint(stroke, committedPt, pageData, profile, pipelineC
   const stabLevel = stroke.stabilization != null ? stroke.stabilization : (state.stabilization ?? 0);
   const effStab = pipelineCfg?.enableLiveSpatialFilter !== false ? stabLevel : 0;
   if (applyLandingHookFix(stroke.points, profile, effStab, {
-    enableLandingFix: pipelineCfg ? pipelineCfg.enableLandingFix : true
+    enableLandingFix: pipelineCfg ? pipelineCfg.enableLandingFix : true,
+    scale: viewport.scale,
+    decoupleZoom: pipelineCfg ? pipelineCfg.decoupleZoom : true
   })) {
     const p0 = stroke.points[0];
     const p1 = stroke.points[1];

@@ -1,5 +1,10 @@
 # InkNote Studio — Changelog
 
+## v0.6.13 — 2026-12-10
+- **Scrittura uniforme a qualsiasi livello di zoom**: scrivere al 100% o al 120% offre ora la stessa naturalezza, fluidità delle curve e precisione che prima si percepivano solo avvicinando molto il foglio (ad esempio al 400%), calibrando tutte le soglie sui millimetri reali dello schermo.
+- **Massima nitidezza già dai piccoli zoom**: la resa ad alta definizione del tratto attivo entra ora in funzione subito sopra il 100% di ingrandimento, eliminando sgranature e scalettature anche nell'uso quotidiano su tablet e 2-in-1 come Surface Go.
+- **Nuovo filtro base anti-tremolio opzionale**: introdotto nelle *Impostazioni → Input & Penna* un nuovo filtro base attivabile e disattivabile subito prima dello stabilizzatore live, per pulire i micro-tremolii del digitalizzatore preservando gli spigoli e migliorando la scorrevolezza generale.
+
 ## v0.6.12 — 2026-12-10
 - **Toolbar e dock a schermo intero più comodi su tablet**: su iPad, Surface e tablet Android i pulsanti della barra principale, degli strumenti, delle selezioni, dei colori e dei controlli zoom sono ora leggermente più ampi e distanziati per toccarli comodamente con le dita, soprattutto nella modalità dock a schermo intero.
 

@@ -12,9 +12,11 @@ export const DEFAULT_INK_PIPELINE_CONFIG = Object.freeze({
   // Stage 2: Pre-processing
   enableDedup: true,
   enableCentroidMerge: true,
+  // Stage 2.5: Filtro base anti-jitter pre-live
+  enableBaseMicroJitterFilter: true,
   enableLandingFix: true,
 
-  // Disaccoppiamento dallo zoom (Stage 2 + Stage 3)
+  // Uniforma soglie e risposta allo schermo fisico (qualsiasi zoom)
   decoupleZoom: true,
 
   // Stage 3: Live filtering (zero lookahead)
@@ -40,6 +42,7 @@ export function normalizeInkPipelineConfig(raw) {
   return {
     enableDedup: src.enableDedup !== false,
     enableCentroidMerge: src.enableCentroidMerge !== false,
+    enableBaseMicroJitterFilter: src.enableBaseMicroJitterFilter !== false,
     enableLandingFix: src.enableLandingFix !== false,
     decoupleZoom: src.decoupleZoom !== false,
     enableLiveSpatialFilter: src.enableLiveSpatialFilter !== false,

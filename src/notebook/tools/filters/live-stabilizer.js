@@ -27,7 +27,8 @@ export function getStabilizerParams(
 ) {
   const s = clamp01(stabilization == null ? 0.30 : stabilization);
   const vpScale = Math.max(0.25, Number.isFinite(scale) ? scale : 1.0);
-  const geomScale = decoupleZoom ? 1.0 : vpScale;
+  const isScreenUniform = decoupleZoom !== false;
+  const geomScale = isScreenUniform ? vpScale : 1.0;
   const profile = getDeviceProfile(platform);
   const plat = profile.family;
   const stabCfg = profile.stabilizer;
@@ -46,8 +47,8 @@ export function getStabilizerParams(
       cutoffScale: 1.0,
       lazyString: false,
       lazyRadius: 0,
-      deadzone: 0.01,
-      restDeadzone: 0.01
+      deadzone: 0.01 / geomScale,
+      restDeadzone: 0.01 / geomScale
     };
   }
 
@@ -55,15 +56,15 @@ export function getStabilizerParams(
   const cutoffScale = plat === 'ios' ? 1.35 : (plat === 'android' ? 1.08 : 1.0);
   const t = clamp01((s - 0.005) / 0.995);
 
-  // Curva unica C-infinito più graduale lungo l'intera corsa (expFrac = t^1.55) con taglio
-  // efficace già al 15..35% contro il micro-tremolio a basso zoom e leggibilità al 100%.
-  const expFrac = Math.pow(t, 1.55);
+  // Curva unica C-infinito più progressiva (expFrac = t^1.72): lascia i bassi valori
+  // morbidi e leggibili come allo zoom alto senza appesantire l'inizio del tratto.
+  const expFrac = Math.pow(t, 1.72);
   const minCutoff = 52.0 * Math.pow(10.5 / 52.0, expFrac);
   const beta = 1.35 * Math.pow(0.16 / 1.35, expFrac);
   const fastSlope = 0.12 + 0.55 * Math.pow(Math.max(0, 1 - Math.pow(t, 2.2)), 1.6);
   const dCutoff = 9.0 - Math.pow(t, 1.35) * 3.5;
 
-  // Cordino progressivo più dolce e calibrato su millimetri fisici reali (max 3.60 px @ baseline)
+  // Cordino progressivo calibrato su millimetri fisici sullo schermo (`1 / geomScale`)
   const isLazy = !!lazyString;
   const lazyRadius = isLazy
     ? (((Math.pow(t, 1.35) * 3.60) * relPhysical) / geomScale)
@@ -73,36 +74,27 @@ export function getStabilizerParams(
   const profileMinDeadzone = typeof stabCfg.minDeadzonePx === 'function'
     ? stabCfg.minDeadzonePx(s)
     : (stabCfg.minDeadzonePx || 0);
-  const deadzone = Math.min(1.35, (Math.max(profileMinDeadzone, baseDeadzone) * relPhysical) / geomScale);
+  const deadzoneScreen = Math.min(1.35, Math.max(profileMinDeadzone, baseDeadzone) * relPhysical);
+  const deadzone = deadzoneScreen / geomScale;
 
   // Anti-tremolio stazionario con curva Hill spostata verso destra (k = 0.21, exp = 3.2):
-  // quasi assente nei bassi valori (1..20%) per non alterare dettagli o stacco 0->1,
-  // efficace nella fascia media/alta (50..100%) per bloccare il tremolio a punta ferma.
-  const restMax = Math.min(2.6, Math.max(deadzone, ((stabCfg.restDeadzoneMinPx || 1.38) * relPhysical) / geomScale));
+  // soglia massima calibrata sullo schermo (`restMaxScreen / geomScale`) così resta
+  // identica dal 50% al 400%.
+  const restMaxScreen = Math.min(2.6, Math.max(deadzoneScreen, (stabCfg.restDeadzoneMinPx || 1.38) * relPhysical));
+  const restMax = restMaxScreen / geomScale;
   const t32 = Math.pow(t, 3.2);
   const k32 = Math.pow(0.21, 3.2);
   const restHill = clamp01((t32 / (t32 + k32)) * (1 + k32));
-
-  // Modulazione rispetto allo zoom: a zoom basso/100% i micro-tremolii pesano di più rispetto
-  // al tratto visibile, quindi il filtro taglia più a fondo a basso zoom e si apre progressivamente
-  // in zoom-in (>100%) dove la mano controlla già il dettaglio fine sullo schermo.
-  const zoomCutFactor = vpScale < 1.0
-    ? clamp(0.45 + 0.55 * vpScale, 0.50, 1.0)
-    : (1.0 + 0.35 * Math.min(1.8, vpScale - 1.0));
-  const zoomOutRestFloor = vpScale < 0.90 ? clamp(((0.55 * relPhysical) / vpScale) * Math.min(1, t / 0.25), 0, 2.0) : 0;
-  const restDeadzone = Math.max(
-    deadzone + restHill * Math.max(0, restMax - deadzone),
-    zoomOutRestFloor
-  );
+  const restDeadzone = deadzone + restHill * Math.max(0, restMax - deadzone);
 
   return {
     mode: isLazy ? 'lazy-string' : 'one-euro',
     platform: plat,
     s,
     relPhysical,
-    minCutoff: minCutoff * cutoffScale * zoomCutFactor,
-    beta: beta * cutoffScale * zoomCutFactor,
-    fastSlope: fastSlope * cutoffScale * zoomCutFactor,
+    minCutoff: minCutoff * cutoffScale,
+    beta: beta * cutoffScale,
+    fastSlope: fastSlope * cutoffScale,
     dCutoff,
     cutoffScale,
     lazyString: isLazy,
@@ -253,6 +245,7 @@ export function createStrokeStabilizer(initialPoint = null, {
       const effLevel = rawLevel == null ? 0.30 : (Number.isFinite(rawLevel) ? rawLevel : 0.30);
       const vpScale = Math.max(0.25, Number.isFinite(scale) ? scale : 1.0);
       const isDecouple = decoupleZoom !== false;
+      const geomScale = isDecouple ? vpScale : 1.0;
       const effPlat = overridePlat || defaultPlatform;
       const isLazy = !!lazyString;
       const effDensity = overrideDensity !== undefined ? overrideDensity : defaultPhysicalDensity;
@@ -341,8 +334,8 @@ export function createStrokeStabilizer(initialPoint = null, {
 
         const dtSec0 = Math.max(0.002, effectiveDtMs * 0.001);
         const velDtSec0 = rawDtMs > 50 ? clamp(rawDtMs * 0.001, dtSec0, 1.0) : dtSec0;
-        const vx0 = (inputDx0 * vpScale) / velDtSec0;
-        const vy0 = (inputDy0 * vpScale) / velDtSec0;
+        const vx0 = (inputDx0 * geomScale) / velDtSec0;
+        const vy0 = (inputDy0 * geomScale) / velDtSec0;
         if (moveCount === 1) {
           edx = vx0;
           edy = vy0;
@@ -371,7 +364,7 @@ export function createStrokeStabilizer(initialPoint = null, {
               const spanSlot = (ringHead - spanOff + RING_CAP) % RING_CAP;
               const cdx = rawPoint.x - ringX[spanSlot];
               const cdy = rawPoint.y - ringY[spanSlot];
-              if (cdx * cdx + cdy * cdy > 1.0) {
+              if (cdx * cdx + cdy * cdy > 1.0 / (geomScale * geomScale)) {
                 dirX = cdx;
                 dirY = cdy;
               }
@@ -392,7 +385,7 @@ export function createStrokeStabilizer(initialPoint = null, {
                   const fy = e0 * lastFilteredY + (1 - phi0) * rawPoint.y + (phi0 - e0) * prevInputY0;
                   const candX = rawPoint.x + (fx - rawPoint.x) * blend0;
                   const candY = rawPoint.y + (fy - rawPoint.y) * blend0;
-                  const maxShift0 = (0.65 * (cfg.relPhysical || 1.0)) / vpScale;
+                  const maxShift0 = (0.65 * (cfg.relPhysical || 1.0)) / geomScale;
                   const sdx = candX - rawPoint.x;
                   const sdy = candY - rawPoint.y;
                   const smag = Math.hypot(sdx, sdy);
@@ -456,8 +449,8 @@ export function createStrokeStabilizer(initialPoint = null, {
       _pushRing(inputX, inputY, cumArc);
       moveCount++;
 
-      // Valuta progressione curva su span fisico minimo (indipendente dagli Hz del digitizer)
-      const minLegArc = Math.max(0.45, cfg.deadzone * 0.9);
+      // Valuta progressione curva su span fisico minimo (indipendente dagli Hz del digitizer e dallo zoom)
+      const minLegArc = Math.max((0.45 * (cfg.relPhysical || 1.0)) / geomScale, cfg.deadzone * 0.9);
       let midSlot = -1;
       let farSlot = -1;
       for (let off = 1; off < ringLen; off++) {
@@ -491,7 +484,7 @@ export function createStrokeStabilizer(initialPoint = null, {
         const v2y = inputY - ringY[midSlot];
         const span2 = Math.hypot(inputX - ringX[farSlot], inputY - ringY[farSlot]);
         isProgressiveCurve = (v1x * v2x + v1y * v2y > 0) &&
-          span2 >= Math.max(0.75, cfg.deadzone * 1.8);
+          span2 >= Math.max((0.75 * (cfg.relPhysical || 1.0)) / geomScale, cfg.deadzone * 1.8);
       }
       const isResting = cfg.lazyRadius > 0
         ? false
@@ -499,7 +492,7 @@ export function createStrokeStabilizer(initialPoint = null, {
 
       const dtSec = Math.max(0.002, effectiveDtMs * 0.001);
       const velDtSec = rawDtMs > 50 ? clamp(rawDtMs * 0.001, dtSec, 1.0) : dtSec;
-      const velScale = vpScale;
+      const velScale = geomScale;
       const vx = (inputDx * velScale) / velDtSec;
       const vy = (inputDy * velScale) / velDtSec;
 
@@ -533,7 +526,7 @@ export function createStrokeStabilizer(initialPoint = null, {
           const spanSlot = (ringHead - spanOff + RING_CAP) % RING_CAP;
           const cdx = inputX - ringX[spanSlot];
           const cdy = inputY - ringY[spanSlot];
-          if (cdx * cdx + cdy * cdy > 1.0) {
+          if (cdx * cdx + cdy * cdy > 1.0 / (geomScale * geomScale)) {
             dirX = cdx;
             dirY = cdy;
           }
@@ -608,10 +601,11 @@ export function createStrokeStabilizer(initialPoint = null, {
       const gx = lastRawX - lastAcceptX;
       const gy = lastRawY - lastAcceptY;
       const gapLen = Math.hypot(gx, gy);
-      if (gapLen < 1.25 * relPhys) return [];
-
       const vpScale = Math.max(0.25, Number.isFinite(scale) ? scale : 1.0);
-      const velScale = decoupleZoom !== false ? 1.0 : vpScale;
+      const geomScale = decoupleZoom !== false ? vpScale : 1.0;
+      if (gapLen < (1.25 * relPhys) / geomScale) return [];
+
+      const velScale = geomScale;
       const speedFromCord = Math.hypot(edx, edy);
       const speedFromEma = (Number.isFinite(speedPx) ? speedPx : 0) * 60 * velScale;
       const vScreen = moveCount >= 2 ? speedFromCord : Math.max(speedFromCord, speedFromEma);
@@ -624,7 +618,7 @@ export function createStrokeStabilizer(initialPoint = null, {
         const dx = lastAcceptX - prevPoint.x;
         const dy = lastAcceptY - prevPoint.y;
         const tLen = Math.hypot(dx, dy);
-        if (tLen > 0.5) {
+        if (tLen > 0.5 / geomScale) {
           const ux = dx / tLen;
           const uy = dy / tLen;
           const dot = ux * tx + uy * ty;
@@ -646,7 +640,7 @@ export function createStrokeStabilizer(initialPoint = null, {
       const p1x = p0x + tx * (reach * 0.45);
       const p1y = p0y + ty * (reach * 0.45);
 
-      const steps = Math.max(2, Math.min(5, Math.ceil(reach / (3.5 * relPhys))));
+      const steps = Math.max(2, Math.min(5, Math.ceil(reach / ((3.5 * relPhys) / geomScale))));
       const out = [];
       const baseSpeed = Number.isFinite(speedPx) ? speedPx : (vScreen / (60 * velScale));
       const basePressure = Number.isFinite(lastPressure) ? lastPressure : lastRawPressure;

@@ -163,8 +163,8 @@ describe('filters/live-stabilizer: One Euro FOH, progressive ramp, bypass 0%, an
     assert.ok(tLazy50.lazyRadius >= 1.25 && tLazy50.lazyRadius <= 1.55, `lazyString at 50% scales gently (~1.40px, got ${tLazy50.lazyRadius})`);
     assert.ok(tLazy70.lazyRadius >= 2.05 && tLazy70.lazyRadius <= 2.40, `lazyString at 70% scales smoothly (~2.22px, got ${tLazy70.lazyRadius})`);
     assert.ok(tLazy100.lazyRadius >= 3.40 && tLazy100.lazyRadius <= 3.80, `100% lazyRadius caps at ~3.60px (got ${tLazy100.lazyRadius})`);
-    assert.ok(Math.abs(tLazyZoom2Decoupled.lazyRadius - tLazy70.lazyRadius) < 1e-6, 'decoupled lazyRadius stays invariant in document coordinates across zoom');
-    assert.ok(Math.abs(tLazyZoom2Coupled.lazyRadius - tLazy70.lazyRadius * 0.5) < 1e-6, 'coupled lazyRadius scales inversely with viewport scale');
+    assert.ok(Math.abs(tLazyZoom2Decoupled.lazyRadius - tLazy70.lazyRadius * 0.5) < 1e-6, 'screen-uniform lazyRadius scales inversely with viewport scale');
+    assert.ok(Math.abs(tLazyZoom2Coupled.lazyRadius - tLazy70.lazyRadius) < 1e-6, 'sheet-locked lazyRadius stays constant in document coordinates');
 
     assert.ok(tLow1.minCutoff >= 50, `slider=1 starts near 1:1 (~52Hz, got ${tLow1.minCutoff})`);
     assert.ok(tLow15.minCutoff >= 40, `slider=15 stays gradual (~45Hz, got ${tLow15.minCutoff})`);
@@ -518,50 +518,46 @@ describe('filters/live-stabilizer: One Euro FOH, progressive ramp, bypass 0%, an
     assert.ok(Number.isFinite(rTie.x) && rTie.x > 52);
   });
 
-  it('filters low-zoom micro-tremor stronger than high-zoom while keeping geometric lazyRadius decoupled', () => {
+  it('maintains identical physical screen feel and jitter damping across 0.45x, 1.0x, 1.2x, and 4.0x when decoupleZoom=true', () => {
     const cfg1x = getStabilizerParams(0.45, 1.0, 'desktop', true, true);
-    const cfg3x = getStabilizerParams(0.45, 3.0, 'desktop', true, true);
-    const cfgZoomOut = getStabilizerParams(0.45, 0.45, 'desktop', false, true);
-    const cfg1xLow = getStabilizerParams(0.15, 1.0, 'desktop', false, true);
-    const cfgZoomOutLow = getStabilizerParams(0.15, 0.45, 'desktop', false, true);
+    const cfg12 = getStabilizerParams(0.45, 1.2, 'desktop', true, true);
+    const cfg4x = getStabilizerParams(0.45, 4.0, 'desktop', true, true);
+    const cfgZoomOut = getStabilizerParams(0.45, 0.45, 'desktop', true, true);
+    const cfgSheet1x = getStabilizerParams(0.45, 1.0, 'desktop', true, false);
+    const cfgSheet3x = getStabilizerParams(0.45, 3.0, 'desktop', true, false);
 
-    assert.equal(cfg1x.lazyRadius, cfg3x.lazyRadius, 'zoom-in 3x keeps lazyRadius decoupled in document coordinates');
-    assert.equal(cfg1x.restDeadzone, cfg3x.restDeadzone, 'zoom-in 3x restDeadzone remains decoupled');
-    assert.ok(cfgZoomOut.minCutoff < cfg1x.minCutoff && cfg1x.minCutoff < cfg3x.minCutoff, 'low zoom filters micro-tremors stronger than 1x and 3x');
-    assert.ok(cfgZoomOutLow.restDeadzone > cfg1xLow.restDeadzone, 'zoom-out scale=0.45 raises restDeadzone floor at low stabilization');
+    assert.ok(Math.abs(cfg12.lazyRadius * 1.2 - cfg1x.lazyRadius) < 1e-6, 'screen-uniform lazyRadius scales inversely at 1.2x');
+    assert.ok(Math.abs(cfg4x.lazyRadius * 4.0 - cfg1x.lazyRadius) < 1e-6, 'screen-uniform lazyRadius scales inversely at 4.0x');
+    assert.ok(Math.abs(cfgZoomOut.lazyRadius * 0.45 - cfg1x.lazyRadius) < 1e-6, 'screen-uniform lazyRadius scales inversely at 0.45x');
+    assert.ok(Math.abs(cfg4x.restDeadzone * 4.0 - cfg1x.restDeadzone) < 1e-6, 'screen-uniform restDeadzone scales inversely at 4.0x');
+    assert.equal(cfg1x.minCutoff, cfg4x.minCutoff, 'screen-uniform minCutoff stays identical across zoom');
+    assert.equal(cfgSheet1x.lazyRadius, cfgSheet3x.lazyRadius, 'sheet-locked mode (decoupleZoom=false) keeps lazyRadius constant in doc coords');
 
-    // Moving horizontally across zoom-out canvas (~4px/frame document = ~1.8px/frame on screen) with +-2.2px zig-zag jitter
-    const trace = [];
-    for (let i = 0; i <= 28; i++) {
-      trace.push({
-        x: 50 + i * 4.0,
-        y: 150 + (i > 0 && i < 28 ? (i % 2 === 0 ? 2.2 : -2.2) : 0),
-        pressure: 0.5,
-        timeStamp: 1000 + i * 16.67
-      });
-    }
-    const runAtScale = (scale, stabilization = 0.45) => {
-      const stab = createStrokeStabilizer(trace[0], { platform: 'desktop' });
-      const ys = [trace[0].y];
-      for (let i = 1; i < trace.length; i++) {
-        const res = stab.filterPoint(trace[i], { stabilization, scale, decoupleZoom: true });
-        if (res.accepted) ys.push(res.y);
+    // Screen-space trace: identical physical screen movement and tremor at 0.45x, 1.0x, 1.2x, and 4.0x
+    const runScreenTraceAtScale = (scale, stabilization = 0.45) => {
+      const p0 = { x: 50, y: 150, pressure: 0.5, timeStamp: 1000 };
+      const stab = createStrokeStabilizer(p0, { platform: 'desktop' });
+      const screenErrs = [];
+      for (let i = 1; i <= 28; i++) {
+        const pt = {
+          x: 50 + (i * 4.0) / scale,
+          y: 150 + (i < 28 ? (i % 2 === 0 ? 2.2 : -2.2) : 0) / scale,
+          pressure: 0.5,
+          timeStamp: 1000 + i * 16.67
+        };
+        const res = stab.filterPoint(pt, { stabilization, scale, decoupleZoom: true });
+        if (res.accepted) screenErrs.push(Math.abs(res.y - 150) * scale);
       }
-      return ys.reduce((acc, y) => acc + Math.abs(y - 150), 0) / Math.max(1, ys.length);
+      return screenErrs.reduce((a, b) => a + b, 0) / Math.max(1, screenErrs.length);
     };
 
-    const err1x = runAtScale(1.0, 0.45);
-    const errZoomOut = runAtScale(0.45, 0.45);
-    assert.ok(
-      errZoomOut < err1x * 0.97,
-      `zoom-out scale=0.45 must damp screen-space zig-zag jitter stronger than 1x (${errZoomOut} vs ${err1x})`
-    );
-    const err1xHigh = runAtScale(1.0, 0.85);
-    const errZoomOutHigh = runAtScale(0.45, 0.85);
-    assert.ok(
-      errZoomOutHigh < err1xHigh * 0.95,
-      `zoom-out scale=0.45 at 85% must damp stronger than 1x (${errZoomOutHigh} vs ${err1xHigh})`
-    );
+    const err1x = runScreenTraceAtScale(1.0, 0.45);
+    const err12 = runScreenTraceAtScale(1.2, 0.45);
+    const err40 = runScreenTraceAtScale(4.0, 0.45);
+    const err045 = runScreenTraceAtScale(0.45, 0.45);
+    assert.ok(Math.abs(err12 - err40) < 0.05, `1.2x vs 4.0x physical damping matches (${err12} vs ${err40})`);
+    assert.ok(Math.abs(err1x - err40) < 0.05, `1.0x vs 4.0x physical damping matches (${err1x} vs ${err40})`);
+    assert.ok(Math.abs(err045 - err40) < 0.05, `0.45x vs 4.0x physical damping matches (${err045} vs ${err40})`);
   });
 
   it('selectively attenuates slow diagonal MPP wobble on desktop pen when enabled while preserving H/V, iOS, and 0% bypass', () => {

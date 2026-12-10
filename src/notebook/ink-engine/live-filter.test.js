@@ -9,13 +9,14 @@ describe('ink-engine: Stage 3 pure live filter (zero lookahead) & Stage 4 post-f
   it('commits every accepted point immediately with zero lookahead and zero decimation', () => {
     const p0 = { x: 20, y: 20, pressure: 0.45, tiltX: 0, tiltY: 0, pointerType: 'pen', timeStamp: 1000 };
 
-    // 0% stabilization: pure 1:1 immediate commit
+    // 0% stabilization with base jitter filter off: pure 1:1 immediate commit
+    const rawBypassCfg = normalizeInkPipelineConfig({ enableBaseMicroJitterFilter: false });
     const bypassPts = [{ ...p0 }];
     const bypassFilter = createLiveFilter({ initialPoint: p0, platform: 'desktop', committedPoints: bypassPts });
     for (let i = 1; i <= 10; i++) {
       const c = bypassFilter.ingestSample(
         { x: 20 + i * 4, y: 20 + i * 2, pressure: 0.45, tiltX: 0, tiltY: 0, pointerType: 'pen', timeStamp: 1000 + i * 8.33 },
-        { stabilization: 0, scale: 1.0 }
+        { stabilization: 0, scale: 1.0, pipelineConfig: rawBypassCfg }
       );
       assert.ok(c && !Array.isArray(c));
       assert.equal(c.x, 20 + i * 4);
@@ -47,9 +48,10 @@ describe('ink-engine: Stage 3 pure live filter (zero lookahead) & Stage 4 post-f
   it('independently toggles enableLiveSpatialFilter, enablePressureSmoothing, enableTiltSmoothing, and decoupleZoom', () => {
     const p0 = { x: 100, y: 100, pressure: 0.2, tiltX: 10, tiltY: 0, pointerType: 'pen', timeStamp: 1000 };
 
-    // Disable spatial filter while keeping pressure smoothing active
+    // Disable spatial + base jitter filters while keeping pressure smoothing active
     const spatialOffFilter = createLiveFilter({ initialPoint: p0, platform: 'desktop' });
     const cfgNoSpatial = normalizeInkPipelineConfig({
+      enableBaseMicroJitterFilter: false,
       enableLiveSpatialFilter: false,
       enablePressureSmoothing: true,
       enableTiltSmoothing: false
@@ -78,12 +80,12 @@ describe('ink-engine: Stage 3 pure live filter (zero lookahead) & Stage 4 post-f
     assert.equal(out2.pressure, 0.85, 'disabled pressure smoothing must pass raw pressure 1:1');
     assert.ok(out2.tiltX < 40 && out2.tiltX > 10, 'enabled tilt smoothing EMA must smooth tilt jump');
 
-    // decoupleZoom=true filters micro-tremors stronger at low zoom (0.5x -> 1x) and opens at high zoom (3x)
-    const measureJitterAtZoom = (scale) => {
+    // decoupleZoom=true (Screen-Uniform) produces virtually identical physical screen error at 0.5x, 1.2x, and 4.0x
+    const measureJitterAtZoom = (scale, enableBase = false) => {
       const f = createLiveFilter({ initialPoint: p0, platform: 'desktop' });
       let err = 0;
       let count = 0;
-      for (let i = 1; i <= 12; i++) {
+      for (let i = 1; i <= 16; i++) {
         const sample = {
           x: 100 + i * (4.5 / scale),
           y: 100 + (i % 2 === 0 ? 1.5 / scale : -1.5 / scale),
@@ -93,7 +95,11 @@ describe('ink-engine: Stage 3 pure live filter (zero lookahead) & Stage 4 post-f
           pointerType: 'pen',
           timeStamp: 1000 + i * 16.67
         };
-        const out = f.ingestSample(sample, { stabilization: 0.65, scale, pipelineConfig: normalizeInkPipelineConfig({ decoupleZoom: true }) });
+        const out = f.ingestSample(sample, {
+          stabilization: 0.65,
+          scale,
+          pipelineConfig: normalizeInkPipelineConfig({ decoupleZoom: true, enableBaseMicroJitterFilter: enableBase })
+        });
         if (out) {
           err += Math.abs(out.y - 100) * scale;
           count++;
@@ -101,10 +107,41 @@ describe('ink-engine: Stage 3 pure live filter (zero lookahead) & Stage 4 post-f
       }
       return err / Math.max(1, count);
     };
-    const errZoomOut = measureJitterAtZoom(0.5);
-    const errZoom1x = measureJitterAtZoom(1.0);
-    const errZoom3x = measureJitterAtZoom(3.0);
-    assert.ok(errZoomOut < errZoom1x && errZoom1x < errZoom3x, `low zoom must damp physical tremor stronger than high zoom (${errZoomOut} < ${errZoom1x} < ${errZoom3x})`);
+    const errZoomOut = measureJitterAtZoom(0.5, true);
+    const errZoom12 = measureJitterAtZoom(1.2, true);
+    const errZoom40 = measureJitterAtZoom(4.0, true);
+    assert.ok(Math.abs(errZoomOut - errZoom12) < 0.05, `0.5x vs 1.2x physical screen error matches (${errZoomOut} vs ${errZoom12})`);
+    assert.ok(Math.abs(errZoom12 - errZoom40) < 0.05, `1.2x vs 4.0x physical screen error matches (${errZoom12} vs ${errZoom40})`);
+
+    // Stage 2.5 base filter reduces micro-jitter even when live spatial filter is disabled
+    const fBaseOn = createLiveFilter({ initialPoint: p0, platform: 'desktop' });
+    const fBaseOff = createLiveFilter({ initialPoint: p0, platform: 'desktop' });
+    let jitterBaseOn = 0;
+    let jitterBaseOff = 0;
+    for (let i = 1; i <= 14; i++) {
+      const s = {
+        x: 100 + i * (2.2 / 1.2),
+        y: 100 + (i % 2 === 0 ? 0.5 / 1.2 : -0.5 / 1.2),
+        pressure: 0.5,
+        tiltX: 0,
+        tiltY: 0,
+        pointerType: 'pen',
+        timeStamp: 1000 + i * 8.33
+      };
+      const a = fBaseOn.ingestSample(s, {
+        stabilization: 0,
+        scale: 1.2,
+        pipelineConfig: normalizeInkPipelineConfig({ enableBaseMicroJitterFilter: true, enableLiveSpatialFilter: false })
+      });
+      const b = fBaseOff.ingestSample(s, {
+        stabilization: 0,
+        scale: 1.2,
+        pipelineConfig: normalizeInkPipelineConfig({ enableBaseMicroJitterFilter: false, enableLiveSpatialFilter: false })
+      });
+      jitterBaseOn += Math.abs(a.y - 100) * 1.2;
+      jitterBaseOff += Math.abs(b.y - 100) * 1.2;
+    }
+    assert.ok(jitterBaseOn < jitterBaseOff * 0.85, `Stage 2.5 base jitter filter damps raw tremor (${jitterBaseOn} vs ${jitterBaseOff})`);
   });
 
   it('supports seedInitialPressure and lazyString flushPending directly via createLiveFilter', () => {

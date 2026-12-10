@@ -65,8 +65,11 @@ function _ensurePredCapacity(needed) {
   _predPtsY = nextY;
 }
 
-function _appendKinematicScratch(ptsCount, strokePoints, bridgePoints, horizonMs, maxAdvancePx = 28, minStepPx = 1.2, hoverTrail = null) {
+function _appendKinematicScratch(ptsCount, strokePoints, bridgePoints, horizonMs, maxAdvancePx = 28, minStepPx = 1.2, hoverTrail = null, scale = 1.0) {
   let n = 0;
+  const invScale = 1 / Math.max(0.5, Number.isFinite(scale) ? scale : 1.0);
+  const effMinStepPx = minStepPx * invScale;
+  const effMaxAdvCap = maxAdvancePx * invScale;
   const strokeLen = Array.isArray(strokePoints) ? strokePoints.length : 0;
   const bridgeLen = Array.isArray(bridgePoints) ? bridgePoints.length : 0;
   const useHoverSeed = (strokeLen + bridgeLen) < 3 && Array.isArray(hoverTrail) && hoverTrail.length >= 2;
@@ -118,14 +121,14 @@ function _appendKinematicScratch(ptsCount, strokePoints, bridgePoints, horizonMs
   let dy = currY - _kinTrailY[refIdx];
   let stepDist = Math.hypot(dx, dy);
 
-  if (useHoverSeed && stepDist < minStepPx && n >= 3) {
+  if (useHoverSeed && stepDist < effMinStepPx && n >= 3) {
     // Al touchdown la punta può coincidere quasi esattamente con l'ultimo hover: risaliamo al campione precedente
     refIdx = n - 3;
     dx = currX - _kinTrailX[refIdx];
     dy = currY - _kinTrailY[refIdx];
     stepDist = Math.hypot(dx, dy);
   }
-  if (stepDist < minStepPx) return ptsCount;
+  if (stepDist < effMinStepPx) return ptsCount;
 
   let accelX = 0;
   let accelY = 0;
@@ -134,7 +137,7 @@ function _appendKinematicScratch(ptsCount, strokePoints, bridgePoints, horizonMs
     const pdx = _kinTrailX[refIdx] - _kinTrailX[refIdx - 1];
     const pdy = _kinTrailY[refIdx] - _kinTrailY[refIdx - 1];
     const prevDist = Math.hypot(pdx, pdy);
-    if (prevDist >= 0.5) {
+    if (prevDist >= 0.5 * invScale) {
       const dot = (dx * pdx + dy * pdy) / (stepDist * prevDist);
       if (dot < (useHoverSeed ? 0.15 : -0.25)) return ptsCount;
       if (dot < 0.35) dirScale = 0.45;
@@ -146,7 +149,7 @@ function _appendKinematicScratch(ptsCount, strokePoints, bridgePoints, horizonMs
   }
 
   const effHorizon = useHoverSeed ? (horizonMs * 0.80) : horizonMs;
-  const effMaxAdvance = useHoverSeed ? Math.min(maxAdvancePx, 18) : maxAdvancePx;
+  const effMaxAdvance = useHoverSeed ? Math.min(effMaxAdvCap, 18 * invScale) : effMaxAdvCap;
 
   let projScale = 0.85;
   const t1 = _kinTrailTs[n - 1];
@@ -159,7 +162,7 @@ function _appendKinematicScratch(ptsCount, strokePoints, bridgePoints, horizonMs
   let advX = (dx + accelX) * projScale * dirScale;
   let advY = (dy + accelY) * projScale * dirScale;
   const advLen = Math.hypot(advX, advY);
-  if (advLen < 1.2) return ptsCount;
+  if (advLen < 1.2 * invScale) return ptsCount;
   if (advLen > effMaxAdvance) {
     const s = effMaxAdvance / advLen;
     advX *= s;
@@ -455,7 +458,7 @@ export function drawPredictions(pageData, events, rect, bridgePoints = null, opt
       stabilization: stabLevel
     });
     const prevCount = ptsCount;
-    ptsCount = _appendKinematicScratch(ptsCount, stroke.points, bridgePoints, horizonMs, 28, 1.2, hoverTrail);
+    ptsCount = _appendKinematicScratch(ptsCount, stroke.points, bridgePoints, horizonMs, 28, 1.2, hoverTrail, opts?.scale || 1.0);
     for (let i = prevCount; i < ptsCount; i++) {
       const kx = _predPtsX[i];
       const ky = _predPtsY[i];

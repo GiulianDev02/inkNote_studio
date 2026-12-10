@@ -179,13 +179,13 @@ function _ensureContourCap(minContourCap, minSharpCap) {
   }
 }
 
-function _pushSpineNode(x, y, r) {
+function _pushSpineNode(x, y, r, minDistSq = 0.16) {
   if (_spineLen > 0) {
     const px = _spineX[_spineLen - 1];
     const py = _spineY[_spineLen - 1];
     const dx = x - px;
     const dy = y - py;
-    if (dx * dx + dy * dy < 0.16) return; // < 0.40px evita inversioni micro-tangenti
+    if (dx * dx + dy * dy < minDistSq) return; // evita inversioni micro-tangenti
   }
   if (_spineLen >= _spineCap) _growSpine(_spineLen + 16);
   _spineX[_spineLen] = x;
@@ -194,7 +194,7 @@ function _pushSpineNode(x, y, r) {
   _spineLen++;
 }
 
-function _buildOutlineFromSpine(m) {
+function _buildOutlineFromSpine(m, tangentSmoothMaxPx = 3.5) {
   const segCount = m - 1;
   _ensureSegCap(segCount);
   for (let i = 0; i < segCount; i++) {
@@ -206,7 +206,7 @@ function _buildOutlineFromSpine(m) {
     _segTy[i] = dy / len;
   }
 
-  // Passaggio leggero sulle tangenti dei micro-segmenti quasi collineari (< 3.5px)
+  // Passaggio leggero sulle tangenti dei micro-segmenti quasi collineari
   // per annullare le increspature del bordo ad alto zoom senza smussare angoli veri.
   if (segCount >= 3) {
     _segSmTx[0] = _segTx[0];
@@ -216,7 +216,7 @@ function _buildOutlineFromSpine(m) {
     for (let i = 1; i < segCount - 1; i++) {
       const tx = _segTx[i];
       const ty = _segTy[i];
-      if (_segLen[i] < 3.5 && _segLen[i - 1] < 3.5) {
+      if (_segLen[i] < tangentSmoothMaxPx && _segLen[i - 1] < tangentSmoothMaxPx) {
         const prevDot = _segTx[i - 1] * tx + _segTy[i - 1] * ty;
         const nextDot = tx * _segTx[i + 1] + ty * _segTy[i + 1];
         if (prevDot > 0.78 && nextDot > 0.78) {
@@ -385,11 +385,16 @@ function _computeContinuousRibbonBuffers(renderPts, widths, smoothness, platform
   const n = renderPts ? renderPts.length : 0;
   if (n === 0) return null;
 
+  const cs = (opts && Number.isFinite(opts.captureScale) && opts.captureScale > 0) ? opts.captureScale : 1.0;
+  const spineMinDist = 0.40 / (cs > 1.0 ? cs : 1.0);
+  const spineMinDistSq = spineMinDist * spineMinDist;
+  const tangentSmoothMaxPx = Math.min(6.0, 4.2 / Math.max(0.7, cs));
+
   const minR = Math.max(0.10, minRenderWidth * 0.5);
   _spineLen = 0;
 
   const caps = capsOverride || getPenCapabilities();
-  _pushSpineNode(renderPts[0].x, renderPts[0].y, Math.max(minR, widths[0] * 0.5));
+  _pushSpineNode(renderPts[0].x, renderPts[0].y, Math.max(minR, widths[0] * 0.5), spineMinDistSq);
   for (let i = 1; i < n; i++) {
     const p0 = renderPts[i >= 2 ? i - 2 : 0];
     const p1 = renderPts[i - 1];
@@ -400,7 +405,7 @@ function _computeContinuousRibbonBuffers(renderPts, widths, smoothness, platform
     const segLen = fastHypot(p2.x - p1.x, p2.y - p1.y);
     const steps = computePlatformSegmentSteps(segLen, smoothness, platform, caps, opts);
     if (steps === 1) {
-      _pushSpineNode(p2.x, p2.y, Math.max(minR, w2 * 0.5));
+      _pushSpineNode(p2.x, p2.y, Math.max(minR, w2 * 0.5), spineMinDistSq);
       continue;
     }
     prepareSegmentCurve(_ribbonSegCurve, p0, p1, p2, p3, segLen, smoothness, opts);
@@ -408,7 +413,7 @@ function _computeContinuousRibbonBuffers(renderPts, widths, smoothness, platform
       const t1 = (s + 1) / steps;
       const wb = w1 + (w2 - w1) * t1;
       evalSegmentCurveInto(_ribbonPtB, p1, p2, _ribbonSegCurve, t1);
-      _pushSpineNode(_ribbonPtB.x, _ribbonPtB.y, Math.max(minR, wb * 0.5));
+      _pushSpineNode(_ribbonPtB.x, _ribbonPtB.y, Math.max(minR, wb * 0.5), spineMinDistSq);
     }
   }
 
@@ -417,7 +422,7 @@ function _computeContinuousRibbonBuffers(renderPts, widths, smoothness, platform
   const lastR = Math.max(minR, widths[n - 1] * 0.5);
   if (_spineLen >= 2) {
     const tailIdx = _spineLen - 1;
-    if (fastHypot(lastP.x - _spineX[tailIdx], lastP.y - _spineY[tailIdx]) < 0.40) {
+    if (fastHypot(lastP.x - _spineX[tailIdx], lastP.y - _spineY[tailIdx]) < spineMinDist) {
       _spineX[tailIdx] = lastP.x;
       _spineY[tailIdx] = lastP.y;
       _spineR[tailIdx] = lastR;
@@ -445,7 +450,7 @@ function _computeContinuousRibbonBuffers(renderPts, widths, smoothness, platform
     return _ribbonRes;
   }
 
-  return _buildOutlineFromSpine(m);
+  return _buildOutlineFromSpine(m, tangentSmoothMaxPx);
 }
 
 function _fillContinuousOutlineFromBuffers(targetCtx, res) {
@@ -592,13 +597,18 @@ export function fillContinuousBatchRibbon(targetCtx, pts, firstSegEnd, n, widthS
   const isFn = typeof widthSource === 'function';
   _spineLen = 0;
 
+  const cs = (opts && Number.isFinite(opts.captureScale) && opts.captureScale > 0) ? opts.captureScale : 1.0;
+  const spineMinDist = 0.40 / (cs > 1.0 ? cs : 1.0);
+  const spineMinDistSq = spineMinDist * spineMinDist;
+  const tangentSmoothMaxPx = Math.min(6.0, 4.2 / Math.max(0.7, cs));
+
   const useSpline = !(opts && opts.enableSplineCurves === false) && !(opts && opts.disableZeroSparseCurve);
   if (useSpline) {
     const caps = (opts && opts.caps) || getPenCapabilities();
     const smoothness = (opts && Number.isFinite(opts.smoothness)) ? opts.smoothness : 0;
     const platform = (opts && opts.platform) || 'desktop';
     const wStart = isFn ? widthSource(startIdx) : widthSource[startIdx];
-    _pushSpineNode(pts[startIdx].x, pts[startIdx].y, Math.max(minR, wStart * 0.5));
+    _pushSpineNode(pts[startIdx].x, pts[startIdx].y, Math.max(minR, wStart * 0.5), spineMinDistSq);
     for (let i = startIdx + 1; i < n; i++) {
       const p0 = pts[i >= 2 ? i - 2 : 0];
       const p1 = pts[i - 1];
@@ -609,7 +619,7 @@ export function fillContinuousBatchRibbon(targetCtx, pts, firstSegEnd, n, widthS
       const segLen = fastHypot(p2.x - p1.x, p2.y - p1.y);
       const steps = computePlatformSegmentSteps(segLen, smoothness, platform, caps, opts);
       if (steps === 1) {
-        _pushSpineNode(p2.x, p2.y, Math.max(minR, w2 * 0.5));
+        _pushSpineNode(p2.x, p2.y, Math.max(minR, w2 * 0.5), spineMinDistSq);
         continue;
       }
       prepareSegmentCurve(_ribbonSegCurve, p0, p1, p2, p3, segLen, smoothness, opts);
@@ -617,13 +627,13 @@ export function fillContinuousBatchRibbon(targetCtx, pts, firstSegEnd, n, widthS
         const t1 = (s + 1) / steps;
         const wb = w1 + (w2 - w1) * t1;
         evalSegmentCurveInto(_ribbonPtB, p1, p2, _ribbonSegCurve, t1);
-        _pushSpineNode(_ribbonPtB.x, _ribbonPtB.y, Math.max(minR, wb * 0.5));
+        _pushSpineNode(_ribbonPtB.x, _ribbonPtB.y, Math.max(minR, wb * 0.5), spineMinDistSq);
       }
     }
   } else {
     for (let i = startIdx; i < n; i++) {
       const wVal = isFn ? widthSource(i) : widthSource[i];
-      _pushSpineNode(pts[i].x, pts[i].y, Math.max(minR, wVal * 0.5));
+      _pushSpineNode(pts[i].x, pts[i].y, Math.max(minR, wVal * 0.5), spineMinDistSq);
     }
   }
 
@@ -632,7 +642,7 @@ export function fillContinuousBatchRibbon(targetCtx, pts, firstSegEnd, n, widthS
   const lastR = Math.max(minR, lastW * 0.5);
   if (_spineLen >= 2) {
     const tailIdx = _spineLen - 1;
-    if (fastHypot(lastP.x - _spineX[tailIdx], lastP.y - _spineY[tailIdx]) < 0.40) {
+    if (fastHypot(lastP.x - _spineX[tailIdx], lastP.y - _spineY[tailIdx]) < spineMinDist) {
       _spineX[tailIdx] = lastP.x;
       _spineY[tailIdx] = lastP.y;
       _spineR[tailIdx] = lastR;
@@ -655,7 +665,7 @@ export function fillContinuousBatchRibbon(targetCtx, pts, firstSegEnd, n, widthS
     return;
   }
 
-  const res = _buildOutlineFromSpine(m);
+  const res = _buildOutlineFromSpine(m, tangentSmoothMaxPx);
   if (startIdx > 0 && !res.isDot) {
     const prevP = pts[startIdx - 1];
     const startP = pts[startIdx];

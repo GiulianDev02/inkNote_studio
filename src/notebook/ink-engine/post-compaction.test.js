@@ -105,4 +105,24 @@ describe('ink-engine/post-compaction: collinear & attribute-aware reduction', ()
     assert.equal(shouldCompactPostStroke({ ...stroke, isShape: true }, { snapped: false, enablePostCompaction: true }), false);
     assert.equal(shouldCompactPostStroke({ points: stroke.points.slice(0, 5) }, { snapped: false, enablePostCompaction: true }), false);
   });
+
+  it('scales collinear tolerance and maxSpan inversely with captureScale during zoom-in', () => {
+    const gentleArch = [];
+    for (let i = 0; i <= 20; i++) {
+      const t = i / 20;
+      gentleArch.push({
+        x: 100 + i * 0.8,
+        y: 100 + Math.sin(t * Math.PI) * 0.28,
+        pressure: 0.5,
+        tiltX: 0,
+        tiltY: 0
+      });
+    }
+    const compactAt1x = compactStrokePointsPostWrite(gentleArch, { captureScale: 1.0 });
+    const compactAt4x = compactStrokePointsPostWrite(gentleArch, { captureScale: 4.0 });
+    assert.ok(
+      compactAt4x.length > compactAt1x.length,
+      `zoom-in captureScale=4.0 retains finer arc points (${compactAt4x.length} vs ${compactAt1x.length})`
+    );
+  });
 });

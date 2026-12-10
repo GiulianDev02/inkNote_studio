@@ -50,6 +50,7 @@ let _draftSnapshot = null;
 const PIPE_CHECK_FIELDS = Object.freeze([
   ['settingPipeDedup', 'enableDedup'],
   ['settingPipeCentroidMerge', 'enableCentroidMerge'],
+  ['settingPipeBaseJitter', 'enableBaseMicroJitterFilter'],
   ['settingPipeLandingFix', 'enableLandingFix'],
   ['settingPipeDecoupleZoom', 'decoupleZoom'],
   ['settingPipeLiveSpatial', 'enableLiveSpatialFilter'],

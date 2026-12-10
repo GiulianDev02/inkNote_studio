@@ -167,9 +167,13 @@ export function computeStrokePdfVector(stroke, {
     defaultSmoothing,
     { enablePostSmoothing: pipeCfg.enablePostSmoothing }
   );
+  const captureScale = (stroke && Number.isFinite(stroke.captureScale) && stroke.captureScale > 0)
+    ? stroke.captureScale
+    : 1.0;
   const curveOpts = {
     disableZeroSparseCurve: Boolean(stroke.isShape),
-    enableSplineCurves: pipeCfg.enableSplineCurves
+    enableSplineCurves: pipeCfg.enableSplineCurves,
+    captureScale
   };
   const geom = buildContinuousInkRibbonGeometry(renderPts, widths, smoothness, platformFamily, minRenderWidth, caps, curveOpts);
   if (geom.dot) {

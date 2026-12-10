@@ -36,9 +36,9 @@ export function copyRawAnchorPoint(dst, src) {
 
 /**
  * Calcola la soglia minima di deduplicazione (px pagina).
- * Di default (`decoupleZoom = true`) è costante in coordinate pagina indipendentemente
- * dallo zoom corrente, così uno stroke non perde dettaglio in zoom-out né diventa
- * poligonale allo zoom-in successivo.
+ * Di default (`decoupleZoom = true`) è calibrata sui millimetri fisici dello schermo
+ * (`screenDist / scale`) così la scrittura resta identica a qualsiasi zoom; disattivandola
+ * resta ancorata alle coordinate del foglio.
  */
 export function resolvePreprocessDedupThreshold(profile, caps = null, {
   scale = 1.0,
@@ -49,9 +49,9 @@ export function resolvePreprocessDedupThreshold(profile, caps = null, {
   if (!enableDedup) return 0;
   const refreshTier = caps?.refreshTier || 'unknown';
   if (decoupleZoom !== false) {
-    return getAdaptiveDedupMinDistPx(profile, { refreshTier, physicalDensityRatio });
+    return getZoomAwareDedupMinDistPx(profile, { refreshTier, scale, physicalDensityRatio });
   }
-  return getZoomAwareDedupMinDistPx(profile, { refreshTier, scale, physicalDensityRatio });
+  return getAdaptiveDedupMinDistPx(profile, { refreshTier, physicalDensityRatio });
 }
 
 /**
@@ -115,31 +115,36 @@ export function preprocessInputBatch(batch, {
  * Ritorna `true` se `points[0]` è stato riallineato.
  */
 export function applyLandingHookFix(points, profile, stabilization = 0.30, {
-  enableLandingFix = true
+  enableLandingFix = true,
+  scale = 1.0,
+  decoupleZoom = true
 } = {}) {
   if (!enableLandingFix) return false;
   if (!Array.isArray(points) || points.length !== 3) return false;
 
+  const vpScale = Math.max(0.25, Number.isFinite(scale) ? scale : 1.0);
+  const geomScale = decoupleZoom !== false ? vpScale : 1.0;
+
   const stabLevel = stabilization == null ? 0 : stabilization;
   const rawLandingRadius = profile?.input?.landingStabilizePx || 0;
   const landingRadius = stabLevel >= 0.005
-    ? rawLandingRadius * Math.min(1, stabLevel / 0.25)
+    ? (rawLandingRadius * Math.min(1, stabLevel / 0.25)) / geomScale
     : 0;
-  if (!(landingRadius >= 0.05)) return false;
+  if (!(landingRadius >= 0.05 / geomScale)) return false;
 
   const p0 = points[0];
   const p1 = points[1];
   const p2 = points[2];
   const d01 = fastHypot(p1.x - p0.x, p1.y - p0.y);
   const d12 = fastHypot(p2.x - p1.x, p2.y - p1.y);
-  if (d01 <= 0.05 || d01 > landingRadius * 1.4 || d12 < 3.0) return false;
+  if (d01 <= 0.05 / geomScale || d01 > landingRadius * 1.4 || d12 < 3.0 / geomScale) return false;
 
   const dot = ((p1.x - p0.x) * (p2.x - p1.x) + (p1.y - p0.y) * (p2.y - p1.y)) / (d01 * d12);
   if (dot >= 0.35) return false;
 
   const ux = (p2.x - p1.x) / d12;
   const uy = (p2.y - p1.y) / d12;
-  const back = Math.min(1.0, d01 * 0.4);
+  const back = Math.min(1.0 / geomScale, d01 * 0.4);
   p0.x = p1.x - ux * back;
   p0.y = p1.y - uy * back;
   p0.pressure = p1.pressure;

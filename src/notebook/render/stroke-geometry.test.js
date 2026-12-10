@@ -440,6 +440,12 @@ describe('stroke-geometry: broad-phase polygon & selection bbox', () => {
       assert.ok(out.y >= -0.4 && out.y <= 2.4, `bounded centripetal y (got ${out.y})`);
       prevX = out.x;
     }
+
+    // Zoom-in captureScale=4.0: 0.4px doc segment (=1.6 screen px) activates spline smoothing just like 1.6px at 1.0x
+    assert.equal(computeSegmentSteps(0.4, 0, { captureScale: 4.0 }), 2);
+    assert.ok(computeCurveWeight(0, 0.4, { captureScale: 4.0 }) > 0.40);
+    prepareSegmentCurve(cCurve, { x: 0, y: 1.0 }, { x: 0.4, y: 0 }, { x: 0.8, y: 0 }, { x: 1.2, y: 1.0 }, 0.4, 0, { captureScale: 4.0 });
+    assert.equal(cCurve.linear, false);
   });
 });
 

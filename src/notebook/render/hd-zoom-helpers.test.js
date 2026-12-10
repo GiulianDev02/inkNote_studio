@@ -12,17 +12,29 @@ import {
 const PAGE_W = 794;
 const PAGE_H = 1123;
 
-test('computeHdZoomSpec returns null at <=125% on 1x screens and <=150% when basePageDpr covers screen DPR', () => {
-  const at125 = computeHdZoomSpec({
-    pageRect: { left: 100, top: 50, right: 1092.5, bottom: 1453.75, width: 992.5, height: 1403.75 },
+test('computeHdZoomSpec returns null at <=100% when basePageDpr covers screen DPR, and activates at 120% on 1.5x screens', () => {
+  const at100 = computeHdZoomSpec({
+    pageRect: { left: 100, top: 50, right: 894, bottom: 1173, width: 794, height: 1123 },
     vpRect: { left: 0, top: 0, right: 1280, bottom: 840 },
     pageWidth: PAGE_W,
     pageHeight: PAGE_H,
-    scale: 1.25,
+    scale: 1.0,
     deviceDpr: 1.0,
     basePageDpr: 1.0
   });
-  assert.equal(at125, null);
+  assert.equal(at100, null);
+
+  const at120Surface = computeHdZoomSpec({
+    pageRect: { left: 100, top: 50, right: 1052.8, bottom: 1397.6, width: 952.8, height: 1347.6 },
+    vpRect: { left: 0, top: 0, right: 1280, bottom: 840 },
+    pageWidth: PAGE_W,
+    pageHeight: PAGE_H,
+    scale: 1.2,
+    deviceDpr: 1.5,
+    basePageDpr: 1.5
+  });
+  assert.ok(at120Surface, 'Surface Go 1 (dpr=1.5) at 120% zoom activates crisp HD live canvas');
+  assert.ok(Math.abs(at120Surface.dpr - 1.8) < 1e-6);
 
   const spec = computeHdZoomSpec({
     pageRect: { left: 100, top: 50, right: 1291, bottom: 1734.5, width: 1191, height: 1684.5 },

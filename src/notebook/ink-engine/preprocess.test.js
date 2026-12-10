@@ -11,18 +11,21 @@ import { desktopProfile } from '../platform/profiles/desktop.js';
 import { iosProfile } from '../platform/profiles/ios.js';
 
 describe('ink-engine/preprocess: Stage 2 dedup, zoom decoupling, centroid merge & landing fix', () => {
-  it('decouples dedup threshold from viewport zoom by default while supporting coupled A/B mode', () => {
+  it('keeps dedup threshold screen-uniform across zoom by default (decoupleZoom=true) while supporting sheet-locked mode', () => {
     const baseAt1 = resolvePreprocessDedupThreshold(desktopProfile, null, { scale: 1.0, decoupleZoom: true, enableDedup: true });
-    const decoupledZoomIn = resolvePreprocessDedupThreshold(desktopProfile, null, { scale: 3.0, decoupleZoom: true, enableDedup: true });
-    const decoupledZoomOut = resolvePreprocessDedupThreshold(desktopProfile, null, { scale: 0.4, decoupleZoom: true, enableDedup: true });
+    const uniformZoomIn = resolvePreprocessDedupThreshold(desktopProfile, null, { scale: 3.0, decoupleZoom: true, enableDedup: true });
+    const uniformZoomOut = resolvePreprocessDedupThreshold(desktopProfile, null, { scale: 0.4, decoupleZoom: true, enableDedup: true });
 
-    assert.equal(decoupledZoomIn, baseAt1, 'zoom-in must not shrink page dedup threshold when decoupleZoom=true');
-    assert.equal(decoupledZoomOut, baseAt1, 'zoom-out must not lose page resolution when decoupleZoom=true');
+    assert.ok(uniformZoomIn < baseAt1, 'screen-uniform zoom-in scales document dedup threshold down as 1/scale');
+    assert.ok(uniformZoomOut > baseAt1, 'screen-uniform zoom-out scales document dedup threshold up as 1/scale');
+    assert.ok(Math.abs(uniformZoomIn * 3.0 - baseAt1) < 0.005, 'screen-space dedup at 3x matches 1x');
+    assert.ok(Math.abs(uniformZoomOut * 0.4 - baseAt1) < 0.005, 'screen-space dedup at 0.4x matches 1x');
 
-    const coupledZoomIn = resolvePreprocessDedupThreshold(desktopProfile, null, { scale: 3.0, decoupleZoom: false, enableDedup: true });
-    const coupledZoomOut = resolvePreprocessDedupThreshold(desktopProfile, null, { scale: 0.4, decoupleZoom: false, enableDedup: true });
-    assert.ok(coupledZoomIn < baseAt1);
-    assert.ok(coupledZoomOut > baseAt1);
+    const sheetLockedAt1 = resolvePreprocessDedupThreshold(desktopProfile, null, { scale: 1.0, decoupleZoom: false, enableDedup: true });
+    const sheetLockedZoomIn = resolvePreprocessDedupThreshold(desktopProfile, null, { scale: 3.0, decoupleZoom: false, enableDedup: true });
+    const sheetLockedZoomOut = resolvePreprocessDedupThreshold(desktopProfile, null, { scale: 0.4, decoupleZoom: false, enableDedup: true });
+    assert.equal(sheetLockedZoomIn, sheetLockedAt1, 'sheet-locked mode keeps doc dedup threshold constant across zoom-in');
+    assert.equal(sheetLockedZoomOut, sheetLockedAt1, 'sheet-locked mode keeps doc dedup threshold constant across zoom-out');
 
     assert.equal(resolvePreprocessDedupThreshold(desktopProfile, null, { scale: 1.0, enableDedup: false }), 0);
   });
@@ -72,7 +75,7 @@ describe('ink-engine/preprocess: Stage 2 dedup, zoom decoupling, centroid merge 
     assert.equal(anchor.x, 50, 'anchor must remain immutable');
   });
 
-  it('applies landing hook fix only when enableLandingFix is true and stabilization >= 0.5%', () => {
+  it('applies landing hook fix with zoom-scaled physical radius when enableLandingFix is true', () => {
     const makeHookPts = () => [
       { x: 100, y: 100, pressure: 0.2 },
       { x: 101.2, y: 100, pressure: 0.45 },
@@ -90,6 +93,15 @@ describe('ink-engine/preprocess: Stage 2 dedup, zoom decoupling, centroid merge 
     assert.equal(applyLandingHookFix(activePts, iosProfile, 0.30, { enableLandingFix: true }), true);
     assert.notEqual(activePts[0].x, 100);
     assert.equal(activePts[0].pressure, 0.45);
+
+    // Same 1.2 screen px lateral hook at 400% zoom = 0.3 doc px -> should fix identically at 400% screen scale
+    const zoom4xHookPts = [
+      { x: 100, y: 100, pressure: 0.2 },
+      { x: 100.3, y: 100, pressure: 0.45 },
+      { x: 100.2, y: 102, pressure: 0.5 }
+    ];
+    assert.equal(applyLandingHookFix(zoom4xHookPts, iosProfile, 0.30, { enableLandingFix: true, scale: 4.0, decoupleZoom: true }), true);
+    assert.notEqual(zoom4xHookPts[0].x, 100);
   });
 
   it('scales dedup distance proportionally with physicalDensityRatio so sample spacing matches physical mm', () => {

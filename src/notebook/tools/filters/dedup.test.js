@@ -10,21 +10,21 @@ import {
 import { desktopProfile, iosProfile } from '../../platform/profiles/index.js';
 
 describe('filters/dedup: zoom-aware distance across zoom-in/out + hard overlap & centroid merge', () => {
-  it('scales dedup distance inversely across both zoom-in and zoom-out', () => {
+  it('scales dedup distance inversely across zoom so physical screen step remains constant', () => {
     const deskStd = getZoomAwareDedupMinDistPx(desktopProfile, { refreshTier: 'standard', scale: 1.0 });
     const deskPromo = getZoomAwareDedupMinDistPx(desktopProfile, { refreshTier: 'promotion', scale: 1.0 });
     const deskZoom2 = getZoomAwareDedupMinDistPx(desktopProfile, { refreshTier: 'standard', scale: 2.0 });
     const deskZoomOut05 = getZoomAwareDedupMinDistPx(desktopProfile, { refreshTier: 'standard', scale: 0.5 });
     const deskZoomOut025 = getZoomAwareDedupMinDistPx(desktopProfile, { refreshTier: 'standard', scale: 0.25 });
 
-    assert.ok(deskStd >= 0.12 && deskStd <= 0.68, `deskStd=${deskStd}`);
+    assert.ok(deskStd >= 0.32 && deskStd <= 1.60, `deskStd=${deskStd}`);
     assert.ok(deskPromo < deskStd, 'promotion 120/240Hz tier lowers dedup threshold');
-    assert.ok(deskZoom2 < deskStd, 'zooming in reduces page-coord minDist proportionally');
-    assert.ok(deskZoomOut05 > deskStd, `zooming out (0.5x) increases page-coord minDist proportionally (got ${deskZoomOut05} vs ${deskStd})`);
-    assert.ok(deskZoomOut025 >= deskZoomOut05 && deskZoomOut025 <= 1.65, `zoom-out ceiling must stay bounded <= 1.65 (got ${deskZoomOut025})`);
+    assert.ok(Math.abs(deskZoom2 * 2.0 - deskStd) < 1e-6, 'zooming in 2x halves page minDist to preserve screen px');
+    assert.ok(Math.abs(deskZoomOut05 * 0.5 - deskStd) < 1e-6, `zoom-out 0.5x doubles page minDist (got ${deskZoomOut05} vs ${deskStd})`);
+    assert.ok(Math.abs(deskZoomOut025 * 0.25 - deskStd) < 1e-6, `zoom-out 0.25x scales page minDist 4x (got ${deskZoomOut025} vs ${deskStd})`);
 
     const iosPromo = getZoomAwareDedupMinDistPx(iosProfile, { refreshTier: 'promotion', scale: 1.0 });
-    assert.ok(iosPromo >= 0.12 && iosPromo <= 0.68);
+    assert.ok(iosPromo >= 0.32 && iosPromo <= 1.60);
     assert.equal(getZoomAwareDedupMinDistPx({ input: { dedupCoalescedMinDistPx: 0 } }), 0);
   });
 

@@ -66,7 +66,8 @@ export function shouldOffloadPostSmoothing(stroke, {
     diagEnabled &&
     hasSlowDesktopPenDiagonal(stroke.points, platformFamily, {
       enableDiagonalWobbleFilter: diagEnabled,
-      physicalDensityRatio
+      physicalDensityRatio,
+      captureScale: stroke.captureScale || 1.0
     });
   if (!(smoothness > 0.005) && !hasZoomOutCapture && !needsZeroDiagWobble) return false;
   return Boolean(isWorkerAvailable);

@@ -87,18 +87,20 @@ export function compactStrokePointsPostWrite(points, {
   pressureTol = DEFAULT_POST_COMPACTION_PRESSURE_TOL,
   tiltTolDeg = DEFAULT_POST_COMPACTION_TILT_TOL_DEG,
   maxSpanPx = DEFAULT_POST_COMPACTION_MAX_SPAN_PX,
-  minPoints = 6
+  minPoints = 6,
+  captureScale = 1.0
 } = {}) {
   if (!Array.isArray(points) || points.length < minPoints) {
     return points;
   }
 
+  const cs = (Number.isFinite(captureScale) && captureScale > 1.0) ? captureScale : 1.0;
   const n = points.length;
   const cfg = {
-    posTolPx: Math.max(0.02, posTolPx),
+    posTolPx: Math.max(0.02, posTolPx / cs),
     pressureTol: Math.max(0.002, pressureTol),
     tiltTolDeg: Math.max(0.2, tiltTolDeg),
-    maxSpanPx: Math.max(4, maxSpanPx)
+    maxSpanPx: Math.max(4, maxSpanPx / cs)
   };
 
   const out = [points[0]];

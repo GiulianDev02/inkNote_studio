@@ -10,7 +10,7 @@ export const DEFAULT_HD_MAX_DPR = 6.0;
 export const DEFAULT_HD_MAX_PIXELS = 4_500_000;
 export const DEFAULT_HD_MAX_DIM = 2800;
 export const DEFAULT_HD_BUFFER_RATIO = 0.22;
-export const DEFAULT_HD_TRIGGER_RATIO = 1.25;
+export const DEFAULT_HD_TRIGGER_RATIO = 1.04;
 
 /**
  * Calcola il rettangolo visibile di una pagina in coordinate pagina [0..pageWidth, 0..pageHeight].
@@ -67,7 +67,7 @@ export function computeHdZoomSpec({
   bufferRatio = DEFAULT_HD_BUFFER_RATIO,
   triggerRatio = DEFAULT_HD_TRIGGER_RATIO
 }) {
-  if (!(scale > 1.25)) return null;
+  if (!(scale > 1.02)) return null;
   const effDeviceDpr = Math.max(1, Number.isFinite(deviceDpr) ? deviceDpr : 1);
   const effBaseDpr = Math.max(1, Number.isFinite(basePageDpr) ? basePageDpr : effDeviceDpr);
   const idealDpr = effDeviceDpr * scale;
@@ -91,9 +91,9 @@ export function computeHdZoomSpec({
   const dimCap = maxDim / Math.max(w, h);
   const areaCap = Math.sqrt(maxPixels / (w * h));
   dpr = Math.min(dpr, dimCap, areaCap);
-  dpr = Math.floor(dpr * 100) / 100;
+  dpr = Math.floor(dpr * 100 + 1e-6) / 100;
 
-  if (!(dpr > effBaseDpr * 1.08)) return null;
+  if (!(dpr > effBaseDpr * 1.04)) return null;
 
   const pxW = Math.max(1, Math.round(w * dpr));
   const pxH = Math.max(1, Math.round(h * dpr));

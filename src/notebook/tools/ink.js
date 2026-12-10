@@ -223,9 +223,7 @@ export function beginInkStroke(point, pageData = null, rawEvent = null) {
     pressureSmoothing: state.pressureSmoothing ?? 0,
     smoothing: state.smoothing,
     smoothingAlgorithm: state.smoothingAlgorithm || 'auto',
-    captureScale: startPipelineCfg.decoupleZoom !== false
-      ? Math.min(1.0, viewport.scale || 1.0)
-      : (viewport.scale || 1.0),
+    captureScale: viewport.scale || 1.0,
     inkParams: cloneInkParams(startInkParams),
     startTime: now,
     _lastMoveTime: now,
@@ -447,7 +445,7 @@ export function moveInkStroke(pageData, e) {
     const hasVisibleBridge = bridgePoints.length > 0 &&
       latestStrokePt &&
       (bridgePoints.length >= 2 ||
-        fastHypot(bridgePoints[bridgePoints.length - 1].x - latestStrokePt.x, bridgePoints[bridgePoints.length - 1].y - latestStrokePt.y) >= 0.75);
+        fastHypot(bridgePoints[bridgePoints.length - 1].x - latestStrokePt.x, bridgePoints[bridgePoints.length - 1].y - latestStrokePt.y) >= (0.75 / Math.max(0.5, viewport.scale || 1.0)));
     const activeHoverSeed = (stroke.points.length < 3 && pipelineCfg.enableHoverPrediction && stroke._hoverPredSeed)
       ? stroke._hoverPredSeed
       : null;
@@ -531,7 +529,9 @@ export function endInkStroke(pageData) {
     snapped,
     enablePostCompaction: pipelineCfg.enablePostCompaction
   })) {
-    const compactedPts = compactStrokePointsPostWrite(pts);
+    const compactedPts = compactStrokePointsPostWrite(pts, {
+      captureScale: stroke.captureScale || 1.0
+    });
     if (compactedPts !== pts) {
       stroke.points = compactedPts;
       pts = compactedPts;
@@ -543,7 +543,10 @@ export function endInkStroke(pageData) {
     snapped,
     smoothness: getStrokeSmoothness(stroke),
     isWorkerAvailable: isSmoothWorkerAvailable(),
-    enablePostSmoothing: pipelineCfg.enablePostSmoothing
+    enablePostSmoothing: pipelineCfg.enablePostSmoothing,
+    enableDiagonalWobbleFilter: pipelineCfg.enableDiagonalWobbleFilter,
+    platformFamily: state.platform?.family,
+    physicalDensityRatio: state.platform?.physicalDensityRatio ?? null
   });
 
   if (shouldOffloadSmooth) {
