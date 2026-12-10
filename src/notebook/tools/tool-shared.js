@@ -494,6 +494,12 @@ on('settings:changed', ({ settings }) => {
   }
 });
 
+on('settings:changed', ({ settings }) => {
+  if (settings && !settings.delegatedInk) {
+    clearDelegatedInkPresenter();
+  }
+});
+
 export {
   pushPointsToBatch,
   getPendingBatchPoints,

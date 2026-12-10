@@ -279,6 +279,31 @@
         </div>
 
         <div class="rounded-xl border border-slate-200 dark:border-slate-700/80 bg-slate-50/70 dark:bg-slate-800/40 p-3 space-y-2.5">
+          <label class="flex items-start gap-2.5 cursor-pointer">
+            <input type="checkbox" id="showPenCursorCheck" checked
+                   class="mt-0.5 shrink-0">
+            <span>
+              <span class="block font-semibold text-slate-800 dark:text-slate-200">Pallino puntatore della penna</span>
+              <span class="block text-[10px] text-slate-500 dark:text-slate-400 mt-0.5 leading-relaxed">
+                Mostra un pallino proporzionale allo spessore quando la punta è in hover sopra il foglio. Scompare automaticamente a contatto e appena alzata la penna.
+              </span>
+            </span>
+          </label>
+
+          <label class="flex items-start gap-2.5 cursor-pointer pt-2 border-t border-slate-200/80 dark:border-slate-700/60">
+            <input type="checkbox" id="delegatedInkCheck"
+                   class="mt-0.5 shrink-0">
+            <span>
+              <span class="block font-semibold text-slate-800 dark:text-slate-200">Inchiostro delegato di sistema (bassa latenza)</span>
+              <span class="block text-[10px] text-slate-500 dark:text-slate-400 mt-0.5 leading-relaxed">
+                Usa la predizione hardware diretta del browser/OS per penna e stilografica anche con filtri attivi. Può mostrare un lieve scarto visivo rispetto ai filtri di stabilizzazione.
+              </span>
+              <span id="delegatedInkSupportHint" class="block text-[10px] text-slate-400 dark:text-slate-500 mt-0.5"></span>
+            </span>
+          </label>
+        </div>
+
+        <div class="rounded-xl border border-slate-200 dark:border-slate-700/80 bg-slate-50/70 dark:bg-slate-800/40 p-3 space-y-2.5">
           <div>
             <span class="block font-semibold text-slate-800 dark:text-slate-200">Moduli pipeline di scrittura (A/B test)</span>
             <span class="block text-[10px] text-slate-500 dark:text-slate-400 mt-0.5 leading-relaxed">

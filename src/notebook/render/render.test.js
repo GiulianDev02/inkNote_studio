@@ -9,7 +9,6 @@ import {
   clearTileCache
 } from '../ink-engine/tile-cache.js';
 import {
-  drawStrokeWithCache,
   redrawPageCanvas,
   redrawPageRegion,
   redrawSingleStrokeDirtyRect
@@ -65,18 +64,11 @@ function createMockMainCtx() {
 }
 
 describe('tile-cache & skipCacheBuild', () => {
-  it('draws via renderFullStroke without allocating _cacheCanvas when skipCacheBuild=true and reuses cached tiles', () => {
+  it('reuses cached tiles and falls back to transient vector rendering without legacy _cacheCanvas when skipCacheBuild=true', () => {
     const prevShowRuled = state.paperType;
     clearTileCache();
     try {
-      const ctx = createMockMainCtx();
       const uncachedStroke = { tool: 'pen', size: 3, color: '#000000', opacity: 1, smoothing: 0, points: makePoints(16, 300, 80) };
-
-      drawStrokeWithCache(ctx, uncachedStroke, 1, false, false, 1, true);
-      assert.equal(uncachedStroke._cacheCanvas ?? null, null, 'skipCacheBuild must not build _cacheCanvas on main thread');
-      assert.ok(uncachedStroke._renderVectorsCache, 'renderFullStroke still populates _renderVectorsCache');
-      assert.ok(ctx.ops.includes('fill') || ctx.ops.includes('stroke'));
-      assert.equal(ctx.ops.includes('drawImage'), false);
 
       // Install a cached tile (0,0) covering cachedStroke, while uncachedStroke sits in uncached tile (1,0)
       const cachedStroke = { tool: 'pen', size: 3, color: '#000000', opacity: 1, smoothing: 0, points: makePoints(16, 20, 80) };

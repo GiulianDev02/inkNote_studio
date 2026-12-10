@@ -1,5 +1,11 @@
 # InkNote Studio — Changelog
 
+## v0.6.5 — 2026-12-10
+- **Risoluzione del foglio stabile e molto meno consumo di memoria**: i fogli mantengono ora la risoluzione ottimale dello schermo senza ricostruire le superfici ad ogni piccolo cambio di zoom, eliminando la vecchia cache ridondante dei singoli tratti e liberando molta memoria RAM e grafica.
+- **Adattamento automatico al dispositivo all'avvio**: all'apertura dell'app il taccuino calibra automaticamente memoria disponibile, numero di pagine pronte in cache e dettaglio dell'ingrandimento in base alle capacità del PC o tablet, garantendo fluidità anche sui dispositivi meno recenti.
+- **Scorrimento e vista panoramica senza scatti**: eliminati i ricalcoli ripetitivi al termine di ogni scorrimento e ridotti gli aggiornamenti nella vista d'insieme, così spostarsi tra le pagine è immediato e leggero.
+- **Foglio bloccato quando la penna è vicina**: avvicinando la punta della stilo al foglio si bloccano automaticamente scorrimento e zoom con dita o trackpad, evitando movimenti accidentali mentre si inizia o si sta per scrivere.
+
 ## v0.6.4 — 2026-12-10
 - **Panoramica fluida anche con molte pagine**: riducendo molto lo zoom, tutte le pagine del taccuino vengono ora mostrate insieme su un'unica vista leggera e nitida senza schermate nere o ritardi al ritorno allo zoom normale.
 - **Scrittura nitida e coerente a ogni ingrandimento**: scrivere al 100% di zoom o più vicino mantiene la stessa precisione e qualità grafica del tratto, con una resa più pulita dei fogli anche su schermi standard.

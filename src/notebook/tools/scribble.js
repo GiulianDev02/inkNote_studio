@@ -7,7 +7,6 @@ import { sliderToBaseSize } from '../render/canvas-helpers.js';
 import { fastHypot } from '../../shared/core/helpers.js';
 import { redrawPageCanvas } from '../render/render.js';
 import { clearOverlay, markOverlayDirty } from '../render/canvas-overlay.js';
-import { invalidateStrokeBitmap } from '../render/stroke-cache.js';
 import { invalidateTilesForStroke } from '../ink-engine/tile-cache.js';
 import { querySpatialIndicesForRect, invalidateSpatialIndex } from '../ink-engine/spatial-index.js';
 import { getRawStrokeBBox, invalidateStrokeBBox, mergeDirtyBBox } from '../render/stroke-geometry.js';
@@ -371,7 +370,6 @@ export function finalizeScribble(pageData) {
   const dirtyRect = _computeStrokesDirtyRect(Array.from(affected));
   if (targets.length > 0) {
     for (const t of targets) {
-      invalidateStrokeBitmap(t);
       invalidateTilesForStroke(pageData, t);
       invalidateStrokeBBox(t);
     }

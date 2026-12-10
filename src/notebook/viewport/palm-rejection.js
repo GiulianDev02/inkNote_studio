@@ -8,9 +8,9 @@
 export const PALM_CONTACT_SIZE_IOS = 100;
 export const PALM_CONTACT_SIZE_DEFAULT = 60;
 
-export const PEN_CONTACT_GRACE_MS = 120;
-export const PEN_LEAVE_GRACE_MS = 100;
-export const PEN_HOVER_TIMEOUT_MS = 250;
+export const PEN_CONTACT_GRACE_MS = 160;
+export const PEN_LEAVE_GRACE_MS = 180;
+export const PEN_HOVER_TIMEOUT_MS = 1500;
 
 export const PAN_START_THRESHOLD_PX = 6;
 export const PINCH_MIN_INITIAL_DIST = 30;
@@ -179,14 +179,13 @@ export function createPalmRejectionTracker({ isIOS = false } = {}) {
   }
 
   function evaluateTouchDown(contact, { now, palmRejection, isDrawing }) {
-    if (palmRejection) {
-      if (isDrawing || isPenBlockingTouches(now)) {
-        return { allow: false, reason: 'pen-active' };
-      }
-      if (isPalmContact(contact, isIOS)) {
-        blockGesturesUntil(now + PALM_CONTACT_COOLDOWN_MS);
-        return { allow: false, reason: 'palm-contact' };
-      }
+    if (isDrawing || isPenBlockingTouches(now)) {
+      return { allow: false, reason: 'pen-active' };
+    }
+
+    if (palmRejection && isPalmContact(contact, isIOS)) {
+      blockGesturesUntil(now + PALM_CONTACT_COOLDOWN_MS);
+      return { allow: false, reason: 'palm-contact' };
     }
 
     if (isGestureBlocked(now)) {

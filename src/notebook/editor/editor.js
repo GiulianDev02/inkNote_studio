@@ -33,7 +33,6 @@ import {
 import { invalidateStrokeRect } from '../tools/pointer-utils.js';
 import { pagePool } from './page-pool.js';
 import { overviewCompositor } from './overview-compositor.js';
-import { clearStrokeCache } from '../render/stroke-cache.js';
 import { clearTileCache } from '../ink-engine/tile-cache.js';
 import {
   refreshPageCounter, setDockDrawingHidden,
@@ -152,7 +151,6 @@ function _resetEditorWorkspace({ keepNotebook = false } = {}) {
   clearSelection({ dismissPinnedPaste: true });
   overviewCompositor.reset();
   pagePool.reset();
-  clearStrokeCache();
   clearTileCache();
   const container = document.getElementById('canvasContainer');
   if (container) container.innerHTML = '';

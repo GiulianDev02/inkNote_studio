@@ -334,20 +334,37 @@ describe('tile-cache & tile-renderer', () => {
     assert.equal(fallbackMid.inkBitmap, lod2Bmp);
     assert.equal(getCachedTile(pageData, 0, 0, 1.0, false, { allowFallbackDpr: false }), null);
 
-    // Fill cache to force eviction under 'low' budget: lod0 overview survives while lod2 entries evict
+    // Fill cache to force eviction under 'low' budget: untouched old lod0 evicts normally via LRU;
+    // touching a lod0 tile moves it to MRU so it survives churn until it ages out.
+    const touchedLod0Bmp = makeBitmap(128, 128);
+    const touchedPage = { pageId: 'lod-touched-p', strokes: [makeStroke(20, 20, 80, 80)] };
+    const touchedTok = getTileRevisionTokens(touchedPage, 0, 0);
+    installCachedTile(touchedPage, {
+      tx: 0, ty: 0, x: 0, y: 0, w: 256, h: 256,
+      dpr: TILE_LOD_OVERVIEW_DPR, inkDark: false,
+      pageRev: touchedTok.pageRev, tileRev: touchedTok.tileRev,
+      inkBitmap: touchedLod0Bmp
+    }, 'low');
+
     const { maxEntries } = getTileCacheBudget('low');
-    for (let i = 0; i < maxEntries + 2; i++) {
+    for (let i = 0; i < maxEntries; i++) {
+      if (i === 5) {
+        // Touch touchedLod0Bmp mid-churn so it moves to MRU
+        assert.equal(getCachedTile(touchedPage, 0, 0, 0.5, false).inkBitmap, touchedLod0Bmp);
+      }
       const p = { pageId: `lod-filler-${i}`, strokes: [makeStroke(10, 10, 40, 40)] };
       const t = getTileRevisionTokens(p, 0, 0);
       installCachedTile(p, {
         tx: 0, ty: 0, x: 0, y: 0, w: 256, h: 256,
-        dpr: 2.0, inkDark: false,
+        dpr: 1.0, inkDark: false,
         pageRev: t.pageRev, tileRev: t.tileRev,
         inkBitmap: makeBitmap(256, 256)
       }, 'low');
     }
-    assert.equal(lod0Bmp.closed, false, 'lod0 overview tile should be retained across lod2 LRU churn');
-    assert.equal(lod2Bmp.closed, true, 'lod2 tile should evict before lod0');
+    // Untouched lod0Bmp and lod2Bmp were oldest in LRU and evicted cleanly
+    assert.equal(lod0Bmp.closed, true, 'untouched old lod0 tile rotates out normally via LRU');
+    assert.equal(lod2Bmp.closed, true, 'old lod2 tile evicts normally via LRU');
+    assert.equal(touchedLod0Bmp.closed, false, 'recently touched lod0 tile stays warm in MRU');
 
     // Empty source entry builds empty lod0 without allocating surfaces
     const emptyEntry = buildLod0EntryFromSource(pageData, {

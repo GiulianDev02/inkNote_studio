@@ -404,7 +404,7 @@ export function scheduleResolutionRefresh() {
   const delay = (viewport.scale || 1) < 0.85 ? 120 : 180;
   _resolutionRefreshTimer = setTimeout(() => {
     _resolutionRefreshTimer = null;
-    refreshCanvasResolution(true);
+    refreshCanvasResolution(false);
   }, delay);
 }
 

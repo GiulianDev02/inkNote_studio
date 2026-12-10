@@ -33,7 +33,7 @@ import {
   releaseCanvasSurface,
   canvasSurfaceToPngBytes
 } from '../render/canvas-factory.js';
-import { serializeStrokeForRenderWorker } from '../render/stroke-bitmap-core.js';
+import { serializeStrokeForRenderWorker } from '../ink-engine/tile-renderer.js';
 
 export const PDF_WIDTH = 595.28;   // A4 width in pt
 export const PDF_HEIGHT = 841.89;  // A4 height in pt

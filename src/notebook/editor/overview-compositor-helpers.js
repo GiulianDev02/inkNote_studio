@@ -20,3 +20,14 @@ export function shouldUseOverviewCompositor({
   if (hasSelection) return false;
   return Number.isFinite(scale) && scale > 0 && scale < OVERVIEW_ZOOM_THRESHOLD;
 }
+
+export function shouldScheduleOverviewWorkerJob(trackerMap, page, { pageRev, inkDark, jobGen }) {
+  if (!trackerMap || !page) return false;
+  const prev = trackerMap.get(page);
+  if (prev && prev.pageRev === pageRev && prev.inkDark === !!inkDark && prev.jobGen === jobGen) {
+    return false;
+  }
+  trackerMap.set(page, { pageRev, inkDark: !!inkDark, jobGen });
+  return true;
+}
+

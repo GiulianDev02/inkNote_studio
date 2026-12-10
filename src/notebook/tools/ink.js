@@ -39,7 +39,6 @@ import {
   invalidateStrokePacked,
   setNonEnumerable
 } from '../render/stroke-geometry.js';
-import { invalidateStrokeBitmap } from '../render/stroke-cache.js';
 import { invalidatePageTiles, invalidateTilesForStroke } from '../ink-engine/tile-cache.js';
 import { doesDirtyRectOverlapOtherStrokes, invalidateSpatialIndex } from '../ink-engine/spatial-index.js';
 import {
@@ -578,7 +577,6 @@ export function endInkStroke(pageData) {
           points: res.points
         });
         if (_didPostSmoothChangePoints(stroke.points, res.points)) {
-          invalidateStrokeBitmap(stroke);
           invalidateStrokePacked(stroke);
           invalidateStrokeRenderVectors(stroke);
           invalidateSpatialIndex(pageData);

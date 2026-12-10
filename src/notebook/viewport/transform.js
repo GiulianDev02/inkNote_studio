@@ -136,7 +136,9 @@ export function applyTransform(animate = false) {
   container.style.transform = `translate(${viewport.x}px, ${viewport.y}px) scale(${viewport.scale})`;
   const zoomText = document.getElementById('zoomText');
   if (zoomText) zoomText.innerText = `${Math.round(viewport.scale * 100)}%`;
-  overviewCompositor.scheduleRender();
+  if (overviewCompositor.isActive() || overviewCompositor._active) {
+    overviewCompositor.scheduleRender();
+  }
   if (_viewportChangeHandler) _viewportChangeHandler();
 }
 

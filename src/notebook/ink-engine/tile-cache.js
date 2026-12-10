@@ -9,6 +9,7 @@
 import { getRawStrokeBBox, setNonEnumerable } from '../render/stroke-geometry.js';
 import { PAGE_WIDTH, PAGE_HEIGHT, sliderToBaseSize } from '../render/canvas-helpers.js';
 import { createCanvasSurface, releaseCanvasSurface } from '../render/canvas-factory.js';
+import { getTierPipelineConfig } from '../platform/profiles/capabilities.js';
 import {
   TILE_SIZE,
   TILE_LOD_BANDS,
@@ -20,9 +21,9 @@ import {
 } from './tile-math.js';
 
 const TILE_BUDGETS = Object.freeze({
-  low: Object.freeze({ maxEntries: 140, maxPixels: 20_000_000 }),
-  balanced: Object.freeze({ maxEntries: 260, maxPixels: 40_000_000 }),
-  high: Object.freeze({ maxEntries: 420, maxPixels: 64_000_000 })
+  low: Object.freeze(getTierPipelineConfig({ perfTier: 'low' }).tileBudget),
+  balanced: Object.freeze(getTierPipelineConfig({ perfTier: 'balanced' }).tileBudget),
+  high: Object.freeze(getTierPipelineConfig({ perfTier: 'high' }).tileBudget)
 });
 
 const _pageFallbackIds = new WeakMap();
@@ -70,14 +71,7 @@ export function getTileCacheBudget(perfTier = 'balanced') {
 }
 
 function _pickEvictionKey() {
-  let fallbackKey = null;
-  for (const [k, entry] of _cache.entries()) {
-    if (!fallbackKey) fallbackKey = k;
-    if (entry?.lodBand !== 'lod0') {
-      return k;
-    }
-  }
-  return fallbackKey;
+  return _cache.keys().next().value || null;
 }
 
 function _evictToBudget(incomingPixels, perfTier = 'balanced') {

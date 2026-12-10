@@ -357,13 +357,19 @@ export function setupViewportGestures() {
     if (_isPenEvent(e)) {
       const now = performance.now();
       _palmTracker.onPenEnter(now);
+      _cancelMomentum();
       _rollbackOnPenArrival(now);
     }
   }, { capture: true, passive: true });
 
   viewportEl.addEventListener('pointermove', (e) => {
     if (_isPenEvent(e)) {
-      _palmTracker.onPenHoverMove(performance.now());
+      const now = performance.now();
+      _palmTracker.onPenHoverMove(now);
+      _cancelMomentum();
+      if (viewport.isPanning || viewport.isPinching) {
+        _rollbackOnPenArrival(now);
+      }
     }
   }, { capture: true, passive: true });
 
@@ -566,6 +572,12 @@ export function setupViewportGestures() {
   const onPointerMove = (e) => {
     if (_isPenEvent(e)) return;
     const now = performance.now();
+    if (state.isDrawing || _palmTracker.isPenBlockingTouches(now)) {
+      _cancelMomentum();
+      _rollbackOnPenArrival(now);
+      _clearTouchPointers(viewportEl);
+      return;
+    }
     if (_palmTracker.isGestureBlocked(now)) return;
 
     const ptr = viewport.activePointers.get(e.pointerId);
@@ -782,6 +794,12 @@ export function setupViewportGestures() {
   // ----------------------------------------------------------
   viewportEl.addEventListener('wheel', (e) => {
     e.preventDefault();
+    const now = performance.now();
+    if (state.isDrawing || _palmTracker.isPenBlockingTouches(now)) {
+      _cancelTouchLongPress();
+      _cancelMomentum();
+      return;
+    }
     _cancelTouchLongPress();
     hideSelectionStylePopover();
     hidePasteContextMenu();

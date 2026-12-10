@@ -10,7 +10,6 @@
 
 import { state } from '../../shared/core/state.js';
 import { PAGE_WIDTH, sliderToBaseSize } from '../render/canvas-helpers.js';
-import { invalidateStrokeBitmap } from '../render/stroke-cache.js';
 import { invalidatePageTiles } from '../ink-engine/tile-cache.js';
 import { querySpatialIndicesForRect, invalidateSpatialIndex } from '../ink-engine/spatial-index.js';
 import { getRawStrokeBBox, invalidateStrokeBBox, mergeDirtyBBox } from '../render/stroke-geometry.js';
@@ -436,7 +435,6 @@ function performEraserBatch(pageData, points) {
   if (anyChanged) {
     _eraserGestureModified = true;
     modified.forEach(s => {
-      invalidateStrokeBitmap(s);
       invalidateStrokeBBox(s);
     });
     invalidateSpatialIndex(pageData);

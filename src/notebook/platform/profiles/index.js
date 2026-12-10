@@ -40,12 +40,37 @@ export function getDeviceProfile(familyOrPlatform = 'desktop') {
   return PROFILES[key] || desktopProfile;
 }
 
+import {
+  createPenCapabilityTracker,
+  classifyPressureResolution,
+  classifyDevicePerfTier,
+  resolveStartupDevicePerfTier,
+  getTierPipelineConfig,
+  getAdaptiveDedupMinDistPx,
+  getAdaptiveSampleBudget,
+  mergeLocalCentroidPoint,
+  getAdaptivePressureTauMs,
+  getAdaptivePredictionDpr,
+  getAdaptiveSegmentSteps
+} from './capabilities.js';
+
+let _startupPerfTier = resolveStartupDevicePerfTier();
+
 /**
- * Inizializza il profilo attivo allo startup (e lo restituisce).
+ * Inizializza il profilo attivo allo startup (e calcola una sola volta il tier dispositivo).
  */
 export function initDeviceProfile(platformState) {
   _activeProfile = getDeviceProfile(platformState);
+  _startupPerfTier = resolveStartupDevicePerfTier({
+    deviceDpr: platformState?.dpr,
+    family: _activeProfile.family
+  });
+  _penCapabilityTracker.getSnapshot({ force: true });
   return _activeProfile;
+}
+
+export function getStartupDevicePerfTier() {
+  return _startupPerfTier;
 }
 
 /**
@@ -59,19 +84,9 @@ export function getActiveDeviceProfile(familyOrPlatform) {
   return _activeProfile;
 }
 
-import {
-  createPenCapabilityTracker,
-  classifyPressureResolution,
-  classifyDevicePerfTier,
-  getAdaptiveDedupMinDistPx,
-  getAdaptiveSampleBudget,
-  mergeLocalCentroidPoint,
-  getAdaptivePressureTauMs,
-  getAdaptivePredictionDpr,
-  getAdaptiveSegmentSteps
-} from './capabilities.js';
-
-const _penCapabilityTracker = createPenCapabilityTracker();
+const _penCapabilityTracker = createPenCapabilityTracker({
+  getPerfTier: () => _startupPerfTier
+});
 
 export function recordPenCapabilityEvent(e) {
   return _penCapabilityTracker.recordPointerEvent(e);
@@ -92,6 +107,8 @@ export {
   createPenCapabilityTracker,
   classifyPressureResolution,
   classifyDevicePerfTier,
+  resolveStartupDevicePerfTier,
+  getTierPipelineConfig,
   getAdaptiveDedupMinDistPx,
   getAdaptiveSampleBudget,
   mergeLocalCentroidPoint,

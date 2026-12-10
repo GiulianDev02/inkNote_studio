@@ -12,7 +12,18 @@ import {
 const PAGE_W = 794;
 const PAGE_H = 1123;
 
-test('computeHdZoomSpec returns null at <=150% when basePageDpr already covers screen DPR', () => {
+test('computeHdZoomSpec returns null at <=125% on 1x screens and <=150% when basePageDpr covers screen DPR', () => {
+  const at125 = computeHdZoomSpec({
+    pageRect: { left: 100, top: 50, right: 1092.5, bottom: 1453.75, width: 992.5, height: 1403.75 },
+    vpRect: { left: 0, top: 0, right: 1280, bottom: 840 },
+    pageWidth: PAGE_W,
+    pageHeight: PAGE_H,
+    scale: 1.25,
+    deviceDpr: 1.0,
+    basePageDpr: 1.0
+  });
+  assert.equal(at125, null);
+
   const spec = computeHdZoomSpec({
     pageRect: { left: 100, top: 50, right: 1291, bottom: 1734.5, width: 1191, height: 1684.5 },
     vpRect: { left: 0, top: 0, right: 1280, bottom: 840 },

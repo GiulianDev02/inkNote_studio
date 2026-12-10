@@ -7,9 +7,13 @@
  * @see features/tools/dispatcher.js — forceAssign su pointerdown orfano
  */
 
-import { state, viewport } from '../../shared/core/state.js';
+import { state } from '../../shared/core/state.js';
 import { PAGE_WIDTH, PAGE_HEIGHT, isPaperDark } from '../render/canvas-helpers.js';
-import { getDeviceProfile } from '../platform/profiles/index.js';
+import {
+  getDeviceProfile,
+  getStartupDevicePerfTier,
+  getTierPipelineConfig
+} from '../platform/profiles/index.js';
 import { redrawPageCanvas, redrawPageRegion } from '../render/render.js';
 import { drawPaperBackground } from '../render/paper-background.js';
 import { isWorkerOffscreenSupported } from '../render/canvas-factory.js';
@@ -21,7 +25,6 @@ import { quantizeTileDpr } from '../ink-engine/tile-math.js';
 import { redrawSelectionOverlay, hasLassoSelectionItems } from '../tools/selection/lasso-overlay.js';
 import { getDefaultCanvasCursorForTool } from '../tools/pen-cursor-helpers.js';
 import {
-  ZOOM_OUT_MAX_POOL_SLOTS,
   computePoolTargetDpr,
   computePoolOverlayDpr,
   computeNeededPoolPages
@@ -36,12 +39,19 @@ import {
 import { releasePredictionCanvasForPage } from '../render/prediction.js';
 import { overviewCompositor } from './overview-compositor.js';
 
-const POOL_SIZE = 5;
-const POOL_RADIUS = 2;
 const DEFAULT_MAX_RENDER_DPR = 4;
-const DEFAULT_MAX_ZOOM_DPR_BOOST = 1.3;
 const IOS_MAX_CANVAS_PIXELS = 13_500_000;
 const POOL_FRAME_BUDGET_MS = 10;
+
+function _getTierCfg() {
+  const perfTier = getStartupDevicePerfTier();
+  const deviceDpr = state.platform?.dpr || (typeof window !== 'undefined' ? window.devicePixelRatio : 1) || 1;
+  return getTierPipelineConfig({
+    perfTier,
+    deviceDpr,
+    isIOS: state.platform?.family === 'ios'
+  });
+}
 
 class PageSlot {
   constructor() {
@@ -101,7 +111,8 @@ class PageSlot {
 
 class PageRendererPool {
   constructor() {
-    this.slots = Array.from({ length: POOL_SIZE }, () => new PageSlot());
+    const initialSize = _getTierCfg().poolSize;
+    this.slots = Array.from({ length: initialSize }, () => new PageSlot());
     this._deferredQueue = [];
     this._deferredRaf = null;
     this._deferredForce = false;
@@ -223,7 +234,8 @@ class PageRendererPool {
       slot.dpr = 0;
       slot.overlayDpr = 0;
     }
-    while (this.slots.length > POOL_SIZE) {
+    const targetMinSlots = _getTierCfg().poolSize;
+    while (this.slots.length > targetMinSlots) {
       this._disposeSlotBuffers(this.slots.pop());
     }
   }
@@ -325,14 +337,15 @@ class PageRendererPool {
     const { vpRect, visibleIndices, visibleSet, rectByIndex } = _snapshotViewportGeometry();
     if (visibleIndices.length === 0) return;
 
+    const tierCfg = _getTierCfg();
     const visibleCount = visibleIndices.length;
     const { neededIndices, targetSlotCount } = computeNeededPoolPages({
       totalPages: state.pages.length,
       activeIndex,
       visibleIndices,
-      poolRadius: POOL_RADIUS,
-      minSlots: POOL_SIZE,
-      maxSlots: Math.max(ZOOM_OUT_MAX_POOL_SLOTS, visibleCount)
+      poolRadius: tierCfg.poolRadius,
+      minSlots: tierCfg.poolSize,
+      maxSlots: Math.max(tierCfg.zoomOutMaxSlots, visibleCount)
     });
     const neededSet = new Set(neededIndices);
 
@@ -409,15 +422,16 @@ class PageRendererPool {
     const overviewActive = overviewCompositor.isActive();
     overviewCompositor.syncVisibility({ active: overviewActive });
 
+    const tierCfg = _getTierCfg();
     const { vpRect, visibleIndices, visibleSet, rectByIndex } = _snapshotViewportGeometry();
     const visibleCount = visibleIndices.length;
     const { neededIndices, targetSlotCount } = computeNeededPoolPages({
       totalPages: state.pages.length,
       activeIndex,
       visibleIndices: overviewActive ? [activeIndex] : visibleIndices,
-      poolRadius: overviewActive ? 1 : POOL_RADIUS,
-      minSlots: overviewActive ? 3 : POOL_SIZE,
-      maxSlots: overviewActive ? 3 : Math.max(ZOOM_OUT_MAX_POOL_SLOTS, visibleCount)
+      poolRadius: overviewActive ? 1 : tierCfg.poolRadius,
+      minSlots: overviewActive ? 3 : tierCfg.poolSize,
+      maxSlots: overviewActive ? 3 : Math.max(tierCfg.zoomOutMaxSlots, visibleCount)
     });
     const neededSet = new Set(neededIndices);
 
@@ -614,8 +628,9 @@ function _updateHdZoomForSlot(slot, page, vpRect, opts = {}) {
     Array.isArray(page?.strokes) &&
     page.strokes.length > 0
   ) {
+    const tierCfg = _getTierCfg();
     schedulePageTilesInWorker(page, {
-      targetDpr: quantizeTileDpr(slot.hdRegion.dpr, 5.0),
+      targetDpr: quantizeTileDpr(slot.hdRegion.dpr, tierCfg.hdMaxDpr),
       visibleRect: slot.hdRegion,
       includePrefetchRing: true,
       inkDark: isPaperDark(state.isDarkMode, state.paperColor),
@@ -665,20 +680,13 @@ function isPageVisible(page, cachedVpRect = null, cachedPageRect = null) {
            pRect.bottom < vpRect.top || pRect.top > vpRect.bottom);
 }
 
-function getTargetDpr(page, cachedVpRect = null, opts = null) {
-  const deviceDpr = state.platform.dpr || window.devicePixelRatio || 1;
+function getTargetDpr() {
+  const deviceDpr = state.platform?.dpr || window.devicePixelRatio || 1;
   const rendering = getDeviceProfile(state.platform?.family).rendering;
-  const maxZoomDprBoost = rendering.maxZoomDprBoost != null ? rendering.maxZoomDprBoost : DEFAULT_MAX_ZOOM_DPR_BOOST;
   const maxRenderDpr = rendering.maxRenderDpr != null ? rendering.maxRenderDpr : DEFAULT_MAX_RENDER_DPR;
-  const visible = (opts && typeof opts.visible === 'boolean')
-    ? opts.visible
-    : isPageVisible(page, cachedVpRect, opts?.pageRect || null);
   return computePoolTargetDpr({
     deviceDpr,
-    scale: viewport?.scale || 1,
-    visible,
-    visibleCount: opts?.visibleCount || 1,
-    maxZoomDprBoost,
+    perfTier: getStartupDevicePerfTier(),
     maxRenderDpr,
     isIOS: state.platform?.family === 'ios',
     pageWidth: PAGE_WIDTH,
@@ -693,18 +701,13 @@ function _resizeSlot(slot, page, cachedVpRect = null, opts = {}) {
   const visible = typeof opts.visible === 'boolean'
     ? opts.visible
     : isPageVisible(page, effectiveVpRect, pageRect);
-  const visibleCount = opts.visibleCount || 1;
-  const dpr = getTargetDpr(page, effectiveVpRect, { visible, visibleCount, pageRect });
+  const tierCfg = _getTierCfg();
+  const dpr = getTargetDpr();
   const newW = Math.floor(PAGE_WIDTH * dpr);
   const newH = Math.floor(PAGE_HEIGHT * dpr);
-  const rendering = getDeviceProfile(state.platform?.family).rendering;
-  const maxOverlayDpr = rendering.maxOverlayDpr != null
-    ? rendering.maxOverlayDpr
-    : (state.platform.isIOS ? 2 : 1.5);
   const oDpr = computePoolOverlayDpr({
     pageDpr: dpr,
-    maxOverlayDpr,
-    scale: viewport?.scale || 1
+    maxOverlayDpr: tierCfg.maxOverlayDpr
   });
   const oW = Math.floor(PAGE_WIDTH * oDpr);
   const oH = Math.floor(PAGE_HEIGHT * oDpr);
@@ -760,9 +763,10 @@ function _resizeSlot(slot, page, cachedVpRect = null, opts = {}) {
   page.overlayCtx = slot.overlayCtx;
   if (opts && opts.skipRedraw) return;
 
+  const useWorker = isWorkerOffscreenSupported();
   const canDeferOffscreen =
     !visible &&
-    isWorkerOffscreenSupported() &&
+    useWorker &&
     Array.isArray(page.strokes) &&
     page.strokes.length >= 4;
 
@@ -774,7 +778,7 @@ function _resizeSlot(slot, page, cachedVpRect = null, opts = {}) {
     page._hdMainStale = false;
     const inkDark = isPaperDark(state.isDarkMode, state.paperColor);
     schedulePageTilesInWorker(page, {
-      targetDpr: quantizeTileDpr(dpr, 5.0),
+      targetDpr: quantizeTileDpr(dpr, tierCfg.hdMaxDpr),
       includePrefetchRing: false,
       inkDark,
       onComplete: (donePage) => {
@@ -784,7 +788,7 @@ function _resizeSlot(slot, page, cachedVpRect = null, opts = {}) {
         donePage._pendingBgPaint = false;
         donePage._hdMainStale = false;
         redrawPageCanvas(donePage, state.isDarkMode, {
-          skipCacheBuild: isWorkerOffscreenSupported() && donePage.dpr !== dpr
+          skipCacheBuild: useWorker
         });
         if (donePage.index === state.activePageIndex && hasLassoSelectionItems()) {
           redrawSelectionOverlay(donePage);
@@ -802,8 +806,9 @@ function _resizeSlot(slot, page, cachedVpRect = null, opts = {}) {
     pageRect,
     force: Boolean(opts && opts.forceRedraw)
   });
-  const useWorkerHdPrewarm = hdSync.active && isWorkerOffscreenSupported();
+  const useWorkerHdPrewarm = hdSync.active && useWorker;
   redrawPageCanvas(page, state.isDarkMode, {
+    skipCacheBuild: useWorker,
     skipHdCacheBuild: useWorkerHdPrewarm
   });
   if (
@@ -813,12 +818,26 @@ function _resizeSlot(slot, page, cachedVpRect = null, opts = {}) {
     page.strokes.length > 0
   ) {
     schedulePageTilesInWorker(page, {
-      targetDpr: quantizeTileDpr(slot.hdRegion.dpr, 5.0),
+      targetDpr: quantizeTileDpr(slot.hdRegion.dpr, tierCfg.hdMaxDpr),
       visibleRect: slot.hdRegion,
       includePrefetchRing: true,
       inkDark: isPaperDark(state.isDarkMode, state.paperColor),
       delayMs: 80,
       onTileBatch: _refreshPageTilesDirtyRect
+    });
+  } else if (
+    useWorker &&
+    !state.isDrawing &&
+    Array.isArray(page.strokes) &&
+    page.strokes.length > 0 &&
+    (visible || tierCfg.prewarmAdjacentPages)
+  ) {
+    schedulePageTilesInWorker(page, {
+      targetDpr: quantizeTileDpr(dpr, tierCfg.hdMaxDpr),
+      includePrefetchRing: false,
+      inkDark: isPaperDark(state.isDarkMode, state.paperColor),
+      delayMs: visible ? 140 : 260,
+      priority: visible ? 'normal' : 'low'
     });
   }
   if (page.index === state.activePageIndex && hasLassoSelectionItems()) {

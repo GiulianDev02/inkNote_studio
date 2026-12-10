@@ -1,4 +1,4 @@
-# Algoritmo e Pipeline di Scrittura — InkNote Studio (`v0.6.4`)
+# Algoritmo e Pipeline di Scrittura — InkNote Studio (`v0.6.5`)
 
 > **Documento tecnico interno per sviluppatori.**  
 > Descrive l'intero flusso della pipeline di scrittura in ordine **sequenziale** e **parallelo**, indicando per ogni operazione il file sorgente, la funzione richiamata, le condizioni di esecuzione e i relativi flag di controllo A/B (`pipeline-config.js`).
@@ -202,7 +202,7 @@ Allo scattare del frame display:
         - `'auto'`: `classifyStrokeIntent` (`>= 11 px` di corda) → instrada `'writing'` a `fitHybridGoodNotesStroke` e `'drawing'` a `fitPolynomialStroke`;
         - `'hybrid'`: `buildGaussianSmoothedPoints` + protezione cuspidi + fitting cubiche di Bézier di Schneider;
         - `'polynomial'`: Catmull-Rom + split spigoli + polinomi ortogonali di Chebyshev (grado 3–5).
-     3. Al completamento sul Main Thread: memorizza il risultato in `stroke._postSmoothCache` (senza modificare `stroke.points`). Se i punti differiscono oltre `0.02 px` (`ink.js :: _didPostSmoothChangePoints`), invalida bitmap/vettori/tile (`invalidateStrokeBitmap`, `invalidateStrokePacked`, `invalidateStrokeRenderVectors`, `invalidatePageTiles`) e ridisegna la sola `dirtyRect` (`redrawPageCanvas` o `redrawSingleStrokeDirtyRect`).
+     3. Al completamento sul Main Thread: memorizza il risultato in `stroke._postSmoothCache` (senza modificare `stroke.points`). Se i punti differiscono oltre `0.02 px` (`ink.js :: _didPostSmoothChangePoints`), invalida vettori/tile (`invalidateStrokePacked`, `invalidateStrokeRenderVectors`, `invalidatePageTiles`) e ridisegna la sola `dirtyRect` (`redrawPageCanvas` o `redrawSingleStrokeDirtyRect`).
      4. Al termine chiama `scheduleTileRebuild`.
    - **Caso B (`shouldOffloadSmooth === false`) — Rasterizzazione Tile diretta**:
      1. Chiama subito `scheduleTileRebuild` → `render-worker-client.js :: schedulePageTilesInWorker(pageData, { delayMs: 180 })`.
@@ -253,21 +253,24 @@ Allo scattare del frame display:
 | **Cattura endpoint `pointerup`** | Disattiva (`false`) | Attiva + filtro (`true`) | Attiva + filtro (`true`) |
 | **Scale cutoff One Euro live** | `1.00x` | `1.35x` | `1.08x` |
 | **Landing hook fix (Stadio 2)** | `0` (disattivo) | `2.6 px` | `2.0 px` |
-| **DPR max Overlay / Zoom / Pred** | `2.0x` / `1.5x` / fino `2.0x` | `3.0x` / `1.85x` (cap `3.8x`) / `2.0x` | `2.5x` / `1.65x` (cap `3.6x`) / `1x..2x` |
+| **DPR max Overlay / HD / Pred** | `1.0x` (da `tierCfg.maxOverlayDpr`) / fino `5.5x` (`tierCfg.hdMaxDpr`) / fino `2.0x` | `1.25–1.5x` / fino `5.5x` (`tierCfg.hdMaxDpr`) / `2.0x` | `1.0x` / fino `5.5x` (`tierCfg.hdMaxDpr`) / `1x..2x` |
 
 ---
 
-## 6. Indice Spaziale, Piramide Tile Multi-LOD, `OverviewCompositor` & Pool (`v0.6.4`)
+## 6. Fascia hardware all'avvio, `TileCache`, `OverviewCompositor`, Pool & Blocco Prossimità Penna (`v0.6.5`)
 
-- **Indice spaziale uniforme per pagina (`src/notebook/ink-engine/spatial-index.js`)**:
-  - Griglia `64×64 px` sull'area A4 (`13×18 = 234` celle) memorizzata non-enumerabile in `pageData._spatialIndex`, con invalidazione automatica su mutazione di `page.strokes` o `invalidateSpatialIndex(pageData)`.
-  - Sostituisce le scansioni lineari `O(N)` (`querySpatialIndicesForRect`) nei rendering parziali, `tile-renderer.js :: collectTileStrokes`, `eraser.js`, `scribble.js` e `selection/lazo.js`.
-- **Piramide MIP/LOD di Tile 256×256 (`tile-math.js`, `tile-cache.js`, `render-worker-client.js`)**:
-  - Classifica ogni tile in tre bande: `lod0` (`<= 0.625`, panoramica `0.5x = 128×128 px`), `lod1` (`0.75x–1.5x`, zoom standard) e `lod2` (`>= 1.75x`, zoom HD).
-  - In `getCachedTile`, se la banda richiesta manca, cerca secondo `getTileLodFallbackOrder` (prima alta risoluzione da ridimensionare, poi bassa) e genera all'occorrenza una entry `lod0` leggera tramite downsample (`buildLod0EntryFromSource`), mantenendo uno strato base panoramico sempre pronto nell'LRU.
-- **Vista Panoramica Composita su singola surface (`overview-compositor.js`, `overview-compositor-helpers.js`, `page-pool.js`, `notebook-page.html`)**:
-  - Quando `scale < 0.72` (e non sono attivi disegno in corso, editing testo o selezione lazo), attiva `<canvas id="overviewCanvas">` fisso al viewport (`#canvasContainer.overview-mode`) che compone in un unico passaggio carta, tile `lod0`/`TileCache` e caselle di testo delle pagine visibili, limitando `pagePool` a `<= 3` slot montati e azzerando i blackout da eccesso di backing buffer GPU.
-  - Su `pointerdown`, `pointermove` premuto, `zoomIn` o inizio editing/selezione sopra soglia, `overviewCompositor.forceExitForInteraction()` smonta subito l'overview e assegna lo slot della pagina interessata.
-- **Nitidezza a zoom 100% e pool resiliente (`page-pool-helpers.js`, `page-pool.js`, `prediction.js`)**:
-  - `computePoolTargetDpr` garantisce un pavimento nitido (`crispBaseDpr = max(deviceDpr, min(1.5, maxRenderDpr))`) sulle pagine visibili non-iOS già da `scale >= 0.95` (zoom 100%).
-  - Mantiene il singleton `.prediction-canvas` acquisito solo su richiesta, ridimensionamenti DPR time-sliced (`POOL_FRAME_BUDGET_MS = 10 ms`) e listener `contextlost`/`contextrestored` su canvas base, HD e prediction.
+- **Fascia prestazionale bloccata all'avvio (`capabilities.js :: resolveStartupDevicePerfTier`, `profiles/index.js :: getStartupDevicePerfTier`)**:
+  - Calcolata una sola volta in `initDeviceProfile` da `navigator.deviceMemory`, `navigator.hardwareConcurrency`, `deviceDpr` e `family` (`'low' | 'balanced' | 'high'`).
+  - `getTierPipelineConfig({ perfTier, deviceDpr, isIOS })` fornisce i budget fissi per l'intera sessione: `basePageDpr`, `maxOverlayDpr` (`1.0x` su desktop/Android), `poolSize` (`3/5/5`), `poolRadius` (`1/2/2`), `zoomOutMaxSlots` (`10/16/24`), `tileBudget` LRU (`150/280/640` entry e `18M/40M/84M` px non-iOS), `hdMaxPixels` / `hdMaxDpr` (`3.5x/5.0x/5.5x`) / `hdBufferRatio`, `allowOverviewTransientFallback` e `prewarmAdjacentPages`.
+- **Pipeline unificata su due soli strati di memoria**:
+  - **Buffer live del tratto attivo**: `.overlay-canvas` / `.hd-live-canvas` / singleton `.prediction-canvas` durante la scrittura. Rimossa definitivamente ogni vecchia bitmap cache per singolo tratto (`stroke-cache.js` eliminato).
+  - **Cache raster di pagina a Tile `256×256` (`tile-math.js`, `tile-cache.js`, `render-worker-client.js`)**: tre bande (`lod0` `0.5x`, `lod1` `0.75x–1.5x`, `lod2` `>= 1.75x`) con rotazione LRU globale O(1) uniforme su tutte le bande inclusa `lod0`, `skipCacheBuild: true` quando il Worker è attivo per delegare sempre off-thread la rasterizzazione delle tile, e indice spaziale `64×64 px` (`spatial-index.js`) per query/invalidazioni chirurgiche.
+- **DPR pagina ancorato a schermo + tier (indipendente dallo zoom) & HD-Zoom (`> 125%`)**:
+  - `computePoolTargetDpr` (`min(deviceDpr, tierCfg.basePageDpr)`, con guard pixel iOS) e `computePoolOverlayDpr` dipendono esclusivamente da schermo e `perfTier`: variare lo zoom non rialloca mai il canvas base né l'overlay della pagina.
+  - Sotto `<= 1.25x` (`125%`), nessuna allocazione di `.hd-canvas`; oltre `1.25x`, `hd-zoom.js` gestisce l'area visibile croppata a risoluzione nitida alimentata da `lod2`.
+  - Al termine di scroll/pan (`pages.js :: scheduleResolutionRefresh`), aggiorna con `refreshCanvasResolution(false)` evitando ri-rasterizzazioni ridondanti.
+- **Vista Panoramica Composita deduplicata (`overview-compositor.js`, `overview-compositor-helpers.js`)**:
+  - Attiva sotto `scale < 0.72` su `<canvas id="overviewCanvas">` fisso al viewport; `shouldScheduleOverviewWorkerJob` (su `WeakMap` per `pageRev`, `inkDark`, `jobGen`) schedula i job Worker `lod0` una sola volta per pagina/revisione evitando ri-accodamenti ad ogni batch di ritorno, mentre `scheduleBatchRender` applica un debounce leggero di `65 ms`.
+- **Blocco automatico Pan & Zoom in prossimità della penna (`palm-rejection.js`, `gestures.js`)**:
+  - Appena lo stilo è in hover nel raggio (`PEN_HOVER_TIMEOUT_MS = 1500 ms`), a contatto o nella finestra post-stacco (`PEN_CONTACT_GRACE_MS = 160 ms`, `PEN_LEAVE_GRACE_MS = 180 ms`), `evaluateTouchDown`, `onPointerMove` touch, `pointerenter`/`pointermove` penna e il listener `wheel` (`ctrl+wheel` incluso) bloccano e annullano subito momentum, scroll e pinch anche quando l'opzione `palmRejection` è disattivata.
+

@@ -109,6 +109,62 @@ function _hydratePostSmoothCache(stroke) {
   }
 }
 
+export function serializeStrokeForRenderWorker(stroke) {
+  if (!stroke || !Array.isArray(stroke.points)) return null;
+  const pts = stroke.points;
+  const points = new Array(pts.length);
+  for (let i = 0; i < pts.length; i++) {
+    const p = pts[i];
+    points[i] = {
+      x: p.x,
+      y: p.y,
+      pressure: p.pressure != null ? p.pressure : 0.5,
+      tiltX: p.tiltX || 0,
+      tiltY: p.tiltY || 0,
+      speed: p.speed || 0,
+      pointerType: p.pointerType || 'pen',
+      timeStamp: p.timeStamp || 0
+    };
+  }
+  let postSmoothCache = null;
+  const cachedSmooth = stroke._postSmoothCache;
+  if (cachedSmooth && typeof cachedSmooth.key === 'string' && Array.isArray(cachedSmooth.points)) {
+    const sPts = cachedSmooth.points;
+    const copied = new Array(sPts.length);
+    for (let i = 0; i < sPts.length; i++) {
+      const sp = sPts[i];
+      copied[i] = {
+        x: sp.x,
+        y: sp.y,
+        pressure: sp.pressure != null ? sp.pressure : 0.5,
+        tiltX: sp.tiltX || 0,
+        tiltY: sp.tiltY || 0,
+        speed: sp.speed || 0,
+        pointerType: sp.pointerType || 'pen',
+        timeStamp: sp.timeStamp || 0
+      };
+    }
+    postSmoothCache = {
+      key: cachedSmooth.key,
+      points: copied
+    };
+  }
+  return {
+    tool: stroke.tool,
+    color: stroke.color,
+    size: stroke.size,
+    opacity: stroke.opacity,
+    style: stroke.style || 'solid',
+    smoothing: stroke.smoothing,
+    smoothingAlgorithm: stroke.smoothingAlgorithm || null,
+    captureScale: stroke.captureScale || 1.0,
+    isShape: !!stroke.isShape,
+    inkParams: stroke.inkParams ? { ...stroke.inkParams } : null,
+    postSmoothCache,
+    points
+  };
+}
+
 /**
  * Renderizza `hlStrokes` su `hlSurface` (se presente) e `inkStrokes` su `inkSurface`
  * nelle coordinate locali `[0..pxW, 0..pxH]` della `tile`.

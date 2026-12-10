@@ -7,7 +7,11 @@
  */
 
 import { state, viewport } from '../../shared/core/state.js';
-import { getDeviceProfile } from '../platform/profiles/index.js';
+import {
+  getDeviceProfile,
+  getStartupDevicePerfTier,
+  getTierPipelineConfig
+} from '../platform/profiles/index.js';
 import { PAGE_WIDTH, PAGE_HEIGHT } from './canvas-helpers.js';
 import {
   DEFAULT_HD_MAX_DPR,
@@ -19,10 +23,21 @@ import {
 import { redrawPageRegion } from './render.js';
 
 function _getHdCaps() {
-  const profile = getDeviceProfile(state.platform?.family);
+  const family = state.platform?.family;
+  const profile = getDeviceProfile(family);
+  const deviceDpr = state.platform?.dpr || (typeof window !== 'undefined' ? window.devicePixelRatio : 1) || 1;
+  const tierCfg = getTierPipelineConfig({
+    perfTier: getStartupDevicePerfTier(),
+    deviceDpr,
+    isIOS: family === 'ios'
+  });
   const maxDim = profile.rendering?.scratchMaxDim || 2800;
-  const maxPixels = state.platform?.family === 'ios' ? 6_000_000 : DEFAULT_HD_MAX_PIXELS;
-  return { maxDim, maxPixels };
+  return {
+    maxDim,
+    maxPixels: tierCfg.hdMaxPixels || DEFAULT_HD_MAX_PIXELS,
+    maxHdDpr: tierCfg.hdMaxDpr || DEFAULT_HD_MAX_DPR,
+    bufferRatio: tierCfg.hdBufferRatio
+  };
 }
 
 function _applyCornerRadii(canvas, region) {
@@ -184,6 +199,8 @@ export function syncHdZoomSlotGeometry(slot, page, vpRect, { visible, dpr, force
   const idealDpr = deviceDpr * scale;
   const pageRect = providedPageRect || page.wrapper.getBoundingClientRect();
 
+  const { maxDim, maxPixels, maxHdDpr, bufferRatio } = _getHdCaps();
+
   if (!force && slot.hdRegion) {
     const vis = computeVisiblePageRect({
       pageRect,
@@ -191,7 +208,7 @@ export function syncHdZoomSlotGeometry(slot, page, vpRect, { visible, dpr, force
       pageWidth: PAGE_WIDTH,
       pageHeight: PAGE_HEIGHT
     });
-    if (vis && shouldReuseHdRegion(slot.hdRegion, vis, { idealDpr, maxHdDpr: DEFAULT_HD_MAX_DPR })) {
+    if (vis && shouldReuseHdRegion(slot.hdRegion, vis, { idealDpr, maxHdDpr })) {
       page._hdCanvas = slot.hdCanvas;
       page._hdCtx = slot.hdCtx;
       page._hdRegion = slot.hdRegion;
@@ -199,7 +216,6 @@ export function syncHdZoomSlotGeometry(slot, page, vpRect, { visible, dpr, force
     }
   }
 
-  const { maxDim, maxPixels } = _getHdCaps();
   const spec = computeHdZoomSpec({
     pageRect,
     vpRect,
@@ -208,9 +224,10 @@ export function syncHdZoomSlotGeometry(slot, page, vpRect, { visible, dpr, force
     scale,
     deviceDpr,
     basePageDpr: dpr,
-    maxHdDpr: DEFAULT_HD_MAX_DPR,
+    maxHdDpr,
     maxPixels,
-    maxDim
+    maxDim,
+    bufferRatio
   });
 
   if (!spec) {

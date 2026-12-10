@@ -11,7 +11,7 @@ import { PAGE_WIDTH, PAGE_HEIGHT, isPaperDark, roundRect } from '../../render/ca
 import { getSelectionBBoxFromItems } from '../../render/stroke-geometry.js';
 import { clearOverlay, markOverlayDirty } from '../../render/canvas-overlay.js';
 import { drawTextBoxOnCanvas } from '../../render/text-box-render.js';
-import { drawStrokeWithCache } from '../../render/render.js';
+import { renderFullStroke } from '../../render/stroke-renderer.js';
 import { computeLineAngleDegrees } from '../shapes/line-snap.js';
 import {
   CORNER_HANDLES,
@@ -427,13 +427,12 @@ export function redrawSelectionOverlay(pageData, opts = null) {
   if (octx) {
     markOverlayDirty(pageData);
     const dpr = pageData.overlayDpr || pageData.dpr || 1;
-    const targetBuildDpr = Math.max(dpr, pageData.dpr || 1);
     const inkDark = isPaperDark(state.isDarkMode, state.paperColor);
     octx.save();
     octx.setTransform(dpr, 0, 0, dpr, 0, 0);
     if (hasStrokes) {
       for (let i = 0; i < state.selectedStrokes.length; i++) {
-        drawStrokeWithCache(octx, state.selectedStrokes[i], dpr, inkDark, false, targetBuildDpr);
+        renderFullStroke(octx, state.selectedStrokes[i], inkDark);
       }
     }
     if (hasText) {

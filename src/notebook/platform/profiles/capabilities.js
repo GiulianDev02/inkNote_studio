@@ -67,29 +67,142 @@ export function classifyRefreshTier(medianDtMs) {
 }
 
 /**
- * Classifica la fascia prestazionale runtime/hardware del dispositivo (`'high' | 'balanced' | 'low'`)
- * per scalare budget di campionamento, decimazione online ed effetti costosi su tablet datati.
+ * Classifica la fascia prestazionale del dispositivo (`'high' | 'balanced' | 'low'`)
+ * in base alle caratteristiche hardware disponibili all'avvio (core CPU, RAM `deviceMemory`,
+ * DPR schermo e famiglia piattaforma), così dispositivi datati/lenti e PC/tablet recenti
+ * usano budget di memoria e risoluzione differenti senza ricalcoli continui a runtime.
  */
 export function classifyDevicePerfTier({
   frameMedianDtMs = null,
   refreshTier = 'unknown',
   deviceDpr = null,
-  hardwareConcurrency = null
+  hardwareConcurrency = null,
+  deviceMemory = null,
+  family = null
 } = {}) {
+  const cores = Number.isFinite(hardwareConcurrency) && hardwareConcurrency > 0 ? hardwareConcurrency : null;
+  const mem = Number.isFinite(deviceMemory) && deviceMemory > 0 ? deviceMemory : null;
+  const dpr = Number.isFinite(deviceDpr) && deviceDpr > 0 ? deviceDpr : 1;
+
   if (Number.isFinite(frameMedianDtMs) && frameMedianDtMs > 0) {
     if (frameMedianDtMs >= 21.5) return 'low';
     if (frameMedianDtMs <= 11.5) return 'high';
-    if (Number.isFinite(hardwareConcurrency) && hardwareConcurrency > 0 && hardwareConcurrency <= 2) {
+    if ((cores !== null && cores <= 2) || (mem !== null && mem <= 3)) {
       return 'low';
+    }
+    if (cores !== null && cores >= 8 && (mem === null || mem >= 8)) {
+      return 'high';
     }
     return 'balanced';
   }
+
   if (refreshTier === 'promotion') return 'high';
-  const cores = Number.isFinite(hardwareConcurrency) && hardwareConcurrency > 0 ? hardwareConcurrency : null;
-  const dpr = Number.isFinite(deviceDpr) && deviceDpr > 0 ? deviceDpr : 1;
-  if (cores !== null && cores <= 4 && dpr <= 1.5) return 'low';
-  if (cores !== null && cores <= 4) return 'balanced';
+
+  if (
+    (cores !== null && cores <= 2) ||
+    (mem !== null && mem <= 3) ||
+    (cores !== null && cores <= 4 && mem !== null && mem <= 4) ||
+    (cores !== null && cores <= 4 && mem === null && dpr <= 1.5)
+  ) {
+    return 'low';
+  }
+
+  if (
+    (cores !== null && cores >= 8 && (mem === null || mem >= 8)) ||
+    (cores !== null && cores >= 6 && mem !== null && mem >= 8) ||
+    (family === 'ios' && dpr >= 2 && (cores === null || cores >= 6))
+  ) {
+    return 'high';
+  }
+
   return 'balanced';
+}
+
+export function resolveStartupDevicePerfTier({
+  hardwareConcurrency = (typeof navigator !== 'undefined' && Number.isFinite(navigator.hardwareConcurrency))
+    ? navigator.hardwareConcurrency
+    : null,
+  deviceMemory = (typeof navigator !== 'undefined' && Number.isFinite(navigator.deviceMemory))
+    ? navigator.deviceMemory
+    : null,
+  deviceDpr = (typeof window !== 'undefined' && Number.isFinite(window.devicePixelRatio))
+    ? window.devicePixelRatio
+    : 1,
+  family = null
+} = {}) {
+  return classifyDevicePerfTier({
+    hardwareConcurrency,
+    deviceMemory,
+    deviceDpr,
+    family
+  });
+}
+
+/**
+ * Restituisce i parametri operativi di rendering, pool, TileCache e HD-Zoom
+ * calibrati sulla fascia hardware rilevata all'avvio.
+ */
+export function getTierPipelineConfig({
+  perfTier = 'balanced',
+  deviceDpr = 1,
+  isIOS = false
+} = {}) {
+  const safeDpr = Math.max(1, Number.isFinite(deviceDpr) ? deviceDpr : 1);
+
+  if (perfTier === 'low') {
+    return {
+      perfTier: 'low',
+      basePageDpr: Math.min(safeDpr, 1.5),
+      maxOverlayDpr: 1.0,
+      poolSize: 3,
+      poolRadius: 1,
+      zoomOutMaxSlots: 10,
+      tileBudget: isIOS
+        ? { maxEntries: 120, maxPixels: 16_000_000 }
+        : { maxEntries: 150, maxPixels: 18_000_000 },
+      hdMaxPixels: 2_500_000,
+      hdMaxDpr: 3.5,
+      hdBufferRatio: 0.16,
+      allowOverviewTransientFallback: false,
+      prewarmAdjacentPages: false
+    };
+  }
+
+  if (perfTier === 'high') {
+    return {
+      perfTier: 'high',
+      basePageDpr: Math.min(safeDpr, 3.0),
+      maxOverlayDpr: isIOS ? 1.5 : 1.0,
+      poolSize: 5,
+      poolRadius: 2,
+      zoomOutMaxSlots: 24,
+      tileBudget: isIOS
+        ? { maxEntries: 380, maxPixels: 44_000_000 }
+        : { maxEntries: 640, maxPixels: 84_000_000 },
+      hdMaxPixels: isIOS ? 5_000_000 : 6_000_000,
+      hdMaxDpr: 5.5,
+      hdBufferRatio: 0.30,
+      allowOverviewTransientFallback: true,
+      prewarmAdjacentPages: true
+    };
+  }
+
+  return {
+    perfTier: 'balanced',
+    basePageDpr: Math.min(safeDpr, 2.5),
+    maxOverlayDpr: isIOS ? 1.25 : 1.0,
+    poolSize: 5,
+    poolRadius: 2,
+    zoomOutMaxSlots: 16,
+    tileBudget: isIOS
+      ? { maxEntries: 240, maxPixels: 30_000_000 }
+      : { maxEntries: 280, maxPixels: 40_000_000 },
+    hdMaxPixels: 4_500_000,
+    hdMaxDpr: 5.0,
+    hdBufferRatio: 0.22,
+    allowOverviewTransientFallback: true,
+    prewarmAdjacentPages: false
+  };
 }
 
 /**
@@ -140,12 +253,15 @@ export function classifyPressureResolution({
  * campioni (default 14) o ai confini `pointerdown`/`pointerup`, evitando ordinamenti
  * e allocazioni a 60–240 Hz su ogni `pointermove` o tick `rAF`.
  */
-export function createPenCapabilityTracker({ maxSamples = 64, refreshInterval = 14 } = {}) {
+export function createPenCapabilityTracker({ maxSamples = 64, refreshInterval = 14, perfTier = null, getPerfTier = null } = {}) {
   const cap = Math.max(1, maxSamples | 0);
   const refreshStep = Math.max(1, refreshInterval | 0);
   const pointerDtRing = _createFloatRing(cap);
   const frameDtRing = _createFloatRing(cap);
   const _sortScratch = new Float64Array(cap);
+  const _startupPerfTier = (perfTier === 'low' || perfTier === 'balanced' || perfTier === 'high')
+    ? perfTier
+    : resolveStartupDevicePerfTier();
 
   let lastPointerTs = 0;
   let lastPointerId = null;
@@ -314,18 +430,10 @@ export function createPenCapabilityTracker({ maxSamples = 64, refreshInterval = 
       deltaCount: pressureDeltaCount,
       fineStepCount
     });
-    const hwCores = (typeof navigator !== 'undefined' && Number.isFinite(navigator.hardwareConcurrency))
-      ? navigator.hardwareConcurrency
-      : null;
-    const devDpr = (typeof window !== 'undefined' && Number.isFinite(window.devicePixelRatio))
-      ? window.devicePixelRatio
-      : null;
-    const perfTier = classifyDevicePerfTier({
-      frameMedianDtMs: frameMedian,
-      refreshTier,
-      deviceDpr: devDpr,
-      hardwareConcurrency: hwCores
-    });
+    const dynamicTier = typeof getPerfTier === 'function' ? getPerfTier() : null;
+    const perfTier = (dynamicTier === 'low' || dynamicTier === 'balanced' || dynamicTier === 'high')
+      ? dynamicTier
+      : _startupPerfTier;
 
     _cachedSnapshot = {
       refreshTier,

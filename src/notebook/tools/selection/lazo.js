@@ -12,9 +12,9 @@
  */
 
 import './selection-text.css';
-import { invalidateStrokeBitmap } from '../../render/stroke-cache.js';
 import { invalidatePageTiles, invalidateTilesForStroke } from '../../ink-engine/tile-cache.js';
 import { querySpatialIndicesForRect, invalidateSpatialIndex } from '../../ink-engine/spatial-index.js';
+import { invalidateStrokeLiveWidths, invalidateStrokeRenderVectors } from '../../render/stroke-renderer.js';
 import {
   setNonEnumerable,
   getRawStrokeBBox,
@@ -612,7 +612,7 @@ function _applyTransformedStrokesInPlace(transformedStrokes) {
       }
     }
     invalidateStrokeBBox(stroke);
-    if (stroke._cacheCanvas) invalidateStrokeBitmap(stroke);
+    invalidateStrokeRenderVectors(stroke);
   }
 }
 
@@ -642,7 +642,7 @@ function _applyResizeNow(point, targetPage = null) {
     stroke.smoothing = 0;
     stroke.isShape = true;
     invalidateStrokeBBox(stroke);
-    if (stroke._cacheCanvas) invalidateStrokeBitmap(stroke);
+    invalidateStrokeLiveWidths(stroke);
     state.selectionMoved = true;
     if (current && current.canvas) redrawSelectionOverlay(current);
     return;
@@ -796,7 +796,6 @@ export function previewSelectionColor(newColor) {
     s.color = newColor;
     setNonEnumerable(s, '_styleCache', null);
     invalidateStrokePacked(s);
-    invalidateStrokeBitmap(s);
     if (current) invalidateTilesForStroke(current, s);
   }
   if (Array.isArray(state.selectedTextBoxes)) {
@@ -828,7 +827,7 @@ export function previewSelectionWidth(newWidth) {
     s.size = w;
     setNonEnumerable(s, '_styleCache', null);
     invalidateStrokeBBox(s);
-    invalidateStrokeBitmap(s);
+    invalidateStrokeLiveWidths(s);
     if (current) invalidateTilesForStroke(current, s);
   }
   const label = document.getElementById('selectionWidthValue');
@@ -991,7 +990,7 @@ export function changeSelectionStyle(newStyle) {
     onInvalidate: (s) => {
       setNonEnumerable(s, '_styleCache', null);
       invalidateStrokePacked(s);
-      invalidateStrokeBitmap(s);
+      invalidateStrokeLiveWidths(s);
       if (current) invalidateTilesForStroke(current, s);
     }
   });

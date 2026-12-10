@@ -13,10 +13,9 @@ import {
   getPostSmoothedStrokePoints
 } from './post-smoothing.js';
 import {
-  computeStrokeBitmapSpec,
   serializeStrokeForRenderWorker,
-  renderStrokeOntoSurface
-} from '../../render/stroke-bitmap-core.js';
+  renderTileLayersToSurfaces
+} from '../../ink-engine/tile-renderer.js';
 
 function makeZigzagCurve(count = 24, amp = 2.0) {
   const pts = [];
@@ -230,7 +229,7 @@ describe('filters/post-smoothing: Automatico (Ibrido), Scrittura, e Disegno (Flu
     assert.notEqual(p2, p1, 'changing smoothingAlgorithm must invalidate cache');
   });
 
-  it('serializes and restores non-enumerable _postSmoothCache across worker boundary & defaults spec smoothness to 0', () => {
+  it('serializes and restores non-enumerable _postSmoothCache across worker boundary via tile-renderer', () => {
     const stroke = {
       tool: 'pen',
       color: '#111111',
@@ -250,21 +249,24 @@ describe('filters/post-smoothing: Automatico (Ibrido), Scrittura, e Disegno (Flu
     assert.equal(payload.postSmoothCache.key, stroke._postSmoothCache.key);
     assert.equal(payload.postSmoothCache.points.length, cachedPts.length);
 
-    // renderStrokeOntoSurface restores non-enumerable _postSmoothCache on deserialized worker payload
+    // renderTileLayersToSurfaces restores non-enumerable _postSmoothCache on deserialized worker payload
     const mockCtx = {
       save() {}, restore() {}, setTransform() {}, clearRect() {}, scale() {}, translate() {},
       beginPath() {}, moveTo() {}, lineTo() {}, arc() {}, closePath() {}, fill() {}, stroke() {},
       setLineDash() {}
     };
-    const mockCanvas = { width: 100, height: 100, getContext: () => mockCtx };
-    const defaultSpec = computeStrokeBitmapSpec(stroke, 1, false);
-    assert.equal(defaultSpec.smoothKey, 0, 'computeStrokeBitmapSpec default smoothness must be 0 in Phase 1');
-
-    const activeSpec = computeStrokeBitmapSpec(stroke, 1, false, 0.55, 'hybrid');
-    renderStrokeOntoSurface(mockCanvas, payload, activeSpec, {
-      platformFamily: 'desktop',
-      defaultSmoothing: 0.55,
-      defaultSmoothingAlgorithm: 'hybrid'
+    const mockCanvas = { width: 256, height: 256, getContext: () => mockCtx };
+    renderTileLayersToSurfaces({
+      inkSurface: mockCanvas,
+      tile: { tx: 0, ty: 0, x: 0, y: 0, w: 256, h: 256 },
+      dpr: 1,
+      inkDark: false,
+      inkStrokes: [payload],
+      renderContext: {
+        platformFamily: 'desktop',
+        defaultSmoothing: 0.55,
+        defaultSmoothingAlgorithm: 'hybrid'
+      }
     });
     assert.ok(payload._postSmoothCache && payload._postSmoothCache.key === payload.postSmoothCache.key);
     assert.equal(Object.keys(payload).includes('_postSmoothCache'), false);

@@ -2,19 +2,28 @@
 // NON modificare manualmente: viene rigenerato ad ogni `npm run build`.
 
 export const RELEASE_INFO = Object.freeze({
-  "version": "0.6.4",
-  "builtAt": "2026-12-10T08:26:05.187Z",
+  "version": "0.6.5",
+  "builtAt": "2026-12-10T11:20:33.376Z",
   "date": "2026-12-10",
   "currentNotes": [
-    "**Panoramica fluida anche con molte pagine**: riducendo molto lo zoom, tutte le pagine del taccuino vengono ora mostrate insieme su un'unica vista leggera e nitida senza schermate nere o ritardi al ritorno allo zoom normale.",
-    "**Scrittura nitida e coerente a ogni ingrandimento**: scrivere al 100% di zoom o più vicino mantiene la stessa precisione e qualità grafica del tratto, con una resa più pulita dei fogli anche su schermi standard.",
-    "**Tratti leggeri più affidabili e cursore della penna discreto**: migliorata la rilevazione quando si appoggia lentamente la punta sullo schermo e reso più tollerante il tratto leggero anche dopo aver premuto con forza; il pallino della penna scompare subito al contatto, non lampeggia quando si solleva la punta e può essere attivato o disattivato dalle Impostazioni.",
-    "**Stabilizzazione live e cordino più progressivi**: la regolazione dello stabilizzatore e dell'effetto cordino risponde ora in modo molto più graduale lungo tutta la corsa senza deformare la scrittura ai valori più alti.",
-    "**Anteprima a bassissima latenza opzionale**: aggiunta nelle Impostazioni la possibilità di attivare l'inchiostro accelerato di sistema per penna e stilografica, insieme a una ricerca interna più veloce con gomma, lazo e cancellazione a scarabocchio su pagine molto dense."
+    "**Risoluzione del foglio stabile e molto meno consumo di memoria**: i fogli mantengono ora la risoluzione ottimale dello schermo senza ricostruire le superfici ad ogni piccolo cambio di zoom, eliminando la vecchia cache ridondante dei singoli tratti e liberando molta memoria RAM e grafica.",
+    "**Adattamento automatico al dispositivo all'avvio**: all'apertura dell'app il taccuino calibra automaticamente memoria disponibile, numero di pagine pronte in cache e dettaglio dell'ingrandimento in base alle capacità del PC o tablet, garantendo fluidità anche sui dispositivi meno recenti.",
+    "**Scorrimento e vista panoramica senza scatti**: eliminati i ricalcoli ripetitivi al termine di ogni scorrimento e ridotti gli aggiornamenti nella vista d'insieme, così spostarsi tra le pagine è immediato e leggero.",
+    "**Foglio bloccato quando la penna è vicina**: avvicinando la punta della stilo al foglio si bloccano automaticamente scorrimento e zoom con dita o trackpad, evitando movimenti accidentali mentre si inizia o si sta per scrivere."
   ],
-  "notesSourceVersion": "0.6.4",
+  "notesSourceVersion": "0.6.5",
   "hasExactChangelog": true,
   "releases": [
+    {
+      "version": "0.6.5",
+      "date": "2026-12-10",
+      "items": [
+        "**Risoluzione del foglio stabile e molto meno consumo di memoria**: i fogli mantengono ora la risoluzione ottimale dello schermo senza ricostruire le superfici ad ogni piccolo cambio di zoom, eliminando la vecchia cache ridondante dei singoli tratti e liberando molta memoria RAM e grafica.",
+        "**Adattamento automatico al dispositivo all'avvio**: all'apertura dell'app il taccuino calibra automaticamente memoria disponibile, numero di pagine pronte in cache e dettaglio dell'ingrandimento in base alle capacità del PC o tablet, garantendo fluidità anche sui dispositivi meno recenti.",
+        "**Scorrimento e vista panoramica senza scatti**: eliminati i ricalcoli ripetitivi al termine di ogni scorrimento e ridotti gli aggiornamenti nella vista d'insieme, così spostarsi tra le pagine è immediato e leggero.",
+        "**Foglio bloccato quando la penna è vicina**: avvicinando la punta della stilo al foglio si bloccano automaticamente scorrimento e zoom con dita o trackpad, evitando movimenti accidentali mentre si inizia o si sta per scrivere."
+      ]
+    },
     {
       "version": "0.6.4",
       "date": "2026-12-10",

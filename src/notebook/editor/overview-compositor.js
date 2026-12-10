@@ -9,28 +9,37 @@
 
 import { state, viewport } from '../../shared/core/state.js';
 import { PAGE_WIDTH, PAGE_HEIGHT, isPaperDark } from '../render/canvas-helpers.js';
-import { getPenCapabilities } from '../platform/profiles/index.js';
+import {
+  getPenCapabilities,
+  getStartupDevicePerfTier,
+  getTierPipelineConfig
+} from '../platform/profiles/index.js';
 import { isWorkerOffscreenSupported } from '../render/canvas-factory.js';
 import { drawPaperBackground } from '../render/paper-background.js';
 import { drawTextBoxOnCanvas } from '../render/text-box-render.js';
 import { TILE_SIZE, TILE_LOD_OVERVIEW_DPR, getTilesIntersectingRect } from '../ink-engine/tile-math.js';
-import { getCachedTile, buildLod0EntryFromSource } from '../ink-engine/tile-cache.js';
+import { ensurePageTileMeta, getCachedTile, buildLod0EntryFromSource } from '../ink-engine/tile-cache.js';
 import { collectTileStrokes, blitCachedTileOntoContext, renderTileTransientOntoContext } from '../ink-engine/tile-renderer.js';
 import { schedulePageTilesInWorker } from '../render/render-worker-client.js';
 import { hasLassoSelectionItems } from '../tools/selection/lasso-overlay.js';
 import {
   OVERVIEW_ZOOM_THRESHOLD,
-  shouldUseOverviewCompositor
+  shouldUseOverviewCompositor,
+  shouldScheduleOverviewWorkerJob
 } from './overview-compositor-helpers.js';
 
-export { OVERVIEW_ZOOM_THRESHOLD, shouldUseOverviewCompositor };
+export { OVERVIEW_ZOOM_THRESHOLD, shouldUseOverviewCompositor, shouldScheduleOverviewWorkerJob };
 
 const OVERVIEW_MAX_DOWNSAMPLES_PER_FRAME = 4;
+const OVERVIEW_BATCH_DEBOUNCE_MS = 65;
 
 class OverviewCompositor {
   constructor() {
     this._raf = null;
+    this._batchTimer = null;
     this._active = false;
+    this._jobGen = 1;
+    this._scheduledJobs = new WeakMap();
   }
 
   isActive() {
@@ -64,25 +73,46 @@ class OverviewCompositor {
     return this._active;
   }
 
-  forceExitForInteraction() {
+  _clearPendingTimers() {
     if (this._raf !== null && typeof cancelAnimationFrame === 'function') {
       cancelAnimationFrame(this._raf);
       this._raf = null;
+    }
+    if (this._batchTimer !== null) {
+      clearTimeout(this._batchTimer);
+      this._batchTimer = null;
+    }
+  }
+
+  forceExitForInteraction() {
+    this._clearPendingTimers();
+    if (this._active) {
+      this._jobGen++;
+      this._scheduledJobs = new WeakMap();
     }
     this.syncVisibility({ active: false });
   }
 
   reset() {
-    this.forceExitForInteraction();
+    this._clearPendingTimers();
+    this._jobGen++;
+    this._scheduledJobs = new WeakMap();
+    this.syncVisibility({ active: false });
   }
 
   scheduleRender() {
     const active = this.isActive();
     if (!active) {
-      this.forceExitForInteraction();
+      if (this._active) {
+        this.forceExitForInteraction();
+      } else {
+        this._clearPendingTimers();
+      }
       return;
     }
-    this.syncVisibility({ active: true });
+    if (!this._active) {
+      this.syncVisibility({ active: true });
+    }
     if (this._raf !== null || typeof requestAnimationFrame !== 'function') return;
     this._raf = requestAnimationFrame(() => {
       this._raf = null;
@@ -90,11 +120,21 @@ class OverviewCompositor {
     });
   }
 
+  scheduleBatchRender() {
+    if (!this.isActive()) return;
+    if (this._batchTimer !== null) return;
+    this._batchTimer = setTimeout(() => {
+      this._batchTimer = null;
+      this.scheduleRender();
+    }, OVERVIEW_BATCH_DEBOUNCE_MS);
+  }
+
   renderVisiblePages() {
     if (typeof document === 'undefined') return false;
     const active = this.isActive();
     if (!active) {
-      this.syncVisibility({ active: false });
+      if (this._active) this.forceExitForInteraction();
+      else this.syncVisibility({ active: false });
       return false;
     }
 
@@ -107,7 +147,8 @@ class OverviewCompositor {
     const vpRect = vpEl.getBoundingClientRect();
     const cssW = Math.max(1, Math.round(vpRect.width));
     const cssH = Math.max(1, Math.round(vpRect.height));
-    const dpr = Math.max(1, Math.min(2, state.platform?.dpr || (typeof window !== 'undefined' ? window.devicePixelRatio : 1) || 1));
+    const deviceDpr = state.platform?.dpr || (typeof window !== 'undefined' ? window.devicePixelRatio : 1) || 1;
+    const dpr = Math.max(1, Math.min(2, deviceDpr));
     const pxW = Math.max(1, Math.round(cssW * dpr));
     const pxH = Math.max(1, Math.round(cssH * dpr));
 
@@ -127,7 +168,12 @@ class OverviewCompositor {
 
     const workerOk = isWorkerOffscreenSupported();
     const caps = getPenCapabilities();
-    const perfTier = caps?.perfTier || 'balanced';
+    const perfTier = getStartupDevicePerfTier();
+    const tierCfg = getTierPipelineConfig({
+      perfTier,
+      deviceDpr,
+      isIOS: state.platform?.family === 'ios'
+    });
     const inkDark = isPaperDark(state.isDarkMode, state.paperColor);
     const allTiles = getTilesIntersectingRect(null, PAGE_WIDTH, PAGE_HEIGHT, TILE_SIZE);
     let downsampleBudget = OVERVIEW_MAX_DOWNSAMPLES_PER_FRAME;
@@ -166,7 +212,11 @@ class OverviewCompositor {
       const strokes = Array.isArray(page.strokes) ? page.strokes : [];
       if (strokes.length > 0) {
         let missingTiles = false;
-        const allowImmediateTransient = !workerOk || (i === state.activePageIndex && strokes.length <= 150);
+        const allowImmediateTransient = !workerOk || (
+          tierCfg.allowOverviewTransientFallback &&
+          i === state.activePageIndex &&
+          strokes.length <= 150
+        );
 
         for (let t = 0; t < allTiles.length; t++) {
           const tile = allTiles[t];
@@ -205,15 +255,26 @@ class OverviewCompositor {
         }
 
         if (missingTiles && workerOk) {
-          schedulePageTilesInWorker(page, {
-            targetDpr: TILE_LOD_OVERVIEW_DPR,
-            includePrefetchRing: false,
-            inkDark,
-            delayMs: 0,
-            priority: i === state.activePageIndex ? 'normal' : 'low',
-            onTileBatch: () => this.scheduleRender(),
-            onComplete: () => this.scheduleRender()
-          });
+          const meta = ensurePageTileMeta(page);
+          const pageRev = meta ? meta.pageRev : 0;
+          const jobGen = this._jobGen;
+          if (shouldScheduleOverviewWorkerJob(this._scheduledJobs, page, { pageRev, inkDark, jobGen })) {
+            schedulePageTilesInWorker(page, {
+              targetDpr: TILE_LOD_OVERVIEW_DPR,
+              includePrefetchRing: false,
+              inkDark,
+              delayMs: 0,
+              priority: i === state.activePageIndex ? 'normal' : 'low',
+              onTileBatch: () => this.scheduleBatchRender(),
+              onComplete: () => {
+                if (this._batchTimer !== null) {
+                  clearTimeout(this._batchTimer);
+                  this._batchTimer = null;
+                }
+                this.scheduleRender();
+              }
+            });
+          }
         }
       }
 

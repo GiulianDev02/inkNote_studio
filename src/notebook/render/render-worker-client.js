@@ -10,21 +10,25 @@
 
 import RenderWorker from './render.worker.js?worker&inline';
 import { state, viewport } from '../../shared/core/state.js';
-import { getDeviceProfile, getPenCapabilities } from '../platform/profiles/index.js';
+import {
+  getDeviceProfile,
+  getPenCapabilities,
+  getStartupDevicePerfTier,
+  getTierPipelineConfig
+} from '../platform/profiles/index.js';
 import { isPaperDark, PAGE_WIDTH, PAGE_HEIGHT } from './canvas-helpers.js';
 import {
   isWorkerOffscreenSupported,
   createCanvasSurface,
   releaseCanvasSurface
 } from './canvas-factory.js';
-import { serializeStrokeForRenderWorker } from './stroke-bitmap-core.js';
 import { planVisibleTiles, resolveTileLodBand } from '../ink-engine/tile-math.js';
 import {
   getTileRevisionTokens,
   installCachedTile,
   shouldRenderTileInWorker
 } from '../ink-engine/tile-cache.js';
-import { collectTileStrokes } from '../ink-engine/tile-renderer.js';
+import { collectTileStrokes, serializeStrokeForRenderWorker } from '../ink-engine/tile-renderer.js';
 import { normalizeSmoothingAlgorithm, DEFAULT_SMOOTHING_ALGORITHM } from '../tools/filters/post-smoothing.js';
 import { getInkPipelineConfig } from '../ink-engine/pipeline-config.js';
 import { paintLibraryThumbnailOntoSurface } from '../../library/library-thumbnail-core.js';
@@ -255,15 +259,20 @@ export function schedulePageTilesInWorker(page, {
   const profile = getDeviceProfile(renderContext.platformFamily);
   const scale = viewport?.scale || 1;
   const deviceDpr = state.platform?.dpr || (typeof window !== 'undefined' ? window.devicePixelRatio : 1) || 1;
-  const maxRenderDpr = profile.rendering?.maxRenderDpr != null ? profile.rendering.maxRenderDpr : 5.0;
+  const tierCfg = getTierPipelineConfig({
+    perfTier: getStartupDevicePerfTier(),
+    deviceDpr,
+    isIOS: renderContext.platformFamily === 'ios'
+  });
+  const maxRenderDpr = profile.rendering?.maxRenderDpr != null ? profile.rendering.maxRenderDpr : tierCfg.hdMaxDpr;
 
   const plan = planVisibleTiles({
     visibleRect,
     scale,
     deviceDpr,
-    perfTier: renderContext.perfTier,
+    perfTier: tierCfg.perfTier,
     maxRenderDpr,
-    maxZoomDpr: 5.5,
+    maxZoomDpr: tierCfg.hdMaxDpr,
     pageWidth: PAGE_WIDTH,
     pageHeight: PAGE_HEIGHT,
     includePrefetchRing

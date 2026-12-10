@@ -11,11 +11,10 @@
 import { state } from '../../../shared/core/state.js';
 import { showToast } from '../../../shared/ui-components/toast.js';
 import { isPaperDark, sliderToBaseSize } from '../../render/canvas-helpers.js';
-import { renderFullStroke } from '../../render/stroke-renderer.js';
+import { renderFullStroke, invalidateStrokeLiveWidths } from '../../render/stroke-renderer.js';
 import { redrawPageCanvas, renderStrokeOntoHdRegion } from '../../render/render.js';
 import { clearOverlay } from '../../render/canvas-overlay.js';
 import { renderPendingShapeOnOverlay } from './shape-preview.js';
-import { invalidateStrokeBitmap } from '../../render/stroke-cache.js';
 import { invalidatePageTiles, invalidateTilesForStroke } from '../../ink-engine/tile-cache.js';
 import { getRawStrokeBBox, invalidateStrokeBBox, mergeDirtyBBox } from '../../render/stroke-geometry.js';
 
@@ -23,7 +22,7 @@ function _invalidateStrokeCaches(stroke, pageData = null) {
   if (!stroke) return;
   if (pageData) invalidateTilesForStroke(pageData, stroke);
   invalidateStrokeBBox(stroke);
-  invalidateStrokeBitmap(stroke);
+  invalidateStrokeLiveWidths(stroke);
 }
 
 function _mergeStrokeIntoDirty(dirty, stroke) {

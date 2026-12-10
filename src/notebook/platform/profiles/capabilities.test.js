@@ -5,6 +5,8 @@ import {
   classifyRefreshTier,
   classifyPressureResolution,
   classifyDevicePerfTier,
+  resolveStartupDevicePerfTier,
+  getTierPipelineConfig,
   createPenCapabilityTracker,
   getAdaptiveDedupMinDistPx,
   getAdaptiveSampleBudget,
@@ -281,6 +283,28 @@ describe('platform capabilities: refresh tier, dynamic vs flat pressure, hover &
     assert.ok(lowBudget.collinearTolPagePx > highBudget.collinearTolPagePx);
     assert.ok(zoomOutBudget.minStepPagePx > highBudget.minStepPagePx);
     assert.ok(zoomOutBudget.maxMergedSpanPx > highBudget.maxMergedSpanPx);
+
+    // Startup-only perfTier classification from hardware specs & fixed runtime tracker
+    assert.equal(resolveStartupDevicePerfTier({ hardwareConcurrency: 2, deviceMemory: 4, deviceDpr: 1.5 }), 'low');
+    assert.equal(resolveStartupDevicePerfTier({ hardwareConcurrency: 8, deviceMemory: 2, deviceDpr: 2.0 }), 'low');
+    assert.equal(resolveStartupDevicePerfTier({ hardwareConcurrency: 8, deviceMemory: 8, deviceDpr: 1.0 }), 'high');
+    assert.equal(resolveStartupDevicePerfTier({ hardwareConcurrency: 4, deviceMemory: 8, deviceDpr: 2.0 }), 'balanced');
+
+    const fixedTracker = createPenCapabilityTracker({ perfTier: 'balanced' });
+    fixedTracker.recordFrameInterval(32);
+    fixedTracker.recordFrameInterval(32);
+    fixedTracker.recordFrameInterval(32);
+    assert.equal(fixedTracker.getSnapshot({ force: true }).perfTier, 'balanced', 'tracker perfTier stays fixed at startup value');
+
+    const lowCfg = getTierPipelineConfig({ perfTier: 'low', deviceDpr: 2.0, isIOS: false });
+    const highCfg = getTierPipelineConfig({ perfTier: 'high', deviceDpr: 2.0, isIOS: false });
+    assert.equal(lowCfg.poolSize, 3);
+    assert.equal(lowCfg.allowOverviewTransientFallback, false);
+    assert.equal(lowCfg.prewarmAdjacentPages, false);
+    assert.equal(highCfg.poolSize, 5);
+    assert.equal(highCfg.prewarmAdjacentPages, true);
+    assert.ok(highCfg.tileBudget.maxPixels > lowCfg.tileBudget.maxPixels);
+    assert.ok(highCfg.hdMaxPixels > lowCfg.hdMaxPixels);
   });
 });
 

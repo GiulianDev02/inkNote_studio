@@ -1,25 +1,25 @@
 /**
  * @module features/editor/page-pool-helpers
  *
- * Logica pura per il dimensionamento adattivo della risoluzione canvas (zoom-in / zoom-out)
- * e per l'espansione dinamica del pool sulle pagine visibili a schermo intero durante zoom-out spinto.
+ * Logica pura per il dimensionamento della risoluzione canvas basata su DPR dello
+ * schermo e fascia prestazionale del dispositivo (`perfTier`), indipendente dallo zoom,
+ * e per la gestione degli slot nel pool.
  */
 
-export const ZOOM_OUT_DPR_THRESHOLD = 0.85;
+import { getTierPipelineConfig } from '../platform/profiles/capabilities.js';
+
 export const ZOOM_OUT_MIN_DPR = 0.45;
 export const ZOOM_OUT_MAX_POOL_SLOTS = 24;
 
 /**
- * Calcola il DPR target di una pagina in base allo zoom e alla visibilità nel viewport.
- * Sotto `scale < 0.85` (zoom-out spinto) riduce progressivamente il DPR bitmap per
- * alleggerire la memoria GPU/VRAM ed evitare il blackout dei layer su Chromium/Intel HD.
+ * Calcola il DPR base della pagina in funzione esclusivamente della risoluzione fisica
+ * dello schermo (`deviceDpr`) e della fascia hardware calcolata all'avvio (`perfTier`),
+ * restando invariato durante pan e zoom (la nitidezza oltre il 125% è affidata a `hdCanvas`,
+ * mentre la panoramica sotto il 72% usa `OverviewCompositor` + tile `lod0`).
  */
 export function computePoolTargetDpr({
   deviceDpr = 1,
-  scale = 1,
-  visible = true,
-  visibleCount = 1,
-  maxZoomDprBoost = 1.3,
+  perfTier = 'balanced',
   maxRenderDpr = 4,
   isIOS = false,
   pageWidth = 794,
@@ -27,57 +27,32 @@ export function computePoolTargetDpr({
   maxCanvasPixels = 13_500_000
 } = {}) {
   const safeDeviceDpr = Math.max(1, Number.isFinite(deviceDpr) ? deviceDpr : 1);
-  const safeScale = (Number.isFinite(scale) && scale > 0) ? scale : 1;
-
-  if (safeScale < ZOOM_OUT_DPR_THRESHOLD) {
-    const zoomOutFactor = Math.max(0.42, Math.min(1, safeScale * 1.35));
-    let rawZoomOutDpr = Math.max(
-      ZOOM_OUT_MIN_DPR,
-      Math.min(safeDeviceDpr, safeDeviceDpr * zoomOutFactor)
-    );
-    if (visibleCount > 14) {
-      rawZoomOutDpr = Math.min(rawZoomOutDpr, ZOOM_OUT_MIN_DPR + 0.10);
-    } else if (visibleCount > 8) {
-      rawZoomOutDpr = Math.min(rawZoomOutDpr, 0.75);
-    }
-    return Math.round(rawZoomOutDpr * 20) / 20;
-  }
-
-  const crispBaseDpr = (!isIOS && visible && safeScale >= 0.95)
-    ? Math.max(safeDeviceDpr, Math.min(1.5, maxRenderDpr))
-    : safeDeviceDpr;
-  const zoom = Math.max(1, safeScale);
-  const extra = Math.min(zoom, maxZoomDprBoost);
-  let highDpr = Math.min(crispBaseDpr * extra, maxRenderDpr);
+  const tierCfg = getTierPipelineConfig({ perfTier, deviceDpr: safeDeviceDpr, isIOS });
+  let dpr = Math.min(tierCfg.basePageDpr, Number.isFinite(maxRenderDpr) ? maxRenderDpr : 4);
   if (isIOS && pageWidth > 0 && pageHeight > 0 && maxCanvasPixels > 0) {
     const safeMaxDpr = Math.sqrt(maxCanvasPixels / (pageWidth * pageHeight));
-    highDpr = Math.min(highDpr, safeMaxDpr);
+    dpr = Math.min(dpr, safeMaxDpr);
   }
-  return visible ? highDpr : safeDeviceDpr;
+  return Math.max(1, Math.round(dpr * 100) / 100);
 }
 
 /**
- * Calcola il DPR dell'overlay temporaneo della slot.
- * Durante zoom-out spinto limita l'overlay a max 0.75x–1.0x per alleggerire i buffer GPU inattivi.
+ * Calcola il DPR del canvas overlay della slot (di default 1.0x su desktop/Android e
+ * limitato per fascia su iOS) senza riallocazioni dipendenti dallo zoom.
  */
 export function computePoolOverlayDpr({
   pageDpr = 1,
-  maxOverlayDpr = 1.5,
-  scale = 1
+  maxOverlayDpr = 1.0
 } = {}) {
-  const safePageDpr = Math.max(ZOOM_OUT_MIN_DPR, Number.isFinite(pageDpr) ? pageDpr : 1);
-  const safeMax = Math.max(ZOOM_OUT_MIN_DPR, Number.isFinite(maxOverlayDpr) ? maxOverlayDpr : 1.5);
-  const safeScale = (Number.isFinite(scale) && scale > 0) ? scale : 1;
-  const zoomOutCap = safeScale < 0.6 ? 0.75 : 1.0;
-  const cap = safeScale < ZOOM_OUT_DPR_THRESHOLD ? Math.min(safeMax, zoomOutCap) : safeMax;
-  return Math.min(safePageDpr, cap);
+  const safePageDpr = Math.max(1, Number.isFinite(pageDpr) ? pageDpr : 1);
+  const safeMax = Math.max(0.75, Number.isFinite(maxOverlayDpr) ? maxOverlayDpr : 1.0);
+  return Math.round(Math.min(safePageDpr, safeMax) * 100) / 100;
 }
 
 /**
  * Determina gli indici pagina da mantenere nel pool e la dimensione target degli slot.
  * Include sempre l'intorno `[activeIndex - poolRadius .. activeIndex + poolRadius]`
- * più tutte le pagine attualmente visibili nel viewport (fino a `maxSlots`), riducendo
- * poi nuovamente gli slot a `minSlots` quando si torna allo zoom normale.
+ * più tutte le pagine attualmente visibili nel viewport (fino a `maxSlots`).
  */
 export function computeNeededPoolPages({
   totalPages = 0,

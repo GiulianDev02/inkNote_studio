@@ -19,12 +19,10 @@
  *     tra segmenti adiacenti
  *
  * @see core/types.js  — Stroke, PageData, BBox
- * @see render/stroke-cache.js
  * @see render/ink-ribbon.js
  * @see render/paper-background.js
  */
 
-import { getStrokeBitmap, buildStrokeBitmap } from './stroke-cache.js';
 import {
   getRawStrokeBBox,
   bboxesOverlap,
@@ -33,103 +31,45 @@ import {
 } from './stroke-geometry.js';
 import { doesBBoxOverlapHdRegion } from './hd-zoom-helpers.js';
 import { state } from '../../shared/core/state.js';
-import { getPenCapabilities } from '../platform/profiles/index.js';
+import {
+  getPenCapabilities,
+  getStartupDevicePerfTier,
+  getTierPipelineConfig
+} from '../platform/profiles/index.js';
 import {
   PAGE_WIDTH, PAGE_HEIGHT, isPaperDark,
   sliderToBaseSize
 } from './canvas-helpers.js';
 import { drawPaperBackground, drawPaperBackgroundVector } from './paper-background.js';
 import { drawTextBoxOnCanvas } from './text-box-render.js';
-import { renderFullStroke, renderStrokeDot, getStrokeSmoothness } from './stroke-renderer.js';
+import { renderFullStroke, renderStrokeDot } from './stroke-renderer.js';
 import { computeHighlighterLayerParams, acquireClearedHighlighterLayer } from './highlighter-layer.js';
 import { TILE_SIZE, quantizeTileDpr, getTilesIntersectingRect } from '../ink-engine/tile-math.js';
 import { getCachedTile, invalidatePageTiles } from '../ink-engine/tile-cache.js';
 import { querySpatialIndicesForRect } from '../ink-engine/spatial-index.js';
 import {
-  SCRIBBLE_TARGET_COLOR,
   collectTileStrokes,
   blitCachedTileOntoContext,
   renderTileTransientOntoContext,
   buildTileCacheEntrySync
 } from '../ink-engine/tile-renderer.js';
 
-// ============================================================
-// REDRAW PAGE
-// ============================================================
-
-export function drawStrokeWithCache(ctx, stroke, drawDpr, inkDark, isTarget = false, buildDpr = drawDpr, skipCacheBuild = false) {
-  if (!isTarget) {
-    const strokeSmooth = getStrokeSmoothness(stroke);
-    let cached = getStrokeBitmap(stroke, drawDpr, inkDark, strokeSmooth);
-    if (!cached && !skipCacheBuild) {
-      cached = buildStrokeBitmap(stroke, buildDpr, inkDark, strokeSmooth);
-    }
-    if (cached) {
-      if (stroke.tool === 'highlighter') {
-        const opacity = stroke.opacity != null ? stroke.opacity : 1.0;
-        ctx.save();
-        ctx.globalCompositeOperation = inkDark ? 'screen' : 'multiply';
-        ctx.globalAlpha = opacity;
-        ctx.drawImage(
-          cached.canvas,
-          cached.bbox.x, cached.bbox.y,
-          cached.bbox.w, cached.bbox.h
-        );
-        ctx.restore();
-      } else if (cached.opaqueAlpha) {
-        const opacity = stroke.opacity != null ? stroke.opacity : 1.0;
-        if (opacity < 0.999) {
-          ctx.save();
-          ctx.globalAlpha = opacity;
-          ctx.drawImage(
-            cached.canvas,
-            cached.bbox.x, cached.bbox.y,
-            cached.bbox.w, cached.bbox.h
-          );
-          ctx.restore();
-        } else {
-          ctx.drawImage(
-            cached.canvas,
-            cached.bbox.x, cached.bbox.y,
-            cached.bbox.w, cached.bbox.h
-          );
-        }
-      } else {
-        ctx.drawImage(
-          cached.canvas,
-          cached.bbox.x, cached.bbox.y,
-          cached.bbox.w, cached.bbox.h
-        );
-      }
-      return;
-    }
-  }
-  renderFullStroke(ctx, stroke, inkDark, isTarget ? SCRIBBLE_TARGET_COLOR : null);
-}
-
 function _drawUnifiedHighlighterPass(
   ctx,
   hlStrokes,
   dpr,
-  inkDark,
+  _inkDark,
   baseOffsetX,
   baseOffsetY,
   px,
   py,
   pw,
   ph,
-  useCache,
-  renderOpts = null,
-  skipCacheBuild = false
+  renderOpts = null
 ) {
   if (!hlStrokes || hlStrokes.length === 0) return;
   if (hlStrokes.length === 1) {
-    const stroke = hlStrokes[0];
-    if (useCache) {
-      drawStrokeWithCache(ctx, stroke, dpr, inkDark, false, dpr, skipCacheBuild);
-    } else {
-      renderFullStroke(ctx, stroke, inkDark, null, renderOpts);
-    }
+    renderFullStroke(ctx, hlStrokes[0], _inkDark, null, renderOpts);
     return;
   }
 
@@ -160,11 +100,7 @@ function _drawUnifiedHighlighterPass(
   const layer = acquireClearedHighlighterLayer(hlPw, hlPh);
   if (!layer) {
     for (let i = 0; i < hlStrokes.length; i++) {
-      if (useCache) {
-        drawStrokeWithCache(ctx, hlStrokes[i], dpr, inkDark, false, dpr, skipCacheBuild);
-      } else {
-        renderFullStroke(ctx, hlStrokes[i], inkDark, null, renderOpts);
-      }
+      renderFullStroke(ctx, hlStrokes[i], _inkDark, null, renderOpts);
     }
     return;
   }
@@ -177,35 +113,17 @@ function _drawUnifiedHighlighterPass(
   hlCtx.setTransform(dpr, 0, 0, dpr, -(baseOffsetX * dpr + hlPx), -(baseOffsetY * dpr + hlPy));
 
   for (let i = 0; i < hlStrokes.length; i++) {
-    const stroke = hlStrokes[i];
-    const relAlpha = relativeAlphas[i];
-    let cached = null;
-    if (useCache) {
-      const strokeSmooth = getStrokeSmoothness(stroke);
-      cached = getStrokeBitmap(stroke, dpr, inkDark, strokeSmooth);
-      if (!cached && !skipCacheBuild) {
-        cached = buildStrokeBitmap(stroke, dpr, inkDark, strokeSmooth);
-      }
-    }
-    if (cached) {
-      hlCtx.save();
-      hlCtx.globalCompositeOperation = 'source-over';
-      hlCtx.globalAlpha = relAlpha;
-      hlCtx.drawImage(cached.canvas, cached.bbox.x, cached.bbox.y, cached.bbox.w, cached.bbox.h);
-      hlCtx.restore();
-    } else {
-      renderFullStroke(hlCtx, stroke, inkDark, null, {
-        ...(renderOpts || {}),
-        opaqueHighlighter: true,
-        opaqueAlpha: relAlpha
-      });
-    }
+    renderFullStroke(hlCtx, hlStrokes[i], _inkDark, null, {
+      ...(renderOpts || {}),
+      opaqueHighlighter: true,
+      opaqueAlpha: relativeAlphas[i]
+    });
   }
   hlCtx.restore();
 
   ctx.save();
   ctx.setTransform(1, 0, 0, 1, 0, 0);
-  ctx.globalCompositeOperation = inkDark ? 'screen' : 'multiply';
+  ctx.globalCompositeOperation = _inkDark ? 'screen' : 'multiply';
   ctx.globalAlpha = layerAlpha;
   ctx.drawImage(layer.canvas, 0, 0, hlPw, hlPh, hlPx, hlPy, hlPw, hlPh);
   ctx.restore();
@@ -263,7 +181,12 @@ function _renderPageStrokesWithTileCache(
   const selectedSet = selectedList ? new Set(selectedList) : null;
   const targetSet = targetList ? new Set(targetList) : null;
 
-  const tileTargetDpr = quantizeTileDpr(drawDpr, 5.0);
+  const tierCfg = getTierPipelineConfig({
+    perfTier: getStartupDevicePerfTier(),
+    deviceDpr: state.platform?.dpr || 1,
+    isIOS: state.platform?.family === 'ios'
+  });
+  const tileTargetDpr = quantizeTileDpr(drawDpr, tierCfg.hdMaxDpr);
   const tiles = getTilesIntersectingRect(clipRect, PAGE_WIDTH, PAGE_HEIGHT, TILE_SIZE);
   let renderContext = null;
 
@@ -379,7 +302,7 @@ export function redrawPageCanvas(pageData, forceTargetDark = state.isDarkMode, o
     if (hlStrokes.length > 0) {
       _drawUnifiedHighlighterPass(
         ctx, hlStrokes, dpr, inkDark, 0, 0, destPx, destPy, destPw, destPh,
-        false, opts.renderOpts || null, true
+        opts.renderOpts || null
       );
     }
     for (let i = 0; i < inkStrokes.length; i++) {

@@ -5,6 +5,8 @@ import {
   isPalmContact,
   shouldCommitPinch,
   PEN_CONTACT_GRACE_MS,
+  PEN_LEAVE_GRACE_MS,
+  PEN_HOVER_TIMEOUT_MS,
   PEN_CANCEL_GESTURE_WINDOW_MS
 } from './palm-rejection.js';
 
@@ -130,3 +132,35 @@ test('shouldRollbackGestureOnPenArrival rolls back BOTH accidental pinch and pan
     currentTransform: { x: 100, y: 460, scale: 1.0 }
   }), false);
 });
+
+test('pen hover locks pan and zoom even when palmRejection setting is disabled', () => {
+  const tracker = createPalmRejectionTracker({ isIOS: false });
+
+  tracker.onPenEnter(1000);
+  // Steady hover for 600ms without movement still blocks touch pan/pinch even with palmRejection=false
+  assert.equal(tracker.evaluateTouchDown({ width: 16, height: 16 }, {
+    now: 1600, palmRejection: false, isDrawing: false
+  }).allow, false);
+
+  // Moving pen in hover refreshes timer
+  tracker.onPenHoverMove(2000);
+  assert.equal(tracker.evaluateTouchDown({ width: 16, height: 16 }, {
+    now: 2500, palmRejection: false, isDrawing: false
+  }).allow, false);
+
+  // Leave pen: stays locked during PEN_LEAVE_GRACE_MS then unlocks
+  tracker.onPenLeave(2600);
+  assert.equal(tracker.evaluateTouchDown({ width: 16, height: 16 }, {
+    now: 2600 + PEN_LEAVE_GRACE_MS - 20, palmRejection: false, isDrawing: false
+  }).allow, false);
+  assert.equal(tracker.evaluateTouchDown({ width: 16, height: 16 }, {
+    now: 2600 + PEN_LEAVE_GRACE_MS + 20, palmRejection: false, isDrawing: false
+  }).allow, true);
+
+  // If hover leaves silently without pointerleave, timeout eventually unlocks
+  tracker.onPenEnter(4000);
+  assert.equal(tracker.evaluateTouchDown({ width: 16, height: 16 }, {
+    now: 4000 + PEN_HOVER_TIMEOUT_MS + 50, palmRejection: false, isDrawing: false
+  }).allow, true);
+});
+
