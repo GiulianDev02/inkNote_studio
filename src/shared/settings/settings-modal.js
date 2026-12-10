@@ -56,8 +56,10 @@ const PIPE_CHECK_FIELDS = Object.freeze([
   ['settingPipePressureSmooth', 'enablePressureSmoothing'],
   ['settingPipeTiltSmooth', 'enableTiltSmoothing'],
   ['settingPipePrediction', 'enablePrediction'],
+  ['settingPipeHoverPrediction', 'enableHoverPrediction'],
   ['settingPipeSplineCurves', 'enableSplineCurves'],
-  ['settingPipePostSmooth', 'enablePostSmoothing']
+  ['settingPipePostSmooth', 'enablePostSmoothing'],
+  ['settingPipePostCompaction', 'enablePostCompaction']
 ]);
 
 function _readInkPipelineFromModal(fallback = null) {

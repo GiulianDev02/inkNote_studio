@@ -95,7 +95,9 @@ describe('app-settings: updateSettings & resetSettings', () => {
       inkPipeline: {
         enableDedup: false,
         decoupleZoom: false,
-        enablePostSmoothing: false
+        enableHoverPrediction: false,
+        enablePostSmoothing: false,
+        enablePostCompaction: false
       }
     }, { persist: true });
 
@@ -104,7 +106,9 @@ describe('app-settings: updateSettings & resetSettings', () => {
     assert.equal(updated.delegatedInk, true);
     assert.equal(updated.inkPipeline.enableDedup, false);
     assert.equal(updated.inkPipeline.decoupleZoom, false);
+    assert.equal(updated.inkPipeline.enableHoverPrediction, false);
     assert.equal(updated.inkPipeline.enablePostSmoothing, false);
+    assert.equal(updated.inkPipeline.enablePostCompaction, false);
     assert.equal(updated.inkPipeline.enableLiveSpatialFilter, true);
 
     const restored = resetSettings({ persist: true });

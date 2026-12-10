@@ -24,10 +24,12 @@ export const DEFAULT_INK_PIPELINE_CONFIG = Object.freeze({
 
   // Rendering live & finale
   enablePrediction: true,
+  enableHoverPrediction: true,
   enableSplineCurves: true,
 
-  // Stage 4: Post-writing smoothing
-  enablePostSmoothing: true
+  // Stage 4: Post-writing smoothing & collinear compaction
+  enablePostSmoothing: true,
+  enablePostCompaction: true
 });
 
 export const INK_PIPELINE_KEYS = Object.freeze(Object.keys(DEFAULT_INK_PIPELINE_CONFIG));
@@ -43,8 +45,10 @@ export function normalizeInkPipelineConfig(raw) {
     enablePressureSmoothing: src.enablePressureSmoothing !== false,
     enableTiltSmoothing: src.enableTiltSmoothing !== false,
     enablePrediction: src.enablePrediction !== false,
+    enableHoverPrediction: src.enableHoverPrediction !== false,
     enableSplineCurves: src.enableSplineCurves !== false,
-    enablePostSmoothing: src.enablePostSmoothing !== false
+    enablePostSmoothing: src.enablePostSmoothing !== false,
+    enablePostCompaction: src.enablePostCompaction !== false
   };
 }
 

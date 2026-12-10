@@ -145,6 +145,9 @@ function _appendCommittedPoint(stroke, committedPt, pageData, profile, pipelineC
   }
   if (stroke._pathLen === undefined) stroke._pathLen = 0;
   if (stroke.points.length >= 2) {
+    if (stroke._hoverPredSeed) {
+      setNonEnumerable(stroke, '_hoverPredSeed', null);
+    }
     const prev = stroke.points[stroke.points.length - 2];
     stroke._pathLen += fastHypot(committedPt.x - prev.x, committedPt.y - prev.y);
   }

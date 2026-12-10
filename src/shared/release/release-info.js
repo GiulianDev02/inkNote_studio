@@ -2,19 +2,24 @@
 // NON modificare manualmente: viene rigenerato ad ogni `npm run build`.
 
 export const RELEASE_INFO = Object.freeze({
-  "version": "0.6.5",
-  "builtAt": "2026-12-10T15:20:21.024Z",
+  "version": "0.6.6",
+  "builtAt": "2026-12-10T15:31:16.229Z",
   "date": "2026-12-10",
   "currentNotes": [
-    "**Risoluzione del foglio stabile e molto meno consumo di memoria**: i fogli mantengono ora la risoluzione ottimale dello schermo senza ricostruire le superfici ad ogni piccolo cambio di zoom, eliminando la vecchia cache ridondante dei singoli tratti e liberando molta memoria RAM e grafica.",
-    "**Adattamento automatico al dispositivo all'avvio**: all'apertura dell'app il taccuino calibra automaticamente memoria disponibile, numero di pagine pronte in cache e dettaglio dell'ingrandimento in base alle capacità del PC o tablet, garantendo fluidità anche sui dispositivi meno recenti.",
-    "**Scorrimento e vista panoramica senza scatti**: eliminati i ricalcoli ripetitivi al termine di ogni scorrimento e ridotti gli aggiornamenti nella vista d'insieme, così spostarsi tra le pagine è immediato e leggero.",
-    "**Foglio bloccato quando la penna è vicina**: avvicinando la punta della stilo al foglio si bloccano automaticamente scorrimento e zoom con dita o trackpad, evitando movimenti accidentali mentre si inizia o si sta per scrivere.",
-    "**Pulizia interna della gestione scrittura**: rimossi duplicati e parti obsolete nella gestione dei tratti e della stabilizzazione, rendendo il comportamento di scrittura più lineare e affidabile."
+    "**Attacco della penna più reattivo con predizione da hover**: avvicinando lo stilo al foglio, l'anteprima anticipa subito i primissimi millimetri dal momento del tocco per ridurre la latenza percepita all'inizio del tratto (configurabile dalle Impostazioni).",
+    "**Tratti più leggeri dopo il rilascio**: introdotta una compattazione automatica che elimina i punti superflui sui tratti dritti dopo aver sollevato la punta, riducendo il peso dei quaderni senza alterare curve, angoli o pressione (attivabile o disattivabile dalle Impostazioni)."
   ],
-  "notesSourceVersion": "0.6.5",
+  "notesSourceVersion": "0.6.6",
   "hasExactChangelog": true,
   "releases": [
+    {
+      "version": "0.6.6",
+      "date": "2026-12-10",
+      "items": [
+        "**Attacco della penna più reattivo con predizione da hover**: avvicinando lo stilo al foglio, l'anteprima anticipa subito i primissimi millimetri dal momento del tocco per ridurre la latenza percepita all'inizio del tratto (configurabile dalle Impostazioni).",
+        "**Tratti più leggeri dopo il rilascio**: introdotta una compattazione automatica che elimina i punti superflui sui tratti dritti dopo aver sollevato la punta, riducendo il peso dei quaderni senza alterare curve, angoli o pressione (attivabile o disattivabile dalle Impostazioni)."
+      ]
+    },
     {
       "version": "0.6.5",
       "date": "2026-12-10",

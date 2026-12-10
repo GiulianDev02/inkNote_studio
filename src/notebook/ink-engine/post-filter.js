@@ -17,7 +17,21 @@ import {
   computePostSmoothedPoints,
   getPostSmoothedStrokePoints
 } from '../tools/filters/post-smoothing.js';
+import { compactStrokePointsPostWrite } from './post-compaction.js';
 import { getInkPipelineConfig } from './pipeline-config.js';
+
+export function shouldCompactPostStroke(stroke, {
+  snapped = false,
+  enablePostCompaction = null
+} = {}) {
+  if (snapped || !stroke || stroke.isShape || !Array.isArray(stroke.points) || stroke.points.length < 6) {
+    return false;
+  }
+  const enabled = enablePostCompaction != null
+    ? Boolean(enablePostCompaction)
+    : getInkPipelineConfig().enablePostCompaction;
+  return Boolean(enabled);
+}
 
 export function shouldOffloadPostSmoothing(stroke, {
   snapped = false,
@@ -47,5 +61,6 @@ export {
   fitHybridGoodNotesStroke,
   fitPolynomialStroke,
   computePostSmoothedPoints,
-  getPostSmoothedStrokePoints
+  getPostSmoothedStrokePoints,
+  compactStrokePointsPostWrite
 };

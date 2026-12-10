@@ -1,5 +1,9 @@
 # InkNote Studio — Changelog
 
+## v0.6.6 — 2026-12-10
+- **Attacco della penna più reattivo con predizione da hover**: avvicinando lo stilo al foglio, l'anteprima anticipa subito i primissimi millimetri dal momento del tocco per ridurre la latenza percepita all'inizio del tratto (configurabile dalle Impostazioni).
+- **Tratti più leggeri dopo il rilascio**: introdotta una compattazione automatica che elimina i punti superflui sui tratti dritti dopo aver sollevato la punta, riducendo il peso dei quaderni senza alterare curve, angoli o pressione (attivabile o disattivabile dalle Impostazioni).
+
 ## v0.6.5 — 2026-12-10
 - **Risoluzione del foglio stabile e molto meno consumo di memoria**: i fogli mantengono ora la risoluzione ottimale dello schermo senza ricostruire le superfici ad ogni piccolo cambio di zoom, eliminando la vecchia cache ridondante dei singoli tratti e liberando molta memoria RAM e grafica.
 - **Adattamento automatico al dispositivo all'avvio**: all'apertura dell'app il taccuino calibra automaticamente memoria disponibile, numero di pagine pronte in cache e dettaglio dell'ingrandimento in base alle capacità del PC o tablet, garantendo fluidità anche sui dispositivi meno recenti.

@@ -1,4 +1,4 @@
-# Algoritmo e Pipeline di Scrittura — InkNote Studio (`v0.6.5`)
+# Algoritmo e Pipeline di Scrittura — InkNote Studio (`v0.6.6`)
 
 > **Documento tecnico interno per sviluppatori.**  
 > Descrive l'intero flusso della pipeline di scrittura in ordine **sequenziale** e **parallelo**, indicando per ogni operazione il file sorgente, la funzione richiamata, le condizioni di esecuzione e i relativi flag di controllo A/B (`pipeline-config.js`).
@@ -15,12 +15,12 @@ flowchart TD
     PD(["<b>pointerdown</b> su .page-wrapper<br/>dispatcher.js :: handlePointerDown"]) --> PD_GATE["Gatekeeping input: palmRejection, gomma HW,<br/>chiusura orfani, resetPointPool, pausa Worker"]
     PD_GATE --> PD_COORDS["Proiezione A4 + tilt + pressione normalizzata<br/>pointer-utils.js :: getCanvasCoords<br/>pen-style.js :: normalizePenPressureFast"]
     PD_COORDS --> PD_BEGIN["Inizializza stroke, filtri e stato pipeline<br/>ink.js :: beginInkStroke"]
-    PD_BEGIN --> PD_DOT["Disegna punto iniziale su HD Live o Overlay<br/>stroke-renderer.js :: renderStrokeDot"]
+    PD_BEGIN --> PD_DOT["Disegna punto iniziale su HD Live o Overlay<br/>stroke-renderer.js :: renderStrokeDot<br/>(+ eventuale seed predittivo da hover-buffer.js)"]
 
     %% =========================================================
     %% FASE 1: POINTERMOVE (2 RAMI NELLO STESSO EVENTO)
     %% =========================================================
-    PM(["<b>pointermove</b> su .page-wrapper<br/>dispatcher.js :: handlePointerMove"]) --> PM_GATE["Check palmRejection, anti-hover per piattaforma,<br/>telemetria penna (recordPenCapabilityEvent)"]
+    PM(["<b>pointermove</b> su .page-wrapper<br/>dispatcher.js :: handlePointerMove"]) --> PM_GATE["Check palmRejection, anti-hover (salvo ring hover-buffer.js),<br/>telemetria penna (recordPenCapabilityEvent)"]
     PM_GATE --> PM_MOVE["ink.js :: moveInkStroke"]
 
     PM_MOVE -->|"Ramo A (Sincrono)"| S1_BUF["<b>STADIO 1 — Cattura & Buffer rAF</b><br/>input-buffer.js :: capturePointerEventBatchToBuffer<br/>raw-pointer-helpers.js :: extractPointerEventsBatch<br/>pointer-utils.js :: getCanvasCoords → _bufferA/_bufferB"]
@@ -29,7 +29,7 @@ flowchart TD
     PM_MOVE -->|"Ramo B (Parallelo immediato, pen/marker)"| DI_CHK{"delegatedInk = true?"}
     DI_CHK -->|Sì| DI_TRAIL["<b>Delegated Ink forzato</b> (updateInkTrailStartPoint)<br/>delegated-ink.js :: syncDelegatedInkPresenter<br/>(sospende .prediction-canvas se status = 'ready')"]
     DI_CHK -->|No| PRED_CHK{"enablePrediction = true<br/>e cordino &lt; 0.35 px?"}
-    PRED_CHK -->|Sì| PRED_DRAW["<b>Preview bassa latenza</b> su .prediction-canvas<br/>prediction.js :: drawPredictions<br/>(getPredictedEvents + bridgePoints + cinematica)"]
+    PRED_CHK -->|Sì| PRED_DRAW["<b>Preview bassa latenza</b> su .prediction-canvas<br/>prediction.js :: drawPredictions<br/>(getPredictedEvents + bridgePoints + hoverSeed + cinematica)"]
     PRED_CHK -->|No| PRED_CLR["prediction.js :: clearPredictions"]
 
     %% =========================================================
@@ -70,7 +70,8 @@ flowchart TD
 
     PU_END --> PU_TAIL["Flush eventuale coda cordino<br/>live-filter.js :: flushPending → flushTail"]
     PU_TAIL --> PU_SHAPE["Riconoscimento forme / raddrizzamento<br/>shapes.js :: trySnapHighlighter / detectReleaseShapeOrSymbol"]
-    PU_SHAPE --> PU_PUSH_ARR["pageData.strokes.push(stroke)<br/>tile-cache.js :: invalidateTilesForStroke"]
+    PU_SHAPE --> PU_COMPACT["Compattazione collineare leggera (enablePostCompaction)<br/>post-filter.js :: shouldCompactPostStroke → post-compaction.js :: compactStrokePointsPostWrite"]
+    PU_COMPACT --> PU_PUSH_ARR["pageData.strokes.push(stroke)<br/>tile-cache.js :: invalidateTilesForStroke"]
     PU_PUSH_ARR --> PU_FINAL["<b>Rendering immediato su canvas principale</b><br/>ink.js :: _renderFinalStroke<br/>stroke-renderer.js :: renderFullStroke (+ Catmull-Rom)<br/>+ clearCommittedStrokeOverlay + scheduleSave + pushHistory"]
 
     PU_FINAL --> S4_CHK{"post-filter.js :: shouldOffloadPostSmoothing<br/>(enablePostSmoothing && slider &gt; 0.5% && !snapped)?"}
@@ -102,7 +103,8 @@ flowchart TD
 4. **Inizializzazione stato e filtri** — `src/notebook/tools/ink.js :: beginInkStroke(point, pageData)`
    - Crea `state.currentStroke` congelando `inkParams` (`pen-style.js :: cloneInkParams`) e `_pressureNormCtx` (`_ensureStrokePressureContext`).
    - Crea l'istanza `stroke._pipeline` tramite `live-filter.js :: createLiveFilter(...)`, che incapsula e inizializza internamente i tre filtri Stadio 3 per-tratto (`live-stabilizer.js :: createStrokeStabilizer`, `pen-style.js :: createPressureSmoother`, `pen-style.js :: createTiltSmoother`), oltre all'ancora grezza `preprocess.js :: copyRawAnchorPoint({}, initialPt)`.
-   - Disegna il punto iniziale con `stroke-renderer.js :: renderStrokeDot(...)` su `.hd-live-canvas` (se il punto ricade dentro `pageData._hdRegion`, acquisita via `hd-zoom.js :: acquireHdLiveSurface`) oppure su `.overlay-canvas`, registrando la dirty region (`canvas-overlay.js :: trackOverlayDirtyPoints`). Se `pointerType === 'pen'`, `!scribbleMode` e `enablePrediction` è attivo, acquisisce su richiesta l'unico canvas condiviso `.prediction-canvas` tramite `prediction.js :: ensurePredictionCanvas(pageData)`.
+   - Se `enablePrediction && enableHoverPrediction`, consuma l'eventuale traiettoria recente in aria da `ink-engine/hover-buffer.js :: consumeHoverPreContactTrail(point, pageData.index)` (anello separato zero-GC con `maxAgeMs = 85`, `maxAnchorGapPx = 32`, scartato appena arrivano `2` punti reali a contatto senza mai entrare in `stroke.points`).
+   - Disegna il punto iniziale con `stroke-renderer.js :: renderStrokeDot(...)` su `.hd-live-canvas` (se il punto ricade dentro `pageData._hdRegion`, acquisita via `hd-zoom.js :: acquireHdLiveSurface`) oppure su `.overlay-canvas`, registrando la dirty region (`canvas-overlay.js :: trackOverlayDirtyPoints`). Se `pointerType === 'pen'`, `!scribbleMode` e `enablePrediction` è attivo, acquisisce su richiesta l'unico canvas condiviso `.prediction-canvas` tramite `prediction.js :: ensurePredictionCanvas(pageData)` e, in presenza di `hoverTrail` valido, avvia subito `prediction.js :: drawPredictions(...)` dal punto di contatto in avanti.
 
 ---
 
@@ -110,7 +112,7 @@ flowchart TD
 
 - Ogni evento `pointermove` entra in `dispatcher.js :: handlePointerMove(e, pageData)`:
   - Verifica `palmRejection`, aggiorna telemetria con `recordPenCapabilityEvent(e)`.
-  - Se non c'è un tratto attivo ma lo stilo è già in contatto (`buttons & 1 !== 0` oppure `pressure > 0.004`, tipico di un appoggio lento in cui `pointerdown` è andato perso), recupera automaticamente l'avvio chiamando `handlePointerDown(e, pageData)` invece di scartare l'evento; altrimenti applica `profile.input.shouldIgnoreUnpressedPenMove(e, state)` (`desktop.js`, `ios.js`, `android.js`) per scartare hover fuori contatto.
+  - Se non c'è un tratto attivo ma lo stilo è già in contatto (`buttons & 1 !== 0` oppure `pressure > 0.004`, tipico di un appoggio lento in cui `pointerdown` è andato perso), recupera automaticamente l'avvio chiamando `handlePointerDown(e, pageData)` invece di scartare l'evento; altrimenti, in hover puro (`pointerType === 'pen'`, senza pressione né tool di selezione/testo/gomma), aggiorna `hover-buffer.js :: recordPenHoverSample(...)` se `enableHoverPrediction` è attivo, e applica `profile.input.shouldIgnoreUnpressedPenMove(e, state)` (`desktop.js`, `ios.js`, `android.js`) per scartare hover fuori contatto durante lo stroke attivo.
   - Se c'è un tratto attivo (non shape/lazo/gomma), instrada a `ink.js :: moveInkStroke(pageData, e)` e aggiorna `stroke.captureScale` fissandolo a `1.0` quando `pipelineCfg.decoupleZoom !== false`.
 
 Dentro `ink.js :: moveInkStroke(pageData, e)` vengono eseguiti in ordine:
@@ -187,6 +189,7 @@ Allo scattare del frame display:
    - `tool-shared.js :: clearLineHoldTimer()`.
    - Se attivo cordino (`stroke.lazyString`), chiama `live-filter.js :: flushPending()` → `live-stabilizer.js :: flushTail()` (genera 2–5 punti tangenti di chiusura se la velocità finale `> 35 px/s`, altrimenti nessuno scatto).
    - Riconoscimento forme / raddrizzamento al rilascio (`shapes.js :: trySnapHighlighter` per highlighter; `detectReleaseShapeOrSymbol` per gli altri strumenti).
+   - Se `post-filter.js :: shouldCompactPostStroke(...)` è `true` (`enablePostCompaction && !snapped && !stroke.isShape && points.length >= 6`), esegue `post-compaction.js :: compactStrokePointsPostWrite(points)` rimuovendo i soli campioni collineari ridondanti (`posTolPx = 0.18 px`, `maxSpanPx = 22 px`) preservando angoli, inversioni, pressione (`pressureTol = 0.015`) e tilt (`tiltTolDeg = 2°`), invalidando poi `_bbox` e cache vettoriali (`invalidateStrokeBBox`).
    - Valuta ammissibilità Stadio 4 con `post-filter.js :: shouldOffloadPostSmoothing(...)` (richiede: `enablePostSmoothing = true`, `!snapped`, `tool !== 'highlighter'`, `style === 'solid'`, `points.length >= 4`, `smoothness > 0.005`, Worker disponibile). Se `true`, imposta `stroke._postSmoothPending = true`.
    - Aggiunge lo stroke a `pageData.strokes`, invalida le tile toccate (`tile-cache.js :: invalidateTilesForStroke`), esegue `_renderFinalStroke(pageData, stroke, snapped)` sul canvas principale (ed eventuale `_hdCtx`), rimuove la traccia temporanea dall'overlay (`canvas-overlay.js :: clearCommittedStrokeOverlay`), salva (`autosave.js :: scheduleSave`) e registra cronologia (`history.js :: pushHistory`).
 
@@ -223,7 +226,7 @@ Allo scattare del frame display:
 
 - **Impostazioni → Input & Penna** (`src/shared/settings/settings-modal.*`, salvate in `state.settings` e `state.settings.inkPipeline`):
   - Controlli hardware globali: *Sensibilità pressione*, *Auto-range pressione stilo* (`adaptivePressure`), *Esclusione palmo* (`palmRejection`), *Indicatore punta penna in hover* (`showPenCursor`, default `true`, con cooldown `260 ms` allo stacco in `pen-cursor-helpers.js :: PEN_CURSOR_LIFT_COOLDOWN_MS` per evitare sfarfallii vicino al foglio) e *Delegated Ink (`navigator.ink`)* (`delegatedInk`, default `false`, forzato su `'pen'`/`'marker'` quando attivo).
-  - **10 interruttori A/B (`src/notebook/ink-engine/pipeline-config.js`, tutti `true` di default)**:
+  - **12 interruttori A/B (`src/notebook/ink-engine/pipeline-config.js`, tutti `true` di default)**:
     1. `enableDedup` — Deduplica spaziale (Stadio 2)
     2. `enableCentroidMerge` — Fusione centroide micro-cluster (Stadio 2)
     3. `enableLandingFix` — Correzione uncino d'atterraggio (Stadio 2)
@@ -232,8 +235,10 @@ Allo scattare del frame display:
     6. `enablePressureSmoothing` — Smorzamento temporale pressione (Stadio 3)
     7. `enableTiltSmoothing` — Smorzamento inclinazione tilt (Stadio 3)
     8. `enablePrediction` — Anteprima predittiva su `.prediction-canvas` (Stadio 1)
-    9. `enableSplineCurves` — Curve Centripetal Catmull-Rom al rendering definitivo
-    10. `enablePostSmoothing` — Arrotondamento post-tratto asincrono su Worker (Stadio 4)
+    9. `enableHoverPrediction` — Predizione pre-contatto da buffer hover su `.prediction-canvas`
+    10. `enableSplineCurves` — Curve Centripetal Catmull-Rom al rendering definitivo
+    11. `enablePostSmoothing` — Arrotondamento post-tratto asincrono su Worker (Stadio 4)
+    12. `enablePostCompaction` — Compattazione collineare leggera post-`pointerup` (`post-compaction.js`)
 - **Menu rapido dello strumento** (`toolbar.*`, per singolo strumento): spessore, opacità, stile tratto, **Stabilizzazione live**, **Effetto cordino**, **Smorzamento pressione**, **Arrotondamento post-tratto** e algoritmo post-tratto (`auto` / `hybrid` / `polynomial`).
 
 ---

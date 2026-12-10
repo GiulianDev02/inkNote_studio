@@ -37,6 +37,7 @@ import {
   mergeDirtyBBox,
   getTextBoxAABB,
   invalidateStrokePacked,
+  invalidateStrokeBBox,
   setNonEnumerable
 } from '../render/stroke-geometry.js';
 import { invalidatePageTiles, invalidateTilesForStroke } from '../ink-engine/tile-cache.js';
@@ -73,7 +74,12 @@ import { getInkPipelineConfig } from '../ink-engine/pipeline-config.js';
 import { capturePointerEventBatchToBuffer } from '../ink-engine/input-buffer.js';
 import { copyRawAnchorPoint } from '../ink-engine/preprocess.js';
 import { createLiveFilter } from '../ink-engine/live-filter.js';
-import { shouldOffloadPostSmoothing } from '../ink-engine/post-filter.js';
+import { consumeHoverPreContactTrail, clearHoverBuffer } from '../ink-engine/hover-buffer.js';
+import {
+  shouldOffloadPostSmoothing,
+  shouldCompactPostStroke,
+  compactStrokePointsPostWrite
+} from '../ink-engine/post-filter.js';
 import { finalizeScribble } from './scribble.js';
 import { pushHistory } from '../history/history.js';
 import { scheduleSave } from '../../shared/persistence/autosave.js';
@@ -230,11 +236,27 @@ export function beginInkStroke(point, pageData = null, rawEvent = null) {
     _lastSnapCheck: 0,
     points
   };
+  const hoverPredEnabled = Boolean(
+    pageData &&
+    point.pointerType === 'pen' &&
+    !state.scribbleMode &&
+    startPipelineCfg.enablePrediction &&
+    startPipelineCfg.enableHoverPrediction
+  );
+  const hoverTrail = hoverPredEnabled
+    ? consumeHoverPreContactTrail(point, pageData.index)
+    : (clearHoverBuffer(), null);
+
   setNonEnumerable(state.currentStroke, '_deviceProfile', startProfile);
   setNonEnumerable(state.currentStroke, '_pipeline', liveFilter);
   setNonEnumerable(state.currentStroke, '_lastRawAcceptedPt', copyRawAnchorPoint({}, initialPt));
   setNonEnumerable(state.currentStroke, '_lastRawPointerEvent', rawEvent || null);
-  _ensureStrokePressureContext(state.currentStroke, startInkParams, startCaps);
+  setNonEnumerable(
+    state.currentStroke,
+    '_hoverPredSeed',
+    Array.isArray(hoverTrail) && hoverTrail.length >= 2 ? hoverTrail : null
+  );
+  const startPressureCtx = _ensureStrokePressureContext(state.currentStroke, startInkParams, startCaps);
 
   const presentationArea = pageData ? (pageData.canvas || pageData.wrapper) : null;
   const delegatedWanted = Boolean(
@@ -269,6 +291,18 @@ export function beginInkStroke(point, pageData = null, rawEvent = null) {
 
   if (!delegatedReady && pageData && point.pointerType === 'pen' && !state.scribbleMode && startPipelineCfg.enablePrediction) {
     ensurePredictionCanvas(pageData, { profile: startProfile, caps: startCaps });
+    const seed = state.currentStroke._hoverPredSeed;
+    if (seed && seed.length >= 2 &&
+        !(state.lazyString && shouldSuspendPredictionForLazyString(state.stabilization, viewport.scale, state.platform?.family))) {
+      const rect = getCanvasRect(pageData.canvas);
+      drawPredictions(pageData, [], rect, [], {
+        profile: startProfile,
+        caps: startCaps,
+        pressureCtx: startPressureCtx,
+        scale: viewport.scale,
+        hoverTrail: seed
+      });
+    }
   }
 
   if (pageData && pageData.overlayCtx) {
@@ -411,13 +445,17 @@ export function moveInkStroke(pageData, e) {
       latestStrokePt &&
       (bridgePoints.length >= 2 ||
         fastHypot(bridgePoints[bridgePoints.length - 1].x - latestStrokePt.x, bridgePoints[bridgePoints.length - 1].y - latestStrokePt.y) >= 0.75);
-    if (hasPredicted || hasVisibleBridge) {
+    const activeHoverSeed = (stroke.points.length < 3 && pipelineCfg.enableHoverPrediction && stroke._hoverPredSeed)
+      ? stroke._hoverPredSeed
+      : null;
+    if (hasPredicted || hasVisibleBridge || activeHoverSeed) {
       const rect = getCanvasRect(pageData.canvas);
       drawPredictions(pageData, hasPredicted ? predicted : [], rect, bridgePoints, {
         profile: cachedProfile,
         caps: cachedCaps,
         pressureCtx: cachedPressureCtx,
-        scale: viewport.scale
+        scale: viewport.scale,
+        hoverTrail: activeHoverSeed
       });
     } else if (pageData._lastPredBBox) {
       clearPredictions(pageData);
@@ -451,7 +489,8 @@ export function endInkStroke(pageData) {
 
   const stroke = state.currentStroke;
   setNonEnumerable(stroke, '_lastRawPointerEvent', null);
-  const pts = stroke.points;
+  setNonEnumerable(stroke, '_hoverPredSeed', null);
+  let pts = stroke.points;
   const pipelineCfg = getInkPipelineConfig();
 
   if (stroke._pipeline && typeof stroke._pipeline.flushPending === 'function') {
@@ -481,6 +520,18 @@ export function endInkStroke(pageData) {
       if (detectReleaseShapeOrSymbol(stroke, pageData, extraStrokes)) {
         snapped = true;
       }
+    }
+  }
+
+  if (shouldCompactPostStroke(stroke, {
+    snapped,
+    enablePostCompaction: pipelineCfg.enablePostCompaction
+  })) {
+    const compactedPts = compactStrokePointsPostWrite(pts);
+    if (compactedPts !== pts) {
+      stroke.points = compactedPts;
+      pts = compactedPts;
+      invalidateStrokeBBox(stroke);
     }
   }
 

@@ -50,9 +50,9 @@ export function computeDynamicPredictionHorizonMs({
 let _predCap = 64;
 let _predPtsX = new Float64Array(_predCap);
 let _predPtsY = new Float64Array(_predCap);
-const _kinTrailX = new Float64Array(8);
-const _kinTrailY = new Float64Array(8);
-const _kinTrailTs = new Float64Array(8);
+const _kinTrailX = new Float64Array(12);
+const _kinTrailY = new Float64Array(12);
+const _kinTrailTs = new Float64Array(12);
 
 function _ensurePredCapacity(needed) {
   if (needed <= _predCap) return;
@@ -65,11 +65,28 @@ function _ensurePredCapacity(needed) {
   _predPtsY = nextY;
 }
 
-function _appendKinematicScratch(ptsCount, strokePoints, bridgePoints, horizonMs, maxAdvancePx = 28, minStepPx = 1.2) {
+function _appendKinematicScratch(ptsCount, strokePoints, bridgePoints, horizonMs, maxAdvancePx = 28, minStepPx = 1.2, hoverTrail = null) {
   let n = 0;
-  if (Array.isArray(strokePoints) && strokePoints.length > 0) {
-    const start = Math.max(0, strokePoints.length - 4);
-    for (let i = start; i < strokePoints.length; i++) {
+  const strokeLen = Array.isArray(strokePoints) ? strokePoints.length : 0;
+  const bridgeLen = Array.isArray(bridgePoints) ? bridgePoints.length : 0;
+  const useHoverSeed = (strokeLen + bridgeLen) < 3 && Array.isArray(hoverTrail) && hoverTrail.length >= 2;
+
+  if (useHoverSeed) {
+    const start = Math.max(0, hoverTrail.length - 4);
+    for (let i = start; i < hoverTrail.length; i++) {
+      const p = hoverTrail[i];
+      if (p && Number.isFinite(p.x) && Number.isFinite(p.y)) {
+        _kinTrailX[n] = p.x;
+        _kinTrailY[n] = p.y;
+        _kinTrailTs[n] = Number.isFinite(p.timeStamp) ? p.timeStamp : NaN;
+        n++;
+      }
+    }
+  }
+
+  if (strokeLen > 0) {
+    const start = Math.max(0, strokeLen - 4);
+    for (let i = start; i < strokeLen; i++) {
       const p = strokePoints[i];
       if (p && Number.isFinite(p.x) && Number.isFinite(p.y)) {
         _kinTrailX[n] = p.x;
@@ -79,9 +96,9 @@ function _appendKinematicScratch(ptsCount, strokePoints, bridgePoints, horizonMs
       }
     }
   }
-  if (Array.isArray(bridgePoints) && bridgePoints.length > 0) {
-    const start = Math.max(0, bridgePoints.length - 4);
-    for (let i = start; i < bridgePoints.length; i++) {
+  if (bridgeLen > 0) {
+    const start = Math.max(0, bridgeLen - 4);
+    for (let i = start; i < bridgeLen; i++) {
       const p = bridgePoints[i];
       if (p && Number.isFinite(p.x) && Number.isFinite(p.y)) {
         _kinTrailX[n] = p.x;
@@ -96,43 +113,55 @@ function _appendKinematicScratch(ptsCount, strokePoints, bridgePoints, horizonMs
 
   const currX = _kinTrailX[n - 1];
   const currY = _kinTrailY[n - 1];
-  const prevX = _kinTrailX[n - 2];
-  const prevY = _kinTrailY[n - 2];
-  const dx = currX - prevX;
-  const dy = currY - prevY;
-  const stepDist = Math.hypot(dx, dy);
+  let refIdx = n - 2;
+  let dx = currX - _kinTrailX[refIdx];
+  let dy = currY - _kinTrailY[refIdx];
+  let stepDist = Math.hypot(dx, dy);
+
+  if (useHoverSeed && stepDist < minStepPx && n >= 3) {
+    // Al touchdown la punta può coincidere quasi esattamente con l'ultimo hover: risaliamo al campione precedente
+    refIdx = n - 3;
+    dx = currX - _kinTrailX[refIdx];
+    dy = currY - _kinTrailY[refIdx];
+    stepDist = Math.hypot(dx, dy);
+  }
   if (stepDist < minStepPx) return ptsCount;
 
   let accelX = 0;
   let accelY = 0;
   let dirScale = 1.0;
-  if (n >= 3) {
-    const pdx = prevX - _kinTrailX[n - 3];
-    const pdy = prevY - _kinTrailY[n - 3];
+  if (refIdx >= 1) {
+    const pdx = _kinTrailX[refIdx] - _kinTrailX[refIdx - 1];
+    const pdy = _kinTrailY[refIdx] - _kinTrailY[refIdx - 1];
     const prevDist = Math.hypot(pdx, pdy);
     if (prevDist >= 0.5) {
       const dot = (dx * pdx + dy * pdy) / (stepDist * prevDist);
-      if (dot < -0.25) return ptsCount;
+      if (dot < (useHoverSeed ? 0.15 : -0.25)) return ptsCount;
       if (dot < 0.35) dirScale = 0.45;
-      accelX = (dx - pdx) * 0.22;
-      accelY = (dy - pdy) * 0.22;
+      if (!useHoverSeed) {
+        accelX = (dx - pdx) * 0.22;
+        accelY = (dy - pdy) * 0.22;
+      }
     }
   }
 
+  const effHorizon = useHoverSeed ? (horizonMs * 0.80) : horizonMs;
+  const effMaxAdvance = useHoverSeed ? Math.min(maxAdvancePx, 18) : maxAdvancePx;
+
   let projScale = 0.85;
   const t1 = _kinTrailTs[n - 1];
-  const t0 = _kinTrailTs[n - 2];
+  const t0 = _kinTrailTs[refIdx];
   if (Number.isFinite(t1) && Number.isFinite(t0) && t1 > t0) {
-    const dt = Math.min(34, Math.max(2, t1 - t0));
-    projScale = Math.min(1.6, Math.max(0.35, horizonMs / dt));
+    const dt = Math.min(64, Math.max(2, t1 - t0));
+    projScale = Math.min(1.6, Math.max(0.35, effHorizon / dt));
   }
 
   let advX = (dx + accelX) * projScale * dirScale;
   let advY = (dy + accelY) * projScale * dirScale;
   const advLen = Math.hypot(advX, advY);
   if (advLen < 1.2) return ptsCount;
-  if (advLen > maxAdvancePx) {
-    const s = maxAdvancePx / advLen;
+  if (advLen > effMaxAdvance) {
+    const s = effMaxAdvance / advLen;
     advX *= s;
     advY *= s;
   }
@@ -416,15 +445,17 @@ export function drawPredictions(pageData, events, rect, bridgePoints = null, opt
   }
 
   const stabLevel = stroke.stabilization != null ? stroke.stabilization : (state.stabilization ?? 0.30);
+  const hoverTrail = opts?.hoverTrail || null;
+  const hasHoverSeed = Array.isArray(hoverTrail) && hoverTrail.length >= 2 && (stroke.points.length + bridgeLen) < 3;
 
-  if (!hasNativePredicted && stabLevel >= 0.005) {
+  if (!hasNativePredicted && (stabLevel >= 0.005 || hasHoverSeed)) {
     const horizonMs = computeDynamicPredictionHorizonMs({
       frameMedianDtMs: caps.frameMedianDtMs,
       defaultDtMs: profile.stabilizer.defaultDtMs,
       stabilization: stabLevel
     });
     const prevCount = ptsCount;
-    ptsCount = _appendKinematicScratch(ptsCount, stroke.points, bridgePoints, horizonMs);
+    ptsCount = _appendKinematicScratch(ptsCount, stroke.points, bridgePoints, horizonMs, 28, 1.2, hoverTrail);
     for (let i = prevCount; i < ptsCount; i++) {
       const kx = _predPtsX[i];
       const ky = _predPtsY[i];

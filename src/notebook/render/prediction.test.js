@@ -363,4 +363,56 @@ describe('prediction context & polyline bridging', () => {
       globalThis.document = prevDoc;
     }
   });
+
+  it('uses fresh pre-contact hoverTrail on pointerdown to project forward from touchdown without drawing in the air', () => {
+    const prevStroke = state.currentStroke;
+    try {
+      const { ops, pageData } = createMockPredPage();
+      const rect = { left: 0, top: 0, width: PAGE_WIDTH, height: PAGE_HEIGHT };
+
+      // Touchdown with only 1 contact point, seeded by rightward hover motion
+      state.currentStroke = {
+        tool: 'pen',
+        size: 3,
+        color: '#000000',
+        opacity: 1.0,
+        stabilization: 0,
+        points: [{ x: 120, y: 100, pressure: 0.5, timeStamp: 1024 }]
+      };
+      const hoverTrail = [
+        { x: 104, y: 100, timeStamp: 1008 },
+        { x: 112, y: 100, timeStamp: 1016 }
+      ];
+      drawPredictions(pageData, [], rect, [], { scale: 1, hoverTrail });
+
+      const moveOps = ops.filter((o) => o.op === 'moveTo');
+      const lineOps = ops.filter((o) => o.op === 'lineTo');
+      assert.equal(moveOps[0].x, 120, 'prediction starts strictly at touchdown point, never backward in hover');
+      assert.ok(lineOps.length >= 2);
+      const tip = lineOps[lineOps.length - 1];
+      assert.ok(tip.x > 120 && tip.x <= 138.01, `expected forward clamped advance from x=120, got x=${tip.x}`);
+
+      // Sharp reversal between hover approach and touchdown must suppress prediction
+      clearPredictions(pageData);
+      ops.length = 0;
+      state.currentStroke = {
+        tool: 'pen',
+        size: 3,
+        color: '#000000',
+        opacity: 1.0,
+        stabilization: 0.3,
+        points: [{ x: 96, y: 100, pressure: 0.5, timeStamp: 1024 }]
+      };
+      drawPredictions(pageData, [], rect, [], {
+        scale: 1,
+        hoverTrail: [
+          { x: 104, y: 100, timeStamp: 1008 },
+          { x: 112, y: 100, timeStamp: 1016 }
+        ]
+      });
+      assert.equal(ops.filter((o) => o.op === 'stroke').length, 0);
+    } finally {
+      state.currentStroke = prevStroke;
+    }
+  });
 });

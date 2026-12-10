@@ -58,6 +58,8 @@ import {
 import { pagePool } from '../editor/page-pool.js';
 import { releaseHdLiveSurface } from '../render/hd-zoom.js';
 import { setRenderWorkerDrawingPaused } from '../render/render-worker-client.js';
+import { getInkPipelineConfig } from '../ink-engine/pipeline-config.js';
+import { recordPenHoverSample, clearHoverBuffer } from '../ink-engine/hover-buffer.js';
 
 const LASSO_LONG_PRESS_PASTE_MS = 480;
 const LASSO_LONG_PRESS_MOVE_PX = 8;
@@ -220,6 +222,7 @@ export function attachPointerListeners(pageData) {
     }
   });
   target.addEventListener('pointerleave', () => {
+    clearHoverBuffer();
     hideEraserCursor();
     hidePenCursor();
   });
@@ -452,6 +455,20 @@ export function handlePointerMove(e, pageData) {
     if (isPressedPenMove && !e.target?.closest?.('.text-box-editor-wrap, #textSelectionMenu, #pasteContextMenu')) {
       return handlePointerDown(e, pageData);
     }
+    if (e.pointerType === 'pen' &&
+        !isPenEraser(e) &&
+        !state.scribbleMode &&
+        !state._penEraserActive &&
+        !state.pendingShape &&
+        state.activeTool !== 'lasso' &&
+        state.activeTool !== 'text' &&
+        state.activeTool !== 'eraser') {
+      const pipeCfg = getInkPipelineConfig();
+      if (pipeCfg.enablePrediction && pipeCfg.enableHoverPrediction) {
+        const hoverPt = getCanvasCoords(e, pageData.canvas, 'pen');
+        recordPenHoverSample(hoverPt, pageData.index);
+      }
+    }
   }
   if (!state.isDrawing) return;
   if (e.pointerId !== state.currentPointerId) return;
@@ -614,6 +631,7 @@ export function handlePointerUp(e, pageData) {
 }
 
 export function handlePointerCancel(e, pageData) {
+  clearHoverBuffer();
   _cancelLassoLongPress();
   if (!pageData || !pageData.canvas) return;
 
@@ -735,6 +753,7 @@ export function handlePointerCancel(e, pageData) {
 }
 
 export function abortCurrentDrawing() {
+  clearHoverBuffer();
   _cancelLassoLongPress();
   hidePasteContextMenu();
   emit('editor:dock-drawing-hidden', { hidden: false });

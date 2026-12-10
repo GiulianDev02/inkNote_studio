@@ -10,8 +10,8 @@ import {
 import { state } from '../../shared/core/state.js';
 
 describe('ink-engine/pipeline-config: flags & normalization', () => {
-  it('enables all 10 pipeline stages by default and preserves exact key list', () => {
-    assert.equal(INK_PIPELINE_KEYS.length, 10);
+  it('enables all 12 pipeline stages by default and preserves exact key list', () => {
+    assert.equal(INK_PIPELINE_KEYS.length, 12);
     for (const key of INK_PIPELINE_KEYS) {
       assert.equal(DEFAULT_INK_PIPELINE_CONFIG[key], true, `expected ${key} default true`);
     }
@@ -21,6 +21,8 @@ describe('ink-engine/pipeline-config: flags & normalization', () => {
     const normalized = normalizeInkPipelineConfig({
       enableDedup: false,
       decoupleZoom: false,
+      enableHoverPrediction: false,
+      enablePostCompaction: false,
       enablePostSmoothing: 0,
       enablePrediction: undefined,
       unknownKey: true
@@ -28,6 +30,8 @@ describe('ink-engine/pipeline-config: flags & normalization', () => {
 
     assert.equal(normalized.enableDedup, false);
     assert.equal(normalized.decoupleZoom, false);
+    assert.equal(normalized.enableHoverPrediction, false);
+    assert.equal(normalized.enablePostCompaction, false);
     // Strict !== false coercion keeps non-false values enabled
     assert.equal(normalized.enablePostSmoothing, true);
     assert.equal(normalized.enablePrediction, true);
@@ -42,13 +46,16 @@ describe('ink-engine/pipeline-config: flags & normalization', () => {
         ...prevSettings,
         inkPipeline: normalizeInkPipelineConfig({
           enableLiveSpatialFilter: false,
-          enableSplineCurves: false
+          enableSplineCurves: false,
+          enableHoverPrediction: false
         })
       };
-      const cfg = getInkPipelineConfig({ enablePostSmoothing: false });
+      const cfg = getInkPipelineConfig({ enablePostSmoothing: false, enablePostCompaction: false });
       assert.equal(cfg.enableLiveSpatialFilter, false);
       assert.equal(cfg.enableSplineCurves, false);
+      assert.equal(cfg.enableHoverPrediction, false);
       assert.equal(cfg.enablePostSmoothing, false);
+      assert.equal(cfg.enablePostCompaction, false);
       assert.equal(cfg.enableDedup, true);
     } finally {
       state.settings = prevSettings;
