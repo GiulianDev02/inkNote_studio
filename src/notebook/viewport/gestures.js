@@ -314,15 +314,6 @@ export function setupViewportGestures() {
     abortCurrentDrawing();
   });
 
-  // Safety net globale se la penna viene sollevata fuori da #viewport
-  const onGlobalPenEnd = (e) => {
-    if (_isPenEvent(e)) {
-      _palmTracker.onGlobalPenEnd(performance.now());
-    }
-  };
-  window.addEventListener('pointerup', onGlobalPenEnd, { capture: true, passive: true });
-  window.addEventListener('pointercancel', onGlobalPenEnd, { capture: true, passive: true });
-
   // Safari/iPadOS: blocca zoom/scroll nativo browser su #viewport
   const preventNativeGesture = (e) => e.preventDefault();
   viewportEl.addEventListener('gesturestart', preventNativeGesture, { passive: false });
@@ -382,18 +373,6 @@ export function setupViewportGestures() {
   viewportEl.addEventListener('pointerdown', (e) => {
     if (_isPenEvent(e)) {
       _palmTracker.onPenDown(performance.now());
-    }
-  }, { capture: true, passive: true });
-
-  viewportEl.addEventListener('pointerup', (e) => {
-    if (_isPenEvent(e)) {
-      _palmTracker.onPenUp(performance.now());
-    }
-  }, { capture: true, passive: true });
-
-  viewportEl.addEventListener('pointercancel', (e) => {
-    if (_isPenEvent(e)) {
-      _palmTracker.onPenUp(performance.now());
     }
   }, { capture: true, passive: true });
 
@@ -699,7 +678,15 @@ export function setupViewportGestures() {
   // POINTER END (globale su window per ripulire anche puntatori usciti da #viewport)
   // ----------------------------------------------------------
   const onPointerEnd = (e) => {
-    if (_isPenEvent(e)) return;
+    if (_isPenEvent(e)) {
+      const now = performance.now();
+      if (viewportEl.contains(e.target)) {
+        _palmTracker.onPenUp(now);
+      } else {
+        _palmTracker.onGlobalPenEnd(now);
+      }
+      return;
+    }
     _cancelTouchLongPress();
     if (!viewport.activePointers.has(e.pointerId)) return;
 

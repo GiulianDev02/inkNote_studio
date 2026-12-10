@@ -33,10 +33,6 @@ export function pushPointsToBatch(points) {
   }
 }
 
-export function pushSinglePointToBatch(point) {
-  if (point) _activeBuffer.push(point);
-}
-
 export function getPendingBatchPoints() {
   return _activeBuffer;
 }

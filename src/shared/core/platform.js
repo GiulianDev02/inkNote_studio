@@ -12,8 +12,6 @@
  * @see core/state.js — espone `state.platform`
  */
 
-import { emit } from './events.js';
-
 /**
  * @typedef {'ios'|'android'|'desktop'} PlatformFamily
  * @typedef {'ipados'|'ios'|'android'|'windows'|'macos'|'linux'|'unknown'} PlatformOS
@@ -224,9 +222,6 @@ export function refreshPlatformMetrics(targetPlatform, env = {}) {
   const next = detectPlatformInfo(env);
   const changed = _assignDiff(targetPlatform, next);
   applyPlatformToDOM(targetPlatform, env.documentObj);
-  if (changed.length > 0) {
-    emit('platform:changed', { changed, platform: targetPlatform });
-  }
   return changed;
 }
 
@@ -246,7 +241,6 @@ export function recordPlatformPointer(targetPlatform, pointerType, doc = typeof 
   const changed = _assignDiff(targetPlatform, next);
   if (changed.length > 0) {
     applyPlatformToDOM(targetPlatform, doc);
-    emit('platform:changed', { changed, platform: targetPlatform });
   }
   return changed;
 }

@@ -10,16 +10,13 @@
  *   - Pre-pulizia non distruttiva testa/coda + ricampionamento uniforme per linee e forme su vetro
  */
 
+import { clamp01 } from '../../../shared/core/helpers.js';
 import {
   cleanStylusReleasePoints,
   cleanStylusShapePoints,
   cleanStylusLinePoints,
   shouldCaptureStylusPointerUpEndpoint
 } from './stroke-cleaners.js';
-
-function _clamp01(v) {
-  return v < 0 ? 0 : (v > 1 ? 1 : v);
-}
 
 export function cleanIosReleasePoints(rawPoints, tailTrimRadius = 6.5) {
   return cleanStylusReleasePoints(rawPoints, tailTrimRadius);
@@ -72,7 +69,7 @@ export const iosProfile = Object.freeze({
     gaussianShiftScale: 0.96,
     pressureTauMs: 28,
     minDeadzonePx(s) {
-      const clamped = _clamp01(s);
+      const clamped = clamp01(s);
       return clamped > 0.03 ? Math.min(0.70, 0.70 * ((clamped - 0.03) / 0.72)) : 0;
     },
     restDeadzoneMinPx: 1.85,

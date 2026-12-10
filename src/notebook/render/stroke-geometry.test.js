@@ -5,7 +5,6 @@ import {
   setNonEnumerable,
   getRawStrokeBBox,
   getStrokeBBox,
-  getStrokeBBoxRect,
   invalidateStrokeBBox,
   invalidateStrokePacked,
   translateStrokeInPlace,
@@ -55,7 +54,7 @@ describe('stroke-geometry: bbox cache & non-enumerability', () => {
     assert.deepEqual(b2, { minX: 10, maxX: 120, minY: 5, maxY: 80, len: 4 });
   });
 
-  it('returns padded bbox and unclamped integer rect', () => {
+  it('returns padded bbox', () => {
     const stroke = {
       tool: 'pen',
       points: [{ x: 4.2, y: 8.7 }, { x: 20.1, y: 30.3 }]
@@ -67,21 +66,12 @@ describe('stroke-geometry: bbox cache & non-enumerability', () => {
       minY: 8.7 - 10,
       maxY: 30.3 + 10
     });
-
-    const rect = getStrokeBBoxRect(stroke, 12);
-    assert.deepEqual(rect, {
-      x: Math.floor(4.2 - 12),
-      y: Math.floor(8.7 - 12),
-      w: Math.ceil(20.1 + 12) - Math.floor(4.2 - 12),
-      h: Math.ceil(30.3 + 12) - Math.floor(8.7 - 12)
-    });
   });
 
   it('handles empty or null strokes safely', () => {
     assert.equal(getRawStrokeBBox(null), null);
     assert.equal(getRawStrokeBBox({ points: [] }), null);
     assert.equal(getStrokeBBox({ points: [] }, 10), null);
-    assert.equal(getStrokeBBoxRect({ points: [] }, 10), null);
   });
 });
 

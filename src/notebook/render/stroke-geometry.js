@@ -56,22 +56,6 @@ export function getStrokeBBox(stroke, pad = 0) {
   };
 }
 
-export function getStrokeBBoxRect(stroke, pad = 32) {
-  const raw = getRawStrokeBBox(stroke);
-  if (!raw) return null;
-  const px = pad || 0;
-  const x = Math.floor(raw.minX - px);
-  const y = Math.floor(raw.minY - px);
-  const maxX = Math.ceil(raw.maxX + px);
-  const maxY = Math.ceil(raw.maxY + px);
-  return {
-    x,
-    y,
-    w: Math.max(1, maxX - x),
-    h: Math.max(1, maxY - y)
-  };
-}
-
 export function invalidateStrokePacked(stroke) {
   if (!stroke || typeof stroke !== 'object') return;
   if (stroke._packedCache !== undefined && stroke._packedCache !== null) {

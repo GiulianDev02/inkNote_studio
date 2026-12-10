@@ -433,10 +433,3 @@ window.addEventListener('pagehide', (e) => {
     terminatePdfExportWorker();
   }
 });
-
-window.addEventListener('beforeunload', () => {
-  flushActiveEditorBeforeLeave({ deselect: true });
-  terminateWorker();
-  terminateRenderWorker();
-  terminatePdfExportWorker();
-});

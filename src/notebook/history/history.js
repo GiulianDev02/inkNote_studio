@@ -344,17 +344,20 @@ export function updateUndoRedoUI() {
   if (redoBtn) redoBtn.disabled = historyState.index >= historyState.stack.length - 1;
 }
 
-export function handleHistoryKeyboard(e) {
-  const target = e.target;
-  if (target && target.matches && target.matches('input, textarea, select, [contenteditable="true"]')) return;
-  if (!e.key) return;
-  const lib = document.getElementById('libraryView');
-  if (lib && !lib.classList.contains('hidden')) return;
-  if (isAnyModalOpen()) return;
+export function handleHistoryKeyboard(e, { skipGuard = false } = {}) {
+  if (!e || !e.key) return false;
+  if (!skipGuard) {
+    const target = e.target;
+    if (target && target.matches && target.matches('input, textarea, select, [contenteditable="true"]')) return false;
+    const lib = document.getElementById('libraryView');
+    if (lib && !lib.classList.contains('hidden')) return false;
+    if (isAnyModalOpen()) return false;
+  }
 
   const isCtrl = e.ctrlKey || e.metaKey;
-  if (!isCtrl) return;
+  if (!isCtrl || e.altKey) return false;
   const key = e.key.toLowerCase();
-  if (key === 'z' && !e.shiftKey) { e.preventDefault(); undo(); }
-  else if (key === 'y' || (key === 'z' && e.shiftKey)) { e.preventDefault(); redo(); }
+  if (key === 'z' && !e.shiftKey) { e.preventDefault(); undo(); return true; }
+  if (key === 'y' || (key === 'z' && e.shiftKey)) { e.preventDefault(); redo(); return true; }
+  return false;
 }

@@ -10,6 +10,7 @@
  *   5. Larghezza dinamica per l'anteprima predittiva e campionamento SVG della curva in Impostazioni
  */
 
+import { clamp, clamp01 } from '../../../shared/core/helpers.js';
 import { state } from '../../../shared/core/state.js';
 import { getDeviceProfile } from '../../platform/profiles/index.js';
 
@@ -25,14 +26,6 @@ export const LEGACY_PRESSURE_PARAMS = Object.freeze({
   speedWeight: 0.25
 });
 
-function _clamp(val, min, max) {
-  return val < min ? min : (val > max ? max : val);
-}
-
-function _clamp01(val) {
-  return _clamp(val, 0, 1);
-}
-
 /**
  * Deriva i parametri di rendering/normalizzazione dalle impostazioni utente.
  */
@@ -47,16 +40,16 @@ export function derivePressureParams(settings = {}) {
     ? settings.pressureSpeedWeight
     : DEFAULT_PRESSURE_SPEED_WEIGHT;
 
-  const lightFrac = _clamp01(lightRaw / 100);
+  const lightFrac = clamp01(lightRaw / 100);
   const lightMul = 0.06 + lightFrac * 0.84;
-  const heavyMul = Math.max(lightMul + 0.15, _clamp(heavyRaw, 100, 500) / 100);
+  const heavyMul = Math.max(lightMul + 0.15, clamp(heavyRaw, 100, 500) / 100);
 
   // Curva continua 0..100 -> esponente gamma 0.65 (morbida) .. 4.20 (progressiva)
-  const curveFrac = _clamp01(curveRaw / 100);
+  const curveFrac = clamp01(curveRaw / 100);
   const curve = 0.65 * Math.pow(4.2 / 0.65, curveFrac);
 
-  const sensitivity = _clamp(sensRaw, 0, 100);
-  const speedWeight = _clamp01(speedRaw / 100) * 0.55;
+  const sensitivity = clamp(sensRaw, 0, 100);
+  const speedWeight = clamp01(speedRaw / 100) * 0.55;
 
   return {
     lightMul,
@@ -119,12 +112,12 @@ function _computeAdaptivePlatformGain(profile, hasEligibleMax, effectiveMax, eff
   let platformBaseGain = profile.pressure.baseGain;
   if (profile.family === 'ios') {
     if (hasEligibleMax) {
-      const adaptiveGain = _clamp(0.82 / Math.max(0.32, effectiveMax), 1.05, 1.85);
+      const adaptiveGain = clamp(0.82 / Math.max(0.32, effectiveMax), 1.05, 1.85);
       platformBaseGain = platformBaseGain * 0.55 + adaptiveGain * 0.45;
     }
   } else if (hasEligibleMax || effectiveFloor > 0) {
     const maxGain = profile.family === 'android' ? 1.55 : 1.45;
-    const adaptiveGain = _clamp(0.90 / Math.max(0.32, effectiveMax), profile.pressure.baseGain, maxGain);
+    const adaptiveGain = clamp(0.90 / Math.max(0.32, effectiveMax), profile.pressure.baseGain, maxGain);
     platformBaseGain = platformBaseGain * 0.50 + adaptiveGain * 0.50;
   }
   return platformBaseGain;
@@ -145,7 +138,7 @@ export function resolvePressureNormalizationContext({
   capsRef = null,
   target = null
 } = {}) {
-  const sens = _clamp(Number.isFinite(sensitivity) ? sensitivity : DEFAULT_PRESSURE_SENSITIVITY, 0, 100);
+  const sens = clamp(Number.isFinite(sensitivity) ? sensitivity : DEFAULT_PRESSURE_SENSITIVITY, 0, 100);
   const userGain = _getUserGain(sens);
   const profile = getDeviceProfile(platform);
   const baseGain = profile.pressure.baseGain;
@@ -155,7 +148,7 @@ export function resolvePressureNormalizationContext({
   const zeroFallback = profile.pressure.zeroPressureFallback;
 
   const flatNeutral = hasDynamicPressure === false
-    ? _clamp(0.38 * (userGain === 1.0 ? 1.0 : Math.pow(userGain, 0.35)), 0.16, 0.72)
+    ? clamp(0.38 * (userGain === 1.0 ? 1.0 : Math.pow(userGain, 0.35)), 0.16, 0.72)
     : 0;
 
   const adaptiveEnabled = adaptivePressure !== false;
@@ -257,13 +250,13 @@ export function normalizePenPressureFast(rawPressure, ctx, isDrawing = false, la
       ? scaled
       : 0.80 + (scaled - 0.80) / (1 + (scaled - 0.80) * 1.4);
     if (ctx.gamma !== 1) {
-      shaped = Math.pow(_clamp01(shaped), ctx.gamma);
+      shaped = Math.pow(clamp01(shaped), ctx.gamma);
     }
-    return _clamp(shaped, 0.005, 1.0);
+    return clamp(shaped, 0.005, 1.0);
   }
 
   if (isDrawing && lastValidPressure > 0) {
-    return _clamp(lastValidPressure, 0.005, 1.0);
+    return clamp(lastValidPressure, 0.005, 1.0);
   }
   return ctx.zeroFallback;
 }
@@ -285,14 +278,14 @@ export function normalizePenPressure(rawPressure, {
   observedPressureMax = null,
   adaptivePressure = true
 } = {}) {
-  const sens = _clamp(Number.isFinite(sensitivity) ? sensitivity : DEFAULT_PRESSURE_SENSITIVITY, 0, 100);
+  const sens = clamp(Number.isFinite(sensitivity) ? sensitivity : DEFAULT_PRESSURE_SENSITIVITY, 0, 100);
   const userGain = _getUserGain(sens);
   const profile = getDeviceProfile(platform);
   const raw = Number.isFinite(rawPressure) ? rawPressure : 0;
 
   // Stilo a pressione costante (es. Apple Pencil USB-C / capacitivo senza sensore)
   if (hasDynamicPressure === false && raw > 0) {
-    const neutral = _clamp(0.38 * (userGain === 1.0 ? 1.0 : Math.pow(userGain, 0.35)), 0.16, 0.72);
+    const neutral = clamp(0.38 * (userGain === 1.0 ? 1.0 : Math.pow(userGain, 0.35)), 0.16, 0.72);
     return neutral;
   }
 
@@ -323,12 +316,12 @@ export function normalizePenPressure(rawPressure, {
 
     if (profile.family === 'ios') {
       if (maxObs !== null && maxObs >= 0.25 && maxObs <= 0.95) {
-        const adaptiveGain = _clamp(0.82 / Math.max(0.32, effectiveMax), 1.05, 1.85);
+        const adaptiveGain = clamp(0.82 / Math.max(0.32, effectiveMax), 1.05, 1.85);
         platformBaseGain = platformBaseGain * 0.55 + adaptiveGain * 0.45;
       }
     } else if ((maxObs !== null && maxObs >= 0.28 && maxObs <= 0.93) || effectiveFloor > 0) {
       const maxGain = profile.family === 'android' ? 1.55 : 1.45;
-      const adaptiveGain = _clamp(0.90 / Math.max(0.32, effectiveMax), profile.pressure.baseGain, maxGain);
+      const adaptiveGain = clamp(0.90 / Math.max(0.32, effectiveMax), profile.pressure.baseGain, maxGain);
       platformBaseGain = platformBaseGain * 0.50 + adaptiveGain * 0.50;
     }
   }
@@ -342,13 +335,13 @@ export function normalizePenPressure(rawPressure, {
       : 0.80 + (scaled - 0.80) / (1 + (scaled - 0.80) * 1.4);
     const gamma = profile.pressure.responseGamma;
     if (Number.isFinite(gamma) && gamma > 0 && gamma !== 1) {
-      shaped = Math.pow(_clamp01(shaped), gamma);
+      shaped = Math.pow(clamp01(shaped), gamma);
     }
-    return _clamp(shaped, 0.005, 1.0);
+    return clamp(shaped, 0.005, 1.0);
   }
 
   if (isDrawing && lastValidPressure > 0) {
-    return _clamp(lastValidPressure, 0.005, 1.0);
+    return clamp(lastValidPressure, 0.005, 1.0);
   }
   return profile.pressure.zeroPressureFallback;
 }
@@ -361,9 +354,9 @@ export function normalizePenPressure(rawPressure, {
  *     ai bassi valori per smorzare i gradini del digitizer solo progressivamente.
  */
 export function computePressureSmoothingTauMs(level = 0) {
-  const s = _clamp01(Number.isFinite(level) ? level : 0);
+  const s = clamp01(Number.isFinite(level) ? level : 0);
   if (s <= 0.005) return 0;
-  const t = _clamp01((s - 0.005) / 0.995);
+  const t = clamp01((s - 0.005) / 0.995);
   return 0.5 + Math.pow(t, 1.95) * 44.5;
 }
 
@@ -379,7 +372,7 @@ export function createPressureSmoother(initialPressure = 0.5, {
   initialTimeStamp = 0,
   dtMsHint = null
 } = {}) {
-  let lastPressure = _clamp(
+  let lastPressure = clamp(
     Number.isFinite(initialPressure) ? initialPressure : 0.5,
     0.005,
     1.0
@@ -390,7 +383,7 @@ export function createPressureSmoother(initialPressure = 0.5, {
   return {
     seedInitialPressure(p) {
       if (Number.isFinite(p)) {
-        lastPressure = _clamp(p, 0.005, 1.0);
+        lastPressure = clamp(p, 0.005, 1.0);
       }
     },
 
@@ -402,10 +395,10 @@ export function createPressureSmoother(initialPressure = 0.5, {
       const ts = rawPoint && Number.isFinite(rawPoint.timeStamp) ? rawPoint.timeStamp : 0;
       let effectiveDtMs;
       if (Number.isFinite(dtMs) && dtMs > 0) {
-        effectiveDtMs = _clamp(dtMs, 2, 48);
+        effectiveDtMs = clamp(dtMs, 2, 48);
         if (ts > 0) {
           if (lastRawTs > 0 && ts > lastRawTs) {
-            observedDtMs = observedDtMs * 0.7 + _clamp(ts - lastRawTs, 2, 34) * 0.3;
+            observedDtMs = observedDtMs * 0.7 + clamp(ts - lastRawTs, 2, 34) * 0.3;
           }
           lastRawTs = ts;
         }
@@ -414,14 +407,14 @@ export function createPressureSmoother(initialPressure = 0.5, {
         if (ts > 0 && lastRawTs > 0) {
           if (ts > lastRawTs) {
             rawDtMs = ts - lastRawTs;
-            observedDtMs = observedDtMs * 0.7 + _clamp(rawDtMs, 2, 34) * 0.3;
+            observedDtMs = observedDtMs * 0.7 + clamp(rawDtMs, 2, 34) * 0.3;
           } else {
             rawDtMs = 4.0;
           }
         } else {
           rawDtMs = observedDtMs;
         }
-        effectiveDtMs = _clamp(rawDtMs * 0.75 + observedDtMs * 0.25, 2, 48);
+        effectiveDtMs = clamp(rawDtMs * 0.75 + observedDtMs * 0.25, 2, 48);
         if (ts > 0) lastRawTs = ts;
       }
 
@@ -429,7 +422,7 @@ export function createPressureSmoother(initialPressure = 0.5, {
         return lastPressure;
       }
 
-      const nextP = _clamp(rawPoint.pressure, 0.005, 1.0);
+      const nextP = clamp(rawPoint.pressure, 0.005, 1.0);
       const tauMs = computePressureSmoothingTauMs(pressureSmoothing);
       if (tauMs <= 0) {
         lastPressure = nextP;
@@ -437,7 +430,7 @@ export function createPressureSmoother(initialPressure = 0.5, {
       }
 
       const w = 1 - Math.exp(-Math.max(1, effectiveDtMs) / tauMs);
-      lastPressure = _clamp(lastPressure * (1 - w) + nextP * w, 0.005, 1.0);
+      lastPressure = clamp(lastPressure * (1 - w) + nextP * w, 0.005, 1.0);
       return lastPressure;
     }
   };
@@ -468,10 +461,10 @@ export function createTiltSmoother(initialTiltX = 0, initialTiltY = 0, {
       const ts = rawPoint && Number.isFinite(rawPoint.timeStamp) ? rawPoint.timeStamp : 0;
       let effectiveDtMs;
       if (Number.isFinite(dtMs) && dtMs > 0) {
-        effectiveDtMs = _clamp(dtMs, 2, 48);
+        effectiveDtMs = clamp(dtMs, 2, 48);
         if (ts > 0) {
           if (lastRawTs > 0 && ts > lastRawTs) {
-            observedDtMs = observedDtMs * 0.7 + _clamp(ts - lastRawTs, 2, 34) * 0.3;
+            observedDtMs = observedDtMs * 0.7 + clamp(ts - lastRawTs, 2, 34) * 0.3;
           }
           lastRawTs = ts;
         }
@@ -479,11 +472,11 @@ export function createTiltSmoother(initialTiltX = 0, initialTiltY = 0, {
         let rawDtMs;
         if (ts > 0 && lastRawTs > 0 && ts > lastRawTs) {
           rawDtMs = ts - lastRawTs;
-          observedDtMs = observedDtMs * 0.7 + _clamp(rawDtMs, 2, 34) * 0.3;
+          observedDtMs = observedDtMs * 0.7 + clamp(rawDtMs, 2, 34) * 0.3;
         } else {
           rawDtMs = observedDtMs;
         }
-        effectiveDtMs = _clamp(rawDtMs * 0.75 + observedDtMs * 0.25, 2, 48);
+        effectiveDtMs = clamp(rawDtMs * 0.75 + observedDtMs * 0.25, 2, 48);
         if (ts > 0) lastRawTs = ts;
       }
 
@@ -542,7 +535,7 @@ export function computeTiltNorm(pt) {
   if (!pt || (!pt.tiltX && !pt.tiltY)) return 0;
   const deg = Math.hypot(pt.tiltX || 0, pt.tiltY || 0);
   if (deg <= TILT_DEADZONE_DEG) return 0;
-  return _clamp01((deg - TILT_DEADZONE_DEG) / (TILT_MAX_DEG - TILT_DEADZONE_DEG));
+  return clamp01((deg - TILT_DEADZONE_DEG) / (TILT_MAX_DEG - TILT_DEADZONE_DEG));
 }
 
 /**
@@ -573,11 +566,11 @@ export function resolveInkWidthContext(tool, baseSize, inkParams = null, out = n
     ctx.curve = Math.max(0.65, curve * 0.85);
     ctx.effectiveSpeedW = Math.max(0.10, speedWeight * 0.65);
   } else if (tool === 'marker') {
-    const markerLight = _clamp(lightMul * 1.05, 0.14, 0.50);
-    const markerHeavy = _clamp(1.08 + (heavyMul - 1.0) * 0.06, 1.12, 1.32);
+    const markerLight = clamp(lightMul * 1.05, 0.14, 0.50);
+    const markerHeavy = clamp(1.08 + (heavyMul - 1.0) * 0.06, 1.12, 1.32);
     ctx.lightMul = markerLight;
     ctx.range = markerHeavy - markerLight;
-    ctx.curve = _clamp(0.75 + curve * 0.25, 0.82, 1.45);
+    ctx.curve = clamp(0.75 + curve * 0.25, 0.82, 1.45);
     ctx.effectiveSpeedW = speedWeight > 0 ? Math.min(0.10, speedWeight * 0.36 + 0.03) : 0;
   } else if (tool === 'highlighter') {
     ctx.lightMul = baseSize * 4.0;
@@ -661,7 +654,7 @@ export function computeDirectionalNibFactor(dx, dy, tool = 'pen') {
   const uy = dy / len;
   const nibAxis = Math.abs(uy * 0.88 - ux * 0.47);
   const downBias = Math.max(-0.15, uy);
-  return _clamp(0.82 + nibAxis * 0.28 + downBias * 0.10, 0.80, 1.14);
+  return clamp(0.82 + nibAxis * 0.28 + downBias * 0.10, 0.80, 1.14);
 }
 
 /**
@@ -748,7 +741,7 @@ export function samplePressureCurve(params, steps = 28) {
     const mul = derived.lightMul + Math.pow(pNorm, derived.curve) * range;
     out.push({
       x,
-      y: _clamp01(mul / maxScale)
+      y: clamp01(mul / maxScale)
     });
   }
   return out;

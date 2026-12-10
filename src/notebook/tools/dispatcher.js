@@ -556,8 +556,7 @@ export function handlePointerUp(e, pageData) {
 
   state._penEraserActive = false;
   syncBodyInkCursorClass();
-  if (isPenLike) notifyPenLift();
-  else hidePenCursor();
+  if (!isPenLike) hidePenCursor();
   forceFlushNow(pageData);
   clearPredictions(pageData, true);
 
@@ -673,9 +672,7 @@ export function handlePointerCancel(e, pageData) {
 
   emit('editor:dock-drawing-hidden', { hidden: false });
   hideEraserCursor();
-  if (e && (e.pointerType === 'pen' || e.pointerType === 'eraser' || isPenEraser(e))) {
-    notifyPenLift();
-  } else {
+  if (!(e && (e.pointerType === 'pen' || e.pointerType === 'eraser' || isPenEraser(e)))) {
     hidePenCursor();
   }
   clearLineHoldTimer();

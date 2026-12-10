@@ -28,7 +28,7 @@ import {
   isPointInRotatedTextBox,
   getTextBoxAABB
 } from '../render/stroke-geometry.js';
-import { getCanvasCoords, getCanvasRect } from './pointer-utils.js';
+import { getCanvasCoords, getCanvasRect, setCanvasCursor } from './pointer-utils.js';
 import { DEFAULT_BOX_WIDTH, MIN_BOX_WIDTH, generateTextBoxId } from './text-helpers.js';
 import { updateToolbarSettings } from '../toolbar/toolbar-settings.js';
 import { pushHistory } from '../history/history.js';
@@ -52,13 +52,6 @@ let _editorActions = null;
 let _selectionMenuEl = null;
 let _textMenuActive = false;
 let _cachedTextMenuW = 0;
-
-function _setCanvasCursor(pageData, cursor) {
-  if (!pageData || !pageData.canvas) return;
-  if (pageData._lastCursor === cursor) return;
-  pageData._lastCursor = cursor;
-  pageData.canvas.style.cursor = cursor;
-}
 
 // --- Stato drag / resize / doppio-tap ---
 let _interactionMode = null; // 'drag' | 'resize-w' | 'resize-e' | null
@@ -174,14 +167,14 @@ export function hitTestTextBoxHandle(pageData, tb, point) {
 export function updateCursorForText(e, pageData) {
   if (!pageData || !pageData.canvas) return;
   if (state.activeTool !== 'text') {
-    _setCanvasCursor(pageData, getDefaultCanvasCursorForTool(state.activeTool, {
+    setCanvasCursor(pageData, getDefaultCanvasCursorForTool(state.activeTool, {
       penEraserActive: !!state._penEraserActive,
       showPenCursor: state.settings?.showPenCursor !== false
     }));
     return;
   }
   if (state.editingTextBoxId) {
-    _setCanvasCursor(pageData, 'text');
+    setCanvasCursor(pageData, 'text');
     return;
   }
 
@@ -196,22 +189,22 @@ export function updateCursorForText(e, pageData) {
     if (sel) {
       const handle = hitTestTextBoxHandle(pageData, sel, point);
       if (handle === 'resize-w' || handle === 'resize-e') {
-        _setCanvasCursor(pageData, 'ew-resize');
+        setCanvasCursor(pageData, 'ew-resize');
         return;
       }
       if (hitTestTextBox(pageData, point) === sel) {
-        _setCanvasCursor(pageData, 'move');
+        setCanvasCursor(pageData, 'move');
         return;
       }
     }
   }
 
   if (hitTestTextBox(pageData, point)) {
-    _setCanvasCursor(pageData, 'move');
+    setCanvasCursor(pageData, 'move');
     return;
   }
 
-  _setCanvasCursor(pageData, 'text');
+  setCanvasCursor(pageData, 'text');
 }
 
 export function canStartTextDragOnTouch(e) {

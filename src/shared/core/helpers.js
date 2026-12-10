@@ -43,6 +43,18 @@ export function fastHypot(dx, dy) {
   return Math.sqrt(dx * dx + dy * dy);
 }
 
+export function clamp(val, min, max) {
+  return val < min ? min : (val > max ? max : val);
+}
+
+export function clamp01(val) {
+  return clamp(val, 0, 1);
+}
+
+export function isLegacyBlackColor(color) {
+  return !color || color === '#000000' || color === '#000' || color === 'black';
+}
+
 export function sanitizeDownloadFilename(
   rawName,
   fallback = 'quaderno',

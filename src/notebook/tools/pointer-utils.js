@@ -54,6 +54,13 @@ export function invalidateStrokeRect() {
   _strokeRect = null;
 }
 
+export function setCanvasCursor(pageData, cursor) {
+  if (!pageData || !pageData.canvas) return;
+  if (pageData._lastCursor === cursor) return;
+  pageData._lastCursor = cursor;
+  pageData.canvas.style.cursor = cursor;
+}
+
 export function getCanvasRect(canvas) {
   const winW = typeof window !== 'undefined' ? window.innerWidth : 0;
   const winH = typeof window !== 'undefined' ? window.innerHeight : 0;

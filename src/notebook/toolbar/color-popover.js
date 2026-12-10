@@ -217,9 +217,20 @@ export function createColorPopoverController({
     _popoverInitialColor = null;
   }
 
-  function isOpenFor(triggerEl) {
+  function isOpen() {
     const popover = document.getElementById('colorPickerPopover');
-    return Boolean(popover && !popover.classList.contains('hidden') && _colorPopoverTrigger === triggerEl);
+    return Boolean(popover && !popover.classList.contains('hidden'));
+  }
+
+  function isOpenFor(triggerEl) {
+    return Boolean(isOpen() && _colorPopoverTrigger === triggerEl);
+  }
+
+  function containsTarget(target) {
+    if (!target) return false;
+    const popover = document.getElementById('colorPickerPopover');
+    const trigger = _colorPopoverTrigger || document.getElementById('customColorPicker');
+    return Boolean((popover && popover.contains(target)) || (trigger && trigger.contains(target)));
   }
 
   function setup() {
@@ -327,12 +338,6 @@ export function createColorPopoverController({
         selectColor(btn.dataset.popoverColor, null, { commitRecent: false });
       });
     });
-
-    document.addEventListener('pointerdown', (e) => {
-      if (popover.classList.contains('hidden')) return;
-      if (popover.contains(e.target) || trigger.contains(e.target)) return;
-      hide();
-    });
   }
 
   function clearPendingRecent(matchingColor = null) {
@@ -350,7 +355,9 @@ export function createColorPopoverController({
     show,
     hide,
     reposition,
+    isOpen,
     isOpenFor,
+    containsTarget,
     clearPendingRecent,
     renderRecentSwatches,
     syncSwatchHighlights,

@@ -9,7 +9,7 @@
  *     undefined → default tool, style undefined → 'solid'
  */
 
-import { setNonEnumerable } from '../core/helpers.js';
+import { setNonEnumerable, isLegacyBlackColor } from '../core/helpers.js';
 
 export const PACKED_STRIDE = 7;
 
@@ -37,10 +37,6 @@ function _intToPointerType(n) {
     case PT_ERASER: return 'eraser';
     default:        return 'pen';
   }
-}
-
-function _isLegacyBlack(c) {
-  return !c || c === '#000000' || c === '#000' || c === 'black';
 }
 
 function _cloneInkParamsOptional(p) {
@@ -151,7 +147,7 @@ export function unpackStroke(s) {
 
   // Legacy: stroke highlighter nero pre-palette colorata
   let color = s.color;
-  if (s.tool === 'highlighter' && _isLegacyBlack(color)) {
+  if (s.tool === 'highlighter' && isLegacyBlackColor(color)) {
     color = HIGHLIGHTER_DEFAULT_COLOR;
   }
 

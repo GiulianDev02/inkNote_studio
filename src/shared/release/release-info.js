@@ -2,16 +2,26 @@
 // NON modificare manualmente: viene rigenerato ad ogni `npm run build`.
 
 export const RELEASE_INFO = Object.freeze({
-  "version": "0.6.6",
-  "builtAt": "2026-12-10T15:31:16.229Z",
+  "version": "0.6.7",
+  "builtAt": "2026-12-10T15:45:13.875Z",
   "date": "2026-12-10",
   "currentNotes": [
-    "**Attacco della penna più reattivo con predizione da hover**: avvicinando lo stilo al foglio, l'anteprima anticipa subito i primissimi millimetri dal momento del tocco per ridurre la latenza percepita all'inizio del tratto (configurabile dalle Impostazioni).",
-    "**Tratti più leggeri dopo il rilascio**: introdotta una compattazione automatica che elimina i punti superflui sui tratti dritti dopo aver sollevato la punta, riducendo il peso dei quaderni senza alterare curve, angoli o pressione (attivabile o disattivabile dalle Impostazioni)."
+    "**Menu e pannelli più reattivi**: chiusura automatica più immediata quando si tocca fuori dai riquadri aperti, insieme a scorciatoie da tastiera e passaggio a schermo intero senza operazioni ripetute.",
+    "**Salvataggio e chiusura più fluidi**: eliminati doppi aggiornamenti al cambio titolo del quaderno, alle scorciatoie di annullamento e alla chiusura della scheda o dell'app.",
+    "**Pulizia e ottimizzazione interna**: rimossi frammenti superati e unificate le funzioni di base condivise tra scrittura, gomma e selezione per alleggerire il codice."
   ],
-  "notesSourceVersion": "0.6.6",
+  "notesSourceVersion": "0.6.7",
   "hasExactChangelog": true,
   "releases": [
+    {
+      "version": "0.6.7",
+      "date": "2026-12-10",
+      "items": [
+        "**Menu e pannelli più reattivi**: chiusura automatica più immediata quando si tocca fuori dai riquadri aperti, insieme a scorciatoie da tastiera e passaggio a schermo intero senza operazioni ripetute.",
+        "**Salvataggio e chiusura più fluidi**: eliminati doppi aggiornamenti al cambio titolo del quaderno, alle scorciatoie di annullamento e alla chiusura della scheda o dell'app.",
+        "**Pulizia e ottimizzazione interna**: rimossi frammenti superati e unificate le funzioni di base condivise tra scrittura, gomma e selezione per alleggerire il codice."
+      ]
+    },
     {
       "version": "0.6.6",
       "date": "2026-12-10",

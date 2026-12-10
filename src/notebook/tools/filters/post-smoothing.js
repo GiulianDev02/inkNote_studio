@@ -13,6 +13,7 @@
  * A `smoothness <= 0.005` tutti gli algoritmi eseguono bypass puro 1:1 sui punti grezzi.
  */
 
+import { clamp, clamp01 } from '../../../shared/core/helpers.js';
 import { getDeviceProfile } from '../../platform/profiles/index.js';
 import { setNonEnumerable } from '../../render/stroke-geometry.js';
 
@@ -24,14 +25,6 @@ export function normalizeSmoothingAlgorithm(algo) {
   if (algo === 'hybrid' || algo === 'writing' || algo === 'gaussian') return 'hybrid';
   if (algo === 'polynomial' || algo === 'drawing') return 'polynomial';
   return DEFAULT_SMOOTHING_ALGORITHM;
-}
-
-function _clamp(v, min, max) {
-  return v < min ? min : (v > max ? max : v);
-}
-
-function _clamp01(v) {
-  return _clamp(v, 0, 1);
 }
 
 let _gaussBufCap = 2048;
@@ -230,7 +223,7 @@ export function buildGaussianSmoothedPoints(pts, smoothness, platform = null) {
  * così tratti scritti in zoom-out o zoom-in ricevono soglie coerenti in pixel schermo.
  */
 function _effectiveSpeed(pt, captureScale = 1.0) {
-  const cs = _clamp(captureScale || 1.0, 0.35, 2.5);
+  const cs = clamp(captureScale || 1.0, 0.35, 2.5);
   return (pt?.speed || 0) * cs;
 }
 
@@ -264,7 +257,7 @@ function _sampleAttributesAtArc(srcPts, srcArc, outArcRatio, fallbackPt) {
       pointerType: fallbackPt.pointerType || 'pen'
     };
   }
-  const targetS = _clamp01(outArcRatio) * total;
+  const targetS = clamp01(outArcRatio) * total;
   let lo = 0;
   let hi = n - 1;
   while (lo + 1 < hi) {
@@ -273,7 +266,7 @@ function _sampleAttributesAtArc(srcPts, srcArc, outArcRatio, fallbackPt) {
     else hi = mid;
   }
   const span = srcArc[hi] - srcArc[lo];
-  const u = span > 1e-6 ? _clamp01((targetS - srcArc[lo]) / span) : 0;
+  const u = span > 1e-6 ? clamp01((targetS - srcArc[lo]) / span) : 0;
   const a = srcPts[lo];
   const b = srcPts[hi];
   return {
@@ -690,7 +683,7 @@ function _reparameterize(pts, first, last, u, bez) {
     const den = (q1.x * q1.x + q1.y * q1.y) + (dx * q2.x + dy * q2.y);
     let cand = Math.abs(den) > 1e-9 ? (t - num / den) : t;
     if (!Number.isFinite(cand)) cand = t;
-    uNext[i] = _clamp(cand, uNext[i - 1], 1);
+    uNext[i] = clamp(cand, uNext[i - 1], 1);
   }
   return uNext;
 }
@@ -793,7 +786,7 @@ function _sampleCubicBezierChains(origPts, origArc, curves) {
     for (let s = 1; s <= steps; s++) {
       const t = s / steps;
       const q = _evalBezier(p0, p1, p2, p3, t);
-      const ratio = _clamp01((accCurveArc + estLen * t) / safeTotal);
+      const ratio = clamp01((accCurveArc + estLen * t) / safeTotal);
       const attr = _sampleAttributesAtArc(origPts, origArc, ratio, origPts[origPts.length - 1]);
       out.push({
         x: q.x,
@@ -821,17 +814,17 @@ function _sampleCubicBezierChains(origPts, origArc, curves) {
 
 export function fitHybridGoodNotesStroke(pts, smoothness, platform = null, captureScale = 1.0) {
   if (!Array.isArray(pts) || pts.length < 4) return pts;
-  const s = _clamp01(smoothness == null ? 0 : smoothness);
+  const s = clamp01(smoothness == null ? 0 : smoothness);
   if (s <= 0.005) return pts;
 
   const workPts = _densifySparseSegments(pts, 9, captureScale);
   const origArc = _computeCumArc(pts);
-  const scaleComp = _clamp(1 / Math.sqrt(Math.max(0.35, captureScale || 1.0)), 0.85, 1.35);
+  const scaleComp = clamp(1 / Math.sqrt(Math.max(0.35, captureScale || 1.0)), 0.85, 1.35);
 
   const meanSpeed = _computeMeanSpeed(pts, captureScale);
   const speedFactor = meanSpeed == null ? 1.0 : (meanSpeed < 1.1 ? 1.15 : (meanSpeed > 3.0 ? 0.85 : 1.0));
 
-  const preSmoothLevel = _clamp((Math.pow(s, 1.75) * 0.26 * speedFactor) * scaleComp, 0, 0.28);
+  const preSmoothLevel = clamp((Math.pow(s, 1.75) * 0.26 * speedFactor) * scaleComp, 0, 0.28);
   const prePts = buildGaussianSmoothedPoints(workPts, preSmoothLevel, platform);
   const preArc = _computeCumArc(prePts);
 
@@ -1005,15 +998,15 @@ function _fitPolyRecursive(pts, arc, first, last, deg, maxErrThreshold, outSpans
 
 export function fitPolynomialStroke(pts, smoothness, captureScale = 1.0, platform = null) {
   if (!Array.isArray(pts) || pts.length < 4) return pts;
-  const s = _clamp01(smoothness == null ? 0 : smoothness);
+  const s = clamp01(smoothness == null ? 0 : smoothness);
   if (s <= 0.005) return pts;
 
   const densePts = _densifySparseSegments(pts, 10, captureScale);
-  const scaleComp = _clamp(1 / Math.sqrt(Math.max(0.35, captureScale || 1.0)), 0.85, 1.35);
+  const scaleComp = clamp(1 / Math.sqrt(Math.max(0.35, captureScale || 1.0)), 0.85, 1.35);
 
   const meanSpeed = _computeMeanSpeed(pts, captureScale);
   const speedFactor = (meanSpeed != null && meanSpeed < 1.1) ? 1.16 : 1.0;
-  const preSmooth = _clamp((Math.pow(s, 1.75) * 0.26 * speedFactor) * scaleComp, 0, 0.28);
+  const preSmooth = clamp((Math.pow(s, 1.75) * 0.26 * speedFactor) * scaleComp, 0, 0.28);
   const workPts = buildGaussianSmoothedPoints(densePts, preSmooth, platform);
   const arc = _computeCumArc(workPts);
 
@@ -1073,7 +1066,7 @@ export function fitPolynomialStroke(pts, smoothness, captureScale = 1.0, platfor
         qy += bubble * dyP;
       }
 
-      const ratio = _clamp01((accArc + spanLen * u) / totalOrigArc);
+      const ratio = clamp01((accArc + spanLen * u) / totalOrigArc);
       const attr = _sampleAttributesAtArc(pts, origArc, ratio, pts[pts.length - 1]);
       out.push({
         x: qx,
@@ -1110,7 +1103,7 @@ export function computePostSmoothedPoints(pts, {
   captureScale = 1.0
 } = {}) {
   if (!Array.isArray(pts) || pts.length < 4) return pts;
-  const s = _clamp01(smoothness == null ? 0 : smoothness);
+  const s = clamp01(smoothness == null ? 0 : smoothness);
   if (s <= 0.005) return pts;
 
   const algo = normalizeSmoothingAlgorithm(algorithm);
@@ -1139,7 +1132,7 @@ export function getPostSmoothedStrokePoints(
 ) {
   const pts = stroke?.points;
   if (!Array.isArray(pts) || pts.length < 4) return pts;
-  const s = _clamp01(smoothness == null ? 0 : smoothness);
+  const s = clamp01(smoothness == null ? 0 : smoothness);
   if (s <= 0.005) return pts;
 
   const algo = normalizeSmoothingAlgorithm(stroke?.smoothingAlgorithm || defaultAlgorithm);

@@ -14,18 +14,11 @@
  * allo strumento (identici per Penna, Matita e Stilografica).
  */
 
+import { clamp, clamp01 } from '../../../shared/core/helpers.js';
 import { getDeviceProfile } from '../../platform/profiles/index.js';
 
-function _clamp(val, min, max) {
-  return val < min ? min : (val > max ? max : val);
-}
-
-function _clamp01(val) {
-  return _clamp(val, 0, 1);
-}
-
 export function getStabilizerParams(stabilization = 0.30, scale = 1.0, platform = 'desktop', lazyString = false, decoupleZoom = true) {
-  const s = _clamp01(stabilization == null ? 0.30 : stabilization);
+  const s = clamp01(stabilization == null ? 0.30 : stabilization);
   const vpScale = Math.max(0.25, Number.isFinite(scale) ? scale : 1.0);
   const geomScale = decoupleZoom ? 1.0 : vpScale;
   const profile = getDeviceProfile(platform);
@@ -51,7 +44,7 @@ export function getStabilizerParams(stabilization = 0.30, scale = 1.0, platform 
 
   // iOS Apple Pencil 120/240Hz resta leggermente più reattivo per lag percettivo minimo sul vetro
   const cutoffScale = plat === 'ios' ? 1.35 : (plat === 'android' ? 1.08 : 1.0);
-  const t = _clamp01((s - 0.005) / 0.995);
+  const t = clamp01((s - 0.005) / 0.995);
 
   // Curva unica C-infinito più graduale lungo l'intera corsa (expFrac = t^1.65) con tetto massimo
   // contenuto a 18.0 Hz (beta 0.24) per mantenere leggibile anche la scrittura corsiva minuta al 100%.
@@ -79,7 +72,7 @@ export function getStabilizerParams(stabilization = 0.30, scale = 1.0, platform 
   const restMax = Math.min(2.1, Math.max(deadzone, (stabCfg.restDeadzoneMinPx || 1.38) / geomScale));
   const t32 = Math.pow(t, 3.2);
   const k32 = Math.pow(0.21, 3.2);
-  const restHill = _clamp01((t32 / (t32 + k32)) * (1 + k32));
+  const restHill = clamp01((t32 / (t32 + k32)) * (1 + k32));
   const restDeadzone = deadzone + restHill * Math.max(0, restMax - deadzone);
 
   return {
@@ -104,9 +97,9 @@ export function getStabilizerParams(stabilization = 0.30, scale = 1.0, platform 
  * di latenza tra `0%` e i bassissimi valori (`1..5%`) quando il cordino è quasi nullo.
  */
 export function shouldSuspendPredictionForLazyString(stabilization = 0.30, _scale = 1.0) {
-  const s = _clamp01(stabilization == null ? 0.30 : stabilization);
+  const s = clamp01(stabilization == null ? 0.30 : stabilization);
   if (s < 0.005) return false;
-  const t = _clamp01((s - 0.005) / 0.995);
+  const t = clamp01((s - 0.005) / 0.995);
   return (Math.pow(t, 1.35) * 3.60) >= 0.35;
 }
 
@@ -275,14 +268,14 @@ export function createStrokeStabilizer(initialPoint = null, {
       if (ts > 0 && lastRawTs > 0) {
         if (ts > lastRawTs) {
           rawDtMs = ts - lastRawTs;
-          observedDtMs = observedDtMs * 0.7 + _clamp(rawDtMs, 3, 33.34) * 0.3;
+          observedDtMs = observedDtMs * 0.7 + clamp(rawDtMs, 3, 33.34) * 0.3;
         } else {
-          rawDtMs = _clamp(observedDtMs * 0.5, 2.0, 8.33);
+          rawDtMs = clamp(observedDtMs * 0.5, 2.0, 8.33);
         }
       } else {
         rawDtMs = observedDtMs;
       }
-      const effectiveDtMs = _clamp(rawDtMs * 0.75 + observedDtMs * 0.25, 2, 48);
+      const effectiveDtMs = clamp(rawDtMs * 0.75 + observedDtMs * 0.25, 2, 48);
       if (ts > 0) {
         lastRawTs = ts;
       }
@@ -324,7 +317,7 @@ export function createStrokeStabilizer(initialPoint = null, {
         const ady = rawPoint.y - anchorY;
         const ad = Math.hypot(adx, ady);
         if (ad <= cfg.lazyRadius) {
-          const slackDtSec = _clamp((Number.isFinite(rawDtMs) ? rawDtMs : effectiveDtMs) * 0.001, 0.002, 1.0);
+          const slackDtSec = clamp((Number.isFinite(rawDtMs) ? rawDtMs : effectiveDtMs) * 0.001, 0.002, 1.0);
           const alphaDecay = 1 - Math.exp(-slackDtSec * 2 * Math.PI * cfg.dCutoff);
           edx *= (1 - alphaDecay);
           edy *= (1 - alphaDecay);
@@ -390,7 +383,7 @@ export function createStrokeStabilizer(initialPoint = null, {
         : (!isProgressiveCurve && distInput < cfg.restDeadzone);
 
       const dtSec = Math.max(0.002, effectiveDtMs * 0.001);
-      const velDtSec = rawDtMs > 50 ? _clamp(rawDtMs * 0.001, dtSec, 1.0) : dtSec;
+      const velDtSec = rawDtMs > 50 ? clamp(rawDtMs * 0.001, dtSec, 1.0) : dtSec;
       const velScale = isDecouple ? 1.0 : vpScale;
       const vx = (inputDx * velScale) / velDtSec;
       const vy = (inputDy * velScale) / velDtSec;
@@ -475,7 +468,7 @@ export function createStrokeStabilizer(initialPoint = null, {
         }
       }
 
-      const catchRatio = _clamp((vScreen - 35) / 280, 0.15, 1.0);
+      const catchRatio = clamp((vScreen - 35) / 280, 0.15, 1.0);
       const reach = gapLen * catchRatio;
       const p0x = lastAcceptX;
       const p0y = lastAcceptY;
@@ -494,7 +487,7 @@ export function createStrokeStabilizer(initialPoint = null, {
         out.push({
           x: inv * inv * p0x + 2 * inv * u * p1x + u * u * p2x,
           y: inv * inv * p0y + 2 * inv * u * p1y + u * u * p2y,
-          pressure: _clamp(basePressure * (1 - 0.14 * catchRatio * u), 0.005, 1.0),
+          pressure: clamp(basePressure * (1 - 0.14 * catchRatio * u), 0.005, 1.0),
           tiltX: lastTiltX,
           tiltY: lastTiltY,
           speed: baseSpeed * (1 - 0.12 * u),

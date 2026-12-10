@@ -23,6 +23,7 @@
  *   → gzip di tutto
  */
 
+import { isLegacyBlackColor } from '../core/helpers.js';
 import { PACKED_STRIDE, packStroke, unpackStroke } from './serialization.js';
 
 const QUANT_STRIDE = 9;
@@ -31,10 +32,6 @@ const X_SCALE = 65535 / DEFAULT_MAX_COORD;
 const Y_SCALE = 65535 / DEFAULT_MAX_COORD;
 const TILT_SCALE = 128 / 90;
 const SPEED_SCALE = 255 / 10;
-
-function _isLegacyBlack(c) {
-  return !c || c === '#000000' || c === '#000' || c === 'black';
-}
 
 /**
  * Normalizza uno stroke (packed v4 o legacy con `points`) nel formato
@@ -48,7 +45,7 @@ export function prepareCloudStrokePayload(raw) {
     !raw.packed ||
     raw.count == null ||
     raw.opacity == null ||
-    (raw.tool === 'highlighter' && _isLegacyBlack(raw.color));
+    (raw.tool === 'highlighter' && isLegacyBlackColor(raw.color));
 
   const s = needsUpgrade ? packStroke(unpackStroke(raw)) : raw;
   // Copia il buffer: gli strokes originali servono ancora al main thread

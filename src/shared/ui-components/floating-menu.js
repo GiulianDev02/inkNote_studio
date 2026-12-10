@@ -71,6 +71,11 @@ function _bindGlobalListenersOnce() {
       if (ctrl.containsTarget(e.target)) continue;
       ctrl.close();
     }
+    for (const entry of _externalClosers.values()) {
+      if (typeof entry.isOpen !== 'function' || !entry.isOpen()) continue;
+      if (typeof entry.containsTarget === 'function' && entry.containsTarget(e.target)) continue;
+      entry.close();
+    }
   });
 
   document.addEventListener('keydown', (e) => {
@@ -88,14 +93,18 @@ function _bindGlobalListenersOnce() {
 
 /**
  * Registra un popover esterno (es. colorPickerPopover, pagePopover) nel sistema
- * di mutua esclusione dei menu.
+ * di mutua esclusione e chiusura su click esterno.
  *
  * @param {string} id
  * @param {() => void} closeFn
+ * @param {object} [opts]
+ * @param {(() => boolean)|null} [opts.isOpen=null]
+ * @param {((target: EventTarget|null) => boolean)|null} [opts.containsTarget=null]
  */
-export function registerExternalMenuCloser(id, closeFn) {
+export function registerExternalMenuCloser(id, closeFn, { isOpen = null, containsTarget = null } = {}) {
   if (!id || typeof closeFn !== 'function') return;
-  _externalClosers.set(id, closeFn);
+  _bindGlobalListenersOnce();
+  _externalClosers.set(id, { close: closeFn, isOpen, containsTarget });
 }
 
 /**
@@ -178,9 +187,9 @@ export function closeAllFloatingMenus({ except = null, exceptId = null } = {}) {
     if (ctrl === except || (exceptId && ctrl.id === exceptId)) continue;
     if (ctrl.isOpen()) ctrl.close();
   }
-  for (const [id, closeFn] of _externalClosers.entries()) {
+  for (const [id, entry] of _externalClosers.entries()) {
     if (exceptId && id === exceptId) continue;
-    closeFn();
+    entry.close();
   }
 }
 

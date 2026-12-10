@@ -64,7 +64,8 @@ import { markPageDirty } from '../../../shared/persistence/session.js';
 import { packStrokes, unpackStrokes } from '../../../shared/persistence/serialization.js';
 import { pagePool } from '../../editor/page-pool.js';
 import { emit } from '../../../shared/core/events.js';
-import { getCanvasCoords, getCanvasRect } from '../pointer-utils.js';
+import { getCanvasCoords, getCanvasRect, setCanvasCursor } from '../pointer-utils.js';
+import { generateTextBoxId } from '../text-helpers.js';
 import { getDefaultCanvasCursorForTool } from '../pen-cursor-helpers.js';
 import {
   computeAnchoredPosition,
@@ -119,13 +120,6 @@ export function getSelectionPage() {
   return hasLassoSelection() ? _resolveSelectionPage() : null;
 }
 
-function _setCanvasCursor(pageData, cursor) {
-  if (!pageData || !pageData.canvas) return;
-  if (pageData._lastCursor === cursor) return;
-  pageData._lastCursor = cursor;
-  pageData.canvas.style.cursor = cursor;
-}
-
 export function hasLassoSelection() {
   return hasLassoSelectionItems();
 }
@@ -145,10 +139,6 @@ function _notifySelectionChanged(activateLasso = false) {
   window.dispatchEvent(new CustomEvent('inknote:selection-changed', {
     detail: { activateLasso }
   }));
-}
-
-function _generateTextBoxId() {
-  return `tb_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`;
 }
 
 function _measureCtx(pageData) {
@@ -172,7 +162,7 @@ function _getSelectionDirtyRect(strokes, textBoxes) {
 
 function _cloneTextBoxData(tb, freshId = false) {
   return {
-    id: freshId ? _generateTextBoxId() : tb.id,
+    id: freshId ? generateTextBoxId() : tb.id,
     x: tb.x,
     y: tb.y,
     width: Math.max(80, tb.width || 240),
@@ -393,7 +383,7 @@ export function clearSelection({ dismissPinnedPaste = false } = {}) {
       showPenCursor: state.settings?.showPenCursor !== false
     });
     if (targetPage && targetPage.canvas) {
-      _setCanvasCursor(targetPage, fallbackCursor);
+      setCanvasCursor(targetPage, fallbackCursor);
       if (hadSelection) {
         if (dirtyRect) invalidatePageTiles(targetPage, dirtyRect);
         redrawPageCanvas(targetPage, state.isDarkMode, dirtyRect ? { dirtyRect } : {});
@@ -401,7 +391,7 @@ export function clearSelection({ dismissPinnedPaste = false } = {}) {
       redrawSelectionOverlay(targetPage);
     }
     if (activePage && activePage !== targetPage && activePage.canvas) {
-      _setCanvasCursor(activePage, fallbackCursor);
+      setCanvasCursor(activePage, fallbackCursor);
       clearOverlay(activePage);
     }
     _notifySelectionChanged();
@@ -584,7 +574,7 @@ export function startResizeSelection(handle, startPoint) {
   _setSelectionMenuInteracting(true);
   const current = _resolveSelectionPage();
   if (current && current.canvas) {
-    _setCanvasCursor(current, _getSelectionCursorForHandle(handle, true));
+    setCanvasCursor(current, _getSelectionCursorForHandle(handle, true));
     redrawSelectionOverlay(current);
   }
 }
@@ -771,7 +761,7 @@ export function endResizeSelection(pageData, wasMoved = false, { skipMenuReveal 
   state.isDrawing = false;
 
   if (targetPage && targetPage.canvas) {
-    _setCanvasCursor(targetPage, getDefaultCanvasCursorForTool(state.activeTool, {
+    setCanvasCursor(targetPage, getDefaultCanvasCursorForTool(state.activeTool, {
       penEraserActive: !!state._penEraserActive,
       showPenCursor: state.settings?.showPenCursor !== false
     }));
@@ -1581,7 +1571,7 @@ export function updateCursorForSelection(e, pageData) {
     showPenCursor: state.settings?.showPenCursor !== false
   });
   if (state.activeTool !== 'lasso' || !hasLassoSelection()) {
-    _setCanvasCursor(pageData, fallbackCursor);
+    setCanvasCursor(pageData, fallbackCursor);
     return;
   }
   const rect = getCanvasRect(pageData.canvas);
@@ -1592,9 +1582,9 @@ export function updateCursorForSelection(e, pageData) {
   const shapeGeo = getActiveEditableShapeGeometry();
   const visualBBox = getVisualBoundingBox(null, shapeGeo);
   const handle = hitTestHandle(point, visualBBox, shapeGeo);
-  if (handle) _setCanvasCursor(pageData, _getSelectionCursorForHandle(handle, false));
-  else if (isPointInActiveSelectionBody(point, visualBBox, shapeGeo)) _setCanvasCursor(pageData, 'move');
-  else _setCanvasCursor(pageData, fallbackCursor);
+  if (handle) setCanvasCursor(pageData, _getSelectionCursorForHandle(handle, false));
+  else if (isPointInActiveSelectionBody(point, visualBBox, shapeGeo)) setCanvasCursor(pageData, 'move');
+  else setCanvasCursor(pageData, fallbackCursor);
 }
 
 // ============================================================
@@ -1691,7 +1681,7 @@ export function endLasso(pageData) {
 
 const _dragCtrl = createLassoDragController({
   setSelectionMenuInteracting: _setSelectionMenuInteracting,
-  setCanvasCursor: _setCanvasCursor
+  setCanvasCursor: setCanvasCursor
 });
 
 export function resetSelectionDragState() {

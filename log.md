@@ -1,5 +1,10 @@
 # InkNote Studio — Changelog
 
+## v0.6.7 — 2026-12-10
+- **Menu e pannelli più reattivi**: chiusura automatica più immediata quando si tocca fuori dai riquadri aperti, insieme a scorciatoie da tastiera e passaggio a schermo intero senza operazioni ripetute.
+- **Salvataggio e chiusura più fluidi**: eliminati doppi aggiornamenti al cambio titolo del quaderno, alle scorciatoie di annullamento e alla chiusura della scheda o dell'app.
+- **Pulizia e ottimizzazione interna**: rimossi frammenti superati e unificate le funzioni di base condivise tra scrittura, gomma e selezione per alleggerire il codice.
+
 ## v0.6.6 — 2026-12-10
 - **Attacco della penna più reattivo con predizione da hover**: avvicinando lo stilo al foglio, l'anteprima anticipa subito i primissimi millimetri dal momento del tocco per ridurre la latenza percepita all'inizio del tratto (configurabile dalle Impostazioni).
 - **Tratti più leggeri dopo il rilascio**: introdotta una compattazione automatica che elimina i punti superflui sui tratti dritti dopo aver sollevato la punta, riducendo il peso dei quaderni senza alterare curve, angoli o pressione (attivabile o disattivabile dalle Impostazioni).

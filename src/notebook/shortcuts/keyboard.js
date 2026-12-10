@@ -39,8 +39,6 @@ function _isEditorInteractive() {
 }
 
 export function setupKeyboardShortcuts() {
-  document.addEventListener('keydown', handleHistoryKeyboard);
-
   const runManualSave = createManualSaveRunner({
     flushHistory,
     forceSave,
@@ -86,6 +84,8 @@ export function setupKeyboardShortcuts() {
     }
 
     if (!_isEditorInteractive()) return;
+
+    if (handleHistoryKeyboard(e, { skipGuard: true })) return;
 
     if (ctrl && key === 's') {
       e.preventDefault();

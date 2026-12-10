@@ -18,6 +18,7 @@ import { markPageDirty } from '../../shared/persistence/session.js';
 import { getEraserRadius } from '../toolbar/toolbar-settings.js';
 import { getCanvasCoords, getCanvasRect, isPenEraser, resetPointPool } from './pointer-utils.js';
 import { cloneInkParams } from './ink/pen-style.js';
+import { distSqPointToSegment } from './shapes/arrow-recognition.js';
 
 // ============================================================
 // CURSORE GOMMA
@@ -163,25 +164,6 @@ export function moveEraserStroke(pageData, e) {
   if (_eraserRaf === null) {
     _eraserRaf = requestAnimationFrame(_flushEraserFrame);
   }
-}
-
-function distSqPointToSegment(px, py, ax, ay, bx, by) {
-  const dx = bx - ax;
-  const dy = by - ay;
-  const lenSq = dx * dx + dy * dy;
-  if (lenSq === 0) {
-    const ex = px - ax;
-    const ey = py - ay;
-    return ex * ex + ey * ey;
-  }
-  let t = ((px - ax) * dx + (py - ay) * dy) / lenSq;
-  if (t < 0) t = 0;
-  else if (t > 1) t = 1;
-  const cx = ax + t * dx;
-  const cy = ay + t * dy;
-  const ex = px - cx;
-  const ey = py - cy;
-  return ex * ex + ey * ey;
 }
 
 function isPointErased(px, py, eraserPoints, radiusSq) {

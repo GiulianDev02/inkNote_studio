@@ -154,14 +154,16 @@ export function bindEditorUI() {
       docTitleInput.value = resolved;
     }
   };
-  docTitleInput?.addEventListener('change', commitDocTitle);
   docTitleInput?.addEventListener('blur', commitDocTitle);
   if (docTitleInput) {
     bindSingleLineEnterSubmit({
       input: docTitleInput,
       onSubmit: () => {
-        commitDocTitle();
-        docTitleInput.blur();
+        if (document.activeElement === docTitleInput) {
+          docTitleInput.blur();
+        } else {
+          commitDocTitle();
+        }
       }
     });
   }
@@ -234,7 +236,10 @@ export function bindEditorUI() {
 
   const selStyleBtn = document.getElementById('selectionStyleBtn');
   const selStylePopover = document.getElementById('selectionStylePopover');
-  registerExternalMenuCloser('selectionStylePopover', hideSelectionStylePopover);
+  registerExternalMenuCloser('selectionStylePopover', hideSelectionStylePopover, {
+    isOpen: isSelectionStylePopoverOpen,
+    containsTarget: (target) => Boolean(selStylePopover?.contains(target) || selStyleBtn?.contains(target))
+  });
 
   selStyleBtn?.addEventListener('click', (e) => {
     e.preventDefault();
@@ -249,12 +254,6 @@ export function bindEditorUI() {
       changeSelectionStyle(btn.dataset.selectionStyle);
       hideSelectionStylePopover();
     });
-  });
-
-  document.addEventListener('pointerdown', (e) => {
-    if (!isSelectionStylePopoverOpen()) return;
-    if (selStylePopover?.contains(e.target) || selStyleBtn?.contains(e.target)) return;
-    hideSelectionStylePopover();
   });
 
   document.getElementById('copySelectionBtn')

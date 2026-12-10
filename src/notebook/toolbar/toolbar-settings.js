@@ -11,20 +11,17 @@
 import { state } from '../../shared/core/state.js';
 import { emit, on } from '../../shared/core/events.js';
 import { isAppFullscreen } from '../../shared/core/fullscreen.js';
+import { isLegacyBlackColor } from '../../shared/core/helpers.js';
+import {
+  DEFAULT_SMOOTHING_ALGORITHM,
+  normalizeSmoothingAlgorithm
+} from '../tools/filters/post-smoothing.js';
 
 export const HIGHLIGHTER_COLORS = ['#FFEB3B', '#7CFF7C', '#FF7CBE', '#7CD4FF', '#FFA97C'];
 export const HIGHLIGHTER_DEFAULT_COLOR = HIGHLIGHTER_COLORS[0];
 
 export const LAST_TOOLBAR_STORAGE_KEY = 'inknote_last_toolbar_settings';
 export const VALID_TOOLS = ['pen', 'pencil', 'marker', 'highlighter', 'eraser', 'lasso', 'text'];
-export const DEFAULT_SMOOTHING_ALGORITHM = 'auto';
-
-export function normalizeSmoothingAlgorithm(v) {
-  if (v === 'auto') return 'auto';
-  if (v === 'hybrid' || v === 'writing' || v === 'gaussian') return 'hybrid';
-  if (v === 'polynomial' || v === 'drawing') return 'polynomial';
-  return DEFAULT_SMOOTHING_ALGORITHM;
-}
 
 export const DEFAULT_TOOLBAR_SETTINGS = {
   activeTool: 'marker',
@@ -105,10 +102,6 @@ function _writeLastSavedToolbarSettings(snapshot) {
   } catch {
     // ignore storage quota/privacy errors
   }
-}
-
-function _isLegacyHighlighterBlack(c) {
-  return !c || c === '#000000' || c === '#000' || c === 'black';
 }
 
 function _defaultOpacityFor(name) {
@@ -243,7 +236,7 @@ function _normalize(raw) {
   }
   const rawHl = (raw && raw.tools && raw.tools.highlighter) || null;
   const hl = merged.tools.highlighter || {};
-  const hlColor = _isLegacyHighlighterBlack(hl.color) ? HIGHLIGHTER_DEFAULT_COLOR : hl.color;
+  const hlColor = isLegacyBlackColor(hl.color) ? HIGHLIGHTER_DEFAULT_COLOR : hl.color;
   const hlStabFallback = (rawHl?.smoothing === 0 && raw?.stabilization === undefined) ? 0 : legacyStabilization;
   merged.tools.highlighter = {
     color: typeof hlColor === 'string' ? hlColor : HIGHLIGHTER_DEFAULT_COLOR,

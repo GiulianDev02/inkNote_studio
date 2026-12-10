@@ -31,9 +31,10 @@ import {
 } from '../../shared/core/app-settings.js';
 import {
   getToolbarSettings, getActiveTool, getActiveToolConfig,
-  updateToolbarSettings, STROKE_STYLES, normalizeSmoothingAlgorithm,
+  updateToolbarSettings, STROKE_STYLES,
   onToolbarSettingsChanged
 } from './toolbar-settings.js';
+import { normalizeSmoothingAlgorithm } from '../tools/filters/post-smoothing.js';
 import {
   RECENT_COLORS_MAX,
   normalizeHexColor,
@@ -216,10 +217,34 @@ export function mountToolbar() {
   _setupToolConfigPopover();
   _setupShapesPopover();
   _setupPagePopover();
-  registerExternalMenuCloser('colorPopover', hideColorPickerPopover);
-  registerExternalMenuCloser('toolConfigPopover', hideToolConfigPopover);
-  registerExternalMenuCloser('shapesPopover', hideShapesPopover);
-  registerExternalMenuCloser('pagePopover', hidePagePopover);
+  registerExternalMenuCloser('colorPopover', hideColorPickerPopover, {
+    isOpen: () => _colorPopover.isOpen(),
+    containsTarget: (target) => _colorPopover.containsTarget(target)
+  });
+  registerExternalMenuCloser('toolConfigPopover', hideToolConfigPopover, {
+    isOpen: isToolConfigPopoverOpen,
+    containsTarget: (target) => {
+      const popover = document.getElementById('toolConfigPopover');
+      const activeTrigger = _toolConfigOpenFor
+        ? document.getElementById(`btnTool-${_toolConfigOpenFor}`)
+        : null;
+      return Boolean((popover && popover.contains(target)) || (activeTrigger && activeTrigger.contains(target)));
+    }
+  });
+  registerExternalMenuCloser('shapesPopover', hideShapesPopover, {
+    isOpen: isShapesPopoverOpen,
+    containsTarget: (target) => Boolean(
+      document.getElementById('shapesPopover')?.contains(target) ||
+      document.getElementById('menuBtn-shapes')?.contains(target)
+    )
+  });
+  registerExternalMenuCloser('pagePopover', hidePagePopover, {
+    isOpen: isPagePopoverOpen,
+    containsTarget: (target) => Boolean(
+      document.getElementById('pagePopover')?.contains(target) ||
+      document.getElementById('menuBtn-page')?.contains(target)
+    )
+  });
   _setupDockButtons();
   _setupHoverPreview();
   _setupMainMenuDrag();
@@ -1734,16 +1759,6 @@ function _setupToolConfigPopover() {
   };
   bindHoverSafeSelect(document.getElementById('eraserModeSelect'));
   bindHoverSafeSelect(document.getElementById('smoothingAlgoSelect'));
-
-  document.addEventListener('pointerdown', (e) => {
-    if (!isToolConfigPopoverOpen()) return;
-    if (popover.contains(e.target)) return;
-    const activeTrigger = _toolConfigOpenFor
-      ? document.getElementById(`btnTool-${_toolConfigOpenFor}`)
-      : null;
-    if (activeTrigger?.contains(e.target)) return;
-    hideToolConfigPopover();
-  });
 }
 
 export function isToolConfigPopoverOpen() {
@@ -1830,14 +1845,6 @@ function _setupShapesPopover() {
       e.stopPropagation();
       hideShapesPopover();
     });
-
-  document.addEventListener('pointerdown', (e) => {
-    if (!isShapesPopoverOpen()) return;
-    if (popover.contains(e.target)) return;
-    const trigger = document.getElementById('menuBtn-shapes');
-    if (trigger?.contains(e.target)) return;
-    hideShapesPopover();
-  });
 }
 
 export function isShapesPopoverOpen() {
@@ -1944,14 +1951,6 @@ function _setupPagePopover() {
   showMarginsInput?.addEventListener('change', (e) => {
     e.stopPropagation();
     updateShowMargins(!!e.target.checked);
-  });
-
-  document.addEventListener('pointerdown', (e) => {
-    if (!isPagePopoverOpen()) return;
-    if (popover.contains(e.target)) return;
-    const trigger = document.getElementById('menuBtn-page');
-    if (trigger?.contains(e.target)) return;
-    hidePagePopover();
   });
 }
 
@@ -2487,9 +2486,7 @@ export function repositionEditorPopovers() {
 }
 
 export function isAnyEditorPopoverOpen() {
-  const cp = document.getElementById('colorPickerPopover');
-  const cpOpen = Boolean(cp && !cp.classList.contains('hidden'));
-  return isToolConfigPopoverOpen() || isShapesPopoverOpen() || isPagePopoverOpen() || cpOpen || isFloatingMenuOpen();
+  return isToolConfigPopoverOpen() || isShapesPopoverOpen() || isPagePopoverOpen() || _colorPopover.isOpen() || isFloatingMenuOpen();
 }
 
 export function hideColorPickerPopover() {
@@ -2505,20 +2502,34 @@ function _setupColorPopover() {
 // COMPACT / THEME
 // ============================================================
 
+let _compactFullscreenSynced = false;
+let _compactResizeTimer = null;
+
+function _scheduleCompactResize() {
+  if (_compactResizeTimer !== null) clearTimeout(_compactResizeTimer);
+  _compactResizeTimer = setTimeout(() => {
+    _compactResizeTimer = null;
+    window.dispatchEvent(new Event('resize'));
+  }, 50);
+}
+
 export function toggleCompactMode() {
+  initCompactFullscreenSync();
   const next = toggleAppFullscreen();
   if (state.compactMode !== next) {
     updateToolbarSettings({ compactMode: next });
+    _scheduleCompactResize();
   }
-  setTimeout(() => window.dispatchEvent(new Event('resize')), 50);
 }
 
 export function initCompactFullscreenSync() {
+  if (_compactFullscreenSynced) return;
+  _compactFullscreenSynced = true;
   initAppFullscreenSync();
   onAppFullscreenChange((active) => {
     if (state.compactMode !== active) {
       updateToolbarSettings({ compactMode: active });
+      _scheduleCompactResize();
     }
-    setTimeout(() => window.dispatchEvent(new Event('resize')), 50);
   });
 }

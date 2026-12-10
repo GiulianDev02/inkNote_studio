@@ -8,7 +8,6 @@
 
 import { getTierPipelineConfig } from '../platform/profiles/capabilities.js';
 
-export const ZOOM_OUT_MIN_DPR = 0.45;
 export const ZOOM_OUT_MAX_POOL_SLOTS = 24;
 
 /**
