@@ -53,6 +53,7 @@ const PIPE_CHECK_FIELDS = Object.freeze([
   ['settingPipeLandingFix', 'enableLandingFix'],
   ['settingPipeDecoupleZoom', 'decoupleZoom'],
   ['settingPipeLiveSpatial', 'enableLiveSpatialFilter'],
+  ['settingPipeDiagonalWobble', 'enableDiagonalWobbleFilter'],
   ['settingPipePressureSmooth', 'enablePressureSmoothing'],
   ['settingPipeTiltSmooth', 'enableTiltSmoothing'],
   ['settingPipePrediction', 'enablePrediction'],

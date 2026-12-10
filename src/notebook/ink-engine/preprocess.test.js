@@ -91,4 +91,28 @@ describe('ink-engine/preprocess: Stage 2 dedup, zoom decoupling, centroid merge 
     assert.notEqual(activePts[0].x, 100);
     assert.equal(activePts[0].pressure, 0.45);
   });
+
+  it('scales dedup distance proportionally with physicalDensityRatio so sample spacing matches physical mm', () => {
+    const deskBase = resolvePreprocessDedupThreshold(desktopProfile, null, {
+      scale: 1.0,
+      decoupleZoom: true,
+      enableDedup: true,
+      physicalDensityRatio: 1.0
+    });
+    const surfaceCompact = resolvePreprocessDedupThreshold(desktopProfile, null, {
+      scale: 1.0,
+      decoupleZoom: true,
+      enableDedup: true,
+      physicalDensityRatio: 1.16
+    });
+    const largeDesktop = resolvePreprocessDedupThreshold(desktopProfile, null, {
+      scale: 1.0,
+      decoupleZoom: true,
+      enableDedup: true,
+      physicalDensityRatio: 0.94
+    });
+
+    assert.ok(surfaceCompact > deskBase, 'higher CSS PPI compact Surface increases CSS px dedup to preserve physical mm step');
+    assert.ok(largeDesktop < deskBase, 'lower CSS PPI desktop monitor decreases CSS px dedup to preserve physical mm step');
+  });
 });

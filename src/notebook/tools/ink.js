@@ -208,6 +208,7 @@ export function beginInkStroke(point, pageData = null, rawEvent = null) {
     platform: startProfile,
     caps: startCaps,
     pointerType: point.pointerType,
+    physicalDensityRatio: state.platform?.physicalDensityRatio ?? null,
     committedPoints: points
   });
 
@@ -501,6 +502,7 @@ export function endInkStroke(pageData) {
       stabilization: stroke.stabilization != null ? stroke.stabilization : state.stabilization,
       scale: viewport.scale,
       decoupleZoom: pipelineCfg.decoupleZoom,
+      physicalDensityRatio: state.platform?.physicalDensityRatio ?? null,
       lastCommittedPoint: pts[pts.length - 1],
       pipelineConfig: pipelineCfg
     });

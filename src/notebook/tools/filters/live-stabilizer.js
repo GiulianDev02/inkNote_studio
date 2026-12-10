@@ -15,21 +15,30 @@
  */
 
 import { clamp, clamp01 } from '../../../shared/core/helpers.js';
-import { getDeviceProfile } from '../../platform/profiles/index.js';
+import { getDeviceProfile, resolveRelativePhysicalDensity } from '../../platform/profiles/index.js';
 
-export function getStabilizerParams(stabilization = 0.30, scale = 1.0, platform = 'desktop', lazyString = false, decoupleZoom = true) {
+export function getStabilizerParams(
+  stabilization = 0.30,
+  scale = 1.0,
+  platform = 'desktop',
+  lazyString = false,
+  decoupleZoom = true,
+  physicalDensityRatio = null
+) {
   const s = clamp01(stabilization == null ? 0.30 : stabilization);
   const vpScale = Math.max(0.25, Number.isFinite(scale) ? scale : 1.0);
   const geomScale = decoupleZoom ? 1.0 : vpScale;
   const profile = getDeviceProfile(platform);
   const plat = profile.family;
   const stabCfg = profile.stabilizer;
+  const relPhysical = resolveRelativePhysicalDensity(plat, physicalDensityRatio);
 
   if (s < 0.005) {
     return {
       mode: 'bypass',
       platform: plat,
       s: 0,
+      relPhysical,
       minCutoff: Infinity,
       beta: 0,
       fastSlope: 0,
@@ -54,27 +63,27 @@ export function getStabilizerParams(stabilization = 0.30, scale = 1.0, platform 
   const fastSlope = 0.14 + 0.61 * Math.pow(Math.max(0, 1 - Math.pow(t, 2.2)), 1.6);
   const dCutoff = 9.0 - Math.pow(t, 1.35) * 3.5;
 
-  // Cordino progressivo più dolce e con raggio massimo dimezzato (max 3.60 px) per evitare deformazioni oltre il 50%
+  // Cordino progressivo più dolce e calibrato su millimetri fisici reali (max 3.60 px @ baseline)
   const isLazy = !!lazyString;
   const lazyRadius = isLazy
-    ? ((Math.pow(t, 1.35) * 3.60) / geomScale)
+    ? (((Math.pow(t, 1.35) * 3.60) * relPhysical) / geomScale)
     : 0;
 
   const baseDeadzone = Math.pow(t, 2.5) * 0.115;
   const profileMinDeadzone = typeof stabCfg.minDeadzonePx === 'function'
     ? stabCfg.minDeadzonePx(s)
     : (stabCfg.minDeadzonePx || 0);
-  const deadzone = Math.min(1.0, Math.max(profileMinDeadzone, baseDeadzone) / geomScale);
+  const deadzone = Math.min(1.35, (Math.max(profileMinDeadzone, baseDeadzone) * relPhysical) / geomScale);
 
   // Anti-tremolio stazionario con curva Hill spostata verso destra (k = 0.21, exp = 3.2):
   // quasi assente nei bassi valori (1..20%) per non alterare dettagli o stacco 0->1,
   // efficace nella fascia media/alta (50..100%) per bloccare il tremolio a punta ferma.
-  const restMax = Math.min(2.1, Math.max(deadzone, (stabCfg.restDeadzoneMinPx || 1.38) / geomScale));
+  const restMax = Math.min(2.6, Math.max(deadzone, ((stabCfg.restDeadzoneMinPx || 1.38) * relPhysical) / geomScale));
   const t32 = Math.pow(t, 3.2);
   const k32 = Math.pow(0.21, 3.2);
   const restHill = clamp01((t32 / (t32 + k32)) * (1 + k32));
   const zoomOutCutFactor = vpScale < 0.90 ? clamp(0.42 + 0.58 * vpScale, 0.55, 1.0) : 1.0;
-  const zoomOutRestFloor = vpScale < 0.90 ? clamp((0.55 / vpScale) * Math.min(1, t / 0.25), 0, 1.65) : 0;
+  const zoomOutRestFloor = vpScale < 0.90 ? clamp(((0.55 * relPhysical) / vpScale) * Math.min(1, t / 0.25), 0, 2.0) : 0;
   const restDeadzone = Math.max(
     deadzone + restHill * Math.max(0, restMax - deadzone),
     zoomOutRestFloor
@@ -84,6 +93,7 @@ export function getStabilizerParams(stabilization = 0.30, scale = 1.0, platform 
     mode: isLazy ? 'lazy-string' : 'one-euro',
     platform: plat,
     s,
+    relPhysical,
     minCutoff: minCutoff * cutoffScale * zoomOutCutFactor,
     beta: beta * cutoffScale,
     fastSlope: fastSlope * cutoffScale,
@@ -116,10 +126,12 @@ export function shouldSuspendPredictionForLazyString(stabilization = 0.30, _scal
  */
 export function createStrokeStabilizer(initialPoint = null, {
   platform = 'desktop',
-  dtMsHint = null
+  dtMsHint = null,
+  physicalDensityRatio = null
 } = {}) {
   const defaultProfile = getDeviceProfile(platform);
   const defaultPlatform = defaultProfile.family;
+  const defaultPhysicalDensity = physicalDensityRatio;
 
   const RING_CAP = 16;
   const ringX = new Float64Array(RING_CAP);
@@ -201,6 +213,7 @@ export function createStrokeStabilizer(initialPoint = null, {
   let _cachedCfgPlat = '';
   let _cachedCfgLazy = null;
   let _cachedCfgDecoupleZoom = null;
+  let _cachedCfgDensity = undefined;
 
   const _emitResult = (out, accepted, x, y, pressure, distFromAccepted, dtMs) => {
     if (out) {
@@ -217,7 +230,17 @@ export function createStrokeStabilizer(initialPoint = null, {
 
   return {
 
-    filterPoint(rawPoint, { stabilization, smoothing, scale = 1.0, decoupleZoom = true, platform: overridePlat = null, lazyString = false, out = null } = {}) {
+    filterPoint(rawPoint, {
+      stabilization,
+      smoothing,
+      scale = 1.0,
+      decoupleZoom = true,
+      platform: overridePlat = null,
+      lazyString = false,
+      diagonalWobbleFilter = true,
+      physicalDensityRatio: overrideDensity = undefined,
+      out = null
+    } = {}) {
       const rawLevel = stabilization !== undefined
         ? stabilization
         : (smoothing !== undefined ? smoothing : 0.30);
@@ -226,6 +249,7 @@ export function createStrokeStabilizer(initialPoint = null, {
       const isDecouple = decoupleZoom !== false;
       const effPlat = overridePlat || defaultPlatform;
       const isLazy = !!lazyString;
+      const effDensity = overrideDensity !== undefined ? overrideDensity : defaultPhysicalDensity;
 
       let cfg = _cachedCfg;
       if (!cfg ||
@@ -233,14 +257,16 @@ export function createStrokeStabilizer(initialPoint = null, {
           vpScale !== _cachedCfgScale ||
           effPlat !== _cachedCfgPlat ||
           isLazy !== _cachedCfgLazy ||
-          isDecouple !== _cachedCfgDecoupleZoom) {
-        cfg = getStabilizerParams(effLevel, vpScale, effPlat, isLazy, isDecouple);
+          isDecouple !== _cachedCfgDecoupleZoom ||
+          effDensity !== _cachedCfgDensity) {
+        cfg = getStabilizerParams(effLevel, vpScale, effPlat, isLazy, isDecouple, effDensity);
         _cachedCfg = cfg;
         _cachedCfgLevel = effLevel;
         _cachedCfgScale = vpScale;
         _cachedCfgPlat = effPlat;
         _cachedCfgLazy = isLazy;
         _cachedCfgDecoupleZoom = isDecouple;
+        _cachedCfgDensity = effDensity;
       }
       const ts = Number.isFinite(rawPoint.timeStamp) ? rawPoint.timeStamp : 0;
 
@@ -403,7 +429,47 @@ export function createStrokeStabilizer(initialPoint = null, {
       }
 
       const speedScreenPxS = Math.hypot(edx, edy);
-      const fc = cfg.minCutoff + cfg.beta * speedScreenPxS + (cfg.fastSlope || 0) * Math.max(0, speedScreenPxS - 140);
+      const speedPhysPxS = speedScreenPxS / (cfg.relPhysical || 1.0);
+      let fc = cfg.minCutoff + cfg.beta * speedPhysPxS + (cfg.fastSlope || 0) * Math.max(0, speedPhysPxS - 140);
+
+      // Riduzione opzionale dell'ondulazione diagonale lenta (MPP / N-trig su Windows / Surface):
+      // attenua selettivamente (in scala logaritmica) la frequenza di taglio lungo le diagonali
+      // a bassa/media velocità, lasciando inalterati tratti orizzontali/verticali, archi rapidi e iOS/Android.
+      if (
+        diagonalWobbleFilter !== false &&
+        effPlat === 'desktop' &&
+        lastPointerType === 'pen' &&
+        speedPhysPxS >= 6.0 &&
+        speedPhysPxS < 240.0
+      ) {
+        let dirX = edx;
+        let dirY = edy;
+        if (ringLen >= 4) {
+          const spanOff = Math.min(ringLen - 1, 6);
+          const spanSlot = (ringHead - spanOff + RING_CAP) % RING_CAP;
+          const cdx = inputX - ringX[spanSlot];
+          const cdy = inputY - ringY[spanSlot];
+          if (cdx * cdx + cdy * cdy > 1.0) {
+            dirX = cdx;
+            dirY = cdy;
+          }
+        }
+        const dNormSq = dirX * dirX + dirY * dirY;
+        if (dNormSq > 1e-6) {
+          const diagRatio = (2 * Math.abs(dirX * dirY)) / dNormSq;
+          if (diagRatio > 0.25) {
+            const diagWeight = Math.pow((diagRatio - 0.25) / 0.75, 1.15);
+            const slowBand = clamp01(1 - Math.max(0, speedPhysPxS - 90) / 150);
+            const stabRamp = Math.min(1, cfg.s / 0.20);
+            const blendToDiag = clamp01(diagWeight * slowBand * (0.86 + 0.12 * clamp01(cfg.s)) * stabRamp);
+            const targetDiagFc = (10.5 - 4.5 * clamp01(cfg.s)) + 0.025 * speedPhysPxS;
+            if (fc > targetDiagFc && blendToDiag > 1e-4) {
+              fc = fc * Math.pow(targetDiagFc / fc, blendToDiag);
+            }
+          }
+        }
+      }
+
       const a = dtSec * 2 * Math.PI * fc;
       const e = Math.exp(-a);
       const phi = a < 1e-4 ? (1 - 0.5 * a + (a * a) / 6) : ((1 - e) / a);
@@ -440,19 +506,33 @@ export function createStrokeStabilizer(initialPoint = null, {
      *   - stacco lento/fermo (<= 35 px/s) -> nessuno scatto sulla punta
      *   - stacco fluido/veloce -> arco quadratico tangente in 2–5 punti verso `lastRaw`
      */
-    flushTail({ lazyString = false, stabilization = 0.30, scale = 1.0, decoupleZoom = true, speedPx = 0, prevPoint = null, lastPressure = null } = {}) {
+    flushTail({
+      lazyString = false,
+      stabilization = 0.30,
+      scale = 1.0,
+      decoupleZoom = true,
+      speedPx = 0,
+      prevPoint = null,
+      lastPressure = null,
+      physicalDensityRatio: overrideDensity = undefined
+    } = {}) {
       if (!hasInit || !hasLazyUsed || !lazyString || stabilization < 0.005) return [];
+      const relPhys = resolveRelativePhysicalDensity(
+        defaultPlatform,
+        overrideDensity !== undefined ? overrideDensity : defaultPhysicalDensity
+      );
       const gx = lastRawX - lastAcceptX;
       const gy = lastRawY - lastAcceptY;
       const gapLen = Math.hypot(gx, gy);
-      if (gapLen < 1.25) return [];
+      if (gapLen < 1.25 * relPhys) return [];
 
       const vpScale = Math.max(0.25, Number.isFinite(scale) ? scale : 1.0);
       const velScale = decoupleZoom !== false ? 1.0 : vpScale;
       const speedFromCord = Math.hypot(edx, edy);
       const speedFromEma = (Number.isFinite(speedPx) ? speedPx : 0) * 60 * velScale;
       const vScreen = moveCount >= 2 ? speedFromCord : Math.max(speedFromCord, speedFromEma);
-      if (vScreen <= 35) return [];
+      const vPhys = vScreen / relPhys;
+      if (vPhys <= 35) return [];
 
       let tx = gx / gapLen;
       let ty = gy / gapLen;
@@ -473,7 +553,7 @@ export function createStrokeStabilizer(initialPoint = null, {
         }
       }
 
-      const catchRatio = clamp((vScreen - 35) / 280, 0.15, 1.0);
+      const catchRatio = clamp((vPhys - 35) / 280, 0.15, 1.0);
       const reach = gapLen * catchRatio;
       const p0x = lastAcceptX;
       const p0y = lastAcceptY;
@@ -482,7 +562,7 @@ export function createStrokeStabilizer(initialPoint = null, {
       const p1x = p0x + tx * (reach * 0.45);
       const p1y = p0y + ty * (reach * 0.45);
 
-      const steps = Math.max(2, Math.min(5, Math.ceil(reach / 3.5)));
+      const steps = Math.max(2, Math.min(5, Math.ceil(reach / (3.5 * relPhys))));
       const out = [];
       const baseSpeed = Number.isFinite(speedPx) ? speedPx : (vScreen / (60 * velScale));
       const basePressure = Number.isFinite(lastPressure) ? lastPressure : lastRawPressure;

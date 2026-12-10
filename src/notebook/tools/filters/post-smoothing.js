@@ -14,7 +14,7 @@
  */
 
 import { clamp, clamp01 } from '../../../shared/core/helpers.js';
-import { getDeviceProfile } from '../../platform/profiles/index.js';
+import { getDeviceProfile, resolveRelativePhysicalDensity } from '../../platform/profiles/index.js';
 import { setNonEnumerable } from '../../render/stroke-geometry.js';
 
 export const SMOOTHING_ALGORITHMS = Object.freeze(['auto', 'hybrid', 'polynomial']);
@@ -48,23 +48,29 @@ function _ensureGaussBuf(minCap) {
  *   - s > 0.005: filtro su lunghezza d'arco fisica (Δs) — e Δt se presente —
  *     con quadratura trapezoidale su buffer preallocati e protezione angoli su corda >= 8px.
  */
-export function buildGaussianSmoothedPoints(pts, smoothness, platform = null) {
+export function buildGaussianSmoothedPoints(pts, smoothness, platform = null, opts = null) {
   if (!Array.isArray(pts) || pts.length < 4) return pts;
   const s = smoothness == null ? 0 : (smoothness < 0 ? 0 : (smoothness > 1 ? 1 : smoothness));
   if (s <= 0.005) return pts;
 
   const profile = platform ? getDeviceProfile(platform) : null;
+  const platFamily = profile ? profile.family : 'desktop';
+  const relPhys = resolveRelativePhysicalDensity(platFamily, opts?.physicalDensityRatio ?? null);
+  const diagWobbleEnabled = opts?.enableDiagonalWobbleFilter !== false && platFamily === 'desktop';
   const isSmoothPressure = Boolean(profile && profile.rendering && profile.rendering.smoothPressurePass);
   const n = pts.length;
   _ensureGaussBuf(n);
 
   const passes = (s >= 0.78 || (isSmoothPressure && s >= 0.55)) ? 2 : 1;
-  const sigmaArc = 0.90 + Math.pow(s, 1.35) * 7.60;
+  const sigmaArc = (0.90 + Math.pow(s, 1.35) * 7.60) * relPhys;
   const sigmaTimeMs = 1.8 + Math.pow(s, 1.45) * 15.2;
   const blend = Math.min(0.82, 0.82 * Math.pow(s, 1.45));
-  const maxShift = 0.015 + Math.pow(s, 1.55) * 2.485;
+  const maxShift = (0.015 + Math.pow(s, 1.55) * 2.485) * relPhys;
   const cornerCosLimit = 0.42 - Math.pow(s, 1.25) * 0.24;
   const cornerMinFactor = 0.03 + Math.pow(s, 1.85) * 0.15;
+  const cornerSpan = 8.0 * relPhys;
+  const minCornerLeg = 5.0 * relPhys;
+  const cornerScaleDenom = 4.5 * relPhys;
 
   let hasTimestamps = true;
   let prevTs = Number.isFinite(pts[0].timeStamp) && pts[0].timeStamp > 0 ? pts[0].timeStamp : 0;
@@ -121,6 +127,68 @@ export function buildGaussianSmoothedPoints(pts, smoothness, platform = null) {
       const arcI = _gaussArc[i];
       const timeI = hasTimestamps ? _gaussTime[i] : 0;
 
+      let backIdx = i - 1;
+      while (backIdx > 0 && (arcI - _gaussArc[backIdx]) < cornerSpan) backIdx--;
+      let fwdIdx = i + 1;
+      while (fwdIdx < n - 1 && (_gaussArc[fwdIdx] - arcI) < cornerSpan) fwdIdx++;
+
+      let localBlend = blend;
+      let cornerScale = 0;
+      const vx1 = curr.x - src[backIdx].x;
+      const vy1 = curr.y - src[backIdx].y;
+      const vx2 = src[fwdIdx].x - curr.x;
+      const vy2 = src[fwdIdx].y - curr.y;
+      const len1 = Math.hypot(vx1, vy1);
+      const len2 = Math.hypot(vx2, vy2);
+      const minLeg = Math.min(len1, len2);
+      if (minLeg > minCornerLeg) {
+        const cosAng = (vx1 * vx2 + vy1 * vy2) / (len1 * len2);
+        if (cosAng < cornerCosLimit) {
+          cornerScale = Math.min(1, (minLeg - minCornerLeg) / cornerScaleDenom);
+          const minTurnCos = Math.min(0.05, cornerCosLimit - 0.12);
+          const t = Math.max(0, Math.min(1, (cosAng - minTurnCos) / Math.max(0.05, cornerCosLimit - minTurnCos)));
+          const factor = cornerMinFactor + (1 - cornerMinFactor) * t;
+          localBlend *= 1 - (1 - factor) * cornerScale;
+        }
+      }
+
+      let diagBoost = 0;
+      if (
+        diagWobbleEnabled &&
+        (curr.pointerType == null || curr.pointerType === 'pen') &&
+        cornerScale < 0.35
+      ) {
+        const cdx = src[fwdIdx].x - src[backIdx].x;
+        const cdy = src[fwdIdx].y - src[backIdx].y;
+        const cLenSq = cdx * cdx + cdy * cdy;
+        const minDiagSpan = 4.0 * relPhys;
+        if (cLenSq > minDiagSpan * minDiagSpan) {
+          const diagRatio = (2 * Math.abs(cdx * cdy)) / cLenSq;
+          if (diagRatio > 0.35) {
+            let chordSpeedPhysPxS = 60;
+            if (hasTimestamps) {
+              const chordDtMs = Math.max(1, _gaussTime[fwdIdx] - _gaussTime[backIdx]);
+              chordSpeedPhysPxS = (Math.sqrt(cLenSq) / (chordDtMs * 0.001)) / relPhys;
+            } else if (Number.isFinite(curr.speed) && curr.speed > 0) {
+              chordSpeedPhysPxS = (curr.speed * 60) / relPhys;
+            }
+            if (chordSpeedPhysPxS < 185) {
+              const diagWeight = Math.pow((diagRatio - 0.35) / 0.65, 1.15);
+              const speedWeight = clamp01(1 - Math.max(0, chordSpeedPhysPxS - 45) / 140);
+              const nonCorner = 1 - cornerScale / 0.35;
+              diagBoost = diagWeight * speedWeight * nonCorner;
+            }
+          }
+        }
+      }
+
+      const effSigmaArc = diagBoost > 0 ? (sigmaArc + 2.4 * diagBoost * relPhys) : sigmaArc;
+      const effSigmaTime = diagBoost > 0 ? Math.max(sigmaTimeMs, 18.0 + 18.0 * diagBoost) : sigmaTimeMs;
+      const effInv2S2 = diagBoost > 0 ? (0.5 / (effSigmaArc * effSigmaArc)) : inv2S2;
+      const effInv2T2 = diagBoost > 0 ? (0.5 / (effSigmaTime * effSigmaTime)) : inv2T2;
+      const effCutoffArc = diagBoost > 0 ? (effSigmaArc * 3.3) : cutoffArc;
+      const effCutoffTime = diagBoost > 0 ? (effSigmaTime * 3.3) : cutoffTime;
+
       const wCenter = _gaussCell[i];
       let sumW = wCenter;
       let sumX = curr.x * wCenter;
@@ -132,10 +200,10 @@ export function buildGaussianSmoothedPoints(pts, smoothness, platform = null) {
 
       for (let j = i - 1; j >= 0; j--) {
         const ds = arcI - _gaussArc[j];
-        if (ds > cutoffArc) break;
+        if (ds > effCutoffArc) break;
         const dt = hasTimestamps ? (timeI - _gaussTime[j]) : 0;
-        if (hasTimestamps && dt > cutoffTime) break;
-        const w = Math.exp(-(ds * ds * inv2S2 + dt * dt * inv2T2)) * _gaussCell[j];
+        if (hasTimestamps && dt > effCutoffTime) break;
+        const w = Math.exp(-(ds * ds * effInv2S2 + dt * dt * effInv2T2)) * _gaussCell[j];
         const pj = src[j];
         sumW += w;
         sumX += pj.x * w;
@@ -148,10 +216,10 @@ export function buildGaussianSmoothedPoints(pts, smoothness, platform = null) {
 
       for (let j = i + 1; j < n; j++) {
         const ds = _gaussArc[j] - arcI;
-        if (ds > cutoffArc) break;
+        if (ds > effCutoffArc) break;
         const dt = hasTimestamps ? (_gaussTime[j] - timeI) : 0;
-        if (hasTimestamps && dt > cutoffTime) break;
-        const w = Math.exp(-(ds * ds * inv2S2 + dt * dt * inv2T2)) * _gaussCell[j];
+        if (hasTimestamps && dt > effCutoffTime) break;
+        const w = Math.exp(-(ds * ds * effInv2S2 + dt * dt * effInv2T2)) * _gaussCell[j];
         const pj = src[j];
         sumW += w;
         sumX += pj.x * w;
@@ -165,34 +233,13 @@ export function buildGaussianSmoothedPoints(pts, smoothness, platform = null) {
       const gx = sumX / sumW;
       const gy = sumY / sumW;
 
-      let backIdx = i - 1;
-      while (backIdx > 0 && (arcI - _gaussArc[backIdx]) < 8.0) backIdx--;
-      let fwdIdx = i + 1;
-      while (fwdIdx < n - 1 && (_gaussArc[fwdIdx] - arcI) < 8.0) fwdIdx++;
+      const effBlend = diagBoost > 0 ? Math.min(0.90, localBlend + 0.28 * diagBoost) : localBlend;
+      const effMaxShift = diagBoost > 0 ? (maxShift + 0.65 * diagBoost * Math.min(1, s / 0.12) * relPhys) : maxShift;
 
-      let localBlend = blend;
-      const vx1 = curr.x - src[backIdx].x;
-      const vy1 = curr.y - src[backIdx].y;
-      const vx2 = src[fwdIdx].x - curr.x;
-      const vy2 = src[fwdIdx].y - curr.y;
-      const len1 = Math.hypot(vx1, vy1);
-      const len2 = Math.hypot(vx2, vy2);
-      const minLeg = Math.min(len1, len2);
-      if (minLeg > 5.0) {
-        const cosAng = (vx1 * vx2 + vy1 * vy2) / (len1 * len2);
-        if (cosAng < cornerCosLimit) {
-          const cornerScale = Math.min(1, (minLeg - 5.0) / 4.5);
-          const minTurnCos = Math.min(0.05, cornerCosLimit - 0.12);
-          const t = Math.max(0, Math.min(1, (cosAng - minTurnCos) / Math.max(0.05, cornerCosLimit - minTurnCos)));
-          const factor = cornerMinFactor + (1 - cornerMinFactor) * t;
-          localBlend *= 1 - (1 - factor) * cornerScale;
-        }
-      }
-
-      const shiftX = (gx - curr.x) * localBlend;
-      const shiftY = (gy - curr.y) * localBlend;
+      const shiftX = (gx - curr.x) * effBlend;
+      const shiftY = (gy - curr.y) * effBlend;
       const mag = Math.hypot(shiftX, shiftY);
-      const scale = mag > maxShift ? (maxShift / mag) : 1;
+      const scale = mag > effMaxShift ? (effMaxShift / mag) : 1;
 
       let outPressure = curr.pressure;
       if (currPenPressure && sumPW > 0) {
@@ -222,9 +269,9 @@ export function buildGaussianSmoothedPoints(pts, smoothness, platform = null) {
  * Velocità su schermo normalizzata per `captureScale` (zoom in/out al momento della cattura),
  * così tratti scritti in zoom-out o zoom-in ricevono soglie coerenti in pixel schermo.
  */
-function _effectiveSpeed(pt, captureScale = 1.0) {
+function _effectiveSpeed(pt, captureScale = 1.0, relPhys = 1.0) {
   const cs = clamp(captureScale || 1.0, 0.35, 2.5);
-  return (pt?.speed || 0) * cs;
+  return ((pt?.speed || 0) * cs) / (relPhys || 1.0);
 }
 
 /**
@@ -284,15 +331,15 @@ function _sampleAttributesAtArc(srcPts, srcArc, outArcRatio, fallbackPt) {
  * Densifica i segmenti radi (tipici dei tratti veloci a 60Hz) sfruttando anche `pt.speed`
  * normalizzato su `captureScale`: inserisce punti intermedi con raccordo Centripetal Catmull-Rom.
  */
-function _densifySparseSegments(pts, maxStepPx = 9, captureScale = 1.0) {
+function _densifySparseSegments(pts, maxStepPx = 9, captureScale = 1.0, relPhys = 1.0) {
   const n = pts.length;
   if (n < 2) return pts;
 
   let needsDensify = false;
   for (let i = 1; i < n; i++) {
     const d = Math.hypot(pts[i].x - pts[i - 1].x, pts[i].y - pts[i - 1].y);
-    const segSpeed = (_effectiveSpeed(pts[i - 1], captureScale) + _effectiveSpeed(pts[i], captureScale)) * 0.5;
-    const threshold = segSpeed > 1.8 ? Math.max(5.5, maxStepPx * 0.72) : maxStepPx;
+    const segSpeed = (_effectiveSpeed(pts[i - 1], captureScale, relPhys) + _effectiveSpeed(pts[i], captureScale, relPhys)) * 0.5;
+    const threshold = segSpeed > 1.8 ? Math.max(5.5 * relPhys, maxStepPx * 0.72) : maxStepPx;
     if (d > threshold) {
       needsDensify = true;
       break;
@@ -309,8 +356,8 @@ function _densifySparseSegments(pts, maxStepPx = 9, captureScale = 1.0) {
     const dx = p2.x - p1.x;
     const dy = p2.y - p1.y;
     const d = Math.hypot(dx, dy);
-    const segSpeed = (_effectiveSpeed(p1, captureScale) + _effectiveSpeed(p2, captureScale)) * 0.5;
-    const threshold = segSpeed > 1.8 ? Math.max(5.5, maxStepPx * 0.72) : maxStepPx;
+    const segSpeed = (_effectiveSpeed(p1, captureScale, relPhys) + _effectiveSpeed(p2, captureScale, relPhys)) * 0.5;
+    const threshold = segSpeed > 1.8 ? Math.max(5.5 * relPhys, maxStepPx * 0.72) : maxStepPx;
 
     if (d > threshold && d > 1e-4) {
       const steps = Math.min(8, Math.ceil(d / threshold));
@@ -369,13 +416,13 @@ function _densifySparseSegments(pts, maxStepPx = 9, captureScale = 1.0) {
 /**
  * Calcola la velocità media dei campioni validi nello stroke normalizzata su `captureScale`.
  */
-function _computeMeanSpeed(pts, captureScale = 1.0) {
+function _computeMeanSpeed(pts, captureScale = 1.0, relPhys = 1.0) {
   let sum = 0;
   let count = 0;
   for (let i = 0; i < pts.length; i++) {
     const sp = pts[i].speed;
     if (Number.isFinite(sp) && sp > 0) {
-      sum += _effectiveSpeed(pts[i], captureScale);
+      sum += _effectiveSpeed(pts[i], captureScale, relPhys);
       count++;
     }
   }
@@ -812,7 +859,7 @@ function _sampleCubicBezierChains(origPts, origArc, curves) {
   return out;
 }
 
-export function fitHybridGoodNotesStroke(pts, smoothness, platform = null, captureScale = 1.0) {
+export function fitHybridGoodNotesStroke(pts, smoothness, platform = null, captureScale = 1.0, opts = null) {
   if (!Array.isArray(pts) || pts.length < 4) return pts;
   const cs = (Number.isFinite(captureScale) && captureScale > 0) ? captureScale : 1.0;
   const zoomOutSeverity = cs < 0.90 ? clamp01((0.90 - cs) / 0.55) : 0;
@@ -822,30 +869,37 @@ export function fitHybridGoodNotesStroke(pts, smoothness, platform = null, captu
     : rawS;
   if (s <= 0.005) return pts;
 
+  const platFamily = platform ? getDeviceProfile(platform).family : 'desktop';
+  const relPhys = resolveRelativePhysicalDensity(platFamily, opts?.physicalDensityRatio ?? null);
+  const gaussOpts = {
+    enableDiagonalWobbleFilter: opts?.enableDiagonalWobbleFilter !== false,
+    physicalDensityRatio: opts?.physicalDensityRatio ?? null
+  };
+
   const origArc = _computeCumArc(pts);
   const zoomOutBoost = cs < 1.0
     ? clamp(1 / Math.pow(Math.max(0.32, cs), 0.85), 1.0, 2.35)
     : clamp(1 / Math.sqrt(cs), 0.85, 1.0);
   const scaleComp = clamp(1 / Math.sqrt(Math.max(0.35, cs)), 0.85, 1.35);
 
-  const meanSpeed = _computeMeanSpeed(pts, cs);
+  const meanSpeed = _computeMeanSpeed(pts, cs, relPhys);
   const speedFactor = meanSpeed == null ? 1.0 : (meanSpeed < 1.1 ? 1.15 : (meanSpeed > 3.0 ? 0.85 : 1.0));
 
   const preSmoothCap = cs < 0.90 ? (0.34 + 0.20 * zoomOutSeverity) : 0.34;
   const preSmoothLevel = clamp(Math.pow(s, 1.22) * 0.62 * speedFactor * zoomOutBoost, 0, preSmoothCap);
-  let denoisedPts = buildGaussianSmoothedPoints(pts, preSmoothLevel, platform);
+  let denoisedPts = buildGaussianSmoothedPoints(pts, preSmoothLevel, platform, gaussOpts);
   if (cs < 0.85 && denoisedPts.length >= 6) {
-    denoisedPts = buildGaussianSmoothedPoints(denoisedPts, clamp(preSmoothLevel * 0.72, 0.06, 0.34), platform);
+    denoisedPts = buildGaussianSmoothedPoints(denoisedPts, clamp(preSmoothLevel * 0.72, 0.06, 0.34), platform, gaussOpts);
   }
-  const prePts = _densifySparseSegments(denoisedPts, 9, cs);
+  const prePts = _densifySparseSegments(denoisedPts, 9 * relPhys, cs, relPhys);
   const preArc = _computeCumArc(prePts);
 
   const cornerCos = 0.28 - Math.pow(s, 1.25) * 0.22;
-  const cornerMinLeg = 6.5 * zoomOutBoost;
+  const cornerMinLeg = 6.5 * zoomOutBoost * relPhys;
   const corners = _findCornerIndices(prePts, preArc, cornerCos, cornerMinLeg);
   const boundaries = [0, ...corners, prePts.length - 1];
 
-  const maxErrorPx = (0.04 + Math.pow(s, 1.35) * 0.95) * (cs < 1.0 ? zoomOutBoost : scaleComp);
+  const maxErrorPx = (0.04 + Math.pow(s, 1.35) * 0.95) * (cs < 1.0 ? zoomOutBoost : scaleComp) * relPhys;
   const errorSq = maxErrorPx * maxErrorPx;
 
   const allCurves = [];
@@ -1009,7 +1063,7 @@ function _fitPolyRecursive(pts, arc, first, last, deg, maxErrThreshold, outSpans
   _fitPolyRecursive(pts, arc, mid, last, deg, maxErrThreshold, outSpans, depth + 1);
 }
 
-export function fitPolynomialStroke(pts, smoothness, captureScale = 1.0, platform = null) {
+export function fitPolynomialStroke(pts, smoothness, captureScale = 1.0, platform = null, opts = null) {
   if (!Array.isArray(pts) || pts.length < 4) return pts;
   const cs = (Number.isFinite(captureScale) && captureScale > 0) ? captureScale : 1.0;
   const zoomOutSeverity = cs < 0.90 ? clamp01((0.90 - cs) / 0.55) : 0;
@@ -1019,24 +1073,31 @@ export function fitPolynomialStroke(pts, smoothness, captureScale = 1.0, platfor
     : rawS;
   if (s <= 0.005) return pts;
 
+  const platFamily = platform ? getDeviceProfile(platform).family : 'desktop';
+  const relPhys = resolveRelativePhysicalDensity(platFamily, opts?.physicalDensityRatio ?? null);
+  const gaussOpts = {
+    enableDiagonalWobbleFilter: opts?.enableDiagonalWobbleFilter !== false,
+    physicalDensityRatio: opts?.physicalDensityRatio ?? null
+  };
+
   const zoomOutBoost = cs < 1.0
     ? clamp(1 / Math.pow(Math.max(0.32, cs), 0.85), 1.0, 2.35)
     : clamp(1 / Math.sqrt(cs), 0.85, 1.0);
   const scaleComp = clamp(1 / Math.sqrt(Math.max(0.35, cs)), 0.85, 1.35);
 
-  const meanSpeed = _computeMeanSpeed(pts, cs);
+  const meanSpeed = _computeMeanSpeed(pts, cs, relPhys);
   const speedFactor = (meanSpeed != null && meanSpeed < 1.1) ? 1.16 : 1.0;
   const preSmoothCap = cs < 0.90 ? (0.34 + 0.18 * zoomOutSeverity) : 0.34;
   const preSmooth = clamp(Math.pow(s, 1.25) * 0.56 * speedFactor * zoomOutBoost, 0, preSmoothCap);
-  const denoisedPts = buildGaussianSmoothedPoints(pts, preSmooth, platform);
-  const workPts = _densifySparseSegments(denoisedPts, 10, cs);
+  const denoisedPts = buildGaussianSmoothedPoints(pts, preSmooth, platform, gaussOpts);
+  const workPts = _densifySparseSegments(denoisedPts, 10 * relPhys, cs, relPhys);
   const arc = _computeCumArc(workPts);
 
   const deg = s < 0.45 ? 5 : (s < 0.78 ? 4 : 3);
-  const maxErrThreshold = (0.04 + Math.pow(s, 1.75) * 8.96) * (cs < 1.0 ? zoomOutBoost : scaleComp);
+  const maxErrThreshold = (0.04 + Math.pow(s, 1.75) * 8.96) * (cs < 1.0 ? zoomOutBoost : scaleComp) * relPhys;
 
   const cornerCos = 0.20 - Math.pow(s, 1.25) * 0.54;
-  const corners = _findCornerIndices(workPts, arc, cornerCos, 7.0 * zoomOutBoost);
+  const corners = _findCornerIndices(workPts, arc, cornerCos, 7.0 * zoomOutBoost * relPhys);
   const boundaries = [0, ...corners, workPts.length - 1];
 
   const spans = [];
@@ -1122,36 +1183,40 @@ export function computePostSmoothedPoints(pts, {
   smoothness = 0,
   algorithm = DEFAULT_SMOOTHING_ALGORITHM,
   platform = null,
-  captureScale = 1.0
+  captureScale = 1.0,
+  enableDiagonalWobbleFilter = true,
+  physicalDensityRatio = null
 } = {}) {
   if (!Array.isArray(pts) || pts.length < 4) return pts;
   const cs = (Number.isFinite(captureScale) && captureScale > 0) ? captureScale : 1.0;
   const s = clamp01(smoothness == null ? 0 : smoothness);
   if (s <= 0.005 && cs >= 0.90) return pts;
 
+  const fitOpts = { enableDiagonalWobbleFilter, physicalDensityRatio };
   const algo = normalizeSmoothingAlgorithm(algorithm);
   if (algo === 'auto') {
     const intent = classifyStrokeIntent(pts);
     if (intent === 'drawing') {
-      return fitPolynomialStroke(pts, s, cs, platform);
+      return fitPolynomialStroke(pts, s, cs, platform, fitOpts);
     }
-    return fitHybridGoodNotesStroke(pts, s, platform, cs);
+    return fitHybridGoodNotesStroke(pts, s, platform, cs, fitOpts);
   }
   if (algo === 'polynomial') {
-    return fitPolynomialStroke(pts, s, cs, platform);
+    return fitPolynomialStroke(pts, s, cs, platform, fitOpts);
   }
-  return fitHybridGoodNotesStroke(pts, s, platform, cs);
+  return fitHybridGoodNotesStroke(pts, s, platform, cs, fitOpts);
 }
 
 /**
  * Restituisce i punti smussati di uno stroke usando la cache non-enumerabile `_postSmoothCache`.
- * Rigenera automaticamente se lunghezza punti, algoritmo, smoothness o piattaforma cambiano.
+ * Rigenera automaticamente se lunghezza punti, algoritmo, smoothness, piattaforma o opzioni cambiano.
  */
 export function getPostSmoothedStrokePoints(
   stroke,
   smoothness = 0,
   platformFamily = null,
-  defaultAlgorithm = DEFAULT_SMOOTHING_ALGORITHM
+  defaultAlgorithm = DEFAULT_SMOOTHING_ALGORITHM,
+  opts = null
 ) {
   const pts = stroke?.points;
   if (!Array.isArray(pts) || pts.length < 4) return pts;
@@ -1164,7 +1229,13 @@ export function getPostSmoothedStrokePoints(
 
   const algo = normalizeSmoothingAlgorithm(stroke?.smoothingAlgorithm || defaultAlgorithm);
   const platKey = platformFamily || 'desktop';
-  const cacheKey = `${pts.length}|${Math.round(s * 100)}|${algo}|${platKey}|${Math.round(captureScale * 100)}`;
+  const enableDiagonalWobbleFilter = opts?.enableDiagonalWobbleFilter !== false;
+  const physicalDensityRatio = opts?.physicalDensityRatio ?? null;
+  const relPhys = resolveRelativePhysicalDensity(platKey, physicalDensityRatio);
+  const dwTag = enableDiagonalWobbleFilter ? '' : '|dw0';
+  const prPct = Math.round(relPhys * 100);
+  const prTag = prPct !== 100 ? `|pr${prPct}` : '';
+  const cacheKey = `${pts.length}|${Math.round(s * 100)}|${algo}|${platKey}|${Math.round(captureScale * 100)}${dwTag}${prTag}`;
 
   const existing = stroke._postSmoothCache;
   if (existing && existing.key === cacheKey && Array.isArray(existing.points)) {
@@ -1175,7 +1246,9 @@ export function getPostSmoothedStrokePoints(
     smoothness: s,
     algorithm: algo,
     platform: platKey,
-    captureScale
+    captureScale,
+    enableDiagonalWobbleFilter,
+    physicalDensityRatio
   });
 
   setNonEnumerable(stroke, '_postSmoothCache', {

@@ -1,5 +1,9 @@
 # InkNote Studio — Changelog
 
+## v0.6.9 — 2026-12-10
+- **Riduzione opzionale dell'ondulazione diagonale su PC e Surface**: i tratti diagonali tracciati lentamente con lo stilo appaiono più dritti e regolari senza alterare le linee orizzontali o verticali, gli angoli netti né il comportamento su iPad e Android; la funzione è attivabile e disattivabile in *Impostazioni → Input & Penna*.
+- **Calibrazione sulle dimensioni fisiche reali dello schermo**: stabilizzazione, pulizia dei tratti e soglie di movimento si adattano ora automaticamente alla densità fisica del display, garantendo una sensazione di scrittura uniforme tra monitor grandi, portatili compatti, iPad e tablet Android.
+
 ## v0.6.8 — 2026-12-10
 - **Scrittura nitida anche da lontano**: scrivere con lo zoom ridotto non produce più lettere seghettate o tremolanti quando si ingrandisce successivamente il foglio, mantenendo curve fluide e tratti puliti.
 - **Avvio immediato con stilo su tablet e PC**: eliminata l'attesa iniziale in cui la penna veniva rilevata solo al passaggio senza poter cliccare o iniziare subito a scrivere.

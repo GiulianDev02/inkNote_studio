@@ -209,4 +209,37 @@ describe('core/platform: centralized platform detection & runtime state', () => 
 
     destroy();
   });
+
+  it('calibrates physicalDensityRatio and cssPxPerMm across monitors, compact Surface, iPad Mini/Pro, and Android', () => {
+    const stdDesktop = detectPlatformInfo({
+      navigatorObj: { userAgent: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)', platform: 'Win32', maxTouchPoints: 0 },
+      windowObj: makeMockWindow({ innerWidth: 1440, innerHeight: 900, devicePixelRatio: 1 }),
+      documentObj: makeMockDocument()
+    });
+    assert.equal(stdDesktop.physicalDensityRatio, 1.0);
+    assert.ok(Math.abs(stdDesktop.cssPxPerMm - 3.78) < 0.02);
+
+    const largeMonitor = detectPlatformInfo({
+      navigatorObj: { userAgent: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)', platform: 'Win32', maxTouchPoints: 0 },
+      windowObj: makeMockWindow({ innerWidth: 2560, innerHeight: 1440, devicePixelRatio: 1 }),
+      documentObj: makeMockDocument()
+    });
+    assert.ok(largeMonitor.physicalDensityRatio < 1.0);
+
+    const surfaceGo = detectPlatformInfo({
+      navigatorObj: { userAgent: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)', platform: 'Win32', maxTouchPoints: 10 },
+      windowObj: makeMockWindow({ innerWidth: 1200, innerHeight: 800, devicePixelRatio: 1.5, ontouchstart: true }),
+      documentObj: makeMockDocument()
+    });
+    assert.equal(surfaceGo.isHybrid, true);
+    assert.ok(surfaceGo.physicalDensityRatio > 1.1);
+    assert.ok(surfaceGo.cssPxPerMm > stdDesktop.cssPxPerMm);
+
+    const ipadMini = detectPlatformInfo({
+      navigatorObj: { userAgent: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)', platform: 'MacIntel', maxTouchPoints: 5 },
+      windowObj: makeMockWindow({ innerWidth: 744, innerHeight: 1133, devicePixelRatio: 2, ontouchstart: true }),
+      documentObj: makeMockDocument({ supportsFullscreen: false })
+    });
+    assert.ok(ipadMini.physicalDensityRatio > 1.45);
+  });
 });

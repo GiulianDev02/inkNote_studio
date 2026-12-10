@@ -1,4 +1,4 @@
-# Algoritmo e Pipeline di Scrittura — InkNote Studio (`v0.6.8`)
+# Algoritmo e Pipeline di Scrittura — InkNote Studio (`v0.6.9`)
 
 > **Documento tecnico interno per sviluppatori.**  
 > Descrive l'intero flusso della pipeline di scrittura in ordine **sequenziale** e **parallelo**, indicando per ogni operazione il file sorgente, la funzione richiamata, le condizioni di esecuzione e i relativi flag di controllo A/B (`pipeline-config.js`).
@@ -138,10 +138,10 @@ Allo scattare del frame display:
    - Chiama subito `prediction.js :: clearPredictions(pageData)` per cancellare il rettangolo predittivo precedente prima di disegnare i tratti reali committati.
 
 3. **STADIO 2 — Pre-processing Geometrico** — `tool-shared.js :: _processFlushedBatch` → `ink-engine/preprocess.js`
-   - Calcola la soglia spaziale con `preprocess.js :: resolvePreprocessDedupThreshold(profile, caps, { scale, decoupleZoom, enableDedup })`:
+   - Calcola la soglia spaziale con `preprocess.js :: resolvePreprocessDedupThreshold(profile, caps, { scale, decoupleZoom, enableDedup, physicalDensityRatio })`:
      - se `enableDedup === false` → `0`;
-     - se `decoupleZoom === true` *(default)* → `capabilities.js :: getAdaptiveDedupMinDistPx(profile, { refreshTier })` (costante in coordinate A4);
-     - se `decoupleZoom === false` → `filters/dedup.js :: getZoomAwareDedupMinDistPx(...)`.
+     - se `decoupleZoom === true` *(default)* → `capabilities.js :: getAdaptiveDedupMinDistPx(profile, { refreshTier, physicalDensityRatio })` (costante in coordinate A4 e scalata su `relPhysical`);
+     - se `decoupleZoom === false` → `filters/dedup.js :: getZoomAwareDedupMinDistPx(...)` (con `physicalDensityRatio`).
    - Filtra il batch con `preprocess.js :: preprocessInputBatch(batch, ...)`:
      - Usa `filters/dedup.js :: dedupOrMergeSample(targetPt, nextPt, minDist, { allowMerge, hardMinDist })` (con `hardMinDist = 0.72 * minDist` da `getHardOverlapDistPx`).
      - Se `enableCentroidMerge === true` **e** `targetPt` appartiene al batch corrente non ancora committato, fonde in-place `(x, y, pressure, tiltX, tiltY, timeStamp)` tramite `capabilities.js :: mergeLocalCentroidPoint(target, incoming)`. L'ancora dei frame passati (`stroke._lastRawAcceptedPt`) non viene mai modificata retroattivamente (`allowMerge: false`).
@@ -150,11 +150,11 @@ Allo scattare del frame display:
    - `tool-shared.js :: _processPointerPoint(rawPoint, pageData, profile, caps, pipelineCfg)`:
      - Se `_pendingInitialPressure` è attivo (es. iPadOS che emette `pressure=0` su `pointerdown`) e arriva la prima pressione reale: aggiorna i punti sintetici in testa, chiama `filter.seedInitialPressure(...)`, `pointer-utils.js :: seedLastValidPenPressure(...)`, `stroke-renderer.js :: invalidateStrokeLiveWidths(stroke)` e imposta `_needsOverlayRebase = true` o `_initialDotDirty = true`.
      - Aggiorna `_lastRawAcceptedPt` via `preprocess.js :: copyRawAnchorPoint`.
-     - Chiama `ink-engine/live-filter.js :: filter.ingestSample(rawPoint, opts)`, che esegue **in parallelo logico sullo stesso campione** (condividendo `dtMs`):
+     - Chiama `ink-engine/live-filter.js :: filter.ingestSample(rawPoint, opts)`, che esegue **in parallelo logico sullo stesso campione** (condividendo `dtMs`, `enableDiagonalWobbleFilter` e `physicalDensityRatio`):
 
    | Modulo parallelo (Stadio 3) | File e Funzione | Flag A/B | Comportamento |
    |---|---|---|---|
-   | **1. Stabilizzazione XY** | `tools/filters/live-stabilizer.js :: filterPoint` (`getStabilizerParams`) | `enableLiveSpatialFilter`, `decoupleZoom` | A `0%` (o flag off): **bypass puro 1:1** + deadzone minima `0.01 px`. Tra `1–100%`: **One Euro 2D isotropico FOH** con curva continua graduale (`expFrac = t^1.65`, da `110 Hz / beta 2.40` fino a `18.0 Hz / beta 0.24`), deadzone stazionaria (`restDeadzone`) + rilevatore progressione curve su ring buffer `16` campioni + cordino opzionale (`lazyString`, raggio `t^1.35 * 3.60 px`). Con `decoupleZoom = true`, gli zoom `>= 1.0` restano identici a `1.0`, mentre in **zoom-out** (`vpScale < 0.90`) `velScale = Math.min(1.0, vpScale)`, `zoomOutCutFactor` e `zoomOutRestFloor` compensano la granularità dei pixel su schermo. |
+   | **1. Stabilizzazione XY** | `tools/filters/live-stabilizer.js :: filterPoint` (`getStabilizerParams`) | `enableLiveSpatialFilter`, `enableDiagonalWobbleFilter`, `decoupleZoom` | A `0%` (o flag off): **bypass puro 1:1** + deadzone minima `0.01 px`. Tra `1–100%`: **One Euro 2D isotropico FOH** con curva continua graduale (`expFrac = t^1.65`, da `110 Hz / beta 2.40` fino a `18.0 Hz / beta 0.24`), raggi (`lazyRadius`, `deadzone`, `restDeadzone`, `zoomOutRestFloor`) e velocità fisica (`speedPhysPxS = speedScreenPxS / relPhysical`) calibrati su `physicalDensityRatio`. Su `desktop` + stilo (`pen`) a velocità lento/medie (`6..240 px/s`) lungo direzioni diagonali (`diagRatio > 0.25`, calcolato sulla corda multi-campione nel ring buffer), se `enableDiagonalWobbleFilter !== false`, attenua in scala logaritmica la frequenza di taglio `fc` verso `targetDiagFc` (`6..10.5 Hz + 0.025*v`) senza alterare linee H/V, archi veloci, iOS/Android o bypass `0%`. Con `decoupleZoom = true`, gli zoom `>= 1.0` restano identici a `1.0`, mentre in **zoom-out** (`vpScale < 0.90`) `velScale = Math.min(1.0, vpScale)`, `zoomOutCutFactor` e `zoomOutRestFloor` compensano la granularità dei pixel su schermo. |
    | **2. Smorzamento Pressione** | `tools/ink/pen-style.js :: filterPressure` (`computePressureSmoothingTauMs`) | `enablePressureSmoothing` | Eseguito anche se XY è sotto deadzone, usando lo stesso `dtMs`. A `0%` (o flag off): **bypass 1:1** (`tauMs = 0`). Tra `1–100%`: EMA temporale $w = 1 - e^{-\Delta t / \tau}$ con $\tau = 0.5 + t^{1.95} \cdot 44.5\text{ ms}$. La normalizzazione adattiva applica un floor attenuato (`rawFloor = 0.45 * minObs`, `halfMinObs = 0.70 * minObs`, clamp inferiore `Math.max(raw * 0.80, raw - floor)`) preservando la sensibilità ai tratti leggeri dopo tratti forti e isolando l'evidenziatore. |
    | **3. Smorzamento Inclinazione** | `tools/ink/pen-style.js :: filterTilt` | `enableTiltSmoothing` | EMA temporale leggero (`tauMs = 22 ms`) su `tiltX` / `tiltY` con arrotondamento a 2 decimali; se disattivo passa i gradi grezzi. |
 
@@ -195,12 +195,13 @@ Allo scattare del frame display:
 
 3. **Biforcazione asincrona in background (Web Worker `render.worker.js`)**:
    - **Caso A (`shouldOffloadSmooth === true`) — STADIO 4 Post-Writing Smoothing non distruttivo**:
-     1. `render-worker-client.js :: schedulePostSmoothStrokeInWorker(stroke)` invia i punti serializzati al worker (`type: 'smoothStroke'`) mantenendo lo stesso `captureScale` e formato `cacheKey` di `getPostSmoothedStrokePoints` (`len|smoothPct|algo|platform|captureScalePct`).
+     1. `render-worker-client.js :: schedulePostSmoothStrokeInWorker(stroke)` invia i punti serializzati e le opzioni attive (`enableDiagonalWobbleFilter`, `physicalDensityRatio`) al worker (`type: 'smoothStroke'`) mantenendo lo stesso `captureScale` e formato `cacheKey` di `getPostSmoothedStrokePoints` (`len|smoothPct|algo|platform|captureScalePct[|dw0][|pr{pct}]`).
      2. `render/render.worker.js` chiama `filters/post-smoothing.js :: computePostSmoothedPoints`:
-        - applica una pulizia gaussiana pre-densificazione (`buildGaussianSmoothedPoints`) **prima** di `_densifySparseSegments` così che i picchi a zig-zag non vengano amplificati dalle spline né fissati come false cuspidi (`cornerMinLeg = 6.5 * zoomOutBoost` / `7.0 * zoomOutBoost`);
+        - applica una pulizia gaussiana pre-densificazione (`buildGaussianSmoothedPoints`, con soglie spaziali `sigmaArc`, `maxShift`, `cornerSpan` e `minCornerLeg` scalate su `relPhysical`) **prima** di `_densifySparseSegments` così che i picchi a zig-zag non vengano amplificati dalle spline né fissati come false cuspidi (`cornerMinLeg = 6.5 * zoomOutBoost * relPhysical` / `7.0 * zoomOutBoost * relPhysical`);
+        - su tratti `desktop` con `pointerType === 'pen'` e `enableDiagonalWobbleFilter !== false`, lungo diagonali lente fuori dagli angoli netti (`diagBoost > 0`), estende selettivamente finestra temporale (`effSigmaTime >= 18 + 18 * diagBoost`), `effSigmaArc`, `effBlend` e `effMaxShift` per rifinire il wobble residuo a ~60 Hz;
         - in zoom-out (`captureScale < 0.90`), attiva il fairing proporzionale (`zoomOutSeverity`, `zoomOutBoost`) anche a `smoothness = 0` per prevenire scalini e tremolii al successivo zoom-in;
-        - `'auto'`: `classifyStrokeIntent` (`>= 11 px` di corda) → instrada `'writing'` a `fitHybridGoodNotesStroke` e `'drawing'` a `fitPolynomialStroke`;
-        - `'hybrid'`: doppio pass gaussiano in zoom-out (`cs < 0.85`), protezione cuspidi su corda scalata e fitting cubiche di Bézier di Schneider con `maxErrorPx` compensato;
+        - `'auto'`: `classifyStrokeIntent` (`>= 11 px * relPhysical` di corda) → instrada `'writing'` a `fitHybridGoodNotesStroke` e `'drawing'` a `fitPolynomialStroke`;
+        - `'hybrid'`: doppio pass gaussiano in zoom-out (`cs < 0.85`), protezione cuspidi su corda scalata e fitting cubiche di Bézier di Schneider con `maxErrorPx` compensato per `relPhysical`;
         - `'polynomial'`: denoising gaussiano + densificazione + split spigoli + polinomi ortogonali di Chebyshev (grado 3–5).
      3. Al completamento sul Main Thread: memorizza il risultato in `stroke._postSmoothCache` (senza modificare `stroke.points`). Se i punti differiscono oltre `0.02 px` (`ink.js :: _didPostSmoothChangePoints`), invalida vettori/tile (`invalidateStrokePacked`, `invalidateStrokeRenderVectors`, `invalidatePageTiles`) e ridisegna la sola `dirtyRect` (`redrawPageCanvas` o `redrawSingleStrokeDirtyRect`).
      4. Al termine chiama `scheduleTileRebuild`.
@@ -228,19 +229,20 @@ Allo scattare del frame display:
 
 - **Impostazioni → Input & Penna** (`src/shared/settings/settings-modal.*`, salvate in `state.settings` e `state.settings.inkPipeline`):
   - Controlli hardware globali: *Sensibilità pressione*, *Auto-range pressione stilo* (`adaptivePressure`), *Esclusione palmo* (`palmRejection`), *Indicatore punta penna in hover* (`showPenCursor`, default `true`, con cooldown `260 ms` allo stacco in `pen-cursor-helpers.js :: PEN_CURSOR_LIFT_COOLDOWN_MS` per evitare sfarfallii vicino al foglio) e *Delegated Ink (`navigator.ink`)* (`delegatedInk`, default `false`, forzato su `'pen'`/`'marker'` quando attivo).
-  - **12 interruttori A/B (`src/notebook/ink-engine/pipeline-config.js`, tutti `true` di default)**:
+  - **13 interruttori A/B (`src/notebook/ink-engine/pipeline-config.js`, tutti `true` di default)**:
     1. `enableDedup` — Deduplica spaziale (Stadio 2)
     2. `enableCentroidMerge` — Fusione centroide micro-cluster (Stadio 2)
     3. `enableLandingFix` — Correzione uncino d'atterraggio (Stadio 2)
     4. `decoupleZoom` — Slega deduplica (Stadio 2) e stabilizzazione (Stadio 3) dallo zoom
     5. `enableLiveSpatialFilter` — Stabilizzazione live One Euro 2D + cordino (Stadio 3)
-    6. `enablePressureSmoothing` — Smorzamento temporale pressione (Stadio 3)
-    7. `enableTiltSmoothing` — Smorzamento inclinazione tilt (Stadio 3)
-    8. `enablePrediction` — Anteprima predittiva su `.prediction-canvas` (Stadio 1)
-    9. `enableHoverPrediction` — Predizione pre-contatto da buffer hover su `.prediction-canvas`
-    10. `enableSplineCurves` — Curve Centripetal Catmull-Rom al rendering definitivo
-    11. `enablePostSmoothing` — Arrotondamento post-tratto asincrono su Worker (Stadio 4)
-    12. `enablePostCompaction` — Compattazione collineare leggera post-`pointerup` (`post-compaction.js`)
+    6. `enableDiagonalWobbleFilter` — Riduzione opzionale ondulazione diagonale lenta su stilo desktop/Surface (Stadio 3 + Stadio 4)
+    7. `enablePressureSmoothing` — Smorzamento temporale pressione (Stadio 3)
+    8. `enableTiltSmoothing` — Smorzamento inclinazione tilt (Stadio 3)
+    9. `enablePrediction` — Anteprima predittiva su `.prediction-canvas` (Stadio 1)
+    10. `enableHoverPrediction` — Predizione pre-contatto da buffer hover su `.prediction-canvas`
+    11. `enableSplineCurves` — Curve Centripetal Catmull-Rom al rendering definitivo
+    12. `enablePostSmoothing` — Arrotondamento post-tratto asincrono su Worker (Stadio 4)
+    13. `enablePostCompaction` — Compattazione collineare leggera post-`pointerup` (`post-compaction.js`)
 - **Menu rapido dello strumento** (`toolbar.*`, per singolo strumento): spessore, opacità, stile tratto, **Stabilizzazione live**, **Effetto cordino**, **Smorzamento pressione**, **Arrotondamento post-tratto** e algoritmo post-tratto (`auto` / `hybrid` / `polynomial`).
 
 ---
@@ -275,4 +277,17 @@ Allo scattare del frame display:
   - Attiva sotto `scale < 0.72` su `<canvas id="overviewCanvas">` fisso al viewport; `shouldScheduleOverviewWorkerJob` (su `WeakMap` per `pageRev`, `inkDark`, `jobGen`) schedula i job Worker `lod0` una sola volta per pagina/revisione evitando ri-accodamenti ad ogni batch di ritorno, mentre `scheduleBatchRender` applica un debounce leggero di `65 ms`.
 - **Blocco automatico Pan & Zoom in prossimità della penna (`palm-rejection.js`, `gestures.js`)**:
   - Appena lo stilo è in hover nel raggio (`PEN_HOVER_TIMEOUT_MS = 1500 ms`), a contatto o nella finestra post-stacco (`PEN_CONTACT_GRACE_MS = 160 ms`, `PEN_LEAVE_GRACE_MS = 180 ms`), `evaluateTouchDown`, `onPointerMove` touch, `pointerenter`/`pointermove` penna e il listener `wheel` (`ctrl+wheel` incluso) bloccano e annullano subito momentum, scroll e pinch anche quando l'opzione `palmRejection` è disattivata.
+
+---
+
+## 7. Calibrazione fisica DPI / mm (`v0.6.9`)
+
+- **Metrica fisica del display (`src/shared/core/platform.js`, re-esportata da `capabilities.js` e `profiles/index.js`)**:
+  - `BASE_CSS_PX_PER_MM = 96 / 25.4` (`~3.7795 CSS px/mm` sul riferimento desktop standard `96 CSS PPI`).
+  - `resolvePhysicalDisplayMetrics({ family, viewportClass, devicePixelRatio, screenWidth, screenHeight, ... })`: calcola `cssPxPerMm` e `physicalDensityRatio` (`clamp(..., 0.72, 1.85)`) distinguendo baseline desktop (`1.0`), portatili/2-in-1 compatti ad alta densità CSS (`~1.16`), tablet iPad Mini / Pro (`~1.38–1.60`) e Android (`~1.22–1.55`), esposti in `state.platform`.
+  - `resolveRelativePhysicalDensity(family, physicalDensityRatio)`: restituisce `physicalDensityRatio / getProfileBaselineDensityRatio(family)` (`1.0` se `physicalDensityRatio` è `null/undefined`, garantendo retrocompatibilità completa).
+- **Propagazione negli Stadi 2, 3 e 4**:
+  - **Stadio 2**: `getAdaptiveDedupMinDistPx`, `getZoomAwareDedupMinDistPx` e `resolvePreprocessDedupThreshold` scalano le soglie di deduplica con `relPhysical`.
+  - **Stadio 3**: `getStabilizerParams` scala `lazyRadius`, `deadzone`, `restDeadzone` e `zoomOutRestFloor` per `relPhysical`; `filterPoint` normalizza la velocità fisica in `speedPhysPxS = speedScreenPxS / relPhysical`; `flushTail` scala soglie di gap, velocità (`vPhys`) e numero di step.
+  - **Stadio 4**: `buildGaussianSmoothedPoints`, `fitHybridGoodNotesStroke`, `fitPolynomialStroke`, `computePostSmoothedPoints` e `getPostSmoothedStrokePoints` ricevono `{ enableDiagonalWobbleFilter, physicalDensityRatio }`, scalando finestre d'arco, spostamenti max, protezione angoli, errore massimo di fitting e propagando i parametri ai worker (`render.worker.js`, `tile-renderer.js`, `stroke-renderer.js`, `render-worker-client.js`) con invalidazione cache automatica.
 

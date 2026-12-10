@@ -19,6 +19,75 @@
  * @typedef {'pen'|'touch'|'mouse'} EffectivePointerType
  */
 
+export const BASE_CSS_PX_PER_MM = 96 / 25.4;
+
+/**
+ * Densità CSS di riferimento (rispetto a 96 CSS PPI = 1.0) su cui erano tarati
+ * i tre profili base (`desktop`, `ios`, `android`).
+ */
+export function getProfileBaselineDensityRatio(family = 'desktop') {
+  if (family === 'ios') return 1.38;
+  if (family === 'android') return 1.22;
+  return 1.0;
+}
+
+/**
+ * Stima il rapporto fisico CSS px/mm reale del dispositivo in base a famiglia OS,
+ * modalità ibrida 2-in-1 (es. Surface Go / Pro), DPR e dimensioni schermo/viewport.
+ * Consente di calibrare soglie di deduplica, deadzone, raggio cordino e post-smoothing
+ * su millimetri fisici e mm/s uniformi tra schermi compatti HiDPI e monitor desktop.
+ */
+export function resolvePhysicalDisplayMetrics({
+  family = 'desktop',
+  isIPadOS = false,
+  isHybrid = false,
+  dpr = 1,
+  screenWidth = 0,
+  screenHeight = 0,
+  viewportWidth = 0,
+  viewportHeight = 0
+} = {}) {
+  const safeDpr = Number.isFinite(dpr) && dpr > 0 ? dpr : 1;
+  const sw = Number.isFinite(screenWidth) && screenWidth > 0 ? screenWidth : 0;
+  const sh = Number.isFinite(screenHeight) && screenHeight > 0 ? screenHeight : 0;
+  const vw = Number.isFinite(viewportWidth) && viewportWidth > 0 ? viewportWidth : 0;
+  const vh = Number.isFinite(viewportHeight) && viewportHeight > 0 ? viewportHeight : 0;
+  const refW = sw || vw;
+  const refH = sh || vh;
+  const minDim = (refW > 0 && refH > 0) ? Math.min(refW, refH) : Math.max(refW, refH);
+
+  let ratio = 1.0;
+  if (family === 'ios') {
+    if (isIPadOS || minDim >= 640) {
+      ratio = (minDim > 0 && minDim <= 760 && safeDpr >= 2) ? 1.55 : 1.38;
+    } else {
+      ratio = 1.62;
+    }
+  } else if (family === 'android') {
+    ratio = (minDim > 0 && minDim < 600) ? 1.50 : 1.22;
+  } else if (isHybrid && safeDpr >= 1.5) {
+    ratio = (minDim > 0 && minDim <= 920) ? 1.16 : 1.10;
+  } else if (!isHybrid && safeDpr <= 1.25 && minDim >= 1100) {
+    ratio = 0.94;
+  }
+
+  const physicalDensityRatio = Math.round(Math.max(0.85, Math.min(1.70, ratio)) * 1000) / 1000;
+  const cssPxPerMm = Math.round(BASE_CSS_PX_PER_MM * physicalDensityRatio * 1000) / 1000;
+  return { physicalDensityRatio, cssPxPerMm };
+}
+
+/**
+ * Calcola il fattore moltiplicativo relativo rispetto alla densità nominale del profilo
+ * (`1.0` se non specificato o se il dispositivo coincide con la baseline del profilo).
+ */
+export function resolveRelativePhysicalDensity(family = 'desktop', physicalDensityRatio = null) {
+  if (!Number.isFinite(physicalDensityRatio) || physicalDensityRatio <= 0) {
+    return 1.0;
+  }
+  const baseline = getProfileBaselineDensityRatio(family);
+  return Math.max(0.85, Math.min(1.35, physicalDensityRatio / baseline));
+}
+
 function _matchesMedia(win, query) {
   if (!win || typeof win.matchMedia !== 'function') return false;
   try {
@@ -115,6 +184,10 @@ export function detectPlatformInfo({
   const rawHeight = Number(win?.visualViewport?.height || win?.innerHeight || 0);
   const viewportWidth = Number.isFinite(rawWidth) && rawWidth > 0 ? Math.round(rawWidth) : 0;
   const viewportHeight = Number.isFinite(rawHeight) && rawHeight > 0 ? Math.round(rawHeight) : 0;
+  const rawScreenW = Number(win?.screen?.width || 0);
+  const rawScreenH = Number(win?.screen?.height || 0);
+  const screenWidth = Number.isFinite(rawScreenW) && rawScreenW > 0 ? Math.round(rawScreenW) : 0;
+  const screenHeight = Number.isFinite(rawScreenH) && rawScreenH > 0 ? Math.round(rawScreenH) : 0;
 
   /** @type {ViewportClass} */
   let viewportClass = 'desktop';
@@ -131,6 +204,17 @@ export function detectPlatformInfo({
   const isPortrait = viewportWidth > 0 && viewportHeight > 0
     ? viewportHeight > viewportWidth
     : false;
+
+  const { physicalDensityRatio, cssPxPerMm } = resolvePhysicalDisplayMetrics({
+    family,
+    isIPadOS,
+    isHybrid,
+    dpr,
+    screenWidth,
+    screenHeight,
+    viewportWidth,
+    viewportHeight
+  });
 
   return {
     os,
@@ -150,6 +234,8 @@ export function detectPlatformInfo({
     canHover,
     supportsFullscreen,
     dpr,
+    physicalDensityRatio,
+    cssPxPerMm,
     viewportWidth,
     viewportHeight,
     viewportClass,

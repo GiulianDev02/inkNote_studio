@@ -20,6 +20,7 @@ export function createLiveFilter({
   caps = null,
   dtMsHint = null,
   pointerType = 'pen',
+  physicalDensityRatio = null,
   stabilizer = null,
   pressureSmoother = null,
   tiltSmoother = null,
@@ -30,7 +31,11 @@ export function createLiveFilter({
   }
 
   const hintDt = dtMsHint ?? caps?.pointerMedianDtMs ?? caps?.frameMedianDtMs ?? null;
-  const stab = stabilizer || createStrokeStabilizer(initialPoint, { platform, dtMsHint: hintDt });
+  const stab = stabilizer || createStrokeStabilizer(initialPoint, {
+    platform,
+    dtMsHint: hintDt,
+    physicalDensityRatio
+  });
   const pSmooth = pressureSmoother || createPressureSmoother(initialPoint.pressure, {
     initialTimeStamp: initialPoint.timeStamp,
     dtMsHint: hintDt
@@ -74,6 +79,7 @@ export function createLiveFilter({
   let _lastFlushScale = 1.0;
   let _lastFlushStab = 0.30;
   let _lastFlushDecoupleZoom = true;
+  let _lastFlushPhysicalDensity = physicalDensityRatio;
 
   function _getCommittedCount() {
     return externalPoints ? externalPoints.length : _standaloneCount;
@@ -139,6 +145,7 @@ export function createLiveFilter({
       pressureSmoothing = 0,
       scale = 1.0,
       lazyString = false,
+      physicalDensityRatio: overrideDensity = undefined,
       pipelineConfig = null
     } = {}) {
       if (!rawPoint) return null;
@@ -149,15 +156,19 @@ export function createLiveFilter({
         : 0;
       const effScale = Math.max(0.25, Number.isFinite(scale) ? scale : 1.0);
       const decoupleZoom = cfg.decoupleZoom !== false;
+      const effDensity = overrideDensity !== undefined ? overrideDensity : physicalDensityRatio;
       _lastFlushScale = effScale;
       _lastFlushStab = effStab;
       _lastFlushDecoupleZoom = decoupleZoom;
+      _lastFlushPhysicalDensity = effDensity;
 
       const filt = stab.filterPoint(rawPoint, {
         stabilization: effStab,
         scale: effScale,
         decoupleZoom,
         lazyString: cfg.enableLiveSpatialFilter ? !!lazyString : false,
+        diagonalWobbleFilter: cfg.enableDiagonalWobbleFilter !== false,
+        physicalDensityRatio: effDensity,
         out: _stabScratch
       });
 
@@ -220,6 +231,7 @@ export function createLiveFilter({
       stabilization = null,
       scale = null,
       decoupleZoom = null,
+      physicalDensityRatio: overrideDensity = undefined,
       lastCommittedPoint = null,
       pipelineConfig = null
     } = {}) {
@@ -229,6 +241,7 @@ export function createLiveFilter({
         : 0;
       const effScale = scale != null ? scale : _lastFlushScale;
       const effDecouple = decoupleZoom != null ? !!decoupleZoom : _lastFlushDecoupleZoom;
+      const effDensity = overrideDensity !== undefined ? overrideDensity : _lastFlushPhysicalDensity;
       const n = _getCommittedCount();
       if (!cfg.enableLiveSpatialFilter || !lazyString || n < 2 || typeof stab.flushTail !== 'function') {
         return [];
@@ -241,6 +254,7 @@ export function createLiveFilter({
         stabilization: effStab,
         scale: effScale,
         decoupleZoom: effDecouple,
+        physicalDensityRatio: effDensity,
         speedPx: _hasEmaSpeed ? _emaSpeed : 0,
         prevPoint: prev,
         lastPressure: lastP

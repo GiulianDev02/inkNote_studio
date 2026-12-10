@@ -472,16 +472,25 @@ export function computeFullStrokePointsAndWidths(
   const enablePostSmoothing = opts?.enablePostSmoothing != null
     ? Boolean(opts.enablePostSmoothing)
     : pipeCfg.enablePostSmoothing;
+  const enableDiagonalWobbleFilter = opts?.enableDiagonalWobbleFilter != null
+    ? Boolean(opts.enableDiagonalWobbleFilter)
+    : pipeCfg.enableDiagonalWobbleFilter !== false;
+  const physicalDensityRatio = opts?.physicalDensityRatio ?? state.platform?.physicalDensityRatio ?? null;
   const skipPostSmooth = Boolean(opts?.skipPostSmooth || stroke?._postSmoothPending || !enablePostSmoothing);
   const renderPts = skipPostSmooth
     ? pts
-    : getPostSmoothedStrokePoints(stroke, smoothness, resolvedPlatform, algo);
+    : getPostSmoothedStrokePoints(stroke, smoothness, resolvedPlatform, algo, {
+        enableDiagonalWobbleFilter,
+        physicalDensityRatio
+      });
   const rn = renderPts.length;
   const baseSize = sliderToBaseSize(stroke.size);
   const inkParams = stroke.inkParams || LEGACY_PRESSURE_PARAMS;
 
   const smoothKey = Math.round((Number.isFinite(smoothness) ? smoothness : 0) * 100);
-  const vecKey = `${resolvedPlatform}|${smoothKey}|${algo}|${skipPostSmooth ? 1 : 0}|${stroke.tool}|${stroke.size}|${pts.length}|${rn}`;
+  const dwKey = enableDiagonalWobbleFilter ? 1 : 0;
+  const prKey = Math.round((Number.isFinite(physicalDensityRatio) ? physicalDensityRatio : 1) * 100);
+  const vecKey = `${resolvedPlatform}|${smoothKey}|${algo}|${skipPostSmooth ? 1 : 0}|${dwKey}|${prKey}|${stroke.tool}|${stroke.size}|${pts.length}|${rn}`;
   const cachedVec = stroke?._renderVectorsCache;
   if (
     cachedVec &&

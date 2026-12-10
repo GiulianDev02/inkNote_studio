@@ -8,6 +8,13 @@
  * presenza di hover e tilt) senza introdurre lag o allocazioni nel percorso caldo.
  */
 
+import {
+  BASE_CSS_PX_PER_MM,
+  getProfileBaselineDensityRatio,
+  resolvePhysicalDisplayMetrics,
+  resolveRelativePhysicalDensity
+} from '../../../shared/core/platform.js';
+
 function _createFloatRing(capacity) {
   const cap = Math.max(1, capacity | 0);
   return {
@@ -506,14 +513,25 @@ export function createPenCapabilityTracker({ maxSamples = 64, refreshInterval = 
  * zoom-in successivo) e tarata sul tier di refresh del digitalizzatore/schermo.
  */
 export function getAdaptiveDedupMinDistPx(profile, {
-  refreshTier = 'unknown'
+  refreshTier = 'unknown',
+  physicalDensityRatio = null
 } = {}) {
   const baseMin = profile?.input?.dedupCoalescedMinDistPx || 0;
   if (baseMin <= 0) return 0;
 
   const tierFactor = refreshTier === 'promotion' ? 0.54 : 0.66;
-  return Math.max(0.28, Math.min(0.68, baseMin * tierFactor));
+  const baseline = Math.max(0.28, Math.min(0.68, baseMin * tierFactor));
+  const relPhys = resolveRelativePhysicalDensity(profile?.family || 'desktop', physicalDensityRatio);
+  if (relPhys === 1.0) return baseline;
+  return Math.round(Math.max(0.24, Math.min(0.92, baseline * relPhys)) * 1000) / 1000;
 }
+
+export {
+  BASE_CSS_PX_PER_MM,
+  getProfileBaselineDensityRatio,
+  resolvePhysicalDisplayMetrics,
+  resolveRelativePhysicalDensity
+};
 
 /**
  * Fonde un campione molto vicino al punto precedente tramite media pesata locale

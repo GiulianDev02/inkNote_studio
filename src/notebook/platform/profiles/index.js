@@ -49,7 +49,11 @@ import {
   getAdaptiveDedupMinDistPx,
   mergeLocalCentroidPoint,
   getAdaptivePredictionDpr,
-  getAdaptiveSegmentSteps
+  getAdaptiveSegmentSteps,
+  BASE_CSS_PX_PER_MM,
+  getProfileBaselineDensityRatio,
+  resolvePhysicalDisplayMetrics,
+  resolveRelativePhysicalDensity
 } from './capabilities.js';
 
 let _startupPerfTier = resolveStartupDevicePerfTier();
@@ -110,5 +114,9 @@ export {
   getAdaptiveDedupMinDistPx,
   mergeLocalCentroidPoint,
   getAdaptivePredictionDpr,
-  getAdaptiveSegmentSteps
+  getAdaptiveSegmentSteps,
+  BASE_CSS_PX_PER_MM,
+  getProfileBaselineDensityRatio,
+  resolvePhysicalDisplayMetrics,
+  resolveRelativePhysicalDensity
 };

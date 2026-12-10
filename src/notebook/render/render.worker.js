@@ -51,14 +51,18 @@ self.onmessage = async (e) => {
         smoothness = 0,
         algorithm = 'auto',
         platform = 'desktop',
-        captureScale = 1.0
+        captureScale = 1.0,
+        enableDiagonalWobbleFilter = true,
+        physicalDensityRatio = null
       } = e.data;
       const algo = normalizeSmoothingAlgorithm(algorithm);
       const result = computePostSmoothedPoints(points, {
         smoothness,
         algorithm: algo,
         platform,
-        captureScale
+        captureScale,
+        enableDiagonalWobbleFilter,
+        physicalDensityRatio
       });
       self.postMessage({ id, ok: true, result });
       return;

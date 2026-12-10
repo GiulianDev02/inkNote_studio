@@ -123,6 +123,7 @@ function _ensureStrokeLivePipeline(stroke, rawPoint, preloadedProfile = null, pr
     platform: profile,
     caps,
     pointerType: firstPt.pointerType || 'pen',
+    physicalDensityRatio: state.platform?.physicalDensityRatio ?? null,
     committedPoints: stroke.points
   });
   setNonEnumerable(stroke, '_pipeline', filter);
@@ -228,6 +229,7 @@ function _processPointerPoint(rawPoint, pageData, preloadedProfile = null, prelo
       : (state.pressureSmoothing ?? 0),
     scale: viewport.scale,
     lazyString: stroke.lazyString !== undefined ? !!stroke.lazyString : !!state.lazyString,
+    physicalDensityRatio: state.platform?.physicalDensityRatio ?? null,
     pipelineConfig: cfg
   });
   if (!committed) return;
@@ -388,7 +390,8 @@ function _processFlushedBatch(pageData, batch) {
   const minDist = resolvePreprocessDedupThreshold(batchProfile, batchCaps, {
     scale: viewport.scale,
     decoupleZoom: pipelineCfg.decoupleZoom,
-    enableDedup: pipelineCfg.enableDedup
+    enableDedup: pipelineCfg.enableDedup,
+    physicalDensityRatio: state.platform?.physicalDensityRatio ?? null
   });
 
   const preprocessed = preprocessInputBatch(batch, {

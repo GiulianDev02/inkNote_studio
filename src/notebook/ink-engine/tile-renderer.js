@@ -190,11 +190,13 @@ export function renderTileLayersToSurfaces({
     platformFamily: renderContext?.platformFamily || 'desktop',
     defaultSmoothing: renderContext?.defaultSmoothing != null ? renderContext.defaultSmoothing : 0,
     defaultSmoothingAlgorithm: renderContext?.defaultSmoothingAlgorithm || DEFAULT_SMOOTHING_ALGORITHM,
+    physicalDensityRatio: renderContext?.physicalDensityRatio ?? null,
     caps: renderContext?.caps || null,
     ...(renderContext?.inkPipeline
       ? {
           enableSplineCurves: renderContext.inkPipeline.enableSplineCurves !== false,
-          enablePostSmoothing: renderContext.inkPipeline.enablePostSmoothing !== false
+          enablePostSmoothing: renderContext.inkPipeline.enablePostSmoothing !== false,
+          enableDiagonalWobbleFilter: renderContext.inkPipeline.enableDiagonalWobbleFilter !== false
         }
       : {})
   };
@@ -338,6 +340,8 @@ export function renderTileTransientOntoContext(
     ? {
         enableSplineCurves: renderContext.inkPipeline.enableSplineCurves !== false,
         enablePostSmoothing: renderContext.inkPipeline.enablePostSmoothing !== false,
+        enableDiagonalWobbleFilter: renderContext.inkPipeline.enableDiagonalWobbleFilter !== false,
+        physicalDensityRatio: renderContext?.physicalDensityRatio ?? null,
         ...(renderOpts || {})
       }
     : renderOpts;

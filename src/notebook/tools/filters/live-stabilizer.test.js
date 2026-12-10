@@ -563,5 +563,75 @@ describe('filters/live-stabilizer: One Euro FOH, progressive ramp, bypass 0%, an
       `zoom-out scale=0.45 at 85% must damp stronger than 1x (${errZoomOutHigh} vs ${err1xHigh})`
     );
   });
+
+  it('selectively attenuates slow diagonal MPP wobble on desktop pen when enabled while preserving H/V, iOS, and 0% bypass', () => {
+    const diagTrace = [];
+    for (let i = 0; i <= 32; i++) {
+      const s = i * 1.1; // ~66 px/s slow diagonal (inside Surface wobble band)
+      const wobble = i > 0 && i < 32 ? Math.sin(i * 1.6) * 1.1 : 0;
+      diagTrace.push({
+        x: 100 + s - wobble * 0.7071,
+        y: 100 + s + wobble * 0.7071,
+        pressure: 0.5,
+        pointerType: 'pen',
+        timeStamp: 1000 + i * 16.67
+      });
+    }
+
+    const measureDiagErr = (opts) => {
+      const stab = createStrokeStabilizer(diagTrace[0], { platform: opts.platform || 'desktop' });
+      const errs = [];
+      for (let i = 1; i < diagTrace.length; i++) {
+        const res = stab.filterPoint(diagTrace[i], opts);
+        if (res.accepted) {
+          // Perpendicular distance to y = x diagonal
+          errs.push(Math.abs(res.y - res.x) * Math.SQRT1_2);
+        }
+      }
+      return errs.reduce((a, b) => a + b, 0) / Math.max(1, errs.length);
+    };
+
+    const errWobbleOn = measureDiagErr({ stabilization: 0.35, scale: 1.0, diagonalWobbleFilter: true });
+    const errWobbleOff = measureDiagErr({ stabilization: 0.35, scale: 1.0, diagonalWobbleFilter: false });
+    assert.ok(
+      errWobbleOn < errWobbleOff * 0.90,
+      `diagonal wobble filter must damp slow 45° desktop oscillation (${errWobbleOn} vs ${errWobbleOff})`
+    );
+
+    // 0% stabilization must remain strict 1:1 raw bypass even with diagonalWobbleFilter=true
+    const stabBypass = createStrokeStabilizer(diagTrace[0], { platform: 'desktop' });
+    const p1Bypass = stabBypass.filterPoint(diagTrace[1], { stabilization: 0, diagonalWobbleFilter: true });
+    assert.equal(p1Bypass.x, diagTrace[1].x);
+    assert.equal(p1Bypass.y, diagTrace[1].y);
+
+    // Pure horizontal pen stroke must receive identical output regardless of diagonalWobbleFilter
+    const horizOn = createStrokeStabilizer({ x: 10, y: 50, pressure: 0.5, pointerType: 'pen', timeStamp: 1000 }, { platform: 'desktop' });
+    const horizOff = createStrokeStabilizer({ x: 10, y: 50, pressure: 0.5, pointerType: 'pen', timeStamp: 1000 }, { platform: 'desktop' });
+    for (let i = 1; i <= 15; i++) {
+      const pt = { x: 10 + i * 1.2, y: 50, pressure: 0.5, pointerType: 'pen', timeStamp: 1000 + i * 16.67 };
+      const a = horizOn.filterPoint(pt, { stabilization: 0.35, diagonalWobbleFilter: true });
+      const b = horizOff.filterPoint(pt, { stabilization: 0.35, diagonalWobbleFilter: false });
+      assert.ok(Math.abs(a.x - b.x) < 1e-9 && Math.abs(a.y - b.y) < 1e-9, 'horizontal stroke must stay unaffected');
+    }
+
+    // iOS platform does not apply Surface MPP diagonal filter
+    const errIosOn = measureDiagErr({ platform: 'ios', stabilization: 0.35, scale: 1.0, diagonalWobbleFilter: true });
+    const errIosOff = measureDiagErr({ platform: 'ios', stabilization: 0.35, scale: 1.0, diagonalWobbleFilter: false });
+    assert.ok(Math.abs(errIosOn - errIosOff) < 1e-9, 'iOS must remain unaffected by desktop Surface diagonal filter');
+  });
+
+  it('calibrates stabilizer radii and physical velocities using physicalDensityRatio', () => {
+    const desktopBase = getStabilizerParams(0.65, 1.0, 'desktop', true, true, 1.0);
+    const surfaceCompact = getStabilizerParams(0.65, 1.0, 'desktop', true, true, 1.16);
+    assert.ok(surfaceCompact.lazyRadius > desktopBase.lazyRadius);
+    assert.ok(surfaceCompact.restDeadzone > desktopBase.restDeadzone);
+    assert.ok(Math.abs(surfaceCompact.lazyRadius / desktopBase.lazyRadius - 1.16) < 1e-6);
+
+    const ipadStd = getStabilizerParams(0.65, 1.0, 'ios', true, true, 1.38);
+    const ipadDefault = getStabilizerParams(0.65, 1.0, 'ios', true, true, null);
+    const ipadMini = getStabilizerParams(0.65, 1.0, 'ios', true, true, 1.55);
+    assert.equal(ipadStd.lazyRadius, ipadDefault.lazyRadius, 'standard iPad density matches iOS profile baseline');
+    assert.ok(ipadMini.lazyRadius > ipadStd.lazyRadius, 'compact iPad Mini scales CSS px radius up to match physical mm');
+  });
 });
 

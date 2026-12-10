@@ -10,14 +10,21 @@
  * i micro-cluster nel centroide locale (`mergeLocalCentroidPoint`) a zero allocazioni.
  */
 
-import { mergeLocalCentroidPoint } from '../../platform/profiles/capabilities.js';
+import {
+  mergeLocalCentroidPoint,
+  resolveRelativePhysicalDensity
+} from '../../platform/profiles/capabilities.js';
 
 /**
  * Calcola la distanza minima di deduplica in coordinate pagina, scalata con lo
  * zoom corrente (sia in zoom-in > 1x che in zoom-out < 1x) e con il refresh tier
  * del digitizer (`promotion` vs standard).
  */
-export function getZoomAwareDedupMinDistPx(profile, { refreshTier = 'unknown', scale = 1.0 } = {}) {
+export function getZoomAwareDedupMinDistPx(profile, {
+  refreshTier = 'unknown',
+  scale = 1.0,
+  physicalDensityRatio = null
+} = {}) {
   const baseMin = Number.isFinite(profile?.input?.dedupCoalescedMinDistPx)
     ? profile.input.dedupCoalescedMinDistPx
     : 0;
@@ -27,8 +34,11 @@ export function getZoomAwareDedupMinDistPx(profile, { refreshTier = 'unknown', s
     ? Math.max(0.25, Math.min(4.0, scale))
     : 1.0;
   const invScale = 1 / safeScale;
-  const maxPageDist = safeScale < 1.0 ? 1.65 : 0.68;
-  return Math.round(Math.min(maxPageDist, Math.max(0.12, baseMin * tierFactor * invScale)) * 1000) / 1000;
+  const relPhys = resolveRelativePhysicalDensity(profile?.family || 'desktop', physicalDensityRatio);
+  const maxPageDist = (safeScale < 1.0 ? 1.65 : 0.68) * relPhys;
+  return Math.round(
+    Math.min(maxPageDist, Math.max(0.12 * relPhys, baseMin * tierFactor * invScale * relPhys)) * 1000
+  ) / 1000;
 }
 
 /**

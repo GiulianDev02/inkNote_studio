@@ -2,18 +2,24 @@
 // NON modificare manualmente: viene rigenerato ad ogni `npm run build`.
 
 export const RELEASE_INFO = Object.freeze({
-  "version": "0.6.8",
-  "builtAt": "2026-12-10T17:06:50.314Z",
+  "version": "0.6.9",
+  "builtAt": "2026-12-10T17:41:29.495Z",
   "date": "2026-12-10",
   "currentNotes": [
-    "**Scrittura nitida anche da lontano**: scrivere con lo zoom ridotto non produce più lettere seghettate o tremolanti quando si ingrandisce successivamente il foglio, mantenendo curve fluide e tratti puliti.",
-    "**Avvio immediato con stilo su tablet e PC**: eliminata l'attesa iniziale in cui la penna veniva rilevata solo al passaggio senza poter cliccare o iniziare subito a scrivere.",
-    "**Puntatore pulito sul foglio**: rimosso il mirino a croce di sistema durante la scrittura e con la gomma, mostrando solo l'indicatore della punta o nessun cursore.",
-    "**Evidenziatore, gomma e vista d'insieme più coerenti**: uniformato il colore delle forme sovrapposte con l'evidenziatore, conservata la fluidità dei tratti divisi con la gomma di precisione e migliorato l'aggiornamento immediato del tema chiaro/scuro e dell'uscita da schermo intero."
+    "**Riduzione opzionale dell'ondulazione diagonale su PC e Surface**: i tratti diagonali tracciati lentamente con lo stilo appaiono più dritti e regolari senza alterare le linee orizzontali o verticali, gli angoli netti né il comportamento su iPad e Android; la funzione è attivabile e disattivabile in *Impostazioni → Input & Penna*.",
+    "**Calibrazione sulle dimensioni fisiche reali dello schermo**: stabilizzazione, pulizia dei tratti e soglie di movimento si adattano ora automaticamente alla densità fisica del display, garantendo una sensazione di scrittura uniforme tra monitor grandi, portatili compatti, iPad e tablet Android."
   ],
-  "notesSourceVersion": "0.6.8",
+  "notesSourceVersion": "0.6.9",
   "hasExactChangelog": true,
   "releases": [
+    {
+      "version": "0.6.9",
+      "date": "2026-12-10",
+      "items": [
+        "**Riduzione opzionale dell'ondulazione diagonale su PC e Surface**: i tratti diagonali tracciati lentamente con lo stilo appaiono più dritti e regolari senza alterare le linee orizzontali o verticali, gli angoli netti né il comportamento su iPad e Android; la funzione è attivabile e disattivabile in *Impostazioni → Input & Penna*.",
+        "**Calibrazione sulle dimensioni fisiche reali dello schermo**: stabilizzazione, pulizia dei tratti e soglie di movimento si adattano ora automaticamente alla densità fisica del display, garantendo una sensazione di scrittura uniforme tra monitor grandi, portatili compatti, iPad e tablet Android."
+      ]
+    },
     {
       "version": "0.6.8",
       "date": "2026-12-10",

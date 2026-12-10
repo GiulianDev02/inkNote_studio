@@ -14,7 +14,8 @@ import {
   getDeviceProfile,
   getPenCapabilities,
   getStartupDevicePerfTier,
-  getTierPipelineConfig
+  getTierPipelineConfig,
+  resolveRelativePhysicalDensity
 } from '../platform/profiles/index.js';
 import { isPaperDark, PAGE_WIDTH, PAGE_HEIGHT } from './canvas-helpers.js';
 import {
@@ -129,6 +130,7 @@ function _getRenderContextSnapshot() {
   const caps = getPenCapabilities();
   return {
     platformFamily: state.platform?.family || 'desktop',
+    physicalDensityRatio: state.platform?.physicalDensityRatio ?? null,
     defaultSmoothing: state.smoothing,
     defaultSmoothingAlgorithm: state.smoothingAlgorithm || DEFAULT_SMOOTHING_ALGORITHM,
     inkPipeline: getInkPipelineConfig(),
@@ -157,7 +159,15 @@ export async function schedulePostSmoothStrokeInWorker(stroke, renderContext = n
   const algo = normalizeSmoothingAlgorithm(
     stroke.smoothingAlgorithm || ctxSnap.defaultSmoothingAlgorithm || DEFAULT_SMOOTHING_ALGORITHM
   );
-  const cacheKey = `${pts.length}|${Math.round(smoothness * 100)}|${algo}|${platform}|${Math.round(captureScale * 100)}`;
+  const enableDiagonalWobbleFilter = ctxSnap.inkPipeline
+    ? ctxSnap.inkPipeline.enableDiagonalWobbleFilter !== false
+    : true;
+  const physicalDensityRatio = ctxSnap.physicalDensityRatio ?? null;
+  const relPhys = resolveRelativePhysicalDensity(platform, physicalDensityRatio);
+  const dwTag = enableDiagonalWobbleFilter ? '' : '|dw0';
+  const prPct = Math.round(relPhys * 100);
+  const prTag = prPct !== 100 ? `|pr${prPct}` : '';
+  const cacheKey = `${pts.length}|${Math.round(smoothness * 100)}|${algo}|${platform}|${Math.round(captureScale * 100)}${dwTag}${prTag}`;
 
   const serializedPts = new Array(pts.length);
   for (let i = 0; i < pts.length; i++) {
@@ -180,7 +190,9 @@ export async function schedulePostSmoothStrokeInWorker(stroke, renderContext = n
       smoothness,
       algorithm: algo,
       platform,
-      captureScale
+      captureScale,
+      enableDiagonalWobbleFilter,
+      physicalDensityRatio
     }, false);
     if (!Array.isArray(points)) return null;
     return { cacheKey, points };

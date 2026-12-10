@@ -19,6 +19,7 @@ export const DEFAULT_INK_PIPELINE_CONFIG = Object.freeze({
 
   // Stage 3: Live filtering (zero lookahead)
   enableLiveSpatialFilter: true,
+  enableDiagonalWobbleFilter: true,
   enablePressureSmoothing: true,
   enableTiltSmoothing: true,
 
@@ -42,6 +43,7 @@ export function normalizeInkPipelineConfig(raw) {
     enableLandingFix: src.enableLandingFix !== false,
     decoupleZoom: src.decoupleZoom !== false,
     enableLiveSpatialFilter: src.enableLiveSpatialFilter !== false,
+    enableDiagonalWobbleFilter: src.enableDiagonalWobbleFilter !== false,
     enablePressureSmoothing: src.enablePressureSmoothing !== false,
     enableTiltSmoothing: src.enableTiltSmoothing !== false,
     enablePrediction: src.enablePrediction !== false,

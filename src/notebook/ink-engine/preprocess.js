@@ -43,14 +43,15 @@ export function copyRawAnchorPoint(dst, src) {
 export function resolvePreprocessDedupThreshold(profile, caps = null, {
   scale = 1.0,
   decoupleZoom = true,
-  enableDedup = true
+  enableDedup = true,
+  physicalDensityRatio = null
 } = {}) {
   if (!enableDedup) return 0;
   const refreshTier = caps?.refreshTier || 'unknown';
   if (decoupleZoom !== false) {
-    return getAdaptiveDedupMinDistPx(profile, { refreshTier });
+    return getAdaptiveDedupMinDistPx(profile, { refreshTier, physicalDensityRatio });
   }
-  return getZoomAwareDedupMinDistPx(profile, { refreshTier, scale });
+  return getZoomAwareDedupMinDistPx(profile, { refreshTier, scale, physicalDensityRatio });
 }
 
 /**

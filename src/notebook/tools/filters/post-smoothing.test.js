@@ -483,4 +483,62 @@ describe('filters/post-smoothing: Automatico (Ibrido), Scrittura, e Disegno (Flu
     const shapeStroke = { tool: 'pen', style: 'solid', isShape: true, captureScale: 0.45, points: zoomOutWave };
     assert.equal(getPostSmoothedStrokePoints(shapeStroke, 0, 'desktop', 'auto'), zoomOutWave);
   });
+
+  it('applies optional Stage 4 diagonal wobble fairing on slow desktop pen strokes and invalidates cache when toggled', () => {
+    const diagPts = [];
+    for (let i = 0; i <= 32; i++) {
+      const s = i * 1.25;
+      const wobble = i > 0 && i < 32 ? Math.sin(i * 1.7) * 0.95 : 0;
+      diagPts.push({
+        x: 50 + s - wobble * 0.7071,
+        y: 50 + s + wobble * 0.7071,
+        pressure: 0.5,
+        speed: 0.9,
+        pointerType: 'pen',
+        timeStamp: 1000 + i * 16.67
+      });
+    }
+
+    const outOn = computePostSmoothedPoints(diagPts, {
+      smoothness: 0.30,
+      algorithm: 'hybrid',
+      platform: 'desktop',
+      captureScale: 1.0,
+      enableDiagonalWobbleFilter: true
+    });
+    const outOff = computePostSmoothedPoints(diagPts, {
+      smoothness: 0.30,
+      algorithm: 'hybrid',
+      platform: 'desktop',
+      captureScale: 1.0,
+      enableDiagonalWobbleFilter: false
+    });
+
+    const meanDiagErr = (arr) => arr.reduce((acc, p) => acc + Math.abs(p.y - p.x) * Math.SQRT1_2, 0) / arr.length;
+    assert.ok(
+      meanDiagErr(outOn) < meanDiagErr(outOff) * 0.85,
+      `Stage 4 diagonal wobble filter must reduce slow 45° oscillation (${meanDiagErr(outOn)} vs ${meanDiagErr(outOff)})`
+    );
+
+    // Cache invalidation when toggling enableDiagonalWobbleFilter or changing physicalDensityRatio
+    const stroke = {
+      tool: 'pen',
+      size: 3,
+      smoothing: 0.30,
+      smoothingAlgorithm: 'hybrid',
+      captureScale: 1.0,
+      points: diagPts
+    };
+    const pOn = getPostSmoothedStrokePoints(stroke, 0.30, 'desktop', 'hybrid', { enableDiagonalWobbleFilter: true });
+    const pOff = getPostSmoothedStrokePoints(stroke, 0.30, 'desktop', 'hybrid', { enableDiagonalWobbleFilter: false });
+    assert.notEqual(pOff, pOn, 'toggling enableDiagonalWobbleFilter must invalidate _postSmoothCache');
+    assert.ok(stroke._postSmoothCache.key.endsWith('|dw0'));
+
+    const pSurf = getPostSmoothedStrokePoints(stroke, 0.30, 'desktop', 'hybrid', {
+      enableDiagonalWobbleFilter: true,
+      physicalDensityRatio: 1.16
+    });
+    assert.notEqual(pSurf, pOn, 'changing physicalDensityRatio must invalidate _postSmoothCache');
+    assert.ok(stroke._postSmoothCache.key.includes('|pr116'));
+  });
 });

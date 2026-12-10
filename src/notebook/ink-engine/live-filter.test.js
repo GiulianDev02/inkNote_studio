@@ -148,4 +148,36 @@ describe('ink-engine: Stage 3 pure live filter (zero lookahead) & Stage 4 post-f
     assert.equal(shouldOffloadPostSmoothing({ ...stroke, captureScale: 0.45 }, { snapped: false, smoothness: 0, isWorkerAvailable: true, enablePostSmoothing: true }), true);
     assert.equal(shouldOffloadPostSmoothing({ ...stroke, captureScale: 0.45, isShape: true }, { snapped: false, smoothness: 0, isWorkerAvailable: true, enablePostSmoothing: true }), false);
   });
+
+  it('forwards enableDiagonalWobbleFilter flag cleanly in Stage 3 createLiveFilter', () => {
+    const p0 = { x: 100, y: 100, pressure: 0.5, tiltX: 0, tiltY: 0, pointerType: 'pen', timeStamp: 1000 };
+    const fOn = createLiveFilter({ initialPoint: p0, platform: 'desktop', physicalDensityRatio: 1.16 });
+    const fOff = createLiveFilter({ initialPoint: p0, platform: 'desktop', physicalDensityRatio: 1.16 });
+    const cfgOn = normalizeInkPipelineConfig({ enableDiagonalWobbleFilter: true });
+    const cfgOff = normalizeInkPipelineConfig({ enableDiagonalWobbleFilter: false });
+
+    let errOn = 0;
+    let errOff = 0;
+    let countOn = 0;
+    let countOff = 0;
+    for (let i = 1; i <= 26; i++) {
+      const s = i * 1.15;
+      const wobble = Math.sin(i * 1.65) * 1.05;
+      const sample = {
+        x: 100 + s - wobble * 0.7071,
+        y: 100 + s + wobble * 0.7071,
+        pressure: 0.5,
+        tiltX: 0,
+        tiltY: 0,
+        pointerType: 'pen',
+        timeStamp: 1000 + i * 16.67
+      };
+      const outOn = fOn.ingestSample(sample, { stabilization: 0.35, scale: 1.0, pipelineConfig: cfgOn });
+      const outOff = fOff.ingestSample(sample, { stabilization: 0.35, scale: 1.0, pipelineConfig: cfgOff });
+      if (outOn) { errOn += Math.abs(outOn.y - outOn.x) * Math.SQRT1_2; countOn++; }
+      if (outOff) { errOff += Math.abs(outOff.y - outOff.x) * Math.SQRT1_2; countOff++; }
+    }
+    assert.ok(countOn > 5 && countOff > 5);
+    assert.ok((errOn / countOn) < (errOff / countOff) * 0.92);
+  });
 });
