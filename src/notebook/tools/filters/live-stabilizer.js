@@ -55,12 +55,12 @@ export function getStabilizerParams(
   const cutoffScale = plat === 'ios' ? 1.35 : (plat === 'android' ? 1.08 : 1.0);
   const t = clamp01((s - 0.005) / 0.995);
 
-  // Curva unica C-infinito più graduale lungo l'intera corsa (expFrac = t^1.65) con tetto massimo
-  // contenuto a 18.0 Hz (beta 0.24) per mantenere leggibile anche la scrittura corsiva minuta al 100%.
-  const expFrac = Math.pow(t, 1.65);
-  const minCutoff = 110.0 * Math.pow(18.0 / 110.0, expFrac);
-  const beta = 2.40 * Math.pow(0.24 / 2.40, expFrac);
-  const fastSlope = 0.14 + 0.61 * Math.pow(Math.max(0, 1 - Math.pow(t, 2.2)), 1.6);
+  // Curva unica C-infinito più graduale lungo l'intera corsa (expFrac = t^1.55) con taglio
+  // efficace già al 15..35% contro il micro-tremolio a basso zoom e leggibilità al 100%.
+  const expFrac = Math.pow(t, 1.55);
+  const minCutoff = 52.0 * Math.pow(10.5 / 52.0, expFrac);
+  const beta = 1.35 * Math.pow(0.16 / 1.35, expFrac);
+  const fastSlope = 0.12 + 0.55 * Math.pow(Math.max(0, 1 - Math.pow(t, 2.2)), 1.6);
   const dCutoff = 9.0 - Math.pow(t, 1.35) * 3.5;
 
   // Cordino progressivo più dolce e calibrato su millimetri fisici reali (max 3.60 px @ baseline)
@@ -82,7 +82,13 @@ export function getStabilizerParams(
   const t32 = Math.pow(t, 3.2);
   const k32 = Math.pow(0.21, 3.2);
   const restHill = clamp01((t32 / (t32 + k32)) * (1 + k32));
-  const zoomOutCutFactor = vpScale < 0.90 ? clamp(0.42 + 0.58 * vpScale, 0.55, 1.0) : 1.0;
+
+  // Modulazione rispetto allo zoom: a zoom basso/100% i micro-tremolii pesano di più rispetto
+  // al tratto visibile, quindi il filtro taglia più a fondo a basso zoom e si apre progressivamente
+  // in zoom-in (>100%) dove la mano controlla già il dettaglio fine sullo schermo.
+  const zoomCutFactor = vpScale < 1.0
+    ? clamp(0.45 + 0.55 * vpScale, 0.50, 1.0)
+    : (1.0 + 0.35 * Math.min(1.8, vpScale - 1.0));
   const zoomOutRestFloor = vpScale < 0.90 ? clamp(((0.55 * relPhysical) / vpScale) * Math.min(1, t / 0.25), 0, 2.0) : 0;
   const restDeadzone = Math.max(
     deadzone + restHill * Math.max(0, restMax - deadzone),
@@ -94,9 +100,9 @@ export function getStabilizerParams(
     platform: plat,
     s,
     relPhysical,
-    minCutoff: minCutoff * cutoffScale * zoomOutCutFactor,
-    beta: beta * cutoffScale,
-    fastSlope: fastSlope * cutoffScale,
+    minCutoff: minCutoff * cutoffScale * zoomCutFactor,
+    beta: beta * cutoffScale * zoomCutFactor,
+    fastSlope: fastSlope * cutoffScale * zoomCutFactor,
     dCutoff,
     cutoffScale,
     lazyString: isLazy,
@@ -317,15 +323,93 @@ export function createStrokeStabilizer(initialPoint = null, {
       if (Number.isFinite(rawPoint.tiltY)) lastTiltY = rawPoint.tiltY;
       if (rawPoint.pointerType) lastPointerType = rawPoint.pointerType;
 
-      // Fascia 0 (stabilization=0): tracciamento puro 1:1 senza alcun filtro né smorzamento
+      // Fascia 0 (stabilization=0): tracciamento puro 1:1, ma mantiene attivo il filtro chirurgico
+      // contro l'ondulazione diagonale lenta (MPP / N-trig desktop pen) se abilitato.
       if (cfg.mode === 'bypass') {
+        const prevInputX0 = lastInputX;
+        const prevInputY0 = lastInputY;
+        const inputDx0 = rawPoint.x - prevInputX0;
+        const inputDy0 = rawPoint.y - prevInputY0;
+        const stepInput0 = Math.hypot(inputDx0, inputDy0);
+        cumArc += stepInput0;
         lastInputX = rawPoint.x;
         lastInputY = rawPoint.y;
         anchorX = rawPoint.x;
         anchorY = rawPoint.y;
+        _pushRing(rawPoint.x, rawPoint.y, cumArc);
+        moveCount++;
+
+        const dtSec0 = Math.max(0.002, effectiveDtMs * 0.001);
+        const velDtSec0 = rawDtMs > 50 ? clamp(rawDtMs * 0.001, dtSec0, 1.0) : dtSec0;
+        const vx0 = (inputDx0 * vpScale) / velDtSec0;
+        const vy0 = (inputDy0 * vpScale) / velDtSec0;
+        if (moveCount === 1) {
+          edx = vx0;
+          edy = vy0;
+        } else {
+          const alphaD0 = 1 - Math.exp(-velDtSec0 * 2 * Math.PI * 7.5);
+          edx += (vx0 - edx) * alphaD0;
+          edy += (vy0 - edy) * alphaD0;
+        }
+
         const passPressure = _resolveRawPressure(rawPoint);
-        const outX = rawPoint.x;
-        const outY = rawPoint.y;
+        let outX = rawPoint.x;
+        let outY = rawPoint.y;
+
+        if (
+          diagonalWobbleFilter !== false &&
+          effPlat === 'desktop' &&
+          lastPointerType === 'pen' &&
+          moveCount >= 3
+        ) {
+          const speedPhys0 = Math.hypot(edx, edy) / (cfg.relPhysical || 1.0);
+          if (speedPhys0 >= 4.0 && speedPhys0 < 210.0) {
+            let dirX = edx;
+            let dirY = edy;
+            if (ringLen >= 4) {
+              const spanOff = Math.min(ringLen - 1, 6);
+              const spanSlot = (ringHead - spanOff + RING_CAP) % RING_CAP;
+              const cdx = rawPoint.x - ringX[spanSlot];
+              const cdy = rawPoint.y - ringY[spanSlot];
+              if (cdx * cdx + cdy * cdy > 1.0) {
+                dirX = cdx;
+                dirY = cdy;
+              }
+            }
+            const dNormSq = dirX * dirX + dirY * dirY;
+            if (dNormSq > 1e-6) {
+              const diagRatio = (2 * Math.abs(dirX * dirY)) / dNormSq;
+              if (diagRatio > 0.28) {
+                const diagWeight = Math.pow((diagRatio - 0.28) / 0.72, 1.15);
+                const slowBand = clamp01(1 - Math.max(0, speedPhys0 - 75) / 135);
+                const blend0 = clamp01(diagWeight * slowBand * 0.90);
+                if (blend0 > 1e-4) {
+                  const targetFc0 = 15.0 + 0.035 * speedPhys0;
+                  const a0 = dtSec0 * 2 * Math.PI * targetFc0;
+                  const e0 = Math.exp(-a0);
+                  const phi0 = a0 < 1e-4 ? (1 - 0.5 * a0 + (a0 * a0) / 6) : ((1 - e0) / a0);
+                  const fx = e0 * lastFilteredX + (1 - phi0) * rawPoint.x + (phi0 - e0) * prevInputX0;
+                  const fy = e0 * lastFilteredY + (1 - phi0) * rawPoint.y + (phi0 - e0) * prevInputY0;
+                  const candX = rawPoint.x + (fx - rawPoint.x) * blend0;
+                  const candY = rawPoint.y + (fy - rawPoint.y) * blend0;
+                  const maxShift0 = (0.65 * (cfg.relPhysical || 1.0)) / vpScale;
+                  const sdx = candX - rawPoint.x;
+                  const sdy = candY - rawPoint.y;
+                  const smag = Math.hypot(sdx, sdy);
+                  if (smag > maxShift0 && smag > 1e-6) {
+                    const k0 = maxShift0 / smag;
+                    outX = rawPoint.x + sdx * k0;
+                    outY = rawPoint.y + sdy * k0;
+                  } else {
+                    outX = candX;
+                    outY = candY;
+                  }
+                }
+              }
+            }
+          }
+        }
+
         lastFilteredX = outX;
         lastFilteredY = outY;
 
@@ -415,7 +499,7 @@ export function createStrokeStabilizer(initialPoint = null, {
 
       const dtSec = Math.max(0.002, effectiveDtMs * 0.001);
       const velDtSec = rawDtMs > 50 ? clamp(rawDtMs * 0.001, dtSec, 1.0) : dtSec;
-      const velScale = isDecouple ? Math.min(1.0, vpScale) : vpScale;
+      const velScale = vpScale;
       const vx = (inputDx * velScale) / velDtSec;
       const vy = (inputDy * velScale) / velDtSec;
 
@@ -460,7 +544,7 @@ export function createStrokeStabilizer(initialPoint = null, {
           if (diagRatio > 0.25) {
             const diagWeight = Math.pow((diagRatio - 0.25) / 0.75, 1.15);
             const slowBand = clamp01(1 - Math.max(0, speedPhysPxS - 90) / 150);
-            const stabRamp = Math.min(1, cfg.s / 0.20);
+            const stabRamp = 0.55 + 0.45 * Math.min(1, cfg.s / 0.20);
             const blendToDiag = clamp01(diagWeight * slowBand * (0.86 + 0.12 * clamp01(cfg.s)) * stabRamp);
             const targetDiagFc = (10.5 - 4.5 * clamp01(cfg.s)) + 0.025 * speedPhysPxS;
             if (fc > targetDiagFc && blendToDiag > 1e-4) {

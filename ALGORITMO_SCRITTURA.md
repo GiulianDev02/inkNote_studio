@@ -1,4 +1,4 @@
-# Algoritmo e Pipeline di Scrittura — InkNote Studio (`v0.6.9`)
+# Algoritmo e Pipeline di Scrittura — InkNote Studio (`v0.6.10`)
 
 > **Documento tecnico interno per sviluppatori.**  
 > Descrive l'intero flusso della pipeline di scrittura in ordine **sequenziale** e **parallelo**, indicando per ogni operazione il file sorgente, la funzione richiamata, le condizioni di esecuzione e i relativi flag di controllo A/B (`pipeline-config.js`).
@@ -56,7 +56,7 @@ flowchart TD
     S3_JOIN -->|"Sì (0 punti di lookahead)"| S3_COMMIT["tool-shared.js :: _appendCommittedPoint<br/>stroke.points.push(pt) + applyLandingHookFix"]
     S3_COMMIT --> S3_LOOP
 
-    S3_LOOP -->|"Fine batch"| LIVE_DRAW["4. <b>Rendering LIVE incrementale</b><br/>tool-shared.js :: _flushOverlayForActiveStroke → _renderBatchTarget<br/>stroke-renderer.js :: drawIncrementalBatch<br/>(ink-ribbon.js :: fillContinuousBatchRibbon / pencil-grain.js)"]
+    S3_LOOP -->|"Fine batch"| LIVE_DRAW["4. <b>Rendering LIVE incrementale (+ Spline & Rebase)</b><br/>tool-shared.js :: _flushOverlayForActiveStroke → _renderBatchTarget<br/>stroke-renderer.js :: drawIncrementalBatch<br/>(ink-ribbon.js :: fillContinuousBatchRibbon + Catmull-Rom / pencil-grain.js)"]
     LIVE_DRAW --> POST_BATCH["5. Controlli post-batch<br/>tool-shared.js :: _runPostBatchChecks<br/>(checkForScribble + armamento timer Hold-to-Snap 320 ms)"]
 
     %% =========================================================
@@ -74,7 +74,7 @@ flowchart TD
     PU_COMPACT --> PU_PUSH_ARR["pageData.strokes.push(stroke)<br/>tile-cache.js :: invalidateTilesForStroke"]
     PU_PUSH_ARR --> PU_FINAL["<b>Rendering immediato su canvas principale</b><br/>ink.js :: _renderFinalStroke<br/>stroke-renderer.js :: renderFullStroke (+ Catmull-Rom)<br/>+ clearCommittedStrokeOverlay + scheduleSave + pushHistory"]
 
-    PU_FINAL --> S4_CHK{"post-filter.js :: shouldOffloadPostSmoothing<br/>(enablePostSmoothing && (slider &gt; 0.5% || zoom-out &lt; 0.90) && !snapped)?"}
+    PU_FINAL --> S4_CHK{"post-filter.js :: shouldOffloadPostSmoothing<br/>(enablePostSmoothing && (slider &gt; 0.5% || zoom-out &lt; 0.90 || diagWobblePen) && !snapped)?"}
 
     S4_CHK -->|"Sì (Worker async)"| W_SMOOTH["<b>STADIO 4 — Post-Smoothing off-thread</b><br/>render-worker-client.js :: schedulePostSmoothStrokeInWorker<br/>render.worker.js ('smoothStroke')<br/>post-smoothing.js :: computePostSmoothedPoints"]
     W_SMOOTH --> W_PATCH["Salva _postSmoothCache (non distruttivo)<br/>Invalida cache/tile + redraw dirtyRect<br/>(redrawPageCanvas / redrawSingleStrokeDirtyRect)"]
@@ -154,7 +154,7 @@ Allo scattare del frame display:
 
    | Modulo parallelo (Stadio 3) | File e Funzione | Flag A/B | Comportamento |
    |---|---|---|---|
-   | **1. Stabilizzazione XY** | `tools/filters/live-stabilizer.js :: filterPoint` (`getStabilizerParams`) | `enableLiveSpatialFilter`, `enableDiagonalWobbleFilter`, `decoupleZoom` | A `0%` (o flag off): **bypass puro 1:1** + deadzone minima `0.01 px`. Tra `1–100%`: **One Euro 2D isotropico FOH** con curva continua graduale (`expFrac = t^1.65`, da `110 Hz / beta 2.40` fino a `18.0 Hz / beta 0.24`), raggi (`lazyRadius`, `deadzone`, `restDeadzone`, `zoomOutRestFloor`) e velocità fisica (`speedPhysPxS = speedScreenPxS / relPhysical`) calibrati su `physicalDensityRatio`. Su `desktop` + stilo (`pen`) a velocità lento/medie (`6..240 px/s`) lungo direzioni diagonali (`diagRatio > 0.25`, calcolato sulla corda multi-campione nel ring buffer), se `enableDiagonalWobbleFilter !== false`, attenua in scala logaritmica la frequenza di taglio `fc` verso `targetDiagFc` (`6..10.5 Hz + 0.025*v`) senza alterare linee H/V, archi veloci, iOS/Android o bypass `0%`. Con `decoupleZoom = true`, gli zoom `>= 1.0` restano identici a `1.0`, mentre in **zoom-out** (`vpScale < 0.90`) `velScale = Math.min(1.0, vpScale)`, `zoomOutCutFactor` e `zoomOutRestFloor` compensano la granularità dei pixel su schermo. |
+   | **1. Stabilizzazione XY** | `tools/filters/live-stabilizer.js :: filterPoint` (`getStabilizerParams`) | `enableLiveSpatialFilter`, `enableDiagonalWobbleFilter`, `decoupleZoom` | A `0%` (o flag off): **bypass 1:1** + deadzone `0.01 px`, mantenendo attivo su `desktop` + `pen` (se `enableDiagonalWobbleFilter !== false`) un filtro FOH selettivo contro il wobble diagonale lento (`4 <= speedPhys < 210 px/s`, `diagRatio > 0.28`, spostamento clampato `<= 0.65 * relPhysical / vpScale`). Tra `1–100%`: **One Euro 2D isotropico FOH** continuo (`expFrac = t^1.55`, `minCutoff` `52.0 → 10.5 Hz`, `beta` `1.35 → 0.16`), raggi calibrati su `physicalDensityRatio` e modulazione zoom `zoomCutFactor` **più incisiva a basso zoom** (`<= 1.0x`: `0.50..1.0x`) e progressivamente aperta in zoom-in (`> 1.0x`: fino a `1.63x`), mantenendo `velScale = vpScale` per invarianza su vetro. Sulle diagonali lente (`6..240 px/s`, `diagRatio > 0.25`) attenua `fc` in scala logaritmica (`stabRamp >= 0.55`). |
    | **2. Smorzamento Pressione** | `tools/ink/pen-style.js :: filterPressure` (`computePressureSmoothingTauMs`) | `enablePressureSmoothing` | Eseguito anche se XY è sotto deadzone, usando lo stesso `dtMs`. A `0%` (o flag off): **bypass 1:1** (`tauMs = 0`). Tra `1–100%`: EMA temporale $w = 1 - e^{-\Delta t / \tau}$ con $\tau = 0.5 + t^{1.95} \cdot 44.5\text{ ms}$. La normalizzazione adattiva applica un floor attenuato (`rawFloor = 0.45 * minObs`, `halfMinObs = 0.70 * minObs`, clamp inferiore `Math.max(raw * 0.80, raw - floor)`) preservando la sensibilità ai tratti leggeri dopo tratti forti e isolando l'evidenziatore. |
    | **3. Smorzamento Inclinazione** | `tools/ink/pen-style.js :: filterTilt` | `enableTiltSmoothing` | EMA temporale leggero (`tauMs = 22 ms`) su `tiltX` / `tiltY` con arrotondamento a 2 decimali; se disattivo passa i gradi grezzi. |
 
@@ -163,11 +163,11 @@ Allo scattare del frame display:
      - `tool-shared.js :: _appendCommittedPoint` inserisce il punto in `stroke.points`, aggiorna `_pathLen`, controlla `preprocess.js :: applyLandingHookFix` quando `points.length === 3` (iOS/Android con `stab >= 0.5%`, impostando `_needsOverlayRebase = true`), aggiorna `_holdAnchorX/Y` con `line-snap.js :: getHoldMoveTolerancePx` (eventuale `clearLineHoldTimer()`), o disegna il segmento scribble (`scribble.js :: drawScribbleSegment`).
 
 5. **Rendering LIVE incrementale** — `tool-shared.js :: _flushOverlayForActiveStroke` → `_renderBatchTarget`
-   - Se `stroke._needsOverlayRebase` o `_initialDotDirty`, pulisce solo la dirty rect con `canvas-overlay.js :: clearActiveOverlayDirtyRect` e riparte da `drawnIdx = 0`.
+   - Se `stroke._needsOverlayRebase`, `_initialDotDirty`, oppure durante il tracciamento continuo fino a `180` punti su tratti solidi di `pen`/`marker` con `enableSplineCurves !== false` (rebase localizzato sulla `dirtyRect` attiva senza doppio anti-aliasing), pulisce la dirty rect con `canvas-overlay.js :: clearActiveOverlayDirtyRect` e riparte da `drawnIdx = 0` mantenendo tangenti di uscita curve.
    - Sceglie `.hd-live-canvas` (o effettua fallback su `.overlay-canvas` full-page con `hd-zoom.js :: releaseHdLiveSurface` se il tratto esce da `pageData._hdRegion`).
    - Traccia la bounding box sporca (`canvas-overlay.js :: trackOverlayDirtyPoints`) e disegna i nuovi segmenti con `render/stroke-renderer.js :: drawIncrementalBatch`:
-     - `_ensureLiveBaseWidths`: calcola gli spessori per i nuovi punti usando `pen-style.js :: resolveInkWidthContext` e `computeInkStrokeWidthFast` su `Float64Array` incrementale.
-     - `pen` / `marker` → `ink-ribbon.js :: fillContinuousBatchRibbon` (mini-nastro lineare continuo zero-GC, nessuna spline in fase live).
+     - `_ensureLiveBaseWidths`: calcola gli spessori incrementali (`pen-style.js :: resolveInkWidthContext`, `computeInkStrokeWidthFast`) con smoothing 3-tap `[0.15, 0.70, 0.15]` sui campioni interni `pen` preservando i taper di ingresso/uscita.
+     - `pen` / `marker` → `ink-ribbon.js :: fillContinuousBatchRibbon` (applica suddivisione *Centripetal Catmull-Rom* in tempo reale quando `enableSplineCurves !== false`, con cap circolari a 14 passi, raccordi esterni a 3 passi e media tangenziale sui micro-segmenti `< 3.5 px`).
      - `pencil` → `pencil-grain.js :: renderPencilIncrementalSegment`.
      - `highlighter` → `stroke-renderer.js :: getDisplayPoints` + polyline.
 
@@ -190,7 +190,7 @@ Allo scattare del frame display:
    - Se attivo cordino (`stroke.lazyString`), chiama `live-filter.js :: flushPending()` → `live-stabilizer.js :: flushTail()` (genera 2–5 punti tangenti di chiusura se la velocità finale `> 35 px/s`, altrimenti nessuno scatto).
    - Riconoscimento forme / raddrizzamento al rilascio (`shapes.js :: trySnapHighlighter` per highlighter; `detectReleaseShapeOrSymbol` per gli altri strumenti).
    - Se `post-filter.js :: shouldCompactPostStroke(...)` è `true` (`enablePostCompaction && !snapped && !stroke.isShape && points.length >= 6`), esegue `post-compaction.js :: compactStrokePointsPostWrite(points)` rimuovendo i soli campioni collineari ridondanti (`posTolPx = 0.18 px`, `maxSpanPx = 22 px`) preservando angoli, inversioni, pressione (`pressureTol = 0.015`) e tilt (`tiltTolDeg = 2°`), invalidando poi `_bbox` e cache vettoriali (`invalidateStrokeBBox`).
-   - Valuta ammissibilità Stadio 4 con `post-filter.js :: shouldOffloadPostSmoothing(...)` (richiede: `enablePostSmoothing = true`, `!snapped`, `tool !== 'highlighter'`, `style === 'solid'`, `points.length >= 4`, Worker disponibile, e `smoothness > 0.005` oppure tratto non-forma catturato in zoom-out `!stroke.isShape && captureScale < 0.90`). Se `true`, imposta `stroke._postSmoothPending = true`.
+   - Valuta ammissibilità Stadio 4 con `post-filter.js :: shouldOffloadPostSmoothing(...)` (richiede: `enablePostSmoothing = true`, `!snapped`, `tool !== 'highlighter'`, `style === 'solid'`, `points.length >= 4`, Worker disponibile, e almeno una tra: `smoothness > 0.005`, cattura in zoom-out `!stroke.isShape && captureScale < 0.90`, oppure `hasSlowDesktopPenDiagonal` su stilo desktop con `enableDiagonalWobbleFilter !== false`). Se `true`, imposta `stroke._postSmoothPending = true`.
    - Aggiunge lo stroke a `pageData.strokes`, invalida le tile toccate (`tile-cache.js :: invalidateTilesForStroke`), esegue `_renderFinalStroke(pageData, stroke, snapped)` sul canvas principale (ed eventuale `_hdCtx`), rimuove la traccia temporanea dall'overlay (`canvas-overlay.js :: clearCommittedStrokeOverlay`), salva (`autosave.js :: scheduleSave`) e registra cronologia (`history.js :: pushHistory`).
 
 3. **Biforcazione asincrona in background (Web Worker `render.worker.js`)**:
@@ -198,7 +198,8 @@ Allo scattare del frame display:
      1. `render-worker-client.js :: schedulePostSmoothStrokeInWorker(stroke)` invia i punti serializzati e le opzioni attive (`enableDiagonalWobbleFilter`, `physicalDensityRatio`) al worker (`type: 'smoothStroke'`) mantenendo lo stesso `captureScale` e formato `cacheKey` di `getPostSmoothedStrokePoints` (`len|smoothPct|algo|platform|captureScalePct[|dw0][|pr{pct}]`).
      2. `render/render.worker.js` chiama `filters/post-smoothing.js :: computePostSmoothedPoints`:
         - applica una pulizia gaussiana pre-densificazione (`buildGaussianSmoothedPoints`, con soglie spaziali `sigmaArc`, `maxShift`, `cornerSpan` e `minCornerLeg` scalate su `relPhysical`) **prima** di `_densifySparseSegments` così che i picchi a zig-zag non vengano amplificati dalle spline né fissati come false cuspidi (`cornerMinLeg = 6.5 * zoomOutBoost * relPhysical` / `7.0 * zoomOutBoost * relPhysical`);
-        - su tratti `desktop` con `pointerType === 'pen'` e `enableDiagonalWobbleFilter !== false`, lungo diagonali lente fuori dagli angoli netti (`diagBoost > 0`), estende selettivamente finestra temporale (`effSigmaTime >= 18 + 18 * diagBoost`), `effSigmaArc`, `effBlend` e `effMaxShift` per rifinire il wobble residuo a ~60 Hz;
+        - quando `smoothness <= 0.005` e `!hasZoomOutCapture`, se `hasSlowDesktopPenDiagonal` è `true` (`enableDiagonalWobbleFilter !== false` su `desktop` + `pen`), esegue il solo passaggio chirurgico `buildDiagonalWobblePass` lungo le diagonali lente (`< 150 px/s`, `effBlend <= 0.85`, `effMaxShift = 0.90 * diagBoost * relPhysical`) lasciando intatti i tratti veloci, H/V e gli spigoli;
+        - a slider attivo, su tratti `desktop` con `pointerType === 'pen'` e `enableDiagonalWobbleFilter !== false`, lungo diagonali lente fuori dagli angoli netti (`diagBoost > 0`), estende selettivamente finestra temporale (`effSigmaTime >= 18 + 18 * diagBoost`), `effSigmaArc`, `effBlend` e `effMaxShift` per rifinire il wobble residuo;
         - in zoom-out (`captureScale < 0.90`), attiva il fairing proporzionale (`zoomOutSeverity`, `zoomOutBoost`) anche a `smoothness = 0` per prevenire scalini e tremolii al successivo zoom-in;
         - `'auto'`: `classifyStrokeIntent` (`>= 11 px * relPhysical` di corda) → instrada `'writing'` a `fitHybridGoodNotesStroke` e `'drawing'` a `fitPolynomialStroke`;
         - `'hybrid'`: doppio pass gaussiano in zoom-out (`cs < 0.85`), protezione cuspidi su corda scalata e fitting cubiche di Bézier di Schneider con `maxErrorPx` compensato per `relPhysical`;
@@ -214,13 +215,13 @@ Allo scattare del frame display:
 ## 3. Rendering definitivo, Curve Catmull-Rom & Export PDF
 
 - **`stroke-renderer.js :: renderFullStroke(ctx, stroke, ...)`**:
-  1. `computeFullStrokePointsAndWidths`: seleziona `_postSmoothCache` (via `post-smoothing.js :: getPostSmoothedStrokePoints`) se `enablePostSmoothing` è attivo, altrimenti `stroke.points`. Calcola l'array `Float32Array` degli spessori (`pen-style.js :: computeInkStrokeWidthFast`, `computeDynamicExitTaper`, `computeDirectionalNibFactor`) memorizzandolo in `_renderVectorsCache`.
+  1. `computeFullStrokePointsAndWidths`: seleziona `_postSmoothCache` (via `post-smoothing.js :: getPostSmoothedStrokePoints`) se `enablePostSmoothing` è attivo, altrimenti `stroke.points`. Calcola l'array `Float32Array` degli spessori (`pen-style.js :: computeInkStrokeWidthFast`, `computeDynamicExitTaper`, `computeDirectionalNibFactor`) applicando un filtro leggero `[0.15, 0.70, 0.15]` sugli spessori interni (preservando i taper iniziali/finali) e memorizzandolo in `_renderVectorsCache`.
   2. Se `tool === 'pencil'`: `pencil-grain.js :: renderPencilGraphiteStroke`.
-  3. Se `tool === 'pen' | 'marker'`: `ink-ribbon.js :: fillContinuousInkRibbon` (con eventuale scratch offscreen per tratti con `opacity < 1`).
-  4. **Suddivisione spline Centripetal Catmull-Rom** (`render/stroke-geometry.js`, controllata da `enableSplineCurves`):
-     - `computeSegmentSteps(segLen, smoothness, opts)`: `<= 1.2 px` resta a `1` step; sopra `1.2 px` usa `2..4` step anche a `0%` (fino a `8` con smoothing attivo).
-     - `computeCurveWeight(smoothness, segLen, opts)`: rampa `[0..0.85]` sopra `1.2 px` a `0%`, `[0.04..1.0]` con slider `> 0%`.
-     - `prepareSegmentCurve` + `evalSegmentCurveInto`: protegge gli spigoli vivi (`cos <= 0.35` forza `w = 0`, con transizione Hermite smoothstep su `cos ∈ [0.35..0.72]` quando `s <= 0.005`) e resta lineare `1:1` su forme snappate (`stroke.isShape === true`) o con `enableSplineCurves === false`.
+  3. Se `tool === 'pen' | 'marker'`: `ink-ribbon.js :: fillContinuousInkRibbon` (cap circolari `CAP_STEPS = 14`, media tangenziale su micro-segmenti `< 3.5 px` quasi collineari `dot > 0.78`, raccordi esterni a 3 passi sotto `dot <= 0.55`, scratch offscreen per `opacity < 1`).
+  4. **Suddivisione spline Centripetal Catmull-Rom** (`render/stroke-geometry.js`, controllata da `enableSplineCurves`, attiva sia nel render definitivo sia in `fillContinuousBatchRibbon` live):
+     - `computeSegmentSteps(segLen, smoothness, opts)`: `<= 0.45 px` resta a `1` step; sopra `0.45 px` usa `2..6` step anche a `0%` (fino a `10` con smoothing attivo).
+     - `computeCurveWeight(smoothness, segLen, opts)`: rampa `[0..0.90]` sopra `0.45 px` a `0%`, `[0.04..1.0]` con slider `> 0%`.
+     - `prepareSegmentCurve` + `evalSegmentCurveInto`: protegge gli spigoli vivi reali (`legScale1/2` da `1.5..4.0 px` con `cos <= 0.35` che forza `w = 0`, impedendo al micro-rumore di `<= 1.5 px` di bloccare la curva a `0%`) e resta lineare `1:1` su forme snappate (`stroke.isShape === true`) o con `enableSplineCurves === false`.
 - **Export PDF (`stroke-pdf-vector.js` / `pdf-export.worker.js`)**: utilizza gli stessi punti (`_postSmoothCache` o `stroke.points`), spessori e suddivisioni `stroke-geometry.js` producendo grafica 100% vettoriale.
 
 ---
@@ -257,21 +258,21 @@ Allo scattare del frame display:
 | **Cattura endpoint `pointerup`** | Disattiva (`false`) | Attiva + filtro (`true`) | Attiva + filtro (`true`) |
 | **Scale cutoff One Euro live** | `1.00x` | `1.35x` | `1.08x` |
 | **Landing hook fix (Stadio 2)** | `0` (disattivo) | `2.6 px` | `2.0 px` |
-| **DPR max Overlay / HD / Pred** | `1.0x` (da `tierCfg.maxOverlayDpr`) / fino `5.5x` (`tierCfg.hdMaxDpr`) / fino `2.0x` | `1.25–1.5x` / fino `5.5x` (`tierCfg.hdMaxDpr`) / `2.0x` | `1.0x` / fino `5.5x` (`tierCfg.hdMaxDpr`) / `1x..2x` |
+| **DPR max Overlay / HD / Pred** | `1.5x–2.0x` (da `tierCfg.maxOverlayDpr = min(safeDpr, 1.5|2.0)`) / `4.5x–5.5x` (`tierCfg.hdMaxDpr`) / fino `2.0x` | `1.0x–1.5x` / `4.5x–5.5x` (`tierCfg.hdMaxDpr`) / `2.0x` | `1.5x–2.0x` / `4.5x–5.5x` (`tierCfg.hdMaxDpr`) / `1x..2x` |
 
 ---
 
-## 6. Fascia hardware all'avvio, `TileCache`, `OverviewCompositor`, Pool & Blocco Prossimità Penna (`v0.6.5`)
+## 6. Fascia hardware all'avvio, `TileCache`, `OverviewCompositor`, Pool & Blocco Prossimità Penna (`v0.6.5` – `v0.6.10`)
 
 - **Fascia prestazionale bloccata all'avvio (`capabilities.js :: resolveStartupDevicePerfTier`, `profiles/index.js :: getStartupDevicePerfTier`)**:
   - Calcolata una sola volta in `initDeviceProfile` da `navigator.deviceMemory`, `navigator.hardwareConcurrency`, `deviceDpr` e `family` (`'low' | 'balanced' | 'high'`).
-  - `getTierPipelineConfig({ perfTier, deviceDpr, isIOS })` fornisce i budget fissi per l'intera sessione: `basePageDpr`, `maxOverlayDpr` (`1.0x` su desktop/Android), `poolSize` (`3/5/5`), `poolRadius` (`1/2/2`), `zoomOutMaxSlots` (`10/16/24`), `tileBudget` LRU (`150/280/640` entry e `18M/40M/84M` px non-iOS), `hdMaxPixels` / `hdMaxDpr` (`3.5x/5.0x/5.5x`) / `hdBufferRatio`, `allowOverviewTransientFallback` e `prewarmAdjacentPages`.
+  - `getTierPipelineConfig({ perfTier, deviceDpr, isIOS })` fornisce i budget fissi per l'intera sessione: `basePageDpr`, `maxOverlayDpr` (`min(safeDpr, 1.5)` su `low` non-iOS così dispositivi come Surface Go 1 `dpr=1.5` scrivono nitido in overlay, `min(safeDpr, 2.0)` su `balanced`/`high` non-iOS), `poolSize` (`3/5/5`), `poolRadius` (`1/2/2`), `zoomOutMaxSlots` (`10/16/24`), `tileBudget` LRU (`150/280/640` entry e `18M/40M/84M` px non-iOS), `hdMaxPixels` (`3.6M/4.5M/6.0M`) / `hdMaxDpr` (`4.5x/5.0x/5.5x`) / `hdBufferRatio` (`0.16/0.22/0.30`), `allowOverviewTransientFallback` e `prewarmAdjacentPages`.
 - **Pipeline unificata su due soli strati di memoria**:
   - **Buffer live del tratto attivo**: `.overlay-canvas` / `.hd-live-canvas` / singleton `.prediction-canvas` durante la scrittura. Rimossa definitivamente ogni vecchia bitmap cache per singolo tratto (`stroke-cache.js` eliminato).
-  - **Cache raster di pagina a Tile `256×256` (`tile-math.js`, `tile-cache.js`, `render-worker-client.js`)**: tre bande (`lod0` `0.5x`, `lod1` `0.75x–1.5x`, `lod2` `>= 1.75x`) con rotazione LRU globale O(1) uniforme su tutte le bande inclusa `lod0`, `skipCacheBuild: true` quando il Worker è attivo per delegare sempre off-thread la rasterizzazione delle tile, e indice spaziale `64×64 px` (`spatial-index.js`) per query/invalidazioni chirurgiche.
+  - **Cache raster di pagina a Tile `256×256` (`tile-math.js`, `tile-cache.js`, `render-worker-client.js`)**: tre bande (`lod0` `0.5x`, `lod1` `0.75x–1.5x`, `lod2` `>= 1.75x`, con cap `TIER_MAX_TILE_DPR` `4.0/4.5/5.0`) con rotazione LRU globale O(1) uniforme su tutte le bande inclusa `lod0`, `skipCacheBuild: true` quando il Worker è attivo per delegare sempre off-thread la rasterizzazione delle tile, indice spaziale `64×64 px` (`spatial-index.js`) e guardia anti-sfocatura in `_renderPageStrokesWithTileCache` (`!entry.isFallbackDpr || entry.dpr >= tileTargetDpr * 0.86`, così in attesa della `lod2` un canvas HD non blitta mai una tile sfocata `1.0x–1.5x` ma ri-rasterizza al volo la singola tile mancante in vettoriale con contesto `physicalDensityRatio` + `inkPipeline` completo).
 - **DPR pagina ancorato a schermo + tier (indipendente dallo zoom) & HD-Zoom (`> 125%`)**:
   - `computePoolTargetDpr` (`min(deviceDpr, tierCfg.basePageDpr)`, con guard pixel iOS) e `computePoolOverlayDpr` dipendono esclusivamente da schermo e `perfTier`: variare lo zoom non rialloca mai il canvas base né l'overlay della pagina.
-  - Sotto `<= 1.25x` (`125%`), nessuna allocazione di `.hd-canvas`; oltre `1.25x`, `hd-zoom.js` gestisce l'area visibile croppata a risoluzione nitida alimentata da `lod2`.
+  - Sotto `<= 1.25x` (`125%`), nessuna allocazione di `.hd-canvas`; oltre `1.25x`, `hd-zoom.js` gestisce l'area visibile croppata a risoluzione nitida (`shouldReuseHdRegion` con soglia DPR `>= 0.94`) alimentata da `lod2`.
   - Al termine di scroll/pan (`pages.js :: scheduleResolutionRefresh`), aggiorna con `refreshCanvasResolution(false)` evitando ri-rasterizzazioni ridondanti.
 - **Vista Panoramica Composita deduplicata (`overview-compositor.js`, `overview-compositor-helpers.js`)**:
   - Attiva sotto `scale < 0.72` su `<canvas id="overviewCanvas">` fisso al viewport; `shouldScheduleOverviewWorkerJob` (su `WeakMap` per `pageRev`, `inkDark`, `jobGen`) schedula i job Worker `lod0` una sola volta per pagina/revisione evitando ri-accodamenti ad ogni batch di ritorno, mentre `scheduleBatchRender` applica un debounce leggero di `65 ms`.

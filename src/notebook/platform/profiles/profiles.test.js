@@ -70,7 +70,7 @@ describe('platform profiles registry & Surface/iPadOS/Android separation', () =>
     assert.equal(desktopProfile.input.dedupCoalescedMinDistPx, 0.65);
 
     // Desktop, iOS and Android all provide smooth spline subdivision without polygonal cap
-    assert.equal(computePlatformSegmentSteps(34, 0.9, 'desktop'), 6);
+    assert.equal(computePlatformSegmentSteps(34, 0.9, 'desktop'), 7);
     assert.equal(computePlatformSegmentSteps(48, 0.9, 'ios'), 5);
     assert.equal(computePlatformSegmentSteps(48, 0.9, 'android'), 5);
 

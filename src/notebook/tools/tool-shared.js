@@ -337,7 +337,14 @@ function _flushOverlayForActiveStroke(pageData, drawnIdx) {
   const stroke = state.currentStroke;
   if (!stroke || !state.isDrawing || state.pendingShape || state.scribbleMode) return;
   if (stroke.points.length >= 2) {
-    if (stroke._needsOverlayRebase || stroke._initialDotDirty) {
+    const canLiveSplineRebase = drawnIdx > 0 &&
+      stroke.points.length <= 180 &&
+      stroke.tool !== 'pencil' &&
+      stroke.tool !== 'highlighter' &&
+      (!stroke.style || stroke.style === 'solid') &&
+      !stroke.isShape &&
+      getInkPipelineConfig().enableSplineCurves !== false;
+    if (stroke._needsOverlayRebase || stroke._initialDotDirty || canLiveSplineRebase) {
       stroke._needsOverlayRebase = false;
       stroke._initialDotDirty = false;
       stroke._dashOffset = null;

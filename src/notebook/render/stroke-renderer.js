@@ -567,6 +567,17 @@ export function computeFullStrokePointsAndWidths(
     }
   }
 
+  if (!stroke.isShape && rn >= 6 && (stroke.tool === 'pen' || stroke.tool === 'marker')) {
+    let prevW = widths[1];
+    for (let i = 2; i <= rn - 4; i++) {
+      const currW = widths[i];
+      const nextW = widths[i + 1];
+      const sw = prevW * 0.15 + currW * 0.70 + nextW * 0.15;
+      widths[i] = sw > minRenderWidth ? sw : minRenderWidth;
+      prevW = currW;
+    }
+  }
+
   if (stroke && typeof stroke === 'object') {
     setNonEnumerable(stroke, '_renderVectorsCache', {
       key: vecKey,
@@ -797,7 +808,7 @@ export function renderFullStroke(ctx, stroke, forceTargetDark, overrideColor = n
   ctx.restore();
 }
 
-export function drawIncrementalBatch(ctx, stroke, fromIdx, dpr = 1, offsetX = 0, offsetY = 0) {
+export function drawIncrementalBatch(ctx, stroke, fromIdx, dpr = 1, offsetX = 0, offsetY = 0, opts = null) {
   const pts = stroke.points;
   const n = pts.length;
   if (n < 2) return;
@@ -896,12 +907,36 @@ export function drawIncrementalBatch(ctx, stroke, fromIdx, dpr = 1, offsetX = 0,
       const wVal = baseWidths[i] * taper * nib;
       styled[i] = wVal > minRenderWidth ? wVal : minRenderWidth;
     }
+    if (!stroke.isShape && n >= 6) {
+      const sLo = Math.max(2, startIdx + 1);
+      const sHi = n - 2;
+      if (sLo <= sHi) {
+        let prevW = styled[sLo - 1];
+        for (let i = sLo; i <= sHi; i++) {
+          const currW = styled[i];
+          const nextW = styled[i + 1];
+          const sw = prevW * 0.15 + currW * 0.70 + nextW * 0.15;
+          styled[i] = sw > minRenderWidth ? sw : minRenderWidth;
+          prevW = currW;
+        }
+      }
+    }
     batchWidths = styled;
   }
 
-  // Scrittura live: mini-nastro continuo locale su batch lineare (zero closure e zero suddivisioni spline)
+  // Scrittura live: nastro continuo curvo (Catmull-Rom su batch o live rebase) quando abilitato
   if (unified) {
-    fillContinuousBatchRibbon(ctx, pts, firstSegEnd, n, batchWidths, minRenderWidth);
+    const pipeCfg = getInkPipelineConfig();
+    const batchCurveOpts = {
+      smoothness: getStrokeSmoothness(stroke),
+      platform: profile.family,
+      caps: opts?.caps || getPenCapabilities(),
+      disableZeroSparseCurve: Boolean(stroke.isShape),
+      enableSplineCurves: opts?.enableSplineCurves != null
+        ? Boolean(opts.enableSplineCurves)
+        : pipeCfg.enableSplineCurves
+    };
+    fillContinuousBatchRibbon(ctx, pts, firstSegEnd, n, batchWidths, minRenderWidth, batchCurveOpts);
   } else {
     let w1 = Math.max(minRenderWidth, batchWidths[firstSegEnd - 1]);
     for (let i = firstSegEnd; i < n; i++) {

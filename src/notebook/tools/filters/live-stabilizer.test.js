@@ -19,7 +19,7 @@ describe('filters/live-stabilizer: One Euro FOH, progressive ramp, bypass 0%, an
     assert.equal(t0.mode, 'bypass');
     assert.equal(t0.minCutoff, Infinity);
 
-    assert.ok(t5.minCutoff > 40 && t5.restDeadzone < 0.15, `5% should remain very light (${t5.minCutoff}Hz, restDz=${t5.restDeadzone})`);
+    assert.ok(t5.minCutoff > 35 && t5.restDeadzone < 0.15, `5% should remain very light (${t5.minCutoff}Hz, restDz=${t5.restDeadzone})`);
     assert.ok(t5.minCutoff > t15.minCutoff && t15.minCutoff > t30.minCutoff && t30.minCutoff > t70.minCutoff && t70.minCutoff > t100.minCutoff);
     assert.ok(t5.restDeadzone < t15.restDeadzone && t15.restDeadzone < t30.restDeadzone);
     assert.ok(t100.minCutoff >= 1.5 && t100.beta >= 0.02, '100% cap remains legible rather than collapsing tiny loops');
@@ -166,11 +166,11 @@ describe('filters/live-stabilizer: One Euro FOH, progressive ramp, bypass 0%, an
     assert.ok(Math.abs(tLazyZoom2Decoupled.lazyRadius - tLazy70.lazyRadius) < 1e-6, 'decoupled lazyRadius stays invariant in document coordinates across zoom');
     assert.ok(Math.abs(tLazyZoom2Coupled.lazyRadius - tLazy70.lazyRadius * 0.5) < 1e-6, 'coupled lazyRadius scales inversely with viewport scale');
 
-    assert.ok(tLow1.minCutoff >= 105, `slider=1 starts near 1:1 (~110Hz, got ${tLow1.minCutoff})`);
-    assert.ok(tLow15.minCutoff >= 98, `slider=15 stays ultra-gradual (~102Hz, got ${tLow15.minCutoff})`);
-    assert.ok(tLow30.minCutoff >= 80, `slider=30 remains gradual (~85.7Hz, got ${tLow30.minCutoff})`);
-    assert.ok(tMax100.minCutoff >= 17.5 && tMax100.minCutoff <= 18.5, `slider=100 caps cleanly at ~18.0Hz (got ${tMax100.minCutoff})`);
-    assert.ok(tMax100.beta >= 0.22 && tMax100.beta <= 0.26, `slider=100 beta caps at ~0.24 (got ${tMax100.beta})`);
+    assert.ok(tLow1.minCutoff >= 50, `slider=1 starts near 1:1 (~52Hz, got ${tLow1.minCutoff})`);
+    assert.ok(tLow15.minCutoff >= 40, `slider=15 stays gradual (~45Hz, got ${tLow15.minCutoff})`);
+    assert.ok(tLow30.minCutoff >= 32, `slider=30 damps micro-tremors cleanly (~36Hz, got ${tLow30.minCutoff})`);
+    assert.ok(tMax100.minCutoff >= 10.0 && tMax100.minCutoff <= 11.2, `slider=100 caps cleanly at ~10.5Hz (got ${tMax100.minCutoff})`);
+    assert.ok(tMax100.beta >= 0.14 && tMax100.beta <= 0.18, `slider=100 beta caps at ~0.16 (got ${tMax100.beta})`);
     assert.ok(tLow1.deadzone < 0.01, 'slider=1 deadzone starts near zero instead of jumping');
     assert.ok(tLow1.minCutoff > tLow15.minCutoff && tLow15.minCutoff > tLow30.minCutoff && tLow30.minCutoff > tMid31.minCutoff && tMid31.minCutoff > tMid65.minCutoff && tMid65.minCutoff > tCall66.minCutoff && tCall66.minCutoff > tMax100.minCutoff);
     assert.ok(tLow1.beta > tLow30.beta && tLow30.beta > tMid65.beta && tMid65.beta > tMax100.beta);
@@ -190,7 +190,7 @@ describe('filters/live-stabilizer: One Euro FOH, progressive ramp, bypass 0%, an
     const euroDeviations45 = [];
     const euroDeviations75 = [];
     for (let i = 1; i < slowPts.length; i++) {
-      const r0 = slowZeroStab.filterPoint(slowPts[i], { stabilization: 0, scale: 1 });
+      const r0 = slowZeroStab.filterPoint(slowPts[i], { stabilization: 0, scale: 1, diagonalWobbleFilter: false });
       assert.equal(r0.accepted, true);
       zeroMaxErr = Math.max(zeroMaxErr, Math.hypot(r0.x - slowPts[i].x, r0.y - slowPts[i].y));
 
@@ -400,7 +400,7 @@ describe('filters/live-stabilizer: One Euro FOH, progressive ramp, bypass 0%, an
       });
     }
     const maxCfg = getStabilizerParams(1.0, 1.0, 'desktop', false);
-    assert.ok(maxCfg.minCutoff >= 17.5 && maxCfg.beta >= 0.22);
+    assert.ok(maxCfg.minCutoff >= 10.0 && maxCfg.beta >= 0.14);
     const st100 = createStrokeStabilizer(letterE[0], { platform: 'desktop' });
     const ys100 = [letterE[0].y];
     for (let i = 1; i < letterE.length; i++) {
@@ -518,16 +518,16 @@ describe('filters/live-stabilizer: One Euro FOH, progressive ramp, bypass 0%, an
     assert.ok(Number.isFinite(rTie.x) && rTie.x > 52);
   });
 
-  it('strengthens zoom-out (scale=0.45) live tremor damping via screen-space velocity tracking while keeping 1x/3x untouched', () => {
-    const cfg1x = getStabilizerParams(0.45, 1.0, 'desktop', false, true);
-    const cfg3x = getStabilizerParams(0.45, 3.0, 'desktop', false, true);
+  it('filters low-zoom micro-tremor stronger than high-zoom while keeping geometric lazyRadius decoupled', () => {
+    const cfg1x = getStabilizerParams(0.45, 1.0, 'desktop', true, true);
+    const cfg3x = getStabilizerParams(0.45, 3.0, 'desktop', true, true);
     const cfgZoomOut = getStabilizerParams(0.45, 0.45, 'desktop', false, true);
     const cfg1xLow = getStabilizerParams(0.15, 1.0, 'desktop', false, true);
     const cfgZoomOutLow = getStabilizerParams(0.15, 0.45, 'desktop', false, true);
 
-    assert.equal(cfg1x.minCutoff, cfg3x.minCutoff, 'zoom-in 3x remains decoupled identically to 1x');
+    assert.equal(cfg1x.lazyRadius, cfg3x.lazyRadius, 'zoom-in 3x keeps lazyRadius decoupled in document coordinates');
     assert.equal(cfg1x.restDeadzone, cfg3x.restDeadzone, 'zoom-in 3x restDeadzone remains decoupled');
-    assert.ok(cfgZoomOut.minCutoff < cfg1x.minCutoff, 'zoom-out scale=0.45 lowers minCutoff to compensate coarse screen pixels');
+    assert.ok(cfgZoomOut.minCutoff < cfg1x.minCutoff && cfg1x.minCutoff < cfg3x.minCutoff, 'low zoom filters micro-tremors stronger than 1x and 3x');
     assert.ok(cfgZoomOutLow.restDeadzone > cfg1xLow.restDeadzone, 'zoom-out scale=0.45 raises restDeadzone floor at low stabilization');
 
     // Moving horizontally across zoom-out canvas (~4px/frame document = ~1.8px/frame on screen) with +-2.2px zig-zag jitter
@@ -598,9 +598,14 @@ describe('filters/live-stabilizer: One Euro FOH, progressive ramp, bypass 0%, an
       `diagonal wobble filter must damp slow 45° desktop oscillation (${errWobbleOn} vs ${errWobbleOff})`
     );
 
-    // 0% stabilization must remain strict 1:1 raw bypass even with diagonalWobbleFilter=true
+    // 0% stabilization remains strict 1:1 bypass when diagonalWobbleFilter=false,
+    // and actively suppresses slow diagonal wobble when diagonalWobbleFilter=true
+    const errZeroOff = measureDiagErr({ stabilization: 0, scale: 1.0, diagonalWobbleFilter: false });
+    const errZeroOn = measureDiagErr({ stabilization: 0, scale: 1.0, diagonalWobbleFilter: true });
+    assert.ok(errZeroOn < errZeroOff * 0.90, `0% with diagonalWobbleFilter=true must clean slow diagonal wobble (${errZeroOn} vs ${errZeroOff})`);
+
     const stabBypass = createStrokeStabilizer(diagTrace[0], { platform: 'desktop' });
-    const p1Bypass = stabBypass.filterPoint(diagTrace[1], { stabilization: 0, diagonalWobbleFilter: true });
+    const p1Bypass = stabBypass.filterPoint(diagTrace[1], { stabilization: 0, diagonalWobbleFilter: false });
     assert.equal(p1Bypass.x, diagTrace[1].x);
     assert.equal(p1Bypass.y, diagTrace[1].y);
 

@@ -267,8 +267,12 @@ describe('platform capabilities: refresh tier, dynamic vs flat pressure, hover &
     assert.equal(fixedTracker.getSnapshot({ force: true }).perfTier, 'balanced', 'tracker perfTier stays fixed at startup value');
 
     const lowCfg = getTierPipelineConfig({ perfTier: 'low', deviceDpr: 2.0, isIOS: false });
+    const surfaceLowCfg = getTierPipelineConfig({ perfTier: 'low', deviceDpr: 1.5, isIOS: false });
     const highCfg = getTierPipelineConfig({ perfTier: 'high', deviceDpr: 2.0, isIOS: false });
     assert.equal(lowCfg.poolSize, 3);
+    assert.equal(lowCfg.maxOverlayDpr, 1.5);
+    assert.equal(surfaceLowCfg.maxOverlayDpr, 1.5);
+    assert.equal(lowCfg.hdMaxDpr, 4.5);
     assert.equal(lowCfg.allowOverviewTransientFallback, false);
     assert.equal(lowCfg.prewarmAdjacentPages, false);
     assert.equal(highCfg.poolSize, 5);

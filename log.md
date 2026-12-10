@@ -1,5 +1,11 @@
 # InkNote Studio — Changelog
 
+## v0.6.10 — 2026-12-10
+- **Curve fluide e armoniose già mentre scrivi**: le linee curve della penna vengono ora disegnate con raccordi morbidi in tempo reale anche senza attivare la stabilizzazione o l'arrotondamento, eliminando l'aspetto poligonale o spigoloso sia al 100% di zoom sia da vicino.
+- **Stabilizzazione più intelligente tra zoom lontano e vicino**: il filtro live attenua ora con maggiore efficacia i micro-tremolii quando si scrive a zoom ridotto o al 100%, aprendosi progressivamente quando ci si avvicina al foglio dove la mano ha più precisione.
+- **Tratti diagonali più puliti su PC e Surface anche a filtri a zero**: l'attenuazione delle ondulazioni diagonali lente dello stilo interviene ora selettivamente sia in diretta sia dopo il rilascio anche con i cursori di stabilizzazione e arrotondamento a 0.
+- **Massima nitidezza allo zoom su tutti i dispositivi**: corretta la resa dell'inchiostro ad alta densità su schermi come Surface Go e impedito che riquadri temporanei a bassa risoluzione sgranino i tratti mentre si ingrandisce il foglio.
+
 ## v0.6.9 — 2026-12-10
 - **Riduzione opzionale dell'ondulazione diagonale su PC e Surface**: i tratti diagonali tracciati lentamente con lo stilo appaiono più dritti e regolari senza alterare le linee orizzontali o verticali, gli angoli netti né il comportamento su iPad e Android; la funzione è attivabile e disattivabile in *Impostazioni → Input & Penna*.
 - **Calibrazione sulle dimensioni fisiche reali dello schermo**: stabilizzazione, pulizia dei tratti e soglie di movimento si adattano ora automaticamente alla densità fisica del display, garantendo una sensazione di scrittura uniforme tra monitor grandi, portatili compatti, iPad e tablet Android.

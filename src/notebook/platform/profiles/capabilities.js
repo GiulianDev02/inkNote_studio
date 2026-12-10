@@ -160,15 +160,15 @@ export function getTierPipelineConfig({
     return {
       perfTier: 'low',
       basePageDpr: Math.min(safeDpr, 1.5),
-      maxOverlayDpr: 1.0,
+      maxOverlayDpr: isIOS ? 1.0 : Math.min(safeDpr, 1.5),
       poolSize: 3,
       poolRadius: 1,
       zoomOutMaxSlots: 10,
       tileBudget: isIOS
         ? { maxEntries: 120, maxPixels: 16_000_000 }
         : { maxEntries: 150, maxPixels: 18_000_000 },
-      hdMaxPixels: 2_500_000,
-      hdMaxDpr: 3.5,
+      hdMaxPixels: 3_600_000,
+      hdMaxDpr: 4.5,
       hdBufferRatio: 0.16,
       allowOverviewTransientFallback: false,
       prewarmAdjacentPages: false
@@ -179,7 +179,7 @@ export function getTierPipelineConfig({
     return {
       perfTier: 'high',
       basePageDpr: Math.min(safeDpr, 3.0),
-      maxOverlayDpr: isIOS ? 1.5 : 1.0,
+      maxOverlayDpr: isIOS ? 1.5 : Math.min(safeDpr, 2.0),
       poolSize: 5,
       poolRadius: 2,
       zoomOutMaxSlots: 24,
@@ -197,7 +197,7 @@ export function getTierPipelineConfig({
   return {
     perfTier: 'balanced',
     basePageDpr: Math.min(safeDpr, 2.5),
-    maxOverlayDpr: isIOS ? 1.25 : 1.0,
+    maxOverlayDpr: isIOS ? 1.25 : Math.min(safeDpr, 2.0),
     poolSize: 5,
     poolRadius: 2,
     zoomOutMaxSlots: 16,

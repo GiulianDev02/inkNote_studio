@@ -78,25 +78,33 @@ describe('ink-engine: Stage 3 pure live filter (zero lookahead) & Stage 4 post-f
     assert.equal(out2.pressure, 0.85, 'disabled pressure smoothing must pass raw pressure 1:1');
     assert.ok(out2.tiltX < 40 && out2.tiltX > 10, 'enabled tilt smoothing EMA must smooth tilt jump');
 
-    // decoupleZoom=true keeps identical trajectory across zoom 1.0 and zoom 3.0
-    const fZoom1 = createLiveFilter({ initialPoint: p0, platform: 'desktop' });
-    const fZoom3 = createLiveFilter({ initialPoint: p0, platform: 'desktop' });
-    const cfgDecoupled = normalizeInkPipelineConfig({ decoupleZoom: true });
-    for (let i = 1; i <= 10; i++) {
-      const sample = {
-        x: 100 + i * 2.5,
-        y: 100 + (i % 2 === 0 ? 1.2 : -1.2),
-        pressure: 0.5,
-        tiltX: 0,
-        tiltY: 0,
-        pointerType: 'pen',
-        timeStamp: 1000 + i * 16.67
-      };
-      const a = fZoom1.ingestSample(sample, { stabilization: 0.65, scale: 1.0, pipelineConfig: cfgDecoupled });
-      const b = fZoom3.ingestSample(sample, { stabilization: 0.65, scale: 3.0, pipelineConfig: cfgDecoupled });
-      assert.ok(a && b);
-      assert.ok(Math.abs(a.x - b.x) < 1e-9 && Math.abs(a.y - b.y) < 1e-9, 'decoupled zoom must filter identically at 1x and 3x');
-    }
+    // decoupleZoom=true filters micro-tremors stronger at low zoom (0.5x -> 1x) and opens at high zoom (3x)
+    const measureJitterAtZoom = (scale) => {
+      const f = createLiveFilter({ initialPoint: p0, platform: 'desktop' });
+      let err = 0;
+      let count = 0;
+      for (let i = 1; i <= 12; i++) {
+        const sample = {
+          x: 100 + i * (4.5 / scale),
+          y: 100 + (i % 2 === 0 ? 1.5 / scale : -1.5 / scale),
+          pressure: 0.5,
+          tiltX: 0,
+          tiltY: 0,
+          pointerType: 'pen',
+          timeStamp: 1000 + i * 16.67
+        };
+        const out = f.ingestSample(sample, { stabilization: 0.65, scale, pipelineConfig: normalizeInkPipelineConfig({ decoupleZoom: true }) });
+        if (out) {
+          err += Math.abs(out.y - 100) * scale;
+          count++;
+        }
+      }
+      return err / Math.max(1, count);
+    };
+    const errZoomOut = measureJitterAtZoom(0.5);
+    const errZoom1x = measureJitterAtZoom(1.0);
+    const errZoom3x = measureJitterAtZoom(3.0);
+    assert.ok(errZoomOut < errZoom1x && errZoom1x < errZoom3x, `low zoom must damp physical tremor stronger than high zoom (${errZoomOut} < ${errZoom1x} < ${errZoom3x})`);
   });
 
   it('supports seedInitialPressure and lazyString flushPending directly via createLiveFilter', () => {
@@ -147,6 +155,20 @@ describe('ink-engine: Stage 3 pure live filter (zero lookahead) & Stage 4 post-f
     // Zoom-out captureScale < 0.90 triggers Stage 4 fairing even when smoothness slider is 0 (unless shape)
     assert.equal(shouldOffloadPostSmoothing({ ...stroke, captureScale: 0.45 }, { snapped: false, smoothness: 0, isWorkerAvailable: true, enablePostSmoothing: true }), true);
     assert.equal(shouldOffloadPostSmoothing({ ...stroke, captureScale: 0.45, isShape: true }, { snapped: false, smoothness: 0, isWorkerAvailable: true, enablePostSmoothing: true }), false);
+
+    // Slow diagonal desktop pen triggers Stage 4 zero-slider diagonal pass when enabled
+    const diagPenStroke = {
+      tool: 'pen',
+      style: 'solid',
+      points: [0, 1, 2, 3, 4, 5, 6].map((i) => ({
+        x: 50 + i * 1.1,
+        y: 50 + i * 1.1 + (i % 2 === 0 ? 0.5 : -0.5),
+        pointerType: 'pen',
+        timeStamp: 1000 + i * 16.67
+      }))
+    };
+    assert.equal(shouldOffloadPostSmoothing(diagPenStroke, { snapped: false, smoothness: 0, isWorkerAvailable: true, enablePostSmoothing: true, enableDiagonalWobbleFilter: true, platformFamily: 'desktop' }), true);
+    assert.equal(shouldOffloadPostSmoothing(diagPenStroke, { snapped: false, smoothness: 0, isWorkerAvailable: true, enablePostSmoothing: true, enableDiagonalWobbleFilter: false, platformFamily: 'desktop' }), false);
   });
 
   it('forwards enableDiagonalWobbleFilter flag cleanly in Stage 3 createLiveFilter', () => {

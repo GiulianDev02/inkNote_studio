@@ -520,6 +520,26 @@ describe('filters/post-smoothing: Automatico (Ibrido), Scrittura, e Disegno (Flu
       `Stage 4 diagonal wobble filter must reduce slow 45° oscillation (${meanDiagErr(outOn)} vs ${meanDiagErr(outOff)})`
     );
 
+    const outZeroOn = computePostSmoothedPoints(diagPts, {
+      smoothness: 0,
+      algorithm: 'auto',
+      platform: 'desktop',
+      captureScale: 1.0,
+      enableDiagonalWobbleFilter: true
+    });
+    const outZeroOff = computePostSmoothedPoints(diagPts, {
+      smoothness: 0,
+      algorithm: 'auto',
+      platform: 'desktop',
+      captureScale: 1.0,
+      enableDiagonalWobbleFilter: false
+    });
+    assert.equal(outZeroOff, diagPts, 'smoothness=0 with diagonalWobbleFilter=false stays exact 1:1 bypass');
+    assert.ok(
+      meanDiagErr(outZeroOn) < meanDiagErr(outZeroOff) * 0.85,
+      `smoothness=0 with diagonalWobbleFilter=true must clean slow diagonal MPP wobble (${meanDiagErr(outZeroOn)} vs ${meanDiagErr(outZeroOff)})`
+    );
+
     // Cache invalidation when toggling enableDiagonalWobbleFilter or changing physicalDensityRatio
     const stroke = {
       tool: 'pen',

@@ -30,7 +30,11 @@ import {
   shouldRenderTileInWorker
 } from '../ink-engine/tile-cache.js';
 import { collectTileStrokes, serializeStrokeForRenderWorker } from '../ink-engine/tile-renderer.js';
-import { normalizeSmoothingAlgorithm, DEFAULT_SMOOTHING_ALGORITHM } from '../tools/filters/post-smoothing.js';
+import {
+  normalizeSmoothingAlgorithm,
+  DEFAULT_SMOOTHING_ALGORITHM,
+  hasSlowDesktopPenDiagonal
+} from '../tools/filters/post-smoothing.js';
 import { getInkPipelineConfig } from '../ink-engine/pipeline-config.js';
 import { paintLibraryThumbnailOntoSurface } from '../../library/library-thumbnail-core.js';
 
@@ -151,7 +155,6 @@ export async function schedulePostSmoothStrokeInWorker(stroke, renderContext = n
     ? stroke.captureScale
     : 1.0;
   const hasZoomOutCapture = !stroke.isShape && captureScale < 0.90;
-  if (!(smoothness > 0.005) && !hasZoomOutCapture) return null;
 
   const ctxSnap = renderContext || _getRenderContextSnapshot();
   if (ctxSnap.inkPipeline && ctxSnap.inkPipeline.enablePostSmoothing === false) return null;
@@ -163,6 +166,18 @@ export async function schedulePostSmoothStrokeInWorker(stroke, renderContext = n
     ? ctxSnap.inkPipeline.enableDiagonalWobbleFilter !== false
     : true;
   const physicalDensityRatio = ctxSnap.physicalDensityRatio ?? null;
+  const needsZeroDiagWobble = !(smoothness > 0.005) &&
+    !hasZoomOutCapture &&
+    !stroke.isShape &&
+    stroke.tool !== 'highlighter' &&
+    (!stroke.style || stroke.style === 'solid') &&
+    hasSlowDesktopPenDiagonal(pts, platform, {
+      enableDiagonalWobbleFilter,
+      physicalDensityRatio
+    });
+
+  if (!(smoothness > 0.005) && !hasZoomOutCapture && !needsZeroDiagWobble) return null;
+
   const relPhys = resolveRelativePhysicalDensity(platform, physicalDensityRatio);
   const dwTag = enableDiagonalWobbleFilter ? '' : '|dw0';
   const prPct = Math.round(relPhys * 100);

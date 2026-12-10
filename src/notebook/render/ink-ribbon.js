@@ -77,7 +77,7 @@ export function drawTaperedSegment(ctx, p0, p1, w0, w1, minWidth = 0.22) {
   ctx.beginPath(); ctx.arc(p0.x, p0.y, hw0, 0, Math.PI * 2); ctx.fill();
 }
 
-const CAP_STEPS = 5;
+const CAP_STEPS = 14;
 const CAP_COS = new Float64Array(CAP_STEPS - 1);
 const CAP_SIN = new Float64Array(CAP_STEPS - 1);
 for (let k = 1; k < CAP_STEPS; k++) {
@@ -95,6 +95,9 @@ let _spineLen = 0;
 let _segCap = 1024;
 let _segTx = new Float64Array(_segCap);
 let _segTy = new Float64Array(_segCap);
+let _segLen = new Float64Array(_segCap);
+let _segSmTx = new Float64Array(_segCap);
+let _segSmTy = new Float64Array(_segCap);
 
 let _contourCap = 3072;
 let _leftX = new Float64Array(_contourCap);
@@ -150,6 +153,9 @@ function _ensureSegCap(minCap) {
   while (nextCap < minCap) nextCap *= 2;
   _segTx = new Float64Array(nextCap);
   _segTy = new Float64Array(nextCap);
+  _segLen = new Float64Array(nextCap);
+  _segSmTx = new Float64Array(nextCap);
+  _segSmTy = new Float64Array(nextCap);
   _segCap = nextCap;
 }
 
@@ -189,16 +195,51 @@ function _pushSpineNode(x, y, r) {
 }
 
 function _buildOutlineFromSpine(m) {
-  _ensureSegCap(m - 1);
-  for (let i = 0; i < m - 1; i++) {
+  const segCount = m - 1;
+  _ensureSegCap(segCount);
+  for (let i = 0; i < segCount; i++) {
     const dx = _spineX[i + 1] - _spineX[i];
     const dy = _spineY[i + 1] - _spineY[i];
     const len = fastHypot(dx, dy) || 1;
+    _segLen[i] = len;
     _segTx[i] = dx / len;
     _segTy[i] = dy / len;
   }
 
-  _ensureContourCap(m * 3 + 4, m + 1);
+  // Passaggio leggero sulle tangenti dei micro-segmenti quasi collineari (< 3.5px)
+  // per annullare le increspature del bordo ad alto zoom senza smussare angoli veri.
+  if (segCount >= 3) {
+    _segSmTx[0] = _segTx[0];
+    _segSmTy[0] = _segTy[0];
+    _segSmTx[segCount - 1] = _segTx[segCount - 1];
+    _segSmTy[segCount - 1] = _segTy[segCount - 1];
+    for (let i = 1; i < segCount - 1; i++) {
+      const tx = _segTx[i];
+      const ty = _segTy[i];
+      if (_segLen[i] < 3.5 && _segLen[i - 1] < 3.5) {
+        const prevDot = _segTx[i - 1] * tx + _segTy[i - 1] * ty;
+        const nextDot = tx * _segTx[i + 1] + ty * _segTy[i + 1];
+        if (prevDot > 0.78 && nextDot > 0.78) {
+          const sx = _segTx[i - 1] * 0.20 + tx * 0.60 + _segTx[i + 1] * 0.20;
+          const sy = _segTy[i - 1] * 0.20 + ty * 0.60 + _segTy[i + 1] * 0.20;
+          const sl = fastHypot(sx, sy);
+          if (sl > 1e-4) {
+            _segSmTx[i] = sx / sl;
+            _segSmTy[i] = sy / sl;
+            continue;
+          }
+        }
+      }
+      _segSmTx[i] = tx;
+      _segSmTy[i] = ty;
+    }
+    for (let i = 1; i < segCount - 1; i++) {
+      _segTx[i] = _segSmTx[i];
+      _segTy[i] = _segSmTy[i];
+    }
+  }
+
+  _ensureContourCap(m * 5 + 4, m + 1);
   let lLen = 0;
   let rLen = 0;
   let sLen = 0;
@@ -248,19 +289,27 @@ function _buildOutlineFromSpine(m) {
     }
 
     const cross = tx0 * ty1 - ty0 * tx1;
-    let mx = nAx + nBx;
-    let my = nAy + nBy;
-    const ml = fastHypot(mx, my);
-    if (ml > 1e-4) { mx /= ml; my /= ml; }
-    else { mx = tx0; my = ty0; }
 
     _leftX[lLen] = px + nAx * r;
     _leftY[lLen] = py + nAy * r;
     lLen++;
-    if (cross > 0 && ml > 1e-4) {
-      _leftX[lLen] = px + mx * r;
-      _leftY[lLen] = py + my * r;
-      lLen++;
+    if (cross > 0) {
+      for (let step = 1; step <= 3; step++) {
+        const u = step * 0.25;
+        let wx = nAx * (1 - u) + nBx * u;
+        let wy = nAy * (1 - u) + nBy * u;
+        const wl = fastHypot(wx, wy);
+        if (wl > 1e-4) {
+          wx /= wl;
+          wy /= wl;
+        } else {
+          wx = tx0;
+          wy = ty0;
+        }
+        _leftX[lLen] = px + wx * r;
+        _leftY[lLen] = py + wy * r;
+        lLen++;
+      }
     }
     _leftX[lLen] = px + nBx * r;
     _leftY[lLen] = py + nBy * r;
@@ -269,10 +318,23 @@ function _buildOutlineFromSpine(m) {
     _rightX[rLen] = px - nAx * r;
     _rightY[rLen] = py - nAy * r;
     rLen++;
-    if (cross <= 0 && ml > 1e-4) {
-      _rightX[rLen] = px - mx * r;
-      _rightY[rLen] = py - my * r;
-      rLen++;
+    if (cross <= 0) {
+      for (let step = 1; step <= 3; step++) {
+        const u = step * 0.25;
+        let wx = -nAx * (1 - u) - nBx * u;
+        let wy = -nAy * (1 - u) - nBy * u;
+        const wl = fastHypot(wx, wy);
+        if (wl > 1e-4) {
+          wx /= wl;
+          wy /= wl;
+        } else {
+          wx = tx0;
+          wy = ty0;
+        }
+        _rightX[rLen] = px + wx * r;
+        _rightY[rLen] = py + wy * r;
+        rLen++;
+      }
     }
     _rightX[rLen] = px - nBx * r;
     _rightY[rLen] = py - nBy * r;
@@ -518,21 +580,51 @@ export function fillContinuousInkRibbon(targetCtx, renderPts, widths, smoothness
 }
 
 /**
- * Disegna in live un mini-nastro poligonale chiuso continuo sul solo batch corrente
- * `[firstSegEnd - 1 .. n - 1]` (zero suddivisioni spline, O(batch) e zero allocazioni),
- * sostituendo N trapezi + N cerchi separati con un unico path continuo e aggiungendo
- * al massimo 1 giunto al confine di batch in caso di cambio direzione (`turnDot < 0.992`).
+ * Disegna in live un mini-nastro continuo sul batch corrente `[firstSegEnd - 1 .. n - 1]`.
+ * Quando `opts?.enableSplineCurves !== false` e `!opts?.disableZeroSparseCurve`, valuta
+ * direttamente le curve Centripetal Catmull-Rom in O(batch) anche in tempo reale durante
+ * la scrittura, eliminando l'aspetto poligonale e spigoloso a penna abbassata.
  */
-export function fillContinuousBatchRibbon(targetCtx, pts, firstSegEnd, n, widthSource, minRenderWidth = 0.22) {
+export function fillContinuousBatchRibbon(targetCtx, pts, firstSegEnd, n, widthSource, minRenderWidth = 0.22, opts = null) {
   if (!pts || firstSegEnd >= n) return;
   const startIdx = Math.max(firstSegEnd - 1, 0);
   const minR = Math.max(0.10, minRenderWidth * 0.5);
   const isFn = typeof widthSource === 'function';
   _spineLen = 0;
 
-  for (let i = startIdx; i < n; i++) {
-    const wVal = isFn ? widthSource(i) : widthSource[i];
-    _pushSpineNode(pts[i].x, pts[i].y, Math.max(minR, wVal * 0.5));
+  const useSpline = !(opts && opts.enableSplineCurves === false) && !(opts && opts.disableZeroSparseCurve);
+  if (useSpline) {
+    const caps = (opts && opts.caps) || getPenCapabilities();
+    const smoothness = (opts && Number.isFinite(opts.smoothness)) ? opts.smoothness : 0;
+    const platform = (opts && opts.platform) || 'desktop';
+    const wStart = isFn ? widthSource(startIdx) : widthSource[startIdx];
+    _pushSpineNode(pts[startIdx].x, pts[startIdx].y, Math.max(minR, wStart * 0.5));
+    for (let i = startIdx + 1; i < n; i++) {
+      const p0 = pts[i >= 2 ? i - 2 : 0];
+      const p1 = pts[i - 1];
+      const p2 = pts[i];
+      const p3 = pts[i + 1 < n ? i + 1 : n - 1];
+      const w1 = isFn ? widthSource(i - 1) : widthSource[i - 1];
+      const w2 = isFn ? widthSource(i) : widthSource[i];
+      const segLen = fastHypot(p2.x - p1.x, p2.y - p1.y);
+      const steps = computePlatformSegmentSteps(segLen, smoothness, platform, caps, opts);
+      if (steps === 1) {
+        _pushSpineNode(p2.x, p2.y, Math.max(minR, w2 * 0.5));
+        continue;
+      }
+      prepareSegmentCurve(_ribbonSegCurve, p0, p1, p2, p3, segLen, smoothness, opts);
+      for (let s = 0; s < steps; s++) {
+        const t1 = (s + 1) / steps;
+        const wb = w1 + (w2 - w1) * t1;
+        evalSegmentCurveInto(_ribbonPtB, p1, p2, _ribbonSegCurve, t1);
+        _pushSpineNode(_ribbonPtB.x, _ribbonPtB.y, Math.max(minR, wb * 0.5));
+      }
+    }
+  } else {
+    for (let i = startIdx; i < n; i++) {
+      const wVal = isFn ? widthSource(i) : widthSource[i];
+      _pushSpineNode(pts[i].x, pts[i].y, Math.max(minR, wVal * 0.5));
+    }
   }
 
   const lastP = pts[n - 1];

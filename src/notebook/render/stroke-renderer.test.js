@@ -112,7 +112,7 @@ describe('dynamic exit taper on fountain pen strokes', () => {
     assert.deepEqual(arrowRes.renderPts[1], { x: 220, y: 200, pressure: 0.5 });
   });
 
-  it('draws a single closed linear continuous ribbon in drawIncrementalBatch (no post-smoothing curves during live writing)', () => {
+  it('draws a single closed continuous ribbon in drawIncrementalBatch with live Catmull-Rom curves by default and linear fallback when disabled', () => {
     const stroke = {
       tool: 'marker',
       color: '#111111',
@@ -146,15 +146,19 @@ describe('dynamic exit taper on fountain pen strokes', () => {
 
     drawIncrementalBatch(ctx, stroke, 1, 1, 0, 0);
 
-    // First beginPath() is one closed continuous outline (M=1, closePath Z), strictly linear rails without spline steps
+    // Default live batch emits 1 unified closed curved outline
     assert.ok(paths.length >= 1);
     const polyOps = paths[0];
     const moveCount = polyOps.filter((o) => o.op === 'M').length;
-    const lineCount = polyOps.filter((o) => o.op === 'L').length;
+    const curvedLineCount = polyOps.filter((o) => o.op === 'L').length;
     assert.equal(moveCount, 1, 'live incremental batch must emit 1 continuous closed polygon instead of N separate quads');
     assert.equal(polyOps[polyOps.length - 1].op, 'Z');
-    // 4 raw points -> 2 sharp 90deg corners (4+4=8 rail pts + 2+2 endpoint pts) + 8 cap steps -> 19 lineTo ops
-    assert.ok(lineCount <= 22, `live linear ribbon must not subdivide segments into Bezier/Catmull-Rom arcs (lineTo=${lineCount})`);
+
+    // Disabling spline curves drops strictly back to unsubdivided linear outline
+    paths.length = 0;
+    drawIncrementalBatch(ctx, stroke, 1, 1, 0, 0, { enableSplineCurves: false });
+    const linearLineCount = paths[0].filter((o) => o.op === 'L').length;
+    assert.ok(curvedLineCount > linearLineCount, `live spline batch must subdivide smoothly (${curvedLineCount} > ${linearLineCount})`);
 
     // Straight continuation batch (fromIdx > 1) emits 0 extra boundary circles, while 90deg turn emits 1 seam circle
     const straightStroke = {

@@ -11,6 +11,7 @@ import {
   DEFAULT_SMOOTHING_ALGORITHM,
   normalizeSmoothingAlgorithm,
   buildGaussianSmoothedPoints,
+  hasSlowDesktopPenDiagonal,
   classifyStrokeIntent,
   fitHybridGoodNotesStroke,
   fitPolynomialStroke,
@@ -37,14 +38,18 @@ export function shouldOffloadPostSmoothing(stroke, {
   snapped = false,
   smoothness = 0,
   isWorkerAvailable = true,
-  enablePostSmoothing = null
+  enablePostSmoothing = null,
+  enableDiagonalWobbleFilter = null,
+  platformFamily = 'desktop',
+  physicalDensityRatio = null
 } = {}) {
   if (snapped || !stroke || !Array.isArray(stroke.points) || stroke.points.length < 4) {
     return false;
   }
+  const pipeCfg = getInkPipelineConfig();
   const enabled = enablePostSmoothing != null
     ? Boolean(enablePostSmoothing)
-    : getInkPipelineConfig().enablePostSmoothing;
+    : pipeCfg.enablePostSmoothing;
   if (!enabled) return false;
   if (stroke.tool === 'highlighter') return false;
   if (stroke.style && stroke.style !== 'solid') return false;
@@ -52,7 +57,18 @@ export function shouldOffloadPostSmoothing(stroke, {
     Number.isFinite(stroke.captureScale) &&
     stroke.captureScale > 0 &&
     stroke.captureScale < 0.90;
-  if (!(smoothness > 0.005) && !hasZoomOutCapture) return false;
+  const diagEnabled = enableDiagonalWobbleFilter != null
+    ? Boolean(enableDiagonalWobbleFilter)
+    : pipeCfg.enableDiagonalWobbleFilter !== false;
+  const needsZeroDiagWobble = !(smoothness > 0.005) &&
+    !hasZoomOutCapture &&
+    !stroke.isShape &&
+    diagEnabled &&
+    hasSlowDesktopPenDiagonal(stroke.points, platformFamily, {
+      enableDiagonalWobbleFilter: diagEnabled,
+      physicalDensityRatio
+    });
+  if (!(smoothness > 0.005) && !hasZoomOutCapture && !needsZeroDiagWobble) return false;
   return Boolean(isWorkerAvailable);
 }
 

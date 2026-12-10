@@ -53,6 +53,7 @@ import {
   renderTileTransientOntoContext,
   buildTileCacheEntrySync
 } from '../ink-engine/tile-renderer.js';
+import { getInkPipelineConfig } from '../ink-engine/pipeline-config.js';
 
 function _drawUnifiedHighlighterPass(
   ctx,
@@ -133,8 +134,10 @@ function _buildTileRenderContext() {
   const caps = getPenCapabilities();
   return {
     platformFamily: state.platform?.family || 'desktop',
+    physicalDensityRatio: state.platform?.physicalDensityRatio ?? null,
     defaultSmoothing: state.smoothing,
     defaultSmoothingAlgorithm: state.smoothingAlgorithm,
+    inkPipeline: getInkPipelineConfig(),
     caps,
     perfTier: caps?.perfTier || 'balanced'
   };
@@ -201,7 +204,8 @@ function _renderPageStrokesWithTileCache(
         allowFallbackDpr: true,
         allowHigherDpr: true
       });
-      if (entry && (!entry.isFallbackDpr || skipCacheBuild)) {
+      const isSharpFallback = entry && (!entry.isFallbackDpr || entry.dpr >= tileTargetDpr * 0.86);
+      if (isSharpFallback) {
         blitCachedTileOntoContext(ctx, entry, inkDark);
         continue;
       }

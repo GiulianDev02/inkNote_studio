@@ -154,6 +154,36 @@ describe('tile-cache & skipCacheBuild', () => {
       redrawPageCanvas(pageData, false, { skipBackground: true, skipTextBoxes: true, skipCacheBuild: true, skipHdCacheBuild: true });
       assert.ok(hdCtx.ops.includes('drawImage'));
       assert.equal(uncachedHdStroke._cacheCanvas ?? null, null);
+
+      // A 1.0x fallback tile must NOT be blitted into a 4x HD region even when skipCacheBuild=true
+      clearTileCache();
+      const lod1PageData = {
+        pageId: 'render-test-hd-fallback-guard',
+        canvas: { width: PAGE_WIDTH, height: PAGE_HEIGHT },
+        ctx: createMockMainCtx(),
+        dpr: 1,
+        _hdCtx: createMockMainCtx(),
+        _hdRegion: region,
+        strokes: [hdStroke],
+        textBoxes: []
+      };
+      const tokens = getTileRevisionTokens(lod1PageData, 0, 0);
+      installCachedTile(lod1PageData, {
+        tx: 0,
+        ty: 0,
+        x: 0,
+        y: 0,
+        w: 256,
+        h: 256,
+        dpr: 1,
+        inkDark: false,
+        pageRev: tokens.pageRev,
+        tileRev: tokens.tileRev,
+        inkBitmap: { width: 256, height: 256, close() {} }
+      });
+      redrawPageRegion(lod1PageData._hdCtx, lod1PageData, region, 4, false, { skipCacheBuild: true });
+      assert.equal(lod1PageData._hdCtx.ops.includes('drawImage'), false, 'low-res 1x fallback tile must not upscale into 4x HD canvas');
+      assert.ok(lod1PageData._hdCtx.ops.includes('fill'), 'must render crisp vectors into HD canvas instead');
     } finally {
       clearTileCache();
     }

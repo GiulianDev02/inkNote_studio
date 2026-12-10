@@ -128,7 +128,7 @@ export function shouldReuseHdRegion(existingSpec, visibleRect, {
   if (!coversX || !coversY) return false;
 
   const targetDpr = Math.min(Math.max(1, idealDpr || 1), maxHdDpr);
-  if (existingSpec.dpr < targetDpr * 0.84) return false;
+  if (existingSpec.dpr < targetDpr * 0.94) return false;
   if (existingSpec.dpr > targetDpr * 1.40) return false;
 
   return true;

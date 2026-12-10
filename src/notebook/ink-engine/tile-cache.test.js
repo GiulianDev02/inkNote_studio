@@ -87,8 +87,8 @@ describe('tile-math', () => {
     const lowZoomIn = computeAdaptiveTileDpr({ scale: 6.0, deviceDpr: 2.0, perfTier: 'low' });
     const balZoomIn = computeAdaptiveTileDpr({ scale: 6.0, deviceDpr: 2.0, perfTier: 'balanced' });
     const highZoomIn = computeAdaptiveTileDpr({ scale: 6.0, deviceDpr: 2.0, perfTier: 'high' });
-    assert.equal(lowZoomIn, 3.0);
-    assert.equal(balZoomIn, 4.0);
+    assert.equal(lowZoomIn, 4.0);
+    assert.equal(balZoomIn, 4.5);
     assert.equal(highZoomIn, 5.0);
 
     const zoomOut = computeAdaptiveTileDpr({ scale: 0.5, deviceDpr: 1.0, perfTier: 'balanced' });

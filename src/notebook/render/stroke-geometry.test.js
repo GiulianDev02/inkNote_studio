@@ -154,9 +154,10 @@ describe('stroke-geometry: broad-phase polygon & selection bbox', () => {
   });
 
   it('computes segment interpolation steps within expected bounds', () => {
-    assert.equal(computeSegmentSteps(1, 0), 1);
+    assert.equal(computeSegmentSteps(0.4, 0), 1);
+    assert.equal(computeSegmentSteps(1.0, 0), 2);
     assert.equal(computeSegmentSteps(3, 0), 2);
-    assert.equal(computeSegmentSteps(5, 0), 2);
+    assert.equal(computeSegmentSteps(5, 0), 3);
     assert.equal(computeSegmentSteps(6, 0), 3);
     assert.equal(computeSegmentSteps(18, 0), 4);
     assert.equal(computeSegmentSteps(6, 0, { disableZeroSparseCurve: true }), 1);
@@ -335,36 +336,36 @@ describe('stroke-geometry: broad-phase polygon & selection bbox', () => {
     assert.deepEqual(recordedPaths[0], [{ op: 'A', x: dotGeom.dot.x, y: dotGeom.dot.y, r: dotGeom.dot.r }]);
   });
 
-  it('keeps <=1.2px linear at smoothing=0, applies smooth Catmull-Rom on >1.2px freehand, and honors enableSplineCurves/shapes/corners', () => {
-    assert.equal(computeSegmentSteps(1.0, 0), 1, 'micro-segments <=1.2px stay 1:1');
-    assert.equal(computeSegmentSteps(4.8, 0), 2, 'dense handwriting (1.2..5px) gets 2 Catmull-Rom steps at smoothing=0');
-    assert.equal(computeSegmentSteps(5.0, 0), 2);
-    assert.equal(computeSegmentSteps(8.0, 0), 3, 'medium gap (5..14px) gets 3 Catmull-Rom steps at smoothing=0');
-    assert.equal(computeSegmentSteps(18.0, 0), 4, 'wide gap (>14px) gets 4 Catmull-Rom steps at smoothing=0');
+  it('keeps <=0.45px linear at smoothing=0, applies smooth Catmull-Rom on >0.45px freehand, and honors enableSplineCurves/shapes/corners', () => {
+    assert.equal(computeSegmentSteps(0.4, 0), 1, 'micro-segments <=0.45px stay 1:1');
+    assert.equal(computeSegmentSteps(1.2, 0), 2, 'fine handwriting (0.45..3.5px) gets 2 Catmull-Rom steps at smoothing=0');
+    assert.equal(computeSegmentSteps(3.5, 0), 2);
+    assert.equal(computeSegmentSteps(8.0, 0), 3, 'medium gap (3.5..9px) gets 3 Catmull-Rom steps at smoothing=0');
+    assert.equal(computeSegmentSteps(18.0, 0), 4, 'wide gap (9..18px) gets 4 Catmull-Rom steps at smoothing=0');
     assert.equal(computeSegmentSteps(20.0, 0, { disableZeroSparseCurve: true }), 1, 'snapped shapes bypass spline curve at 0%');
     assert.equal(computeSegmentSteps(20.0, 0.75, { enableSplineCurves: false }), 1, 'enableSplineCurves=false forces pure linear polygon');
 
     for (const plat of ['desktop', 'ios', 'android']) {
-      assert.equal(computePlatformSegmentSteps(1.0, 0, plat), 1, `${plat}: <=1.2px stays 1:1 at 0%`);
-      assert.equal(computePlatformSegmentSteps(4.5, 0, plat), 2, `${plat}: 4.5px handwriting gets 2 steps at 0%`);
-      assert.equal(computePlatformSegmentSteps(10.0, 0, plat), 3, `${plat}: 10px gap gets 3 steps at 0%`);
-      assert.equal(computePlatformSegmentSteps(20.0, 0, plat), 4, `${plat}: 20px gap gets 4 steps at 0%`);
+      assert.equal(computePlatformSegmentSteps(0.4, 0, plat), 1, `${plat}: <=0.45px stays 1:1 at 0%`);
+      assert.equal(computePlatformSegmentSteps(3.2, 0, plat), 2, `${plat}: 3.2px handwriting gets 2 steps at 0%`);
+      assert.equal(computePlatformSegmentSteps(8.0, 0, plat), 3, `${plat}: 8px gap gets 3 steps at 0%`);
+      assert.equal(computePlatformSegmentSteps(18.0, 0, plat), 4, `${plat}: 18px gap gets 4 steps at 0%`);
       assert.equal(computePlatformSegmentSteps(20.0, 0, plat, null, { disableZeroSparseCurve: true }), 1, `${plat}: shape flag keeps 1 step`);
       assert.equal(computePlatformSegmentSteps(20.0, 0.5, plat, null, { enableSplineCurves: false }), 1, `${plat}: spline toggle off keeps 1 step`);
     }
 
     assert.equal(computeCurveWeight(0), 0);
-    assert.equal(computeCurveWeight(0, 1.1), 0);
-    assert.ok(computeCurveWeight(0, 3.1) > 0.40 && computeCurveWeight(0, 3.1) < 0.50);
-    assert.equal(computeCurveWeight(0, 12.0), 0.85);
+    assert.equal(computeCurveWeight(0, 0.4), 0);
+    assert.ok(computeCurveWeight(0, 1.8) > 0.45 && computeCurveWeight(0, 1.8) < 0.60);
+    assert.equal(computeCurveWeight(0, 12.0), 0.90);
     assert.equal(computeCurveWeight(0, 12.0, { disableZeroSparseCurve: true }), 0);
     assert.equal(computeCurveWeight(0.8, 12.0, { enableSplineCurves: false }), 0);
 
     assert.ok(computeSegmentSteps(2.0, 0.85) >= 2);
     assert.ok(computeSegmentSteps(6.0, 0.20) >= 3);
-    assert.ok(computeSegmentSteps(18, 0.25) >= 4);
-    assert.ok(computeSegmentSteps(25, 0.80) >= 5);
-    assert.equal(computePlatformSegmentSteps(34, 0.9, 'desktop'), 6);
+    assert.ok(computeSegmentSteps(18, 0.25) >= 5);
+    assert.ok(computeSegmentSteps(25, 0.80) >= 7);
+    assert.equal(computePlatformSegmentSteps(34, 0.9, 'desktop'), 7);
     assert.equal(computePlatformSegmentSteps(40, 0.85, 'ios'), 5);
 
     assert.ok(computeCurveWeight(0.01) > 0 && computeCurveWeight(0.01) < 0.20, 'low smoothing=1% Catmull-Rom weight must start gently near 0');
@@ -379,11 +380,11 @@ describe('stroke-geometry: broad-phase polygon & selection bbox', () => {
     const cp2 = { x: 40, y: 0 };
     const cp3 = { x: 60, y: 20 };
 
-    // Micro-segment <=1.2px stays strictly linear chord midpoint at 0%
-    prepareSegmentCurve(cCurve, { x: 0, y: 1.0 }, { x: 1.0, y: 0 }, { x: 2.0, y: 0 }, { x: 3.0, y: 1.0 }, 1.0, 0);
+    // Micro-segment <=0.45px stays strictly linear chord midpoint at 0%
+    prepareSegmentCurve(cCurve, { x: 0, y: 0.4 }, { x: 0.4, y: 0 }, { x: 0.8, y: 0 }, { x: 1.2, y: 0.4 }, 0.4, 0);
     assert.equal(cCurve.linear, true);
-    evalSegmentCurveInto(cOut, { x: 1.0, y: 0 }, { x: 2.0, y: 0 }, cCurve, 0.5);
-    assert.ok(Math.abs(cOut.y) < 1e-6, `micro <=1.2px at smoothing=0 must keep exact chord midpoint (got y=${cOut.y})`);
+    evalSegmentCurveInto(cOut, { x: 0.4, y: 0 }, { x: 0.8, y: 0 }, cCurve, 0.5);
+    assert.ok(Math.abs(cOut.y) < 1e-6, `micro <=0.45px at smoothing=0 must keep exact chord midpoint (got y=${cOut.y})`);
 
     // Normal 4px handwriting curves gently at 0% to avoid polygonal zoom facets
     prepareSegmentCurve(cCurve, { x: 0, y: 4 }, { x: 4, y: 0 }, { x: 8, y: 0 }, { x: 12, y: 4 }, 4, 0);

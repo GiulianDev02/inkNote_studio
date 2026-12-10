@@ -345,31 +345,34 @@ export function getSelectionBBoxFromItems(strokes, textBoxes, pad = 0) {
 
 /**
  * Calcola il numero di suddivisioni geometriche per segmento:
- *   - se `opts?.enableSplineCurves === false` o `segLen <= 1.2px` -> 1 step (spezzata lineare pura)
+ *   - se `opts?.enableSplineCurves === false` o `segLen <= 0.45px` -> 1 step (spezzata lineare pura)
  *   - smoothness <= 0.005 (0%):
  *     - se `opts?.disableZeroSparseCurve` (es. forme snappate / live) -> 1 step (1:1)
- *     - sui segmenti di scrittura libera (`segLen > 1.2px`) -> 2..4 suddivisioni Catmull-Rom
+ *     - sui segmenti di scrittura libera (`segLen > 0.45px`) -> 2..6 suddivisioni Catmull-Rom
  *       così anche a 0% filtro e zoom elevato le curve restano continue e organiche
- *   - smoothness > 0.005 e > 1.2px -> 2..8 step adattivi alla lunghezza
+ *   - smoothness > 0.005 e > 0.45px -> 2..10 step adattivi alla lunghezza
  */
 export function computeSegmentSteps(segLen, smoothness, opts = null) {
   if (opts && opts.enableSplineCurves === false) return 1;
   const s = smoothness == null ? 0.5 : (smoothness < 0 ? 0 : (smoothness > 1 ? 1 : smoothness));
-  if (segLen <= 1.2) return 1;
+  if (segLen <= 0.45) return 1;
   if (s <= 0.005) {
     if (opts && opts.disableZeroSparseCurve) return 1;
-    if (segLen <= 5.0) return 2;
-    if (segLen <= 14.0) return 3;
-    return 4;
+    if (segLen <= 3.5) return 2;
+    if (segLen <= 9.0) return 3;
+    if (segLen <= 18.0) return 4;
+    if (segLen <= 32.0) return 5;
+    return 6;
   }
   let base;
-  if (segLen <= 3.5) base = 2;
-  else if (segLen <= 9) base = 3;
-  else if (segLen <= 18) base = 4;
-  else if (segLen <= 34) base = 5;
-  else base = Math.min(8, Math.ceil(segLen / 6));
-  if (s > 0.65 && segLen > 9) {
-    return Math.min(8, base + 1);
+  if (segLen <= 2.5) base = 2;
+  else if (segLen <= 6.0) base = 3;
+  else if (segLen <= 12.0) base = 4;
+  else if (segLen <= 22.0) base = 5;
+  else if (segLen <= 34.0) base = 6;
+  else base = Math.min(10, Math.ceil(segLen / 5));
+  if (s > 0.65 && segLen > 6) {
+    return Math.min(10, base + 1);
   }
   return base;
 }
@@ -385,17 +388,17 @@ export function computePlatformSegmentSteps(segLen, smoothness, platform = 'desk
 /**
  * Peso di curvatura Centripetal Catmull-Rom:
  *   - `opts?.enableSplineCurves === false` -> 0 (spezzata lineare)
- *   - smoothness <= 0.005: 0 se `disableZeroSparseCurve` o `segLen <= 1.2px`, altrimenti rampa graduale
- *     `[0..0.85]` sui segmenti > 1.2px per eliminare l'aspetto poligonale allo zoom senza alterare spigoli
+ *   - smoothness <= 0.005: 0 se `disableZeroSparseCurve` o `segLen <= 0.45px`, altrimenti rampa graduale
+ *     `[0..0.90]` sui segmenti > 0.45px per eliminare l'aspetto poligonale allo zoom senza alterare spigoli
  *   - > 0.005: `[0.04..1.0]` con rampa progressiva continua
  */
 export function computeCurveWeight(smoothness, segLen = 0, opts = null) {
   if (opts && opts.enableSplineCurves === false) return 0;
   const s = smoothness == null ? 0.5 : (smoothness < 0 ? 0 : (smoothness > 1 ? 1 : smoothness));
   let sparseFloor = 0;
-  if (!(opts && opts.disableZeroSparseCurve) && segLen > 1.2) {
-    const sparseT = Math.min(1, (segLen - 1.2) / 3.8);
-    sparseFloor = 0.85 * sparseT;
+  if (!(opts && opts.disableZeroSparseCurve) && segLen > 0.45) {
+    const sparseT = Math.min(1, (segLen - 0.45) / 2.35);
+    sparseFloor = 0.90 * sparseT;
   }
   if (s <= 0.005) return sparseFloor;
   const t = (s - 0.005) / 0.995;
@@ -407,7 +410,7 @@ export function computeCurveWeight(smoothness, segLen = 0, opts = null) {
  * Pre-calcola le tangenti Centripetal Catmull-Rom (α=0.5, Barry-Goldman) clampate
  * per il segmento `[p1, p2]`: matematicamente privo di loop e overshoot anche con
  * spaziature fortemente irregolari degli stili 60Hz/120Hz, e protegge gli spigoli netti
- * quando la curvatura automatica opera a `smoothness <= 0.005`.
+ * reale (>= 4px di corda) senza trasformare in spigoli il micro-tremolio di 1px.
  */
 export function prepareSegmentCurve(out, p0, p1, p2, p3, segLen, smoothness, opts = null) {
   const s = smoothness == null ? 0.5 : smoothness;
@@ -434,21 +437,31 @@ export function prepareSegmentCurve(out, p0, p1, p2, p3, segLen, smoothness, opt
   let w2 = w;
   if (s <= 0.005) {
     if (l01 > 1e-3) {
-      const cos1 = ((p1.x - p0.x) * dx + (p1.y - p0.y) * dy) / (l01 * segLen);
-      if (cos1 <= 0.35) {
-        w1 = 0;
-      } else if (cos1 < 0.72) {
-        const u = (cos1 - 0.35) / 0.37;
-        w1 *= u * u * (3 - 2 * u);
+      const legScale1 = Math.min(1, Math.max(0, (Math.min(l01, segLen) - 1.5) / 2.5));
+      if (legScale1 > 1e-4) {
+        const cos1 = ((p1.x - p0.x) * dx + (p1.y - p0.y) * dy) / (l01 * segLen);
+        let cornerFactor1 = 1;
+        if (cos1 <= 0.35) {
+          cornerFactor1 = 0;
+        } else if (cos1 < 0.72) {
+          const u = (cos1 - 0.35) / 0.37;
+          cornerFactor1 = u * u * (3 - 2 * u);
+        }
+        w1 *= 1 - legScale1 * (1 - cornerFactor1);
       }
     }
     if (l23 > 1e-3) {
-      const cos2 = (dx * (p3.x - p2.x) + dy * (p3.y - p2.y)) / (segLen * l23);
-      if (cos2 <= 0.35) {
-        w2 = 0;
-      } else if (cos2 < 0.72) {
-        const u = (cos2 - 0.35) / 0.37;
-        w2 *= u * u * (3 - 2 * u);
+      const legScale2 = Math.min(1, Math.max(0, (Math.min(segLen, l23) - 1.5) / 2.5));
+      if (legScale2 > 1e-4) {
+        const cos2 = (dx * (p3.x - p2.x) + dy * (p3.y - p2.y)) / (segLen * l23);
+        let cornerFactor2 = 1;
+        if (cos2 <= 0.35) {
+          cornerFactor2 = 0;
+        } else if (cos2 < 0.72) {
+          const u = (cos2 - 0.35) / 0.37;
+          cornerFactor2 = u * u * (3 - 2 * u);
+        }
+        w2 *= 1 - legScale2 * (1 - cornerFactor2);
       }
     }
     if (w1 <= 1e-6 && w2 <= 1e-6) {
