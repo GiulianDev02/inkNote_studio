@@ -69,6 +69,13 @@ export function prepareCloudStrokePayload(raw) {
   if (s.smoothingAlgorithm === 'auto' || s.smoothingAlgorithm === 'hybrid' || s.smoothingAlgorithm === 'gaussian' || s.smoothingAlgorithm === 'polynomial') {
     out.smoothingAlgorithm = s.smoothingAlgorithm;
   }
+  if (s.curveInterpolation === 'cardinal' || s.curveInterpolation === 'quadratic' || s.curveInterpolation === 'linear') {
+    out.curveInterpolation = s.curveInterpolation;
+    if (s.curveInterpolation === 'cardinal' && Number.isFinite(s.curveTension)) {
+      const clampedT = Math.max(0, Math.min(1, s.curveTension));
+      out.curveTension = Math.round(clampedT * 100) / 100;
+    }
+  }
   if (Number.isFinite(s.captureScale) && s.captureScale > 0 && s.captureScale !== 1) {
     out.captureScale = s.captureScale;
   }
@@ -290,6 +297,13 @@ export async function compressPageBundle(strokes, textBoxes = []) {
     if (s.smoothingAlgorithm === 'auto' || s.smoothingAlgorithm === 'hybrid' || s.smoothingAlgorithm === 'gaussian' || s.smoothingAlgorithm === 'polynomial') {
       metaObj.smoothingAlgorithm = s.smoothingAlgorithm;
     }
+    if (s.curveInterpolation === 'cardinal' || s.curveInterpolation === 'quadratic' || s.curveInterpolation === 'linear') {
+      metaObj.curveInterpolation = s.curveInterpolation;
+      if (s.curveInterpolation === 'cardinal' && Number.isFinite(s.curveTension)) {
+        const clampedT = Math.max(0, Math.min(1, s.curveTension));
+        metaObj.curveTension = Math.round(clampedT * 100) / 100;
+      }
+    }
     if (Number.isFinite(s.captureScale) && s.captureScale > 0 && s.captureScale !== 1) {
       metaObj.captureScale = s.captureScale;
     }
@@ -395,6 +409,13 @@ export async function decompressPageBundle(compressedBuf) {
     }
     if (meta.smoothingAlgorithm === 'auto' || meta.smoothingAlgorithm === 'hybrid' || meta.smoothingAlgorithm === 'gaussian' || meta.smoothingAlgorithm === 'polynomial') {
       strokeEntry.smoothingAlgorithm = meta.smoothingAlgorithm;
+    }
+    if (meta.curveInterpolation === 'cardinal' || meta.curveInterpolation === 'quadratic' || meta.curveInterpolation === 'linear') {
+      strokeEntry.curveInterpolation = meta.curveInterpolation;
+      if (meta.curveInterpolation === 'cardinal' && Number.isFinite(meta.curveTension)) {
+        const clampedT = Math.max(0, Math.min(1, meta.curveTension));
+        strokeEntry.curveTension = Math.round(clampedT * 100) / 100;
+      }
     }
     if (Number.isFinite(meta.captureScale) && meta.captureScale > 0 && meta.captureScale !== 1) {
       strokeEntry.captureScale = meta.captureScale;

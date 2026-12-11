@@ -343,13 +343,74 @@ export function getSelectionBBoxFromItems(strokes, textBoxes, pad = 0) {
   };
 }
 
+export const CURVE_INTERPOLATION_MODES = ['catmull-rom', 'cardinal', 'quadratic', 'linear'];
+export const DEFAULT_CURVE_INTERPOLATION = 'catmull-rom';
+export const DEFAULT_CURVE_TENSION = 0.5;
+
+export function normalizeCurveInterpolation(mode) {
+  if (mode === 'cardinal' || mode === 'quadratic' || mode === 'linear' || mode === 'catmull-rom') {
+    return mode;
+  }
+  return DEFAULT_CURVE_INTERPOLATION;
+}
+
+export function normalizeCurveTension(tension) {
+  const num = Number(tension);
+  if (!Number.isFinite(num)) return DEFAULT_CURVE_TENSION;
+  const clamped = num < 0 ? 0 : (num > 1 ? 1 : num);
+  return Math.round(clamped * 100) / 100;
+}
+
+/**
+ * Risolve le opzioni di interpolazione curve per un tratto:
+ *   - `opts?.curveInterpolation` ha priorità se specificato;
+ *   - altrimenti legge `stroke?.curveInterpolation` salvato sul tratto (retrocompatibile: assente = `'catmull-rom'`);
+ *   - mantiene supporto al flag globale legacy `enableSplineCurves === false` quando lo stroke non ha un metodo proprio.
+ */
+export function resolveStrokeCurveOpts(stroke, pipeCfg = null, opts = null) {
+  let mode;
+  if (opts && opts.curveInterpolation != null) {
+    mode = normalizeCurveInterpolation(opts.curveInterpolation);
+  } else if (opts && opts.enableSplineCurves === false && !(stroke && stroke.curveInterpolation != null)) {
+    mode = 'linear';
+  } else if (stroke && stroke.curveInterpolation != null) {
+    mode = normalizeCurveInterpolation(stroke.curveInterpolation);
+  } else if (pipeCfg && pipeCfg.enableSplineCurves === false) {
+    mode = 'linear';
+  } else {
+    mode = DEFAULT_CURVE_INTERPOLATION;
+  }
+
+  const rawTension = (opts && opts.curveTension != null)
+    ? opts.curveTension
+    : (stroke && stroke.curveTension != null ? stroke.curveTension : DEFAULT_CURVE_TENSION);
+  const curveTension = normalizeCurveTension(rawTension);
+
+  const captureScale = (opts && Number.isFinite(opts.captureScale) && opts.captureScale > 0)
+    ? opts.captureScale
+    : ((stroke && Number.isFinite(stroke.captureScale) && stroke.captureScale > 0) ? stroke.captureScale : 1.0);
+
+  return {
+    disableZeroSparseCurve: Boolean(stroke && stroke.isShape),
+    enableSplineCurves: mode !== 'linear',
+    curveInterpolation: mode,
+    curveTension,
+    captureScale
+  };
+}
+
+function _resolveCurveModeFromOpts(opts) {
+  if (opts && opts.enableSplineCurves === false) return 'linear';
+  return normalizeCurveInterpolation(opts && opts.curveInterpolation);
+}
+
 /**
  * Calcola il numero di suddivisioni geometriche per segmento:
- *   - se `opts?.enableSplineCurves === false` o `segLen <= 0.45px` -> 1 step (spezzata lineare pura)
+ *   - se `curveInterpolation === 'linear'` / `opts?.enableSplineCurves === false` / `segLen <= 0.45px` -> 1 step (spezzata lineare pura)
+ *   - `curveInterpolation === 'cardinal'` con tensione massima (`>= 0.995`) -> 1 step
  *   - smoothness <= 0.005 (0%):
- *     - se `opts?.disableZeroSparseCurve` (es. forme snappate / live) -> 1 step (1:1)
- *     - sui segmenti di scrittura libera (`segLen > 0.45px`) -> 2..6 suddivisioni Catmull-Rom
- *       così anche a 0% filtro e zoom elevato le curve restano continue e organiche
+ *     - se `opts?.disableZeroSparseCurve` (es. forme snappate) -> 1 step (1:1)
+ *     - sui segmenti di scrittura libera (`segLen > 0.45px`) -> 2..6 suddivisioni continue
  *   - smoothness > 0.005 e > 0.45px -> 2..10 step adattivi alla lunghezza
  */
 function _resolveZoomEffLen(segLen, opts) {
@@ -360,7 +421,11 @@ function _resolveZoomEffLen(segLen, opts) {
 }
 
 export function computeSegmentSteps(segLen, smoothness, opts = null) {
-  if (opts && opts.enableSplineCurves === false) return 1;
+  const mode = _resolveCurveModeFromOpts(opts);
+  if (mode === 'linear') return 1;
+  if (mode === 'cardinal' && normalizeCurveTension(opts && opts.curveTension) >= 0.995) {
+    return 1;
+  }
   const s = smoothness == null ? 0.5 : (smoothness < 0 ? 0 : (smoothness > 1 ? 1 : smoothness));
   const effLen = _resolveZoomEffLen(segLen, opts);
   if (effLen <= 0.45) return 1;
@@ -395,16 +460,33 @@ export function computePlatformSegmentSteps(segLen, smoothness, platform = 'desk
 }
 
 /**
- * Peso di curvatura Centripetal Catmull-Rom:
- *   - `opts?.enableSplineCurves === false` -> 0 (spezzata lineare)
- *   - smoothness <= 0.005: 0 se `disableZeroSparseCurve` o `effLen <= 0.45px`, altrimenti rampa graduale
- *     `[0..0.90]` sui segmenti > 0.45px su schermo per eliminare l'aspetto poligonale allo zoom senza alterare spigoli
- *   - > 0.005: `[0.04..1.0]` con rampa progressiva continua
+ * Peso di curvatura:
+ *   - `'linear'` / `opts?.enableSplineCurves === false` -> 0 (spezzata lineare)
+ *   - `'quadratic'` -> 1 sui segmenti attivi (`effLen > 0.45px` o `smoothness > 0.005`)
+ *   - `'cardinal'` -> `(1 - curveTension)` scalato su eventuale floor micro-segmento
+ *   - `'catmull-rom'` -> `[0..0.90]` sopra `0.45px` su schermo a 0%, `[0.04..1.0]` con slider > 0%
  */
 export function computeCurveWeight(smoothness, segLen = 0, opts = null) {
-  if (opts && opts.enableSplineCurves === false) return 0;
+  const mode = _resolveCurveModeFromOpts(opts);
+  if (mode === 'linear') return 0;
   const s = smoothness == null ? 0.5 : (smoothness < 0 ? 0 : (smoothness > 1 ? 1 : smoothness));
   const effLen = _resolveZoomEffLen(segLen, opts);
+  if (opts && opts.disableZeroSparseCurve && s <= 0.005) return 0;
+  if (mode === 'quadratic') {
+    if (s <= 0.005 && effLen <= 0.45) return 0;
+    return 1;
+  }
+  if (mode === 'cardinal') {
+    if (s <= 0.005 && effLen <= 0.45) return 0;
+    const slack = 1 - normalizeCurveTension(opts && opts.curveTension);
+    if (slack <= 0.005) return 0;
+    if (s <= 0.005 && effLen > 0.45) {
+      const sparseT = Math.min(1, (effLen - 0.45) / 2.35);
+      return slack * sparseT;
+    }
+    return slack;
+  }
+
   let sparseFloor = 0;
   if (!(opts && opts.disableZeroSparseCurve) && effLen > 0.45) {
     const sparseT = Math.min(1, (effLen - 0.45) / 2.35);
@@ -417,22 +499,29 @@ export function computeCurveWeight(smoothness, segLen = 0, opts = null) {
 }
 
 /**
- * Pre-calcola le tangenti Centripetal Catmull-Rom (α=0.5, Barry-Goldman) clampate
- * per il segmento `[p1, p2]`: matematicamente privo di loop e overshoot anche con
- * spaziature fortemente irregolari degli stili 60Hz/120Hz, e protegge gli spigoli netti
- * reali (>= 4.5px sullo schermo) senza trasformare in spigoli le curve di scrittura a qualsiasi zoom.
+ * Pre-calcola i coefficienti di interpolazione del segmento `[p1, p2]`:
+ *   - `'catmull-rom'`: Centripetal Catmull-Rom (α=0.5, Barry-Goldman) con protezione spigoli netti
+ *   - `'cardinal'`: Cardinal Spline con tensione configurabile (`0` morbida .. `1` tesa/lineare) normalizzata su corda
+ *   - `'quadratic'`: Bézier quadratica ai punti medi ($C^1$ continua tra i punti medi adiacenti)
+ *   - `'linear'`: spezzata lineare pura
  */
 export function prepareSegmentCurve(out, p0, p1, p2, p3, segLen, smoothness, opts = null) {
+  const mode = _resolveCurveModeFromOpts(opts);
   const s = smoothness == null ? 0.5 : smoothness;
-  if (segLen <= 1e-4) {
+  out.interpolation = mode;
+
+  if (segLen <= 1e-4 || mode === 'linear') {
     out.linear = true;
+    out.isQuad = false;
     return out;
   }
+
   const dx = p2.x - p1.x;
   const dy = p2.y - p1.y;
   const w = computeCurveWeight(s, segLen, opts);
   if (w <= 1e-6) {
     out.linear = true;
+    out.isQuad = false;
     out.m1x = dx;
     out.m1y = dy;
     out.m2x = dx;
@@ -440,6 +529,27 @@ export function prepareSegmentCurve(out, p0, p1, p2, p3, segLen, smoothness, opt
     return out;
   }
 
+  if (mode === 'quadratic') {
+    const startAtVertex = Boolean(
+      (opts && opts.quadStartAtVertex) ||
+      (Math.abs(p1.x - p0.x) <= 1e-4 && Math.abs(p1.y - p0.y) <= 1e-4)
+    );
+    const ax = startAtVertex ? p1.x : (p0.x + p1.x) * 0.5;
+    const ay = startAtVertex ? p1.y : (p0.y + p1.y) * 0.5;
+    const bx = (p1.x + p2.x) * 0.5;
+    const by = (p1.y + p2.y) * 0.5;
+    out.linear = false;
+    out.isQuad = true;
+    out.qx0 = ax;
+    out.qy0 = ay;
+    out.qcx = startAtVertex ? (ax + bx) * 0.5 : p1.x;
+    out.qcy = startAtVertex ? (ay + by) * 0.5 : p1.y;
+    out.qx1 = bx;
+    out.qy1 = by;
+    return out;
+  }
+
+  out.isQuad = false;
   const l01 = Math.hypot(p1.x - p0.x, p1.y - p0.y);
   const l23 = Math.hypot(p3.x - p2.x, p3.y - p2.y);
 
@@ -490,6 +600,44 @@ export function prepareSegmentCurve(out, p0, p1, p2, p3, segLen, smoothness, opt
   }
 
   out.linear = false;
+
+  if (mode === 'cardinal') {
+    // Cardinal spline normalizzata sul rapporto di corda: coincide con 0.5*s*(P2-P0)
+    // su spaziature uniformi ed evita overshoot/loop su spaziature fortemente asimmetriche.
+    let m1x = dx;
+    let m1y = dy;
+    if (l01 > 1e-3) {
+      const factor1 = segLen / Math.max(1e-4, l01 + segLen);
+      m1x = (p2.x - p0.x) * factor1;
+      m1y = (p2.y - p0.y) * factor1;
+    }
+    let m2x = dx;
+    let m2y = dy;
+    if (l23 > 1e-3) {
+      const factor2 = segLen / Math.max(1e-4, segLen + l23);
+      m2x = (p3.x - p1.x) * factor2;
+      m2y = (p3.y - p1.y) * factor2;
+    }
+    const maxMag = Math.max(0.5, segLen * 1.15);
+    const m1Len = Math.hypot(m1x, m1y);
+    if (m1Len > maxMag) {
+      const scale = maxMag / m1Len;
+      m1x *= scale;
+      m1y *= scale;
+    }
+    const m2Len = Math.hypot(m2x, m2y);
+    if (m2Len > maxMag) {
+      const scale = maxMag / m2Len;
+      m2x *= scale;
+      m2y *= scale;
+    }
+    out.m1x = dx + (m1x - dx) * w1;
+    out.m1y = dy + (m1y - dy) * w1;
+    out.m2x = dx + (m2x - dx) * w2;
+    out.m2y = dy + (m2y - dy) * w2;
+    return out;
+  }
+
   const d12 = Math.sqrt(Math.max(1e-4, segLen));
 
   let m1x = dx;
@@ -547,6 +695,15 @@ export function evalSegmentCurveInto(out, p1, p2, curve, t) {
     out.y = p1.y + (p2.y - p1.y) * t;
     return;
   }
+  if (curve.isQuad) {
+    const u = 1 - t;
+    const u2 = u * u;
+    const b = 2 * u * t;
+    const t2 = t * t;
+    out.x = u2 * curve.qx0 + b * curve.qcx + t2 * curve.qx1;
+    out.y = u2 * curve.qy0 + b * curve.qcy + t2 * curve.qy1;
+    return;
+  }
   const t2 = t * t;
   const t3 = t2 * t;
   const h00 = 2 * t3 - 3 * t2 + 1;
@@ -556,5 +713,6 @@ export function evalSegmentCurveInto(out, p1, p2, curve, t) {
   out.x = h00 * p1.x + h10 * curve.m1x + h01 * p2.x + h11 * curve.m2x;
   out.y = h00 * p1.y + h10 * curve.m1y + h01 * p2.y + h11 * curve.m2y;
 }
+
 
 

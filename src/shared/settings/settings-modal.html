@@ -291,13 +291,13 @@
 
         <div class="rounded-xl border border-slate-200 dark:border-slate-700/80 bg-slate-50/70 dark:bg-slate-800/40 p-3 space-y-2.5">
           <div>
-            <span class="block font-semibold text-slate-800 dark:text-slate-200">Moduli pipeline di scrittura (A/B test)</span>
+            <span class="block font-semibold text-slate-800 dark:text-slate-200">Moduli permanenti sui punti salvati</span>
             <span class="block text-[10px] text-slate-500 dark:text-slate-400 mt-0.5 leading-relaxed">
-              Attiva o disattiva singolarmente ogni stadio dell'inchiostro per valutarne l'effetto reale durante la scrittura e al rilascio.
+              Questi moduli filtrano, correggono o alleggeriscono direttamente le coordinate salvate sul foglio durante la scrittura o al sollevamento della penna.
             </span>
           </div>
 
-          <div class="space-y-2 pt-1 border-t border-slate-200/80 dark:border-slate-700/60">
+          <div class="space-y-2 pt-1.5 border-t border-slate-200/80 dark:border-slate-700/60">
             <label class="flex items-start gap-2.5 cursor-pointer">
               <input type="checkbox" id="settingPipeDedup" checked class="mt-0.5 shrink-0">
               <span>
@@ -371,30 +371,6 @@
             </label>
 
             <label class="flex items-start gap-2.5 cursor-pointer">
-              <input type="checkbox" id="settingPipePrediction" checked class="mt-0.5 shrink-0">
-              <span>
-                <span class="block font-medium text-slate-800 dark:text-slate-200">Predizione punta a schermo</span>
-                <span class="block text-[10px] text-slate-500 dark:text-slate-400">Anticipa graficamente i prossimi millimetri per ridurre la latenza percepita.</span>
-              </span>
-            </label>
-
-            <label class="flex items-start gap-2.5 cursor-pointer">
-              <input type="checkbox" id="settingPipeHoverPrediction" checked class="mt-0.5 shrink-0">
-              <span>
-                <span class="block font-medium text-slate-800 dark:text-slate-200">Predizione pre-contatto da hover</span>
-                <span class="block text-[10px] text-slate-500 dark:text-slate-400">Usa la traiettoria in avvicinamento prima del tocco per anticipare l'attacco (solo anteprima, mai salvata nel tratto).</span>
-              </span>
-            </label>
-
-            <label class="flex items-start gap-2.5 cursor-pointer">
-              <input type="checkbox" id="settingPipeSplineCurves" checked class="mt-0.5 shrink-0">
-              <span>
-                <span class="block font-medium text-slate-800 dark:text-slate-200">Curve spline continue</span>
-                <span class="block text-[10px] text-slate-500 dark:text-slate-400">Sostituisce i segmenti dritti tra i punti con curve organiche anche a 0% filtro.</span>
-              </span>
-            </label>
-
-            <label class="flex items-start gap-2.5 cursor-pointer">
               <input type="checkbox" id="settingPipePostSmooth" checked class="mt-0.5 shrink-0">
               <span>
                 <span class="block font-medium text-slate-800 dark:text-slate-200">Arrotondamento post-tratto</span>
@@ -409,6 +385,61 @@
                 <span class="block text-[10px] text-slate-500 dark:text-slate-400">Riduce i punti superflui sui tratti dritti dopo il rilascio preservando curve, pressione e angoli.</span>
               </span>
             </label>
+          </div>
+        </div>
+
+        <div class="rounded-xl border border-indigo-200/80 dark:border-indigo-900/50 bg-indigo-50/40 dark:bg-indigo-950/20 p-3 space-y-2.5">
+          <div>
+            <span class="block font-semibold text-slate-800 dark:text-slate-200">Rendering curve e anteprima (solo visualizzazione)</span>
+            <span class="block text-[10px] text-slate-500 dark:text-slate-400 mt-0.5 leading-relaxed">
+              Controlla solo come i punti vengono uniti e disegnati a schermo senza alterarne le coordinate. Lo stile scelto viene salvato su ogni nuovo tratto, lasciando invariati i quaderni precedenti.
+            </span>
+          </div>
+
+          <div class="space-y-2.5 pt-1.5 border-t border-indigo-200/60 dark:border-indigo-900/40">
+            <div>
+              <label for="curveInterpolationSelect" class="block font-medium text-slate-800 dark:text-slate-200 mb-1">
+                Interpolazione curve (nuovi tratti)
+              </label>
+              <select id="curveInterpolationSelect"
+                      class="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-2.5 py-1.5 text-xs font-medium text-slate-800 dark:text-slate-100">
+                <option value="catmull-rom">Catmull-Rom centripeta (Predefinito)</option>
+                <option value="cardinal">Cardinal Spline (Tensione regolabile)</option>
+                <option value="quadratic">Quadratica morbida (Punti medi)</option>
+                <option value="linear">Lineare (Spezzata pura)</option>
+              </select>
+              <p class="text-[10px] text-slate-500 dark:text-slate-400 mt-1">
+                Catmull-Rom passa per tutti i punti evitando loop; Cardinal regola la curvatura; Quadratica ammorbidisce gli angoli; Lineare unisce con segmenti dritti.
+              </p>
+            </div>
+
+            <div id="curveTensionRow" class="hidden pt-1">
+              <label for="curveTensionSlider" class="flex items-center justify-between font-medium text-slate-800 dark:text-slate-200 mb-1">
+                <span>Tensione Cardinal</span>
+                <span id="curveTensionValue" class="text-indigo-600 dark:text-indigo-400 tabular-nums font-semibold">50%</span>
+              </label>
+              <input type="range" id="curveTensionSlider" min="0" max="100" value="50"
+                     class="w-full cursor-pointer" style="touch-action: pan-y;">
+              <p class="text-[10px] text-slate-500 dark:text-slate-400 mt-0.5">0% = curva ampia e morbida · 50% = naturale · 100% = segmenti dritti</p>
+            </div>
+
+            <div class="space-y-2 pt-1.5 border-t border-indigo-200/60 dark:border-indigo-900/40">
+              <label class="flex items-start gap-2.5 cursor-pointer">
+                <input type="checkbox" id="settingPipePrediction" checked class="mt-0.5 shrink-0">
+                <span>
+                  <span class="block font-medium text-slate-800 dark:text-slate-200">Predizione punta a schermo</span>
+                  <span class="block text-[10px] text-slate-500 dark:text-slate-400">Anticipa graficamente i prossimi millimetri per ridurre la latenza percepita (solo anteprima).</span>
+                </span>
+              </label>
+
+              <label class="flex items-start gap-2.5 cursor-pointer">
+                <input type="checkbox" id="settingPipeHoverPrediction" checked class="mt-0.5 shrink-0">
+                <span>
+                  <span class="block font-medium text-slate-800 dark:text-slate-200">Predizione pre-contatto da hover</span>
+                  <span class="block text-[10px] text-slate-500 dark:text-slate-400">Usa la traiettoria in avvicinamento prima del tocco per anticipare l'attacco (solo anteprima, mai salvata).</span>
+                </span>
+              </label>
+            </div>
           </div>
         </div>
       </div>

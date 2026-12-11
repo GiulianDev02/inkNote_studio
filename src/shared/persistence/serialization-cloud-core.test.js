@@ -357,20 +357,37 @@ test('compressPageData and decompressPageData roundtrip optional per-stroke smoo
     style: 'solid',
     smoothing: 0.45,
     smoothingAlgorithm: 'auto',
+    curveInterpolation: 'cardinal',
+    curveTension: 0.25,
     points: [
       { x: 15, y: 25, pressure: 0.4, tiltX: 0, tiltY: 0, speed: 1, pointerType: 'pen' },
       { x: 45, y: 65, pressure: 0.6, tiltX: 0, tiltY: 0, speed: 1.5, pointerType: 'pen' }
     ]
   }));
 
-  const compressed = await compressPageData([sWithSmooth, sWithoutSmooth, sAutoSmooth]);
+  const sLinear = prepareCloudStrokePayload(packStroke({
+    tool: 'pen',
+    color: '#0f172a',
+    size: 3,
+    opacity: 1,
+    style: 'solid',
+    curveInterpolation: 'linear',
+    curveTension: 0.2,
+    points: [
+      { x: 10, y: 10, pressure: 0.5, tiltX: 0, tiltY: 0, speed: 1, pointerType: 'pen' },
+      { x: 30, y: 40, pressure: 0.5, tiltX: 0, tiltY: 0, speed: 1, pointerType: 'pen' }
+    ]
+  }));
+
+  const compressed = await compressPageData([sWithSmooth, sWithoutSmooth, sAutoSmooth, sLinear]);
   const restored = await decompressPageData(compressed.buffer);
-  assert.equal(restored.length, 3);
+  assert.equal(restored.length, 4);
   assert.equal(restored[0].smoothing, 0.72);
   assert.equal(restored[0].smoothingAlgorithm, 'polynomial');
   assert.equal(restored[0].captureScale, 0.5);
   assert.equal(restored[0].widthScale, 0.25);
   assert.equal(restored[0].postBaked, true);
+  assert.equal(restored[0].curveInterpolation, undefined);
   assert.equal(unpackStroke(restored[0]).widthScale, 0.25);
   assert.equal(unpackStroke(restored[0]).postBaked, true);
   assert.equal(restored[0].isShape, true);
@@ -378,16 +395,25 @@ test('compressPageData and decompressPageData roundtrip optional per-stroke smoo
   assert.equal(restored[1].smoothingAlgorithm, undefined);
   assert.equal(restored[1].widthScale, undefined);
   assert.equal(restored[1].postBaked, undefined);
+  assert.equal(restored[1].curveInterpolation, undefined);
   assert.equal(unpackStroke(restored[1]).postBaked, undefined);
   assert.equal(restored[1].isShape, undefined);
   assert.equal(restored[2].smoothing, 0.45);
   assert.equal(restored[2].smoothingAlgorithm, 'auto');
+  assert.equal(restored[2].curveInterpolation, 'cardinal');
+  assert.equal(restored[2].curveTension, 0.25);
+  assert.equal(unpackStroke(restored[2]).curveInterpolation, 'cardinal');
+  assert.equal(unpackStroke(restored[2]).curveTension, 0.25);
   assert.equal(restored[2].postBaked, undefined);
+  assert.equal(restored[3].curveInterpolation, 'linear');
+  assert.equal(restored[3].curveTension, undefined);
 
-  const bundle = await compressPageBundle([sWithSmooth, sWithoutSmooth], []);
+  const bundle = await compressPageBundle([sWithSmooth, sWithoutSmooth, sAutoSmooth], []);
   const restoredBundle = await decompressPageBundle(bundle.buffer);
   assert.equal(restoredBundle.strokes[0].postBaked, true);
   assert.equal(restoredBundle.strokes[1].postBaked, undefined);
+  assert.equal(restoredBundle.strokes[2].curveInterpolation, 'cardinal');
+  assert.equal(restoredBundle.strokes[2].curveTension, 0.25);
 });
 
 test('measureFirestorePagePayload flags near-limit and single-doc overflow for bytes and base64', () => {

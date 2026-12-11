@@ -622,7 +622,10 @@ export function fillContinuousBatchRibbon(targetCtx, pts, firstSegEnd, n, widthS
         _pushSpineNode(p2.x, p2.y, Math.max(minR, w2 * 0.5), spineMinDistSq);
         continue;
       }
-      prepareSegmentCurve(_ribbonSegCurve, p0, p1, p2, p3, segLen, smoothness, opts);
+      const segOpts = (i === startIdx + 1 && startIdx > 0 && opts && opts.curveInterpolation === 'quadratic')
+        ? { ...opts, quadStartAtVertex: true }
+        : opts;
+      prepareSegmentCurve(_ribbonSegCurve, p0, p1, p2, p3, segLen, smoothness, segOpts);
       for (let s = 0; s < steps; s++) {
         const t1 = (s + 1) / steps;
         const wb = w1 + (w2 - w1) * t1;

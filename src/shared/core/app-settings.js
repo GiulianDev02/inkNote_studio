@@ -23,6 +23,12 @@ import {
   DEFAULT_INK_PIPELINE_CONFIG,
   normalizeInkPipelineConfig
 } from '../../notebook/ink-engine/pipeline-config.js';
+import {
+  DEFAULT_CURVE_INTERPOLATION,
+  DEFAULT_CURVE_TENSION,
+  normalizeCurveInterpolation,
+  normalizeCurveTension
+} from '../../notebook/render/stroke-geometry.js';
 
 const STORAGE_KEY = 'inknote_settings';
 
@@ -51,6 +57,8 @@ export const DEFAULT_SETTINGS = {
   showPenCursor: true,
   screenConstantWidth: false,
   delegatedInk: false,
+  curveInterpolation: DEFAULT_CURVE_INTERPOLATION,
+  curveTension: DEFAULT_CURVE_TENSION,
   autoHideDock: false,
   inkPipeline: { ...DEFAULT_INK_PIPELINE_CONFIG },
 
@@ -149,6 +157,8 @@ function _normalizeSettings(raw) {
   out.showPenCursor = out.showPenCursor !== false;
   out.screenConstantWidth = !!out.screenConstantWidth;
   out.delegatedInk = !!out.delegatedInk;
+  out.curveInterpolation = normalizeCurveInterpolation(out.curveInterpolation);
+  out.curveTension = normalizeCurveTension(out.curveTension);
   out.adaptivePressure = out.adaptivePressure !== false;
   out.inkPipeline = normalizeInkPipelineConfig(out.inkPipeline);
 

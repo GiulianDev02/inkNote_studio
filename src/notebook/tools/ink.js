@@ -72,6 +72,11 @@ import {
   shouldSuspendPredictionForLazyString
 } from './filters/live-stabilizer.js';
 import { getInkPipelineConfig } from '../ink-engine/pipeline-config.js';
+import {
+  DEFAULT_CURVE_INTERPOLATION,
+  normalizeCurveInterpolation,
+  normalizeCurveTension
+} from '../render/stroke-geometry.js';
 import { capturePointerEventBatchToBuffer } from '../ink-engine/input-buffer.js';
 import { copyRawAnchorPoint } from '../ink-engine/preprocess.js';
 import { createLiveFilter } from '../ink-engine/live-filter.js';
@@ -246,6 +251,11 @@ export function beginInkStroke(point, pageData = null, rawEvent = null) {
     committedPoints: screenPoints || points
   });
 
+  const curveInterpolation = normalizeCurveInterpolation(state.settings?.curveInterpolation);
+  const curveTension = curveInterpolation === 'cardinal'
+    ? normalizeCurveTension(state.settings?.curveTension)
+    : undefined;
+
   state.currentStroke = {
     tool: state.activeTool,
     color: state.currentColor,
@@ -257,6 +267,8 @@ export function beginInkStroke(point, pageData = null, rawEvent = null) {
     pressureSmoothing: state.pressureSmoothing ?? 0,
     smoothing: state.smoothing,
     smoothingAlgorithm: state.smoothingAlgorithm || 'auto',
+    ...(curveInterpolation !== DEFAULT_CURVE_INTERPOLATION ? { curveInterpolation } : {}),
+    ...(curveTension !== undefined ? { curveTension } : {}),
     captureScale,
     ...(widthScale !== undefined ? { widthScale } : {}),
     inkParams: cloneInkParams(startInkParams),

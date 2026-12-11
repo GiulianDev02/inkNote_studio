@@ -18,7 +18,10 @@ import {
   computePlatformSegmentSteps,
   computeCurveWeight,
   prepareSegmentCurve,
-  evalSegmentCurveInto
+  evalSegmentCurveInto,
+  normalizeCurveInterpolation,
+  normalizeCurveTension,
+  resolveStrokeCurveOpts
 } from './stroke-geometry.js';
 import {
   buildContinuousInkRibbonGeometry,
@@ -447,7 +450,73 @@ describe('stroke-geometry: broad-phase polygon & selection bbox', () => {
     prepareSegmentCurve(cCurve, { x: 0, y: 1.0 }, { x: 0.4, y: 0 }, { x: 0.8, y: 0 }, { x: 1.2, y: 1.0 }, 0.4, 0, { captureScale: 4.0 });
     assert.equal(cCurve.linear, false);
   });
+
+  it('supports catmull-rom, cardinal (with configurable tension), quadratic midpoint, and linear modes independently', () => {
+    assert.equal(normalizeCurveInterpolation('cardinal'), 'cardinal');
+    assert.equal(normalizeCurveInterpolation('quadratic'), 'quadratic');
+    assert.equal(normalizeCurveInterpolation('linear'), 'linear');
+    assert.equal(normalizeCurveInterpolation('unknown'), 'catmull-rom');
+    assert.equal(normalizeCurveTension(-0.4), 0);
+    assert.equal(normalizeCurveTension(1.8), 1);
+    assert.equal(normalizeCurveTension('bad'), 0.5);
+
+    const legacyStroke = { tool: 'pen', points: [] };
+    assert.equal(resolveStrokeCurveOpts(legacyStroke).curveInterpolation, 'catmull-rom');
+    assert.equal(resolveStrokeCurveOpts({ ...legacyStroke, curveInterpolation: 'cardinal', curveTension: 0.2 }).curveTension, 0.2);
+    assert.equal(resolveStrokeCurveOpts({ ...legacyStroke, curveInterpolation: 'linear' }).enableSplineCurves, false);
+
+    // Linear mode: 1 step and weight 0 even with smoothing=1
+    assert.equal(computeSegmentSteps(24, 1.0, { curveInterpolation: 'linear' }), 1);
+    assert.equal(computeCurveWeight(1.0, 24, { curveInterpolation: 'linear' }), 0);
+
+    // Cardinal spline: tension=0 -> wider arch, tension=0.5 -> moderate arch, tension=1 -> pure linear
+    const cp0 = { x: 0, y: 20 };
+    const cp1 = { x: 20, y: 0 };
+    const cp2 = { x: 40, y: 0 };
+    const cp3 = { x: 60, y: 20 };
+    const curve = {};
+    const out = {};
+
+    prepareSegmentCurve(curve, cp0, cp1, cp2, cp3, 20, 0.5, { curveInterpolation: 'cardinal', curveTension: 0 });
+    assert.equal(curve.linear, false);
+    evalSegmentCurveInto(out, cp1, cp2, curve, 0.5);
+    const wideArchY = out.y;
+
+    prepareSegmentCurve(curve, cp0, cp1, cp2, cp3, 20, 0.5, { curveInterpolation: 'cardinal', curveTension: 0.65 });
+    evalSegmentCurveInto(out, cp1, cp2, curve, 0.5);
+    const tightArchY = out.y;
+    assert.ok(wideArchY < tightArchY && tightArchY < 0, `cardinal tension controls arch depth (wide=${wideArchY}, tight=${tightArchY})`);
+
+    assert.equal(computeSegmentSteps(20, 0.5, { curveInterpolation: 'cardinal', curveTension: 1 }), 1);
+    prepareSegmentCurve(curve, cp0, cp1, cp2, cp3, 20, 0.5, { curveInterpolation: 'cardinal', curveTension: 1 });
+    assert.equal(curve.linear, true);
+
+    // Quadratic midpoint spline: segment 1..2 starts at p1 (when p0===p1) and ends at mid(p1,p2); segment 2..3 joins C1 at mid(p1,p2) -> mid(p2,p3)
+    const qCurve1 = {};
+    const qCurve2 = {};
+    const qPts = [
+      { x: 0, y: 0 },
+      { x: 40, y: 0 },
+      { x: 40, y: 40 }
+    ];
+    prepareSegmentCurve(qCurve1, qPts[0], qPts[0], qPts[1], qPts[2], 40, 0, { curveInterpolation: 'quadratic' });
+    prepareSegmentCurve(qCurve2, qPts[0], qPts[1], qPts[2], qPts[2], 40, 0, { curveInterpolation: 'quadratic' });
+    const qEnd1 = {};
+    const qStart2 = {};
+    const qMid2 = {};
+    const qEnd2 = {};
+    evalSegmentCurveInto(qEnd1, qPts[0], qPts[1], qCurve1, 1);
+    evalSegmentCurveInto(qStart2, qPts[1], qPts[2], qCurve2, 0);
+    evalSegmentCurveInto(qMid2, qPts[1], qPts[2], qCurve2, 0.5);
+    evalSegmentCurveInto(qEnd2, qPts[1], qPts[2], qCurve2, 1);
+    assert.deepEqual(qEnd1, { x: 20, y: 0 });
+    assert.deepEqual(qStart2, { x: 20, y: 0 });
+    assert.equal(qMid2.x, 35);
+    assert.equal(qMid2.y, 5);
+    assert.deepEqual(qEnd2, { x: 40, y: 20 });
+  });
 });
+
 
 
 

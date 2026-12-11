@@ -400,7 +400,9 @@ function _buildPencilSpineSoA(pts, widths, fromIdx, toIdx, smoothness, opts = nu
   _pSpineLen = 0;
   const caps = opts?.caps || getPenCapabilities();
   const plat = opts?.platformFamily || state.platform?.family;
-  for (let i = Math.max(1, fromIdx); i <= toIdx; i++) {
+  const startAt = Math.max(1, fromIdx);
+  let lastSegUsedQuad = false;
+  for (let i = startAt; i <= toIdx; i++) {
     const p0 = pts[i >= 2 ? i - 2 : 0];
     const p1 = pts[i - 1];
     const p2 = pts[i];
@@ -416,10 +418,15 @@ function _buildPencilSpineSoA(pts, widths, fromIdx, toIdx, smoothness, opts = nu
       _pushPSpine(p1.x, p1.y, w1, pr1, t1Norm);
     }
     if (steps === 1) {
+      lastSegUsedQuad = false;
       _pushPSpine(p2.x, p2.y, w2, pr2, t2Norm);
       continue;
     }
-    prepareSegmentCurve(_pencilSegCurve, p0, p1, p2, p3, segLen, smoothness, opts);
+    const segOpts = (i === startAt && startAt > 1 && opts && opts.curveInterpolation === 'quadratic')
+      ? { ...opts, quadStartAtVertex: true }
+      : opts;
+    prepareSegmentCurve(_pencilSegCurve, p0, p1, p2, p3, segLen, smoothness, segOpts);
+    lastSegUsedQuad = Boolean(!_pencilSegCurve.linear && _pencilSegCurve.isQuad);
     for (let s = 0; s < steps; s++) {
       const f = (s + 1) / steps;
       evalSegmentCurveInto(_pencilPtB, p1, p2, _pencilSegCurve, f);
@@ -432,18 +439,28 @@ function _buildPencilSpineSoA(pts, widths, fromIdx, toIdx, smoothness, opts = nu
       );
     }
   }
+  if (lastSegUsedQuad && _pSpineLen > 0 && toIdx < pts.length) {
+    const endP = pts[toIdx];
+    if (fastHypot(endP.x - _pSpineX[_pSpineLen - 1], endP.y - _pSpineY[_pSpineLen - 1]) > 0.02) {
+      const prEnd = endP.pressure != null ? endP.pressure : 0.5;
+      const tEndNorm = (!endP.tiltX && !endP.tiltY) ? 0 : computeTiltNorm(endP);
+      _pushPSpine(endP.x, endP.y, widths[toIdx], prEnd, tEndNorm);
+    }
+  }
   return _pSpineLen;
 }
 
-export function renderPencilIncrementalSegment(ctx, stroke, pts, batchWidths, firstSegEnd, n, smoothness, resolvedColor) {
+export function renderPencilIncrementalSegment(ctx, stroke, pts, batchWidths, firstSegEnd, n, smoothness, resolvedColor, opts = null) {
   const cs = (stroke && Number.isFinite(stroke.captureScale) && stroke.captureScale > 0)
     ? stroke.captureScale
     : 1.0;
   const ws = (stroke && Number.isFinite(stroke.widthScale) && stroke.widthScale > 0 && stroke.widthScale < 1)
     ? stroke.widthScale
     : 1.0;
+  const curveMode = opts?.curveInterpolation || stroke?.curveInterpolation || 'catmull-rom';
   const m = _buildPencilSpineSoA(pts, batchWidths, firstSegEnd, n - 1, smoothness, {
-    disableZeroSparseCurve: true,
+    ...(opts || {}),
+    disableZeroSparseCurve: curveMode === 'catmull-rom',
     captureScale: cs
   });
   if (m === 0) return;

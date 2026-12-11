@@ -65,11 +65,23 @@ function _normalizeStrokeSmoothingAlgo(algo) {
   return (algo === 'auto' || algo === 'hybrid' || algo === 'gaussian' || algo === 'polynomial') ? algo : undefined;
 }
 
+function _normalizeStrokeCurveInterpolation(mode) {
+  return (mode === 'cardinal' || mode === 'quadratic' || mode === 'linear') ? mode : undefined;
+}
+
+function _normalizeStrokeCurveTension(mode, tension) {
+  if (mode !== 'cardinal' || !Number.isFinite(tension)) return undefined;
+  const clamped = tension < 0 ? 0 : (tension > 1 ? 1 : tension);
+  return Math.round(clamped * 100) / 100;
+}
+
 export function packStroke(s) {
   if (!s) return s;
   const inkParams = _cloneInkParamsOptional(s.inkParams);
   const smoothing = Number.isFinite(s.smoothing) ? s.smoothing : undefined;
   const smoothingAlgorithm = _normalizeStrokeSmoothingAlgo(s.smoothingAlgorithm);
+  const curveInterpolation = _normalizeStrokeCurveInterpolation(s.curveInterpolation);
+  const curveTension = _normalizeStrokeCurveTension(curveInterpolation, s.curveTension);
   const captureScale = (Number.isFinite(s.captureScale) && s.captureScale > 0 && s.captureScale !== 1)
     ? s.captureScale
     : undefined;
@@ -88,6 +100,8 @@ export function packStroke(s) {
     };
     if (smoothing !== undefined) out.smoothing = smoothing;
     if (smoothingAlgorithm !== undefined) out.smoothingAlgorithm = smoothingAlgorithm;
+    if (curveInterpolation !== undefined) out.curveInterpolation = curveInterpolation;
+    if (curveTension !== undefined) out.curveTension = curveTension;
     if (captureScale !== undefined) out.captureScale = captureScale;
     if (widthScale !== undefined) out.widthScale = widthScale;
     if (s.isShape) out.isShape = true;
@@ -111,6 +125,8 @@ export function packStroke(s) {
       cached.style === style &&
       cached.smoothing === smoothing &&
       cached.smoothingAlgorithm === smoothingAlgorithm &&
+      cached.curveInterpolation === curveInterpolation &&
+      cached.curveTension === curveTension &&
       cached.captureScale === captureScale &&
       cached.widthScale === widthScale &&
       Boolean(cached.isShape) === isShape &&
@@ -142,6 +158,8 @@ export function packStroke(s) {
   };
   if (smoothing !== undefined) packed.smoothing = smoothing;
   if (smoothingAlgorithm !== undefined) packed.smoothingAlgorithm = smoothingAlgorithm;
+  if (curveInterpolation !== undefined) packed.curveInterpolation = curveInterpolation;
+  if (curveTension !== undefined) packed.curveTension = curveTension;
   if (captureScale !== undefined) packed.captureScale = captureScale;
   if (widthScale !== undefined) packed.widthScale = widthScale;
   if (isShape) packed.isShape = true;
@@ -170,6 +188,8 @@ export function unpackStroke(s) {
   const inkParams = _cloneInkParamsOptional(s.inkParams);
   const smoothing = Number.isFinite(s.smoothing) ? s.smoothing : undefined;
   const smoothingAlgorithm = _normalizeStrokeSmoothingAlgo(s.smoothingAlgorithm);
+  const curveInterpolation = _normalizeStrokeCurveInterpolation(s.curveInterpolation);
+  const curveTension = _normalizeStrokeCurveTension(curveInterpolation, s.curveTension);
   const captureScale = (Number.isFinite(s.captureScale) && s.captureScale > 0 && s.captureScale !== 1)
     ? s.captureScale
     : undefined;
@@ -181,6 +201,8 @@ export function unpackStroke(s) {
     const out = { tool: s.tool, color, size: s.size, opacity, style, points: s.points };
     if (smoothing !== undefined) out.smoothing = smoothing;
     if (smoothingAlgorithm !== undefined) out.smoothingAlgorithm = smoothingAlgorithm;
+    if (curveInterpolation !== undefined) out.curveInterpolation = curveInterpolation;
+    if (curveTension !== undefined) out.curveTension = curveTension;
     if (captureScale !== undefined) out.captureScale = captureScale;
     if (widthScale !== undefined) out.widthScale = widthScale;
     if (s.isShape) out.isShape = true;
@@ -208,6 +230,8 @@ export function unpackStroke(s) {
   const out = { tool: s.tool, color, size: s.size, opacity, style, points: pts };
   if (smoothing !== undefined) out.smoothing = smoothing;
   if (smoothingAlgorithm !== undefined) out.smoothingAlgorithm = smoothingAlgorithm;
+  if (curveInterpolation !== undefined) out.curveInterpolation = curveInterpolation;
+  if (curveTension !== undefined) out.curveTension = curveTension;
   if (captureScale !== undefined) out.captureScale = captureScale;
   if (widthScale !== undefined) out.widthScale = widthScale;
   if (s.postBaked) out.postBaked = true;
@@ -224,6 +248,8 @@ export function unpackStroke(s) {
   };
   if (smoothing !== undefined) packedRef.smoothing = smoothing;
   if (smoothingAlgorithm !== undefined) packedRef.smoothingAlgorithm = smoothingAlgorithm;
+  if (curveInterpolation !== undefined) packedRef.curveInterpolation = curveInterpolation;
+  if (curveTension !== undefined) packedRef.curveTension = curveTension;
   if (captureScale !== undefined) packedRef.captureScale = captureScale;
   if (widthScale !== undefined) packedRef.widthScale = widthScale;
   if (s.postBaked) packedRef.postBaked = true;

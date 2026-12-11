@@ -14,6 +14,7 @@ import {
   renderStrokeDot,
   invalidateStrokeLiveWidths
 } from '../render/stroke-renderer.js';
+import { resolveStrokeCurveOpts } from '../render/stroke-geometry.js';
 import {
   markOverlayDirty,
   shouldRebaseAfterInitialDot,
@@ -403,7 +404,7 @@ function _flushOverlayForActiveStroke(pageData, drawnIdx) {
       stroke.tool !== 'highlighter' &&
       (!stroke.style || stroke.style === 'solid') &&
       !stroke.isShape &&
-      getInkPipelineConfig().enableSplineCurves !== false;
+      resolveStrokeCurveOpts(stroke, getInkPipelineConfig()).enableSplineCurves;
     if (stroke._needsOverlayRebase || stroke._initialDotDirty || canLiveSplineRebase) {
       stroke._needsOverlayRebase = false;
       stroke._initialDotDirty = false;

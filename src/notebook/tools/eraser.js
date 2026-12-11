@@ -185,6 +185,12 @@ function cloneStrokeSegment(stroke, points) {
     ...(stroke.style !== undefined ? { style: stroke.style } : {}),
     ...(Number.isFinite(stroke.smoothing) ? { smoothing: stroke.smoothing } : {}),
     ...(stroke.smoothingAlgorithm !== undefined ? { smoothingAlgorithm: stroke.smoothingAlgorithm } : {}),
+    ...(stroke.curveInterpolation && stroke.curveInterpolation !== 'catmull-rom'
+      ? { curveInterpolation: stroke.curveInterpolation }
+      : {}),
+    ...(stroke.curveInterpolation === 'cardinal' && Number.isFinite(stroke.curveTension)
+      ? { curveTension: stroke.curveTension }
+      : {}),
     ...(Number.isFinite(stroke.captureScale) ? { captureScale: stroke.captureScale } : {}),
     ...(Number.isFinite(stroke.widthScale) && stroke.widthScale > 0 && stroke.widthScale !== 1
       ? { widthScale: stroke.widthScale }

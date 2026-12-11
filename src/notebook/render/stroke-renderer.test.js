@@ -450,4 +450,49 @@ describe('dynamic exit taper on fountain pen strokes', () => {
     assert.ok(Math.abs(ratio - 0.25) < 0.04, `expected widthScale=0.25 ratio ~0.25, got ${ratio}`);
     assert.ok(zoomedRes.minRenderWidth < normalRes.minRenderWidth);
   });
+
+  it('renders mixed strokes independently using each stroke curveInterpolation setting', () => {
+    const pts = [
+      { x: 20, y: 20, pressure: 0.5, speed: 2.0, pointerType: 'pen' },
+      { x: 55, y: 20, pressure: 0.5, speed: 2.0, pointerType: 'pen' },
+      { x: 55, y: 55, pressure: 0.5, speed: 2.0, pointerType: 'pen' },
+      { x: 90, y: 55, pressure: 0.5, speed: 2.0, pointerType: 'pen' }
+    ];
+    const renderMode = (extra = {}) => {
+      const paths = [];
+      let current = null;
+      const ctx = {
+        save() {},
+        restore() {},
+        setTransform() {},
+        setLineDash() {},
+        getTransform() { return { a: 1, b: 0 }; },
+        beginPath() { current = []; paths.push(current); },
+        moveTo(x, y) { current.push({ op: 'M', x, y }); },
+        lineTo(x, y) { current.push({ op: 'L', x, y }); },
+        arc(x, y, r) { current.push({ op: 'A', x, y, r }); },
+        closePath() { current.push({ op: 'Z' }); },
+        fill() {}
+      };
+      renderFullStroke(ctx, {
+        tool: 'marker',
+        color: '#000000',
+        size: 4,
+        smoothing: 0,
+        points: pts.map((p) => ({ ...p })),
+        ...extra
+      }, false, null, { platformFamily: 'desktop', defaultSmoothing: 0 });
+      return paths[0] || [];
+    };
+
+    const linearOps = renderMode({ curveInterpolation: 'linear' });
+    const quadOps = renderMode({ curveInterpolation: 'quadratic' });
+    const cardinalOps = renderMode({ curveInterpolation: 'cardinal', curveTension: 0.2 });
+
+    assert.ok(quadOps.length > linearOps.length, 'quadratic midpoint must subdivide corners smoothly vs linear');
+    assert.ok(cardinalOps.length > linearOps.length, 'cardinal spline must subdivide vs linear');
+    // Verify endpoint p[n-1] (90, 55) cap is centered around final vertex even in quadratic midpoint mode
+    const hasEndpointCap = quadOps.some((o) => o.x != null && Math.abs(o.x - 90) <= 6 && Math.abs(o.y - 55) <= 6);
+    assert.equal(hasEndpointCap, true);
+  });
 });

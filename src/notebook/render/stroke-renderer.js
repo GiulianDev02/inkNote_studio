@@ -12,7 +12,8 @@ import {
   setNonEnumerable,
   computePlatformSegmentSteps,
   prepareSegmentCurve,
-  evalSegmentCurveInto
+  evalSegmentCurveInto,
+  resolveStrokeCurveOpts
 } from './stroke-geometry.js';
 import {
   getPostSmoothedStrokePoints,
@@ -716,15 +717,7 @@ export function renderFullStroke(ctx, stroke, forceTargetDark, overrideColor = n
   const rn = renderPts.length;
 
   const pipeCfg = getInkPipelineConfig();
-  const enableSplineCurves = opts?.enableSplineCurves != null
-    ? Boolean(opts.enableSplineCurves)
-    : pipeCfg.enableSplineCurves;
-  const captureScale = _resolveCaptureScale(stroke);
-  const curveOpts = {
-    disableZeroSparseCurve: Boolean(stroke.isShape),
-    enableSplineCurves,
-    captureScale
-  };
+  const curveOpts = resolveStrokeCurveOpts(stroke, pipeCfg, opts);
 
   if (stroke.tool === 'pencil' && !overrideColor) {
     _renderPencilGraphiteStroke(
@@ -738,9 +731,7 @@ export function renderFullStroke(ctx, stroke, forceTargetDark, overrideColor = n
       {
         platformFamily,
         caps: renderCaps,
-        disableZeroSparseCurve: Boolean(stroke.isShape),
-        enableSplineCurves,
-        captureScale
+        ...curveOpts
       }
     );
     return;
@@ -819,6 +810,10 @@ export function renderFullStroke(ctx, stroke, forceTargetDark, overrideColor = n
     return;
   }
 
+  let lastFallbackWasQuad = false;
+  let lastFallbackX = renderPts[0].x;
+  let lastFallbackY = renderPts[0].y;
+  let lastFallbackW = widths[0];
   for (let i = 1; i < rn; i++) {
     const p0 = renderPts[i >= 2 ? i - 2 : 0];
     const p1 = renderPts[i - 1];
@@ -827,14 +822,23 @@ export function renderFullStroke(ctx, stroke, forceTargetDark, overrideColor = n
     const w1 = widths[i - 1], w2 = widths[i];
     const segLen = fastHypot(p2.x - p1.x, p2.y - p1.y);
     const steps = computePlatformSegmentSteps(segLen, smoothness, platformFamily, renderCaps, curveOpts);
-    _ptA.x = p1.x;
-    _ptA.y = p1.y;
-    let wa = w1;
     if (steps === 1) {
-      drawTaperedSegment(ctx, _ptA, p2, wa, w2);
+      lastFallbackWasQuad = false;
+      drawTaperedSegment(ctx, p1, p2, w1, w2);
+      lastFallbackX = p2.x;
+      lastFallbackY = p2.y;
+      lastFallbackW = w2;
       continue;
     }
     prepareSegmentCurve(_segCurve, p0, p1, p2, p3, segLen, smoothness, curveOpts);
+    lastFallbackWasQuad = Boolean(!_segCurve.linear && _segCurve.isQuad);
+    if (lastFallbackWasQuad) {
+      evalSegmentCurveInto(_ptA, p1, p2, _segCurve, 0);
+    } else {
+      _ptA.x = p1.x;
+      _ptA.y = p1.y;
+    }
+    let wa = w1;
     for (let s = 0; s < steps; s++) {
       const t1 = (s + 1) / steps;
       const wb = w1 + (w2 - w1) * t1;
@@ -843,6 +847,18 @@ export function renderFullStroke(ctx, stroke, forceTargetDark, overrideColor = n
       _ptA.x = _ptB.x;
       _ptA.y = _ptB.y;
       wa = wb;
+    }
+    lastFallbackX = _ptA.x;
+    lastFallbackY = _ptA.y;
+    lastFallbackW = wa;
+  }
+  if (lastFallbackWasQuad) {
+    const endP = renderPts[rn - 1];
+    const endW = widths[rn - 1];
+    if (fastHypot(endP.x - lastFallbackX, endP.y - lastFallbackY) > 0.02) {
+      _ptA.x = lastFallbackX;
+      _ptA.y = lastFallbackY;
+      drawTaperedSegment(ctx, _ptA, endP, lastFallbackW, endW);
     }
   }
 
@@ -927,10 +943,13 @@ export function drawIncrementalBatch(ctx, stroke, fromIdx, dpr = 1, offsetX = 0,
   const inkParams = stroke.inkParams || LEGACY_PRESSURE_PARAMS;
   const captureScale = _resolveCaptureScale(stroke);
 
+  const pipeCfg = getInkPipelineConfig();
+  const baseCurveOpts = resolveStrokeCurveOpts(stroke, pipeCfg, opts);
+
   if (stroke.tool === 'pencil') {
     const baseWidths = _ensureLiveBaseWidths(stroke, baseSize, inkParams, captureScale, widthScale);
     const resolved = getEffectiveColor(stroke.color, inkDark);
-    _renderPencilIncrementalSegment(ctx, stroke, pts, baseWidths, firstSegEnd, n, 0, resolved);
+    _renderPencilIncrementalSegment(ctx, stroke, pts, baseWidths, firstSegEnd, n, 0, resolved, baseCurveOpts);
     ctx.restore();
     return;
   }
@@ -972,18 +991,13 @@ export function drawIncrementalBatch(ctx, stroke, fromIdx, dpr = 1, offsetX = 0,
     batchWidths = styled;
   }
 
-  // Scrittura live: nastro continuo curvo (Catmull-Rom su batch o live rebase) quando abilitato
+  // Scrittura live: nastro continuo curvo (Catmull-Rom / Cardinal / Quadratica o lineare)
   if (unified) {
-    const pipeCfg = getInkPipelineConfig();
     const batchCurveOpts = {
       smoothness: getStrokeSmoothness(stroke),
       platform: profile.family,
       caps: opts?.caps || getPenCapabilities(),
-      disableZeroSparseCurve: Boolean(stroke.isShape),
-      enableSplineCurves: opts?.enableSplineCurves != null
-        ? Boolean(opts.enableSplineCurves)
-        : pipeCfg.enableSplineCurves,
-      captureScale
+      ...baseCurveOpts
     };
     fillContinuousBatchRibbon(ctx, pts, firstSegEnd, n, batchWidths, minRenderWidth, batchCurveOpts);
   } else {

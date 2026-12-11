@@ -157,6 +157,12 @@ export function serializeStrokeForRenderWorker(stroke) {
     style: stroke.style || 'solid',
     smoothing: stroke.smoothing,
     smoothingAlgorithm: stroke.smoothingAlgorithm || null,
+    ...(stroke.curveInterpolation && stroke.curveInterpolation !== 'catmull-rom'
+      ? { curveInterpolation: stroke.curveInterpolation }
+      : {}),
+    ...(stroke.curveInterpolation === 'cardinal' && Number.isFinite(stroke.curveTension)
+      ? { curveTension: stroke.curveTension }
+      : {}),
     captureScale: stroke.captureScale || 1.0,
     ...(Number.isFinite(stroke.widthScale) && stroke.widthScale > 0 && stroke.widthScale !== 1
       ? { widthScale: stroke.widthScale }

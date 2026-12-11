@@ -93,6 +93,8 @@ describe('app-settings: updateSettings & resetSettings', () => {
       showPenCursor: false,
       delegatedInk: true,
       screenConstantWidth: true,
+      curveInterpolation: 'cardinal',
+      curveTension: 0.25,
       inkPipeline: {
         enableDedup: false,
         decoupleZoom: false,
@@ -106,6 +108,8 @@ describe('app-settings: updateSettings & resetSettings', () => {
     assert.equal(updated.showPenCursor, false);
     assert.equal(updated.delegatedInk, true);
     assert.equal(updated.screenConstantWidth, true);
+    assert.equal(updated.curveInterpolation, 'cardinal');
+    assert.equal(updated.curveTension, 0.25);
     assert.equal(updated.inkPipeline.enableDedup, false);
     assert.equal(updated.inkPipeline.decoupleZoom, false);
     assert.equal(updated.inkPipeline.enableHoverPrediction, false);
@@ -113,11 +117,17 @@ describe('app-settings: updateSettings & resetSettings', () => {
     assert.equal(updated.inkPipeline.enablePostCompaction, false);
     assert.equal(updated.inkPipeline.enableLiveSpatialFilter, true);
 
+    const invalidFallback = updateSettings({ curveInterpolation: 'bogus', curveTension: 5 }, { persist: false });
+    assert.equal(invalidFallback.curveInterpolation, 'catmull-rom');
+    assert.equal(invalidFallback.curveTension, 1);
+
     const restored = resetSettings({ persist: true });
     assert.equal(restored.adaptivePressure, DEFAULT_SETTINGS.adaptivePressure);
     assert.equal(restored.showPenCursor, true);
     assert.equal(restored.delegatedInk, false);
     assert.equal(restored.screenConstantWidth, false);
+    assert.equal(restored.curveInterpolation, 'catmull-rom');
+    assert.equal(restored.curveTension, 0.5);
     assert.deepEqual(restored.inkPipeline, DEFAULT_SETTINGS.inkPipeline);
   });
 });

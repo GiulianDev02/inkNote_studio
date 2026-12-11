@@ -508,6 +508,21 @@ body.secondary-toolbar-collapsed:not(.dock-hover-preview):not(.dock-popover-hove
   display: none !important;
 }
 
+.tool-config-group-title {
+  font-size: 0.625rem;
+  font-weight: 700;
+  letter-spacing: 0.055em;
+  text-transform: uppercase;
+  color: var(--ink-text-muted);
+  margin-bottom: -2px;
+}
+
+.tool-config-divider {
+  height: 1px;
+  background: var(--ink-border-subtle);
+  margin: 2px 0;
+}
+
 .tool-config-field {
   display: flex;
   flex-direction: column;

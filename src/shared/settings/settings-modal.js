@@ -59,7 +59,6 @@ const PIPE_CHECK_FIELDS = Object.freeze([
   ['settingPipeTiltSmooth', 'enableTiltSmoothing'],
   ['settingPipePrediction', 'enablePrediction'],
   ['settingPipeHoverPrediction', 'enableHoverPrediction'],
-  ['settingPipeSplineCurves', 'enableSplineCurves'],
   ['settingPipePostSmooth', 'enablePostSmoothing'],
   ['settingPipePostCompaction', 'enablePostCompaction']
 ]);
@@ -231,6 +230,10 @@ function _syncModalControlsFromSettings(s) {
     if (el) el.checked = pipe[key] !== false;
   }
 
+  _setValue('curveInterpolationSelect',  s.curveInterpolation || 'catmull-rom');
+  _setValue('curveTensionSlider',        Math.round((s.curveTension != null ? s.curveTension : 0.5) * 100));
+  _syncCurveTensionVisibility(s.curveInterpolation || 'catmull-rom');
+
   _setValue('pressureSensitivitySlider', s.pressureSensitivity);
   _setValue('pressureLightSlider',       s.pressureLight);
   _setValue('pressureHeavySlider',       s.pressureHeavy);
@@ -329,6 +332,10 @@ export function confirmSettings() {
   const delegatedInk = delegatedInkEl ? !!delegatedInkEl.checked : !!s.delegatedInk;
   const inkPipeline  = _readInkPipelineFromModal(s.inkPipeline);
 
+  const curveInterpolation = _getValue('curveInterpolationSelect') || s.curveInterpolation || 'catmull-rom';
+  const curveTensionPct    = _getIntValue('curveTensionSlider', Math.round((s.curveTension != null ? s.curveTension : 0.5) * 100));
+  const curveTension       = Math.round(Math.max(0, Math.min(100, curveTensionPct))) / 100;
+
   const pressureSensitivity = _getIntValue('pressureSensitivitySlider', s.pressureSensitivity);
   const pressureLight       = _getIntValue('pressureLightSlider', s.pressureLight);
   const pressureHeavy       = _getIntValue('pressureHeavySlider', s.pressureHeavy);
@@ -355,6 +362,8 @@ export function confirmSettings() {
     showPenCursor,
     screenConstantWidth,
     delegatedInk,
+    curveInterpolation,
+    curveTension,
     inkPipeline,
     pressureSensitivity,
     pressureLight,
@@ -377,9 +386,14 @@ function _getIntValue(id, fallback) {
   return Number.isFinite(n) ? n : fallback;
 }
 function _setText(id, v)  { const el = document.getElementById(id); if (el) el.innerText = v; }
+function _syncCurveTensionVisibility(mode) {
+  const row = document.getElementById('curveTensionRow');
+  if (row) row.classList.toggle('hidden', mode !== 'cardinal');
+}
 
 function _refreshLabels() {
   const s = getSettings();
+  _setText('curveTensionValue',        `${Math.round((s.curveTension != null ? s.curveTension : 0.5) * 100)}%`);
   _setText('pressureSensitivityValue', s.pressureSensitivity);
   _setText('pressureLightValue',       s.pressureLight);
   _setText('pressureHeavyValue',       s.pressureHeavy);
@@ -477,6 +491,19 @@ function _bindAll() {
         inkPipeline: { ...current, [key]: !!e.target.checked }
       }, { persist: false });
     });
+  });
+
+  document.getElementById('curveInterpolationSelect')?.addEventListener('change', (e) => {
+    const mode = e.target.value || 'catmull-rom';
+    _syncCurveTensionVisibility(mode);
+    updateSettings({ curveInterpolation: mode }, { persist: false });
+  });
+
+  document.getElementById('curveTensionSlider')?.addEventListener('input', (e) => {
+    const pct = parseInt(e.target.value, 10);
+    const val = Number.isFinite(pct) ? Math.max(0, Math.min(100, pct)) / 100 : 0.5;
+    updateSettings({ curveTension: val }, { persist: false });
+    _setText('curveTensionValue', `${Math.round(val * 100)}%`);
   });
 
   [
