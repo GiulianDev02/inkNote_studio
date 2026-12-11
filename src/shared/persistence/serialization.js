@@ -91,6 +91,7 @@ export function packStroke(s) {
     if (captureScale !== undefined) out.captureScale = captureScale;
     if (widthScale !== undefined) out.widthScale = widthScale;
     if (s.isShape) out.isShape = true;
+    if (s.postBaked) out.postBaked = true;
     if (inkParams) out.inkParams = inkParams;
     return out;
   }
@@ -113,6 +114,7 @@ export function packStroke(s) {
       cached.captureScale === captureScale &&
       cached.widthScale === widthScale &&
       Boolean(cached.isShape) === isShape &&
+      Boolean(cached.postBaked) === Boolean(s.postBaked) &&
       _sameInkParams(cached.inkParams, inkParams)) {
     return cached;
   }
@@ -143,6 +145,7 @@ export function packStroke(s) {
   if (captureScale !== undefined) packed.captureScale = captureScale;
   if (widthScale !== undefined) packed.widthScale = widthScale;
   if (isShape) packed.isShape = true;
+  if (s.postBaked) packed.postBaked = true;
   if (inkParams) packed.inkParams = inkParams;
   setNonEnumerable(s, '_packedCache', packed);
   return packed;
@@ -181,6 +184,7 @@ export function unpackStroke(s) {
     if (captureScale !== undefined) out.captureScale = captureScale;
     if (widthScale !== undefined) out.widthScale = widthScale;
     if (s.isShape) out.isShape = true;
+    if (s.postBaked) out.postBaked = true;
     if (inkParams) out.inkParams = inkParams;
     return out;
   }
@@ -206,6 +210,7 @@ export function unpackStroke(s) {
   if (smoothingAlgorithm !== undefined) out.smoothingAlgorithm = smoothingAlgorithm;
   if (captureScale !== undefined) out.captureScale = captureScale;
   if (widthScale !== undefined) out.widthScale = widthScale;
+  if (s.postBaked) out.postBaked = true;
   if (s.isShape) out.isShape = true;
   if (inkParams) out.inkParams = inkParams;
   const packedRef = {
@@ -221,6 +226,7 @@ export function unpackStroke(s) {
   if (smoothingAlgorithm !== undefined) packedRef.smoothingAlgorithm = smoothingAlgorithm;
   if (captureScale !== undefined) packedRef.captureScale = captureScale;
   if (widthScale !== undefined) packedRef.widthScale = widthScale;
+  if (s.postBaked) packedRef.postBaked = true;
   if (s.isShape) packedRef.isShape = true;
   if (inkParams) packedRef.inkParams = inkParams;
   setNonEnumerable(out, '_packedCache', packedRef);

@@ -329,6 +329,7 @@ test('compressPageData and decompressPageData roundtrip optional per-stroke smoo
     smoothingAlgorithm: 'polynomial',
     captureScale: 0.5,
     widthScale: 0.25,
+    postBaked: true,
     isShape: true,
     points: [
       { x: 10, y: 20, pressure: 0.5, tiltX: 0, tiltY: 0, speed: 1, pointerType: 'pen' },
@@ -369,14 +370,24 @@ test('compressPageData and decompressPageData roundtrip optional per-stroke smoo
   assert.equal(restored[0].smoothingAlgorithm, 'polynomial');
   assert.equal(restored[0].captureScale, 0.5);
   assert.equal(restored[0].widthScale, 0.25);
+  assert.equal(restored[0].postBaked, true);
   assert.equal(unpackStroke(restored[0]).widthScale, 0.25);
+  assert.equal(unpackStroke(restored[0]).postBaked, true);
   assert.equal(restored[0].isShape, true);
   assert.equal(restored[1].smoothing, undefined);
   assert.equal(restored[1].smoothingAlgorithm, undefined);
   assert.equal(restored[1].widthScale, undefined);
+  assert.equal(restored[1].postBaked, undefined);
+  assert.equal(unpackStroke(restored[1]).postBaked, undefined);
   assert.equal(restored[1].isShape, undefined);
   assert.equal(restored[2].smoothing, 0.45);
   assert.equal(restored[2].smoothingAlgorithm, 'auto');
+  assert.equal(restored[2].postBaked, undefined);
+
+  const bundle = await compressPageBundle([sWithSmooth, sWithoutSmooth], []);
+  const restoredBundle = await decompressPageBundle(bundle.buffer);
+  assert.equal(restoredBundle.strokes[0].postBaked, true);
+  assert.equal(restoredBundle.strokes[1].postBaked, undefined);
 });
 
 test('measureFirestorePagePayload flags near-limit and single-doc overflow for bytes and base64', () => {

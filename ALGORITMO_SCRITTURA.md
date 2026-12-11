@@ -1,4 +1,4 @@
-# Algoritmo e Pipeline di Scrittura — InkNote Studio (`v0.6.14`)
+# Algoritmo e Pipeline di Scrittura — InkNote Studio (`v0.6.15`)
 
 > **Documento tecnico interno per sviluppatori.**  
 > Descrive l'intero flusso della pipeline di scrittura in ordine **sequenziale** e **parallelo**, indicando per ogni operazione il file sorgente, la funzione richiamata, le condizioni di esecuzione e i relativi flag di controllo A/B (`pipeline-config.js`).
@@ -71,17 +71,17 @@ flowchart TD
 
     PU_END --> PU_TAIL["Flush eventuale coda cordino<br/>live-filter.js :: flushPending → flushTail"]
     PU_TAIL --> PU_SHAPE["Riconoscimento forme / raddrizzamento<br/>shapes.js :: trySnapHighlighter / detectReleaseShapeOrSymbol"]
-    PU_SHAPE --> PU_COMPACT["Compattazione collineare leggera (enablePostCompaction)<br/>post-filter.js :: shouldCompactPostStroke → post-compaction.js :: compactStrokePointsPostWrite"]
+    PU_SHAPE --> S4_CHK{"post-filter.js :: shouldOffloadPostSmoothing<br/>(!postBaked && enablePostSmoothing && (slider &gt; 0.5% || zoom-out &lt; 0.90 || diagWobblePen) && !snapped)?"}
+
+    S4_CHK -->|"No (0% / shape / già baked)"| PU_COMPACT["Compattazione collineare leggera (enablePostCompaction)<br/>post-filter.js :: shouldCompactPostStroke → post-compaction.js :: compactStrokePointsPostWrite"]
     PU_COMPACT --> PU_PUSH_ARR["pageData.strokes.push(stroke)<br/>tile-cache.js :: invalidateTilesForStroke"]
     PU_PUSH_ARR --> PU_FINAL["<b>Rendering immediato su canvas principale</b><br/>ink.js :: _renderFinalStroke<br/>stroke-renderer.js :: renderFullStroke (+ Catmull-Rom)<br/>+ clearCommittedStrokeOverlay + scheduleSave + pushHistory"]
+    PU_FINAL --> W_TILES["<b>Rasterizzazione Tile 256×256 in background</b><br/>render-worker-client.js :: schedulePageTilesInWorker (delay 180ms)<br/>render.worker.js ('renderPageTiles')<br/>tile-renderer.js :: renderTileLayersToSurfaces → hlBitmap + inkBitmap"]
 
-    PU_FINAL --> S4_CHK{"post-filter.js :: shouldOffloadPostSmoothing<br/>(enablePostSmoothing && (slider &gt; 0.5% || zoom-out &lt; 0.90 || diagWobblePen) && !snapped)?"}
-
-    S4_CHK -->|"Sì (Worker async)"| W_SMOOTH["<b>STADIO 4 — Post-Smoothing off-thread</b><br/>render-worker-client.js :: schedulePostSmoothStrokeInWorker<br/>render.worker.js ('smoothStroke')<br/>post-smoothing.js :: computePostSmoothedPoints"]
-    W_SMOOTH --> W_PATCH["Salva _postSmoothCache (non distruttivo)<br/>Invalida cache/tile + redraw dirtyRect<br/>(redrawPageCanvas / redrawSingleStrokeDirtyRect)"]
-    W_PATCH --> W_TILES
-
-    S4_CHK -->|"No (0% / shape / off)"| W_TILES["<b>Rasterizzazione Tile 256×256 in background</b><br/>render-worker-client.js :: schedulePageTilesInWorker (delay 180ms)<br/>render.worker.js ('renderPageTiles')<br/>tile-renderer.js :: renderTileLayersToSurfaces → hlBitmap + inkBitmap"]
+    S4_CHK -->|"Sì (Worker async)"| PU_PUSH_RAW["pageData.strokes.push(stroke)<br/>_renderFinalStroke + clearCommittedStrokeOverlay + scheduleSave + pushHistory"]
+    PU_PUSH_RAW --> W_SMOOTH["<b>STADIO 4 — Post-Smoothing off-thread</b><br/>render-worker-client.js :: schedulePostSmoothStrokeInWorker<br/>render.worker.js ('smoothStroke')<br/>post-smoothing.js :: computePostSmoothedPoints"]
+    W_SMOOTH --> W_BAKE["<b>Baking definitivo + Compattazione post-smoothing</b><br/>post-filter.js :: bakePostSmoothedPoints → compactStrokePointsPostWrite<br/>Aggiorna stroke.points e imposta stroke.postBaked = true<br/>Invalida cache/tile + redraw dirtyRect + scheduleSave + pushHistory"]
+    W_BAKE --> W_TILES
 ```
 
 ---
@@ -193,13 +193,13 @@ Allo scattare del frame display:
    - `tool-shared.js :: clearLineHoldTimer()`.
    - Se attivo cordino (`stroke.lazyString`), chiama `live-filter.js :: flushPending()` → `live-stabilizer.js :: flushTail()` (genera 2–5 punti tangenti di chiusura se la velocità finale `> 35 px/s`, altrimenti nessuno scatto).
    - Riconoscimento forme / raddrizzamento al rilascio (`shapes.js :: trySnapHighlighter` per highlighter; `detectReleaseShapeOrSymbol` per gli altri strumenti).
-    - Se `post-filter.js :: shouldCompactPostStroke(...)` è `true` (`enablePostCompaction && !snapped && !stroke.isShape && points.length >= 6`), esegue `post-compaction.js :: compactStrokePointsPostWrite(points, { captureScale })` scalando `posTolPx` e `maxSpanPx` per `1 / max(1, captureScale)` così da non appiattire le curve disegnate ad alto zoom, preservando angoli, inversioni, pressione (`pressureTol = 0.015`) e tilt (`tiltTolDeg = 2°`), invalidando poi `_bbox` e cache vettoriali (`invalidateStrokeBBox`).
-    - Valuta ammissibilità Stadio 4 con `post-filter.js :: shouldOffloadPostSmoothing(...)` (richiede: `enablePostSmoothing = true`, `!snapped`, `tool !== 'highlighter'`, `style === 'solid'`, `points.length >= 4`, Worker disponibile, e almeno una tra: `smoothness > 0.005`, cattura in zoom-out `!stroke.isShape && captureScale < 0.90`, oppure `hasSlowDesktopPenDiagonal` su stilo desktop con `enableDiagonalWobbleFilter !== false` scalata per `captureScale`). Se `true`, imposta `stroke._postSmoothPending = true`.
+    - Valuta ammissibilità Stadio 4 con `post-filter.js :: shouldOffloadPostSmoothing(...)` (richiede: `stroke.postBaked !== true`, `enablePostSmoothing = true`, `!snapped`, `tool !== 'highlighter'`, `style === 'solid'`, `points.length >= 4`, Worker disponibile, e almeno una tra: `smoothness > 0.005`, cattura in zoom-out `!stroke.isShape && captureScale < 0.90`, oppure `hasSlowDesktopPenDiagonal` su stilo desktop con `enableDiagonalWobbleFilter !== false` scalata per `captureScale`).
+    - Se `shouldOffloadSmooth === false` e `post-filter.js :: shouldCompactPostStroke(...)` è `true` (`enablePostCompaction && !snapped && !stroke.isShape && points.length >= 6`), esegue subito `post-compaction.js :: compactStrokePointsPostWrite(points, { captureScale })` scalando `posTolPx` e `maxSpanPx` per `1 / max(1, captureScale)`. Quando invece `shouldOffloadSmooth === true`, salta la compattazione pre-Stadio 4 per preservare la distribuzione uniforme dei timestamp durante il post-smoothing e la applica subito dopo al momento del baking definitivo (`bakePostSmoothedPoints`).
     - Aggiunge lo stroke a `pageData.strokes`, invalida le tile toccate (`tile-cache.js :: invalidateTilesForStroke`), esegue `_renderFinalStroke(pageData, stroke, snapped)` sul canvas principale (ed eventuale `_hdCtx`), rimuove la traccia temporanea dall'overlay (`canvas-overlay.js :: clearCommittedStrokeOverlay`), salva (`autosave.js :: scheduleSave`) e registra cronologia (`history.js :: pushHistory`).
 
 3. **Biforcazione asincrona in background (Web Worker `render.worker.js`)**:
-   - **Caso A (`shouldOffloadSmooth === true`) — STADIO 4 Post-Writing Smoothing non distruttivo**:
-     1. `render-worker-client.js :: schedulePostSmoothStrokeInWorker(stroke)` invia i punti serializzati e le opzioni attive (`enableDiagonalWobbleFilter`, `physicalDensityRatio`) al worker (`type: 'smoothStroke'`) mantenendo lo stesso `captureScale` e formato `cacheKey` di `getPostSmoothedStrokePoints` (`len|smoothPct|algo|platform|captureScalePct[|dw0][|pr{pct}]`).
+   - **Caso A (`shouldOffloadSmooth === true`) — STADIO 4 Post-Writing Smoothing & Baking definitivo**:
+     1. `render-worker-client.js :: schedulePostSmoothStrokeInWorker(stroke)` (salta immediatamente se `stroke.postBaked === true`) invia i punti serializzati e le opzioni attive (`enableDiagonalWobbleFilter`, `physicalDensityRatio`) al worker (`type: 'smoothStroke'`) mantenendo lo stesso `captureScale`.
      2. `render/render.worker.js` chiama `filters/post-smoothing.js :: computePostSmoothedPoints`:
         - applica una pulizia gaussiana pre-densificazione (`buildGaussianSmoothedPoints`, con soglie spaziali `sigmaArc`, `maxShift`, `cornerSpan` e `minCornerLeg` scalate su `relPhysical`) **prima** di `_densifySparseSegments` così che i picchi a zig-zag non vengano amplificati dalle spline né fissati come false cuspidi (`cornerMinLeg = 6.5 * zoomOutBoost * relPhysical` / `7.0 * zoomOutBoost * relPhysical`);
         - quando `smoothness <= 0.005` e `!hasZoomOutCapture`, se `hasSlowDesktopPenDiagonal` è `true` (`enableDiagonalWobbleFilter !== false` su `desktop` + `pen`), esegue il solo passaggio chirurgico `buildDiagonalWobblePass` lungo le diagonali lente (`< 150 px/s` fisici su schermo via `captureScale`, `effBlend <= 0.85`, `effMaxShift = 0.90 * diagBoost * relPhysical / scaleClamp`) lasciando intatti i tratti veloci, H/V e gli spigoli;
@@ -208,25 +208,25 @@ Allo scattare del frame display:
         - `'auto'`: `classifyStrokeIntent` (`>= 11 px * relPhysical` di corda) → instrada `'writing'` a `fitHybridGoodNotesStroke` e `'drawing'` a `fitPolynomialStroke`;
         - `'hybrid'`: doppio pass gaussiano in zoom-out (`cs < 0.85`), protezione cuspidi su corda scalata e fitting cubiche di Bézier di Schneider con `maxErrorPx` compensato per `relPhysical`;
         - `'polynomial'`: denoising gaussiano + densificazione + split spigoli + polinomi ortogonali di Chebyshev (grado 3–5).
-     3. Al completamento sul Main Thread: memorizza il risultato in `stroke._postSmoothCache` (senza modificare `stroke.points`). Se i punti differiscono oltre `0.02 px` (`ink.js :: _didPostSmoothChangePoints`), invalida vettori/tile (`invalidateStrokePacked`, `invalidateStrokeRenderVectors`, `invalidatePageTiles`) e ridisegna la sola `dirtyRect` (`redrawPageCanvas` o `redrawSingleStrokeDirtyRect`).
+     3. Al completamento sul Main Thread: calcola prima la `dirtyRect` della geometria iniziale, poi chiama `post-filter.js :: bakePostSmoothedPoints(stroke, smoothedPts)` che compatta eventuali punti collineari superflui prodotti dal ricampionamento (`compactStrokePointsPostWrite`) e consolida in modo permanente `stroke.points = nextPts` marcando `stroke.postBaked = true`. Invalida quindi `_bbox`, `_packedCache`, cache larghezze/vettori (`invalidateStrokeBBox`, `invalidateStrokePacked`, `invalidateStrokeLiveWidths`, `invalidateSpatialIndex`) e, se la geometria è cambiata oltre `0.02 px` (`_didPostSmoothChangePoints`), ridisegna la `dirtyRect` (`redrawPageCanvas` / `redrawSingleStrokeDirtyRect`). Chiama infine `scheduleSave` e `pushHistory` affinché i punti definitivi restino salvati così su disco/cloud (con fallback automatico `compactStrokePointsPostWrite` nel `.catch` in caso di errore worker).
      4. Al termine chiama `scheduleTileRebuild`.
    - **Caso B (`shouldOffloadSmooth === false`) — Rasterizzazione Tile diretta**:
      1. Chiama subito `scheduleTileRebuild` → `render-worker-client.js :: schedulePageTilesInWorker(pageData, { delayMs: 180 })`.
-     2. `render.worker.js` (`type: 'renderPageTiles'`) chiama `ink-engine/tile-renderer.js :: renderTileLayersToSurfaces`, producendo due `ImageBitmap` zero-copy su `OffscreenCanvas` (`hlBitmap` separato per evidenziatore `multiply/screen` + `inkBitmap` per gli altri inchiostri) sulla griglia `4×5` di tile logiche `256×256` (`tile-math.js`, `tile-cache.js`).
+     2. `render.worker.js` (`type: 'renderPageTiles'`) chiama `ink-engine/tile-renderer.js :: renderTileLayersToSurfaces` (propagando `postBaked` in `serializeStrokeForRenderWorker`), producendo due `ImageBitmap` zero-copy su `OffscreenCanvas` (`hlBitmap` separato per evidenziatore `multiply/screen` + `inkBitmap` per gli altri inchiostri) sulla griglia `4×5` di tile logiche `256×256` (`tile-math.js`, `tile-cache.js`).
 
 ---
 
 ## 3. Rendering definitivo, Curve Catmull-Rom & Export PDF
 
 - **`stroke-renderer.js :: renderFullStroke(ctx, stroke, ...)`**:
-  - **1. `computeFullStrokePointsAndWidths`**: seleziona `_postSmoothCache` (via `post-smoothing.js :: getPostSmoothedStrokePoints`) se `enablePostSmoothing` è attivo, altrimenti `stroke.points`. Calcola l'array `Float32Array` degli spessori usando `getStrokeBaseSize(stroke)` (`sliderToBaseSize * widthScale`, scalando i floor minimi di rendering e PDF su `Math.min(1, widthScale)`) + `pen-style.js :: computeInkStrokeWidthFast`, `computeDynamicExitTaper`, `computeDirectionalNibFactor` (scalando `speedPx` e `nibMinSpan` con `captureScale`), applica il filtro leggero `[0.15, 0.70, 0.15]` sugli spessori interni (preservando i taper iniziali/finali) e memorizza in `_renderVectorsCache` (chiave comprensiva di `csKey` e `wsKey`).
+  - **1. `computeFullStrokePointsAndWidths`**: se `stroke.postBaked === true`, usa direttamente `stroke.points` a costo zero senza ricalcolare lo Stadio 4 né allocare `_postSmoothCache`; per i tratti legacy non baked con `enablePostSmoothing` attivo continua invece a usare `post-smoothing.js :: getPostSmoothedStrokePoints` in piena retrocompatibilità (lo stesso vale per `arrow-recognition.js :: _getVisibleStrokePoints`). Calcola poi l'array `Float32Array` degli spessori usando `getStrokeBaseSize(stroke)` (`sliderToBaseSize * widthScale`, scalando i floor minimi di rendering e PDF su `Math.min(1, widthScale)`) + `pen-style.js :: computeInkStrokeWidthFast`, `computeDynamicExitTaper`, `computeDirectionalNibFactor` (scalando `speedPx` e `nibMinSpan` con `captureScale`), applica il filtro leggero `[0.15, 0.70, 0.15]` sugli spessori interni (preservando i taper iniziali/finali) e memorizza in `_renderVectorsCache` (chiave comprensiva di `csKey` e `wsKey`).
   2. Se `tool === 'pencil'`: `pencil-grain.js :: renderPencilGraphiteStroke` (con `captureScale` e `widthScale`).
   3. Se `tool === 'pen' | 'marker'`: `ink-ribbon.js :: fillContinuousInkRibbon` (cap circolari `CAP_STEPS = 14`, `spineMinDist` e `tangentSmoothMaxPx` scalati su `captureScale`, raccordi esterni a 3 passi sotto `dot <= 0.55`, scratch offscreen per `opacity < 1`).
   4. **Suddivisione spline Centripetal Catmull-Rom** (`render/stroke-geometry.js`, controllata da `enableSplineCurves` e scalata su `captureScale` sia nel render definitivo sia in `fillContinuousBatchRibbon` live e nell'export PDF):
      - `computeSegmentSteps(segLen, smoothness, opts)`: moltiplica `segLen` per `effScale = captureScale > 1 ? captureScale : 1` così `0.45 px` fisici sullo schermo restano a `1` step mentre sopra `0.45 px` su schermo applica `2..6` step anche a `0%` (fino a `10` con smoothing attivo).
      - `computeCurveWeight(smoothness, segLen, opts)`: rampa `[0..0.90]` sopra `0.45 px` fisici sullo schermo a `0%`, `[0.04..1.0]` con slider `> 0%`.
      - `prepareSegmentCurve` + `evalSegmentCurveInto`: protegge gli spigoli vivi reali (`legScale1/2` da `1.5..4.5 / csLeg` px con `cos <= 0.35` che forza `w = 0`) e resta lineare `1:1` su forme snappate (`stroke.isShape === true`) o con `enableSplineCurves === false`.
-- **Export PDF (`stroke-pdf-vector.js` / `pdf-export.worker.js`)**: utilizza gli stessi punti (`_postSmoothCache` o `stroke.points`), spessori (`getStrokeBaseSize` con `widthScale`), suddivisioni `stroke-geometry.js` (`captureScale`) e serializzazione cloud/locale (`widthScale` opzionale in `serialization.js` / `serialization-cloud-core.js`) producendo grafica 100% vettoriale.
+- **Export PDF (`stroke-pdf-vector.js` / `pdf-export.worker.js`)**: utilizza i punti già consolidati (`stroke.points` se `postBaked === true`, altrimenti `_postSmoothCache` o `stroke.points`), spessori (`getStrokeBaseSize` con `widthScale`), suddivisioni `stroke-geometry.js` (`captureScale`), propagazione flag in `eraser.js :: cloneStrokeSegment` e serializzazione binaria/cloud opzionale (`postBaked` e `widthScale` in `serialization.js` / `serialization-cloud-core.js`) producendo grafica 100% vettoriale.
 
 ---
 

@@ -43,7 +43,7 @@ export function shouldOffloadPostSmoothing(stroke, {
   platformFamily = 'desktop',
   physicalDensityRatio = null
 } = {}) {
-  if (snapped || !stroke || !Array.isArray(stroke.points) || stroke.points.length < 4) {
+  if (snapped || !stroke || stroke.postBaked === true || !Array.isArray(stroke.points) || stroke.points.length < 4) {
     return false;
   }
   const pipeCfg = getInkPipelineConfig();
@@ -71,6 +71,38 @@ export function shouldOffloadPostSmoothing(stroke, {
     });
   if (!(smoothness > 0.005) && !hasZoomOutCapture && !needsZeroDiagWobble) return false;
   return Boolean(isWorkerAvailable);
+}
+
+/**
+ * Consolida in modo definitivo i punti smussati dello Stage 4 dentro `stroke.points`,
+ * applicando subito dopo la compattazione collineare leggera per evitare gonfiamento
+ * da ricampionamento Bézier/Chebyshev e impostando `stroke.postBaked = true` per
+ * impedire qualsiasi ricalcolo futuro alla riapertura, zoom o export PDF.
+ */
+export function bakePostSmoothedPoints(stroke, smoothedPoints, {
+  enablePostCompaction = null,
+  postCompactionOpts = null
+} = {}) {
+  const rawPts = stroke?.points;
+  if (!stroke || !Array.isArray(rawPts) || rawPts.length === 0) {
+    return { points: rawPts, changed: false };
+  }
+  let nextPts = (Array.isArray(smoothedPoints) && smoothedPoints.length > 0)
+    ? smoothedPoints
+    : rawPts;
+  const compactEnabled = enablePostCompaction != null
+    ? Boolean(enablePostCompaction)
+    : getInkPipelineConfig().enablePostCompaction;
+  if (compactEnabled && !stroke.isShape && nextPts.length >= 6) {
+    nextPts = compactStrokePointsPostWrite(nextPts, {
+      captureScale: stroke.captureScale || 1.0,
+      ...(postCompactionOpts || {})
+    });
+  }
+  const changed = nextPts !== rawPts;
+  stroke.points = nextPts;
+  stroke.postBaked = true;
+  return { points: nextPts, changed };
 }
 
 export {

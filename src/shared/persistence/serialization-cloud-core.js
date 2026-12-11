@@ -78,6 +78,9 @@ export function prepareCloudStrokePayload(raw) {
   if (s.isShape) {
     out.isShape = true;
   }
+  if (s.postBaked) {
+    out.postBaked = true;
+  }
   if (s.inkParams && typeof s.inkParams === 'object') {
     out.inkParams = s.inkParams;
   }
@@ -296,6 +299,9 @@ export async function compressPageBundle(strokes, textBoxes = []) {
     if (s.isShape) {
       metaObj.isShape = true;
     }
+    if (s.postBaked) {
+      metaObj.postBaked = true;
+    }
     if (s.inkParams && typeof s.inkParams === 'object') {
       metaObj.inkParams = s.inkParams;
     }
@@ -398,6 +404,9 @@ export async function decompressPageBundle(compressedBuf) {
     }
     if (meta.isShape) {
       strokeEntry.isShape = true;
+    }
+    if (meta.postBaked) {
+      strokeEntry.postBaked = true;
     }
     if (meta.inkParams && typeof meta.inkParams === 'object') {
       strokeEntry.inkParams = meta.inkParams;

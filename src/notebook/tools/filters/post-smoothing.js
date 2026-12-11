@@ -1479,6 +1479,7 @@ export function getPostSmoothedStrokePoints(
 ) {
   const pts = stroke?.points;
   if (!Array.isArray(pts) || pts.length < 4) return pts;
+  if (stroke?.postBaked === true) return pts;
   const captureScale = (stroke && Number.isFinite(stroke.captureScale) && stroke.captureScale > 0)
     ? stroke.captureScale
     : 1.0;

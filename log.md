@@ -1,5 +1,8 @@
 # InkNote Studio — Changelog
 
+## v0.6.15 — 2026-12-11
+- **Salvataggio definitivo dei tratti già arrotondati**: una volta sollevata la penna, la forma finale arrotondata e compattata dei tratti viene salvata direttamente nei dati del quaderno. Riaprire i quaderni, ingrandire, scorrere o esportare in PDF risulta ancora più veloce perché i tratti non devono più essere rielaborati ogni volta, mantenendo la piena compatibilità con gli appunti salvati in precedenza.
+
 ## v0.6.14 — 2026-12-11
 - **Filtri di scrittura direttamente nelle coordinate dello schermo**: la pulizia iniziale, il filtro anti-tremolio e la stabilizzazione lavorano ora direttamente sui pixel fisici dello schermo, trasformando i punti nelle coordinate del foglio solo all'ultimo istante: scrivere a qualsiasi zoom (dal 100–120% fino al 400%) è più rapido, leggero e offre la stessa naturalezza sotto la punta.
 - **Spessore costante sullo schermo (opzionale)**: aggiunta nelle *Impostazioni → Input & Penna* la nuova opzione per mantenere invariato lo spessore visivo del tratto e del pallino della penna sullo schermo indipendentemente dallo zoom, invece di legarlo alle dimensioni del foglio.

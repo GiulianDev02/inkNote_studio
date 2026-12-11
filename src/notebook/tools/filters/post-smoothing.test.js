@@ -561,4 +561,32 @@ describe('filters/post-smoothing: Automatico (Ibrido), Scrittura, e Disegno (Flu
     assert.notEqual(pSurf, pOn, 'changing physicalDensityRatio must invalidate _postSmoothCache');
     assert.ok(stroke._postSmoothCache.key.includes('|pr116'));
   });
+
+  it('bypasses Stage 4 recomputation and _postSmoothCache when stroke.postBaked === true', () => {
+    const bakedPts = makeZigzagCurve(20, 1.4);
+    const snapshot = bakedPts.map((p) => ({ ...p }));
+    const bakedStroke = {
+      tool: 'pen',
+      color: '#111111',
+      size: 3,
+      opacity: 1,
+      style: 'solid',
+      smoothing: 0.75,
+      smoothingAlgorithm: 'polynomial',
+      captureScale: 0.45,
+      postBaked: true,
+      points: bakedPts
+    };
+
+    const out = getPostSmoothedStrokePoints(bakedStroke, 0.75, 'desktop', 'polynomial', {
+      enableDiagonalWobbleFilter: true
+    });
+    assert.equal(out, bakedPts, 'postBaked stroke must return stroke.points reference directly');
+    assert.deepEqual(bakedStroke.points, snapshot);
+    assert.equal(bakedStroke._postSmoothCache, undefined, 'postBaked stroke must never allocate _postSmoothCache');
+
+    const payload = serializeStrokeForRenderWorker(bakedStroke);
+    assert.equal(payload.postBaked, true);
+    assert.equal(payload.postSmoothCache, null);
+  });
 });

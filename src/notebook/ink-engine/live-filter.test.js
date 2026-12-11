@@ -2,7 +2,7 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 
 import { createLiveFilter } from './live-filter.js';
-import { shouldOffloadPostSmoothing } from './post-filter.js';
+import { shouldOffloadPostSmoothing, bakePostSmoothedPoints } from './post-filter.js';
 import { normalizeInkPipelineConfig } from './pipeline-config.js';
 import { screenPointToPage, pagePointToScreen } from '../tools/pointer-utils.js';
 import { PAGE_WIDTH, PAGE_HEIGHT } from '../render/canvas-helpers.js';
@@ -208,6 +208,34 @@ describe('ink-engine: Stage 3 pure live filter (zero lookahead) & Stage 4 post-f
     };
     assert.equal(shouldOffloadPostSmoothing(diagPenStroke, { snapped: false, smoothness: 0, isWorkerAvailable: true, enablePostSmoothing: true, enableDiagonalWobbleFilter: true, platformFamily: 'desktop' }), true);
     assert.equal(shouldOffloadPostSmoothing(diagPenStroke, { snapped: false, smoothness: 0, isWorkerAvailable: true, enablePostSmoothing: true, enableDiagonalWobbleFilter: false, platformFamily: 'desktop' }), false);
+    assert.equal(shouldOffloadPostSmoothing({ ...stroke, postBaked: true }, { snapped: false, smoothness: 0.75, isWorkerAvailable: true, enablePostSmoothing: true }), false);
+    assert.equal(shouldOffloadPostSmoothing({ ...diagPenStroke, postBaked: true }, { snapped: false, smoothness: 0, isWorkerAvailable: true, enablePostSmoothing: true, enableDiagonalWobbleFilter: true, platformFamily: 'desktop' }), false);
+  });
+
+  it('bakes Stage 4 smoothed points permanently into stroke.points with collinear post-compaction and marks postBaked=true', () => {
+    const rawPts = [];
+    const denseCollinearSmoothed = [];
+    for (let i = 0; i <= 10; i++) {
+      rawPts.push({ x: 10 + i * 10, y: 50, pressure: 0.5, tiltX: 0, tiltY: 0, speed: 1, pointerType: 'pen', timeStamp: 1000 + i * 10 });
+    }
+    for (let i = 0; i <= 40; i++) {
+      denseCollinearSmoothed.push({ x: 10 + i * 2.5, y: 50, pressure: 0.5, tiltX: 0, tiltY: 0, speed: 1, pointerType: 'pen', timeStamp: 1000 + i * 2.5 });
+    }
+    const stroke = {
+      tool: 'pen',
+      style: 'solid',
+      smoothing: 0.5,
+      captureScale: 1.0,
+      points: rawPts
+    };
+    const res = bakePostSmoothedPoints(stroke, denseCollinearSmoothed, { enablePostCompaction: true });
+    assert.equal(res.changed, true);
+    assert.equal(stroke.postBaked, true);
+    assert.equal(stroke.points, res.points);
+    assert.ok(stroke.points.length < denseCollinearSmoothed.length, 'collinear resampled points should be compacted after baking');
+    assert.equal(stroke.points[0].x, 10);
+    assert.equal(stroke.points[stroke.points.length - 1].x, 110);
+    assert.equal(shouldOffloadPostSmoothing(stroke, { snapped: false, smoothness: 0.5, isWorkerAvailable: true, enablePostSmoothing: true }), false);
   });
 
   it('forwards enableDiagonalWobbleFilter flag cleanly in Stage 3 createLiveFilter', () => {

@@ -190,6 +190,7 @@ function cloneStrokeSegment(stroke, points) {
       ? { widthScale: stroke.widthScale }
       : {}),
     ...(stroke.isShape !== undefined ? { isShape: stroke.isShape } : {}),
+    ...(stroke.postBaked ? { postBaked: true } : {}),
     ...(stroke.inkParams ? { inkParams: cloneInkParams(stroke.inkParams) } : {}),
     points
   };

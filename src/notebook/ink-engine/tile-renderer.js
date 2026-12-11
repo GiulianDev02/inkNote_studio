@@ -161,6 +161,7 @@ export function serializeStrokeForRenderWorker(stroke) {
     ...(Number.isFinite(stroke.widthScale) && stroke.widthScale > 0 && stroke.widthScale !== 1
       ? { widthScale: stroke.widthScale }
       : {}),
+    ...(stroke.postBaked ? { postBaked: true } : {}),
     isShape: !!stroke.isShape,
     inkParams: stroke.inkParams ? { ...stroke.inkParams } : null,
     postSmoothCache,

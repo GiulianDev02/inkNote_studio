@@ -17,6 +17,7 @@ import {
   renderFullStroke,
   renderStrokeDot,
   getStrokeSmoothness,
+  invalidateStrokeLiveWidths,
   invalidateStrokeRenderVectors
 } from '../render/stroke-renderer.js';
 import {
@@ -78,7 +79,8 @@ import { consumeHoverPreContactTrail, clearHoverBuffer } from '../ink-engine/hov
 import {
   shouldOffloadPostSmoothing,
   shouldCompactPostStroke,
-  compactStrokePointsPostWrite
+  compactStrokePointsPostWrite,
+  bakePostSmoothedPoints
 } from '../ink-engine/post-filter.js';
 import { finalizeScribble } from './scribble.js';
 import { pushHistory } from '../history/history.js';
@@ -592,7 +594,17 @@ export function endInkStroke(pageData) {
     }
   }
 
-  if (shouldCompactPostStroke(stroke, {
+  const shouldOffloadSmooth = shouldOffloadPostSmoothing(stroke, {
+    snapped,
+    smoothness: getStrokeSmoothness(stroke),
+    isWorkerAvailable: isSmoothWorkerAvailable(),
+    enablePostSmoothing: pipelineCfg.enablePostSmoothing,
+    enableDiagonalWobbleFilter: pipelineCfg.enableDiagonalWobbleFilter,
+    platformFamily: state.platform?.family,
+    physicalDensityRatio: state.platform?.physicalDensityRatio ?? null
+  });
+
+  if (!shouldOffloadSmooth && shouldCompactPostStroke(stroke, {
     snapped,
     enablePostCompaction: pipelineCfg.enablePostCompaction
   })) {
@@ -605,16 +617,6 @@ export function endInkStroke(pageData) {
       invalidateStrokeBBox(stroke);
     }
   }
-
-  const shouldOffloadSmooth = shouldOffloadPostSmoothing(stroke, {
-    snapped,
-    smoothness: getStrokeSmoothness(stroke),
-    isWorkerAvailable: isSmoothWorkerAvailable(),
-    enablePostSmoothing: pipelineCfg.enablePostSmoothing,
-    enableDiagonalWobbleFilter: pipelineCfg.enableDiagonalWobbleFilter,
-    platformFamily: state.platform?.family,
-    physicalDensityRatio: state.platform?.physicalDensityRatio ?? null
-  });
 
   if (shouldOffloadSmooth) {
     setNonEnumerable(stroke, '_postSmoothPending', true);
@@ -661,36 +663,61 @@ export function endInkStroke(pageData) {
       if (!stroke.points || stroke.points.length !== origLen) return;
       if (stroke.points[0]?.x !== origX0 || stroke.points[0]?.y !== origY0) return;
 
+      const origPts = stroke.points;
       const hasValidSmoothed = Boolean(res && Array.isArray(res.points) && res.points.length > 0);
-      if (hasValidSmoothed) {
-        setNonEnumerable(stroke, '_postSmoothCache', {
-          key: res.cacheKey,
-          points: res.points
-        });
-        if (_didPostSmoothChangePoints(stroke.points, res.points)) {
-          invalidateStrokePacked(stroke);
-          invalidateStrokeRenderVectors(stroke);
-          invalidateSpatialIndex(pageData);
-          const pad = Math.max(28, Math.ceil(getStrokeBaseSize(stroke) * 4 + 14));
-          const dirtyRect = _computeCombinedStrokeDirtyRect(stroke, res.points, pad);
-          if (dirtyRect) {
-            invalidatePageTiles(pageData, dirtyRect);
+      const smoothedCandidate = hasValidSmoothed ? res.points : origPts;
+      const geomChanged = hasValidSmoothed && _didPostSmoothChangePoints(origPts, smoothedCandidate);
+      const pad = Math.max(28, Math.ceil(getStrokeBaseSize(stroke) * 4 + 14));
+      const dirtyRect = geomChanged ? _computeCombinedStrokeDirtyRect(stroke, smoothedCandidate, pad) : null;
+
+      const compactCfg = getInkPipelineConfig();
+      bakePostSmoothedPoints(stroke, smoothedCandidate, {
+        enablePostCompaction: compactCfg.enablePostCompaction
+      });
+      invalidateStrokeBBox(stroke);
+      invalidateStrokePacked(stroke);
+      invalidateStrokeLiveWidths(stroke);
+      invalidateStrokeRenderVectors(stroke);
+      invalidateSpatialIndex(pageData);
+
+      if (geomChanged) {
+        if (dirtyRect) {
+          invalidatePageTiles(pageData, dirtyRect);
+        } else {
+          invalidateTilesForStroke(pageData, stroke);
+        }
+        if (dirtyRect && pageData.ctx && pageData.canvas) {
+          if (_doesDirtyRectOverlapOtherContent(pageData, stroke, dirtyRect)) {
+            redrawPageCanvas(pageData, state.isDarkMode, { dirtyRect, skipCacheBuild: true });
           } else {
-            invalidateTilesForStroke(pageData, stroke);
-          }
-          if (dirtyRect && pageData.ctx && pageData.canvas) {
-            if (_doesDirtyRectOverlapOtherContent(pageData, stroke, dirtyRect)) {
-              redrawPageCanvas(pageData, state.isDarkMode, { dirtyRect, skipCacheBuild: true });
-            } else {
-              redrawSingleStrokeDirtyRect(pageData, stroke, dirtyRect, state.isDarkMode);
-            }
+            redrawSingleStrokeDirtyRect(pageData, stroke, dirtyRect, state.isDarkMode);
           }
         }
       }
+      scheduleSave({ pageId: pageData.pageId });
+      pushHistory();
       scheduleTileRebuild(isPaperDark(state.isDarkMode, state.paperColor));
     }).catch(() => {
       setNonEnumerable(stroke, '_postSmoothPending', false);
       if (pageData && Array.isArray(pageData.strokes) && pageData.strokes.includes(stroke)) {
+        if (!stroke.postBaked && shouldCompactPostStroke(stroke, {
+          snapped,
+          enablePostCompaction: getInkPipelineConfig().enablePostCompaction
+        })) {
+          const compacted = compactStrokePointsPostWrite(stroke.points, {
+            captureScale: stroke.captureScale || 1.0
+          });
+          if (compacted !== stroke.points) {
+            stroke.points = compacted;
+            invalidateStrokeBBox(stroke);
+            invalidateStrokePacked(stroke);
+            invalidateStrokeLiveWidths(stroke);
+            invalidateStrokeRenderVectors(stroke);
+            invalidateSpatialIndex(pageData);
+            scheduleSave({ pageId: pageData.pageId });
+            pushHistory();
+          }
+        }
         scheduleTileRebuild(isPaperDark(state.isDarkMode, state.paperColor));
       }
     });

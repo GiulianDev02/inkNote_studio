@@ -149,7 +149,7 @@ function _getRenderContextSnapshot() {
  */
 export async function schedulePostSmoothStrokeInWorker(stroke, renderContext = null) {
   const pts = stroke?.points;
-  if (!Array.isArray(pts) || pts.length < 4) return null;
+  if (!Array.isArray(pts) || pts.length < 4 || stroke?.postBaked === true) return null;
   const smoothness = _getStrokeSmoothness(stroke, state.smoothing);
   const captureScale = (Number.isFinite(stroke.captureScale) && stroke.captureScale > 0)
     ? stroke.captureScale

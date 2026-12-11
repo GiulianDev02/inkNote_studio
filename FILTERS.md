@@ -114,11 +114,8 @@ All'interno di questo stadio lavorano **in parallelo sullo stesso campione** (gi
 
 ### Fase E — Rifinitura dopo aver alzato la penna (`Stadio 4`, al `pointerup`)
 
-15. **Compattazione collineare post-tratto** *(Impostazioni → Input & Penna → Moduli pipeline)*
-    - Appena sollevi la punta, rimuove i punti intermedi perfettamente allineati e superflui (entro tolleranza sub-pixel) lungo i tratti dritti, alleggerendo memoria e salvataggi senza toccare curve, angoli o variazioni di pressione/inclinazione.
-
-16. **Arrotondamento post-tratto** *(Impostazioni → Moduli pipeline + cursore `0–100` e `Metodo post-tratto` nel Menu strumento)*
-    - Elabora in background (su Web Worker, senza modificare i punti grezzi originali) la geometria finale del tratto appena completato. Si attiva automaticamente in tre casi:
+15. **Arrotondamento post-tratto (consolidato nel salvataggio)** *(Impostazioni → Moduli pipeline + cursore `0–100` e `Metodo post-tratto` nel Menu strumento)*
+    - Appena sollevi la punta, elabora in background (su Web Worker) la geometria finale del tratto e la **consolida definitivamente** nel tratto salvato, evitando di dover ripetere il filtraggio ogni volta che riapri il quaderno, cambi zoom o esporti il PDF (i vecchi tratti non consolidati restano comunque compatibili). Si attiva automaticamente in tre casi:
       1. Quando il cursore **Arrotondamento post-tratto** è maggiore di `0`.
       2. Quando il tratto è stato scritto molto lontano dal foglio (**zoom-out** `< 90%`), per evitare scalini evidenti quando poi si fa zoom-in.
       3. Quando **Riduzione ondulazione diagonale (Surface / MPP)** rileva una diagonale lenta da rifinire su PC/Surface (anche con cursore post-tratto a `0`).
@@ -126,6 +123,9 @@ All'interno di questo stadio lavorano **in parallelo sullo stesso campione** (gi
       - **Automatico (Ibrido)**: distingue automaticamente la calligrafia dal disegno geometrico.
       - **Scrittura**: filtro delicato che conserva lettere piccole, occhielli e spigoli di scrittura.
       - **Disegno (Fluido)**: interpolazione polinomiale continua per curve lunghe, grafici e schizzi.
+
+16. **Compattazione collineare post-tratto** *(Impostazioni → Input & Penna → Moduli pipeline)*
+    - Rimuove i punti intermedi perfettamente allineati e superflui (entro tolleranza sub-pixel) lungo i tratti dritti — subito dopo il consolidamento dell'arrotondamento post-tratto o direttamente al rilascio — alleggerendo memoria e file dei quaderni senza toccare curve, angoli o variazioni di pressione/inclinazione. Le **Curve spline continue** restano invece attive al disegno affinché i tratti salvati restino leggeri e privi di scalini a qualunque zoom.
 
 ---
 

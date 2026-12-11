@@ -388,3 +388,33 @@ test('aligns 2-stroke and 3-stroke arrowheads with rendered _postSmoothCache cur
   assert.ok(matchFallback, 'Expected fallback match against raw shaft when cache key is stale');
   assert.notEqual(matchFallback.target.smoothedPoints.length, smoothedVisible.length);
 });
+
+test('aligns 2-stroke arrowhead directly on postBaked curved shaft without Stage 4 recomputation', () => {
+  const bakedCurve = [];
+  for (let i = 0; i <= 24; i++) {
+    const t = i / 24;
+    const angle = Math.PI - t * (Math.PI * 0.5);
+    bakedCurve.push({
+      x: 240 + Math.cos(angle) * 100,
+      y: 100 + Math.sin(angle) * 100,
+      pressure: 0.5
+    });
+  }
+  const bakedShaft = {
+    points: bakedCurve,
+    smoothing: 0.7,
+    smoothingAlgorithm: 'polynomial',
+    postBaked: true
+  };
+  const tipPts = sampleVShape(
+    { x: 224, y: 188 },
+    { x: 240, y: 200 },
+    { x: 224, y: 212 }
+  );
+  const match = findArrowTipTarget(tipPts, [bakedShaft]);
+  assert.ok(match, 'Expected 2-stroke arrow match against postBaked curved shaft');
+  assert.equal(match.isStraight, false);
+  assert.ok(match.target.dirX > 0.90);
+  assert.equal(match.target.smoothedPoints.length, bakedCurve.length);
+  assert.equal(bakedShaft._postSmoothCache, undefined);
+});

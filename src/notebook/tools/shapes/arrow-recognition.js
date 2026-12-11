@@ -10,6 +10,9 @@
 function _getVisibleStrokePoints(stroke) {
   if (!stroke || !Array.isArray(stroke.points)) return { points: null, isPreSmoothed: false };
   const rawPts = stroke.points;
+  if (stroke.postBaked === true) {
+    return { points: rawPts, isPreSmoothed: true };
+  }
   if (Number.isFinite(stroke.smoothing) && stroke.smoothing <= 0.005) {
     return { points: rawPts, isPreSmoothed: false };
   }
