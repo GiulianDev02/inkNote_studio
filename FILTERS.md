@@ -23,7 +23,8 @@ I controlli della scrittura sono suddivisi in due aree complementari:
      - **Pallino puntatore della penna** *(attivo di default)*
      - **Spessore costante sullo schermo** *(disattivo di default: mantiene costante sullo schermo la larghezza del tratto a qualsiasi zoom)*
      - **Inchiostro delegato di sistema (bassa latenza)** *(disattivo di default)*
-     - **Sezione `Moduli pipeline di scrittura (A/B test)`**: 14 interruttori indipendenti *(tutti attivi di default)* per attivare/disattivare singolarmente ogni stadio dell'algoritmo, elencati nell'ordine esatto di esecuzione.
+     - **Sezione `Moduli permanenti sui punti salvati`**: interruttori per i filtri permanenti sulle coordinate salvate, inclusa la regolazione **Intensità anti-jitter** (`0–100`, predefinito `50`) sotto **Filtro base anti-jitter micro-tremolii**.
+     - **Sezione `Rendering curve e anteprima (solo visualizzazione)`**: scelta **Interpolazione curve (nuovi tratti)** (`Catmull-Rom centripeta`, `Cardinal Spline` con **Tensione Cardinal**, `Quadratica morbida`, `Lineare`) e interruttori di predizione.
    - **Scheda `Inchiostro`**:
      - **Sensibilità pressione**, **Tratto leggero**, **Tratto pesante**, **Curva pressione**, **Influenza velocità**.
 
@@ -62,12 +63,12 @@ Ogni tratto attraversa gli stadi seguenti **esattamente in quest'ordine**. I nom
 6. **Fusione micro-cluster (centroide)** *(Impostazioni → Input & Penna → Moduli pipeline)*
    - Quando più campioni grezzi arrivano ammassati nello stesso fotogramma a brevissima distanza, invece di scartarli brutalmente li fonde nel loro baricentro (media pesata di posizione, pressione e inclinazione), abbattendo il rumore ad alta frequenza prima ancora del filtro base e dello stabilizzatore.
 
-7. **Filtro base anti-jitter micro-tremolii** *(Impostazioni → Input & Penna → Moduli pipeline — Stadio 2.5 pre-live)*
+7. **Filtro base anti-jitter micro-tremolii** + **Intensità anti-jitter** *(Impostazioni → Input & Penna — Stadio 2.5 pre-live)*
    - Agisce subito **dopo** la fusione micro-cluster e subito **prima** della stabilizzazione live, restando attivo anche quando `Stabilizzazione live = 0`.
-   - Rimuove esclusivamente il micro-rumore sub-pixel ad alta frequenza tipico della punta sul vetro (spostamento sempre limitato a meno di `0.45 px` fisici sullo schermo, con protezione automatica degli spigoli vivi come `L`, `V`, `4`, `7`).
+   - Rimuove esclusivamente il micro-rumore sub-pixel ad alta frequenza tipico della punta sul vetro con spostamento limitato da `0.30 px` *(intensità 0)*, `0.45 px` *(predefinito 50)* fino a `0.95 px` *(intensità 100)* fisici sullo schermo, mantenendo sempre la protezione automatica degli spigoli vivi come `L`, `V`, `4`, `7`.
    - Essendo calibrato sullo schermo, impedisce alla seghettatura del sensore di ingannare lo stabilizzatore successivo quando si scrive a `100–120%`.
 
-8. **Correzione atterraggio punta** *(Impostazioni → Input & Penna → Moduli pipeline)*
+8. **Correzione atterraggio punta** *(Impostazioni → Input & Penna)*
    - Sui primi 3 punti appena posata la punta, attenua il classico micro-uncino causato dal primo contatto sul vetro su iPad/Android quando è attiva almeno una minima stabilizzazione.
 
 ---
@@ -76,21 +77,21 @@ Ogni tratto attraversa gli stadi seguenti **esattamente in quest'ordine**. I nom
 
 All'interno di questo stadio lavorano **in parallelo sullo stesso campione** (già ripulito dalla Fase B) tre filtri indipendenti:
 
-9. **Filtro spaziale live** *(Impostazioni → Moduli pipeline)* + **Stabilizzazione live** *(Menu strumento, `0–100`)* + **Effetto cordino (Disegno)** *(Menu strumento)*
-   - **Con `Stabilizzazione live = 0`** *(oppure con `Filtro spaziale live` spento)*: le coordinate `(x, y)` in uscita dalla Fase B passano in modalità diretta **1:1** senza ritardo aggiuntivo, **fatto salvo** il filtro specifico contro l'ondulazione diagonale (punto 10) se attivo.
+9. **Stabilizzazione live** *(Menu strumento, `0–100`)* + **Effetto cordino (Disegno)** *(Menu strumento)*
+   - **Con `Stabilizzazione live = 0`**: le coordinate `(x, y)` in uscita dalla Fase B passano in modalità diretta **1:1** senza ritardo aggiuntivo, **fatto salvo** il filtro specifico contro l'ondulazione diagonale (punto 10) se attivo.
    - **Con `Stabilizzazione live = 1..100`**: applica un filtro adattivo isotropico (*One Euro 2D FOH*) che filtra con forza i micro-tremolii quando la mano è lenta e si apre subito nelle curve e nei tratti rapidi.
      - **Comportamento rispetto allo zoom**: con **Uniforma risposta allo schermo** attivo, la risposta e il taglio dei micro-tremolii restano identici dal `100–120%` fino al `400%`.
    - **Effetto cordino (Disegno)**: aggiunge un piccolo cordino virtuale trascinato dalla punta (proporzionale allo slider `Stabilizzazione live`) ideale per tracciare curve larghe e diagrammi lenti; al sollevamento completa dolcemente la coda se l'uscita è veloce.
 
-10. **Riduzione ondulazione diagonale (Surface / MPP)** *(Impostazioni → Input & Penna → Moduli pipeline)*
+10. **Riduzione ondulazione diagonale (Surface / MPP)** *(Impostazioni → Input & Penna)*
     - Filtro chirurgico specifico per stilo attive su Windows/Surface (protocollo MPP / N-trig), che spesso introducono un micro-serpeggio a onda sulle linee diagonali lente.
     - Entra in funzione **solo** su piattaforma PC/Windows con input stilo (`pen`), velocità medio-bassa e direzione realmente diagonale:
       - Funziona **anche se `Stabilizzazione live = 0` e `Arrotondamento post-tratto = 0`**, riducendo l'ondulazione sia durante il tracciamento live sia in una rifinitura selettiva al rilascio.
       - Lascia intatti i tratti orizzontali/verticali, gli scatti rapidi, gli angoli netti, iPad e Android.
     - Disattivando questa spunta (con gli altri cursori a `0`), si ottiene la risposta grezza pura dello stilo senza alcuna correzione anti-serpeggio.
 
-11. **Smorzamento pressione nel tempo** *(Impostazioni → Moduli pipeline)* + **Smorzamento pressione** *(Menu strumento, `0–100`)*
-    - **A `0` o modulo spento**: la pressione dello stilo entra istantaneamente `1:1`.
+11. **Smorzamento pressione** *(Menu strumento, `0–100`)*
+    - **A `0`**: la pressione dello stilo entra istantaneamente `1:1`.
     - **Tra `1` e `100`**: smorza nel tempo gradini e sbalzi di forza della punta (utile su digitalizzatori a 256–1024 livelli).
 
 12. **Smorzamento inclinazione stilo** *(Impostazioni → Moduli pipeline)*
@@ -105,10 +106,12 @@ All'interno di questo stadio lavorano **in parallelo sullo stesso campione** (gi
 
 ### Fase D — Curve e Rendering Live / Definitivo
 
-14. **Curve spline continue** *(Impostazioni → Input & Penna → Moduli pipeline)*
-    - Sostituisce i segmenti dritti tra un campione e l'altro con curve morbide *Centripetal Catmull-Rom* **già durante la scrittura in diretta** (aggiornando localmente la porzione del tratto attivo) e nel disegno finale e PDF, **anche con tutti i cursori a `0`**.
-    - Conserva invece dritti gli spigoli intenzionali veri senza trasformare in falsi angoli il micro-rumore di 1 pixel.
-    - Disattivando questa opzione e portando a `0` gli altri filtri, i punti vengono uniti da pure linee spezzate.
+14. **Interpolazione curve (nuovi tratti)** *(Impostazioni → Input & Penna → Rendering curve e anteprima)*
+    - Permette di scegliere come collegare i punti durante la scrittura in diretta, al disegno definitivo e nell'export PDF (memorizzando la preferenza sul singolo tratto senza alterare i quaderni esistenti):
+      - **Catmull-Rom centripeta (Predefinito)**: curve morbide che passano esattamente per tutti i punti evitando loop e proteggendo gli spigoli intenzionali veri.
+      - **Cardinal Spline**: curvatura regolabile tramite il cursore **Tensione Cardinal** (`0–100%`).
+      - **Quadratica morbida**: raccordo sui punti medi per ammorbidire gli angoli.
+      - **Lineare**: unisce i campioni con segmenti dritti puri.
 
 ---
 
@@ -131,14 +134,14 @@ All'interno di questo stadio lavorano **in parallelo sullo stesso campione** (gi
 
 ## 3. Riepilogo rapido: cosa succede con i cursori a `0`?
 
-Se imposti nel Menu strumento `Stabilizzazione live = 0`, `Smorzamento pressione = 0`, `Arrotondamento post-tratto = 0` e `Effetto cordino = Off`, restano comunque attivi i moduli automatici abilitati in **Impostazioni → Input & Penna → Moduli pipeline di scrittura (A/B test)**:
+Se imposti nel Menu strumento `Stabilizzazione live = 0`, `Smorzamento pressione = 0`, `Arrotondamento post-tratto = 0` e `Effetto cordino = Off`, restano comunque attivi i moduli automatici abilitati in **Impostazioni → Input & Penna → Moduli permanenti sui punti salvati**:
 - **Deduplica campioni ravvicinati** e **Fusione micro-cluster (centroide)** puliscono i campioni sovrapposti iniziali.
-- **Filtro base anti-jitter micro-tremolii** smussa il rumore sub-pixel ad alta frequenza senza arrotondare gli spigoli.
+- **Filtro base anti-jitter micro-tremolii** smussa il rumore sub-pixel ad alta frequenza (con intensità regolabile) senza arrotondare gli spigoli.
 - **Riduzione ondulazione diagonale (Surface / MPP)** attenua il serpeggio lento sulle diagonali con stilo Windows/Surface.
-- **Curve spline continue** rende curve le connessioni sia live sia definitive al posto dei segmenti dritti.
+- **Interpolazione curve (nuovi tratti)** imposta lo stile grafico delle connessioni live e definitive.
 - **Compattazione collineare post-tratto** alleggerisce i tratti rettilinei al rilascio.
 
-Per un test A/B realmente grezzo **punto-a-punto senza nessuna elaborazione**, oltre a mettere i cursori dello strumento a `0`, disattiva gli interruttori nella sezione `Moduli pipeline di scrittura (A/B test)`.
+Per una risposta completamente grezza **punto-a-punto senza nessuna elaborazione**, oltre a mettere i cursori dello strumento a `0`, disattiva gli interruttori nella sezione `Moduli permanenti sui punti salvati` e imposta **Interpolazione curve** su `Lineare`.
 
 ---
 
@@ -146,7 +149,7 @@ Per un test A/B realmente grezzo **punto-a-punto senza nessuna elaborazione**, o
 
 Lo stabilizzatore live calcola la velocità reale della penna (`dx / dt`) per decidere quanto frenare o lasciare scorrere il tratto. Per questo motivo l'ordine dei passaggi precedenti è determinante:
 1. **Deduplica + Fusione centroide** vengono per primi: eliminano campioni duplicati sullo stesso posto (`dx ≈ 0`, `dt > 0`) e medie locali che altrimenti genererebbero picchi artificiali di velocità o micro-scatti.
-2. **Filtro base anti-jitter micro-tremolii** arriva subito dopo ma **prima** dello stabilizzatore live: eliminando in anticipo le micro-oscillazioni ad alta frequenza dello stilo (`<= 0.45 px` su schermo), impedisce allo stabilizzatore di scambiare il tremolio del sensore per un movimento veloce reale della mano (che aprirebbe troppo il filtro lasciando passare il rumore), mantenendo invece la stima della velocità pulita e gli spigoli intatti.
+2. **Filtro base anti-jitter micro-tremolii** arriva subito dopo ma **prima** dello stabilizzatore live: eliminando in anticipo le micro-oscillazioni ad alta frequenza dello stilo (`0.30–0.95 px` su schermo in base all'intensità scelta), impedisce allo stabilizzatore di scambiare il tremolio del sensore per un movimento veloce reale della mano (che aprirebbe troppo il filtro lasciando passare il rumore), mantenendo invece la stima della velocità pulita e gli spigoli intatti.
 3. **Stabilizzatore live** lavora così su un segnale già geometricamente regolare e con velocità affidabile, evitando di dover alzare troppo il livello di stabilizzazione e riducendo il ritardo percepito.
 
 ---
@@ -155,7 +158,7 @@ Lo stabilizzatore live calcola la velocità reale della penna (`dx / dt`) per de
 
 | Caso d'uso | Stabilizzazione live | Effetto cordino | Arrotondamento post-tratto | Note in Impostazioni → Input & Penna |
 |---|---|---|---|---|
-| **Appunti quotidiani (Surface / Windows MPP)** | `25 – 35` | Spento | `10 – 25` *(Automatico)* | Lascia attivi tutti i 14 moduli (inclusi **Filtro base anti-jitter**, **Riduzione ondulazione diagonale** e **Curve spline continue**). |
+| **Appunti quotidiani (Surface / Windows MPP)** | `25 – 35` | Spento | `10 – 25` *(Automatico)* | Lascia attivi i moduli permanenti (inclusi **Filtro base anti-jitter** a `50–70` e **Riduzione ondulazione diagonale**). |
 | **Scrittura veloce su iPad / Android** | `20 – 30` | Spento | `0 – 15` *(Scrittura)* | Lascia attivo **Auto-range pressione stilo**. |
 | **Calligrafia precisa / Disegno tecnico** | `45 – 70` | Acceso *(o Spento per schizzi rapidi)* | `35 – 60` *(Disegno Fluido)* | Tieni attivo **Uniforma risposta allo schermo (qualsiasi zoom)**. |
-| **Massima immediatezza senza filtri temporali** | `0` | Spento | `0` | Tieni attive **Filtro base anti-jitter**, **Curve spline continue** e **Riduzione ondulazione diagonale** per evitare linee spigolose o ondulate. |
+| **Massima immediatezza senza filtri temporali** | `0` | Spento | `0` | Tieni attive **Filtro base anti-jitter**, **Catmull-Rom centripeta** e **Riduzione ondulazione diagonale** per evitare linee spigolose o ondulate. |

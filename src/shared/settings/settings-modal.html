@@ -314,13 +314,24 @@
               </span>
             </label>
 
-            <label class="flex items-start gap-2.5 cursor-pointer">
-              <input type="checkbox" id="settingPipeBaseJitter" checked class="mt-0.5 shrink-0">
-              <span>
-                <span class="block font-medium text-slate-800 dark:text-slate-200">Filtro base anti-jitter micro-tremolii</span>
-                <span class="block text-[10px] text-slate-500 dark:text-slate-400">Riduce i micro-zig-zag ad alta frequenza della punta prima del filtro live, preservando gli spigoli (attivo anche allo 0%).</span>
-              </span>
-            </label>
+            <div class="space-y-1.5">
+              <label class="flex items-start gap-2.5 cursor-pointer">
+                <input type="checkbox" id="settingPipeBaseJitter" checked class="mt-0.5 shrink-0">
+                <span>
+                  <span class="block font-medium text-slate-800 dark:text-slate-200">Filtro base anti-jitter micro-tremolii</span>
+                  <span class="block text-[10px] text-slate-500 dark:text-slate-400">Riduce i micro-zig-zag ad alta frequenza della punta prima del filtro live, preservando gli spigoli (attivo anche allo 0%).</span>
+                </span>
+              </label>
+              <div id="baseJitterStrengthRow" class="pl-6">
+                <label for="baseJitterStrengthSlider" class="flex items-center justify-between text-[11px] font-medium text-slate-700 dark:text-slate-300 mb-0.5">
+                  <span>Intensità anti-jitter</span>
+                  <span id="baseJitterStrengthValue" class="text-indigo-600 dark:text-indigo-400 tabular-nums font-semibold">50</span>
+                </label>
+                <input type="range" id="baseJitterStrengthSlider" min="0" max="100" value="50"
+                       class="w-full cursor-pointer" style="touch-action: pan-y;">
+                <p class="text-[10px] text-slate-500 dark:text-slate-400">0 = leggero (0.30 px) · 50 = equilibrato (0.45 px) · 100 = deciso (0.95 px)</p>
+              </div>
+            </div>
 
             <label class="flex items-start gap-2.5 cursor-pointer">
               <input type="checkbox" id="settingPipeLandingFix" checked class="mt-0.5 shrink-0">
@@ -339,26 +350,10 @@
             </label>
 
             <label class="flex items-start gap-2.5 cursor-pointer">
-              <input type="checkbox" id="settingPipeLiveSpatial" checked class="mt-0.5 shrink-0">
-              <span>
-                <span class="block font-medium text-slate-800 dark:text-slate-200">Filtro spaziale live</span>
-                <span class="block text-[10px] text-slate-500 dark:text-slate-400">Stabilizzazione in tempo reale delle coordinate ed effetto cordino.</span>
-              </span>
-            </label>
-
-            <label class="flex items-start gap-2.5 cursor-pointer">
               <input type="checkbox" id="settingPipeDiagonalWobble" checked class="mt-0.5 shrink-0">
               <span>
                 <span class="block font-medium text-slate-800 dark:text-slate-200">Riduzione ondulazione diagonale (Surface / MPP)</span>
                 <span class="block text-[10px] text-slate-500 dark:text-slate-400">Attenua il micro-serpeggio lento sulle diagonali tipico degli stilo MPP su Windows/Surface, lasciando intatte linee H/V e archi veloci.</span>
-              </span>
-            </label>
-
-            <label class="flex items-start gap-2.5 cursor-pointer">
-              <input type="checkbox" id="settingPipePressureSmooth" checked class="mt-0.5 shrink-0">
-              <span>
-                <span class="block font-medium text-slate-800 dark:text-slate-200">Smorzamento pressione nel tempo</span>
-                <span class="block text-[10px] text-slate-500 dark:text-slate-400">Riduce sbalzi e gradini nella forza della penna durante il tratto.</span>
               </span>
             </label>
 
@@ -374,7 +369,7 @@
               <input type="checkbox" id="settingPipePostSmooth" checked class="mt-0.5 shrink-0">
               <span>
                 <span class="block font-medium text-slate-800 dark:text-slate-200">Arrotondamento post-tratto</span>
-                <span class="block text-[10px] text-slate-500 dark:text-slate-400">Ottimizza e rifinisce la geometria finale al sollevamento dello stilo.</span>
+                <span class="block text-[10px] text-slate-500 dark:text-slate-400">Ottimizza e rifinisce la geometria finale al sollevamento dello stilo (inclusi tratti in zoom-out e diagonali lente su PC).</span>
               </span>
             </label>
 

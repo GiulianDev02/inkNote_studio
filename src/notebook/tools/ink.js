@@ -39,7 +39,10 @@ import {
   getTextBoxAABB,
   invalidateStrokePacked,
   invalidateStrokeBBox,
-  setNonEnumerable
+  setNonEnumerable,
+  DEFAULT_CURVE_INTERPOLATION,
+  normalizeCurveInterpolation,
+  normalizeCurveTension
 } from '../render/stroke-geometry.js';
 import { invalidatePageTiles, invalidateTilesForStroke } from '../ink-engine/tile-cache.js';
 import { doesDirtyRectOverlapOtherStrokes, invalidateSpatialIndex } from '../ink-engine/spatial-index.js';
@@ -72,11 +75,6 @@ import {
   shouldSuspendPredictionForLazyString
 } from './filters/live-stabilizer.js';
 import { getInkPipelineConfig } from '../ink-engine/pipeline-config.js';
-import {
-  DEFAULT_CURVE_INTERPOLATION,
-  normalizeCurveInterpolation,
-  normalizeCurveTension
-} from '../render/stroke-geometry.js';
 import { capturePointerEventBatchToBuffer } from '../ink-engine/input-buffer.js';
 import { copyRawAnchorPoint } from '../ink-engine/preprocess.js';
 import { createLiveFilter } from '../ink-engine/live-filter.js';
@@ -88,7 +86,7 @@ import {
   bakePostSmoothedPoints
 } from '../ink-engine/post-filter.js';
 import { finalizeScribble } from './scribble.js';
-import { pushHistory } from '../history/history.js';
+import { pushHistory, coalescePostBakeHistory } from '../history/history.js';
 import { scheduleSave } from '../../shared/persistence/autosave.js';
 import {
   getCanvasCoords,
@@ -248,6 +246,7 @@ export function beginInkStroke(point, pageData = null, rawEvent = null) {
     pointerType: point.pointerType,
     physicalDensityRatio: state.platform?.physicalDensityRatio ?? null,
     coordSpace,
+    baseJitterStrength: state.settings?.baseJitterStrength,
     committedPoints: screenPoints || points
   });
 
@@ -707,7 +706,7 @@ export function endInkStroke(pageData) {
         }
       }
       scheduleSave({ pageId: pageData.pageId });
-      pushHistory();
+      coalescePostBakeHistory(pageData.pageId);
       scheduleTileRebuild(isPaperDark(state.isDarkMode, state.paperColor));
     }).catch(() => {
       setNonEnumerable(stroke, '_postSmoothPending', false);
@@ -727,7 +726,7 @@ export function endInkStroke(pageData) {
             invalidateStrokeRenderVectors(stroke);
             invalidateSpatialIndex(pageData);
             scheduleSave({ pageId: pageData.pageId });
-            pushHistory();
+            coalescePostBakeHistory(pageData.pageId);
           }
         }
         scheduleTileRebuild(isPaperDark(state.isDarkMode, state.paperColor));

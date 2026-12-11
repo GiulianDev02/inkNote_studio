@@ -1,4 +1,4 @@
-# Algoritmo e Pipeline di Scrittura — InkNote Studio (`v0.6.15`)
+# Algoritmo e Pipeline di Scrittura — InkNote Studio (`v0.6.16`)
 
 > **Documento tecnico interno per sviluppatori.**  
 > Descrive l'intero flusso della pipeline di scrittura in ordine **sequenziale** e **parallelo**, indicando per ogni operazione il file sorgente, la funzione richiamata, le condizioni di esecuzione e i relativi flag di controllo A/B (`pipeline-config.js`).
@@ -42,7 +42,7 @@ flowchart TD
 
     S2_BATCH --> S3_LOOP{"Per ogni punto<br/>del batch pre-processato"}
     S3_LOOP --> S3_START["tool-shared.js :: _processPointerPoint<br/>live-filter.js :: filter.ingestSample (scale=1.0 su 'screen')"]
-    S3_START --> S25_BASE["<b>STADIO 2.5 — Filtro base anti-jitter</b> (enableBaseMicroJitterFilter)<br/>base-jitter-filter.js :: filterSample<br/>(FOH LPF fc=34+0.42v su px schermo nativi, clamp &lt;=0.45px, guarda spigoli)"]
+    S3_START --> S25_BASE["<b>STADIO 2.5 — Filtro base anti-jitter</b> (enableBaseMicroJitterFilter + baseJitterStrength 0..100)<br/>base-jitter-filter.js :: filterSample<br/>(FOH LPF parametrizzato su px schermo nativi, clamp 0.30..0.95px, guardia spigoli)"]
 
     %% 3 FILTRI PARALLELI NELLO STADIO 3
     S25_BASE --> S3_XY["<b>XY</b> (enableLiveSpatialFilter)<br/>live-stabilizer.js :: filterPoint<br/>(One Euro 2D FOH + cordino diretti in CSS px schermo, 0% = 1:1)"]
@@ -80,7 +80,7 @@ flowchart TD
 
     S4_CHK -->|"Sì (Worker async)"| PU_PUSH_RAW["pageData.strokes.push(stroke)<br/>_renderFinalStroke + clearCommittedStrokeOverlay + scheduleSave + pushHistory"]
     PU_PUSH_RAW --> W_SMOOTH["<b>STADIO 4 — Post-Smoothing off-thread</b><br/>render-worker-client.js :: schedulePostSmoothStrokeInWorker<br/>render.worker.js ('smoothStroke')<br/>post-smoothing.js :: computePostSmoothedPoints"]
-    W_SMOOTH --> W_BAKE["<b>Baking definitivo + Compattazione post-smoothing</b><br/>post-filter.js :: bakePostSmoothedPoints → compactStrokePointsPostWrite<br/>Aggiorna stroke.points e imposta stroke.postBaked = true<br/>Invalida cache/tile + redraw dirtyRect + scheduleSave + pushHistory"]
+    W_SMOOTH --> W_BAKE["<b>Baking definitivo + Compattazione post-smoothing</b><br/>post-filter.js :: bakePostSmoothedPoints → compactStrokePointsPostWrite<br/>Aggiorna stroke.points e imposta stroke.postBaked = true<br/>Invalida cache/tile + redraw dirtyRect + scheduleSave + coalescePostBakeHistory"]
     W_BAKE --> W_TILES
 ```
 
@@ -153,7 +153,7 @@ Allo scattare del frame display:
      - Se `_pendingInitialPressure` è attivo (es. iPadOS che emette `pressure=0` su `pointerdown`) e arriva la prima pressione reale: aggiorna i punti sintetici in testa, chiama `filter.seedInitialPressure(...)`, `pointer-utils.js :: seedLastValidPenPressure(...)`, `stroke-renderer.js :: invalidateStrokeLiveWidths(stroke)` e imposta `_needsOverlayRebase = true` o `_initialDotDirty = true`.
      - Aggiorna `_lastRawAcceptedPt` via `preprocess.js :: copyRawAnchorPoint`.
      - Chiama `ink-engine/live-filter.js :: filter.ingestSample(rawPoint, opts)` (quando `coordSpace === 'screen'` passa internamente `scale: 1.0, decoupleZoom: true`, così tutte le geometrie e velocità vivono nativamente in CSS px schermo):
-       - **Stadio 2.5 (pre-live, se `enableBaseMicroJitterFilter !== false`)**: `ink-engine/base-jitter-filter.js :: filterSample(...)` applica un passa-basso FOH ad alta frequenza di taglio (`fc = 34.0 + 0.42 * speedPhysPxS`) su scala schermo nativa (`geomScale = 1.0` in `'screen'`), con guardia geometrica ad anello 12 slot per gli spigoli vivi (`cos < 0.45`, azzeramento completo sotto `cos <= 0.05`) e spostamento massimo strettamente limitato a `<= 0.45 * relPhys` px schermo. Lavorando **prima** dello Stadio 3 in spazio schermo, ripulisce la seghettatura sub-pixel del digitalizzatore prima che `live-stabilizer` stimi `dx/dt`, rendendo identica la risposta di `One Euro` a qualsiasi zoom (`120%` come `400%`).
+       - **Stadio 2.5 (pre-live, se `enableBaseMicroJitterFilter !== false`)**: `ink-engine/base-jitter-filter.js :: filterSample(...)` applica un passa-basso FOH parametrizzato da `state.settings.baseJitterStrength` (`0..100`, predefinito `50`) tramite `resolveBaseJitterParams(strength)` (`fcBase` da `44` a `16 Hz`, `speedSlope` da `0.48` a `0.24`, spostamento max da `0.30` a `0.95 * relPhys` px schermo, con `0.45 px` al default `50`) su scala schermo nativa (`geomScale = 1.0` in `'screen'`), con guardia geometrica ad anello 12 slot per gli spigoli vivi (`cos < 0.45`, azzeramento completo sotto `cos <= 0.05`). Lavorando **prima** dello Stadio 3 in spazio schermo, ripulisce la seghettatura sub-pixel del digitalizzatore prima che `live-stabilizer` stimi `dx/dt`, rendendo identica la risposta di `One Euro` a qualsiasi zoom (`120%` come `400%`).
        - **Stadio 3 (in parallelo logico sul campione depurato, condividendo `dtMs`, `enableDiagonalWobbleFilter` e `physicalDensityRatio`)**:
 
    | Modulo parallelo (Stadio 3) | File e Funzione | Flag A/B | Comportamento |
@@ -208,7 +208,7 @@ Allo scattare del frame display:
         - `'auto'`: `classifyStrokeIntent` (`>= 11 px * relPhysical` di corda) → instrada `'writing'` a `fitHybridGoodNotesStroke` e `'drawing'` a `fitPolynomialStroke`;
         - `'hybrid'`: doppio pass gaussiano in zoom-out (`cs < 0.85`), protezione cuspidi su corda scalata e fitting cubiche di Bézier di Schneider con `maxErrorPx` compensato per `relPhysical`;
         - `'polynomial'`: denoising gaussiano + densificazione + split spigoli + polinomi ortogonali di Chebyshev (grado 3–5).
-     3. Al completamento sul Main Thread: calcola prima la `dirtyRect` della geometria iniziale, poi chiama `post-filter.js :: bakePostSmoothedPoints(stroke, smoothedPts)` che compatta eventuali punti collineari superflui prodotti dal ricampionamento (`compactStrokePointsPostWrite`) e consolida in modo permanente `stroke.points = nextPts` marcando `stroke.postBaked = true`. Invalida quindi `_bbox`, `_packedCache`, cache larghezze/vettori (`invalidateStrokeBBox`, `invalidateStrokePacked`, `invalidateStrokeLiveWidths`, `invalidateSpatialIndex`) e, se la geometria è cambiata oltre `0.02 px` (`_didPostSmoothChangePoints`), ridisegna la `dirtyRect` (`redrawPageCanvas` / `redrawSingleStrokeDirtyRect`). Chiama infine `scheduleSave` e `pushHistory` affinché i punti definitivi restino salvati così su disco/cloud (con fallback automatico `compactStrokePointsPostWrite` nel `.catch` in caso di errore worker).
+     3. Al completamento sul Main Thread: calcola prima la `dirtyRect` della geometria iniziale, poi chiama `post-filter.js :: bakePostSmoothedPoints(stroke, smoothedPts)` che compatta eventuali punti collineari superflui prodotti dal ricampionamento (`compactStrokePointsPostWrite`) e consolida in modo permanente `stroke.points = nextPts` marcando `stroke.postBaked = true`. Invalida quindi `_bbox`, `_packedCache`, cache larghezze/vettori (`invalidateStrokeBBox`, `invalidateStrokePacked`, `invalidateStrokeLiveWidths`, `invalidateSpatialIndex`) e, se la geometria è cambiata oltre `0.02 px` (`_didPostSmoothChangePoints`), ridisegna la `dirtyRect` (`redrawPageCanvas` / `redrawSingleStrokeDirtyRect`, con padding da `getStrokeBaseSize`). Chiama infine `scheduleSave` e `history.js :: coalescePostBakeHistory(pageData.pageId)` per aggiornare in-place l'ultimo snapshot Undo senza generare un secondo step Undo (con fallback automatico `compactStrokePointsPostWrite` nel `.catch` in caso di errore worker).
      4. Al termine chiama `scheduleTileRebuild`.
    - **Caso B (`shouldOffloadSmooth === false`) — Rasterizzazione Tile diretta**:
      1. Chiama subito `scheduleTileRebuild` → `render-worker-client.js :: schedulePageTilesInWorker(pageData, { delayMs: 180 })`.
@@ -233,22 +233,19 @@ Allo scattare del frame display:
 ## 4. Configurazione pipeline (`pipeline-config.js` & UI)
 
 - **Impostazioni → Input & Penna** (`src/shared/settings/settings-modal.*`, salvate in `state.settings` e `state.settings.inkPipeline`):
-  - Controlli hardware globali: *Sensibilità pressione*, *Auto-range pressione stilo* (`adaptivePressure`), *Esclusione palmo* (`palmRejection`), *Indicatore punta penna in hover* (`showPenCursor`, default `true`, con cooldown `260 ms` allo stacco in `pen-cursor-helpers.js :: PEN_CURSOR_LIFT_COOLDOWN_MS`), *Spessore costante sullo schermo* (`screenConstantWidth`, default `false`, salva `widthScale = 1 / max(0.25, captureScale)` sui nuovi tratti per mantenere invariato lo spessore visivo a ogni zoom) e *Delegated Ink (`navigator.ink`)* (`delegatedInk`, default `false`, forzato su `'pen'`/`'marker'` quando attivo).
-  - **14 interruttori A/B (`src/notebook/ink-engine/pipeline-config.js`, tutti `true` di default)**:
+  - Controlli hardware globali: *Sensibilità pressione*, *Auto-range pressione stilo* (`adaptivePressure`), *Esclusione palmo* (`palmRejection`), *Indicatore punta penna in hover* (`showPenCursor`, default `true`, con cooldown `260 ms` allo stacco in `pen-cursor-helpers.js :: PEN_CURSOR_LIFT_COOLDOWN_MS`), *Spessore costante sullo schermo* (`screenConstantWidth`, default `false`, salva `widthScale = 1 / max(0.25, captureScale)` sui nuovi tratti per mantenere invariato lo spessore visivo a ogni zoom), *Delegated Ink (`navigator.ink`)* (`delegatedInk`, default `false`), *Intensità filtro anti-jitter* (`baseJitterStrength`, `0..100`, default `50`) e *Interpolazione curve* (`curveInterpolation`: `'catmull-rom' | 'cardinal' | 'quadratic' | 'linear'` + `curveTension`).
+  - **Interruttori pipeline nella UI (`settings-modal.*`) & flag A/B (`pipeline-config.js`)**: `enableLiveSpatialFilter`, `enablePressureSmoothing` e `enableSplineCurves` sono gestiti in UI rispettivamente tramite i cursori per-strumento (`Stabilizzazione live` / `Effetto cordino` e `Smorzamento pressione`) e il selettore `curveInterpolation` (con migrazione automatica in `app-settings.js` dei vecchi `enableSplineCurves === false` → `'linear'` e normalizzazione dei flag a `true`, mantenendo tutti i 14 flag booleani in `pipeline-config.js` per test unitari A/B):
     1. `enableDedup` — Deduplica spaziale (Stadio 2)
     2. `enableCentroidMerge` — Fusione centroide micro-cluster (Stadio 2)
-    3. `enableBaseMicroJitterFilter` — Filtro base anti-jitter pre-live (Stadio 2.5, tra Centroid Merge e Live Stabilizer)
+    3. `enableBaseMicroJitterFilter` — Filtro base anti-jitter pre-live (Stadio 2.5, intensità regolabile da `baseJitterStrength`)
     4. `enableLandingFix` — Correzione uncino d'atterraggio (Stadio 2/3)
     5. `decoupleZoom` — Uniforma risposta allo schermo a qualsiasi zoom (Stadi 2, 2.5 e 3)
-    6. `enableLiveSpatialFilter` — Stabilizzazione live One Euro 2D + cordino (Stadio 3)
-    7. `enableDiagonalWobbleFilter` — Riduzione opzionale ondulazione diagonale lenta su stilo desktop/Surface (Stadio 3 + Stadio 4)
-    8. `enablePressureSmoothing` — Smorzamento temporale pressione (Stadio 3)
-    9. `enableTiltSmoothing` — Smorzamento inclinazione tilt (Stadio 3)
-    10. `enablePrediction` — Anteprima predittiva su `.prediction-canvas` (Stadio 1)
-    11. `enableHoverPrediction` — Predizione pre-contatto da buffer hover su `.prediction-canvas`
-    12. `enableSplineCurves` — Curve Centripetal Catmull-Rom al rendering live/definitivo
-    13. `enablePostSmoothing` — Arrotondamento post-tratto asincrono su Worker (Stadio 4)
-    14. `enablePostCompaction` — Compattazione collineare leggera post-`pointerup` (`post-compaction.js`)
+    6. `enableDiagonalWobbleFilter` — Riduzione opzionale ondulazione diagonale lenta su stilo desktop/Surface (Stadio 3 + Stadio 4)
+    7. `enableTiltSmoothing` — Smorzamento inclinazione tilt (Stadio 3)
+    8. `enablePrediction` — Anteprima predittiva su `.prediction-canvas` (Stadio 1)
+    9. `enableHoverPrediction` — Predizione pre-contatto da buffer hover su `.prediction-canvas`
+    10. `enablePostSmoothing` — Arrotondamento post-tratto asincrono su Worker (Stadio 4)
+    11. `enablePostCompaction` — Compattazione collineare leggera post-`pointerup` (`post-compaction.js`)
 - **Menu rapido dello strumento** (`toolbar.*`, per singolo strumento): spessore, opacità, stile tratto, **Stabilizzazione live**, **Effetto cordino**, **Smorzamento pressione**, **Arrotondamento post-tratto** e algoritmo post-tratto (`auto` / `hybrid` / `polynomial`).
 
 ---

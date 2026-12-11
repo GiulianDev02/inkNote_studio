@@ -71,6 +71,50 @@ describe('ink-engine/base-jitter-filter: Stage 2.5 pre-live micro-jitter attenua
     assert.equal(cornerOut.y, cornerSample.y, 'sharp 90-degree turn preserves corner vertex Y');
   });
 
+  it('scales micro-jitter attenuation smoothly across strength 0..100 while preserving sharp L corners', () => {
+    const runWithStrength = (strength) => {
+      const p0 = { x: 40, y: 40, pressure: 0.5, pointerType: 'pen', timeStamp: 1000 };
+      const f = createBaseJitterFilter(p0, { platform: 'desktop', physicalDensityRatio: 1.0, strength });
+      const out = {};
+      let sumErr = 0;
+      let maxOffset = 0;
+      for (let i = 1; i <= 24; i++) {
+        const s = {
+          x: 40 + i * 0.7,
+          y: 40 + (i % 2 === 0 ? 0.75 : -0.75),
+          pressure: 0.5,
+          pointerType: 'pen',
+          timeStamp: 1000 + i * 16.67
+        };
+        const r = f.filterSample(s, { scale: 1.0, enabled: true, out });
+        const offset = Math.hypot(r.x - s.x, r.y - s.y);
+        if (offset > maxOffset) maxOffset = offset;
+        sumErr += Math.abs(r.y - 40);
+      }
+      return { avgErr: sumErr / 24, maxOffset };
+    };
+
+    const low = runWithStrength(0);
+    const mid = runWithStrength(50);
+    const high = runWithStrength(100);
+    assert.ok(high.avgErr < mid.avgErr && mid.avgErr < low.avgErr,
+      `higher strength must suppress more tremor (low=${low.avgErr}, mid=${mid.avgErr}, high=${high.avgErr})`);
+    assert.ok(low.maxOffset <= 0.30 + 1e-6);
+    assert.ok(mid.maxOffset <= 0.45 + 1e-6);
+    assert.ok(high.maxOffset <= 0.95 + 1e-6);
+
+    // Even at strength=100, sharp 90-degree corner preserves vertex
+    const fCornerHigh = createBaseJitterFilter({ x: 10, y: 10, pressure: 0.5, timeStamp: 1000 }, { platform: 'desktop', strength: 100 });
+    const out = {};
+    for (let i = 1; i <= 5; i++) {
+      fCornerHigh.filterSample({ x: 10 + i * 2.0, y: 10, pressure: 0.5, timeStamp: 1000 + i * 8.33 }, { scale: 1.0, out });
+    }
+    const cornerSample = { x: 20, y: 14, pressure: 0.5, timeStamp: 1050 };
+    const cornerOut = fCornerHigh.filterSample(cornerSample, { scale: 1.0, out });
+    assert.equal(cornerOut.x, cornerSample.x);
+    assert.equal(cornerOut.y, cornerSample.y);
+  });
+
   it('bypasses cleanly 1:1 when disabled', () => {
     const f = createBaseJitterFilter({ x: 0, y: 0, pressure: 0.5, timeStamp: 1000 }, { platform: 'desktop' });
     const sample = { x: 5.5, y: 2.3, pressure: 0.6, timeStamp: 1008 };

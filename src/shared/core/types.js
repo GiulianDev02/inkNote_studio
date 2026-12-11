@@ -187,6 +187,7 @@
  * @property {number} scrollSensitivity    0..100
  * @property {boolean} palmRejection
  * @property {boolean} horizontalScrollLock
+ * @property {number} [baseJitterStrength] 0..100
  * @property {'small'|'medium'|'large'} [libraryCardSize]
  * @property {boolean} [libraryShowTextBelow]
  * @property {boolean} [libraryShowPagePreview]

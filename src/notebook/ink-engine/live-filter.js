@@ -11,7 +11,11 @@
  *   - Commit immediato a 0 punti di ritardo (`_lookahead` eliminato).
  */
 
-import { createBaseJitterFilter } from './base-jitter-filter.js';
+import {
+  createBaseJitterFilter,
+  DEFAULT_BASE_JITTER_STRENGTH,
+  normalizeBaseJitterStrength
+} from './base-jitter-filter.js';
 import { createStrokeStabilizer } from '../tools/filters/live-stabilizer.js';
 import { createPressureSmoother, createTiltSmoother } from '../tools/ink/pen-style.js';
 import { getInkPipelineConfig } from './pipeline-config.js';
@@ -24,6 +28,7 @@ export function createLiveFilter({
   pointerType = 'pen',
   physicalDensityRatio = null,
   coordSpace = 'page',
+  baseJitterStrength = DEFAULT_BASE_JITTER_STRENGTH,
   baseJitterFilter = null,
   stabilizer = null,
   pressureSmoother = null,
@@ -35,11 +40,13 @@ export function createLiveFilter({
     throw new Error('createLiveFilter requires an initialPoint');
   }
 
+  const defaultBaseJitterStrength = normalizeBaseJitterStrength(baseJitterStrength);
   const hintDt = dtMsHint ?? caps?.pointerMedianDtMs ?? caps?.frameMedianDtMs ?? null;
   const baseJitter = baseJitterFilter || createBaseJitterFilter(initialPoint, {
     platform,
     dtMsHint: hintDt,
-    physicalDensityRatio
+    physicalDensityRatio,
+    strength: defaultBaseJitterStrength
   });
   const stab = stabilizer || createStrokeStabilizer(initialPoint, {
     platform,
@@ -170,6 +177,7 @@ export function createLiveFilter({
       scale = 1.0,
       lazyString = false,
       physicalDensityRatio: overrideDensity = undefined,
+      baseJitterStrength: overrideBaseJitterStrength = undefined,
       pipelineConfig = null
     } = {}) {
       if (!rawPoint) return null;
@@ -183,6 +191,9 @@ export function createLiveFilter({
       const filterScale = activeCoordSpace === 'screen' ? 1.0 : effScale;
       const filterDecouple = activeCoordSpace === 'screen' ? true : decoupleZoom;
       const effDensity = overrideDensity !== undefined ? overrideDensity : physicalDensityRatio;
+      const effBaseJitterStrength = overrideBaseJitterStrength !== undefined
+        ? normalizeBaseJitterStrength(overrideBaseJitterStrength)
+        : defaultBaseJitterStrength;
       _lastFlushScale = effScale;
       _lastFlushStab = effStab;
       _lastFlushDecoupleZoom = decoupleZoom;
@@ -192,6 +203,7 @@ export function createLiveFilter({
         ? baseJitter.filterSample(rawPoint, {
             scale: filterScale,
             decoupleZoom: filterDecouple,
+            strength: effBaseJitterStrength,
             physicalDensityRatio: effDensity,
             out: _baseJitterScratch
           })

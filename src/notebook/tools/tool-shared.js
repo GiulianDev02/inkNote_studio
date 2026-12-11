@@ -142,6 +142,7 @@ function _ensureStrokeLivePipeline(stroke, rawPoint, preloadedProfile = null, pr
     pointerType: firstPt.pointerType || 'pen',
     physicalDensityRatio: state.platform?.physicalDensityRatio ?? null,
     coordSpace,
+    baseJitterStrength: state.settings?.baseJitterStrength,
     committedPoints: committedTarget
   });
   setNonEnumerable(stroke, '_pipeline', filter);
@@ -291,6 +292,7 @@ function _processPointerPoint(rawPoint, pageData, preloadedProfile = null, prelo
     scale: viewport.scale,
     lazyString: stroke.lazyString !== undefined ? !!stroke.lazyString : !!state.lazyString,
     physicalDensityRatio: state.platform?.physicalDensityRatio ?? null,
+    baseJitterStrength: state.settings?.baseJitterStrength,
     pipelineConfig: cfg
   });
   if (!committed) return;

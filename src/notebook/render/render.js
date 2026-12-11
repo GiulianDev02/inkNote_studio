@@ -38,7 +38,7 @@ import {
 } from '../platform/profiles/index.js';
 import {
   PAGE_WIDTH, PAGE_HEIGHT, isPaperDark,
-  sliderToBaseSize
+  getStrokeBaseSize
 } from './canvas-helpers.js';
 import { drawPaperBackground, drawPaperBackgroundVector } from './paper-background.js';
 import { drawTextBoxOnCanvas } from './text-box-render.js';
@@ -82,7 +82,7 @@ function _drawUnifiedHighlighterPass(
     const stroke = hlStrokes[i];
     const raw = getRawStrokeBBox(stroke);
     if (!raw) continue;
-    const pad = Math.max(24, sliderToBaseSize(stroke.size) * 2.5 + 10);
+    const pad = Math.max(24, getStrokeBaseSize(stroke) * 2.5 + 10);
     if (raw.minX - pad < uMinX) uMinX = raw.minX - pad;
     if (raw.minY - pad < uMinY) uMinY = raw.minY - pad;
     if (raw.maxX + pad > uMaxX) uMaxX = raw.maxX + pad;
@@ -150,7 +150,7 @@ function _tileIntersectsOverlaySet(tile, strokesList) {
     if (!stroke) continue;
     const raw = getRawStrokeBBox(stroke);
     if (!raw) continue;
-    const baseSize = sliderToBaseSize(stroke.size);
+    const baseSize = getStrokeBaseSize(stroke);
     const pad = stroke.tool === 'highlighter'
       ? Math.max(24, baseSize * 2.5 + 10)
       : Math.max(20, baseSize * 2 + 12);
@@ -294,7 +294,7 @@ export function redrawPageCanvas(pageData, forceTargetDark = state.isDarkMode, o
       if (dirtyRect) {
         const raw = getRawStrokeBBox(stroke);
         if (!raw) continue;
-        const baseSize = sliderToBaseSize(stroke.size);
+        const baseSize = getStrokeBaseSize(stroke);
         const pad = stroke.tool === 'highlighter'
           ? Math.max(24, baseSize * 2.5 + 10)
           : Math.max(20, baseSize * 2 + 12);
@@ -477,7 +477,7 @@ export function renderStrokeOntoHdRegion(pageData, stroke, forceTargetDark = sta
   const region = pageData._hdRegion;
   const raw = getRawStrokeBBox(stroke);
   if (!raw) return false;
-  const baseSize = sliderToBaseSize(stroke.size);
+  const baseSize = getStrokeBaseSize(stroke);
   const pad = Math.max(24, baseSize * 3 + 12);
   if (!doesBBoxOverlapHdRegion(raw, region, pad)) return false;
 

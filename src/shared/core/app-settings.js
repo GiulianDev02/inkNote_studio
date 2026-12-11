@@ -24,6 +24,10 @@ import {
   normalizeInkPipelineConfig
 } from '../../notebook/ink-engine/pipeline-config.js';
 import {
+  DEFAULT_BASE_JITTER_STRENGTH,
+  normalizeBaseJitterStrength
+} from '../../notebook/ink-engine/base-jitter-filter.js';
+import {
   DEFAULT_CURVE_INTERPOLATION,
   DEFAULT_CURVE_TENSION,
   normalizeCurveInterpolation,
@@ -59,6 +63,7 @@ export const DEFAULT_SETTINGS = {
   delegatedInk: false,
   curveInterpolation: DEFAULT_CURVE_INTERPOLATION,
   curveTension: DEFAULT_CURVE_TENSION,
+  baseJitterStrength: DEFAULT_BASE_JITTER_STRENGTH,
   autoHideDock: false,
   inkPipeline: { ...DEFAULT_INK_PIPELINE_CONFIG },
 
@@ -157,10 +162,16 @@ function _normalizeSettings(raw) {
   out.showPenCursor = out.showPenCursor !== false;
   out.screenConstantWidth = !!out.screenConstantWidth;
   out.delegatedInk = !!out.delegatedInk;
-  out.curveInterpolation = normalizeCurveInterpolation(out.curveInterpolation);
+  const rawPipe = (raw && typeof raw.inkPipeline === 'object' && raw.inkPipeline) ? raw.inkPipeline : null;
+  const legacySplineOff = rawPipe && rawPipe.enableSplineCurves === false && raw?.curveInterpolation === undefined;
+  out.curveInterpolation = normalizeCurveInterpolation(legacySplineOff ? 'linear' : out.curveInterpolation);
   out.curveTension = normalizeCurveTension(out.curveTension);
+  out.baseJitterStrength = normalizeBaseJitterStrength(out.baseJitterStrength);
   out.adaptivePressure = out.adaptivePressure !== false;
   out.inkPipeline = normalizeInkPipelineConfig(out.inkPipeline);
+  out.inkPipeline.enableLiveSpatialFilter = true;
+  out.inkPipeline.enablePressureSmoothing = true;
+  out.inkPipeline.enableSplineCurves = true;
 
   const validSorts = ['updatedAt', 'createdAt', 'title', 'pageCount'];
   if (!validSorts.includes(out.librarySortBy)) out.librarySortBy = 'updatedAt';

@@ -2,15 +2,26 @@
 // NON modificare manualmente: viene rigenerato ad ogni `npm run build`.
 
 export const RELEASE_INFO = Object.freeze({
-  "version": "0.6.15",
-  "builtAt": "2026-12-11T15:10:20.124Z",
+  "version": "0.6.16",
+  "builtAt": "2026-12-11T16:23:02.329Z",
   "date": "2026-12-11",
   "currentNotes": [
-    "**Salvataggio definitivo dei tratti già arrotondati**: una volta sollevata la penna, la forma finale arrotondata e compattata dei tratti viene salvata direttamente nei dati del quaderno. Riaprire i quaderni, ingrandire, scorrere o esportare in PDF risulta ancora più veloce perché i tratti non devono più essere rielaborati ogni volta, mantenendo la piena compatibilità con gli appunti salvati in precedenza."
+    "**Intensità regolabile per il filtro anti-tremolio**: aggiunta nelle *Impostazioni → Input & Penna* la regolazione dell'intensità del filtro base contro i micro-tremolii, per calibrare la pulizia della punta senza smussare gli spigoli vivi.",
+    "**Impostazioni di scrittura più essenziali**: rimossi i doppioni di attivazione per stabilizzazione live e smorzamento pressione, ora controllati direttamente dai rispettivi cursori nel menu dello strumento mantenendo la compatibilità con le preferenze salvate.",
+    "**Annulla immediato e spessore coerente**: annullare un tratto appena rifinito in background lo rimuove ora sempre con un solo passaggio e il calcolo degli ingombri rispetta lo spessore costante sullo schermo in ogni ridisegno."
   ],
-  "notesSourceVersion": "0.6.15",
+  "notesSourceVersion": "0.6.16",
   "hasExactChangelog": true,
   "releases": [
+    {
+      "version": "0.6.16",
+      "date": "2026-12-11",
+      "items": [
+        "**Intensità regolabile per il filtro anti-tremolio**: aggiunta nelle *Impostazioni → Input & Penna* la regolazione dell'intensità del filtro base contro i micro-tremolii, per calibrare la pulizia della punta senza smussare gli spigoli vivi.",
+        "**Impostazioni di scrittura più essenziali**: rimossi i doppioni di attivazione per stabilizzazione live e smorzamento pressione, ora controllati direttamente dai rispettivi cursori nel menu dello strumento mantenendo la compatibilità con le preferenze salvate.",
+        "**Annulla immediato e spessore coerente**: annullare un tratto appena rifinito in background lo rimuove ora sempre con un solo passaggio e il calcolo degli ingombri rispetta lo spessore costante sullo schermo in ogni ridisegno."
+      ]
+    },
     {
       "version": "0.6.15",
       "date": "2026-12-11",

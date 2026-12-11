@@ -53,9 +53,7 @@ const PIPE_CHECK_FIELDS = Object.freeze([
   ['settingPipeBaseJitter', 'enableBaseMicroJitterFilter'],
   ['settingPipeLandingFix', 'enableLandingFix'],
   ['settingPipeDecoupleZoom', 'decoupleZoom'],
-  ['settingPipeLiveSpatial', 'enableLiveSpatialFilter'],
   ['settingPipeDiagonalWobble', 'enableDiagonalWobbleFilter'],
-  ['settingPipePressureSmooth', 'enablePressureSmoothing'],
   ['settingPipeTiltSmooth', 'enableTiltSmoothing'],
   ['settingPipePrediction', 'enablePrediction'],
   ['settingPipeHoverPrediction', 'enableHoverPrediction'],
@@ -230,6 +228,9 @@ function _syncModalControlsFromSettings(s) {
     if (el) el.checked = pipe[key] !== false;
   }
 
+  _setValue('baseJitterStrengthSlider',  s.baseJitterStrength != null ? s.baseJitterStrength : DEFAULT_SETTINGS.baseJitterStrength);
+  _syncBaseJitterStrengthState(pipe.enableBaseMicroJitterFilter !== false);
+
   _setValue('curveInterpolationSelect',  s.curveInterpolation || 'catmull-rom');
   _setValue('curveTensionSlider',        Math.round((s.curveTension != null ? s.curveTension : 0.5) * 100));
   _syncCurveTensionVisibility(s.curveInterpolation || 'catmull-rom');
@@ -332,6 +333,7 @@ export function confirmSettings() {
   const delegatedInk = delegatedInkEl ? !!delegatedInkEl.checked : !!s.delegatedInk;
   const inkPipeline  = _readInkPipelineFromModal(s.inkPipeline);
 
+  const baseJitterStrength = _getIntValue('baseJitterStrengthSlider', s.baseJitterStrength);
   const curveInterpolation = _getValue('curveInterpolationSelect') || s.curveInterpolation || 'catmull-rom';
   const curveTensionPct    = _getIntValue('curveTensionSlider', Math.round((s.curveTension != null ? s.curveTension : 0.5) * 100));
   const curveTension       = Math.round(Math.max(0, Math.min(100, curveTensionPct))) / 100;
@@ -364,6 +366,7 @@ export function confirmSettings() {
     delegatedInk,
     curveInterpolation,
     curveTension,
+    baseJitterStrength,
     inkPipeline,
     pressureSensitivity,
     pressureLight,
@@ -390,9 +393,16 @@ function _syncCurveTensionVisibility(mode) {
   const row = document.getElementById('curveTensionRow');
   if (row) row.classList.toggle('hidden', mode !== 'cardinal');
 }
+function _syncBaseJitterStrengthState(enabled) {
+  const row = document.getElementById('baseJitterStrengthRow');
+  const slider = document.getElementById('baseJitterStrengthSlider');
+  if (row) row.classList.toggle('opacity-50', !enabled);
+  if (slider) slider.disabled = !enabled;
+}
 
 function _refreshLabels() {
   const s = getSettings();
+  _setText('baseJitterStrengthValue',  s.baseJitterStrength != null ? s.baseJitterStrength : DEFAULT_SETTINGS.baseJitterStrength);
   _setText('curveTensionValue',        `${Math.round((s.curveTension != null ? s.curveTension : 0.5) * 100)}%`);
   _setText('pressureSensitivityValue', s.pressureSensitivity);
   _setText('pressureLightValue',       s.pressureLight);
@@ -486,11 +496,22 @@ function _bindAll() {
 
   PIPE_CHECK_FIELDS.forEach(([elId, key]) => {
     document.getElementById(elId)?.addEventListener('change', (e) => {
+      const checked = !!e.target.checked;
+      if (key === 'enableBaseMicroJitterFilter') {
+        _syncBaseJitterStrengthState(checked);
+      }
       const current = getSettings().inkPipeline || DEFAULT_SETTINGS.inkPipeline;
       updateSettings({
-        inkPipeline: { ...current, [key]: !!e.target.checked }
+        inkPipeline: { ...current, [key]: checked }
       }, { persist: false });
     });
+  });
+
+  document.getElementById('baseJitterStrengthSlider')?.addEventListener('input', (e) => {
+    const val = parseInt(e.target.value, 10);
+    if (!Number.isFinite(val)) return;
+    updateSettings({ baseJitterStrength: val }, { persist: false });
+    _setText('baseJitterStrengthValue', val);
   });
 
   document.getElementById('curveInterpolationSelect')?.addEventListener('change', (e) => {

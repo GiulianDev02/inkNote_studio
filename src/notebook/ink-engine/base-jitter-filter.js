@@ -15,14 +15,36 @@
 import { clamp, clamp01 } from '../../shared/core/helpers.js';
 import { getDeviceProfile, resolveRelativePhysicalDensity } from '../platform/profiles/index.js';
 
+export const DEFAULT_BASE_JITTER_STRENGTH = 50;
+
+export function normalizeBaseJitterStrength(value) {
+  if (typeof value !== 'number' || !Number.isFinite(value)) {
+    return DEFAULT_BASE_JITTER_STRENGTH;
+  }
+  return clamp(Math.round(value), 0, 100);
+}
+
+export function resolveBaseJitterParams(strength = DEFAULT_BASE_JITTER_STRENGTH) {
+  const s = normalizeBaseJitterStrength(strength);
+  const t = s / 100;
+  const fcBase = 44.0 - 28.0 * Math.pow(t, 1.35);
+  const speedSlope = 0.48 - 0.24 * t;
+  const maxShiftPx = t <= 0.5
+    ? 0.30 + 0.30 * t
+    : 0.45 + 1.00 * (t - 0.5);
+  return { strength: s, fcBase, speedSlope, maxShiftPx };
+}
+
 export function createBaseJitterFilter(initialPoint = null, {
   platform = 'desktop',
   dtMsHint = null,
-  physicalDensityRatio = null
+  physicalDensityRatio = null,
+  strength = DEFAULT_BASE_JITTER_STRENGTH
 } = {}) {
   const defaultProfile = getDeviceProfile(platform);
   const defaultPlatform = defaultProfile.family;
   const defaultDensity = physicalDensityRatio;
+  const defaultStrength = normalizeBaseJitterStrength(strength);
 
   const RING_CAP = 12;
   const ringX = new Float64Array(RING_CAP);
@@ -86,6 +108,7 @@ export function createBaseJitterFilter(initialPoint = null, {
       scale = 1.0,
       decoupleZoom = true,
       enabled = true,
+      strength: overrideStrength = undefined,
       platform: overridePlatform = null,
       physicalDensityRatio: overrideDensity = undefined,
       out = null
@@ -158,8 +181,11 @@ export function createBaseJitterFilter(initialPoint = null, {
         vyEma += (vy - vyEma) * alphaV;
       }
 
+      const { fcBase, speedSlope, maxShiftPx } = resolveBaseJitterParams(
+        overrideStrength !== undefined ? overrideStrength : defaultStrength
+      );
       const speedPhysPxS = Math.hypot(vxEma, vyEma) / relPhys;
-      const fc = 34.0 + 0.42 * speedPhysPxS;
+      const fc = fcBase + speedSlope * speedPhysPxS;
       const a = dtSec * 2 * Math.PI * fc;
       const e = Math.exp(-a);
       const phi = a < 1e-4 ? (1 - 0.5 * a + (a * a) / 6) : ((1 - e) / a);
@@ -203,7 +229,7 @@ export function createBaseJitterFilter(initialPoint = null, {
         }
       }
 
-      const maxShift = (0.45 * relPhys) / geomScale;
+      const maxShift = (maxShiftPx * relPhys) / geomScale;
       const shiftMag = Math.hypot(shiftX, shiftY);
       if (shiftMag > maxShift && shiftMag > 1e-6) {
         const k = maxShift / shiftMag;

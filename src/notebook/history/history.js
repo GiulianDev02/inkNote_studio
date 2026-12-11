@@ -174,6 +174,63 @@ export function flushHistory() {
   }
 }
 
+/**
+ * Aggiorna in-place l'ultimo snapshot della pagina dopo il completamento asincrono
+ * del post-smoothing in background, evitando di generare un secondo passo Undo/Redo
+ * per lo stesso tratto.
+ */
+export function coalescePostBakeHistory(pageId = null) {
+  if (historyState.isRestoring) return false;
+  const page = _resolveHistoryPage(pageId);
+  if (!page) return false;
+
+  const isActivePage = _activeHistoryPageId
+    ? _activeHistoryPageId === page.pageId
+    : (state.pages[state.activePageIndex]?.pageId === page.pageId);
+
+  if (isActivePage && (_pushHistoryTimer !== null || _idlePushId !== null)) {
+    return true;
+  }
+
+  const entry = page.pageId ? _pageHistories.get(page.pageId) : null;
+  const targetStack = entry ? entry.stack : (isActivePage ? historyState.stack : null);
+  const targetIndex = entry ? entry.index : (isActivePage ? historyState.index : -1);
+  if (!Array.isArray(targetStack) || targetStack.length === 0 || targetIndex < 0) {
+    return false;
+  }
+
+  if (targetIndex !== targetStack.length - 1) {
+    return false;
+  }
+
+  const prevSnap = targetStack[targetIndex];
+  const updatedSnap = captureSnapshot(page);
+  if (!updatedSnap) return false;
+
+  if (!isActivePage && prevSnap) {
+    updatedSnap.bgPattern = prevSnap.bgPattern;
+    updatedSnap.paperColor = prevSnap.paperColor;
+    updatedSnap.patternColor = prevSnap.patternColor;
+    updatedSnap.showMargins = prevSnap.showMargins;
+    updatedSnap._hash = computeHistoryStateHash(page, {
+      bgPattern: prevSnap.bgPattern,
+      paperColor: prevSnap.paperColor || null,
+      patternColor: prevSnap.patternColor || null,
+      showMargins: prevSnap.showMargins !== false
+    });
+  } else {
+    updatedSnap._hash = _computeStateHash(page);
+  }
+
+  targetStack[targetIndex] = updatedSnap;
+  if (isActivePage) {
+    historyState.stack = targetStack;
+    historyState.index = targetIndex;
+    _lastSnapshotTime = performance.now();
+  }
+  return true;
+}
+
 export function dropPageHistory(pageId) {
   if (!pageId) return;
   _pageHistories.delete(pageId);
