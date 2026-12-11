@@ -583,6 +583,7 @@ export function resolveInkWidthContext(tool, baseSize, inkParams = null, out = n
     ctx.curve = 1;
     ctx.effectiveSpeedW = 0;
   }
+  ctx.minWidth = baseSize < 0.3 ? Math.max(0.04, 0.18 * (baseSize / 0.3)) : 0.18;
   return ctx;
 }
 
@@ -617,7 +618,8 @@ export function computeInkStrokeWidthFast(ctx, pressure, tiltNorm = 0, speedNorm
   }
 
   const res = w * (taper != null ? taper : 1.0);
-  return res > 0.18 ? res : 0.18;
+  const minW = ctx.minWidth > 0 ? ctx.minWidth : 0.18;
+  return res > minW ? res : minW;
 }
 
 const _sharedWidthCtx = {};
@@ -675,10 +677,12 @@ export function computePredictionWidth({
   adaptivePressure = true,
   pressureCtx = null
 } = {}) {
-  const bSize = Math.max(0.5, Number.isFinite(baseSize) ? baseSize : 3);
+  const rawBSize = Number.isFinite(baseSize) ? baseSize : 3;
+  const bSize = rawBSize < 0.5 ? Math.max(0.05, rawBSize) : Math.max(0.5, rawBSize);
   if (tool === 'highlighter') {
-    return Math.max(1, bSize * 4.0);
+    return Math.max(rawBSize < 0.25 ? 0.25 : 1, bSize * 4.0);
   }
+  const minPredW = rawBSize < 0.5 ? Math.max(0.08, Math.min(0.4, rawBSize * 0.8)) : 0.4;
 
   const lastP = lastPoint && Number.isFinite(lastPoint.pressure) ? lastPoint.pressure : 0.28;
   const lastTilt = computeTiltNorm(lastPoint);
@@ -712,10 +716,10 @@ export function computePredictionWidth({
     const evTilt = extractEventTilt(latestPred);
     const predTilt = (evTilt.tiltX !== 0 || evTilt.tiltY !== 0) ? computeTiltNorm(evTilt) : lastTilt;
     const predW = computeInkStrokeWidth(tool, bSize, normPredP, predTilt, lastSpeed, 1.0, inkParams);
-    return Math.max(0.4, lastW * 0.45 + predW * 0.55);
+    return Math.max(minPredW, lastW * 0.45 + predW * 0.55);
   }
 
-  return Math.max(0.4, lastW);
+  return Math.max(minPredW, lastW);
 }
 
 /**

@@ -415,4 +415,39 @@ describe('prediction context & polyline bridging', () => {
       state.currentStroke = prevStroke;
     }
   });
+
+  it('converts screen-space bridgePoints on the fly without mutating caller points and checks screen subpixel skip', () => {
+    const prevStroke = state.currentStroke;
+    try {
+      const { ops, pageData } = createMockPredPage();
+      const rect = { left: 50, top: 20, width: PAGE_WIDTH * 2, height: PAGE_HEIGHT * 2 };
+      state.currentStroke = {
+        tool: 'pen',
+        size: 3,
+        color: '#000000',
+        opacity: 1.0,
+        stabilization: 0,
+        points: [{ x: 100, y: 120, pressure: 0.5, timeStamp: 1000 }]
+      };
+      // 2x zoom => screen bridge (216, 250) maps to page (108, 125)
+      const screenBridge = [{ x: 216, y: 250, timeStamp: 1008 }];
+      drawPredictions(pageData, [], rect, screenBridge, { scale: 2, bridgeCoordSpace: 'screen' });
+      const lineOps = ops.filter((o) => o.op === 'lineTo');
+      assert.equal(lineOps[0].x, 108);
+      assert.equal(lineOps[0].y, 125);
+      // Caller screen bridge coordinates remain untouched
+      assert.equal(screenBridge[0].x, 216);
+      assert.equal(screenBridge[0].y, 250);
+      assert.equal(
+        shouldSkipSubpixelPredictionRedraw(pageData, state.currentStroke, [{ x: 216.2, y: 250.2 }], false, 2, 'screen'),
+        true
+      );
+      assert.equal(
+        shouldSkipSubpixelPredictionRedraw(pageData, state.currentStroke, [{ x: 217, y: 250 }], false, 2, 'screen'),
+        false
+      );
+    } finally {
+      state.currentStroke = prevStroke;
+    }
+  });
 });

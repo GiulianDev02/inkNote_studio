@@ -220,6 +220,8 @@ function _syncModalControlsFromSettings(s) {
   if (adaptiveEl) adaptiveEl.checked = s.adaptivePressure !== false;
   const showPenCursorEl = document.getElementById('showPenCursorCheck');
   if (showPenCursorEl) showPenCursorEl.checked = s.showPenCursor !== false;
+  const screenConstWidthEl = document.getElementById('screenConstantWidthCheck');
+  if (screenConstWidthEl) screenConstWidthEl.checked = !!s.screenConstantWidth;
   const delegatedInkEl = document.getElementById('delegatedInkCheck');
   if (delegatedInkEl) delegatedInkEl.checked = !!s.delegatedInk;
   const pipe = s.inkPipeline || DEFAULT_SETTINGS.inkPipeline || {};
@@ -321,6 +323,8 @@ export function confirmSettings() {
   const adaptivePressure = adaptiveEl ? !!adaptiveEl.checked : s.adaptivePressure !== false;
   const showPenCursorEl = document.getElementById('showPenCursorCheck');
   const showPenCursor = showPenCursorEl ? !!showPenCursorEl.checked : s.showPenCursor !== false;
+  const screenConstWidthEl = document.getElementById('screenConstantWidthCheck');
+  const screenConstantWidth = screenConstWidthEl ? !!screenConstWidthEl.checked : !!s.screenConstantWidth;
   const delegatedInkEl = document.getElementById('delegatedInkCheck');
   const delegatedInk = delegatedInkEl ? !!delegatedInkEl.checked : !!s.delegatedInk;
   const inkPipeline  = _readInkPipelineFromModal(s.inkPipeline);
@@ -349,6 +353,7 @@ export function confirmSettings() {
     horizontalScrollLock,
     adaptivePressure,
     showPenCursor,
+    screenConstantWidth,
     delegatedInk,
     inkPipeline,
     pressureSensitivity,
@@ -451,6 +456,11 @@ function _bindAll() {
   document.getElementById('showPenCursorCheck')
     ?.addEventListener('change', (e) => {
       updateSettings({ showPenCursor: !!e.target.checked }, { persist: false });
+    });
+
+  document.getElementById('screenConstantWidthCheck')
+    ?.addEventListener('change', (e) => {
+      updateSettings({ screenConstantWidth: !!e.target.checked }, { persist: false });
     });
 
   document.getElementById('delegatedInkCheck')

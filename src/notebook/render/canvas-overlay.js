@@ -6,7 +6,7 @@
  */
 
 import { setNonEnumerable } from '../../shared/core/helpers.js';
-import { sliderToBaseSize } from './canvas-helpers.js';
+import { getStrokeBaseSize } from './canvas-helpers.js';
 import { getRawStrokeBBox, mergeDirtyBBox } from './stroke-geometry.js';
 import { releaseHdLiveSurface } from './hd-zoom.js';
 
@@ -38,7 +38,10 @@ export function shouldRebaseAfterInitialDot(stroke) {
  * spessore massimo possibile del tratto (pressione massima, tilt, grafite/evidenziatore).
  */
 export function computeOverlayStrokeDirtyPad(stroke) {
-  const baseSize = sliderToBaseSize(stroke?.size != null ? stroke.size : 4);
+  const baseSize = getStrokeBaseSize({
+    size: stroke?.size != null ? stroke.size : 4,
+    widthScale: stroke?.widthScale
+  });
   const heavyMul = stroke?.inkParams?.heavyMul || 3.5;
   return Math.max(28, Math.ceil(baseSize * Math.max(4.5, heavyMul * 2.8) + 18));
 }

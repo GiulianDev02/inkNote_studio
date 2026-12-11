@@ -15,7 +15,7 @@ import { state, viewport } from '../../shared/core/state.js';
 import { getDeviceProfile, getPenCapabilities, recordPenCapabilityEvent } from '../platform/profiles/index.js';
 import { emit } from '../../shared/core/events.js';
 import {
-  getCanvasCoords, invalidateStrokeRect, resetPointPool,
+  getCanvasCoords, getScreenCanvasCoords, invalidateStrokeRect, resetPointPool,
   isPenEraser, resetLastValidPenPressure
 } from './pointer-utils.js';
 import {
@@ -542,15 +542,18 @@ export function handlePointerUp(e, pageData) {
       state.activeTool !== 'eraser' &&
       Number.isFinite(e.clientX) &&
       Number.isFinite(e.clientY)) {
-    const upPt = getCanvasCoords(e, pageData.canvas, e.pointerType);
+    const upPagePt = getCanvasCoords(e, pageData.canvas, e.pointerType);
     const pts = state.currentStroke.points;
     const lastPt = pts && pts.length > 0 ? pts[pts.length - 1] : null;
     const prevPt = pts && pts.length > 1 ? pts[pts.length - 2] : null;
     const shouldCapture = typeof profile.input.shouldCapturePointerUpEndpoint === 'function'
-      ? profile.input.shouldCapturePointerUpEndpoint(e, prevPt, lastPt, upPt)
-      : (!lastPt || Math.hypot(upPt.x - lastPt.x, upPt.y - lastPt.y) > 0.5);
+      ? profile.input.shouldCapturePointerUpEndpoint(e, prevPt, lastPt, upPagePt)
+      : (!lastPt || Math.hypot(upPagePt.x - lastPt.x, upPagePt.y - lastPt.y) > 0.5);
     if (shouldCapture) {
-      pushPointsToBatch([upPt]);
+      const batchPt = state.currentStroke._coordSpace === 'screen'
+        ? getScreenCanvasCoords(e, pageData.canvas, e.pointerType)
+        : upPagePt;
+      pushPointsToBatch([batchPt]);
     }
   }
 

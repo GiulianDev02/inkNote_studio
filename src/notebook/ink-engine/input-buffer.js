@@ -9,7 +9,7 @@
  */
 
 import { recordDisplayFrameInterval } from '../platform/profiles/index.js';
-import { getCanvasCoords, resetPointPool } from '../tools/pointer-utils.js';
+import { getCanvasCoords, getScreenCanvasCoords, resetPointPool } from '../tools/pointer-utils.js';
 import { extractPointerEventsBatch } from '../tools/raw-pointer-helpers.js';
 
 const _bufferA = [];
@@ -40,20 +40,25 @@ export function getPendingBatchPoints() {
 /**
  * Estrae e converte gli eventi coalesced di un `pointermove` direttamente nel
  * buffer rAF attivo senza alcuna decimazione sincrona.
+ * Se `coordSpace === 'screen'`, cattura direttamente in pixel CSS schermo senza scalare per lo zoom.
  * Ritorna il numero di campioni accodati.
  */
 export function capturePointerEventBatchToBuffer(e, canvas, {
   fallbackPointerType = null,
   pressureCtx = null,
-  onPoint = null
+  onPoint = null,
+  coordSpace = 'page'
 } = {}) {
   if (!e || !canvas) return 0;
   const events = extractPointerEventsBatch(e);
   if (events.length === 0) return 0;
 
   const fallbackType = fallbackPointerType || e.pointerType || '';
+  const useScreen = coordSpace === 'screen';
   for (let i = 0; i < events.length; i++) {
-    const pt = getCanvasCoords(events[i], canvas, fallbackType, pressureCtx);
+    const pt = useScreen
+      ? getScreenCanvasCoords(events[i], canvas, fallbackType, pressureCtx)
+      : getCanvasCoords(events[i], canvas, fallbackType, pressureCtx);
     if (onPoint) onPoint(pt);
     _activeBuffer.push(pt);
   }

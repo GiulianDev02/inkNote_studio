@@ -3,7 +3,7 @@
 // ============================================================
 
 import { state } from '../../shared/core/state.js';
-import { sliderToBaseSize } from '../render/canvas-helpers.js';
+import { getStrokeBaseSize } from '../render/canvas-helpers.js';
 import { fastHypot } from '../../shared/core/helpers.js';
 import { redrawPageCanvas } from '../render/render.js';
 import { clearOverlay, markOverlayDirty } from '../render/canvas-overlay.js';
@@ -268,7 +268,7 @@ function _computeStrokesDirtyRect(strokes) {
     if (!s) continue;
     const raw = getRawStrokeBBox(s);
     if (!raw) continue;
-    const baseSize = sliderToBaseSize(s.size);
+    const baseSize = getStrokeBaseSize(s);
     const pad = s.tool === 'highlighter'
       ? Math.max(24, baseSize * 2.5 + 12)
       : Math.max(20, baseSize * 2.5 + 14);
@@ -336,7 +336,7 @@ function findStrokesIntersectingScribble(scribblePoints, pageData) {
     if (!raw) continue;
     if (raw.maxX < sbMinX || raw.minX > sbMaxX || raw.maxY < sbMinY || raw.minY > sbMaxY) continue;
 
-    const strokeR = sliderToBaseSize(stroke.size) * SCRIBBLE_STROKE_WEIGHT;
+    const strokeR = getStrokeBaseSize(stroke) * SCRIBBLE_STROKE_WEIGHT;
     const threshold = SCRIBBLE_HIT_RADIUS + strokeR;
     const thresholdSq = threshold * threshold;
 

@@ -56,7 +56,12 @@ import {
 } from '../ink-engine/preprocess.js';
 import { createLiveFilter } from '../ink-engine/live-filter.js';
 import { getHoldMoveTolerancePx } from './shapes/line-snap.js';
-import { seedLastValidPenPressure } from './pointer-utils.js';
+import {
+  getCanvasRect,
+  screenPointToPage,
+  pagePointToScreen,
+  seedLastValidPenPressure
+} from './pointer-utils.js';
 
 // Hold-to-snap stile GoodNotes SOLO per forme geometriche (cerchi, ellissi, rettangoli, triangoli)
 const HOLD_SNAP_DELAY_MS = 320;
@@ -107,12 +112,23 @@ function _armShapeHoldTimer(pageData, stroke, delayMs) {
 
 const _preprocessedBatchScratch = [];
 
-function _ensureStrokeLivePipeline(stroke, rawPoint, preloadedProfile = null, preloadedCaps = null) {
-  if (!stroke._lastRawAcceptedPt && (stroke.points?.[0] || rawPoint)) {
-    setNonEnumerable(stroke, '_lastRawAcceptedPt', copyRawAnchorPoint({}, stroke.points?.[0] || rawPoint));
+function _ensureStrokeLivePipeline(stroke, rawPoint, preloadedProfile = null, preloadedCaps = null, rect = null) {
+  const coordSpace = stroke._coordSpace === 'screen' ? 'screen' : 'page';
+  if (!stroke._lastRawAcceptedPt) {
+    const seedSrc = coordSpace === 'screen'
+      ? (stroke._screenPoints?.[0] || rawPoint || (stroke.points?.[0] ? pagePointToScreen(stroke.points[0], rect, {}) : null))
+      : (stroke.points?.[0] || rawPoint);
+    if (seedSrc) {
+      setNonEnumerable(stroke, '_lastRawAcceptedPt', copyRawAnchorPoint({}, seedSrc));
+    }
   }
   if (stroke._pipeline) return stroke._pipeline;
-  const firstPt = stroke.points[0] || rawPoint;
+  const firstPt = coordSpace === 'screen'
+    ? (stroke._screenPoints?.[0] || rawPoint || (stroke.points?.[0] ? pagePointToScreen(stroke.points[0], rect, {}) : null))
+    : (stroke.points[0] || rawPoint);
+  const committedTarget = coordSpace === 'screen'
+    ? (Array.isArray(stroke._screenPoints) ? stroke._screenPoints : null)
+    : stroke.points;
   const profile = preloadedProfile || stroke._deviceProfile || getDeviceProfile(state.platform?.family);
   if (!stroke._deviceProfile) {
     setNonEnumerable(stroke, '_deviceProfile', profile);
@@ -124,49 +140,88 @@ function _ensureStrokeLivePipeline(stroke, rawPoint, preloadedProfile = null, pr
     caps,
     pointerType: firstPt.pointerType || 'pen',
     physicalDensityRatio: state.platform?.physicalDensityRatio ?? null,
-    committedPoints: stroke.points
+    coordSpace,
+    committedPoints: committedTarget
   });
   setNonEnumerable(stroke, '_pipeline', filter);
   return filter;
 }
 
-function _appendCommittedPoint(stroke, committedPt, pageData, profile, pipelineCfg) {
-  stroke.points.push(committedPt);
+function _appendCommittedPoint(stroke, committedPt, pageData, profile, pipelineCfg, rect = null) {
+  const isScreenSpace = stroke._coordSpace === 'screen';
   const stabLevel = stroke.stabilization != null ? stroke.stabilization : (state.stabilization ?? 0);
   const effStab = pipelineCfg?.enableLiveSpatialFilter !== false ? stabLevel : 0;
-  if (applyLandingHookFix(stroke.points, profile, effStab, {
-    enableLandingFix: pipelineCfg ? pipelineCfg.enableLandingFix : true,
-    scale: viewport.scale,
-    decoupleZoom: pipelineCfg ? pipelineCfg.decoupleZoom : true
-  })) {
-    const p0 = stroke.points[0];
-    const p1 = stroke.points[1];
-    const p2 = stroke.points[2];
-    stroke._pathLen = fastHypot(p1.x - p0.x, p1.y - p0.y) + fastHypot(p2.x - p1.x, p2.y - p1.y);
-    stroke._needsOverlayRebase = true;
-    invalidateStrokeLiveWidths(stroke);
+
+  let pagePt;
+  let holdAnchorX;
+  let holdAnchorY;
+  let holdTol;
+
+  if (isScreenSpace) {
+    if (!Array.isArray(stroke._screenPoints)) {
+      setNonEnumerable(stroke, '_screenPoints', []);
+    }
+    stroke._screenPoints.push(committedPt);
+    pagePt = screenPointToPage(committedPt, rect, {});
+    stroke.points.push(pagePt);
+
+    if (applyLandingHookFix(stroke._screenPoints, profile, effStab, {
+      enableLandingFix: pipelineCfg ? pipelineCfg.enableLandingFix : true,
+      coordSpace: 'screen'
+    })) {
+      screenPointToPage(stroke._screenPoints[0], rect, stroke.points[0]);
+      const p0 = stroke.points[0];
+      const p1 = stroke.points[1];
+      const p2 = stroke.points[2];
+      stroke._pathLen = fastHypot(p1.x - p0.x, p1.y - p0.y) + fastHypot(p2.x - p1.x, p2.y - p1.y);
+      stroke._needsOverlayRebase = true;
+      invalidateStrokeLiveWidths(stroke);
+    }
+
+    holdAnchorX = committedPt.x;
+    holdAnchorY = committedPt.y;
+    holdTol = getHoldMoveTolerancePx(1.0, profile);
+  } else {
+    pagePt = committedPt;
+    stroke.points.push(pagePt);
+    if (applyLandingHookFix(stroke.points, profile, effStab, {
+      enableLandingFix: pipelineCfg ? pipelineCfg.enableLandingFix : true,
+      scale: viewport.scale,
+      decoupleZoom: pipelineCfg ? pipelineCfg.decoupleZoom : true
+    })) {
+      const p0 = stroke.points[0];
+      const p1 = stroke.points[1];
+      const p2 = stroke.points[2];
+      stroke._pathLen = fastHypot(p1.x - p0.x, p1.y - p0.y) + fastHypot(p2.x - p1.x, p2.y - p1.y);
+      stroke._needsOverlayRebase = true;
+      invalidateStrokeLiveWidths(stroke);
+    }
+
+    holdAnchorX = pagePt.x;
+    holdAnchorY = pagePt.y;
+    holdTol = getHoldMoveTolerancePx(viewport.scale, profile);
   }
+
   if (stroke._pathLen === undefined) stroke._pathLen = 0;
   if (stroke.points.length >= 2) {
     if (stroke._hoverPredSeed) {
       setNonEnumerable(stroke, '_hoverPredSeed', null);
     }
     const prev = stroke.points[stroke.points.length - 2];
-    stroke._pathLen += fastHypot(committedPt.x - prev.x, committedPt.y - prev.y);
+    stroke._pathLen += fastHypot(pagePt.x - prev.x, pagePt.y - prev.y);
   }
 
-  // Aggiorna ancora "hold" solo se la punta filtrata si sposta oltre la tolleranza zoom-aware
-  const holdTol = getHoldMoveTolerancePx(viewport.scale, profile);
+  // Aggiorna ancora "hold" direttamente in coordinate native dello spazio di filtraggio
   if (stroke._holdAnchorX === undefined) {
-    stroke._holdAnchorX = committedPt.x;
-    stroke._holdAnchorY = committedPt.y;
+    stroke._holdAnchorX = holdAnchorX;
+    stroke._holdAnchorY = holdAnchorY;
     stroke._lastMoveTime = performance.now();
   } else {
-    const hdx = committedPt.x - stroke._holdAnchorX;
-    const hdy = committedPt.y - stroke._holdAnchorY;
+    const hdx = holdAnchorX - stroke._holdAnchorX;
+    const hdy = holdAnchorY - stroke._holdAnchorY;
     if (fastHypot(hdx, hdy) > holdTol) {
-      stroke._holdAnchorX = committedPt.x;
-      stroke._holdAnchorY = committedPt.y;
+      stroke._holdAnchorX = holdAnchorX;
+      stroke._holdAnchorY = holdAnchorY;
       stroke._lastMoveTime = performance.now();
       clearLineHoldTimer();
     }
@@ -179,7 +234,7 @@ function _appendCommittedPoint(stroke, committedPt, pageData, profile, pipelineC
   }
 }
 
-function _processPointerPoint(rawPoint, pageData, preloadedProfile = null, preloadedCaps = null, pipelineCfg = null) {
+function _processPointerPoint(rawPoint, pageData, preloadedProfile = null, preloadedCaps = null, pipelineCfg = null, rect = null) {
   if (state.pendingShape) return;
   if (!state.currentStroke || !state.isDrawing) return;
   const stroke = state.currentStroke;
@@ -190,7 +245,7 @@ function _processPointerPoint(rawPoint, pageData, preloadedProfile = null, prelo
     setNonEnumerable(stroke, '_deviceProfile', profile);
   }
   const caps = preloadedCaps || getPenCapabilities();
-  const filter = _ensureStrokeLivePipeline(stroke, rawPoint, profile, caps);
+  const filter = _ensureStrokeLivePipeline(stroke, rawPoint, profile, caps, rect);
 
   if (rawPoint.pointerType === 'pen' && !rawPoint._pressureFallback) {
     stroke._hasSeenRealPressure = true;
@@ -203,6 +258,9 @@ function _processPointerPoint(rawPoint, pageData, preloadedProfile = null, prelo
     const synCount = Math.min(stroke.points.length, stroke._syntheticPointCount || 1);
     for (let i = 0; i < synCount; i++) {
       stroke.points[i].pressure = rawPoint.pressure;
+      if (Array.isArray(stroke._screenPoints) && i < stroke._screenPoints.length) {
+        stroke._screenPoints[i].pressure = rawPoint.pressure;
+      }
     }
     stroke._pendingInitialPressure = false;
     stroke._syntheticPointCount = 0;
@@ -238,10 +296,10 @@ function _processPointerPoint(rawPoint, pageData, preloadedProfile = null, prelo
 
   if (Array.isArray(committed)) {
     for (let i = 0; i < committed.length; i++) {
-      _appendCommittedPoint(stroke, committed[i], pageData, profile, cfg);
+      _appendCommittedPoint(stroke, committed[i], pageData, profile, cfg, rect);
     }
   } else {
-    _appendCommittedPoint(stroke, committed, pageData, profile, cfg);
+    _appendCommittedPoint(stroke, committed, pageData, profile, cfg, rect);
   }
 }
 
@@ -391,16 +449,24 @@ function _processFlushedBatch(pageData, batch) {
   const batchProfile = stroke._deviceProfile || getDeviceProfile(state.platform?.family);
   const batchCaps = getPenCapabilities();
   const pipelineCfg = getInkPipelineConfig();
+  const coordSpace = stroke._coordSpace === 'screen' ? 'screen' : 'page';
+  const rect = coordSpace === 'screen'
+    ? (pageData?.canvas ? getCanvasRect(pageData.canvas) : (stroke._coordRect || null))
+    : null;
 
   if (!stroke._lastRawAcceptedPt && stroke.points?.length > 0) {
-    setNonEnumerable(stroke, '_lastRawAcceptedPt', copyRawAnchorPoint({}, stroke.points[stroke.points.length - 1]));
+    const seedSrc = coordSpace === 'screen'
+      ? (stroke._screenPoints?.length ? stroke._screenPoints[stroke._screenPoints.length - 1] : pagePointToScreen(stroke.points[stroke.points.length - 1], rect, {}))
+      : stroke.points[stroke.points.length - 1];
+    setNonEnumerable(stroke, '_lastRawAcceptedPt', copyRawAnchorPoint({}, seedSrc));
   }
 
   const minDist = resolvePreprocessDedupThreshold(batchProfile, batchCaps, {
     scale: viewport.scale,
     decoupleZoom: pipelineCfg.decoupleZoom,
     enableDedup: pipelineCfg.enableDedup,
-    physicalDensityRatio: state.platform?.physicalDensityRatio ?? null
+    physicalDensityRatio: state.platform?.physicalDensityRatio ?? null,
+    coordSpace
   });
 
   const preprocessed = preprocessInputBatch(batch, {
@@ -415,7 +481,7 @@ function _processFlushedBatch(pageData, batch) {
   for (let i = 0; i < preprocessed.length; i++) {
     if (state.pendingShape) break;
     if (!state.currentStroke || !state.isDrawing) break;
-    _processPointerPoint(preprocessed[i], pageData, batchProfile, batchCaps, pipelineCfg);
+    _processPointerPoint(preprocessed[i], pageData, batchProfile, batchCaps, pipelineCfg, rect);
   }
   _preprocessedBatchScratch.length = 0;
 
@@ -446,6 +512,7 @@ function _onRafFlushBatch(pageData, batch) {
       tool: stroke.tool,
       color: stroke.color,
       strokeWidth: stroke.size,
+      widthScale: stroke.widthScale,
       isDarkMode: state.isDarkMode,
       paperColor: state.paperColor,
       scale: viewport.scale || 1.0,

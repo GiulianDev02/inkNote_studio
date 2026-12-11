@@ -9,7 +9,7 @@
  */
 
 import { state } from '../../shared/core/state.js';
-import { PAGE_WIDTH, sliderToBaseSize } from '../render/canvas-helpers.js';
+import { PAGE_WIDTH, getStrokeBaseSize } from '../render/canvas-helpers.js';
 import { invalidatePageTiles } from '../ink-engine/tile-cache.js';
 import { querySpatialIndicesForRect, invalidateSpatialIndex } from '../ink-engine/spatial-index.js';
 import { getRawStrokeBBox, invalidateStrokeBBox, mergeDirtyBBox } from '../render/stroke-geometry.js';
@@ -186,6 +186,9 @@ function cloneStrokeSegment(stroke, points) {
     ...(Number.isFinite(stroke.smoothing) ? { smoothing: stroke.smoothing } : {}),
     ...(stroke.smoothingAlgorithm !== undefined ? { smoothingAlgorithm: stroke.smoothingAlgorithm } : {}),
     ...(Number.isFinite(stroke.captureScale) ? { captureScale: stroke.captureScale } : {}),
+    ...(Number.isFinite(stroke.widthScale) && stroke.widthScale > 0 && stroke.widthScale !== 1
+      ? { widthScale: stroke.widthScale }
+      : {}),
     ...(stroke.isShape !== undefined ? { isShape: stroke.isShape } : {}),
     ...(stroke.inkParams ? { inkParams: cloneInkParams(stroke.inkParams) } : {}),
     points
@@ -229,7 +232,7 @@ function performEraserBatch(pageData, points) {
   let dirtyRect = null;
 
   const _strokePad = (stroke) => {
-    const baseSize = sliderToBaseSize(stroke.size);
+    const baseSize = getStrokeBaseSize(stroke);
     return stroke.tool === 'highlighter'
       ? Math.max(24, baseSize * 2.5 + 12)
       : Math.max(20, baseSize * 2.5 + 14);

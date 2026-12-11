@@ -23,12 +23,14 @@ export function createLiveFilter({
   dtMsHint = null,
   pointerType = 'pen',
   physicalDensityRatio = null,
+  coordSpace = 'page',
   baseJitterFilter = null,
   stabilizer = null,
   pressureSmoother = null,
   tiltSmoother = null,
   committedPoints = null
 } = {}) {
+  const activeCoordSpace = coordSpace === 'screen' ? 'screen' : 'page';
   if (!initialPoint) {
     throw new Error('createLiveFilter requires an initialPoint');
   }
@@ -140,11 +142,13 @@ export function createLiveFilter({
     stabilizer: stab,
     pressureSmoother: pSmooth,
     tiltSmoother: tSmooth,
+    coordSpace: activeCoordSpace,
 
     getStats() {
       return {
         committedCount: _getCommittedCount(),
-        emaSpeed: _emaSpeed
+        emaSpeed: _emaSpeed,
+        coordSpace: activeCoordSpace
       };
     },
 
@@ -176,6 +180,8 @@ export function createLiveFilter({
         : 0;
       const effScale = Math.max(0.25, Number.isFinite(scale) ? scale : 1.0);
       const decoupleZoom = cfg.decoupleZoom !== false;
+      const filterScale = activeCoordSpace === 'screen' ? 1.0 : effScale;
+      const filterDecouple = activeCoordSpace === 'screen' ? true : decoupleZoom;
       const effDensity = overrideDensity !== undefined ? overrideDensity : physicalDensityRatio;
       _lastFlushScale = effScale;
       _lastFlushStab = effStab;
@@ -184,8 +190,8 @@ export function createLiveFilter({
 
       const stage25Point = (cfg.enableBaseMicroJitterFilter !== false && baseJitter)
         ? baseJitter.filterSample(rawPoint, {
-            scale: effScale,
-            decoupleZoom,
+            scale: filterScale,
+            decoupleZoom: filterDecouple,
             physicalDensityRatio: effDensity,
             out: _baseJitterScratch
           })
@@ -193,8 +199,8 @@ export function createLiveFilter({
 
       const filt = stab.filterPoint(stage25Point, {
         stabilization: effStab,
-        scale: effScale,
-        decoupleZoom,
+        scale: filterScale,
+        decoupleZoom: filterDecouple,
         lazyString: cfg.enableLiveSpatialFilter ? !!lazyString : false,
         diagonalWobbleFilter: cfg.enableDiagonalWobbleFilter !== false,
         physicalDensityRatio: effDensity,
@@ -278,11 +284,13 @@ export function createLiveFilter({
 
       const prev = _getPrevCommittedPoint() || lastCommittedPoint;
       const lastP = _getLastCommittedPoint()?.pressure ?? lastCommittedPoint?.pressure;
+      const tailScale = activeCoordSpace === 'screen' ? 1.0 : effScale;
+      const tailDecouple = activeCoordSpace === 'screen' ? true : effDecouple;
       const tailPts = stab.flushTail({
         lazyString: true,
         stabilization: effStab,
-        scale: effScale,
-        decoupleZoom: effDecouple,
+        scale: tailScale,
+        decoupleZoom: tailDecouple,
         physicalDensityRatio: effDensity,
         speedPx: _hasEmaSpeed ? _emaSpeed : 0,
         prevPoint: prev,

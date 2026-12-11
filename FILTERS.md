@@ -20,6 +20,8 @@ I controlli della scrittura sono suddivisi in due aree complementari:
    - **Scheda `Input & Penna`**:
      - **Scrittura con il dito** *(abilita/disabilita la scrittura con 1 dito)*
      - **Auto-range pressione stilo** *(attivo di default)*
+     - **Pallino puntatore della penna** *(attivo di default)*
+     - **Spessore costante sullo schermo** *(disattivo di default: mantiene costante sullo schermo la larghezza del tratto a qualsiasi zoom)*
      - **Inchiostro delegato di sistema (bassa latenza)** *(disattivo di default)*
      - **Sezione `Moduli pipeline di scrittura (A/B test)`**: 14 interruttori indipendenti *(tutti attivi di default)* per attivare/disattivare singolarmente ogni stadio dell'algoritmo, elencati nell'ordine esatto di esecuzione.
    - **Scheda `Inchiostro`**:
@@ -50,8 +52,8 @@ Ogni tratto attraversa gli stadi seguenti **esattamente in quest'ordine**. I nom
 ### Fase B — Pulizia geometrica iniziale e filtro base (`Stadio 2 → Stadio 2.5`, prima dei filtri live)
 
 4. **Uniforma risposta allo schermo (qualsiasi zoom)** *(Impostazioni → Input & Penna → Moduli pipeline)*
-   - **Acceso** *(consigliato)*: calibra deduplica, filtro base, stabilizzatore e raggi fisici sui **millimetri reali sullo schermo**, così scrivere al `100%`, al `120%` o al `400%` offre esattamente la stessa fluidità e sensazione naturale sotto la punta.
-   - **Spento**: fissa le soglie sulle dimensioni del foglio anziché sullo schermo (la risposta percepita dalla mano cambia tra zoom lontano e vicino).
+   - **Acceso** *(consigliato)*: cattura ed elabora deduplica, fusione micro-cluster, filtro base e stabilizzatore live **direttamente nelle coordinate reali dello schermo**, proiettando i punti sul foglio A4 solo all'istante finale del salvataggio e disegno. In questo modo scrivere al `100%`, al `120%` o al `400%` offre esattamente la stessa fluidità, precisione e sensazione naturale sotto la punta.
+   - **Spento**: lavora direttamente sulle coordinate del foglio anziché sullo schermo (la risposta percepita dalla mano cambia tra zoom lontano e vicino).
 
 5. **Deduplica campioni ravvicinati** *(Impostazioni → Input & Penna → Moduli pipeline)*
    - Scarta i micro-campioni quasi sovrapposti emessi dal digitalizzatore (soglie calibrate sui millimetri fisici dello schermo per PC/Surface, iPad e Android).
@@ -94,9 +96,10 @@ All'interno di questo stadio lavorano **in parallelo sullo stesso campione** (gi
 12. **Smorzamento inclinazione stilo** *(Impostazioni → Moduli pipeline)*
     - Ammorbidisce nel tempo gli angoli di inclinazione (`tiltX`/`tiltY`) per evitare sfarfallii dell'effetto grafite della **Matita** o del pennino della **Stilografica**.
 
-13. **Auto-range pressione stilo** *(Impostazioni → Input & Penna)* + **Calibrazione Inchiostro** *(Impostazioni → Inchiostro)*
+13. **Auto-range pressione stilo** *(Impostazioni → Input & Penna)* + **Spessore costante sullo schermo** + **Calibrazione Inchiostro** *(Impostazioni → Inchiostro)*
     - Mappa la forza fisica letta dal sensore sullo spessore finale controllato da **Sensibilità pressione**, **Tratto leggero**, **Tratto pesante**, **Curva pressione** e **Influenza velocità**.
     - **Auto-range pressione stilo**: calibra automaticamente minimo e massimo reali della pressione per evitare che tratti leggeri risultino troppo sottili o invisibili su alcuni stili.
+    - **Spessore costante sullo schermo** *(opzionale, disattivo di default)*: se attivo, adatta automaticamente la dimensione del tratto nuovo allo zoom corrente affinché lo spessore visivo sotto la punta resti identico al `100%`, `120%` e `400%` (sia nel tratto disegnato sia nel pallino della penna). Se disattivo, lo spessore resta legato alle dimensioni fisiche del foglio come su GoodNotes/OneNote.
 
 ---
 

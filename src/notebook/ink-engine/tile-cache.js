@@ -7,7 +7,7 @@
  */
 
 import { getRawStrokeBBox, setNonEnumerable } from '../render/stroke-geometry.js';
-import { PAGE_WIDTH, PAGE_HEIGHT, sliderToBaseSize } from '../render/canvas-helpers.js';
+import { PAGE_WIDTH, PAGE_HEIGHT, getStrokeBaseSize } from '../render/canvas-helpers.js';
 import { createCanvasSurface, releaseCanvasSurface } from '../render/canvas-factory.js';
 import { getTierPipelineConfig } from '../platform/profiles/capabilities.js';
 import {
@@ -182,7 +182,7 @@ export function invalidateTilesForStroke(pageData, stroke, extraPad = 0) {
   if (!pageData || !stroke) return 0;
   const raw = getRawStrokeBBox(stroke);
   if (!raw) return invalidatePageTiles(pageData, null);
-  const baseSize = sliderToBaseSize(stroke.size);
+  const baseSize = getStrokeBaseSize(stroke);
   const pad = Math.max(
     extraPad,
     stroke.tool === 'highlighter'

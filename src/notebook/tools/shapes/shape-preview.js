@@ -7,7 +7,7 @@
 
 import { state } from '../../../shared/core/state.js';
 import {
-  getEffectiveColor, isPaperDark, roundRect, sliderToBaseSize
+  getEffectiveColor, isPaperDark, roundRect, getStrokeBaseSize
 } from '../../render/canvas-helpers.js';
 import { fastHypot } from '../../../shared/core/helpers.js';
 import { computeLineAngleDegrees } from './line-snap.js';
@@ -23,6 +23,9 @@ export function drawPendingShape(ctx, forceTargetDark) {
       tool: ps.tool,
       color: ps.color,
       size: ps.size,
+      ...(Number.isFinite(ps.widthScale) && ps.widthScale > 0 && ps.widthScale !== 1
+        ? { widthScale: ps.widthScale }
+        : {}),
       opacity: ps.opacity != null ? ps.opacity : 1.0,
       style: ps.style || 'solid',
       smoothing: 0,
@@ -76,10 +79,11 @@ export function drawPendingShape(ctx, forceTargetDark) {
   ctx.lineJoin = 'round';
   ctx.globalCompositeOperation = 'source-over';
   ctx.strokeStyle = effectiveColor;
-  ctx.lineWidth = computeStrokeWidth(ps.tool, ps.size, 0.5, 0, 0, 1.0, null, ps.inkParams);
+  const previewBaseSize = getStrokeBaseSize(ps);
+  ctx.lineWidth = computeStrokeWidth(ps.tool, ps.size, 0.5, 0, 0, 1.0, previewBaseSize, ps.inkParams);
   ctx.globalAlpha = lineOpacity;
 
-  const pendingDash = _buildLineDash(ps.style || 'solid', sliderToBaseSize(ps.size));
+  const pendingDash = _buildLineDash(ps.style || 'solid', previewBaseSize);
   if (pendingDash) {
     ctx.setLineDash(pendingDash);
     ctx.lineDashOffset = 0;

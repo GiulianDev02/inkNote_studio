@@ -7,7 +7,7 @@
  */
 
 import { getRawStrokeBBox, bboxesOverlap, setNonEnumerable } from '../render/stroke-geometry.js';
-import { PAGE_WIDTH, PAGE_HEIGHT, sliderToBaseSize } from '../render/canvas-helpers.js';
+import { PAGE_WIDTH, PAGE_HEIGHT, getStrokeBaseSize } from '../render/canvas-helpers.js';
 
 export const SPATIAL_CELL_SIZE = 64;
 export const SPATIAL_COLS = Math.ceil(PAGE_WIDTH / SPATIAL_CELL_SIZE);
@@ -173,7 +173,7 @@ export function doesDirtyRectOverlapOtherStrokes(pageData, targetStroke, dirtyRe
     if (!s || s === targetStroke) continue;
     const raw = getRawStrokeBBox(s);
     if (!raw) continue;
-    const baseSize = sliderToBaseSize(s.size);
+    const baseSize = getStrokeBaseSize(s);
     const pad = s.tool === 'highlighter'
       ? Math.max(24, baseSize * 2.5 + 10)
       : Math.max(20, baseSize * 2 + 12);

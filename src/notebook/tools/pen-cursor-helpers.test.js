@@ -68,6 +68,12 @@ test('computePenCursorDiameterPx scales with width, highlighter, and zoom while 
   assert.ok(thickPen > medPen, `expected ${thickPen} > ${medPen}`);
   assert.ok(highlighter > medPen, `expected highlighter ${highlighter} > pen ${medPen}`);
   assert.ok(zoomedIn > medPen, `expected zoomedIn ${zoomedIn} > medPen ${medPen}`);
+
+  const const100 = computePenCursorDiameterPx({ tool: 'pen', strokeWidth: 8, canvasRectWidth: 794, screenConstantWidth: true });
+  const const120 = computePenCursorDiameterPx({ tool: 'pen', strokeWidth: 8, canvasRectWidth: Math.round(794 * 1.2), screenConstantWidth: true });
+  const const400 = computePenCursorDiameterPx({ tool: 'pen', strokeWidth: 8, canvasRectWidth: 794 * 4, screenConstantWidth: true });
+  assert.equal(const100, const120);
+  assert.equal(const100, const400);
 });
 
 test('computePenCursorAppearance adapts ink contrast and highlighter translucency across themes', () => {

@@ -30,7 +30,7 @@ import {
   isPointInRotatedTextBox
 } from '../../render/stroke-geometry.js';
 import { state, viewport } from '../../../shared/core/state.js';
-import { PAGE_WIDTH, PAGE_HEIGHT, sliderToBaseSize } from '../../render/canvas-helpers.js';
+import { PAGE_WIDTH, PAGE_HEIGHT, getStrokeBaseSize } from '../../render/canvas-helpers.js';
 import { showToast } from '../../../shared/ui-components/toast.js';
 import { createLassoDragController } from './lasso-drag.js';
 import { redrawPageCanvas } from '../../render/render.js';
@@ -156,14 +156,17 @@ function _measureCtx(pageData) {
 }
 
 function _getSelectionDirtyRect(strokes, textBoxes) {
-  let maxSize = 4;
+  let maxBase = getStrokeBaseSize(4);
   if (Array.isArray(strokes)) {
     for (let i = 0; i < strokes.length; i++) {
       const s = strokes[i];
-      if (s && s.size > maxSize) maxSize = s.size;
+      if (s) {
+        const b = getStrokeBaseSize(s);
+        if (b > maxBase) maxBase = b;
+      }
     }
   }
-  const pad = Math.max(28, Math.ceil(sliderToBaseSize(maxSize) * 4 + 16));
+  const pad = Math.max(28, Math.ceil(maxBase * 4 + 16));
   const box = getSelectionBBoxFromItems(strokes, textBoxes, pad);
   if (!box) return null;
   return { minX: box.minX, maxX: box.maxX, minY: box.minY, maxY: box.maxY };

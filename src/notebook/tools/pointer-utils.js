@@ -121,7 +121,7 @@ function _getSharedPressureCtx() {
   });
 }
 
-export function getCanvasCoords(e, canvas, fallbackPointerType = null, pressureCtx = null) {
+function _fillPointerCoords(e, canvas, fallbackPointerType, pressureCtx, coordSpace) {
   const rect = getCanvasRect(canvas);
 
   let p;
@@ -135,8 +135,15 @@ export function getCanvasCoords(e, canvas, fallbackPointerType = null, pressureC
     _pointPool.push(p);
     _pointPoolIdx++;
   }
-  p.x = (e.clientX - rect.left) * rect.scaleX;
-  p.y = (e.clientY - rect.top) * rect.scaleY;
+  const relX = e.clientX - rect.left;
+  const relY = e.clientY - rect.top;
+  if (coordSpace === 'screen') {
+    p.x = relX;
+    p.y = relY;
+  } else {
+    p.x = relX * rect.scaleX;
+    p.y = relY * rect.scaleY;
+  }
   p._clusterCount = 1;
 
   const ptrType = e.pointerType || fallbackPointerType || '';
@@ -177,3 +184,46 @@ export function getCanvasCoords(e, canvas, fallbackPointerType = null, pressureC
   p.timeStamp = e.timeStamp || 0;
   return p;
 }
+
+export function getCanvasCoords(e, canvas, fallbackPointerType = null, pressureCtx = null) {
+  return _fillPointerCoords(e, canvas, fallbackPointerType, pressureCtx, 'page');
+}
+
+export function getScreenCanvasCoords(e, canvas, fallbackPointerType = null, pressureCtx = null) {
+  return _fillPointerCoords(e, canvas, fallbackPointerType, pressureCtx, 'screen');
+}
+
+export function screenPointToPage(pt, rect = null, dst = null) {
+  if (!pt) return dst;
+  const scaleX = (rect && Number.isFinite(rect.scaleX) && rect.scaleX > 0) ? rect.scaleX : 1;
+  const scaleY = (rect && Number.isFinite(rect.scaleY) && rect.scaleY > 0) ? rect.scaleY : 1;
+  const out = dst || {};
+  out.x = pt.x * scaleX;
+  out.y = pt.y * scaleY;
+  out.pressure = pt.pressure;
+  out.tiltX = pt.tiltX || 0;
+  out.tiltY = pt.tiltY || 0;
+  out.speed = (pt.speed || 0) * scaleX;
+  out.pointerType = pt.pointerType || 'pen';
+  out.timeStamp = pt.timeStamp || 0;
+  return out;
+}
+
+export function pagePointToScreen(pt, rect = null, dst = null) {
+  if (!pt) return dst;
+  const scaleX = (rect && Number.isFinite(rect.scaleX) && rect.scaleX > 0) ? rect.scaleX : 1;
+  const scaleY = (rect && Number.isFinite(rect.scaleY) && rect.scaleY > 0) ? rect.scaleY : 1;
+  const out = dst || {};
+  out.x = pt.x / scaleX;
+  out.y = pt.y / scaleY;
+  out.pressure = pt.pressure;
+  out.tiltX = pt.tiltX || 0;
+  out.tiltY = pt.tiltY || 0;
+  out.speed = (pt.speed || 0) / scaleX;
+  out.pointerType = pt.pointerType || 'pen';
+  out.timeStamp = pt.timeStamp || 0;
+  if (pt._pressureFallback !== undefined) out._pressureFallback = Boolean(pt._pressureFallback);
+  if (pt._clusterCount !== undefined) out._clusterCount = pt._clusterCount;
+  return out;
+}
+

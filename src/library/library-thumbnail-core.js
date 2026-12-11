@@ -11,7 +11,7 @@ import {
   PAGE_HEIGHT,
   getEffectiveColor,
   isPaperDark,
-  sliderToBaseSize
+  getStrokeBaseSize
 } from '../notebook/render/canvas-helpers.js';
 import {
   buildPaperPatternPrimitives,
@@ -51,6 +51,9 @@ export function prepareThumbnailPagePayload(pageData) {
       tool: stroke.tool || 'pen',
       color: stroke.color,
       size: stroke.size,
+      ...(Number.isFinite(stroke.widthScale) && stroke.widthScale > 0 && stroke.widthScale !== 1
+        ? { widthScale: stroke.widthScale }
+        : {}),
       opacity: stroke.opacity,
       style: stroke.style || 'solid',
       points: pts
@@ -166,7 +169,7 @@ export function paintLibraryThumbnailOntoSurface(targetCanvas, { nb, pageData, i
 
       const tool = stroke.tool || 'pen';
       const baseOpacity = stroke.opacity != null ? stroke.opacity : 1.0;
-      const baseSize = sliderToBaseSize(stroke.size);
+      const baseSize = getStrokeBaseSize(stroke);
 
       let color;
       let alpha = baseOpacity;

@@ -9,7 +9,7 @@ import {
   getDeviceProfile,
   getPenCapabilities
 } from '../platform/profiles/index.js';
-import { SHAPE_CAPABLE_TOOLS, isPaperDark, sliderToBaseSize } from '../render/canvas-helpers.js';
+import { SHAPE_CAPABLE_TOOLS, isPaperDark, getStrokeBaseSize } from '../render/canvas-helpers.js';
 import { emit } from '../../shared/core/events.js';
 import { showToast } from '../../shared/ui-components/toast.js';
 import {
@@ -84,7 +84,12 @@ import { finalizeScribble } from './scribble.js';
 import { pushHistory } from '../history/history.js';
 import { scheduleSave } from '../../shared/persistence/autosave.js';
 import {
-  getCanvasCoords, getCanvasRect, resetLastValidPenPressure, seedLastValidPenPressure
+  getCanvasCoords,
+  getCanvasRect,
+  screenPointToPage,
+  pagePointToScreen,
+  resetLastValidPenPressure,
+  seedLastValidPenPressure
 } from './pointer-utils.js';
 import { fastHypot } from '../../shared/core/helpers.js';
 import {
@@ -197,19 +202,46 @@ export function beginInkStroke(point, pageData = null, rawEvent = null) {
   const startInkParams = getPressureParams();
   const startCaps = getPenCapabilities();
   const startPipelineCfg = getInkPipelineConfig();
+  const coordSpace = startPipelineCfg.decoupleZoom !== false ? 'screen' : 'page';
+  const rect = pageData?.canvas ? getCanvasRect(pageData.canvas) : null;
+  const captureScale = viewport.scale || 1.0;
+  const rawWidthScale = state.settings?.screenConstantWidth
+    ? Math.round((1 / Math.max(0.25, captureScale)) * 10000) / 10000
+    : undefined;
+  const widthScale = (rawWidthScale !== undefined && rawWidthScale !== 1) ? rawWidthScale : undefined;
+
   const initialPt = {
     x: point.x, y: point.y, pressure: point.pressure,
     tiltX: point.tiltX, tiltY: point.tiltY, speed: 0, pointerType: point.pointerType,
     timeStamp: point.timeStamp || 0
   };
+  let initialScreenPt = null;
+  if (coordSpace === 'screen') {
+    if (rawEvent && rect && Number.isFinite(rawEvent.clientX) && Number.isFinite(rawEvent.clientY)) {
+      initialScreenPt = {
+        x: rawEvent.clientX - rect.left,
+        y: rawEvent.clientY - rect.top,
+        pressure: point.pressure,
+        tiltX: point.tiltX || 0,
+        tiltY: point.tiltY || 0,
+        speed: 0,
+        pointerType: point.pointerType,
+        timeStamp: point.timeStamp || 0
+      };
+    } else {
+      initialScreenPt = pagePointToScreen(initialPt, rect, {});
+    }
+  }
   const points = [initialPt];
+  const screenPoints = coordSpace === 'screen' ? [initialScreenPt] : null;
   const liveFilter = createLiveFilter({
-    initialPoint: point,
+    initialPoint: initialScreenPt || point,
     platform: startProfile,
     caps: startCaps,
     pointerType: point.pointerType,
     physicalDensityRatio: state.platform?.physicalDensityRatio ?? null,
-    committedPoints: points
+    coordSpace,
+    committedPoints: screenPoints || points
   });
 
   state.currentStroke = {
@@ -223,12 +255,13 @@ export function beginInkStroke(point, pageData = null, rawEvent = null) {
     pressureSmoothing: state.pressureSmoothing ?? 0,
     smoothing: state.smoothing,
     smoothingAlgorithm: state.smoothingAlgorithm || 'auto',
-    captureScale: viewport.scale || 1.0,
+    captureScale,
+    ...(widthScale !== undefined ? { widthScale } : {}),
     inkParams: cloneInkParams(startInkParams),
     startTime: now,
     _lastMoveTime: now,
-    _holdAnchorX: point.x,
-    _holdAnchorY: point.y,
+    _holdAnchorX: initialScreenPt ? initialScreenPt.x : point.x,
+    _holdAnchorY: initialScreenPt ? initialScreenPt.y : point.y,
     _pendingInitialPressure: hasSyntheticInitial,
     _hasSeenRealPressure: point.pointerType === 'pen' && !hasSyntheticInitial,
     _syntheticPointCount: hasSyntheticInitial ? 1 : 0,
@@ -249,8 +282,11 @@ export function beginInkStroke(point, pageData = null, rawEvent = null) {
     : (clearHoverBuffer(), null);
 
   setNonEnumerable(state.currentStroke, '_deviceProfile', startProfile);
+  setNonEnumerable(state.currentStroke, '_coordSpace', coordSpace);
+  setNonEnumerable(state.currentStroke, '_coordRect', rect);
+  setNonEnumerable(state.currentStroke, '_screenPoints', screenPoints);
   setNonEnumerable(state.currentStroke, '_pipeline', liveFilter);
-  setNonEnumerable(state.currentStroke, '_lastRawAcceptedPt', copyRawAnchorPoint({}, initialPt));
+  setNonEnumerable(state.currentStroke, '_lastRawAcceptedPt', copyRawAnchorPoint({}, initialScreenPt || initialPt));
   setNonEnumerable(state.currentStroke, '_lastRawPointerEvent', rawEvent || null);
   setNonEnumerable(
     state.currentStroke,
@@ -279,6 +315,7 @@ export function beginInkStroke(point, pageData = null, rawEvent = null) {
         tool: state.activeTool,
         color: state.currentColor,
         strokeWidth: state.strokeWidth,
+        widthScale,
         isDarkMode: state.isDarkMode,
         paperColor: state.paperColor,
         scale: viewport.scale || 1.0,
@@ -395,10 +432,13 @@ export function moveInkStroke(pageData, e) {
   const cachedCaps = getPenCapabilities();
   const cachedPressureCtx = _ensureStrokePressureContext(stroke, null, cachedCaps);
 
+  const coordSpace = stroke._coordSpace === 'screen' ? 'screen' : 'page';
+
   // STAGE 1: cattura coalesced puramente sincrona nel buffer rAF (zero dedup o filtri su pointermove)
   const queuedCount = capturePointerEventBatchToBuffer(e, pageData.canvas, {
     fallbackPointerType: e.pointerType,
     pressureCtx: cachedPressureCtx,
+    coordSpace,
     onPoint: (pt) => {
       if (pt.pointerType === 'pen' && !pt._pressureFallback) {
         stroke._hasSeenRealPressure = true;
@@ -441,22 +481,38 @@ export function moveInkStroke(pageData, e) {
     const latestStrokePt = stroke.points?.length
       ? stroke.points[stroke.points.length - 1]
       : null;
+    const rect = getCanvasRect(pageData.canvas);
     const hasPredicted = Array.isArray(predicted) && predicted.length > 0;
-    const hasVisibleBridge = bridgePoints.length > 0 &&
-      latestStrokePt &&
-      (bridgePoints.length >= 2 ||
-        fastHypot(bridgePoints[bridgePoints.length - 1].x - latestStrokePt.x, bridgePoints[bridgePoints.length - 1].y - latestStrokePt.y) >= (0.75 / Math.max(0.5, viewport.scale || 1.0)));
+    let hasVisibleBridge = false;
+    if (bridgePoints.length > 0 && latestStrokePt) {
+      if (bridgePoints.length >= 2) {
+        hasVisibleBridge = true;
+      } else if (coordSpace === 'screen') {
+        const lastBridge = bridgePoints[bridgePoints.length - 1];
+        const refScreen = stroke._screenPoints?.length
+          ? stroke._screenPoints[stroke._screenPoints.length - 1]
+          : null;
+        const refX = refScreen ? refScreen.x : (latestStrokePt.x / (rect?.scaleX || 1));
+        const refY = refScreen ? refScreen.y : (latestStrokePt.y / (rect?.scaleY || 1));
+        hasVisibleBridge = fastHypot(lastBridge.x - refX, lastBridge.y - refY) >= 0.75;
+      } else {
+        hasVisibleBridge = fastHypot(
+          bridgePoints[bridgePoints.length - 1].x - latestStrokePt.x,
+          bridgePoints[bridgePoints.length - 1].y - latestStrokePt.y
+        ) >= (0.75 / Math.max(0.5, viewport.scale || 1.0));
+      }
+    }
     const activeHoverSeed = (stroke.points.length < 3 && pipelineCfg.enableHoverPrediction && stroke._hoverPredSeed)
       ? stroke._hoverPredSeed
       : null;
     if (hasPredicted || hasVisibleBridge || activeHoverSeed) {
-      const rect = getCanvasRect(pageData.canvas);
       drawPredictions(pageData, hasPredicted ? predicted : [], rect, bridgePoints, {
         profile: cachedProfile,
         caps: cachedCaps,
         pressureCtx: cachedPressureCtx,
         scale: viewport.scale,
-        hoverTrail: activeHoverSeed
+        hoverTrail: activeHoverSeed,
+        bridgeCoordSpace: coordSpace
       });
     } else if (pageData._lastPredBBox) {
       clearPredictions(pageData);
@@ -495,20 +551,31 @@ export function endInkStroke(pageData) {
   const pipelineCfg = getInkPipelineConfig();
 
   if (stroke._pipeline && typeof stroke._pipeline.flushPending === 'function') {
+    const isScreenSpace = stroke._coordSpace === 'screen';
+    const lastCommittedForFlush = isScreenSpace && stroke._screenPoints?.length
+      ? stroke._screenPoints[stroke._screenPoints.length - 1]
+      : pts[pts.length - 1];
     const flushedPts = stroke._pipeline.flushPending({
       lazyString: Boolean(stroke.lazyString),
       stabilization: stroke.stabilization != null ? stroke.stabilization : state.stabilization,
       scale: viewport.scale,
       decoupleZoom: pipelineCfg.decoupleZoom,
       physicalDensityRatio: state.platform?.physicalDensityRatio ?? null,
-      lastCommittedPoint: pts[pts.length - 1],
+      lastCommittedPoint: lastCommittedForFlush,
       pipelineConfig: pipelineCfg
     });
-    for (let i = 0; i < flushedPts.length; i++) {
-      pts.push(flushedPts[i]);
+    if (flushedPts.length > 0) {
+      const rect = isScreenSpace
+        ? (pageData?.canvas ? getCanvasRect(pageData.canvas) : (stroke._coordRect || null))
+        : null;
+      for (let i = 0; i < flushedPts.length; i++) {
+        pts.push(isScreenSpace ? screenPointToPage(flushedPts[i], rect, {}) : flushedPts[i]);
+      }
     }
     setNonEnumerable(stroke, '_pipeline', null);
   }
+  setNonEnumerable(stroke, '_screenPoints', null);
+  setNonEnumerable(stroke, '_coordRect', null);
 
   const extraStrokes = [];
   let snapped = false;
@@ -604,7 +671,7 @@ export function endInkStroke(pageData) {
           invalidateStrokePacked(stroke);
           invalidateStrokeRenderVectors(stroke);
           invalidateSpatialIndex(pageData);
-          const pad = Math.max(28, Math.ceil(sliderToBaseSize(stroke.size) * 4 + 14));
+          const pad = Math.max(28, Math.ceil(getStrokeBaseSize(stroke) * 4 + 14));
           const dirtyRect = _computeCombinedStrokeDirtyRect(stroke, res.points, pad);
           if (dirtyRect) {
             invalidatePageTiles(pageData, dirtyRect);
@@ -643,7 +710,7 @@ function _renderFinalStroke(pageData, stroke, _snapped) {
   const inkDark = isPaperDark(state.isDarkMode, state.paperColor);
 
   if (stroke.tool === 'highlighter' && pageData.ctx && pageData.canvas) {
-    const pad = Math.max(28, Math.ceil(sliderToBaseSize(stroke.size) * 4 + 14));
+    const pad = Math.max(28, Math.ceil(getStrokeBaseSize(stroke) * 4 + 14));
     const dirtyRect = getStrokeBBox(stroke, pad);
     if (dirtyRect && _doesDirtyRectOverlapOtherContent(pageData, stroke, dirtyRect)) {
       redrawPageCanvas(pageData, state.isDarkMode, { dirtyRect, skipCacheBuild: true });

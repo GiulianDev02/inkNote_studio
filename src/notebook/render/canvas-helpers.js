@@ -73,3 +73,21 @@ export function sliderToBaseSize(rawSliderValue) {
   _baseSizeCache.size = s;
   return s;
 }
+
+export function resolveStrokeWidthScale(stroke) {
+  return (stroke && Number.isFinite(stroke.widthScale) && stroke.widthScale > 0 && stroke.widthScale !== 1)
+    ? stroke.widthScale
+    : 1;
+}
+
+export function getStrokeBaseSize(strokeOrSize, widthScale = null) {
+  if (strokeOrSize && typeof strokeOrSize === 'object') {
+    const ws = widthScale !== null
+      ? ((Number.isFinite(widthScale) && widthScale > 0 && widthScale !== 1) ? widthScale : 1)
+      : resolveStrokeWidthScale(strokeOrSize);
+    return sliderToBaseSize(strokeOrSize.size) * ws;
+  }
+  const ws = (Number.isFinite(widthScale) && widthScale > 0 && widthScale !== 1) ? widthScale : 1;
+  return sliderToBaseSize(strokeOrSize) * ws;
+}
+

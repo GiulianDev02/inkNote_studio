@@ -210,11 +210,11 @@ function _graphitePatternFor(ctx, resolvedColor) {
   }
 }
 
-function _traceSinglePassRibbonSoA(ctx, m) {
+function _traceSinglePassRibbonSoA(ctx, m, minWidthFloor = 0.8) {
   if (m === 0) return;
   if (m === 1) {
     ctx.beginPath();
-    ctx.arc(_pSpineX[0], _pSpineY[0], Math.max(_pSpineW[0], 0.8) * 0.5, 0, Math.PI * 2);
+    ctx.arc(_pSpineX[0], _pSpineY[0], Math.max(_pSpineW[0], minWidthFloor) * 0.5, 0, Math.PI * 2);
     return;
   }
 
@@ -235,7 +235,7 @@ function _traceSinglePassRibbonSoA(ctx, m) {
     }
     const sx = _pSpineX[i];
     const sy = _pSpineY[i];
-    const hw = Math.max(_pSpineW[i], 0.8) * 0.5;
+    const hw = Math.max(_pSpineW[i], minWidthFloor) * 0.5;
     _pLeftX[i] = sx + nx * hw;
     _pLeftY[i] = sy + ny * hw;
     _pRightX[i] = sx - nx * hw;
@@ -253,7 +253,7 @@ function _traceSinglePassRibbonSoA(ctx, m) {
   const tailPrevX = _pSpineX[tailIdx - 1];
   const tailPrevY = _pSpineY[tailIdx - 1];
   const endAng = Math.atan2(tailY - tailPrevY, tailX - tailPrevX);
-  ctx.arc(tailX, tailY, Math.max(_pSpineW[tailIdx], 0.8) * 0.5, endAng + Math.PI * 0.5, endAng - Math.PI * 0.5, true);
+  ctx.arc(tailX, tailY, Math.max(_pSpineW[tailIdx], minWidthFloor) * 0.5, endAng + Math.PI * 0.5, endAng - Math.PI * 0.5, true);
 
   for (let i = m - 1; i >= 0; i--) {
     ctx.lineTo(_pRightX[i], _pRightY[i]);
@@ -263,12 +263,13 @@ function _traceSinglePassRibbonSoA(ctx, m) {
   const headNextX = _pSpineX[1];
   const headNextY = _pSpineY[1];
   const startAng = Math.atan2(headNextY - headY, headNextX - headX);
-  ctx.arc(headX, headY, Math.max(_pSpineW[0], 0.8) * 0.5, startAng - Math.PI * 0.5, startAng + Math.PI * 0.5, true);
+  ctx.arc(headX, headY, Math.max(_pSpineW[0], minWidthFloor) * 0.5, startAng - Math.PI * 0.5, startAng + Math.PI * 0.5, true);
   ctx.closePath();
 }
 
-function _drawPencilFlakesFromSoASpine(ctx, m, resolvedColor, opacity, baseSeed, stepStartIdx = 0) {
+function _drawPencilFlakesFromSoASpine(ctx, m, resolvedColor, opacity, baseSeed, stepStartIdx = 0, widthScale = 1) {
   if (m === 0) return;
+  const ws = (Number.isFinite(widthScale) && widthScale > 0 && widthScale < 1) ? widthScale : 1;
 
   _bandLen[0] = 0;
   _bandLen[1] = 0;
@@ -304,7 +305,7 @@ function _drawPencilFlakesFromSoASpine(ctx, m, resolvedColor, opacity, baseSeed,
     const ny = ux;
 
     const sw = _pSpineW[i];
-    const hw = Math.max(sw, 1.0) * 0.5;
+    const hw = Math.max(sw, 1.0 * ws) * 0.5;
     const p = _pSpineP[i];
     const t = _pSpineT[i];
 
@@ -375,12 +376,13 @@ function _drawPencilFlakesFromSoASpine(ctx, m, resolvedColor, opacity, baseSeed,
   }
 }
 
-export function renderPencilDot(ctx, pt, w, resolvedColor, opacity, seed) {
+export function renderPencilDot(ctx, pt, w, resolvedColor, opacity, seed, widthScale = 1) {
+  const ws = (Number.isFinite(widthScale) && widthScale > 0 && widthScale < 1) ? widthScale : 1;
   ctx.save();
   ctx.globalCompositeOperation = 'source-over';
   const pattern = _graphitePatternFor(ctx, resolvedColor);
   const p = pt.pressure != null ? pt.pressure : 0.5;
-  const r = Math.max(w * 0.5, 0.75);
+  const r = Math.max(w * 0.5, 0.75 * ws);
   ctx.fillStyle = pattern || resolvedColor;
   ctx.globalAlpha = opacity * (pattern ? (0.58 + p * 0.25) : 0.48);
   ctx.beginPath();
@@ -390,7 +392,7 @@ export function renderPencilDot(ctx, pt, w, resolvedColor, opacity, seed) {
   const tilt = (!pt.tiltX && !pt.tiltY) ? 0 : computeTiltNorm(pt);
   _pSpineLen = 0;
   _pushPSpine(pt.x, pt.y, w, p, tilt);
-  _drawPencilFlakesFromSoASpine(ctx, 1, resolvedColor, opacity, seed, 0);
+  _drawPencilFlakesFromSoASpine(ctx, 1, resolvedColor, opacity, seed, 0, ws);
   ctx.restore();
 }
 
@@ -437,6 +439,9 @@ export function renderPencilIncrementalSegment(ctx, stroke, pts, batchWidths, fi
   const cs = (stroke && Number.isFinite(stroke.captureScale) && stroke.captureScale > 0)
     ? stroke.captureScale
     : 1.0;
+  const ws = (stroke && Number.isFinite(stroke.widthScale) && stroke.widthScale > 0 && stroke.widthScale < 1)
+    ? stroke.widthScale
+    : 1.0;
   const m = _buildPencilSpineSoA(pts, batchWidths, firstSegEnd, n - 1, smoothness, {
     disableZeroSparseCurve: true,
     captureScale: cs
@@ -445,17 +450,20 @@ export function renderPencilIncrementalSegment(ctx, stroke, pts, batchWidths, fi
 
   const pattern = _graphitePatternFor(ctx, resolvedColor);
   ctx.globalCompositeOperation = 'source-over';
-  _traceSinglePassRibbonSoA(ctx, m);
+  _traceSinglePassRibbonSoA(ctx, m, 0.8 * ws);
   ctx.fillStyle = pattern || resolvedColor;
   ctx.globalAlpha = pattern ? 0.56 : 0.42;
   ctx.fill();
-  _drawPencilFlakesFromSoASpine(ctx, m, resolvedColor, 1.0, computeStrokeSeed(stroke), firstSegEnd * 4);
+  _drawPencilFlakesFromSoASpine(ctx, m, resolvedColor, 1.0, computeStrokeSeed(stroke), firstSegEnd * 4, ws);
 }
 
 export function renderPencilGraphiteStroke(ctx, stroke, pts, widths, smoothness, resolvedColor, opacity, opts = null) {
   const m = _buildPencilSpineSoA(pts, widths, 1, pts.length - 1, smoothness, opts);
   if (m === 0) return;
 
+  const ws = (stroke && Number.isFinite(stroke.widthScale) && stroke.widthScale > 0 && stroke.widthScale < 1)
+    ? stroke.widthScale
+    : 1.0;
   ctx.save();
   ctx.globalCompositeOperation = 'source-over';
   const pattern = _graphitePatternFor(ctx, resolvedColor);
@@ -463,12 +471,12 @@ export function renderPencilGraphiteStroke(ctx, stroke, pts, widths, smoothness,
   for (let i = 0; i < m; i++) sumP += _pSpineP[i];
   const avgP = sumP / m;
 
-  _traceSinglePassRibbonSoA(ctx, m);
+  _traceSinglePassRibbonSoA(ctx, m, 0.8 * ws);
   ctx.fillStyle = pattern || resolvedColor;
   ctx.globalAlpha = opacity * (pattern ? (0.48 + avgP * 0.28) : 0.42);
   ctx.fill();
 
-  _drawPencilFlakesFromSoASpine(ctx, m, resolvedColor, opacity, computeStrokeSeed(stroke), 0);
+  _drawPencilFlakesFromSoASpine(ctx, m, resolvedColor, opacity, computeStrokeSeed(stroke), 0, ws);
   ctx.restore();
 }
 

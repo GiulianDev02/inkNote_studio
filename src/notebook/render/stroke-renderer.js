@@ -25,7 +25,9 @@ import {
   hexToRgbA,
   getEffectiveColor,
   isPaperDark,
-  sliderToBaseSize
+  sliderToBaseSize,
+  resolveStrokeWidthScale,
+  getStrokeBaseSize
 } from './canvas-helpers.js';
 import { fastHypot } from '../../shared/core/helpers.js';
 import {
@@ -76,6 +78,10 @@ function _resolveCaptureScale(stroke) {
   return (stroke && Number.isFinite(stroke.captureScale) && stroke.captureScale > 0)
     ? stroke.captureScale
     : 1.0;
+}
+
+function _resolveWidthScale(stroke) {
+  return resolveStrokeWidthScale(stroke);
 }
 
 function getSpeedNorm(pt, captureScale = 1.0) {
@@ -183,15 +189,16 @@ export function getDisplayPoints(stroke) {
   const pts = stroke.points;
   if (stroke.tool !== 'highlighter' || pts.length < 2) return pts;
   const n = pts.length;
+  const widthScale = _resolveWidthScale(stroke);
   const prevLen = stroke._hlPtsLen || 0;
   let out = stroke._hlPts;
-  if (Array.isArray(out) && prevLen === n && out.length === n) {
+  if (Array.isArray(out) && prevLen === n && out.length === n && stroke._hlWidthScale === widthScale) {
     return out;
   }
 
   const jitter = _ensureJitterCache(stroke);
   let startIdx = 0;
-  if (Array.isArray(out) && prevLen >= 2 && n > prevLen && out.length === prevLen) {
+  if (Array.isArray(out) && prevLen >= 2 && n > prevLen && out.length === prevLen && stroke._hlWidthScale === widthScale) {
     startIdx = prevLen - 1;
     out.length = n;
   } else {
@@ -199,6 +206,7 @@ export function getDisplayPoints(stroke) {
     setNonEnumerable(stroke, '_hlPts', out);
   }
 
+  const jitterMag = HL_JITTER_MAG * widthScale;
   for (let i = startIdx; i < n; i++) {
     const p = pts[i];
     let dx, dy;
@@ -212,7 +220,7 @@ export function getDisplayPoints(stroke) {
       continue;
     }
     const nx = -dy / len, ny = dx / len;
-    const mag = jitter[i] * HL_JITTER_MAG;
+    const mag = jitter[i] * jitterMag;
     if (out[i]) {
       out[i].x = p.x + nx * mag;
       out[i].y = p.y + ny * mag;
@@ -221,6 +229,7 @@ export function getDisplayPoints(stroke) {
     }
   }
   setNonEnumerable(stroke, '_hlPtsLen', n);
+  setNonEnumerable(stroke, '_hlWidthScale', widthScale);
   return out;
 }
 
@@ -257,7 +266,8 @@ export function _buildLineDash(style, baseSize) {
 }
 
 function getStrokeStyle(stroke, isDark) {
-  const key = isDark ? 'dark' : 'light';
+  const widthScale = _resolveWidthScale(stroke);
+  const key = `${isDark ? 'dark' : 'light'}|${widthScale}`;
   const cache = stroke._styleCache;
   if (cache && cache.key === key) return cache;
 
@@ -276,7 +286,7 @@ function getStrokeStyle(stroke, isDark) {
     strokeStyle = c; fillStyle = c;
   }
 
-  const lineDash = _buildLineDash(stroke.style, sliderToBaseSize(stroke.size));
+  const lineDash = _buildLineDash(stroke.style, getStrokeBaseSize(stroke));
 
   const result = { key, strokeStyle, fillStyle, gco, lineDash };
   setNonEnumerable(stroke, '_styleCache', result);
@@ -313,6 +323,9 @@ export function renderStrokeDot(ctx, dpr, stroke, inkDark, {
   ctx.save();
   ctx.setTransform(dpr || 1, 0, 0, dpr || 1, -(offsetX || 0) * (dpr || 1), -(offsetY || 0) * (dpr || 1));
 
+  const widthScale = _resolveWidthScale(stroke);
+  const minFloorScale = Math.min(1, widthScale);
+
   if (stroke.tool === 'highlighter') {
     if (applyHighlighterComposite) {
       ctx.globalCompositeOperation = inkDark ? 'screen' : 'multiply';
@@ -322,22 +335,22 @@ export function renderStrokeDot(ctx, dpr, stroke, inkDark, {
       ctx.globalAlpha = 1.0;
     }
     ctx.fillStyle = stroke.color;
-    const baseSize = sliderToBaseSize(stroke.size);
+    const baseSize = getStrokeBaseSize(stroke);
     const w = baseSize * 4.0;
-    ctx.beginPath(); ctx.arc(pt.x, pt.y, Math.max(w / 2, 0.6), 0, Math.PI * 2); ctx.fill();
+    ctx.beginPath(); ctx.arc(pt.x, pt.y, Math.max(w / 2, 0.6 * minFloorScale), 0, Math.PI * 2); ctx.fill();
   } else if (stroke.tool === 'pencil') {
-    const baseSize = sliderToBaseSize(stroke.size);
+    const baseSize = getStrokeBaseSize(stroke);
     const inkParams = stroke.inkParams || LEGACY_PRESSURE_PARAMS;
     const cs = _resolveCaptureScale(stroke);
     const w = computeStrokeWidth('pencil', stroke.size, pt.pressure, getTiltNorm(pt), getSpeedNorm(pt, cs), 1.0, baseSize, inkParams);
-    _renderPencilDot(ctx, pt, w, getEffectiveColor(stroke.color, inkDark), opacity, _strokeSeed(stroke));
+    _renderPencilDot(ctx, pt, w, getEffectiveColor(stroke.color, inkDark), opacity, _strokeSeed(stroke), widthScale);
   } else {
     setupStrokeStyle(ctx, stroke, inkDark);
     ctx.globalAlpha = opacity;
-    const baseSize = sliderToBaseSize(stroke.size);
+    const baseSize = getStrokeBaseSize(stroke);
     const inkParams = stroke.inkParams || LEGACY_PRESSURE_PARAMS;
-    const minRenderWidth = (stroke?._deviceProfile || getDeviceProfile(state.platform?.family)).pressure.minRenderWidthPx;
-    const minDotWidth = Math.max(minRenderWidth, 0.72);
+    const minRenderWidth = (stroke?._deviceProfile || getDeviceProfile(state.platform?.family)).pressure.minRenderWidthPx * minFloorScale;
+    const minDotWidth = Math.max(minRenderWidth, 0.72 * minFloorScale);
     const cs = _resolveCaptureScale(stroke);
     const w = Math.max(minDotWidth, computeStrokeWidth(stroke.tool, stroke.size, pt.pressure, getTiltNorm(pt), getSpeedNorm(pt, cs), 1.0, baseSize, inkParams));
     ctx.beginPath(); ctx.arc(pt.x, pt.y, w / 2, 0, Math.PI * 2); ctx.fill();
@@ -353,7 +366,7 @@ export function drawDotOnly(pageData, stroke) {
 }
 
 export function computeStrokePointWidth(stroke, pt) {
-  const baseSize = sliderToBaseSize(stroke.size);
+  const baseSize = getStrokeBaseSize(stroke);
   const inkParams = stroke.inkParams || LEGACY_PRESSURE_PARAMS;
   const cs = _resolveCaptureScale(stroke);
   return computeStrokeWidth(
@@ -371,8 +384,9 @@ export function computeStrokePointWidth(stroke, pt) {
 export function computeAverageStrokeWidth(stroke) {
   const pts = stroke?.points || [];
   const n = pts.length;
-  if (n === 0) return 0.6;
-  const baseSize = sliderToBaseSize(stroke.size);
+  const minFloorScale = Math.min(1, _resolveWidthScale(stroke));
+  if (n === 0) return 0.6 * minFloorScale;
+  const baseSize = getStrokeBaseSize(stroke);
   const inkParams = stroke.inkParams || LEGACY_PRESSURE_PARAMS;
   const cs = _resolveCaptureScale(stroke);
   let sumW = 0;
@@ -389,7 +403,7 @@ export function computeAverageStrokeWidth(stroke) {
       inkParams
     );
   }
-  return Math.max(0.6, sumW / n);
+  return Math.max(0.6 * minFloorScale, sumW / n);
 }
 
 export function invalidateStrokeLiveWidths(stroke) {
@@ -409,7 +423,7 @@ export function invalidateStrokeRenderVectors(stroke) {
   }
 }
 
-function _ensureLiveBaseWidths(stroke, baseSize, inkParams, captureScale = 1.0) {
+function _ensureLiveBaseWidths(stroke, baseSize, inkParams, captureScale = 1.0, widthScale = 1.0) {
   const pts = stroke?.points;
   const n = pts ? pts.length : 0;
   let cache = stroke?._liveWidths;
@@ -420,6 +434,7 @@ function _ensureLiveBaseWidths(stroke, baseSize, inkParams, captureScale = 1.0) 
     cache.size !== stroke.size ||
     cache.inkParamsRef !== inkParams ||
     cache.captureScale !== captureScale ||
+    cache.widthScale !== widthScale ||
     cache.len > n
   ) {
     const reuseBuf = (cache && cache.baseWidths instanceof Float64Array)
@@ -431,6 +446,7 @@ function _ensureLiveBaseWidths(stroke, baseSize, inkParams, captureScale = 1.0) 
       size: stroke.size,
       inkParamsRef: inkParams,
       captureScale,
+      widthScale,
       len: 0,
       baseWidths: reuseBuf
     };
@@ -475,7 +491,9 @@ export function computeFullStrokePointsAndWidths(
     ((platformFamily === state.platform?.family && stroke?._deviceProfile) ? stroke._deviceProfile : getDeviceProfile(platformFamily));
   const resolvedPlatform = profile.family;
   const captureScale = _resolveCaptureScale(stroke);
-  const minRenderWidth = profile.pressure.minRenderWidthPx;
+  const widthScale = _resolveWidthScale(stroke);
+  const minFloorScale = Math.min(1, widthScale);
+  const minRenderWidth = profile.pressure.minRenderWidthPx * minFloorScale;
   const rawNibSpan = profile.rendering.nibTangentMinSpanPx || 0;
   const nibMinSpan = rawNibSpan > 0 ? (rawNibSpan / Math.max(0.35, captureScale)) : 0;
   const smoothness = (stroke && Number.isFinite(stroke.smoothing)) ? stroke.smoothing : defaultSmoothing;
@@ -499,14 +517,15 @@ export function computeFullStrokePointsAndWidths(
         physicalDensityRatio
       });
   const rn = renderPts.length;
-  const baseSize = sliderToBaseSize(stroke.size);
+  const baseSize = getStrokeBaseSize(stroke);
   const inkParams = stroke.inkParams || LEGACY_PRESSURE_PARAMS;
 
   const smoothKey = Math.round((Number.isFinite(smoothness) ? smoothness : 0) * 100);
   const dwKey = enableDiagonalWobbleFilter ? 1 : 0;
   const prKey = Math.round((Number.isFinite(physicalDensityRatio) ? physicalDensityRatio : 1) * 100);
   const csKey = Math.round(captureScale * 100);
-  const vecKey = `${resolvedPlatform}|${smoothKey}|${algo}|${skipPostSmooth ? 1 : 0}|${dwKey}|${prKey}|${csKey}|${stroke.tool}|${stroke.size}|${pts.length}|${rn}`;
+  const wsKey = Math.round(widthScale * 10000);
+  const vecKey = `${resolvedPlatform}|${smoothKey}|${algo}|${skipPostSmooth ? 1 : 0}|${dwKey}|${prKey}|${csKey}|${wsKey}|${stroke.tool}|${stroke.size}|${pts.length}|${rn}`;
   const cachedVec = stroke?._renderVectorsCache;
   if (
     cachedVec &&
@@ -537,6 +556,7 @@ export function computeFullStrokePointsAndWidths(
     liveCache.size === stroke.size &&
     liveCache.inkParamsRef === inkParams &&
     liveCache.captureScale === captureScale &&
+    liveCache.widthScale === widthScale &&
     liveCache.len >= rn
   );
   const liveBaseWidths = canReuseLiveBase ? liveCache.baseWidths : null;
@@ -631,8 +651,9 @@ export function renderFullStroke(ctx, stroke, forceTargetDark, overrideColor = n
 
   if (stroke.tool === 'highlighter' && !overrideColor) {
     const jittered = getDisplayPoints(stroke);
-    const baseSize = sliderToBaseSize(stroke.size);
-    const lineWidth = Math.max(1, baseSize * 4.0);
+    const widthScale = _resolveWidthScale(stroke);
+    const baseSize = getStrokeBaseSize(stroke);
+    const lineWidth = Math.max(1 * Math.min(1, widthScale), baseSize * 4.0);
     const opaqueHL = !!(opts && opts.opaqueHighlighter);
     ctx.save();
     ctx.globalCompositeOperation = opaqueHL ? 'source-over' : (forceTargetDark ? 'screen' : 'multiply');
@@ -658,11 +679,13 @@ export function renderFullStroke(ctx, stroke, forceTargetDark, overrideColor = n
 
   if (n === 1) {
     const pt = pts[0];
-    const minRenderWidth = getDeviceProfile(opts?.platformFamily || state.platform?.family).pressure.minRenderWidthPx;
-    const minDotWidth = Math.max(minRenderWidth, 0.72);
+    const widthScale = _resolveWidthScale(stroke);
+    const minFloorScale = Math.min(1, widthScale);
+    const minRenderWidth = getDeviceProfile(opts?.platformFamily || state.platform?.family).pressure.minRenderWidthPx * minFloorScale;
+    const minDotWidth = Math.max(minRenderWidth, 0.72 * minFloorScale);
     const w = Math.max(minDotWidth, computeStrokePointWidth(stroke, pt));
     if (stroke.tool === 'pencil' && !overrideColor) {
-      _renderPencilDot(ctx, pt, w, getEffectiveColor(stroke.color, forceTargetDark), opacity, _strokeSeed(stroke));
+      _renderPencilDot(ctx, pt, w, getEffectiveColor(stroke.color, forceTargetDark), opacity, _strokeSeed(stroke), widthScale);
       return;
     }
     ctx.save();
@@ -823,7 +846,7 @@ export function renderFullStroke(ctx, stroke, forceTargetDark, overrideColor = n
     }
   }
 
-  const lastW = Math.max(widths[rn - 1], 0.5);
+  const lastW = Math.max(widths[rn - 1], 0.5 * Math.min(1, _resolveWidthScale(stroke)));
   ctx.beginPath(); ctx.arc(renderPts[rn - 1].x, renderPts[rn - 1].y, lastW / 2, 0, Math.PI * 2); ctx.fill();
   ctx.restore();
 }
@@ -841,15 +864,18 @@ export function drawIncrementalBatch(ctx, stroke, fromIdx, dpr = 1, offsetX = 0,
   const inkDark = isPaperDark(state.isDarkMode, state.paperColor);
   const styleInfo = getStrokeStyle(stroke, inkDark);
 
+  const widthScale = _resolveWidthScale(stroke);
+  const minFloorScale = Math.min(1, widthScale);
+
   if (styleInfo.lineDash && stroke.tool !== 'highlighter') {
-    const baseSize = sliderToBaseSize(stroke.size);
+    const baseSize = getStrokeBaseSize(stroke);
     const inkParams = stroke.inkParams || LEGACY_PRESSURE_PARAMS;
-    const baseWidths = _ensureLiveBaseWidths(stroke, baseSize, inkParams);
+    const baseWidths = _ensureLiveBaseWidths(stroke, baseSize, inkParams, _resolveCaptureScale(stroke), widthScale);
     let sumW = 0;
     for (let i = 0; i < n; i++) {
       sumW += baseWidths[i];
     }
-    const avgW = Math.max(0.6, sumW / n);
+    const avgW = Math.max(0.6 * minFloorScale, sumW / n);
 
     if (stroke._dashOffset == null) {
       let len = 0;
@@ -881,8 +907,8 @@ export function drawIncrementalBatch(ctx, stroke, fromIdx, dpr = 1, offsetX = 0,
 
   if (stroke.tool === 'highlighter') {
     const jittered = getDisplayPoints(stroke);
-    const baseSize = sliderToBaseSize(stroke.size);
-    const lineWidth = Math.max(1, baseSize * 4.0);
+    const baseSize = getStrokeBaseSize(stroke);
+    const lineWidth = Math.max(1 * minFloorScale, baseSize * 4.0);
     ctx.globalCompositeOperation = 'source-over';
     ctx.strokeStyle = stroke.color;
     ctx.fillStyle = stroke.color;
@@ -897,12 +923,12 @@ export function drawIncrementalBatch(ctx, stroke, fromIdx, dpr = 1, offsetX = 0,
     return;
   }
 
-  const baseSize = sliderToBaseSize(stroke.size);
+  const baseSize = getStrokeBaseSize(stroke);
   const inkParams = stroke.inkParams || LEGACY_PRESSURE_PARAMS;
   const captureScale = _resolveCaptureScale(stroke);
 
   if (stroke.tool === 'pencil') {
-    const baseWidths = _ensureLiveBaseWidths(stroke, baseSize, inkParams, captureScale);
+    const baseWidths = _ensureLiveBaseWidths(stroke, baseSize, inkParams, captureScale, widthScale);
     const resolved = getEffectiveColor(stroke.color, inkDark);
     _renderPencilIncrementalSegment(ctx, stroke, pts, baseWidths, firstSegEnd, n, 0, resolved);
     ctx.restore();
@@ -910,13 +936,13 @@ export function drawIncrementalBatch(ctx, stroke, fromIdx, dpr = 1, offsetX = 0,
   }
 
   const profile = stroke?._deviceProfile || getDeviceProfile(state.platform?.family);
-  const minRenderWidth = profile.pressure.minRenderWidthPx;
+  const minRenderWidth = profile.pressure.minRenderWidthPx * minFloorScale;
   const rawNibSpan = profile.rendering.nibTangentMinSpanPx || 0;
   const nibMinSpan = rawNibSpan > 0 ? (rawNibSpan / Math.max(0.35, captureScale)) : 0;
 
   setupStrokeStyle(ctx, stroke, inkDark);
   const unified = canUnifyFillIncremental(stroke.tool);
-  const baseWidths = _ensureLiveBaseWidths(stroke, baseSize, inkParams, captureScale);
+  const baseWidths = _ensureLiveBaseWidths(stroke, baseSize, inkParams, captureScale, widthScale);
   const isPen = stroke.tool === 'pen';
   const startIdx = Math.max(firstSegEnd - 1, 0);
 
@@ -979,15 +1005,16 @@ function _renderDashedStroke(ctx, stroke, styleInfo, _isDark, opacity) {
   const n = pts.length;
   if (n < 2) return;
 
-  const baseSize = sliderToBaseSize(stroke.size);
+  const widthScale = _resolveWidthScale(stroke);
+  const baseSize = getStrokeBaseSize(stroke);
   const inkParams = stroke.inkParams || LEGACY_PRESSURE_PARAMS;
-  const baseWidths = _ensureLiveBaseWidths(stroke, baseSize, inkParams, _resolveCaptureScale(stroke));
+  const baseWidths = _ensureLiveBaseWidths(stroke, baseSize, inkParams, _resolveCaptureScale(stroke), widthScale);
 
   let sumW = 0;
   for (let i = 0; i < n; i++) {
     sumW += baseWidths[i];
   }
-  const avgW = Math.max(0.6, sumW / n);
+  const avgW = Math.max(0.6 * Math.min(1, widthScale), sumW / n);
 
   ctx.save();
   ctx.setLineDash(styleInfo.lineDash);

@@ -4,6 +4,8 @@ import assert from 'node:assert/strict';
 import { createLiveFilter } from './live-filter.js';
 import { shouldOffloadPostSmoothing } from './post-filter.js';
 import { normalizeInkPipelineConfig } from './pipeline-config.js';
+import { screenPointToPage, pagePointToScreen } from '../tools/pointer-utils.js';
+import { PAGE_WIDTH, PAGE_HEIGHT } from '../render/canvas-helpers.js';
 
 describe('ink-engine: Stage 3 pure live filter (zero lookahead) & Stage 4 post-filter gate', () => {
   it('commits every accepted point immediately with zero lookahead and zero decimation', () => {
@@ -238,5 +240,69 @@ describe('ink-engine: Stage 3 pure live filter (zero lookahead) & Stage 4 post-f
     }
     assert.ok(countOn > 5 && countOff > 5);
     assert.ok((errOn / countOn) < (errOff / countOff) * 0.92);
+  });
+
+  it('runs Stages 1-3 in raw screen CSS pixels with coordSpace="screen" identically across 120% and 400% zoom', () => {
+    const runAtZoom = (zoom) => {
+      const rect = {
+        left: 0,
+        top: 0,
+        width: PAGE_WIDTH * zoom,
+        height: PAGE_HEIGHT * zoom,
+        scaleX: 1 / zoom,
+        scaleY: 1 / zoom
+      };
+      const screenP0 = { x: 120, y: 180, pressure: 0.45, tiltX: 0, tiltY: 0, speed: 0, pointerType: 'pen', timeStamp: 1000 };
+      const pipe = createLiveFilter({
+        initialPoint: screenP0,
+        platform: 'desktop',
+        coordSpace: 'screen'
+      });
+      const screenOut = [screenP0];
+      const pageOut = [screenPointToPage(screenP0, rect)];
+
+      for (let i = 1; i <= 15; i++) {
+        const sample = {
+          x: 120 + i * 5.2,
+          y: 180 + Math.sin(i * 0.5) * 2.4,
+          pressure: 0.45 + i * 0.01,
+          tiltX: 15,
+          tiltY: -5,
+          speed: 0,
+          pointerType: 'pen',
+          timeStamp: 1000 + i * 8.33
+        };
+        const c = pipe.ingestSample(sample, {
+          stabilization: 0.45,
+          pressureSmoothing: 0.25,
+          scale: zoom,
+          pipelineConfig: normalizeInkPipelineConfig({ decoupleZoom: true, enableBaseMicroJitterFilter: true })
+        });
+        if (c) {
+          screenOut.push(c);
+          pageOut.push(screenPointToPage(c, rect));
+        }
+      }
+      const flushed = pipe.flushPending({ stabilization: 0.45, scale: zoom });
+      for (const fp of flushed) {
+        screenOut.push(fp);
+        pageOut.push(screenPointToPage(fp, rect));
+      }
+      return { rect, screenOut, pageOut };
+    };
+
+    const res120 = runAtZoom(1.2);
+    const res400 = runAtZoom(4.0);
+    assert.equal(res120.screenOut.length, res400.screenOut.length);
+    for (let i = 0; i < res120.screenOut.length; i++) {
+      assert.equal(res120.screenOut[i].x, res400.screenOut[i].x);
+      assert.equal(res120.screenOut[i].y, res400.screenOut[i].y);
+      assert.equal(res120.screenOut[i].speed, res400.screenOut[i].speed);
+      // Speed converted to page space satisfies speedPage * captureScale === speedScreen
+      assert.ok(Math.abs(res400.pageOut[i].speed * 4.0 - res400.screenOut[i].speed) < 1e-9);
+      const roundTripped = pagePointToScreen(res400.pageOut[i], res400.rect);
+      assert.ok(Math.abs(roundTripped.x - res400.screenOut[i].x) < 1e-9);
+      assert.ok(Math.abs(roundTripped.y - res400.screenOut[i].y) < 1e-9);
+    }
   });
 });

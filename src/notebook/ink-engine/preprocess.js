@@ -44,10 +44,17 @@ export function resolvePreprocessDedupThreshold(profile, caps = null, {
   scale = 1.0,
   decoupleZoom = true,
   enableDedup = true,
-  physicalDensityRatio = null
+  physicalDensityRatio = null,
+  coordSpace = 'page'
 } = {}) {
   if (!enableDedup) return 0;
   const refreshTier = caps?.refreshTier || 'unknown';
+  if (coordSpace === 'screen') {
+    if (decoupleZoom !== false) {
+      return getZoomAwareDedupMinDistPx(profile, { refreshTier, scale: 1.0, physicalDensityRatio });
+    }
+    return getAdaptiveDedupMinDistPx(profile, { refreshTier, physicalDensityRatio });
+  }
   if (decoupleZoom !== false) {
     return getZoomAwareDedupMinDistPx(profile, { refreshTier, scale, physicalDensityRatio });
   }
@@ -117,13 +124,14 @@ export function preprocessInputBatch(batch, {
 export function applyLandingHookFix(points, profile, stabilization = 0.30, {
   enableLandingFix = true,
   scale = 1.0,
-  decoupleZoom = true
+  decoupleZoom = true,
+  coordSpace = 'page'
 } = {}) {
   if (!enableLandingFix) return false;
   if (!Array.isArray(points) || points.length !== 3) return false;
 
   const vpScale = Math.max(0.25, Number.isFinite(scale) ? scale : 1.0);
-  const geomScale = decoupleZoom !== false ? vpScale : 1.0;
+  const geomScale = coordSpace === 'screen' ? 1.0 : (decoupleZoom !== false ? vpScale : 1.0);
 
   const stabLevel = stabilization == null ? 0 : stabilization;
   const rawLandingRadius = profile?.input?.landingStabilizePx || 0;

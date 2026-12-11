@@ -67,16 +67,20 @@ export function computePenCursorDiameterPx({
   tool = 'marker',
   strokeWidth = 3,
   canvasRectWidth = PAGE_WIDTH,
-  pageWidth = PAGE_WIDTH
+  pageWidth = PAGE_WIDTH,
+  screenConstantWidth = false
 } = {}) {
   const safePageWidth = pageWidth > 0 ? pageWidth : PAGE_WIDTH;
   const scale = canvasRectWidth > 0 ? (canvasRectWidth / safePageWidth) : 1;
+  const effScale = screenConstantWidth
+    ? (scale < 0.25 ? scale / 0.25 : 1.0)
+    : scale;
   const baseSize = sliderToBaseSize(strokeWidth);
   const canvasDiam = tool === 'highlighter'
     ? baseSize * 2.5
     : baseSize * 1.35;
-  const tipOffsetPx = 0.6 * Math.min(scale, 1.5);
-  const rawScreenDiam = canvasDiam * scale + tipOffsetPx;
+  const tipOffsetPx = 0.6 * Math.min(effScale, 1.5);
+  const rawScreenDiam = canvasDiam * effScale + tipOffsetPx;
   const clamped = Math.max(PEN_CURSOR_MIN_PX, Math.min(PEN_CURSOR_MAX_PX, rawScreenDiam));
   return Math.round(clamped * 10) / 10;
 }

@@ -92,6 +92,7 @@ describe('app-settings: updateSettings & resetSettings', () => {
       adaptivePressure: false,
       showPenCursor: false,
       delegatedInk: true,
+      screenConstantWidth: true,
       inkPipeline: {
         enableDedup: false,
         decoupleZoom: false,
@@ -104,6 +105,7 @@ describe('app-settings: updateSettings & resetSettings', () => {
     assert.equal(updated.adaptivePressure, false);
     assert.equal(updated.showPenCursor, false);
     assert.equal(updated.delegatedInk, true);
+    assert.equal(updated.screenConstantWidth, true);
     assert.equal(updated.inkPipeline.enableDedup, false);
     assert.equal(updated.inkPipeline.decoupleZoom, false);
     assert.equal(updated.inkPipeline.enableHoverPrediction, false);
@@ -115,6 +117,7 @@ describe('app-settings: updateSettings & resetSettings', () => {
     assert.equal(restored.adaptivePressure, DEFAULT_SETTINGS.adaptivePressure);
     assert.equal(restored.showPenCursor, true);
     assert.equal(restored.delegatedInk, false);
+    assert.equal(restored.screenConstantWidth, false);
     assert.deepEqual(restored.inkPipeline, DEFAULT_SETTINGS.inkPipeline);
   });
 });

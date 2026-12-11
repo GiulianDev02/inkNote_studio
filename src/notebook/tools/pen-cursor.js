@@ -85,7 +85,8 @@ function _applyPenCursorFrame() {
     tool: state.activeTool,
     strokeWidth: state.strokeWidth,
     canvasRectWidth: rect.width,
-    pageWidth: PAGE_WIDTH
+    pageWidth: PAGE_WIDTH,
+    screenConstantWidth: !!state.settings?.screenConstantWidth
   });
   const appearance = computePenCursorAppearance({
     tool: state.activeTool,

@@ -2,17 +2,24 @@
 // NON modificare manualmente: viene rigenerato ad ogni `npm run build`.
 
 export const RELEASE_INFO = Object.freeze({
-  "version": "0.6.13",
-  "builtAt": "2026-12-10T20:51:26.807Z",
-  "date": "2026-12-10",
+  "version": "0.6.14",
+  "builtAt": "2026-12-11T14:47:26.621Z",
+  "date": "2026-12-11",
   "currentNotes": [
-    "**Scrittura uniforme a qualsiasi livello di zoom**: scrivere al 100% o al 120% offre ora la stessa naturalezza, fluidità delle curve e precisione che prima si percepivano solo avvicinando molto il foglio (ad esempio al 400%), calibrando tutte le soglie sui millimetri reali dello schermo.",
-    "**Massima nitidezza già dai piccoli zoom**: la resa ad alta definizione del tratto attivo entra ora in funzione subito sopra il 100% di ingrandimento, eliminando sgranature e scalettature anche nell'uso quotidiano su tablet e 2-in-1 come Surface Go.",
-    "**Nuovo filtro base anti-tremolio opzionale**: introdotto nelle *Impostazioni → Input & Penna* un nuovo filtro base attivabile e disattivabile subito prima dello stabilizzatore live, per pulire i micro-tremolii del digitalizzatore preservando gli spigoli e migliorando la scorrevolezza generale."
+    "**Filtri di scrittura direttamente nelle coordinate dello schermo**: la pulizia iniziale, il filtro anti-tremolio e la stabilizzazione lavorano ora direttamente sui pixel fisici dello schermo, trasformando i punti nelle coordinate del foglio solo all'ultimo istante: scrivere a qualsiasi zoom (dal 100–120% fino al 400%) è più rapido, leggero e offre la stessa naturalezza sotto la punta.",
+    "**Spessore costante sullo schermo (opzionale)**: aggiunta nelle *Impostazioni → Input & Penna* la nuova opzione per mantenere invariato lo spessore visivo del tratto e del pallino della penna sullo schermo indipendentemente dallo zoom, invece di legarlo alle dimensioni del foglio."
   ],
-  "notesSourceVersion": "0.6.13",
+  "notesSourceVersion": "0.6.14",
   "hasExactChangelog": true,
   "releases": [
+    {
+      "version": "0.6.14",
+      "date": "2026-12-11",
+      "items": [
+        "**Filtri di scrittura direttamente nelle coordinate dello schermo**: la pulizia iniziale, il filtro anti-tremolio e la stabilizzazione lavorano ora direttamente sui pixel fisici dello schermo, trasformando i punti nelle coordinate del foglio solo all'ultimo istante: scrivere a qualsiasi zoom (dal 100–120% fino al 400%) è più rapido, leggero e offre la stessa naturalezza sotto la punta.",
+        "**Spessore costante sullo schermo (opzionale)**: aggiunta nelle *Impostazioni → Input & Penna* la nuova opzione per mantenere invariato lo spessore visivo del tratto e del pallino della penna sullo schermo indipendentemente dallo zoom, invece di legarlo alle dimensioni del foglio."
+      ]
+    },
     {
       "version": "0.6.13",
       "date": "2026-12-10",

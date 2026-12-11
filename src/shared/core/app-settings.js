@@ -49,6 +49,7 @@ export const DEFAULT_SETTINGS = {
   horizontalScrollLock: true,
   zoomLocked: false,
   showPenCursor: true,
+  screenConstantWidth: false,
   delegatedInk: false,
   autoHideDock: false,
   inkPipeline: { ...DEFAULT_INK_PIPELINE_CONFIG },
@@ -146,6 +147,7 @@ function _normalizeSettings(raw) {
   out.horizontalScrollLock = out.horizontalScrollLock !== false;
   out.zoomLocked = !!out.zoomLocked;
   out.showPenCursor = out.showPenCursor !== false;
+  out.screenConstantWidth = !!out.screenConstantWidth;
   out.delegatedInk = !!out.delegatedInk;
   out.adaptivePressure = out.adaptivePressure !== false;
   out.inkPipeline = normalizeInkPipelineConfig(out.inkPipeline);

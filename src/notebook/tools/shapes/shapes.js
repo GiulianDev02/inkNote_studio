@@ -10,7 +10,7 @@
 
 import { state } from '../../../shared/core/state.js';
 import { showToast } from '../../../shared/ui-components/toast.js';
-import { isPaperDark, sliderToBaseSize } from '../../render/canvas-helpers.js';
+import { isPaperDark, getStrokeBaseSize } from '../../render/canvas-helpers.js';
 import { renderFullStroke, invalidateStrokeLiveWidths } from '../../render/stroke-renderer.js';
 import { redrawPageCanvas, renderStrokeOntoHdRegion } from '../../render/render.js';
 import { clearOverlay } from '../../render/canvas-overlay.js';
@@ -60,7 +60,7 @@ function _mergeStrokeIntoDirty(dirty, stroke) {
   if (!stroke) return dirty;
   const raw = getRawStrokeBBox(stroke);
   if (!raw) return dirty;
-  const baseSize = sliderToBaseSize(stroke.size);
+  const baseSize = getStrokeBaseSize(stroke);
   const pad = stroke.tool === 'highlighter'
     ? Math.max(24, baseSize * 2.5 + 12)
     : Math.max(20, baseSize * 2.5 + 14);
@@ -119,6 +119,9 @@ export function trySnapLineDuringDraw(pageData, stroke) {
     tool: stroke.tool,
     color: stroke.color,
     size: stroke.size,
+    ...(Number.isFinite(stroke.widthScale) && stroke.widthScale > 0 && stroke.widthScale !== 1
+      ? { widthScale: stroke.widthScale }
+      : {}),
     opacity: stroke.opacity != null ? stroke.opacity : 1.0,
     style: stroke.style || 'solid',
     inkParams: stroke.inkParams ? cloneInkParams(stroke.inkParams) : null,
@@ -165,6 +168,9 @@ export function trySnapGeometricShapeDuringDraw(pageData, stroke) {
     tool: stroke.tool,
     color: stroke.color,
     size: stroke.size,
+    ...(Number.isFinite(stroke.widthScale) && stroke.widthScale > 0 && stroke.widthScale !== 1
+      ? { widthScale: stroke.widthScale }
+      : {}),
     opacity: stroke.opacity != null ? stroke.opacity : 1.0,
     style: stroke.style || 'solid',
     inkParams: stroke.inkParams ? cloneInkParams(stroke.inkParams) : null,
@@ -237,6 +243,9 @@ export function finalizePendingShape() {
         tool: ps.tool,
         color: ps.color,
         size: ps.size,
+        ...(Number.isFinite(ps.widthScale) && ps.widthScale > 0 && ps.widthScale !== 1
+          ? { widthScale: ps.widthScale }
+          : {}),
         opacity: ps.opacity != null ? ps.opacity : 1.0,
         style: ps.style || 'solid',
         smoothing: 0,
@@ -251,7 +260,7 @@ export function finalizePendingShape() {
       const inkDark = isPaperDark(state.isDarkMode, state.paperColor);
       let handledUnified = false;
       if (newStroke.tool === 'highlighter' && curr.ctx && curr.canvas) {
-        const pad = Math.max(28, Math.ceil(sliderToBaseSize(newStroke.size) * 4 + 14));
+        const pad = Math.max(28, Math.ceil(getStrokeBaseSize(newStroke) * 4 + 14));
         const dirtyRect = getStrokeBBox(newStroke, pad);
         if (dirtyRect && _doesShapeDirtyRectOverlapOtherContent(curr, newStroke, dirtyRect)) {
           redrawPageCanvas(curr, state.isDarkMode, { dirtyRect, skipCacheBuild: true });
@@ -534,6 +543,9 @@ function detectSingleStrokeArrow(stroke, pageData, extraStrokes, cleanPts) {
       tool: stroke.tool,
       color: stroke.color,
       size: stroke.size,
+      ...(Number.isFinite(stroke.widthScale) && stroke.widthScale > 0 && stroke.widthScale !== 1
+        ? { widthScale: stroke.widthScale }
+        : {}),
       opacity: stroke.opacity != null ? stroke.opacity : 1.0,
       style: stroke.style || 'solid',
       smoothing: 0,
@@ -554,6 +566,9 @@ function detectSingleStrokeArrow(stroke, pageData, extraStrokes, cleanPts) {
       tool: stroke.tool,
       color: stroke.color,
       size: stroke.size,
+      ...(Number.isFinite(stroke.widthScale) && stroke.widthScale > 0 && stroke.widthScale !== 1
+        ? { widthScale: stroke.widthScale }
+        : {}),
       opacity: stroke.opacity != null ? stroke.opacity : 1.0,
       style: stroke.style || 'solid',
       smoothing: 0,

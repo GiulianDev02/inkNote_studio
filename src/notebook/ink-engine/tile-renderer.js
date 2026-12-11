@@ -12,7 +12,7 @@
  */
 
 import { getRawStrokeBBox, bboxesOverlap, setNonEnumerable } from '../render/stroke-geometry.js';
-import { sliderToBaseSize } from '../render/canvas-helpers.js';
+import { getStrokeBaseSize } from '../render/canvas-helpers.js';
 import { renderFullStroke } from '../render/stroke-renderer.js';
 import { computeHighlighterLayerParams } from '../render/highlighter-layer.js';
 import { DEFAULT_SMOOTHING_ALGORITHM } from '../tools/filters/post-smoothing.js';
@@ -63,7 +63,7 @@ export function collectTileStrokes(
     if (!stroke || !Array.isArray(stroke.points) || stroke.points.length === 0) continue;
     const raw = getRawStrokeBBox(stroke);
     if (!raw) continue;
-    const baseSize = sliderToBaseSize(stroke.size);
+    const baseSize = getStrokeBaseSize(stroke);
     const pad = stroke.tool === 'highlighter'
       ? Math.max(24, baseSize * 2.5 + 10)
       : Math.max(20, baseSize * 2 + 12);
@@ -158,6 +158,9 @@ export function serializeStrokeForRenderWorker(stroke) {
     smoothing: stroke.smoothing,
     smoothingAlgorithm: stroke.smoothingAlgorithm || null,
     captureScale: stroke.captureScale || 1.0,
+    ...(Number.isFinite(stroke.widthScale) && stroke.widthScale > 0 && stroke.widthScale !== 1
+      ? { widthScale: stroke.widthScale }
+      : {}),
     isShape: !!stroke.isShape,
     inkParams: stroke.inkParams ? { ...stroke.inkParams } : null,
     postSmoothCache,

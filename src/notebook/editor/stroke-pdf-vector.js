@@ -6,7 +6,7 @@
  * HD solo i tratti a effetto grafite (`pencil`) e preservando l'ordine Z relativo.
  */
 
-import { sliderToBaseSize, getEffectiveColor } from '../render/canvas-helpers.js';
+import { getStrokeBaseSize, resolveStrokeWidthScale, getEffectiveColor } from '../render/canvas-helpers.js';
 import {
   _buildLineDash,
   getDisplayPoints,
@@ -105,14 +105,16 @@ export function computeStrokePdfVector(stroke, {
   const rawOpacity = stroke.opacity != null ? Number(stroke.opacity) : 1.0;
   const opacity = Number.isFinite(rawOpacity) ? Math.max(0, Math.min(1, rawOpacity)) : 1.0;
   const scaleAvg = (sx + sy) * 0.5;
-  const baseSize = sliderToBaseSize(stroke.size);
+  const widthScale = resolveStrokeWidthScale(stroke);
+  const minFloorScale = Math.min(1, widthScale);
+  const baseSize = getStrokeBaseSize(stroke);
 
   if (stroke.tool === 'highlighter') {
-    const lineWidth = Math.max(1, baseSize * 4.0);
+    const lineWidth = Math.max(1 * minFloorScale, baseSize * 4.0);
     const blendMode = effectiveInkDark ? 'screen' : 'multiply';
     const colorHex = stroke.color || '#facc15';
     if (n === 1) {
-      const r = Math.max(lineWidth * 0.5, 0.6) * scaleAvg;
+      const r = Math.max(lineWidth * 0.5, 0.6 * minFloorScale) * scaleAvg;
       return {
         kind: 'fill',
         svgPath: buildSvgCirclePath(pts[0].x * sx, pts[0].y * sy, r, 1),
@@ -150,7 +152,7 @@ export function computeStrokePdfVector(stroke, {
 
   if (n === 1) {
     const w = computeStrokePointWidth(stroke, pts[0]);
-    const r = Math.max(w * 0.5, 0.6) * scaleAvg;
+    const r = Math.max(w * 0.5, 0.6 * minFloorScale) * scaleAvg;
     return {
       kind: 'fill',
       svgPath: buildSvgCirclePath(pts[0].x * sx, pts[0].y * sy, r, 1),
@@ -179,7 +181,7 @@ export function computeStrokePdfVector(stroke, {
   if (geom.dot) {
     return {
       kind: 'fill',
-      svgPath: buildSvgCirclePath(geom.dot.x * sx, geom.dot.y * sy, Math.max(geom.dot.r, 0.45) * scaleAvg, 1),
+      svgPath: buildSvgCirclePath(geom.dot.x * sx, geom.dot.y * sy, Math.max(geom.dot.r, 0.45 * minFloorScale) * scaleAvg, 1),
       colorHex: effectiveColorHex,
       opacity,
       blendMode: null

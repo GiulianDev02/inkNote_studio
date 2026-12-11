@@ -56,6 +56,16 @@ describe('render/delegated-ink: opt-in forced delegated ink presenter', () => {
     });
     assert.equal(dark.color, '#FFFFFF');
     assert.ok(dark.diameter > light.diameter);
+
+    const constantZoom = resolveDelegatedInkTrailStyle({
+      tool: 'marker',
+      color: '#000000',
+      strokeWidth: 4,
+      widthScale: 0.25,
+      isDarkMode: false,
+      scale: 4.0
+    });
+    assert.equal(constantZoom.diameter, light.diameter);
   });
 
   it('acquires presenter cleanly, sends trail updates, and resets when disabled', async () => {

@@ -1,5 +1,9 @@
 # InkNote Studio — Changelog
 
+## v0.6.14 — 2026-12-11
+- **Filtri di scrittura direttamente nelle coordinate dello schermo**: la pulizia iniziale, il filtro anti-tremolio e la stabilizzazione lavorano ora direttamente sui pixel fisici dello schermo, trasformando i punti nelle coordinate del foglio solo all'ultimo istante: scrivere a qualsiasi zoom (dal 100–120% fino al 400%) è più rapido, leggero e offre la stessa naturalezza sotto la punta.
+- **Spessore costante sullo schermo (opzionale)**: aggiunta nelle *Impostazioni → Input & Penna* la nuova opzione per mantenere invariato lo spessore visivo del tratto e del pallino della penna sullo schermo indipendentemente dallo zoom, invece di legarlo alle dimensioni del foglio.
+
 ## v0.6.13 — 2026-12-10
 - **Scrittura uniforme a qualsiasi livello di zoom**: scrivere al 100% o al 120% offre ora la stessa naturalezza, fluidità delle curve e precisione che prima si percepivano solo avvicinando molto il foglio (ad esempio al 400%), calibrando tutte le soglie sui millimetri reali dello schermo.
 - **Massima nitidezza già dai piccoli zoom**: la resa ad alta definizione del tratto attivo entra ora in funzione subito sopra il 100% di ingrandimento, eliminando sgranature e scalettature anche nell'uso quotidiano su tablet e 2-in-1 come Surface Go.

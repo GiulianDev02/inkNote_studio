@@ -25,7 +25,7 @@ import sidebarHtml from './pages-sidebar.html?raw';
 
 import { state } from '../../shared/core/state.js';
 import {
-  PAGE_WIDTH, PAGE_HEIGHT, getEffectiveColor, isPaperDark, sliderToBaseSize
+  PAGE_WIDTH, PAGE_HEIGHT, getEffectiveColor, isPaperDark, getStrokeBaseSize
 } from '../render/canvas-helpers.js';
 import { on } from '../../shared/core/events.js';
 import { showToast } from '../../shared/ui-components/toast.js';
@@ -1047,7 +1047,7 @@ function _drawThumbnail(pageData, canvas) {
 
       const tool = stroke.tool || 'pen';
       const baseOpacity = stroke.opacity != null ? stroke.opacity : 1.0;
-      const baseSize = sliderToBaseSize(stroke.size);
+      const baseSize = getStrokeBaseSize(stroke);
 
       let color;
       let alpha = baseOpacity;

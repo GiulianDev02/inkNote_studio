@@ -7,7 +7,7 @@
  * sospendendo `.prediction-canvas` finché il presenter di sistema è pronto.
  */
 
-import { getEffectiveColor, isPaperDark, sliderToBaseSize } from './canvas-helpers.js';
+import { getEffectiveColor, isPaperDark, getStrokeBaseSize } from './canvas-helpers.js';
 
 let _presenter = null;
 let _presenterEl = null;
@@ -37,6 +37,7 @@ export function resolveDelegatedInkTrailStyle({
   tool = 'marker',
   color = '#000000',
   strokeWidth = 3,
+  widthScale = null,
   isDarkMode = false,
   paperColor = null,
   scale = 1.0,
@@ -46,7 +47,7 @@ export function resolveDelegatedInkTrailStyle({
   const resolvedColor = getEffectiveColor(color || '#000000', paperDark);
   const base = (Number.isFinite(lastPointWidth) && lastPointWidth > 0)
     ? lastPointWidth
-    : sliderToBaseSize(strokeWidth) * (tool === 'pen' ? 0.95 : 1.05);
+    : getStrokeBaseSize(strokeWidth, widthScale) * (tool === 'pen' ? 0.95 : 1.05);
   const safeScale = (Number.isFinite(scale) && scale > 0) ? Math.max(0.25, scale) : 1.0;
   const diameter = Math.max(1.2, Math.min(48, Math.round(base * safeScale * 10) / 10));
   return {

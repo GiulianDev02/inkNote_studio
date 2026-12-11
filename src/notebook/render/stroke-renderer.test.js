@@ -420,4 +420,34 @@ describe('dynamic exit taper on fountain pen strokes', () => {
     renderFullStroke(mockCtx, pencilStroke, false, null, { platformFamily: 'desktop', defaultSmoothing: 0 });
     assert.ok(fillCalls >= 1, 'pencil full render should emit ribbon fill');
   });
+
+  it('scales rendered stroke widths proportionally with stroke.widthScale for constant-on-screen thickness', () => {
+    const pts = [
+      { x: 40, y: 40, pressure: 0.5, speed: 2.0, pointerType: 'pen' },
+      { x: 60, y: 42, pressure: 0.5, speed: 2.0, pointerType: 'pen' },
+      { x: 80, y: 44, pressure: 0.5, speed: 2.0, pointerType: 'pen' }
+    ];
+    const normalRes = computeFullStrokePointsAndWidths({
+      tool: 'marker',
+      color: '#000000',
+      size: 6,
+      smoothing: 0,
+      points: pts.map((p) => ({ ...p }))
+    }, 'desktop', 0);
+
+    const zoomedRes = computeFullStrokePointsAndWidths({
+      tool: 'marker',
+      color: '#000000',
+      size: 6,
+      widthScale: 0.25,
+      captureScale: 4.0,
+      smoothing: 0,
+      points: pts.map((p) => ({ ...p }))
+    }, 'desktop', 0);
+
+    // At 400% zoom, widthScale=0.25 produces ~1/4 page-space width so screen width stays equal
+    const ratio = zoomedRes.widths[1] / normalRes.widths[1];
+    assert.ok(Math.abs(ratio - 0.25) < 0.04, `expected widthScale=0.25 ratio ~0.25, got ${ratio}`);
+    assert.ok(zoomedRes.minRenderWidth < normalRes.minRenderWidth);
+  });
 });

@@ -7,7 +7,7 @@
 
 import { translateStrokeInPlace } from '../../render/stroke-geometry.js';
 import { state } from '../../../shared/core/state.js';
-import { PAGE_WIDTH, PAGE_HEIGHT, sliderToBaseSize } from '../../render/canvas-helpers.js';
+import { PAGE_WIDTH, PAGE_HEIGHT, getStrokeBaseSize } from '../../render/canvas-helpers.js';
 import {
   redrawSelectionOverlay,
   getSelectionBoundingBox,
@@ -83,12 +83,15 @@ export function createLassoDragController({
 
     redrawSelectionOverlay(pageData, { skipBBox: true });
 
-    let maxStrokeSize = 4;
+    let maxBaseSize = getStrokeBaseSize(4);
     for (let i = 0; i < state.selectedStrokes.length; i++) {
       const s = state.selectedStrokes[i];
-      if (s && s.size > maxStrokeSize) maxStrokeSize = s.size;
+      if (s) {
+        const b = getStrokeBaseSize(s);
+        if (b > maxBaseSize) maxBaseSize = b;
+      }
     }
-    const pad = Math.max(48, Math.ceil(sliderToBaseSize(maxStrokeSize) * 4 + 16));
+    const pad = Math.max(48, Math.ceil(maxBaseSize * 4 + 16));
     const minX = Math.max(0, Math.floor(_dragStartBBox.minX - pad));
     const minY = Math.max(0, Math.floor(_dragStartBBox.minY - pad));
     const maxX = Math.min(PAGE_WIDTH, Math.ceil(_dragStartBBox.maxX + pad));
