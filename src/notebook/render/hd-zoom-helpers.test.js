@@ -5,6 +5,7 @@ import {
   computeVisiblePageRect,
   computeHdZoomSpec,
   shouldReuseHdRegion,
+  shouldRefreshHdDuringMotion,
   isPointInsideHdRegion,
   doesBBoxOverlapHdRegion
 } from './hd-zoom-helpers.js';
@@ -131,4 +132,43 @@ test('sliderToBaseSize extends lowest nib sizes 1..3 while keeping 4..25 unchang
   assert.ok(s1 < s2 && s2 < s3 && s3 < s4, 'sizes 1..4 must stay strictly increasing');
   assert.ok(Math.abs(s2 - 0.5) < 1e-6, `expected size 2 == 0.5, got ${s2}`);
   assert.ok(Math.abs(s4 - 0.5 * Math.pow(4, 0.75)) < 1e-6);
+});
+
+test('shouldRefreshHdDuringMotion refreshes immediately on pan/wheel outside buffer and waits during pinch unless sharp tiles are cached', () => {
+  assert.equal(
+    shouldRefreshHdDuringMotion({
+      isPinching: false,
+      hasHdRegion: true,
+      reusesExistingRegion: true,
+      allTilesSharpCached: false
+    }),
+    false
+  );
+  assert.equal(
+    shouldRefreshHdDuringMotion({
+      isPinching: false,
+      hasHdRegion: true,
+      reusesExistingRegion: false,
+      allTilesSharpCached: false
+    }),
+    true
+  );
+  assert.equal(
+    shouldRefreshHdDuringMotion({
+      isPinching: true,
+      hasHdRegion: true,
+      reusesExistingRegion: false,
+      allTilesSharpCached: false
+    }),
+    false
+  );
+  assert.equal(
+    shouldRefreshHdDuringMotion({
+      isPinching: true,
+      hasHdRegion: true,
+      reusesExistingRegion: false,
+      allTilesSharpCached: true
+    }),
+    true
+  );
 });

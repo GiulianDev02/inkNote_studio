@@ -8,6 +8,7 @@ import { viewport, state } from '../../shared/core/state.js';
 import { computeHorizontalBounds } from './viewport-bounds.js';
 import { computeFitWidthScale } from './zoom-snap.js';
 import { overviewCompositor } from '../editor/overview-compositor.js';
+import { invalidatePageLayoutCache } from '../editor/page-layout-geometry.js';
 
 let _viewportChangeHandler = null;
 export function setViewportChangeHandler(fn) { _viewportChangeHandler = fn; }
@@ -24,7 +25,10 @@ export function setViewportChangeHandler(fn) { _viewportChangeHandler = fn; }
 // ------------------------------------------------------------
 
 let _clampCache = null;
-export function invalidateClampCache() { _clampCache = null; }
+export function invalidateClampCache() {
+  _clampCache = null;
+  invalidatePageLayoutCache();
+}
 
 function _computeClampBounds() {
   const vpEl = document.getElementById('viewport');

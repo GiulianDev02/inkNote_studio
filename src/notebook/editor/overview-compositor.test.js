@@ -3,18 +3,25 @@ import assert from 'node:assert/strict';
 
 import {
   OVERVIEW_ZOOM_THRESHOLD,
+  OVERVIEW_ZOOM_EXIT_THRESHOLD,
   shouldUseOverviewCompositor,
   shouldScheduleOverviewWorkerJob
 } from './overview-compositor-helpers.js';
 
 describe('editor/overview-compositor', () => {
-  it('activates only below OVERVIEW_ZOOM_THRESHOLD when idle and not editing or selecting', () => {
+  it('activates below OVERVIEW_ZOOM_THRESHOLD and applies hysteresis exit threshold when already active', () => {
     assert.equal(OVERVIEW_ZOOM_THRESHOLD, 0.72);
+    assert.equal(OVERVIEW_ZOOM_EXIT_THRESHOLD, 0.76);
 
     assert.equal(shouldUseOverviewCompositor({ scale: 0.50, pageCount: 8 }), true);
     assert.equal(shouldUseOverviewCompositor({ scale: 0.71, pageCount: 1 }), true);
     assert.equal(shouldUseOverviewCompositor({ scale: 0.72, pageCount: 8 }), false);
     assert.equal(shouldUseOverviewCompositor({ scale: 1.00, pageCount: 8 }), false);
+
+    // Hysteresis around 72%: once active, stays active until crossing 76%
+    assert.equal(shouldUseOverviewCompositor({ scale: 0.72, pageCount: 8, wasActive: true }), true);
+    assert.equal(shouldUseOverviewCompositor({ scale: 0.75, pageCount: 8, wasActive: true }), true);
+    assert.equal(shouldUseOverviewCompositor({ scale: 0.76, pageCount: 8, wasActive: true }), false);
 
     assert.equal(shouldUseOverviewCompositor({ scale: 0.50, pageCount: 0 }), false);
     assert.equal(shouldUseOverviewCompositor({ scale: 0.50, pageCount: 4, isDrawing: true }), false);

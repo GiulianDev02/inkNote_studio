@@ -152,3 +152,20 @@ export function doesBBoxOverlapHdRegion(bbox, region, pad = 0) {
     bbox.maxY + pad < region.y ||
     bbox.minY - pad > region.y + region.h);
 }
+
+/**
+ * Decide se sincronizzare subito il layer HD durante movimento attivo (pan, scroll o pinch):
+ * - fuori da pinch attivo (pan, rotellina, scroll), aggiorna subito appena si esce dal buffer HD
+ * - durante pinch touch attivo, aggiorna solo se le tile nitide sono già pronte in cache,
+ *   rimandando altrimenti il ricalcolo pesante al sollevamento delle dita (`pointerup`).
+ */
+export function shouldRefreshHdDuringMotion({
+  isPinching = false,
+  hasHdRegion = false,
+  reusesExistingRegion = false,
+  allTilesSharpCached = false
+} = {}) {
+  if (hasHdRegion && reusesExistingRegion) return false;
+  if (isPinching) return Boolean(allTilesSharpCached);
+  return true;
+}

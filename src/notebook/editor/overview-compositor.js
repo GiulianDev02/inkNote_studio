@@ -26,21 +26,30 @@ import {
   schedulePageTilesInWorker
 } from '../render/render-worker-client.js';
 import { hasLassoSelectionItems } from '../tools/selection/lasso-overlay.js';
+import { snapshotVisiblePageGeometry } from './page-layout-geometry.js';
 import {
   OVERVIEW_ZOOM_THRESHOLD,
+  OVERVIEW_ZOOM_EXIT_THRESHOLD,
   shouldUseOverviewCompositor,
   shouldScheduleOverviewWorkerJob
 } from './overview-compositor-helpers.js';
 
-export { OVERVIEW_ZOOM_THRESHOLD, shouldUseOverviewCompositor, shouldScheduleOverviewWorkerJob };
+export {
+  OVERVIEW_ZOOM_THRESHOLD,
+  OVERVIEW_ZOOM_EXIT_THRESHOLD,
+  shouldUseOverviewCompositor,
+  shouldScheduleOverviewWorkerJob
+};
 
 const OVERVIEW_MAX_DOWNSAMPLES_PER_FRAME = 4;
-const OVERVIEW_BATCH_DEBOUNCE_MS = 65;
+const OVERVIEW_BATCH_DEBOUNCE_MS = 24;
+const OVERVIEW_DEACTIVATE_DISPOSE_DELAY_MS = 1500;
 
 class OverviewCompositor {
   constructor() {
     this._raf = null;
     this._batchTimer = null;
+    this._disposeTimer = null;
     this._active = false;
     this._jobGen = 1;
     this._scheduledJobs = new WeakMap();
@@ -52,28 +61,52 @@ class OverviewCompositor {
       isDrawing: !!state.isDrawing,
       editingTextBoxId: state.editingTextBoxId,
       hasSelection: hasLassoSelectionItems(),
-      pageCount: Array.isArray(state.pages) ? state.pages.length : 0
+      pageCount: Array.isArray(state.pages) ? state.pages.length : 0,
+      wasActive: this._active
     });
   }
 
-  syncVisibility({ active = this.isActive() } = {}) {
+  _clearDisposeTimer() {
+    if (this._disposeTimer !== null) {
+      clearTimeout(this._disposeTimer);
+      this._disposeTimer = null;
+    }
+  }
+
+  syncVisibility({ active = this.isActive(), disposeImmediately = false } = {}) {
     if (typeof document === 'undefined') {
       this._active = !!active;
       return this._active;
     }
     const container = document.getElementById('canvasContainer');
     const canvas = document.getElementById('overviewCanvas');
+    const nextActive = !!active;
     if (container) {
-      container.classList.toggle('overview-mode', !!active);
+      container.classList.toggle('overview-mode', nextActive);
     }
     if (canvas) {
-      canvas.classList.toggle('hidden', !active);
-      if (!active && (canvas.width > 0 || canvas.height > 0)) {
-        canvas.width = 0;
-        canvas.height = 0;
+      canvas.classList.toggle('hidden', !nextActive);
+      if (nextActive) {
+        this._clearDisposeTimer();
+      } else if (disposeImmediately) {
+        this._clearDisposeTimer();
+        if (canvas.width > 0 || canvas.height > 0) {
+          canvas.width = 0;
+          canvas.height = 0;
+        }
+      } else if ((canvas.width > 0 || canvas.height > 0) && this._disposeTimer === null) {
+        this._disposeTimer = setTimeout(() => {
+          this._disposeTimer = null;
+          if (this._active) return;
+          const ov = document.getElementById('overviewCanvas');
+          if (ov && (ov.width > 0 || ov.height > 0)) {
+            ov.width = 0;
+            ov.height = 0;
+          }
+        }, OVERVIEW_DEACTIVATE_DISPOSE_DELAY_MS);
       }
     }
-    this._active = !!active;
+    this._active = nextActive;
     return this._active;
   }
 
@@ -99,9 +132,10 @@ class OverviewCompositor {
 
   reset() {
     this._clearPendingTimers();
+    this._clearDisposeTimer();
     this._jobGen++;
     this._scheduledJobs = new WeakMap();
-    this.syncVisibility({ active: false });
+    this.syncVisibility({ active: false, disposeImmediately: true });
   }
 
   scheduleRender() {
@@ -148,7 +182,8 @@ class OverviewCompositor {
 
     this.syncVisibility({ active: true });
 
-    const vpRect = vpEl.getBoundingClientRect();
+    const { vpRect, visibleIndices, rectByIndex } = snapshotVisiblePageGeometry(vpEl);
+    if (!vpRect) return false;
     const cssW = Math.max(1, Math.round(vpRect.width));
     const cssH = Math.max(1, Math.round(vpRect.height));
     const deviceDpr = state.platform?.dpr || (typeof window !== 'undefined' ? window.devicePixelRatio : 1) || 1;
@@ -168,7 +203,7 @@ class OverviewCompositor {
     ctx.restore();
 
     const pages = Array.isArray(state.pages) ? state.pages : [];
-    if (pages.length === 0) return true;
+    if (pages.length === 0 || visibleIndices.length === 0) return true;
 
     const workerOk = isTileWorkerAvailable();
     const caps = getPenCapabilities();
@@ -181,12 +216,14 @@ class OverviewCompositor {
     const inkDark = isPaperDark(state.isDarkMode, state.paperColor);
     const allTiles = getTilesIntersectingRect(null, PAGE_WIDTH, PAGE_HEIGHT, TILE_SIZE);
     let downsampleBudget = OVERVIEW_MAX_DOWNSAMPLES_PER_FRAME;
+    let hasPendingDownsamples = false;
     let renderContext = null;
 
-    for (let i = 0; i < pages.length; i++) {
+    for (let k = 0; k < visibleIndices.length; k++) {
+      const i = visibleIndices[k];
       const page = pages[i];
       if (!page || !page.wrapper) continue;
-      const pRect = page.wrapper.getBoundingClientRect();
+      const pRect = rectByIndex.get(i) || page.wrapper.getBoundingClientRect();
       if (
         pRect.right < vpRect.left ||
         pRect.left > vpRect.right ||
@@ -230,11 +267,18 @@ class OverviewCompositor {
             allowCrossLodFallback: true
           });
           if (entry) {
-            if (entry.lodBand !== 'lod0' && downsampleBudget > 0) {
-              downsampleBudget--;
-              buildLod0EntryFromSource(page, entry, perfTier);
+            if (entry.lodBand !== 'lod0') {
+              if (downsampleBudget > 0) {
+                downsampleBudget--;
+                const down = buildLod0EntryFromSource(page, entry, perfTier);
+                blitCachedTileOntoContext(ctx, down || entry, inkDark);
+              } else {
+                hasPendingDownsamples = true;
+                blitCachedTileOntoContext(ctx, entry, inkDark);
+              }
+            } else {
+              blitCachedTileOntoContext(ctx, entry, inkDark);
             }
-            blitCachedTileOntoContext(ctx, entry, inkDark);
           } else {
             missingTiles = true;
             if (allowImmediateTransient) {
@@ -294,6 +338,10 @@ class OverviewCompositor {
       }
 
       ctx.restore();
+    }
+
+    if (hasPendingDownsamples) {
+      this.scheduleBatchRender();
     }
 
     return true;

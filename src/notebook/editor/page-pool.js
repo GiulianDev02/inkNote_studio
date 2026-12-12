@@ -7,7 +7,7 @@
  * @see features/tools/dispatcher.js — forceAssign su pointerdown orfano
  */
 
-import { state } from '../../shared/core/state.js';
+import { state, viewport } from '../../shared/core/state.js';
 import { PAGE_WIDTH, PAGE_HEIGHT, isPaperDark } from '../render/canvas-helpers.js';
 import {
   getDeviceProfile,
@@ -36,6 +36,13 @@ import {
   computeNeededPoolPages
 } from './page-pool-helpers.js';
 import {
+  DEFAULT_HD_TRIGGER_RATIO,
+  computeVisiblePageRect,
+  computeHdZoomSpec,
+  shouldReuseHdRegion,
+  shouldRefreshHdDuringMotion
+} from '../render/hd-zoom-helpers.js';
+import {
   createHdZoomCanvasElement,
   clearHdZoomRegion,
   releaseHdLiveSurface,
@@ -46,10 +53,12 @@ import {
   disposeSharedPredictionCanvas
 } from '../render/prediction.js';
 import { overviewCompositor } from './overview-compositor.js';
+import { snapshotVisiblePageGeometry } from './page-layout-geometry.js';
 
 const DEFAULT_MAX_RENDER_DPR = 4;
 const IOS_MAX_CANVAS_PIXELS = 13_500_000;
 const POOL_FRAME_BUDGET_MS = 10;
+const OVERVIEW_POOL_SHRINK_DELAY_MS = 1500;
 
 function _getTierCfg() {
   const perfTier = getStartupDevicePerfTier();
@@ -124,6 +133,14 @@ class PageRendererPool {
     this._deferredQueue = [];
     this._deferredRaf = null;
     this._deferredForce = false;
+    this._overviewShrinkTimer = null;
+  }
+
+  _clearOverviewShrinkTimer() {
+    if (this._overviewShrinkTimer !== null) {
+      clearTimeout(this._overviewShrinkTimer);
+      this._overviewShrinkTimer = null;
+    }
   }
 
   _cancelDeferredWork() {
@@ -214,6 +231,7 @@ class PageRendererPool {
 
   reset() {
     this._cancelDeferredWork();
+    this._clearOverviewShrinkTimer();
     cancelBackgroundPagePrewarm();
     overviewCompositor.reset();
     for (const slot of this.slots) {
@@ -346,6 +364,7 @@ class PageRendererPool {
       overviewCompositor.scheduleRender();
       return;
     }
+    this._clearOverviewShrinkTimer();
     overviewCompositor.syncVisibility({ active: false });
     const { vpRect, visibleIndices, visibleSet, rectByIndex } = _snapshotViewportGeometry();
     if (visibleIndices.length === 0) return;
@@ -368,7 +387,14 @@ class PageRendererPool {
       const page = state.pages[idx];
       if (!page) continue;
       const existing = this._slotFor(idx);
-      if (!existing || !page.canvas || page.canvas.width === 0 || page._pendingBgPaint) {
+      const pageRect = rectByIndex.get(idx) || null;
+      if (
+        !existing ||
+        !page.canvas ||
+        page.canvas.width === 0 ||
+        page._pendingBgPaint ||
+        _needsVisibleHdSync(existing, page, vpRect, pageRect, tierCfg)
+      ) {
         changed = true;
         break;
       }
@@ -417,6 +443,12 @@ class PageRendererPool {
           if (page.index === state.activePageIndex && hasLassoSelectionItems()) {
             redrawSelectionOverlay(page);
           }
+        } else if (_needsVisibleHdSync(existing, page, vpRect, pageRect, tierCfg)) {
+          _updateHdZoomForSlot(existing, page, vpRect, {
+            visible: true,
+            pageRect,
+            dpr: existing.dpr
+          });
         }
         continue;
       }
@@ -440,15 +472,17 @@ class PageRendererPool {
     overviewCompositor.syncVisibility({ active: overviewActive });
 
     const tierCfg = _getTierCfg();
-    const { vpRect, visibleIndices, visibleSet, rectByIndex } = _snapshotViewportGeometry();
+    const { vpRect, visibleIndices, visibleSet, rectByIndex } = overviewActive
+      ? { vpRect: null, visibleIndices: [], visibleSet: new Set(), rectByIndex: new Map() }
+      : _snapshotViewportGeometry();
     const visibleCount = visibleIndices.length;
     const { neededIndices, targetSlotCount } = computeNeededPoolPages({
       totalPages: state.pages.length,
       activeIndex,
       visibleIndices: overviewActive ? [activeIndex] : visibleIndices,
-      poolRadius: overviewActive ? 1 : tierCfg.poolRadius,
-      minSlots: overviewActive ? 3 : tierCfg.poolSize,
-      maxSlots: overviewActive ? 3 : Math.max(tierCfg.zoomOutMaxSlots, visibleCount)
+      poolRadius: tierCfg.poolRadius,
+      minSlots: tierCfg.poolSize,
+      maxSlots: overviewActive ? tierCfg.poolSize : Math.max(tierCfg.zoomOutMaxSlots, visibleCount)
     });
     const neededSet = new Set(neededIndices);
 
@@ -458,16 +492,24 @@ class PageRendererPool {
           this._releaseSlot(slot);
         }
       }
-      for (let idx = this.slots.length - 1; idx >= 0 && this.slots.length > 3; idx--) {
-        const slot = this.slots[idx];
-        if (slot.pageIndex < 0) {
-          this._disposeSlotBuffers(slot);
-          this.slots.splice(idx, 1);
-        }
+      if (this.slots.length > tierCfg.poolSize && this._overviewShrinkTimer === null) {
+        this._overviewShrinkTimer = setTimeout(() => {
+          this._overviewShrinkTimer = null;
+          if (!overviewCompositor.isActive()) return;
+          const minKeep = _getTierCfg().poolSize;
+          for (let idx = this.slots.length - 1; idx >= 0 && this.slots.length > minKeep; idx--) {
+            const slot = this.slots[idx];
+            if (slot.pageIndex < 0) {
+              this._disposeSlotBuffers(slot);
+              this.slots.splice(idx, 1);
+            }
+          }
+        }, OVERVIEW_POOL_SHRINK_DELAY_MS);
       }
       overviewCompositor.scheduleRender();
       return;
     }
+    this._clearOverviewShrinkTimer();
 
     for (const slot of this.slots) {
       if (slot.pageIndex >= 0 && !neededSet.has(slot.pageIndex)) {
@@ -599,7 +641,62 @@ function _scheduleVisiblePageTiles(page, baseDpr, { priority = 'normal', delayMs
   });
 }
 
-function _applyProgressiveOrCachedHdRegion(slot, page, { useWorker = isTileWorkerAvailable(), delayMs = 40 } = {}) {
+function _needsVisibleHdSync(slot, page, vpRect, pageRect, tierCfg) {
+  if (!slot || !page || !vpRect || !pageRect) return false;
+  const deviceDpr = state.platform?.dpr || (typeof window !== 'undefined' ? window.devicePixelRatio : 1) || 1;
+  const scale = viewport?.scale || 1;
+  const idealDpr = deviceDpr * scale;
+  const basePageDpr = slot.dpr || page.dpr || deviceDpr;
+  const wantsHd = scale > 1.02 && idealDpr > basePageDpr * DEFAULT_HD_TRIGGER_RATIO;
+  const hasHd = Boolean(slot.hdRegion);
+
+  if (!wantsHd && !hasHd) return false;
+  if (!wantsHd && hasHd) return true;
+
+  const vis = computeVisiblePageRect({
+    pageRect,
+    vpRect,
+    pageWidth: PAGE_WIDTH,
+    pageHeight: PAGE_HEIGHT
+  });
+  if (!vis) return hasHd;
+
+  const reuses = hasHd && shouldReuseHdRegion(slot.hdRegion, vis, {
+    idealDpr,
+    maxHdDpr: tierCfg.hdMaxDpr
+  });
+  if (reuses) return false;
+
+  const hasStrokes = Array.isArray(page.strokes) && page.strokes.length > 0;
+  let allSharp = !hasStrokes;
+  if (!allSharp) {
+    const spec = computeHdZoomSpec({
+      pageRect,
+      vpRect,
+      pageWidth: PAGE_WIDTH,
+      pageHeight: PAGE_HEIGHT,
+      scale,
+      deviceDpr,
+      basePageDpr,
+      maxHdDpr: tierCfg.hdMaxDpr,
+      maxPixels: tierCfg.hdMaxPixels,
+      bufferRatio: tierCfg.hdBufferRatio
+    });
+    if (!spec) return hasHd;
+    const inkDark = isPaperDark(state.isDarkMode, state.paperColor);
+    const hdTargetDpr = quantizeTileDpr(spec.dpr, tierCfg.hdMaxDpr);
+    allSharp = arePageTilesSharpCached(page, spec, hdTargetDpr, inkDark);
+  }
+
+  return shouldRefreshHdDuringMotion({
+    isPinching: Boolean(viewport?.isPinching),
+    hasHdRegion: hasHd,
+    reusesExistingRegion: reuses,
+    allTilesSharpCached: allSharp
+  });
+}
+
+function _applyProgressiveOrCachedHdRegion(slot, page, { useWorker = isTileWorkerAvailable(), delayMs = 0 } = {}) {
   if (!slot?.hdCtx || !slot?.hdRegion || !page) return;
   const tierCfg = _getTierCfg();
   const inkDark = isPaperDark(state.isDarkMode, state.paperColor);
@@ -641,7 +738,7 @@ function _updateHdZoomForSlot(slot, page, vpRect, opts = {}) {
     return res;
   }
   if (res.active && res.changed && slot?.hdCtx && slot?.hdRegion) {
-    _applyProgressiveOrCachedHdRegion(slot, page, { useWorker: useWorkerPrewarm, delayMs: 40 });
+    _applyProgressiveOrCachedHdRegion(slot, page, { useWorker: useWorkerPrewarm, delayMs: 0 });
   }
   return res;
 }
@@ -652,28 +749,7 @@ function _getViewportRect() {
 }
 
 function _snapshotViewportGeometry() {
-  const vpRect = _getViewportRect();
-  const rectByIndex = new Map();
-  const visibleIndices = [];
-  const visibleSet = new Set();
-
-  if (!vpRect || state.pages.length === 0) {
-    return { vpRect, rectByIndex, visibleIndices, visibleSet };
-  }
-
-  for (let i = 0; i < state.pages.length; i++) {
-    const p = state.pages[i];
-    if (!p || !p.wrapper) continue;
-    const pRect = p.wrapper.getBoundingClientRect();
-    rectByIndex.set(i, pRect);
-    const vis = !(pRect.right < vpRect.left || pRect.left > vpRect.right ||
-                  pRect.bottom < vpRect.top || pRect.top > vpRect.bottom);
-    if (vis) {
-      visibleIndices.push(i);
-      visibleSet.add(i);
-    }
-  }
-  return { vpRect, rectByIndex, visibleIndices, visibleSet };
+  return snapshotVisiblePageGeometry();
 }
 
 function isPageVisible(page, cachedVpRect = null, cachedPageRect = null) {
@@ -822,7 +898,7 @@ function _resizeSlot(slot, page, cachedVpRect = null, opts = {}) {
     skipHdSync: useWorkerHdPrewarm
   });
   if (useWorkerHdPrewarm && slot?.hdRegion) {
-    _applyProgressiveOrCachedHdRegion(slot, page, { useWorker: true, delayMs: 40 });
+    _applyProgressiveOrCachedHdRegion(slot, page, { useWorker: true, delayMs: 0 });
   } else if (
     useWorker &&
     !state.isDrawing &&

@@ -251,7 +251,7 @@ function _momentumStep(now) {
       viewport.y = c.y;
       applyTransform(true);
     }
-    scheduleResolutionRefresh();
+    scheduleResolutionRefresh({ immediate: true });
     updateActivePageFromViewport({ immediate: true });
     return;
   }
@@ -792,11 +792,11 @@ export function setupViewportGestures() {
             viewport.y = c.y;
             applyTransform(true);
           }
-          scheduleResolutionRefresh();
+          scheduleResolutionRefresh({ immediate: true });
           updateActivePageFromViewport({ immediate: true });
         }
       } else if (wasPinching) {
-        scheduleResolutionRefresh();
+        scheduleResolutionRefresh({ immediate: true });
         updateActivePageFromViewport({ immediate: true });
       }
 

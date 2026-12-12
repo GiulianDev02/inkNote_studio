@@ -43,11 +43,13 @@ import { computeFitWidthScale, resolveStepZoomWithSnap } from '../viewport/zoom-
 import { computeDockTopClearance } from './hud-layout.js';
 import { pagePool } from './page-pool.js';
 import { overviewCompositor } from './overview-compositor.js';
+import { getVisiblePageCenterSearchData, invalidatePageLayoutCache } from './page-layout-geometry.js';
 import { invalidateStrokeRect } from '../tools/pointer-utils.js';
 import { unpackStrokes } from '../../shared/persistence/serialization.js';
 import { attachLazyStrokes } from '../../shared/persistence/lazy-strokes.js';
 
 let _resolutionRefreshTimer = null;
+let _resolutionRefreshRaf = null;
 let _visibleSlotEnsureTimer = null;
 let _lastVisibleSlotEnsureTs = 0;
 let _viewportResizeObserver = null;
@@ -96,6 +98,7 @@ export function createNewPageDOM(
   });
 
   state.pages.push(pageData);
+  invalidatePageLayoutCache();
   attachPointerListeners(pageData);
   return pageData;
 }
@@ -220,6 +223,7 @@ export function zoomByFactor(factor) {
     center,
     newScale
   );
+  scheduleResolutionRefresh({ immediate: true });
 }
 
 export function resetZoom() {
@@ -236,13 +240,14 @@ export function resetZoom() {
       center,
       1.0
     );
+    scheduleResolutionRefresh({ immediate: true });
   } else {
     viewport.scale = 1.0;
     const c = clampViewport(viewport.x, viewport.y);
     viewport.x = c.x;
     viewport.y = c.y;
     applyTransform();
-    scheduleResolutionRefresh();
+    scheduleResolutionRefresh({ immediate: true });
   }
 }
 
@@ -308,32 +313,55 @@ export function getMostCenteredPage() {
   if (state.pages.length === 0) return null;
   const vp = document.getElementById('viewport');
   if (!vp) return state.pages[0];
-  const vpRect = vp.getBoundingClientRect();
+
+  const searchData = getVisiblePageCenterSearchData(vp);
+  const vpRect = searchData ? searchData.vpRect : vp.getBoundingClientRect();
   const vpCenterX = vpRect.left + vpRect.width / 2;
   const vpCenterY = vpRect.top + vpRect.height / 2;
 
-  const tryRange = (start, end) => {
-    let bestPage = null;
-    let bestVisibleArea = 0;
-    let bestDist = Infinity;
-    for (let i = start; i < end; i++) {
-      const page = state.pages[i];
-      if (!page) continue;
-      const rect = page.wrapper.getBoundingClientRect();
-      const visibleW = Math.max(0, Math.min(rect.right, vpRect.right) - Math.max(rect.left, vpRect.left));
-      const visibleH = Math.max(0, Math.min(rect.bottom, vpRect.bottom) - Math.max(rect.top, vpRect.top));
-      const visibleArea = visibleW * visibleH;
-      if (visibleArea <= 0) continue;
-      const cx = rect.left + rect.width / 2;
-      const cy = rect.top + rect.height / 2;
-      const dist = Math.hypot(cx - vpCenterX, cy - vpCenterY);
-      if (visibleArea > bestVisibleArea || (visibleArea === bestVisibleArea && dist < bestDist)) {
-        bestVisibleArea = visibleArea;
-        bestDist = dist;
-        bestPage = page;
-      }
+  const evaluateIndex = (idx, acc) => {
+    const page = state.pages[idx];
+    if (!page || !page.wrapper) return;
+    const rect = searchData ? searchData.getRectForIndex(idx) : page.wrapper.getBoundingClientRect();
+    if (!rect) return;
+    const visibleW = Math.max(0, Math.min(rect.right, vpRect.right) - Math.max(rect.left, vpRect.left));
+    const visibleH = Math.max(0, Math.min(rect.bottom, vpRect.bottom) - Math.max(rect.top, vpRect.top));
+    const visibleArea = visibleW * visibleH;
+    if (visibleArea <= 0) return;
+    const cx = rect.left + rect.width / 2;
+    const cy = rect.top + rect.height / 2;
+    const dist = Math.hypot(cx - vpCenterX, cy - vpCenterY);
+    if (visibleArea > acc.bestVisibleArea || (visibleArea === acc.bestVisibleArea && dist < acc.bestDist)) {
+      acc.bestVisibleArea = visibleArea;
+      acc.bestDist = dist;
+      acc.bestPage = page;
     }
-    return bestPage;
+  };
+
+  if (searchData && searchData.layout) {
+    const acc = { bestPage: null, bestVisibleArea: 0, bestDist: Infinity };
+    for (let k = 0; k < searchData.visibleIndices.length; k++) {
+      evaluateIndex(searchData.visibleIndices[k], acc);
+    }
+    if (acc.bestPage) return acc.bestPage;
+
+    if (searchData.centerCandidateIndex >= 0) {
+      const start = Math.max(0, searchData.centerCandidateIndex - 1);
+      const end = Math.min(state.pages.length - 1, searchData.centerCandidateIndex + 1);
+      for (let i = start; i <= end; i++) {
+        evaluateIndex(i, acc);
+      }
+      if (acc.bestPage) return acc.bestPage;
+    }
+    return null;
+  }
+
+  const tryRange = (start, end) => {
+    const acc = { bestPage: null, bestVisibleArea: 0, bestDist: Infinity };
+    for (let i = start; i < end; i++) {
+      evaluateIndex(i, acc);
+    }
+    return acc.bestPage;
   };
 
   const start = Math.max(0, state.activePageIndex - ACTIVE_PAGE_SCAN_RADIUS);
@@ -402,6 +430,10 @@ export function cancelPendingPageTimers() {
     clearTimeout(_resolutionRefreshTimer);
     _resolutionRefreshTimer = null;
   }
+  if (_resolutionRefreshRaf !== null && typeof cancelAnimationFrame === 'function') {
+    cancelAnimationFrame(_resolutionRefreshRaf);
+    _resolutionRefreshRaf = null;
+  }
   if (_visibleSlotEnsureTimer !== null) {
     clearTimeout(_visibleSlotEnsureTimer);
     _visibleSlotEnsureTimer = null;
@@ -409,7 +441,7 @@ export function cancelPendingPageTimers() {
   _programmaticScrollUntil = 0;
 }
 
-const VISIBLE_SLOT_ENSURE_THROTTLE_MS = 75;
+const VISIBLE_SLOT_ENSURE_THROTTLE_MS = 36;
 
 export function scheduleVisibleSlotEnsure() {
   if (state.pages.length === 0) return;
@@ -436,9 +468,30 @@ export function refreshCanvasResolution(force = false) {
   pagePool.updateAround(state.activePageIndex, force);
 }
 
-export function scheduleResolutionRefresh() {
-  if (_resolutionRefreshTimer) clearTimeout(_resolutionRefreshTimer);
-  const delay = (viewport.scale || 1) < 0.85 ? 120 : 180;
+export function scheduleResolutionRefresh({ immediate = false } = {}) {
+  if (_resolutionRefreshTimer !== null) {
+    clearTimeout(_resolutionRefreshTimer);
+    _resolutionRefreshTimer = null;
+  }
+  if (_resolutionRefreshRaf !== null && typeof cancelAnimationFrame === 'function') {
+    cancelAnimationFrame(_resolutionRefreshRaf);
+    _resolutionRefreshRaf = null;
+  }
+  if (immediate) {
+    if (typeof requestAnimationFrame === 'function') {
+      _resolutionRefreshRaf = requestAnimationFrame(() => {
+        _resolutionRefreshRaf = null;
+        refreshCanvasResolution(false);
+      });
+    } else {
+      _resolutionRefreshTimer = setTimeout(() => {
+        _resolutionRefreshTimer = null;
+        refreshCanvasResolution(false);
+      }, 0);
+    }
+    return;
+  }
+  const delay = (viewport.scale || 1) < 0.85 ? 40 : 48;
   _resolutionRefreshTimer = setTimeout(() => {
     _resolutionRefreshTimer = null;
     refreshCanvasResolution(false);

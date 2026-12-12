@@ -2,16 +2,26 @@
 // NON modificare manualmente: viene rigenerato ad ogni `npm run build`.
 
 export const RELEASE_INFO = Object.freeze({
-  "version": "0.6.22",
-  "builtAt": "2026-12-12T14:13:16.471Z",
+  "version": "0.6.23",
+  "builtAt": "2026-12-12T16:26:57.060Z",
   "date": "2026-12-12",
   "currentNotes": [
-    "**Sincronizzazione cloud molto più veloce**: caricamenti, scaricamenti e rimozioni dei quaderni e delle loro pagine procedono ora in gruppi paralleli anziché uno alla volta, riducendo drasticamente i tempi di attesa anche per quaderni ricchi di pagine e permettendo un annullamento immediato se richiesto.",
-    "**Ripristino sicuro dal cloud e avviso prima di eliminare online**: se elimini dei quaderni su questo dispositivo, la finestra di sincronizzazione ti avvisa chiaramente prima che il sync normale li rimuova anche dal cloud e offre l'opzione dedicata per riscaricare la copia online annullando le eliminazioni locali in sospeso (senza alterare i dati nel cloud né perdere eventuali nuovi quaderni creati solo su questo dispositivo)."
+    "**Nitidezza immediata durante ingrandimento e spostamento del foglio**: avvicinando lo zoom o spostandosi oltre l'area già nitida della pagina, il dettaglio ad alta definizione si aggiorna subito senza più attendere pause prolungate dopo la fine del gesto o mostrare zone temporaneamente sfocate ai bordi.",
+    "**Scorrimento rapido anche sui quaderni molto lunghi**: sfogliare, ingrandire e individuare la pagina corrente su quaderni da 50–100 o più pagine è ora istantaneo e uniforme.",
+    "**Passaggio fluido dentro e fuori la vista panoramica**: riducendo lo zoom sotto il 72% le pagine vengono completate in modo più rapido e senza interruzioni, mentre entrare e uscire rapidamente attorno alla soglia non provoca sfarfallii né ricaricamenti ripetuti dei fogli."
   ],
-  "notesSourceVersion": "0.6.22",
+  "notesSourceVersion": "0.6.23",
   "hasExactChangelog": true,
   "releases": [
+    {
+      "version": "0.6.23",
+      "date": "2026-12-12",
+      "items": [
+        "**Nitidezza immediata durante ingrandimento e spostamento del foglio**: avvicinando lo zoom o spostandosi oltre l'area già nitida della pagina, il dettaglio ad alta definizione si aggiorna subito senza più attendere pause prolungate dopo la fine del gesto o mostrare zone temporaneamente sfocate ai bordi.",
+        "**Scorrimento rapido anche sui quaderni molto lunghi**: sfogliare, ingrandire e individuare la pagina corrente su quaderni da 50–100 o più pagine è ora istantaneo e uniforme.",
+        "**Passaggio fluido dentro e fuori la vista panoramica**: riducendo lo zoom sotto il 72% le pagine vengono completate in modo più rapido e senza interruzioni, mentre entrare e uscire rapidamente attorno alla soglia non provoca sfarfallii né ricaricamenti ripetuti dei fogli."
+      ]
+    },
     {
       "version": "0.6.22",
       "date": "2026-12-12",

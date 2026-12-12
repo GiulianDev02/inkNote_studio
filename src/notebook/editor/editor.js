@@ -33,6 +33,7 @@ import {
 import { invalidateStrokeRect } from '../tools/pointer-utils.js';
 import { pagePool } from './page-pool.js';
 import { overviewCompositor } from './overview-compositor.js';
+import { invalidatePageLayoutCache } from './page-layout-geometry.js';
 import { clearTileCache } from '../ink-engine/tile-cache.js';
 import { releaseHighlighterLayerSurface } from '../render/highlighter-layer.js';
 import { releaseStrokeScratchSurface } from '../render/ink-ribbon.js';
@@ -155,6 +156,7 @@ function _resetEditorWorkspace({ keepNotebook = false } = {}) {
   clearSelection({ dismissPinnedPaste: true });
   overviewCompositor.reset();
   pagePool.reset();
+  invalidatePageLayoutCache();
   clearTileCache();
   releaseHighlighterLayerSurface();
   releaseStrokeScratchSurface();

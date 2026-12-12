@@ -5,7 +5,9 @@ import {
   ZOOM_OUT_MAX_POOL_SLOTS,
   computePoolTargetDpr,
   computePoolOverlayDpr,
-  computeNeededPoolPages
+  computeNeededPoolPages,
+  computePageRectAtIndex,
+  computeVisiblePageIndicesFromLayout
 } from './page-pool-helpers.js';
 
 describe('page-pool-helpers: screen-and-tier fixed page DPR and dynamic visible pool', () => {
@@ -79,5 +81,54 @@ describe('page-pool-helpers: screen-and-tier fixed page DPR and dynamic visible 
     });
     assert.equal(backToNormal.targetSlotCount, 5);
     assert.deepEqual([...backToNormal.neededIndices].sort((a, b) => a - b), [3, 4, 5, 6, 7]);
+  });
+
+  it('computes visible page indices and rects in O(1) across 120 pages without scanning all DOM nodes', () => {
+    const scale = 0.5;
+    const pageW = 794 * scale;
+    const pageH = 1123 * scale;
+    const stepY = (1123 + 32) * scale;
+    const originLeft = 200;
+    const originTop = 40 - 48 * stepY;
+    const vpRect = { left: 0, top: 0, right: 1280, bottom: 900 };
+
+    const { firstIndex, lastIndex, visibleIndices } = computeVisiblePageIndicesFromLayout({
+      totalPages: 120,
+      vpRect,
+      originLeft,
+      originTop,
+      stepY,
+      pageWidth: pageW,
+      pageHeight: pageH
+    });
+    assert.equal(firstIndex, 47);
+    assert.equal(lastIndex, 49);
+    assert.deepEqual(visibleIndices, [47, 48, 49]);
+
+    const exactTop = computeVisiblePageIndicesFromLayout({
+      totalPages: 120,
+      vpRect,
+      originLeft,
+      originTop: -48 * stepY,
+      stepY,
+      pageWidth: pageW,
+      pageHeight: pageH
+    });
+    assert.deepEqual(exactTop.visibleIndices, [48, 49]);
+
+    const r48 = computePageRectAtIndex(48, { originLeft, originTop, stepY, width: pageW, height: pageH });
+    assert.equal(r48.top, 40);
+    assert.equal(r48.bottom, 40 + pageH);
+
+    const offscreenX = computeVisiblePageIndicesFromLayout({
+      totalPages: 120,
+      vpRect,
+      originLeft: 1400,
+      originTop: 0,
+      stepY,
+      pageWidth: pageW,
+      pageHeight: pageH
+    });
+    assert.deepEqual(offscreenX.visibleIndices, []);
   });
 });
