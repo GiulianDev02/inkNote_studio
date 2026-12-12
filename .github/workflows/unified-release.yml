@@ -1,0 +1,326 @@
+name: Unified Release (Windows, macOS, Web & Firebase)
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Tag release (opzionale: se vuoto usa v<versione di package.json>)'
+        required: false
+        default: ''
+      deploy_firebase:
+        description: 'Pubblica anche il sito Web/PWA su Firebase Hosting (salta con avviso se mancano i secrets)'
+        required: false
+        type: boolean
+        default: true
+
+permissions:
+  contents: write
+
+concurrency:
+  group: unified-release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  prepare:
+    name: Test & Crea Release
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.prep.outputs.tag }}
+      prerelease: ${{ steps.prep.outputs.prerelease }}
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: 'npm'
+
+      - name: Install npm dependencies
+        run: npm ci
+
+      - name: Sync release versions from package.json
+        run: npm run version:sync
+
+      - name: Run JS unit tests
+        run: find src -name '*.test.js' -print0 | sort -z | xargs -0 node --test
+
+      - name: Resolve release tag
+        id: prep
+        run: |
+          TAG="${{ github.event.inputs.tag }}"
+          if [ -z "$TAG" ]; then
+            PKG_VER="$(node -p "require('./package.json').version")"
+            TAG="v${PKG_VER}"
+          fi
+          case "$TAG" in
+            *-*) PRERELEASE="true" ;;
+            *) PRERELEASE="false" ;;
+          esac
+          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+          echo "prerelease=${PRERELEASE}" >> "$GITHUB_OUTPUT"
+
+      - name: Crea o prepara la GitHub Release unica
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.prep.outputs.tag }}
+          name: InkNote Studio ${{ steps.prep.outputs.tag }}
+          body: |
+            Release completa di **InkNote Studio ${{ steps.prep.outputs.tag }}**:
+            - **Desktop Windows** (`.exe` / `.msi`) e **macOS Universal** (`.dmg` / `.app.tar.gz`)
+            - **Web Offline Singlefile** (`inknote-studio-${{ steps.prep.outputs.tag }}.html`)
+          draft: false
+          prerelease: ${{ steps.prep.outputs.prerelease == 'true' }}
+          generate_release_notes: true
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+  build-web:
+    name: Build Web (Singlefile & PWA)
+    needs: prepare
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: 'npm'
+
+      - name: Install npm dependencies
+        run: npm ci
+
+      - name: Sync release versions from package.json
+        run: npm run version:sync
+
+      - name: Build singlefile offline
+        env:
+          VITE_FIREBASE_API_KEY: ${{ secrets.VITE_FIREBASE_API_KEY }}
+          VITE_FIREBASE_AUTH_DOMAIN: ${{ secrets.VITE_FIREBASE_AUTH_DOMAIN }}
+          VITE_FIREBASE_PROJECT_ID: ${{ secrets.VITE_FIREBASE_PROJECT_ID }}
+          VITE_FIREBASE_STORAGE_BUCKET: ${{ secrets.VITE_FIREBASE_STORAGE_BUCKET }}
+          VITE_FIREBASE_MESSAGING_SENDER_ID: ${{ secrets.VITE_FIREBASE_MESSAGING_SENDER_ID }}
+          VITE_FIREBASE_APP_ID: ${{ secrets.VITE_FIREBASE_APP_ID }}
+          VITE_FIREBASE_DATABASE_ID: ${{ secrets.VITE_FIREBASE_DATABASE_ID }}
+          VITE_DESKTOP_AUTH_BRIDGE_URL: ${{ secrets.VITE_DESKTOP_AUTH_BRIDGE_URL }}
+        run: npm run build:singlefileoffline
+
+      - name: Verifica output singlefile
+        run: |
+          if [ ! -f "dist/index.html" ]; then
+            echo "❌ dist/index.html non trovato dopo il build singlefile"
+            ls -la dist/ || true
+            exit 1
+          fi
+          SIZE=$(stat -c%s "dist/index.html")
+          echo "✅ dist/index.html presente (${SIZE} bytes)"
+          if [ "$SIZE" -lt 50000 ]; then
+            echo "⚠️  File troppo piccolo — singlefile non attivo nel mode?"
+            exit 1
+          fi
+          if grep -qE '<script[^>]+src=' dist/index.html; then
+            echo "❌ Trovati script esterni non inlinati in dist/index.html"
+            exit 1
+          fi
+          if ! grep -q 'AIza[0-9A-Za-z_-]\{20,\}' dist/index.html; then
+            echo "❌ Firebase apiKey NON presente nel bundle — verifica i secrets o firebase-applet-config.json"
+            exit 1
+          fi
+          echo "✅ Bundle singlefile e config Firebase verificati"
+
+      - name: Prepara asset HTML offline
+        run: |
+          TAG="${{ needs.prepare.outputs.tag }}"
+          mkdir -p release
+          cp dist/index.html "release/inknote-studio-${TAG}.html"
+          ls -la release/
+
+      - name: Upload artifact HTML offline
+        uses: actions/upload-artifact@v4
+        with:
+          name: inknote-html-${{ needs.prepare.outputs.tag }}
+          path: release/*.html
+          retention-days: 30
+
+      - name: Allega HTML offline alla GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ needs.prepare.outputs.tag }}
+          files: release/*.html
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build Web/PWA standard (per Firebase Hosting)
+        env:
+          VITE_FIREBASE_API_KEY: ${{ secrets.VITE_FIREBASE_API_KEY }}
+          VITE_FIREBASE_AUTH_DOMAIN: ${{ secrets.VITE_FIREBASE_AUTH_DOMAIN }}
+          VITE_FIREBASE_PROJECT_ID: ${{ secrets.VITE_FIREBASE_PROJECT_ID }}
+          VITE_FIREBASE_STORAGE_BUCKET: ${{ secrets.VITE_FIREBASE_STORAGE_BUCKET }}
+          VITE_FIREBASE_MESSAGING_SENDER_ID: ${{ secrets.VITE_FIREBASE_MESSAGING_SENDER_ID }}
+          VITE_FIREBASE_APP_ID: ${{ secrets.VITE_FIREBASE_APP_ID }}
+          VITE_FIREBASE_DATABASE_ID: ${{ secrets.VITE_FIREBASE_DATABASE_ID }}
+          VITE_DESKTOP_AUTH_BRIDGE_URL: ${{ secrets.VITE_DESKTOP_AUTH_BRIDGE_URL }}
+        run: |
+          rm -rf dist
+          npm run build
+          if [ ! -f "dist/index.html" ]; then
+            echo "❌ dist/index.html non trovato dopo il build Web/PWA"
+            exit 1
+          fi
+
+      - name: Upload artifact Web/PWA dist
+        uses: actions/upload-artifact@v4
+        with:
+          name: inknote-web-dist-${{ needs.prepare.outputs.tag }}
+          path: dist
+          retention-days: 7
+
+  build-desktop:
+    name: Build Desktop (${{ matrix.label }})
+    needs: prepare
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - label: Windows
+            platform: windows-latest
+            rust_targets: x86_64-pc-windows-msvc
+            tauri_args: ''
+          - label: macOS Universal
+            platform: macos-15
+            rust_targets: aarch64-apple-darwin,x86_64-apple-darwin
+            tauri_args: '--target universal-apple-darwin'
+
+    runs-on: ${{ matrix.platform }}
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: 'npm'
+
+      - name: Setup Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.rust_targets }}
+
+      - name: Rust cache
+        uses: swatinem/rust-cache@v2
+        with:
+          workspaces: './src-tauri -> target'
+
+      - name: Install npm dependencies
+        run: npm ci
+
+      - name: Sync release versions from package.json
+        run: npm run version:sync
+
+      - name: Run Rust unit tests
+        run: cargo test --manifest-path src-tauri/Cargo.toml
+
+      - name: Build Tauri bundle & allega alla Release
+        uses: tauri-apps/tauri-action@v0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          VITE_FIREBASE_API_KEY: ${{ secrets.VITE_FIREBASE_API_KEY }}
+          VITE_FIREBASE_AUTH_DOMAIN: ${{ secrets.VITE_FIREBASE_AUTH_DOMAIN }}
+          VITE_FIREBASE_PROJECT_ID: ${{ secrets.VITE_FIREBASE_PROJECT_ID }}
+          VITE_FIREBASE_STORAGE_BUCKET: ${{ secrets.VITE_FIREBASE_STORAGE_BUCKET }}
+          VITE_FIREBASE_MESSAGING_SENDER_ID: ${{ secrets.VITE_FIREBASE_MESSAGING_SENDER_ID }}
+          VITE_FIREBASE_APP_ID: ${{ secrets.VITE_FIREBASE_APP_ID }}
+          VITE_FIREBASE_DATABASE_ID: ${{ secrets.VITE_FIREBASE_DATABASE_ID }}
+          VITE_DESKTOP_AUTH_BRIDGE_URL: ${{ secrets.VITE_DESKTOP_AUTH_BRIDGE_URL }}
+        with:
+          tagName: ${{ needs.prepare.outputs.tag }}
+          releaseName: InkNote Studio ${{ needs.prepare.outputs.tag }}
+          releaseDraft: false
+          prerelease: ${{ needs.prepare.outputs.prerelease == 'true' }}
+          tauriScript: 'npm run tauri'
+          args: ${{ matrix.tauri_args }}
+
+  deploy-firebase:
+    name: Deploy Web su Firebase Hosting
+    needs: [prepare, build-web]
+    if: ${{ inputs.deploy_firebase != false }}
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+
+      - name: Verifica secrets Firebase Hosting
+        id: check
+        env:
+          FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+          VITE_FIREBASE_PROJECT_ID: ${{ secrets.VITE_FIREBASE_PROJECT_ID }}
+        run: |
+          if [ -z "$FIREBASE_SERVICE_ACCOUNT" ]; then
+            MSG="Deploy su Firebase Hosting saltato: aggiungi il secret FIREBASE_SERVICE_ACCOUNT (e VITE_FIREBASE_PROJECT_ID se necessario) in Settings → Secrets and variables → Actions del repository."
+            echo "::warning::${MSG}"
+            {
+              echo "### ⚠️ Deploy Firebase Hosting saltato"
+              echo ""
+              echo "$MSG"
+            } >> "$GITHUB_STEP_SUMMARY"
+            echo "should_deploy=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          PROJECT_ID="$(node -e "
+            const fs = require('fs');
+            const envPid = (process.env.VITE_FIREBASE_PROJECT_ID || '').trim();
+            if (envPid) { process.stdout.write(envPid); process.exit(0); }
+            try {
+              const sa = JSON.parse(process.env.FIREBASE_SERVICE_ACCOUNT || '{}');
+              if (sa.project_id) { process.stdout.write(String(sa.project_id).trim()); process.exit(0); }
+            } catch {}
+            try {
+              const cfg = JSON.parse(fs.readFileSync('./firebase-applet-config.json', 'utf8'));
+              if (cfg.projectId) { process.stdout.write(String(cfg.projectId).trim()); }
+            } catch {}
+          ")"
+
+          if [ -z "$PROJECT_ID" ]; then
+            MSG="Deploy su Firebase Hosting saltato: impossibile determinare il Project ID Firebase (imposta VITE_FIREBASE_PROJECT_ID o usa un JSON FIREBASE_SERVICE_ACCOUNT valido con project_id)."
+            echo "::warning::${MSG}"
+            {
+              echo "### ⚠️ Deploy Firebase Hosting saltato"
+              echo ""
+              echo "$MSG"
+            } >> "$GITHUB_STEP_SUMMARY"
+            echo "should_deploy=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          echo "should_deploy=true" >> "$GITHUB_OUTPUT"
+          echo "project_id=${PROJECT_ID}" >> "$GITHUB_OUTPUT"
+
+      - name: Download artifact Web/PWA dist
+        if: steps.check.outputs.should_deploy == 'true'
+        uses: actions/download-artifact@v4
+        with:
+          name: inknote-web-dist-${{ needs.prepare.outputs.tag }}
+          path: dist
+
+      - name: Pubblica su Firebase Hosting (live)
+        if: steps.check.outputs.should_deploy == 'true'
+        uses: FirebaseExtended/action-hosting-deploy@v0
+        with:
+          repoToken: ${{ secrets.GITHUB_TOKEN }}
+          firebaseServiceAccount: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+          channelId: live
+          projectId: ${{ steps.check.outputs.project_id }}

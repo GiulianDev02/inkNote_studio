@@ -3,12 +3,13 @@
 
 export const RELEASE_INFO = Object.freeze({
   "version": "0.6.23",
-  "builtAt": "2026-12-12T16:26:57.060Z",
+  "builtAt": "2026-12-12T17:06:54.586Z",
   "date": "2026-12-12",
   "currentNotes": [
     "**Nitidezza immediata durante ingrandimento e spostamento del foglio**: avvicinando lo zoom o spostandosi oltre l'area già nitida della pagina, il dettaglio ad alta definizione si aggiorna subito senza più attendere pause prolungate dopo la fine del gesto o mostrare zone temporaneamente sfocate ai bordi.",
     "**Scorrimento rapido anche sui quaderni molto lunghi**: sfogliare, ingrandire e individuare la pagina corrente su quaderni da 50–100 o più pagine è ora istantaneo e uniforme.",
-    "**Passaggio fluido dentro e fuori la vista panoramica**: riducendo lo zoom sotto il 72% le pagine vengono completate in modo più rapido e senza interruzioni, mentre entrare e uscire rapidamente attorno alla soglia non provoca sfarfallii né ricaricamenti ripetuti dei fogli."
+    "**Passaggio fluido dentro e fuori la vista panoramica**: riducendo lo zoom sotto il 72% le pagine vengono completate in modo più rapido e senza interruzioni, mentre entrare e uscire rapidamente attorno alla soglia non provoca sfarfallii né ricaricamenti ripetuti dei fogli.",
+    "**Pubblicazione unificata per desktop, web e sito online**: aggiunta una nuova procedura automatica per preparare insieme le versioni Windows, macOS e web in un'unica release, con pubblicazione integrata sul sito online quando configurata."
   ],
   "notesSourceVersion": "0.6.23",
   "hasExactChangelog": true,
@@ -19,7 +20,8 @@ export const RELEASE_INFO = Object.freeze({
       "items": [
         "**Nitidezza immediata durante ingrandimento e spostamento del foglio**: avvicinando lo zoom o spostandosi oltre l'area già nitida della pagina, il dettaglio ad alta definizione si aggiorna subito senza più attendere pause prolungate dopo la fine del gesto o mostrare zone temporaneamente sfocate ai bordi.",
         "**Scorrimento rapido anche sui quaderni molto lunghi**: sfogliare, ingrandire e individuare la pagina corrente su quaderni da 50–100 o più pagine è ora istantaneo e uniforme.",
-        "**Passaggio fluido dentro e fuori la vista panoramica**: riducendo lo zoom sotto il 72% le pagine vengono completate in modo più rapido e senza interruzioni, mentre entrare e uscire rapidamente attorno alla soglia non provoca sfarfallii né ricaricamenti ripetuti dei fogli."
+        "**Passaggio fluido dentro e fuori la vista panoramica**: riducendo lo zoom sotto il 72% le pagine vengono completate in modo più rapido e senza interruzioni, mentre entrare e uscire rapidamente attorno alla soglia non provoca sfarfallii né ricaricamenti ripetuti dei fogli.",
+        "**Pubblicazione unificata per desktop, web e sito online**: aggiunta una nuova procedura automatica per preparare insieme le versioni Windows, macOS e web in un'unica release, con pubblicazione integrata sul sito online quando configurata."
       ]
     },
     {

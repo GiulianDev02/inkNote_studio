@@ -4,6 +4,7 @@
 - **Nitidezza immediata durante ingrandimento e spostamento del foglio**: avvicinando lo zoom o spostandosi oltre l'area già nitida della pagina, il dettaglio ad alta definizione si aggiorna subito senza più attendere pause prolungate dopo la fine del gesto o mostrare zone temporaneamente sfocate ai bordi.
 - **Scorrimento rapido anche sui quaderni molto lunghi**: sfogliare, ingrandire e individuare la pagina corrente su quaderni da 50–100 o più pagine è ora istantaneo e uniforme.
 - **Passaggio fluido dentro e fuori la vista panoramica**: riducendo lo zoom sotto il 72% le pagine vengono completate in modo più rapido e senza interruzioni, mentre entrare e uscire rapidamente attorno alla soglia non provoca sfarfallii né ricaricamenti ripetuti dei fogli.
+- **Pubblicazione unificata per desktop, web e sito online**: aggiunta una nuova procedura automatica per preparare insieme le versioni Windows, macOS e web in un'unica release, con pubblicazione integrata sul sito online quando configurata.
 
 ## v0.6.22 — 2026-12-12
 - **Sincronizzazione cloud molto più veloce**: caricamenti, scaricamenti e rimozioni dei quaderni e delle loro pagine procedono ora in gruppi paralleli anziché uno alla volta, riducendo drasticamente i tempi di attesa anche per quaderni ricchi di pagine e permettendo un annullamento immediato se richiesto.
