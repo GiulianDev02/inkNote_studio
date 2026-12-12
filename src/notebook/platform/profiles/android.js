@@ -45,8 +45,14 @@ export const androidProfile = Object.freeze({
     shouldIgnoreUnpressedPenMove(e) {
       return Boolean(e && e.pointerType === 'pen' && e.buttons === 0 && !(e.pressure > 0));
     },
-    shouldCapturePointerUpEndpoint(e, prevPt, lastPt, upPt) {
-      return shouldCaptureStylusPointerUpEndpoint(e, prevPt, lastPt, upPt);
+    shouldCapturePointerUpEndpoint(e, prevPt, lastPt, upPt, opts = null) {
+      return shouldCaptureStylusPointerUpEndpoint(
+        e,
+        prevPt,
+        lastPt,
+        upPt,
+        opts ? { platform: 'android', ...opts } : null
+      );
     }
   }),
 

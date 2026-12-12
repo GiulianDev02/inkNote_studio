@@ -1,5 +1,8 @@
 # InkNote Studio — Changelog
 
+## v0.6.24 — 2026-12-12
+- **Chiusura del tratto uniforme a ogni zoom su iPad e tablet Android**: il controllo finale allo stacco della penna si adatta ora allo zoom e allo schermo reali, evitando sia tagli involontari dell'ultima punta quando si scrive molto ingranditi sia micro-sbavature quando si scrive rimpiccioliti.
+
 ## v0.6.23 — 2026-12-12
 - **Nitidezza immediata durante ingrandimento e spostamento del foglio**: avvicinando lo zoom o spostandosi oltre l'area già nitida della pagina, il dettaglio ad alta definizione si aggiorna subito senza più attendere pause prolungate dopo la fine del gesto o mostrare zone temporaneamente sfocate ai bordi.
 - **Scorrimento rapido anche sui quaderni molto lunghi**: sfogliare, ingrandire e individuare la pagina corrente su quaderni da 50–100 o più pagine è ora istantaneo e uniforme.

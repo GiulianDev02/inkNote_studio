@@ -141,6 +141,20 @@ describe('platform profiles registry & Surface/iPadOS/Android separation', () =>
       iosProfile.input.shouldCapturePointerUpEndpoint({ pointerType: 'pen', buttons: 1, pressure: 0.2 }, prev, last, { x: 112, y: 100.3 }),
       true
     );
+    // Zoom-invariant thresholds: at 4x zoom, 0.4px page step (1.6px screen) is captured while 2.5px page jump (10px screen) is rejected
+    assert.equal(
+      iosProfile.input.shouldCapturePointerUpEndpoint({ pointerType: 'pen', buttons: 1, pressure: 0.2 }, prev, last, { x: 110.4, y: 100 }, { scale: 4.0 }),
+      true
+    );
+    assert.equal(
+      iosProfile.input.shouldCapturePointerUpEndpoint({ pointerType: 'pen', buttons: 1, pressure: 0.2 }, prev, last, { x: 112.5, y: 100 }, { scale: 4.0 }),
+      false
+    );
+    // At 0.45x zoom-out, 6px page step (2.7px screen) is still within 4px screen limit and captured
+    assert.equal(
+      iosProfile.input.shouldCapturePointerUpEndpoint({ pointerType: 'pen', buttons: 1, pressure: 0.2 }, prev, last, { x: 116, y: 100 }, { scale: 0.45 }),
+      true
+    );
 
     const smudgeShape = [
       { x: 94, y: 112, pressure: 0.05 },

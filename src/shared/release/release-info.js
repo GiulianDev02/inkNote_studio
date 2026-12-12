@@ -2,18 +2,22 @@
 // NON modificare manualmente: viene rigenerato ad ogni `npm run build`.
 
 export const RELEASE_INFO = Object.freeze({
-  "version": "0.6.23",
-  "builtAt": "2026-12-12T17:06:54.586Z",
+  "version": "0.6.24",
+  "builtAt": "2026-12-12T22:23:03.408Z",
   "date": "2026-12-12",
   "currentNotes": [
-    "**Nitidezza immediata durante ingrandimento e spostamento del foglio**: avvicinando lo zoom o spostandosi oltre l'area già nitida della pagina, il dettaglio ad alta definizione si aggiorna subito senza più attendere pause prolungate dopo la fine del gesto o mostrare zone temporaneamente sfocate ai bordi.",
-    "**Scorrimento rapido anche sui quaderni molto lunghi**: sfogliare, ingrandire e individuare la pagina corrente su quaderni da 50–100 o più pagine è ora istantaneo e uniforme.",
-    "**Passaggio fluido dentro e fuori la vista panoramica**: riducendo lo zoom sotto il 72% le pagine vengono completate in modo più rapido e senza interruzioni, mentre entrare e uscire rapidamente attorno alla soglia non provoca sfarfallii né ricaricamenti ripetuti dei fogli.",
-    "**Pubblicazione unificata per desktop, web e sito online**: aggiunta una nuova procedura automatica per preparare insieme le versioni Windows, macOS e web in un'unica release, con pubblicazione integrata sul sito online quando configurata."
+    "**Chiusura del tratto uniforme a ogni zoom su iPad e tablet Android**: il controllo finale allo stacco della penna si adatta ora allo zoom e allo schermo reali, evitando sia tagli involontari dell'ultima punta quando si scrive molto ingranditi sia micro-sbavature quando si scrive rimpiccioliti."
   ],
-  "notesSourceVersion": "0.6.23",
+  "notesSourceVersion": "0.6.24",
   "hasExactChangelog": true,
   "releases": [
+    {
+      "version": "0.6.24",
+      "date": "2026-12-12",
+      "items": [
+        "**Chiusura del tratto uniforme a ogni zoom su iPad e tablet Android**: il controllo finale allo stacco della penna si adatta ora allo zoom e allo schermo reali, evitando sia tagli involontari dell'ultima punta quando si scrive molto ingranditi sia micro-sbavature quando si scrive rimpiccioliti."
+      ]
+    },
     {
       "version": "0.6.23",
       "date": "2026-12-12",

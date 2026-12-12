@@ -1,4 +1,4 @@
-# Algoritmo e Pipeline di Scrittura — InkNote Studio (`v0.6.21`)
+# Algoritmo e Pipeline di Scrittura — InkNote Studio (`v0.6.24`)
 
 > **Documento tecnico interno per sviluppatori.**  
 > Descrive l'intero flusso della pipeline di scrittura in ordine **sequenziale** e **parallelo**, indicando per ogni operazione il file sorgente, la funzione richiamata, le condizioni di esecuzione e i relativi flag di controllo A/B (`pipeline-config.js`).
@@ -186,7 +186,7 @@ Allo scattare del frame display:
 ### Fase 3 — Chiusura tratto (`pointerup`) & Lavori Asincroni
 
 1. **Raccolta endpoint e flush finale** — `dispatcher.js :: handlePointerUp(e, pageData)`
-   - Su piattaforme con `profile.input.capturePointerUpEndpoint === true` (`ios.js`, `android.js`), valuta `shouldCapturePointerUpEndpoint` ed eventualmente accoda `upPt` con `pushPointsToBatch([upPt])`.
+   - Su piattaforme con `profile.input.capturePointerUpEndpoint === true` (`ios.js`, `android.js`), `dispatcher.js :: handlePointerUp` valuta `shouldCapturePointerUpEndpoint(..., { scale: captureScale, platform, physicalDensityRatio })` → `stroke-cleaners.js :: shouldCaptureStylusPointerUpEndpoint` scalando distanza e finestra tangente tramite `resolveRecognitionPhysScale`, ed eventualmente accoda `upPt` con `pushPointsToBatch([upPt])`.
    - Chiama `tool-shared.js :: forceFlushNow(pageData)` → `input-buffer.js :: forceInputFlushNow` → `_onForceFlushBatch` (cancella `rAF` pendente e processa gli ultimi campioni nel buffer).
    - Pulisce completamente `.prediction-canvas` (`prediction.js :: clearPredictions(pageData, true)`).
     - Invoca `ink.js :: endInkStroke(pageData)` (svuotando eventuali repaint differiti di post-smoothing precedenti tramite `_flushDeferredSmoothRepaints`) e nel `finally` schedula la ripresa del Worker (`render-worker-client.js :: setRenderWorkerDrawingPaused(false)` con `RESUME_DELAY_MS = 550 ms`).
@@ -297,5 +297,5 @@ Allo scattare del frame display:
   - **Stadio 2**: `getAdaptiveDedupMinDistPx`, `getZoomAwareDedupMinDistPx` e `resolvePreprocessDedupThreshold` scalano le soglie di deduplica con `relPhysical`.
   - **Stadio 3**: `getStabilizerParams` scala `lazyRadius`, `deadzone`, `restDeadzone` e `zoomOutRestFloor` per `relPhysical`; `filterPoint` normalizza la velocità fisica in `speedPhysPxS = speedScreenPxS / relPhysical`; `flushTail` scala soglie di gap, velocità (`vPhys`) e numero di step.
   - **Stadio 4**: `buildGaussianSmoothedPoints`, `fitHybridGoodNotesStroke`, `fitPolynomialStroke`, `computePostSmoothedPoints` e `getPostSmoothedStrokePoints` ricevono `{ enableDiagonalWobbleFilter, physicalDensityRatio }`, scalando finestre d'arco, spostamenti max, protezione angoli, errore massimo di fitting e propagando i parametri ai worker (`render.worker.js`, `tile-renderer.js`, `stroke-renderer.js`, `render-worker-client.js`) con invalidazione cache automatica.
-  - **Riconoscimento gesti, scarabocchio, linee e forme invariante allo zoom (`v0.6.18`)**: `src/notebook/tools/shapes/recognition-scale.js` (`resolveRecognitionPhysScale`, `scalePointsToRecognitionSpace`, `unscalePointsFromRecognitionSpace`) normalizza le coordinate logiche nello spazio fisico sullo schermo (`physScale = clamp(scale, 0.25, 4.5) / relPhysicalDensity`) in `scribble.js`, `shapes.js`, `line-snap.js`, `geometric-shapes.js`, `arrow-recognition.js`, `math-greek-recognition.js` e `stroke-cleaners.js`, mantenendo soglie geometriche e di velocità uniformi tra `50%` e `400%` di zoom su qualsiasi densità schermo.
+  - **Riconoscimento gesti, scarabocchio, linee, forme e endpoint `pointerup` invariante allo zoom (`v0.6.18` – `v0.6.24`)**: `src/notebook/tools/shapes/recognition-scale.js` (`resolveRecognitionPhysScale`, `scalePointsToRecognitionSpace`, `unscalePointsFromRecognitionSpace`) normalizza le coordinate logiche nello spazio fisico sullo schermo (`physScale = clamp(scale, 0.25, 4.5) / relPhysicalDensity`) in `scribble.js`, `shapes.js`, `line-snap.js`, `geometric-shapes.js`, `arrow-recognition.js`, `math-greek-recognition.js`, `stroke-cleaners.js` (`cleanStylus*` e `shouldCaptureStylusPointerUpEndpoint`) e `dispatcher.js`, mantenendo soglie geometriche e di velocità uniformi tra `50%` e `400%` di zoom su qualsiasi densità schermo.
 

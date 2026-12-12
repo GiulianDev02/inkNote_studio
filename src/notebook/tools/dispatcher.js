@@ -43,6 +43,7 @@ import { clearPredictions } from '../render/prediction.js';
 import { flushHistory, pushHistory, syncHistoryToPage } from '../history/history.js';
 import { scheduleSave } from '../../shared/persistence/autosave.js';
 import { finalizePendingShape } from './shapes/shapes.js';
+import { resolveRecognitionPhysScale } from './shapes/recognition-scale.js';
 import { resetScribbleState } from './scribble.js';
 import {
   clearSelection, applyResizeSelection, endResizeSelection,
@@ -558,9 +559,17 @@ export function handlePointerUp(e, pageData) {
     const pts = state.currentStroke.points;
     const lastPt = pts && pts.length > 0 ? pts[pts.length - 1] : null;
     const prevPt = pts && pts.length > 1 ? pts[pts.length - 2] : null;
+    const captureScale = (Number.isFinite(state.currentStroke?.captureScale) && state.currentStroke.captureScale > 0)
+      ? state.currentStroke.captureScale
+      : (viewport.scale || 1.0);
+    const captureOpts = {
+      scale: captureScale,
+      platform: profile.family,
+      physicalDensityRatio: state.platform?.physicalDensityRatio ?? null
+    };
     const shouldCapture = typeof profile.input.shouldCapturePointerUpEndpoint === 'function'
-      ? profile.input.shouldCapturePointerUpEndpoint(e, prevPt, lastPt, upPagePt)
-      : (!lastPt || Math.hypot(upPagePt.x - lastPt.x, upPagePt.y - lastPt.y) > 0.5);
+      ? profile.input.shouldCapturePointerUpEndpoint(e, prevPt, lastPt, upPagePt, captureOpts)
+      : (!lastPt || Math.hypot(upPagePt.x - lastPt.x, upPagePt.y - lastPt.y) * resolveRecognitionPhysScale(captureOpts) > 0.5);
     if (shouldCapture) {
       const batchPt = state.currentStroke._coordSpace === 'screen'
         ? getScreenCanvasCoords(e, pageData.canvas, e.pointerType)

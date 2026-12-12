@@ -292,21 +292,24 @@ export function cleanStylusLinePoints(rawPoints, tailTrimRadius = 7.5, opts = nu
  * Filtro condiviso su `pointerup` per evitare l'aggiunta di code spuria da hover
  * o salti/inversioni improvvise durante il sollevamento dello stilo.
  */
-export function shouldCaptureStylusPointerUpEndpoint(e, prevPt, lastPt, upPt) {
+export function shouldCaptureStylusPointerUpEndpoint(e, prevPt, lastPt, upPt, opts = null) {
   if (!e || !upPt) return false;
   if (e.pointerType === 'pen' && e.buttons === 0 && !(e.pressure > 0)) {
     return false;
   }
   if (!lastPt) return true;
+  const physScale = opts ? resolveRecognitionPhysScale(opts) : 1.0;
   const dx = upPt.x - lastPt.x;
   const dy = upPt.y - lastPt.y;
   const dist = Math.hypot(dx, dy);
-  if (dist <= 0.5 || dist > 4.0) return false;
+  const distPhys = dist * physScale;
+  if (distPhys <= 0.5 || distPhys > 4.0) return false;
   if (prevPt) {
     const pdx = lastPt.x - prevPt.x;
     const pdy = lastPt.y - prevPt.y;
     const pLen = Math.hypot(pdx, pdy);
-    if (pLen >= 2.0) {
+    const pLenPhys = pLen * physScale;
+    if (pLenPhys >= 2.0 && dist > 1e-6 && pLen > 1e-6) {
       const dot = (dx * pdx + dy * pdy) / (dist * pLen);
       if (dot < 0.45) return false;
     }
