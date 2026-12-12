@@ -742,12 +742,29 @@ export function renderFullStroke(ctx, stroke, forceTargetDark, overrideColor = n
 
   const opaqueStroke = !!(opts && opts.opaqueStroke);
 
+  const normClip = (opts && opts.clipRect && typeof opts.clipRect === 'object')
+    ? {
+        minX: opts.clipRect.minX != null ? opts.clipRect.minX : opts.clipRect.x,
+        minY: opts.clipRect.minY != null ? opts.clipRect.minY : opts.clipRect.y,
+        maxX: opts.clipRect.maxX != null ? opts.clipRect.maxX : ((opts.clipRect.x || 0) + (opts.clipRect.w || 0)),
+        maxY: opts.clipRect.maxY != null ? opts.clipRect.maxY : ((opts.clipRect.y || 0) + (opts.clipRect.h || 0))
+      }
+    : null;
+  const hasValidClip = Boolean(
+    normClip &&
+    Number.isFinite(normClip.minX) &&
+    Number.isFinite(normClip.minY) &&
+    normClip.maxX > normClip.minX &&
+    normClip.maxY > normClip.minY
+  );
+
   if (stroke.tool === 'pencil' && !overrideColor) {
     const resolved = getEffectiveColor(stroke.color, forceTargetDark);
     const pencilOpts = {
       platformFamily,
       caps: renderCaps,
       cumulativeOverlap: Boolean(stroke.cumulativeOverlap),
+      ...(hasValidClip ? { clipRect: normClip } : {}),
       ...curveOpts
     };
     const effOpacity = opaqueStroke ? 1.0 : opacity;
@@ -762,12 +779,23 @@ export function renderFullStroke(ctx, stroke, forceTargetDark, overrideColor = n
         if (widths[i] > maxW) maxW = widths[i];
       }
       const pad = Math.ceil(maxW * 1.1 + 8);
+      let cMinX = minX - pad;
+      let cMinY = minY - pad;
+      let cMaxX = maxX + pad;
+      let cMaxY = maxY + pad;
+      if (hasValidClip) {
+        cMinX = Math.max(cMinX, normClip.minX - 2);
+        cMinY = Math.max(cMinY, normClip.minY - 2);
+        cMaxX = Math.min(cMaxX, normClip.maxX + 2);
+        cMaxY = Math.min(cMaxY, normClip.maxY + 2);
+        if (cMaxX <= cMinX || cMaxY <= cMinY) return;
+      }
       const tr = typeof ctx.getTransform === 'function' ? ctx.getTransform() : { a: 1, b: 0 };
       const scale = Math.max(1, Math.min(4, fastHypot(tr.a || 1, tr.b || 0) || 1));
-      const pxMinX = Math.floor((minX - pad) * scale);
-      const pxMinY = Math.floor((minY - pad) * scale);
-      const pxMaxX = Math.ceil((maxX + pad) * scale);
-      const pxMaxY = Math.ceil((maxY + pad) * scale);
+      const pxMinX = Math.floor(cMinX * scale);
+      const pxMinY = Math.floor(cMinY * scale);
+      const pxMaxX = Math.ceil(cMaxX * scale);
+      const pxMaxY = Math.ceil(cMaxY * scale);
       const pxW = Math.max(1, pxMaxX - pxMinX);
       const pxH = Math.max(1, pxMaxY - pxMinY);
       const bx = pxMinX / scale;
@@ -831,12 +859,26 @@ export function renderFullStroke(ctx, stroke, forceTargetDark, overrideColor = n
         if (widths[i] > maxW) maxW = widths[i];
       }
       const pad = Math.ceil(maxW * 0.85 + 6);
+      let cMinX = minX - pad;
+      let cMinY = minY - pad;
+      let cMaxX = maxX + pad;
+      let cMaxY = maxY + pad;
+      if (hasValidClip) {
+        cMinX = Math.max(cMinX, normClip.minX - 2);
+        cMinY = Math.max(cMinY, normClip.minY - 2);
+        cMaxX = Math.min(cMaxX, normClip.maxX + 2);
+        cMaxY = Math.min(cMaxY, normClip.maxY + 2);
+        if (cMaxX <= cMinX || cMaxY <= cMinY) {
+          ctx.restore();
+          return;
+        }
+      }
       const tr = typeof ctx.getTransform === 'function' ? ctx.getTransform() : { a: 1, b: 0 };
       const scale = Math.max(1, Math.min(4, fastHypot(tr.a || 1, tr.b || 0) || 1));
-      const pxMinX = Math.floor((minX - pad) * scale);
-      const pxMinY = Math.floor((minY - pad) * scale);
-      const pxMaxX = Math.ceil((maxX + pad) * scale);
-      const pxMaxY = Math.ceil((maxY + pad) * scale);
+      const pxMinX = Math.floor(cMinX * scale);
+      const pxMinY = Math.floor(cMinY * scale);
+      const pxMaxX = Math.ceil(cMaxX * scale);
+      const pxMaxY = Math.ceil(cMaxY * scale);
       const pxW = Math.max(1, pxMaxX - pxMinX);
       const pxH = Math.max(1, pxMaxY - pxMinY);
       const bx = pxMinX / scale;

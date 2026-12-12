@@ -651,4 +651,72 @@ describe('dynamic exit taper on fountain pen strokes', () => {
     const pCumulRibbons = pCumulCtx.draws.filter(d => d.kind === 'fill' && d.rects === 0);
     assert.equal(pCumulRibbons.length, 2);
   });
+
+  it('culls off-tile pencil ribbon segments and flake rects when clipRect is passed', () => {
+    const pts = [];
+    for (let i = 0; i <= 20; i++) {
+      pts.push({ x: 20 + i * 30, y: 80, pressure: 0.55, tiltX: 20, tiltY: 0 });
+    }
+    const longPencil = {
+      tool: 'pencil',
+      color: '#1e293b',
+      size: 6,
+      opacity: 1,
+      style: 'solid',
+      smoothing: 0,
+      points: pts
+    };
+
+    const makeCountingCtx = () => {
+      let pathOps = 0;
+      let rectOps = 0;
+      let fillCalls = 0;
+      return {
+        get pathOps() { return pathOps; },
+        get rectOps() { return rectOps; },
+        get fillCalls() { return fillCalls; },
+        globalCompositeOperation: 'source-over',
+        globalAlpha: 1,
+        fillStyle: '#000',
+        strokeStyle: '#000',
+        save() {},
+        restore() {},
+        setTransform() {},
+        beginPath() {},
+        moveTo() { pathOps++; },
+        lineTo() { pathOps++; },
+        arc() { pathOps++; },
+        rect() { rectOps++; },
+        closePath() {},
+        fill() { fillCalls++; }
+      };
+    };
+
+    const fullCtx = makeCountingCtx();
+    renderFullStroke(fullCtx, longPencil, false, null, {
+      platformFamily: 'desktop',
+      defaultSmoothing: 0,
+      enablePostSmoothing: false
+    });
+
+    const clippedCtx = makeCountingCtx();
+    renderFullStroke(clippedCtx, longPencil, false, null, {
+      platformFamily: 'desktop',
+      defaultSmoothing: 0,
+      enablePostSmoothing: false,
+      clipRect: { x: 0, y: 0, w: 256, h: 256 }
+    });
+
+    const farEmptyCtx = makeCountingCtx();
+    renderFullStroke(farEmptyCtx, longPencil, false, null, {
+      platformFamily: 'desktop',
+      defaultSmoothing: 0,
+      enablePostSmoothing: false,
+      clipRect: { x: 512, y: 512, w: 256, h: 256 }
+    });
+
+    assert.ok(clippedCtx.pathOps > 0 && clippedCtx.pathOps < fullCtx.pathOps * 0.65, `expected clipped contour ops (${clippedCtx.pathOps}) << full (${fullCtx.pathOps})`);
+    assert.ok(clippedCtx.rectOps < fullCtx.rectOps * 0.65, `expected clipped flake rects (${clippedCtx.rectOps}) << full (${fullCtx.rectOps})`);
+    assert.equal(farEmptyCtx.fillCalls, 0, 'far disjoint tile clip must skip all pencil ribbon and flake draws');
+  });
 });

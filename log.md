@@ -1,5 +1,9 @@
 # InkNote Studio — Changelog
 
+## v0.6.20 — 2026-12-12
+- **Scrittura con matita e penna subito reattiva anche su pagine ricche di tratti**: migliorato il disegno delle pagine con tratti a matita e aggiornata l'anteprima in memoria in modo mirato ad ogni nuovo tratto, eliminando i ritardi all'avvio della parola successiva e gli scatti tra un tratto e l'altro su tablet e portatili compatti come Surface Go.
+- **Ingrandimento immediato e più leggero per la memoria**: avvicinando o spostando il foglio, l'area visibile appare subito sfruttando le immagini già pronte e si rifinisce ad alta definizione in secondo piano senza rallentare la scrittura né appesantire la memoria grafica.
+
 ## v0.6.19 — 2026-12-12
 - **Opzione "Scurisci al ripasso" per Matita ed Evidenziatore**: nel menu rapido dello strumento è ora disponibile il controllo per scegliere se le passate sovrapposte o incrociate all'interno dello stesso tratto debbano scurirsi progressivamente oppure mantenere un'intensità uniforme. L'opzione è attiva per impostazione predefinita sulla Matita, per riprodurre la sovrapposizione naturale della grafite durante il tratteggio, e disattivata sull'Evidenziatore, restando perfettamente coerente tra anteprima in diretta, tratto salvato, zoom ad alta definizione ed esportazione in PDF.
 

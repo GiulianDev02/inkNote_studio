@@ -8,6 +8,7 @@ import { state, viewport } from '../../shared/core/state.js';
 import {
   getDeviceProfile,
   getPenCapabilities,
+  getStartupDevicePerfTier,
   resolveRelativePhysicalDensity
 } from '../platform/profiles/index.js';
 import { SHAPE_CAPABLE_TOOLS, isPaperDark, getStrokeBaseSize } from '../render/canvas-helpers.js';
@@ -46,6 +47,7 @@ import {
   normalizeCurveTension
 } from '../render/stroke-geometry.js';
 import { invalidatePageTiles, invalidateTilesForStroke } from '../ink-engine/tile-cache.js';
+import { stampStrokeOntoCachedTiles } from '../ink-engine/tile-renderer.js';
 import { doesDirtyRectOverlapOtherStrokes, invalidateSpatialIndex } from '../ink-engine/spatial-index.js';
 import {
   isSmoothWorkerAvailable,
@@ -648,8 +650,23 @@ export function endInkStroke(pageData) {
     setNonEnumerable(stroke, '_postSmoothPending', true);
   }
 
+  const prewarmInkDark = isPaperDark(state.isDarkMode, state.paperColor);
+  const perfTier = getStartupDevicePerfTier();
+  const canStampDirectly =
+    !shouldOffloadSmooth &&
+    !snapped &&
+    extraStrokes.length === 0 &&
+    stroke.tool !== 'highlighter';
+
   pageData.strokes.push(stroke);
-  invalidateTilesForStroke(pageData, stroke);
+  if (canStampDirectly) {
+    stampStrokeOntoCachedTiles(pageData, stroke, {
+      inkDark: prewarmInkDark,
+      perfTier
+    });
+  } else {
+    invalidateTilesForStroke(pageData, stroke);
+  }
   for (let i = 0; i < extraStrokes.length; i++) {
     pageData.strokes.push(extraStrokes[i]);
     invalidateTilesForStroke(pageData, extraStrokes[i]);
@@ -667,7 +684,7 @@ export function endInkStroke(pageData) {
   emit('ink:color-used', { color: stroke.color, tool: stroke.tool });
   state.currentStroke = null;
 
-  const prewarmInkDark = isPaperDark(state.isDarkMode, state.paperColor);
+  _flushDeferredSmoothRepaints(pageData);
 
   const scheduleTileRebuild = (targetInkDark) => {
     const hd = pageData._hdRegion;
@@ -675,7 +692,7 @@ export function endInkStroke(pageData) {
       visibleRect: hd || null,
       includePrefetchRing: true,
       inkDark: targetInkDark,
-      delayMs: 180
+      delayMs: 550
     });
   };
 
@@ -713,11 +730,7 @@ export function endInkStroke(pageData) {
           invalidateTilesForStroke(pageData, stroke);
         }
         if (dirtyRect && pageData.ctx && pageData.canvas) {
-          if (_doesDirtyRectOverlapOtherContent(pageData, stroke, dirtyRect)) {
-            redrawPageCanvas(pageData, state.isDarkMode, { dirtyRect, skipCacheBuild: isTileWorkerAvailable() });
-          } else {
-            redrawSingleStrokeDirtyRect(pageData, stroke, dirtyRect, state.isDarkMode);
-          }
+          _applyOrDeferSmoothRepaint(pageData, stroke, dirtyRect);
         }
       }
       scheduleSave({ pageId: pageData.pageId });
@@ -752,6 +765,42 @@ export function endInkStroke(pageData) {
   }
 
   return 'ink';
+}
+
+function _runSmoothRepaint(pageData, stroke, dirtyRect) {
+  if (!pageData || !pageData.ctx || !pageData.canvas) return;
+  if (_doesDirtyRectOverlapOtherContent(pageData, stroke, dirtyRect)) {
+    redrawPageCanvas(pageData, state.isDarkMode, { dirtyRect, skipCacheBuild: isTileWorkerAvailable() });
+  } else {
+    redrawSingleStrokeDirtyRect(pageData, stroke, dirtyRect, state.isDarkMode);
+  }
+}
+
+function _flushDeferredSmoothRepaints(pageData) {
+  const pending = pageData?._pendingSmoothRepaints;
+  if (!Array.isArray(pending) || pending.length === 0) return;
+  if (state.isDrawing || state.currentStroke) return;
+  const batch = pending.splice(0, pending.length);
+  for (let i = 0; i < batch.length; i++) {
+    const item = batch[i];
+    if (item && item.stroke && item.dirtyRect) {
+      _runSmoothRepaint(pageData, item.stroke, item.dirtyRect);
+    }
+  }
+}
+
+function _applyOrDeferSmoothRepaint(pageData, stroke, dirtyRect) {
+  if (state.isDrawing || state.currentStroke) {
+    let pending = pageData._pendingSmoothRepaints;
+    if (!Array.isArray(pending)) {
+      pending = [];
+      setNonEnumerable(pageData, '_pendingSmoothRepaints', pending);
+    }
+    pending.push({ stroke, dirtyRect });
+    setTimeout(() => _flushDeferredSmoothRepaints(pageData), 250);
+    return;
+  }
+  _runSmoothRepaint(pageData, stroke, dirtyRect);
 }
 
 function _renderFinalStroke(pageData, stroke, _snapped) {

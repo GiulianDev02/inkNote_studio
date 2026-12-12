@@ -23,13 +23,15 @@ import {
   buildLod0EntryFromSource,
   shouldRenderTileInWorker,
   installCachedTile,
+  arePageTilesSharpCached,
   clearTileCache,
   getTileCacheStats
 } from './tile-cache.js';
 import {
   collectTileStrokes,
   blitCachedTileOntoContext,
-  buildTileCacheEntrySync
+  buildTileCacheEntrySync,
+  stampStrokeOntoCachedTiles
 } from './tile-renderer.js';
 
 function makeBitmap(w = 256, h = 256) {
@@ -87,7 +89,7 @@ describe('tile-math', () => {
     const lowZoomIn = computeAdaptiveTileDpr({ scale: 6.0, deviceDpr: 2.0, perfTier: 'low' });
     const balZoomIn = computeAdaptiveTileDpr({ scale: 6.0, deviceDpr: 2.0, perfTier: 'balanced' });
     const highZoomIn = computeAdaptiveTileDpr({ scale: 6.0, deviceDpr: 2.0, perfTier: 'high' });
-    assert.equal(lowZoomIn, 4.0);
+    assert.equal(lowZoomIn, 3.0);
     assert.equal(balZoomIn, 4.5);
     assert.equal(highZoomIn, 5.0);
 
@@ -378,5 +380,160 @@ describe('tile-cache & tile-renderer', () => {
     invalidatePageTiles(pageData, { minX: 10, minY: 10, maxX: 60, maxY: 60 });
     assert.equal(lod0Bmp.closed, true);
     assert.equal(getCachedTile(pageData, 0, 0, 0.5, false), null);
+  });
+
+  it('preserves untouched cached tiles when pushing a new stroke and explicitly invalidating or stamping', () => {
+    const s1 = makeStroke(20, 20, 60, 60);
+    const pageData = { pageId: 'surgical-push-p1', strokes: [s1] };
+    const tokFar = getTileRevisionTokens(pageData, 3, 4);
+    const farBmp = makeBitmap(256, 256);
+    installCachedTile(pageData, {
+      tx: 3, ty: 4, x: 768, y: 1024, w: PAGE_WIDTH - 768, h: PAGE_HEIGHT - 1024,
+      dpr: 1.0, inkDark: false,
+      pageRev: tokFar.pageRev, tileRev: tokFar.tileRev,
+      inkBitmap: farBmp
+    });
+
+    const tokOrigin = getTileRevisionTokens(pageData, 0, 0);
+    const originBmp = makeBitmap(256, 256);
+    installCachedTile(pageData, {
+      tx: 0, ty: 0, x: 0, y: 0, w: 256, h: 256,
+      dpr: 1.0, inkDark: false,
+      pageRev: tokOrigin.pageRev, tileRev: tokOrigin.tileRev,
+      inkBitmap: originBmp
+    });
+
+    // Simulate endInkStroke: push stroke first, then explicitly invalidate only touched tile (0,0)
+    const s2 = makeStroke(30, 30, 80, 80);
+    pageData.strokes.push(s2);
+    invalidateTilesForStroke(pageData, s2);
+
+    assert.equal(originBmp.closed, true, 'touched tile must be invalidated');
+    assert.equal(farBmp.closed, false, 'untouched tile on same page must remain warm in cache');
+    const farEntry = getCachedTile(pageData, 3, 4, 1.0, false);
+    assert.ok(farEntry && farEntry.inkBitmap === farBmp);
+    assert.equal(getTileRevisionTokens(pageData, 3, 4).pageRev, tokFar.pageRev);
+  });
+
+  it('stamps a single stroke in-place across LOD bands, preserves hlBitmap, updates pixel stats, and checks sharpness', () => {
+    const pageData = { pageId: 'stamp-in-place-p1', strokes: [makeStroke(20, 20, 70, 70)] };
+    const tok00 = getTileRevisionTokens(pageData, 0, 0);
+    const tok34 = getTileRevisionTokens(pageData, 3, 4);
+
+    const oldInk1 = makeBitmap(256, 256);
+    const hl1 = makeBitmap(256, 256);
+    const oldInk2 = makeBitmap(512, 512);
+    const untouchedBmp = makeBitmap(256, 256);
+
+    installCachedTile(pageData, {
+      tx: 0, ty: 0, x: 0, y: 0, w: 256, h: 256,
+      dpr: 1.0, inkDark: false,
+      pageRev: tok00.pageRev, tileRev: tok00.tileRev,
+      inkBitmap: oldInk1,
+      hlBitmap: hl1,
+      hlLayerAlpha: 0.35
+    });
+    installCachedTile(pageData, {
+      tx: 0, ty: 0, x: 0, y: 0, w: 256, h: 256,
+      dpr: 2.0, inkDark: false,
+      pageRev: tok00.pageRev, tileRev: tok00.tileRev,
+      inkBitmap: oldInk2
+    });
+    // Tile (1,0) starts empty sentinel and converts to non-empty when stamped across seam
+    installCachedTile(pageData, {
+      tx: 1, ty: 0, x: 256, y: 0, w: 256, h: 256,
+      dpr: 1.0, inkDark: false,
+      pageRev: tok00.pageRev, tileRev: 0,
+      empty: true
+    });
+    installCachedTile(pageData, {
+      tx: 3, ty: 4, x: 768, y: 1024, w: PAGE_WIDTH - 768, h: PAGE_HEIGHT - 1024,
+      dpr: 1.0, inkDark: false,
+      pageRev: tok34.pageRev, tileRev: tok34.tileRev,
+      inkBitmap: untouchedBmp
+    });
+
+    assert.equal(arePageTilesSharpCached(pageData, { minX: 10, minY: 10, maxX: 100, maxY: 100 }, 2.0, false), true);
+    assert.equal(arePageTilesSharpCached(pageData, { minX: 10, minY: 10, maxX: 100, maxY: 100 }, 3.0, false), false);
+
+    const createdSurfaces = [];
+    const makeMockSurface = (w, h) => {
+      let closed = false;
+      const drawOps = [];
+      const s = {
+        width: w,
+        height: h,
+        drawOps,
+        get closed() { return closed; },
+        close() { closed = true; },
+        getContext() {
+          return {
+            globalCompositeOperation: 'source-over',
+            globalAlpha: 1,
+            fillStyle: '#000',
+            strokeStyle: '#000',
+            lineCap: 'round',
+            lineJoin: 'round',
+            lineWidth: 1,
+            save() {},
+            restore() {},
+            setTransform() {},
+            clearRect() {},
+            beginPath() {},
+            moveTo() {},
+            lineTo() {},
+            arc() {},
+            rect() {},
+            closePath() {},
+            fill() { drawOps.push('fill'); },
+            stroke() { drawOps.push('stroke'); },
+            drawImage(img) { drawOps.push(['drawImage', img]); },
+            getTransform() { return { a: w / 256, b: 0 }; }
+          };
+        }
+      };
+      createdSurfaces.push(s);
+      return s;
+    };
+
+    const newStroke = makeStroke(220, 40, 290, 60, 'pen');
+    pageData.strokes.push(newStroke);
+    const res = stampStrokeOntoCachedTiles(pageData, newStroke, {
+      inkDark: false,
+      perfTier: 'balanced',
+      createSurface: makeMockSurface
+    });
+
+    assert.equal(res.patched, 3, 'lod1 + lod2 on tile(0,0) and empty tile(1,0) must be patched in place');
+    assert.equal(oldInk1.closed, true, 'superseded inkBitmap must be closed');
+    assert.equal(oldInk2.closed, true, 'superseded lod2 inkBitmap must be closed');
+    assert.equal(hl1.closed, false, 'existing hlBitmap must be preserved across ink stamp');
+    assert.equal(untouchedBmp.closed, false, 'far tile must remain intact');
+
+    const stampedLod1 = getCachedTile(pageData, 0, 0, 1.0, false);
+    assert.equal(stampedLod1.hlBitmap, hl1);
+    assert.equal(stampedLod1.tileRev, tok00.tileRev + 1);
+    assert.ok(createdSurfaces[0].drawOps.some((o) => Array.isArray(o) && o[0] === 'drawImage' && o[1] === oldInk1));
+    assert.ok(createdSurfaces[0].drawOps.includes('fill'));
+
+    const convertedEmpty = getCachedTile(pageData, 1, 0, 1.0, false);
+    assert.equal(convertedEmpty.empty, false);
+    assert.ok(convertedEmpty.inkBitmap);
+
+    // Exact pixel accounting: (256*256 ink + 256*256 hl) + (512*512 ink) + (256*256 ink) + ((794-768)*(1123-1024) ink)
+    const edgePixels = (PAGE_WIDTH - 768) * (PAGE_HEIGHT - 1024);
+    const expectedPixels = (256 * 256 * 2) + (512 * 512) + (256 * 256) + edgePixels;
+    assert.equal(getTileCacheStats().totalPixels, expectedPixels);
+
+    // Stale worker result built before stamp (old tileRev) must be rejected cleanly
+    const staleWorkerBmp = makeBitmap(256, 256);
+    const rejected = installCachedTile(pageData, {
+      tx: 0, ty: 0, x: 0, y: 0, w: 256, h: 256,
+      dpr: 1.0, inkDark: false,
+      pageRev: tok00.pageRev, tileRev: tok00.tileRev,
+      inkBitmap: staleWorkerBmp
+    });
+    assert.equal(rejected, null);
+    assert.equal(staleWorkerBmp.closed, true);
   });
 });

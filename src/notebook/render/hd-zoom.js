@@ -20,7 +20,7 @@ import {
   computeHdZoomSpec,
   shouldReuseHdRegion
 } from './hd-zoom-helpers.js';
-import { redrawPageRegion } from './render.js';
+import { redrawPageRegion, paintHdRegionProgressivePreview } from './render.js';
 
 function _getHdCaps() {
   const family = state.platform?.family;
@@ -287,9 +287,13 @@ export function syncHdZoomSlotGeometry(slot, page, vpRect, { visible, dpr, force
 export function updateHdZoomRegion(slot, page, vpRect, opts = {}) {
   const res = syncHdZoomSlotGeometry(slot, page, vpRect, opts);
   if (res.active && res.changed && slot.hdCtx && slot.hdRegion) {
-    redrawPageRegion(slot.hdCtx, page, slot.hdRegion, slot.hdRegion.dpr, state.isDarkMode, {
-      skipCacheBuild: Boolean(opts.skipCacheBuild)
-    });
+    if (opts.progressivePreview && Array.isArray(page?.strokes) && page.strokes.length > 0) {
+      paintHdRegionProgressivePreview(slot.hdCtx, page, slot.hdRegion, state.isDarkMode);
+    } else {
+      redrawPageRegion(slot.hdCtx, page, slot.hdRegion, slot.hdRegion.dpr, state.isDarkMode, {
+        skipCacheBuild: Boolean(opts.skipCacheBuild)
+      });
+    }
   }
   return res;
 }

@@ -48,9 +48,8 @@ import { TILE_SIZE, quantizeTileDpr, getTilesIntersectingRect } from '../ink-eng
 import { getCachedTile, invalidatePageTiles } from '../ink-engine/tile-cache.js';
 import { querySpatialIndicesForRect } from '../ink-engine/spatial-index.js';
 import {
-  collectTileStrokes,
+  SCRIBBLE_TARGET_COLOR,
   blitCachedTileOntoContext,
-  renderTileTransientOntoContext,
   buildTileCacheEntrySync
 } from '../ink-engine/tile-renderer.js';
 import { getInkPipelineConfig } from '../ink-engine/pipeline-config.js';
@@ -205,7 +204,13 @@ function _renderPageStrokesWithTileCache(
   {
     skipCacheBuild = false,
     useCache = true,
-    renderOpts = null
+    renderOpts = null,
+    baseOffsetX = 0,
+    baseOffsetY = 0,
+    destPx = 0,
+    destPy = 0,
+    destPw = PAGE_WIDTH,
+    destPh = PAGE_HEIGHT
   } = {}
 ) {
   const strokes = pageData?.strokes;
@@ -229,6 +234,12 @@ function _renderPageStrokesWithTileCache(
   const tileTargetDpr = quantizeTileDpr(drawDpr, tierCfg.hdMaxDpr);
   const tiles = getTilesIntersectingRect(clipRect, PAGE_WIDTH, PAGE_HEIGHT, TILE_SIZE);
   let renderContext = null;
+
+  const uncachedTiles = [];
+  let unMinX = Infinity;
+  let unMinY = Infinity;
+  let unMaxX = -Infinity;
+  let unMaxY = -Infinity;
 
   for (let i = 0; i < tiles.length; i++) {
     const tile = tiles[i];
@@ -259,17 +270,98 @@ function _renderPageStrokesWithTileCache(
       }
     }
 
-    const collected = collectTileStrokes(pageData, tile, { selectedSet, targetSet });
-    if (collected.hlStrokes.length === 0 && collected.inkStrokes.length === 0) continue;
-    if (!renderContext) renderContext = _buildTileRenderContext();
-    renderTileTransientOntoContext(ctx, tile, drawDpr, inkDark, {
-      hlStrokes: collected.hlStrokes,
-      inkStrokes: collected.inkStrokes,
-      targetSet,
-      renderOpts,
-      renderContext
-    });
+    uncachedTiles.push(tile);
+    if (tile.x < unMinX) unMinX = tile.x;
+    if (tile.y < unMinY) unMinY = tile.y;
+    if (tile.maxX > unMaxX) unMaxX = tile.maxX;
+    if (tile.maxY > unMaxY) unMaxY = tile.maxY;
   }
+
+  if (uncachedTiles.length === 0) return;
+
+  const unionRect = { minX: unMinX, minY: unMinY, maxX: unMaxX, maxY: unMaxY };
+  const candidateIndices = querySpatialIndicesForRect(pageData, unionRect, 48);
+  if (candidateIndices.length === 0) return;
+
+  const hlStrokes = [];
+  const inkStrokes = [];
+  for (let k = 0; k < candidateIndices.length; k++) {
+    const stroke = strokes[candidateIndices[k]];
+    if (!stroke || !Array.isArray(stroke.points) || stroke.points.length === 0) continue;
+    const raw = getRawStrokeBBox(stroke);
+    if (!raw) continue;
+    const baseSize = getStrokeBaseSize(stroke);
+    const pad = stroke.tool === 'highlighter'
+      ? Math.max(24, baseSize * 2.5 + 10)
+      : Math.max(20, baseSize * 2 + 12);
+
+    let touchesUncached = false;
+    for (let tIdx = 0; tIdx < uncachedTiles.length; tIdx++) {
+      if (bboxesOverlap(raw, uncachedTiles[tIdx], pad)) {
+        touchesUncached = true;
+        break;
+      }
+    }
+    if (!touchesUncached) continue;
+    if (selectedSet && selectedSet.has(stroke)) continue;
+
+    const isTarget = Boolean(targetSet && targetSet.has(stroke));
+    if (stroke.tool === 'highlighter' && !isTarget) {
+      hlStrokes.push(stroke);
+    } else {
+      inkStrokes.push(stroke);
+    }
+  }
+
+  if (hlStrokes.length === 0 && inkStrokes.length === 0) return;
+
+  if (!renderContext) renderContext = _buildTileRenderContext();
+  const effectiveRenderOpts = {
+    enableSplineCurves: renderContext.inkPipeline.enableSplineCurves !== false,
+    enablePostSmoothing: renderContext.inkPipeline.enablePostSmoothing !== false,
+    enableDiagonalWobbleFilter: renderContext.inkPipeline.enableDiagonalWobbleFilter !== false,
+    physicalDensityRatio: renderContext.physicalDensityRatio ?? null,
+    clipRect: unionRect,
+    ...(renderOpts || {})
+  };
+
+  ctx.save();
+  ctx.beginPath();
+  for (let i = 0; i < uncachedTiles.length; i++) {
+    const t = uncachedTiles[i];
+    ctx.rect(t.x, t.y, t.w, t.h);
+  }
+  ctx.clip();
+
+  if (hlStrokes.length > 0) {
+    _drawUnifiedHighlighterPass(
+      ctx,
+      hlStrokes,
+      drawDpr,
+      inkDark,
+      baseOffsetX,
+      baseOffsetY,
+      destPx,
+      destPy,
+      destPw,
+      destPh,
+      effectiveRenderOpts
+    );
+  }
+
+  for (let i = 0; i < inkStrokes.length; i++) {
+    const stroke = inkStrokes[i];
+    const isTarget = Boolean(targetSet && targetSet.has(stroke));
+    renderFullStroke(
+      ctx,
+      stroke,
+      inkDark,
+      isTarget ? SCRIBBLE_TARGET_COLOR : null,
+      effectiveRenderOpts
+    );
+  }
+
+  ctx.restore();
 }
 
 export function redrawPageCanvas(pageData, forceTargetDark = state.isDarkMode, opts = {}) {
@@ -359,7 +451,13 @@ export function redrawPageCanvas(pageData, forceTargetDark = state.isDarkMode, o
       {
         skipCacheBuild,
         useCache: opts.useCache !== false,
-        renderOpts: opts.renderOpts || null
+        renderOpts: opts.renderOpts || null,
+        baseOffsetX: 0,
+        baseOffsetY: 0,
+        destPx,
+        destPy,
+        destPw,
+        destPh
       }
     );
   }
@@ -480,30 +578,186 @@ export function redrawPageRegion(ctx, pageData, region, hdDpr, forceTargetDark =
     {
       skipCacheBuild,
       useCache,
-      renderOpts: opts.renderOpts || null
+      renderOpts: opts.renderOpts || null,
+      baseOffsetX: region.x,
+      baseOffsetY: region.y,
+      destPx,
+      destPy,
+      destPw,
+      destPh
     }
   );
 
-  if (Array.isArray(pageData.textBoxes) && pageData.textBoxes.length > 0) {
-    const selectedTextSet = (Array.isArray(state.selectedTextBoxes) && state.selectedTextBoxes.length > 0)
-      ? new Set(state.selectedTextBoxes) : null;
-    for (let i = 0; i < pageData.textBoxes.length; i++) {
-      const tb = pageData.textBoxes[i];
-      if (!tb) continue;
-      if (selectedTextSet && selectedTextSet.has(tb)) continue;
-      if (tb.id === state.editingTextBoxId || tb.id === state._draggingTextBoxId) continue;
-      const w = Math.max(80, tb.width || 240);
-      const hEst = Math.max(48, tb.height || (tb._layoutCache && tb._layoutCache.height) || 400);
-      const aabb = getTextBoxAABB({ ...tb, width: w, height: hEst });
-      const tbBox = aabb
-        ? { minX: aabb.minX - 8, maxX: aabb.maxX + 8, minY: aabb.minY - 8, maxY: aabb.maxY + 12 }
-        : { minX: tb.x - 8, maxX: tb.x + w + 8, minY: tb.y - 8, maxY: tb.y + hEst + 12 };
-      if (!bboxesOverlap(tbBox, clipRect, 0)) continue;
-      drawTextBoxOnCanvas(ctx, tb, inkDark);
+  _drawVisibleTextBoxesForClip(ctx, pageData, clipRect, inkDark);
+
+  ctx.restore();
+}
+
+function _drawVisibleTextBoxesForClip(ctx, pageData, clipRect, inkDark) {
+  if (!Array.isArray(pageData.textBoxes) || pageData.textBoxes.length === 0) return;
+  const selectedTextSet = (Array.isArray(state.selectedTextBoxes) && state.selectedTextBoxes.length > 0)
+    ? new Set(state.selectedTextBoxes) : null;
+  for (let i = 0; i < pageData.textBoxes.length; i++) {
+    const tb = pageData.textBoxes[i];
+    if (!tb) continue;
+    if (selectedTextSet && selectedTextSet.has(tb)) continue;
+    if (tb.id === state.editingTextBoxId || tb.id === state._draggingTextBoxId) continue;
+    const w = Math.max(80, tb.width || 240);
+    const hEst = Math.max(48, tb.height || (tb._layoutCache && tb._layoutCache.height) || 400);
+    const aabb = getTextBoxAABB({ ...tb, width: w, height: hEst });
+    const tbBox = aabb
+      ? { minX: aabb.minX - 8, maxX: aabb.maxX + 8, minY: aabb.minY - 8, maxY: aabb.maxY + 12 }
+      : { minX: tb.x - 8, maxX: tb.x + w + 8, minY: tb.y - 8, maxY: tb.y + hEst + 12 };
+    if (!bboxesOverlap(tbBox, clipRect, 0)) continue;
+    drawTextBoxOnCanvas(ctx, tb, inkDark);
+  }
+}
+
+/**
+ * Anteprima HD progressiva a costo quasi zero su main thread (stile OneNote / GoodNotes):
+ * compone lo sfondo vettoriale nitido + le eventuali tile già in cache (anche LOD inferiore)
+ * oppure copia sub-rettangoli dal canvas base mentre il Render Worker rasterizza le tile `lod2`.
+ */
+export function paintHdRegionProgressivePreview(ctx, pageData, region, forceTargetDark = state.isDarkMode) {
+  if (!ctx || !pageData || !region || !(region.w > 0) || !(region.h > 0)) return;
+  const dpr = region.dpr || 1;
+  const regionPxW = region.pxW || Math.round(region.w * dpr);
+  const regionPxH = region.pxH || Math.round(region.h * dpr);
+  const inkDark = isPaperDark(forceTargetDark, state.paperColor);
+  const clipRect = {
+    minX: region.x,
+    minY: region.y,
+    maxX: region.x + region.w,
+    maxY: region.y + region.h
+  };
+
+  const tierCfg = getTierPipelineConfig({
+    perfTier: getStartupDevicePerfTier(),
+    deviceDpr: state.platform?.dpr || 1,
+    isIOS: state.platform?.family === 'ios'
+  });
+  const tileTargetDpr = quantizeTileDpr(dpr, tierCfg.hdMaxDpr);
+  const tiles = getTilesIntersectingRect(clipRect, PAGE_WIDTH, PAGE_HEIGHT, TILE_SIZE);
+
+  ctx.save();
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.clearRect(0, 0, regionPxW, regionPxH);
+  ctx.setTransform(dpr, 0, 0, dpr, -region.x * dpr, -region.y * dpr);
+  drawPaperBackgroundVector(ctx, forceTargetDark, clipRect);
+
+  const hasStrokes = Array.isArray(pageData.strokes) && pageData.strokes.length > 0;
+  if (hasStrokes) {
+    const canBlitBaseCanvas = Boolean(
+      pageData.canvas &&
+      !pageData._pendingBgPaint &&
+      pageData.canvas.width > 0 &&
+      pageData.canvas.height > 0
+    );
+    const baseDpr = pageData.dpr || 1;
+
+    for (let i = 0; i < tiles.length; i++) {
+      const tile = tiles[i];
+      const entry = getCachedTile(pageData, tile.tx, tile.ty, tileTargetDpr, inkDark, {
+        allowFallbackDpr: true,
+        allowHigherDpr: true,
+        allowCrossLodFallback: true
+      });
+      if (entry) {
+        blitCachedTileOntoContext(ctx, entry, inkDark);
+      } else if (canBlitBaseCanvas) {
+        const sx = Math.max(0, Math.floor(tile.x * baseDpr));
+        const sy = Math.max(0, Math.floor(tile.y * baseDpr));
+        const sw = Math.min(pageData.canvas.width - sx, Math.ceil(tile.w * baseDpr));
+        const sh = Math.min(pageData.canvas.height - sy, Math.ceil(tile.h * baseDpr));
+        if (sw > 0 && sh > 0) {
+          ctx.drawImage(pageData.canvas, sx, sy, sw, sh, tile.x, tile.y, tile.w, tile.h);
+        }
+      }
     }
   }
 
+  _drawVisibleTextBoxesForClip(ctx, pageData, clipRect, inkDark);
   ctx.restore();
+}
+
+/**
+ * Aggiorna chirurgicamente i soli rettangoli delle singole tile installate dal Worker,
+ * evitando di estendere la dirtyRect alle tile vicine ancora non pronte.
+ */
+export function blitInstalledTilesOntoPage(pageData, installedEntries, forceTargetDark = state.isDarkMode) {
+  if (!pageData || !Array.isArray(installedEntries) || installedEntries.length === 0) return;
+  const inkDark = isPaperDark(forceTargetDark, state.paperColor);
+  const hd = pageData._hdRegion;
+  const hdCtx = pageData._hdCtx;
+  const mainCtx = pageData.ctx;
+  const mainCanvas = pageData.canvas;
+  const mainDpr = pageData.dpr || 1;
+
+  for (let i = 0; i < installedEntries.length; i++) {
+    const e = installedEntries[i];
+    if (!e || e.empty) continue;
+    const eMaxX = e.maxX != null ? e.maxX : (e.x + e.w);
+    const eMaxY = e.maxY != null ? e.maxY : (e.y + e.h);
+    const tileRect = { minX: e.x, minY: e.y, maxX: eMaxX, maxY: eMaxY };
+
+    let paintedHdFull = false;
+    if (hdCtx && hd) {
+      const clipRect = {
+        minX: Math.max(hd.x, e.x),
+        minY: Math.max(hd.y, e.y),
+        maxX: Math.min(hd.x + hd.w, eMaxX),
+        maxY: Math.min(hd.y + hd.h, eMaxY)
+      };
+      if (clipRect.maxX > clipRect.minX && clipRect.maxY > clipRect.minY) {
+        if (e.dpr >= hd.dpr * 0.86) {
+          const hdDpr = hd.dpr || 1;
+          const regionPxW = hd.pxW || Math.round(hd.w * hdDpr);
+          const regionPxH = hd.pxH || Math.round(hd.h * hdDpr);
+          const destPx = Math.max(0, Math.floor((clipRect.minX - hd.x) * hdDpr));
+          const destPy = Math.max(0, Math.floor((clipRect.minY - hd.y) * hdDpr));
+          const destPw = Math.min(regionPxW - destPx, Math.ceil((clipRect.maxX - hd.x) * hdDpr) - destPx);
+          const destPh = Math.min(regionPxH - destPy, Math.ceil((clipRect.maxY - hd.y) * hdDpr) - destPy);
+          if (destPw > 0 && destPh > 0) {
+            hdCtx.save();
+            hdCtx.setTransform(1, 0, 0, 1, 0, 0);
+            hdCtx.clearRect(destPx, destPy, destPw, destPh);
+            hdCtx.beginPath();
+            hdCtx.rect(destPx, destPy, destPw, destPh);
+            hdCtx.clip();
+            hdCtx.setTransform(hdDpr, 0, 0, hdDpr, -hd.x * hdDpr, -hd.y * hdDpr);
+            drawPaperBackgroundVector(hdCtx, forceTargetDark, clipRect);
+            blitCachedTileOntoContext(hdCtx, e, inkDark);
+            _drawVisibleTextBoxesForClip(hdCtx, pageData, clipRect, inkDark);
+            hdCtx.restore();
+          }
+        }
+        if (e.x >= hd.x && e.y >= hd.y && eMaxX <= hd.x + hd.w && eMaxY <= hd.y + hd.h) {
+          paintedHdFull = true;
+          pageData._hdMainStale = true;
+        }
+      }
+    }
+
+    if (!paintedHdFull && mainCtx && mainCanvas && !pageData._pendingBgPaint) {
+      const destPx = Math.max(0, Math.floor(e.x * mainDpr));
+      const destPy = Math.max(0, Math.floor(e.y * mainDpr));
+      const destPw = Math.min(mainCanvas.width - destPx, Math.ceil(eMaxX * mainDpr) - destPx);
+      const destPh = Math.min(mainCanvas.height - destPy, Math.ceil(eMaxY * mainDpr) - destPy);
+      if (destPw > 0 && destPh > 0) {
+        mainCtx.save();
+        mainCtx.setTransform(1, 0, 0, 1, 0, 0);
+        mainCtx.clearRect(destPx, destPy, destPw, destPh);
+        mainCtx.beginPath();
+        mainCtx.rect(destPx, destPy, destPw, destPh);
+        mainCtx.clip();
+        mainCtx.scale(mainDpr, mainDpr);
+        drawPaperBackground(mainCtx, forceTargetDark, tileRect);
+        blitCachedTileOntoContext(mainCtx, e, inkDark);
+        _drawVisibleTextBoxesForClip(mainCtx, pageData, tileRect, inkDark);
+        mainCtx.restore();
+      }
+    }
+  }
 }
 
 /**

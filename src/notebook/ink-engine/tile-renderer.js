@@ -19,7 +19,10 @@ import { DEFAULT_SMOOTHING_ALGORITHM } from '../tools/filters/post-smoothing.js'
 import { createCanvasSurface, releaseCanvasSurface } from '../render/canvas-factory.js';
 import {
   getTileRevisionTokens,
-  installCachedTile
+  installCachedTile,
+  invalidatePageTiles,
+  invalidateTilesForStroke,
+  patchTileCacheEntriesInRect
 } from './tile-cache.js';
 import { querySpatialIndicesForRect } from './spatial-index.js';
 
@@ -203,6 +206,7 @@ export function renderTileLayersToSurfaces({
     defaultSmoothingAlgorithm: renderContext?.defaultSmoothingAlgorithm || DEFAULT_SMOOTHING_ALGORITHM,
     physicalDensityRatio: renderContext?.physicalDensityRatio ?? null,
     caps: renderContext?.caps || null,
+    clipRect: tile,
     ...(renderContext?.inkPipeline
       ? {
           enableSplineCurves: renderContext.inkPipeline.enableSplineCurves !== false,
@@ -496,4 +500,95 @@ export function buildTileCacheEntrySync(
     hlLayerAlpha: rendered.hlLayerAlpha,
     empty: !rendered.hasInk && !rendered.hasHl
   }, perfTier);
+}
+
+/**
+ * Stampa in O(1) un singolo nuovo tratto non-evidenziatore direttamente sopra
+ * le bitmap già presenti in cache (su tutte le bande LOD esistenti), evitando
+ * qualsiasi invalidazione e ri-rasterizzazione dei tratti sottostanti.
+ */
+export function stampStrokeOntoCachedTiles(
+  pageData,
+  stroke,
+  {
+    inkDark = false,
+    perfTier = 'balanced',
+    renderContext = null,
+    createSurface = createCanvasSurface
+  } = {}
+) {
+  if (!pageData || !stroke) {
+    return { touched: 0, patched: 0, invalidated: 0 };
+  }
+  const raw = getRawStrokeBBox(stroke);
+  if (!raw) {
+    const dropped = invalidatePageTiles(pageData, null);
+    return { touched: 0, patched: 0, invalidated: dropped };
+  }
+  if (stroke.tool === 'highlighter') {
+    const touched = invalidateTilesForStroke(pageData, stroke);
+    return { touched, patched: 0, invalidated: touched };
+  }
+
+  const baseSize = getStrokeBaseSize(stroke);
+  const pad = Math.ceil(baseSize * 2.4 + 14);
+  const rect = {
+    minX: raw.minX - pad,
+    minY: raw.minY - pad,
+    maxX: raw.maxX + pad,
+    maxY: raw.maxY + pad
+  };
+
+  _hydratePostSmoothCache(stroke);
+  const baseOpts = renderContext
+    ? {
+        platformFamily: renderContext.platformFamily || 'desktop',
+        defaultSmoothing: renderContext.defaultSmoothing != null ? renderContext.defaultSmoothing : 0,
+        defaultSmoothingAlgorithm: renderContext.defaultSmoothingAlgorithm || DEFAULT_SMOOTHING_ALGORITHM,
+        physicalDensityRatio: renderContext.physicalDensityRatio ?? null,
+        caps: renderContext.caps || null,
+        ...(renderContext.inkPipeline
+          ? {
+              enableSplineCurves: renderContext.inkPipeline.enableSplineCurves !== false,
+              enablePostSmoothing: renderContext.inkPipeline.enablePostSmoothing !== false,
+              enableDiagonalWobbleFilter: renderContext.inkPipeline.enableDiagonalWobbleFilter !== false
+            }
+          : {})
+      }
+    : null;
+
+  return patchTileCacheEntriesInRect(
+    pageData,
+    rect,
+    inkDark,
+    (tile, entry) => {
+      const surface = createSurface(entry.pxW, entry.pxH);
+      if (!surface) return { ok: false };
+      const sctx = surface.getContext?.('2d');
+      if (!sctx) {
+        releaseCanvasSurface(surface);
+        return { ok: false };
+      }
+      try {
+        sctx.save();
+        sctx.setTransform(1, 0, 0, 1, 0, 0);
+        sctx.clearRect(0, 0, entry.pxW, entry.pxH);
+        if (!entry.empty && entry.inkBitmap) {
+          sctx.drawImage(entry.inkBitmap, 0, 0, entry.pxW, entry.pxH);
+        }
+        sctx.setTransform(entry.dpr, 0, 0, entry.dpr, -entry.x * entry.dpr, -entry.y * entry.dpr);
+        renderFullStroke(sctx, stroke, inkDark, null, {
+          ...baseOpts,
+          clipRect: tile
+        });
+        sctx.restore();
+        return { ok: true, inkSurface: surface };
+      } catch {
+        try { sctx.restore(); } catch {}
+        releaseCanvasSurface(surface);
+        return { ok: false };
+      }
+    },
+    perfTier
+  );
 }

@@ -14,7 +14,12 @@ import {
   getStartupDevicePerfTier,
   getTierPipelineConfig
 } from '../platform/profiles/index.js';
-import { redrawPageCanvas, redrawPageRegion } from '../render/render.js';
+import {
+  redrawPageCanvas,
+  redrawPageRegion,
+  paintHdRegionProgressivePreview,
+  blitInstalledTilesOntoPage
+} from '../render/render.js';
 import { drawPaperBackground } from '../render/paper-background.js';
 import {
   isTileWorkerAvailable,
@@ -22,6 +27,7 @@ import {
   cancelBackgroundPagePrewarm
 } from '../render/render-worker-client.js';
 import { quantizeTileDpr } from '../ink-engine/tile-math.js';
+import { arePageTilesSharpCached } from '../ink-engine/tile-cache.js';
 import { redrawSelectionOverlay, hasLassoSelectionItems } from '../tools/selection/lasso-overlay.js';
 import { getDefaultCanvasCursorForTool } from '../tools/pen-cursor-helpers.js';
 import {
@@ -33,8 +39,7 @@ import {
   createHdZoomCanvasElement,
   clearHdZoomRegion,
   releaseHdLiveSurface,
-  syncHdZoomSlotGeometry,
-  updateHdZoomRegion
+  syncHdZoomSlotGeometry
 } from '../render/hd-zoom.js';
 import {
   releasePredictionCanvasForPage,
@@ -575,45 +580,7 @@ function _refreshPageTilesDirtyRect(donePage, installedEntries) {
   if (!donePage || !Array.isArray(installedEntries) || installedEntries.length === 0) return;
   if (donePage._pendingBgPaint || state.isDrawing || !donePage.canvas || !donePage.ctx) return;
 
-  let minX = Infinity;
-  let minY = Infinity;
-  let maxX = -Infinity;
-  let maxY = -Infinity;
-  for (let i = 0; i < installedEntries.length; i++) {
-    const e = installedEntries[i];
-    if (!e || e.empty) continue;
-    if (e.x < minX) minX = e.x;
-    if (e.y < minY) minY = e.y;
-    if (e.maxX > maxX) maxX = e.maxX;
-    if (e.maxY > maxY) maxY = e.maxY;
-  }
-  if (!Number.isFinite(minX)) return;
-
-  const dirtyRect = { minX, minY, maxX, maxY };
-  const hd = donePage._hdRegion;
-  const coveredByHd = Boolean(
-    donePage._hdCtx &&
-    hd &&
-    dirtyRect.minX >= hd.x &&
-    dirtyRect.minY >= hd.y &&
-    dirtyRect.maxX <= hd.x + hd.w &&
-    dirtyRect.maxY <= hd.y + hd.h
-  );
-
-  if (coveredByHd) {
-    donePage._hdMainStale = true;
-    redrawPageRegion(donePage._hdCtx, donePage, hd, hd.dpr, state.isDarkMode, {
-      dirtyRect,
-      skipCacheBuild: true
-    });
-  } else {
-    donePage._hdMainStale = false;
-    redrawPageCanvas(donePage, state.isDarkMode, {
-      dirtyRect,
-      skipCacheBuild: true,
-      skipHdCacheBuild: true
-    });
-  }
+  blitInstalledTilesOntoPage(donePage, installedEntries, state.isDarkMode);
 
   if (donePage.index === state.activePageIndex && hasLassoSelectionItems()) {
     redrawSelectionOverlay(donePage);
@@ -632,12 +599,36 @@ function _scheduleVisiblePageTiles(page, baseDpr, { priority = 'normal', delayMs
   });
 }
 
+function _applyProgressiveOrCachedHdRegion(slot, page, { useWorker = isTileWorkerAvailable(), delayMs = 40 } = {}) {
+  if (!slot?.hdCtx || !slot?.hdRegion || !page) return;
+  const tierCfg = _getTierCfg();
+  const inkDark = isPaperDark(state.isDarkMode, state.paperColor);
+  const hdTargetDpr = quantizeTileDpr(slot.hdRegion.dpr, tierCfg.hdMaxDpr);
+  const hasStrokes = Array.isArray(page.strokes) && page.strokes.length > 0;
+  const allSharp = !hasStrokes || arePageTilesSharpCached(page, slot.hdRegion, hdTargetDpr, inkDark);
+
+  if (allSharp || !useWorker) {
+    redrawPageRegion(slot.hdCtx, page, slot.hdRegion, slot.hdRegion.dpr, state.isDarkMode, {
+      skipCacheBuild: useWorker
+    });
+    return;
+  }
+
+  paintHdRegionProgressivePreview(slot.hdCtx, page, slot.hdRegion, state.isDarkMode);
+  schedulePageTilesInWorker(page, {
+    targetDpr: hdTargetDpr,
+    visibleRect: slot.hdRegion,
+    includePrefetchRing: true,
+    inkDark,
+    priority: 'high',
+    delayMs,
+    onTileBatch: _refreshPageTilesDirtyRect
+  });
+}
+
 function _updateHdZoomForSlot(slot, page, vpRect, opts = {}) {
   const useWorkerPrewarm = isTileWorkerAvailable();
-  const res = updateHdZoomRegion(slot, page, vpRect, {
-    ...opts,
-    skipCacheBuild: useWorkerPrewarm
-  });
+  const res = syncHdZoomSlotGeometry(slot, page, vpRect, opts);
   if (res.changed && !res.active && page?._hdMainStale && page.canvas && page.ctx && !page._pendingBgPaint) {
     page._hdMainStale = false;
     redrawPageCanvas(page, state.isDarkMode, {
@@ -647,24 +638,10 @@ function _updateHdZoomForSlot(slot, page, vpRect, opts = {}) {
     if (useWorkerPrewarm && !state.isDrawing && Array.isArray(page.strokes) && page.strokes.length > 0) {
       _scheduleVisiblePageTiles(page, slot?.dpr || page.dpr, { priority: 'normal', delayMs: 80 });
     }
+    return res;
   }
-  if (
-    res.active &&
-    res.changed &&
-    useWorkerPrewarm &&
-    slot?.hdRegion &&
-    Array.isArray(page?.strokes) &&
-    page.strokes.length > 0
-  ) {
-    const tierCfg = _getTierCfg();
-    schedulePageTilesInWorker(page, {
-      targetDpr: quantizeTileDpr(slot.hdRegion.dpr, tierCfg.hdMaxDpr),
-      visibleRect: slot.hdRegion,
-      includePrefetchRing: true,
-      inkDark: isPaperDark(state.isDarkMode, state.paperColor),
-      delayMs: 80,
-      onTileBatch: _refreshPageTilesDirtyRect
-    });
+  if (res.active && res.changed && slot?.hdCtx && slot?.hdRegion) {
+    _applyProgressiveOrCachedHdRegion(slot, page, { useWorker: useWorkerPrewarm, delayMs: 40 });
   }
   return res;
 }
@@ -842,22 +819,10 @@ function _resizeSlot(slot, page, cachedVpRect = null, opts = {}) {
   const useWorkerHdPrewarm = hdSync.active && useWorker;
   redrawPageCanvas(page, state.isDarkMode, {
     skipCacheBuild: useWorker,
-    skipHdCacheBuild: useWorkerHdPrewarm
+    skipHdSync: useWorkerHdPrewarm
   });
-  if (
-    useWorkerHdPrewarm &&
-    slot?.hdRegion &&
-    Array.isArray(page.strokes) &&
-    page.strokes.length > 0
-  ) {
-    schedulePageTilesInWorker(page, {
-      targetDpr: quantizeTileDpr(slot.hdRegion.dpr, tierCfg.hdMaxDpr),
-      visibleRect: slot.hdRegion,
-      includePrefetchRing: true,
-      inkDark: isPaperDark(state.isDarkMode, state.paperColor),
-      delayMs: 80,
-      onTileBatch: _refreshPageTilesDirtyRect
-    });
+  if (useWorkerHdPrewarm && slot?.hdRegion) {
+    _applyProgressiveOrCachedHdRegion(slot, page, { useWorker: true, delayMs: 40 });
   } else if (
     useWorker &&
     !state.isDrawing &&

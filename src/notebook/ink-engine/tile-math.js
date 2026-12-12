@@ -20,7 +20,7 @@ export const TILE_DPR_STEPS = Object.freeze([
 ]);
 
 const TIER_MAX_TILE_DPR = Object.freeze({
-  low: 4.0,
+  low: 3.0,
   balanced: 4.5,
   high: 5.0
 });

@@ -38,6 +38,7 @@ import {
 import { getInkPipelineConfig } from '../ink-engine/pipeline-config.js';
 import { paintLibraryThumbnailOntoSurface } from '../../library/library-thumbnail-core.js';
 import {
+  getTilePrewarmBatchSize,
   mergeTileJobCompletions,
   supersedeTileJobsForBand,
   insertTileJobByPriority,
@@ -45,14 +46,15 @@ import {
   drainTileQueueCallbacks
 } from './render-worker-queue.js';
 
+export { getTilePrewarmBatchSize };
+
 function _getStrokeSmoothness(stroke, fallback = 0) {
   return (stroke && Number.isFinite(stroke.smoothing)) ? stroke.smoothing : fallback;
 }
 
-// Micro-batch piccoli: su Surface Go 1 permette di interrompere il background
-// nel giro di pochi millisecondi se l'utente tocca il foglio con la stilo.
-const TILE_PREWARM_BATCH_SIZE = 4;
-const RESUME_DELAY_MS = 180;
+// Micro-batch adattivi al tier hardware: su Surface Go 1 (`low`) 1 tile per volta
+// garantisce interruzione immediata al tocco della stilo senza accodare GPU work.
+const RESUME_DELAY_MS = 550;
 const MAX_WORKER_CONSECUTIVE_FAILURES = 3;
 const WORKER_RETRY_BACKOFF_MS = 2500;
 
@@ -445,8 +447,9 @@ async function _processTileJobBatch(job) {
     return localIdx;
   };
 
+  const batchLimit = getTilePrewarmBatchSize(renderContext?.perfTier || getStartupDevicePerfTier());
   const batchStartCursor = job.cursor;
-  while (job.cursor < tiles.length && tasks.length < TILE_PREWARM_BATCH_SIZE) {
+  while (job.cursor < tiles.length && tasks.length < batchLimit) {
     const tile = tiles[job.cursor++];
     if (!tile) continue;
     if (!shouldRenderTileInWorker(page, tile.tx, tile.ty, dpr, inkDark)) continue;

@@ -17,6 +17,12 @@ export function getTileJobPriorityRank(priority) {
   return PRIORITY_RANK[priority] ?? PRIORITY_RANK.normal;
 }
 
+export function getTilePrewarmBatchSize(perfTier = 'balanced') {
+  if (perfTier === 'low') return 1;
+  if (perfTier === 'high') return 4;
+  return 2;
+}
+
 /**
  * Concatena in ordine FIFO le callback `onComplete` di eventuali job sostituiti
  * con la nuova callback `nextOnComplete`.

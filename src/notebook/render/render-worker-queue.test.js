@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 
 import {
   getTileJobPriorityRank,
+  getTilePrewarmBatchSize,
   mergeTileJobCompletions,
   supersedeTileJobsForBand,
   insertTileJobByPriority,
@@ -109,5 +110,12 @@ describe('render/render-worker-queue: priority ordering and race-free active job
     );
 
     assert.deepEqual(drainTileQueueCallbacks(queue, activeJob), []);
+  });
+
+  it('returns tier-adaptive worker micro-batch sizes (1 for low, 2 for balanced, 4 for high)', () => {
+    assert.equal(getTilePrewarmBatchSize('low'), 1);
+    assert.equal(getTilePrewarmBatchSize('balanced'), 2);
+    assert.equal(getTilePrewarmBatchSize('high'), 4);
+    assert.equal(getTilePrewarmBatchSize(), 2);
   });
 });

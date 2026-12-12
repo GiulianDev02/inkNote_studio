@@ -11,7 +11,9 @@ import {
 import {
   redrawPageCanvas,
   redrawPageRegion,
-  redrawSingleStrokeDirtyRect
+  redrawSingleStrokeDirtyRect,
+  paintHdRegionProgressivePreview,
+  blitInstalledTilesOntoPage
 } from './render.js';
 
 function makePoints(count, xOffset = 20, yOffset = 30) {
@@ -213,6 +215,81 @@ describe('tile-cache & skipCacheBuild', () => {
       assert.ok(mainCtx.ops.includes('fill') || mainCtx.ops.includes('stroke'));
       assert.ok(hdCtx.ops.includes('clearRect'));
       assert.ok(hdCtx.ops.includes('fill') || hdCtx.ops.includes('stroke'));
+    } finally {
+      clearTileCache();
+      state.bgPattern = prevPattern;
+    }
+  });
+
+  it('draws a spanning uncached stroke once across multiple tiles and renders progressive HD preview + surgical tile blit cleanly', () => {
+    clearTileCache();
+    const prevPattern = state.bgPattern;
+    state.bgPattern = 'blank';
+    try {
+      // Single stroke spanning tile (0,0) and tile (1,0) across x=256
+      const spanningStroke = {
+        tool: 'pen',
+        size: 4,
+        color: '#000000',
+        opacity: 1,
+        smoothing: 0,
+        points: makePoints(18, 210, 80)
+      };
+      const mainCtx = createMockMainCtx();
+      const pageData = {
+        pageId: 'render-test-multi-tile-once',
+        canvas: { width: PAGE_WIDTH, height: PAGE_HEIGHT },
+        ctx: mainCtx,
+        dpr: 1,
+        strokes: [spanningStroke],
+        textBoxes: []
+      };
+
+      redrawPageCanvas(pageData, false, {
+        skipBackground: true,
+        skipTextBoxes: true,
+        skipCacheBuild: true
+      });
+      const fillCount = mainCtx.ops.filter((op) => op === 'fill').length;
+      assert.equal(fillCount, 1, 'spanning uncached stroke must be rendered once across uncovered tile union, not once per tile');
+
+      // Progressive preview blits cached lower-res lod1 tile without re-tessellating vectors
+      const tokens = getTileRevisionTokens(pageData, 0, 0);
+      const lod1Bmp = { width: 256, height: 256, close() {} };
+      installCachedTile(pageData, {
+        tx: 0, ty: 0, x: 0, y: 0, w: 256, h: 256,
+        dpr: 1, inkDark: false,
+        pageRev: tokens.pageRev, tileRev: tokens.tileRev,
+        inkBitmap: lod1Bmp
+      });
+
+      const hdCtx = createMockMainCtx();
+      const hdRegion = { x: 0, y: 0, w: 320, h: 200, dpr: 3, pxW: 960, pxH: 600 };
+      pageData._hdCtx = hdCtx;
+      pageData._hdRegion = hdRegion;
+      paintHdRegionProgressivePreview(hdCtx, pageData, hdRegion, false);
+
+      assert.equal(hdCtx.ops.includes('drawImage'), true, 'progressive preview must composite cached tile or base canvas');
+      assert.equal(hdCtx.ops.includes('fill'), false, 'progressive preview must not execute vector fill on main thread');
+
+      // Surgical blit updates only the newly installed HD tile
+      const clipRects = [];
+      const hdSurgicalCtx = {
+        ...createMockMainCtx(),
+        rect(x, y, w, h) { clipRects.push({ x, y, w, h }); }
+      };
+      pageData._hdCtx = hdSurgicalCtx;
+      const sharpHdBmp = { width: 768, height: 768, close() {} };
+      const installed = installCachedTile(pageData, {
+        tx: 0, ty: 0, x: 0, y: 0, w: 256, h: 256,
+        dpr: 3, inkDark: false,
+        pageRev: tokens.pageRev, tileRev: tokens.tileRev,
+        inkBitmap: sharpHdBmp
+      });
+      blitInstalledTilesOntoPage(pageData, [installed], false);
+      assert.equal(hdSurgicalCtx.ops.includes('drawImage'), true);
+      assert.equal(clipRects.length, 1, 'surgical blit must clip once per installed tile');
+      assert.deepEqual(clipRects[0], { x: 0, y: 0, w: 768, h: 600 });
     } finally {
       clearTileCache();
       state.bgPattern = prevPattern;

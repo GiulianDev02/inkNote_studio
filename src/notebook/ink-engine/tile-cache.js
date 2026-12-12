@@ -121,6 +121,37 @@ export function ensurePageTileMeta(pageData) {
   return meta;
 }
 
+function _ensurePageTileMetaForExplicitSync(pageData) {
+  if (!pageData || typeof pageData !== 'object') return null;
+  const pageKey = _resolvePageKey(pageData);
+  const strokes = Array.isArray(pageData.strokes) ? pageData.strokes : null;
+  const strokesLen = strokes ? strokes.length : 0;
+
+  let meta = pageData._tileMeta;
+  if (!meta || meta.pageKey !== pageKey) {
+    meta = {
+      pageKey,
+      pageRev: 1,
+      tileRevs: Object.create(null),
+      strokesRef: strokes,
+      strokesLen
+    };
+    setNonEnumerable(pageData, '_tileMeta', meta);
+    return meta;
+  }
+
+  if (meta.strokesRef !== strokes) {
+    meta.pageRev++;
+    meta.tileRevs = Object.create(null);
+    meta.strokesRef = strokes;
+    meta.strokesLen = strokesLen;
+    return meta;
+  }
+
+  meta.strokesLen = strokesLen;
+  return meta;
+}
+
 export function getTileRevisionTokens(pageData, tx, ty) {
   const meta = ensurePageTileMeta(pageData);
   if (!meta) return { pageRev: 0, tileRev: 0 };
@@ -137,10 +168,10 @@ export function getTileRevisionTokens(pageData, tx, ty) {
  */
 export function invalidatePageTiles(pageData, rect = null) {
   if (!pageData || typeof pageData !== 'object') return 0;
-  const meta = ensurePageTileMeta(pageData);
-  if (!meta) return 0;
 
   if (!rect) {
+    const meta = ensurePageTileMeta(pageData);
+    if (!meta) return 0;
     meta.pageRev++;
     meta.tileRevs = Object.create(null);
     meta.strokesRef = Array.isArray(pageData.strokes) ? pageData.strokes : null;
@@ -157,6 +188,9 @@ export function invalidatePageTiles(pageData, rect = null) {
     return dropped;
   }
 
+  const meta = _ensurePageTileMetaForExplicitSync(pageData);
+  if (!meta) return 0;
+
   const touched = getTilesIntersectingRect(rect, PAGE_WIDTH, PAGE_HEIGHT, TILE_SIZE);
   for (let i = 0; i < touched.length; i++) {
     const t = touched[i];
@@ -170,8 +204,6 @@ export function invalidatePageTiles(pageData, rect = null) {
       }
     }
   }
-  meta.strokesRef = Array.isArray(pageData.strokes) ? pageData.strokes : null;
-  meta.strokesLen = meta.strokesRef ? meta.strokesRef.length : 0;
   return touched.length;
 }
 
@@ -195,6 +227,104 @@ export function invalidateTilesForStroke(pageData, stroke, extraPad = 0) {
     maxX: raw.maxX + pad,
     maxY: raw.maxY + pad
   });
+}
+
+/**
+ * Aggiorna in-place le tile già in cache che intersecano `rect` tramite `patchEntryFn(tile, entry)`
+ * (es. stampando solo l'ultimo tratto sopra la bitmap esistente senza ri-renderizzare i tratti sotto),
+ * preservando intatte tutte le altre tile della pagina e incrementando `tileRev` contro race del Worker.
+ */
+export function patchTileCacheEntriesInRect(
+  pageData,
+  rect,
+  inkDark,
+  patchEntryFn,
+  perfTier = 'balanced'
+) {
+  if (!pageData || !rect || typeof patchEntryFn !== 'function') {
+    return { touched: 0, patched: 0, invalidated: 0 };
+  }
+  const meta = _ensurePageTileMetaForExplicitSync(pageData);
+  if (!meta) return { touched: 0, patched: 0, invalidated: 0 };
+
+  const touched = getTilesIntersectingRect(rect, PAGE_WIDTH, PAGE_HEIGHT, TILE_SIZE);
+  const normInkDark = !!inkDark;
+  let patched = 0;
+  let invalidated = 0;
+
+  for (let i = 0; i < touched.length; i++) {
+    const tile = touched[i];
+    const prevTileRev = meta.tileRevs[tile.key] || 0;
+    const nextTileRev = prevTileRev + 1;
+    meta.tileRevs[tile.key] = nextTileRev;
+
+    for (let b = 0; b < TILE_LOD_BANDS.length; b++) {
+      const band = TILE_LOD_BANDS[b];
+      const cacheKey = _buildEntryKey(meta.pageKey, tile.tx, tile.ty, band);
+      const entry = _cache.get(cacheKey);
+      if (!entry) continue;
+
+      if (
+        entry.pageRev !== meta.pageRev ||
+        entry.tileRev !== prevTileRev ||
+        entry.inkDark !== normInkDark ||
+        !_isEntrySurfaceValid(entry)
+      ) {
+        _cache.delete(cacheKey);
+        _releaseEntrySurfaces(entry);
+        invalidated++;
+        continue;
+      }
+
+      const patchRes = patchEntryFn(tile, entry);
+      if (!patchRes || !patchRes.ok || !patchRes.inkSurface) {
+        if (patchRes?.inkSurface) releaseCanvasSurface(patchRes.inkSurface);
+        _cache.delete(cacheKey);
+        _releaseEntrySurfaces(entry);
+        invalidated++;
+        continue;
+      }
+
+      const newInkSurface = patchRes.inkSurface;
+      const newPixels = (entry.pxW * entry.pxH) + (entry.hlBitmap ? entry.pxW * entry.pxH : 0);
+      const oldPixels = entry.pixels || 0;
+      const deltaPixels = newPixels - oldPixels;
+
+      _cache.delete(cacheKey);
+      if (deltaPixels > 0) {
+        _evictToBudget(deltaPixels, perfTier);
+      }
+
+      if (entry.inkBitmap && entry.inkBitmap !== newInkSurface) {
+        releaseCanvasSurface(entry.inkBitmap);
+      }
+      entry.inkBitmap = newInkSurface;
+      entry.empty = false;
+      entry.tileRev = nextTileRev;
+      entry.pixels = newPixels;
+      _totalPixels = Math.max(0, _totalPixels + deltaPixels);
+      _cache.set(cacheKey, entry);
+      patched++;
+    }
+  }
+
+  return { touched: touched.length, patched, invalidated };
+}
+
+export function arePageTilesSharpCached(pageData, rect, targetDpr, inkDark) {
+  if (!pageData || !(targetDpr > 0)) return false;
+  const tiles = getTilesIntersectingRect(rect, PAGE_WIDTH, PAGE_HEIGHT, TILE_SIZE);
+  if (tiles.length === 0) return true;
+  for (let i = 0; i < tiles.length; i++) {
+    const t = tiles[i];
+    const entry = getCachedTile(pageData, t.tx, t.ty, targetDpr, inkDark, {
+      allowFallbackDpr: true,
+      allowHigherDpr: true
+    });
+    const isSharp = entry && (!entry.isFallbackDpr || entry.dpr >= targetDpr * 0.86);
+    if (!isSharp) return false;
+  }
+  return true;
 }
 
 function _isEntrySurfaceValid(entry) {
