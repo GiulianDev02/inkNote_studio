@@ -129,6 +129,12 @@ export function sanitizeToolbarSettingsForCloud(raw) {
       width: _clampFloat(t.width, 1, 25, 3),
       opacity: _clampFloat(t.opacity, 0.1, 1.0, defaultOpacity),
       style: SYNC_VALID_STYLES.includes(t.style) ? t.style : 'solid',
+      ...(name === 'pencil' ? {
+        cumulativeOverlap: typeof t.cumulativeOverlap === 'boolean' ? t.cumulativeOverlap : true
+      } : {}),
+      ...(name === 'highlighter' ? {
+        cumulativeOverlap: typeof t.cumulativeOverlap === 'boolean' ? t.cumulativeOverlap : false
+      } : {}),
       stabilization: _clampInt(t.stabilization, 0, 100, toolStabFallback),
       lazyString: toolLazyString,
       smoothing: toolSmoothing,

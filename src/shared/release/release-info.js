@@ -2,17 +2,31 @@
 // NON modificare manualmente: viene rigenerato ad ogni `npm run build`.
 
 export const RELEASE_INFO = Object.freeze({
-  "version": "0.6.17",
-  "builtAt": "2026-12-12T00:03:30.727Z",
-  "date": "2026-12-11",
+  "version": "0.6.19",
+  "builtAt": "2026-12-12T09:36:46.786Z",
+  "date": "2026-12-12",
   "currentNotes": [
-    "**Risolti i fogli bianchi e i caricamenti lenti dopo l'uso prolungato**: corretti i blocchi nel disegno in background delle pagine che potevano lasciare i fogli temporaneamente vuoti o rallentarli chiudendo e riaprendo più volte i quaderni o nella vista panoramica.",
-    "**Migliore gestione della memoria video e grafica**: alla chiusura o al cambio di quaderno la memoria grafica usata dalle pagine precedenti viene liberata completamente e i limiti della cache sui dispositivi medi e veloci sono più equilibrati.",
-    "**Arrotondamento ed esportazione ancora più coerenti a ogni zoom**: completato l'adattamento alle dimensioni reali sullo schermo anche per la rifinitura automatica finale, l'avvio predittivo della penna in avvicinamento, le forme raddrizzate e l'esportazione in PDF."
+    "**Opzione \"Scurisci al ripasso\" per Matita ed Evidenziatore**: nel menu rapido dello strumento è ora disponibile il controllo per scegliere se le passate sovrapposte o incrociate all'interno dello stesso tratto debbano scurirsi progressivamente oppure mantenere un'intensità uniforme. L'opzione è attiva per impostazione predefinita sulla Matita, per riprodurre la sovrapposizione naturale della grafite durante il tratteggio, e disattivata sull'Evidenziatore, restando perfettamente coerente tra anteprima in diretta, tratto salvato, zoom ad alta definizione ed esportazione in PDF."
   ],
-  "notesSourceVersion": "0.6.17",
+  "notesSourceVersion": "0.6.19",
   "hasExactChangelog": true,
   "releases": [
+    {
+      "version": "0.6.19",
+      "date": "2026-12-12",
+      "items": [
+        "**Opzione \"Scurisci al ripasso\" per Matita ed Evidenziatore**: nel menu rapido dello strumento è ora disponibile il controllo per scegliere se le passate sovrapposte o incrociate all'interno dello stesso tratto debbano scurirsi progressivamente oppure mantenere un'intensità uniforme. L'opzione è attiva per impostazione predefinita sulla Matita, per riprodurre la sovrapposizione naturale della grafite durante il tratteggio, e disattivata sull'Evidenziatore, restando perfettamente coerente tra anteprima in diretta, tratto salvato, zoom ad alta definizione ed esportazione in PDF."
+      ]
+    },
+    {
+      "version": "0.6.18",
+      "date": "2026-12-12",
+      "items": [
+        "**Matita coerente tra scrittura in diretta e tratto finale, con intensità legata alla pressione**: il tratto della matita non cambia più aspetto al sollevamento della penna, modula l'intensità della grafite in base alla pressione applicata punto per punto e risulta più pieno e leggibile al 100% di opacità.",
+        "**Coloritura libera con la matita senza cancellazioni involontarie**: i movimenti ampi o rapidi avanti e indietro eseguiti con la matita per sfumare o colorare non vengono più scambiati per il gesto di cancellazione rapida.",
+        "**Riconoscimento di gesti, linee e forme uniforme a qualsiasi zoom**: cancellazione rapida con la penna, raddrizzamento delle linee, forme geometriche, frecce e simboli rispondono ora alle stesse distanze e velocità fisiche sullo schermo sia al 50% sia al 200% di ingrandimento."
+      ]
+    },
     {
       "version": "0.6.17",
       "date": "2026-12-11",

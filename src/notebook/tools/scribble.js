@@ -2,7 +2,7 @@
 // SCRIBBLE-TO-ERASE
 // ============================================================
 
-import { state } from '../../shared/core/state.js';
+import { state, viewport } from '../../shared/core/state.js';
 import { getStrokeBaseSize } from '../render/canvas-helpers.js';
 import { fastHypot } from '../../shared/core/helpers.js';
 import { redrawPageCanvas } from '../render/render.js';
@@ -12,6 +12,10 @@ import { querySpatialIndicesForRect, invalidateSpatialIndex } from '../ink-engin
 import { getRawStrokeBBox, invalidateStrokeBBox, mergeDirtyBBox } from '../render/stroke-geometry.js';
 import { pushHistory } from '../history/history.js';
 import { scheduleSave } from '../../shared/persistence/autosave.js';
+import {
+  resolveRecognitionPhysScale,
+  scalePointsToRecognitionSpace
+} from './shapes/recognition-scale.js';
 
 const SCRIBBLE_MIN_POINTS = 12;
 const SCRIBBLE_MIN_REVERSALS = 7;
@@ -155,10 +159,12 @@ function computeNetRatio2D(sampled) {
   return fastHypot(end.x - start.x, end.y - start.y) / pathLen;
 }
 
-function isScribbleShape(pts, durationMs) {
-  if (pts.length < SCRIBBLE_MIN_POINTS) return false;
+export function isScribbleShape(pts, durationMs, opts = {}) {
+  if (!Array.isArray(pts) || pts.length < SCRIBBLE_MIN_POINTS) return false;
   if (!durationMs || durationMs > SCRIBBLE_MAX_DURATION_MS) return false;
-  const sampled = resamplePoints(pts);
+  const physScale = resolveRecognitionPhysScale(opts);
+  const scaledPts = scalePointsToRecognitionSpace(pts, physScale);
+  const sampled = resamplePoints(scaledPts);
   if (sampled.length < SCRIBBLE_MIN_POINTS) return false;
   let reversalCount = 0, pathLen = 0;
   let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
@@ -193,7 +199,7 @@ function isScribbleShape(pts, durationMs) {
 }
 
 export function isScribbleAllowedForTool(tool) {
-  return tool !== 'eraser' && tool !== 'lasso' && tool !== 'highlighter' && tool !== 'text';
+  return tool !== 'eraser' && tool !== 'lasso' && tool !== 'highlighter' && tool !== 'text' && tool !== 'pencil';
 }
 
 export function checkForScribble(pageData) {
@@ -227,11 +233,20 @@ export function checkForScribble(pageData) {
   }
 
   const overlayDpr = pageData.overlayDpr || pageData.dpr || 1;
+  const scale = (Number.isFinite(state.currentStroke?.captureScale) && state.currentStroke.captureScale > 0)
+    ? state.currentStroke.captureScale
+    : (viewport.scale || 1.0);
+  const recogOpts = {
+    scale,
+    platform: state.platform?.family || 'desktop',
+    physicalDensityRatio: state.platform?.physicalDensityRatio ?? null
+  };
+  const physScale = resolveRecognitionPhysScale(recogOpts);
 
   if (!state.scribbleMode) {
-    if (!isScribbleShape(pts, durationMs)) return;
+    if (!isScribbleShape(pts, durationMs, recogOpts)) return;
     state.scribbleMode = true;
-    state.scribbleTargets = findStrokesIntersectingScribble(pts, pageData);
+    state.scribbleTargets = findStrokesIntersectingScribble(pts, pageData, physScale);
     _lastScribbleTargetCheckTime = performance.now();
     const dirtyRect = _computeStrokesDirtyRect(state.scribbleTargets);
     redrawPageCanvas(pageData, state.isDarkMode, dirtyRect ? { dirtyRect } : {});
@@ -247,7 +262,7 @@ export function checkForScribble(pageData) {
     if (now - _lastScribbleTargetCheckTime < SCRIBBLE_TARGET_INTERVAL_MS) return;
     _lastScribbleTargetCheckTime = now;
     const prevTargets = state.scribbleTargets;
-    const newTargets = findStrokesIntersectingScribble(pts, pageData);
+    const newTargets = findStrokesIntersectingScribble(pts, pageData, physScale);
     if (newTargets.length !== prevTargets.length) {
       const combined = new Set([...prevTargets, ...newTargets]);
       const dirtyRect = _computeStrokesDirtyRect(Array.from(combined));
@@ -291,8 +306,11 @@ function pointToSegmentDistSq(px, py, ax, ay, bx, by) {
   return ex * ex + ey * ey;
 }
 
-function findStrokesIntersectingScribble(scribblePoints, pageData) {
+function findStrokesIntersectingScribble(scribblePoints, pageData, physScale = 1.0) {
   if (scribblePoints.length === 0 || pageData.strokes.length === 0) return [];
+
+  const effHitRadius = Math.max(3.5, Math.min(12, SCRIBBLE_HIT_RADIUS / Math.max(0.5, physScale)));
+  const effBboxPad = Math.max(SCRIBBLE_BBOX_PAD, effHitRadius + 10);
 
   let sbMinX = Infinity, sbMaxX = -Infinity, sbMinY = Infinity, sbMaxY = -Infinity;
   for (let i = 0; i < scribblePoints.length; i++) {
@@ -300,8 +318,8 @@ function findStrokesIntersectingScribble(scribblePoints, pageData) {
     if (p.x < sbMinX) sbMinX = p.x; if (p.x > sbMaxX) sbMaxX = p.x;
     if (p.y < sbMinY) sbMinY = p.y; if (p.y > sbMaxY) sbMaxY = p.y;
   }
-  sbMinX -= SCRIBBLE_BBOX_PAD; sbMaxX += SCRIBBLE_BBOX_PAD;
-  sbMinY -= SCRIBBLE_BBOX_PAD; sbMaxY += SCRIBBLE_BBOX_PAD;
+  sbMinX -= effBboxPad; sbMaxX += effBboxPad;
+  sbMinY -= effBboxPad; sbMaxY += effBboxPad;
 
   const segCount = Math.max(0, scribblePoints.length - 1);
   const segAX = new Float64Array(segCount);
@@ -326,7 +344,7 @@ function findStrokesIntersectingScribble(scribblePoints, pageData) {
   const candidateIndices = querySpatialIndicesForRect(
     pageData,
     { minX: sbMinX, maxX: sbMaxX, minY: sbMinY, maxY: sbMaxY },
-    SCRIBBLE_BBOX_PAD + 32
+    effBboxPad + 32
   );
   const targets = [];
   for (let k = 0; k < candidateIndices.length; k++) {
@@ -337,7 +355,7 @@ function findStrokesIntersectingScribble(scribblePoints, pageData) {
     if (raw.maxX < sbMinX || raw.minX > sbMaxX || raw.maxY < sbMinY || raw.minY > sbMaxY) continue;
 
     const strokeR = getStrokeBaseSize(stroke) * SCRIBBLE_STROKE_WEIGHT;
-    const threshold = SCRIBBLE_HIT_RADIUS + strokeR;
+    const threshold = effHitRadius + strokeR;
     const thresholdSq = threshold * threshold;
 
     let hit = false;
@@ -362,8 +380,18 @@ function findStrokesIntersectingScribble(scribblePoints, pageData) {
 
 export function finalizeScribble(pageData) {
   if (!state.scribbleMode) return false;
+  const scale = (Number.isFinite(state.currentStroke?.captureScale) && state.currentStroke.captureScale > 0)
+    ? state.currentStroke.captureScale
+    : (viewport.scale || 1.0);
+  const physScale = resolveRecognitionPhysScale({
+    scale,
+    platform: state.platform?.family || 'desktop',
+    physicalDensityRatio: state.platform?.physicalDensityRatio ?? null
+  });
   const targets = findStrokesIntersectingScribble(
-    state.currentStroke ? state.currentStroke.points : [], pageData
+    state.currentStroke ? state.currentStroke.points : [],
+    pageData,
+    physScale
   );
   const prevTargets = Array.isArray(state.scribbleTargets) ? state.scribbleTargets : [];
   const affected = new Set([...prevTargets, ...targets]);

@@ -257,12 +257,18 @@ export function beginInkStroke(point, pageData = null, rawEvent = null) {
     ? normalizeCurveTension(state.settings?.curveTension)
     : undefined;
 
+  const supportsOverlap = state.activeTool === 'pencil' || state.activeTool === 'highlighter';
+  const cumulativeOverlap = supportsOverlap
+    ? (state.cumulativeOverlap == null ? (state.activeTool === 'pencil') : Boolean(state.cumulativeOverlap))
+    : false;
+
   state.currentStroke = {
     tool: state.activeTool,
     color: state.currentColor,
     size: state.strokeWidth,
     opacity: state.currentOpacity != null ? state.currentOpacity : 1.0,
     style: state.currentStyle || 'solid',
+    ...(cumulativeOverlap ? { cumulativeOverlap: true } : {}),
     stabilization: state.stabilization,
     lazyString: !!state.lazyString,
     pressureSmoothing: state.pressureSmoothing ?? 0,
@@ -367,6 +373,7 @@ export function beginInkStroke(point, pageData = null, rawEvent = null) {
   if (pageData && pageData.overlayCtx) {
     const stroke = state.currentStroke;
     const opacity = stroke.opacity != null ? stroke.opacity : 1.0;
+    const isCumulHl = stroke.tool === 'highlighter' && !!stroke.cumulativeOverlap;
     const inkDark = isPaperDark(state.isDarkMode, state.paperColor);
     const hdLive = (pageData._hdCtx && pageData._hdRegion && isPointInsideHdRegion(point, pageData._hdRegion, -2))
       ? acquireHdLiveSurface(pageData)
@@ -374,13 +381,13 @@ export function beginInkStroke(point, pageData = null, rawEvent = null) {
 
     if (hdLive && hdLive.ctx && hdLive.canvas) {
       stroke._useHdLive = true;
-      hdLive.canvas.style.opacity = opacity < 1.0 ? String(opacity) : '';
+      hdLive.canvas.style.opacity = (!isCumulHl && opacity < 1.0) ? String(opacity) : '';
       hdLive.canvas.style.mixBlendMode = stroke.tool === 'highlighter'
         ? (state.isDarkMode ? 'screen' : 'multiply')
         : '';
       renderStrokeDot(hdLive.ctx, hdLive.region.dpr, stroke, inkDark, {
-        applyHighlighterComposite: false,
-        applyOpacity: false,
+        applyHighlighterComposite: isCumulHl,
+        applyOpacity: isCumulHl,
         offsetX: hdLive.region.x,
         offsetY: hdLive.region.y
       });
@@ -389,15 +396,15 @@ export function beginInkStroke(point, pageData = null, rawEvent = null) {
       stroke._useHdLive = false;
       const oc = pageData.overlayCanvas;
       if (oc) {
-        oc.style.opacity = opacity < 1.0 ? String(opacity) : '';
+        oc.style.opacity = (!isCumulHl && opacity < 1.0) ? String(opacity) : '';
         oc.style.mixBlendMode = stroke.tool === 'highlighter'
           ? (state.isDarkMode ? 'screen' : 'multiply')
           : '';
       }
       const overlayDpr = pageData.overlayDpr || pageData.dpr || 1;
       renderStrokeDot(pageData.overlayCtx, overlayDpr, stroke, inkDark, {
-        applyHighlighterComposite: false,
-        applyOpacity: false
+        applyHighlighterComposite: isCumulHl,
+        applyOpacity: isCumulHl
       });
       markOverlayDirty(pageData);
       trackOverlayDirtyPoints(stroke, stroke.points, { target: 'overlay' });

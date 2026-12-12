@@ -18,16 +18,16 @@ import {
   shouldCaptureStylusPointerUpEndpoint
 } from './stroke-cleaners.js';
 
-export function cleanIosReleasePoints(rawPoints, tailTrimRadius = 6.5) {
-  return cleanStylusReleasePoints(rawPoints, tailTrimRadius);
+export function cleanIosReleasePoints(rawPoints, tailTrimRadius = 6.5, opts = null) {
+  return cleanStylusReleasePoints(rawPoints, tailTrimRadius, opts);
 }
 
-export function cleanIosShapePoints(rawPoints, tailTrimRadius = 10.5) {
-  return cleanStylusShapePoints(rawPoints, tailTrimRadius);
+export function cleanIosShapePoints(rawPoints, tailTrimRadius = 10.5, opts = null) {
+  return cleanStylusShapePoints(rawPoints, tailTrimRadius, opts);
 }
 
-export function cleanIosLinePoints(rawPoints, tailTrimRadius = 7.5) {
-  return cleanStylusLinePoints(rawPoints, tailTrimRadius);
+export function cleanIosLinePoints(rawPoints, tailTrimRadius = 7.5, opts = null) {
+  return cleanStylusLinePoints(rawPoints, tailTrimRadius, opts);
 }
 
 export const iosProfile = Object.freeze({

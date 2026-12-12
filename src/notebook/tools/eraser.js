@@ -197,6 +197,7 @@ function cloneStrokeSegment(stroke, points) {
       : {}),
     ...(stroke.isShape !== undefined ? { isShape: stroke.isShape } : {}),
     ...(stroke.postBaked ? { postBaked: true } : {}),
+    ...(stroke.cumulativeOverlap ? { cumulativeOverlap: true } : {}),
     ...(stroke.inkParams ? { inkParams: cloneInkParams(stroke.inkParams) } : {}),
     points
   };

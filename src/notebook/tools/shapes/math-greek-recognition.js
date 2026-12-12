@@ -8,6 +8,11 @@
  */
 
 import { distSqPointToSegment } from './arrow-recognition.js';
+import {
+  resolveRecognitionPhysScale,
+  scalePointsToRecognitionSpace,
+  unscalePointsFromRecognitionSpace
+} from './recognition-scale.js';
 
 const TEMPLATE_SAMPLES = 48;
 
@@ -1586,7 +1591,7 @@ function fitSquareBracketScore(pts, metrics, side) {
   return Math.sqrt(sumSq / pts.length) / Math.max(metrics.diag, 1);
 }
 
-export function matchSummationOrUpperSigma(pts) {
+function _matchSummationOrUpperSigmaCore(pts) {
   const m = computeMetrics(pts);
   if (m.h < 22 || m.w < 12) return null;
   const aspect = m.w / Math.max(m.h, 1);
@@ -1676,12 +1681,25 @@ export function matchSummationOrUpperSigma(pts) {
   };
 }
 
-export function recognizeMathSymbolSingleStroke(pts) {
+export function matchSummationOrUpperSigma(rawPts, opts = {}) {
+  if (!Array.isArray(rawPts) || rawPts.length < 2) return null;
+  const physScale = resolveRecognitionPhysScale(opts);
+  const needScale = Math.abs(physScale - 1.0) >= 1e-4;
+  const pts = needScale ? scalePointsToRecognitionSpace(rawPts, physScale) : rawPts;
+  const res = _matchSummationOrUpperSigmaCore(pts);
+  if (!res || !needScale) return res;
+  return {
+    ...res,
+    points: unscalePointsFromRecognitionSpace(res.points, physScale)
+  };
+}
+
+function _recognizeMathSymbolSingleStrokeCore(pts) {
   if (!Array.isArray(pts) || pts.length < 6) return null;
   const m = computeMetrics(pts);
 
   // 1. Sommatoria ∑ (controlla prima delle parentesi)
-  const sumMatch = matchSummationOrUpperSigma(pts);
+  const sumMatch = _matchSummationOrUpperSigmaCore(pts);
   if (sumMatch) return sumMatch;
 
   // 2. Parentesi (), [], {} — alte e sottili, verticali, aperte tra cima e fondo
@@ -1776,6 +1794,19 @@ export function recognizeMathSymbolSingleStroke(pts) {
   return candidates[0];
 }
 
+export function recognizeMathSymbolSingleStroke(rawPts, opts = {}) {
+  if (!Array.isArray(rawPts) || rawPts.length < 6) return null;
+  const physScale = resolveRecognitionPhysScale(opts);
+  const needScale = Math.abs(physScale - 1.0) >= 1e-4;
+  const pts = needScale ? scalePointsToRecognitionSpace(rawPts, physScale) : rawPts;
+  const res = _recognizeMathSymbolSingleStrokeCore(pts);
+  if (!res || !needScale) return res;
+  return {
+    ...res,
+    points: unscalePointsFromRecognitionSpace(res.points, physScale)
+  };
+}
+
 // ------------------------------------------------------------
 // Riconoscitori lettere greche a 1 tratto
 // ------------------------------------------------------------
@@ -1799,7 +1830,7 @@ function _bestDistractorScore(normUser, normRev) {
   return best;
 }
 
-export function recognizeGreekSingleStroke(pts) {
+function _recognizeGreekSingleStrokeCore(pts) {
   if (!Array.isArray(pts) || pts.length < 6) return null;
   const m = computeMetrics(pts);
   if (m.diag < 14 || m.diag > 280) return null;
@@ -2216,6 +2247,19 @@ export function recognizeGreekSingleStroke(pts) {
   return best;
 }
 
+export function recognizeGreekSingleStroke(rawPts, opts = {}) {
+  if (!Array.isArray(rawPts) || rawPts.length < 6) return null;
+  const physScale = resolveRecognitionPhysScale(opts);
+  const needScale = Math.abs(physScale - 1.0) >= 1e-4;
+  const pts = needScale ? scalePointsToRecognitionSpace(rawPts, physScale) : rawPts;
+  const res = _recognizeGreekSingleStrokeCore(pts);
+  if (!res || !needScale) return res;
+  return {
+    ...res,
+    points: unscalePointsFromRecognitionSpace(res.points, physScale)
+  };
+}
+
 // ------------------------------------------------------------
 // Riconoscimento lettere greche multi-tratto (θ, φ, ψ, π, λ)
 // ------------------------------------------------------------
@@ -2492,7 +2536,7 @@ function _matchBetaTwoStroke(stemBar, bellies) {
   return { stemPoints, bellyPoints };
 }
 
-export function recognizeGreekMultiStroke(newPts, existingStrokes) {
+function _recognizeGreekMultiStrokeCore(newPts, existingStrokes) {
   if (!Array.isArray(newPts) || !Array.isArray(existingStrokes) || existingStrokes.length === 0) {
     return null;
   }
@@ -2761,4 +2805,35 @@ export function recognizeGreekMultiStroke(newPts, existingStrokes) {
   }
 
   return null;
+}
+
+export function recognizeGreekMultiStroke(newPts, existingStrokes, opts = {}) {
+  if (!Array.isArray(newPts) || !Array.isArray(existingStrokes) || existingStrokes.length === 0) {
+    return null;
+  }
+  const physScale = resolveRecognitionPhysScale(opts);
+  const needScale = Math.abs(physScale - 1.0) >= 1e-4;
+  if (!needScale) {
+    return _recognizeGreekMultiStrokeCore(newPts, existingStrokes);
+  }
+  const lookbackStart = Math.max(0, existingStrokes.length - 3);
+  const scaledNewPts = scalePointsToRecognitionSpace(newPts, physScale);
+  const scaledSlice = existingStrokes.slice(lookbackStart).map(s => (
+    s && Array.isArray(s.points)
+      ? { ...s, points: scalePointsToRecognitionSpace(s.points, physScale) }
+      : s
+  ));
+  const res = _recognizeGreekMultiStrokeCore(scaledNewPts, scaledSlice);
+  if (!res) return null;
+  return {
+    ...res,
+    updates: Array.isArray(res.updates)
+      ? res.updates.map(upd => ({
+          ...upd,
+          strokeIndex: lookbackStart + upd.strokeIndex,
+          points: unscalePointsFromRecognitionSpace(upd.points, physScale)
+        }))
+      : [],
+    points: unscalePointsFromRecognitionSpace(res.points, physScale)
+  };
 }

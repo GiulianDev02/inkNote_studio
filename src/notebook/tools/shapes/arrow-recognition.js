@@ -7,6 +7,14 @@
  *   2. Freccia in 1 tratto continuo: asta dritta + doppia aletta finale.
  */
 
+import {
+  resolveRecognitionPhysScale,
+  scalePointToRecognitionSpace,
+  scalePointsToRecognitionSpace,
+  unscalePointFromRecognitionSpace,
+  unscalePointsFromRecognitionSpace
+} from './recognition-scale.js';
+
 function _getVisibleStrokePoints(stroke) {
   if (!stroke || !Array.isArray(stroke.points)) return { points: null, isPreSmoothed: false };
   const rawPts = stroke.points;
@@ -295,7 +303,7 @@ function _isSmoothCurvedShaft(points) {
  * Verifica che uno stroke esistente sia una linea dritta valida (o, se `allowCurved`,
  * una curva continua senza spigoli/occhielli) da usare come asta freccia.
  */
-export function analyzeArrowShaftCandidate(points, {
+function _analyzeArrowShaftCandidateCore(points, {
   minLength = 42,
   maxRmsBase = 4.5,
   maxRmsFactor = 0.038,
@@ -380,6 +388,30 @@ export function analyzeArrowShaftCandidate(points, {
   };
 }
 
+export function analyzeArrowShaftCandidate(points, opts = {}) {
+  const physScale = resolveRecognitionPhysScale(opts);
+  const needScale = Math.abs(physScale - 1.0) >= 1e-4;
+  const scaledPts = needScale ? scalePointsToRecognitionSpace(points, physScale) : points;
+  const res = _analyzeArrowShaftCandidateCore(scaledPts, opts);
+  if (!res || !needScale) return res;
+  const inv = 1 / physScale;
+  return {
+    ...res,
+    chordLen: res.chordLen * inv,
+    pathLen: res.pathLen * inv,
+    first: unscalePointFromRecognitionSpace(res.first, physScale),
+    last: unscalePointFromRecognitionSpace(res.last, physScale),
+    endpoints: res.endpoints.map(ep => ({
+      ...ep,
+      end: unscalePointFromRecognitionSpace(ep.end, physScale),
+      tail: unscalePointFromRecognitionSpace(ep.tail, physScale),
+      ...(Array.isArray(ep.smoothedPoints)
+        ? { smoothedPoints: unscalePointsFromRecognitionSpace(ep.smoothedPoints, physScale) }
+        : {})
+    }))
+  };
+}
+
 /**
  * Verifica che uno stroke esistente sia una linea dritta valida come asta freccia.
  * Esclude lettere curve ("d", "u", "o", "c") e tratti troppo corti.
@@ -388,22 +420,24 @@ export function analyzeStraightShaftCandidate(points, {
   minLength = 42,
   maxRmsBase = 3.5,
   maxRmsFactor = 0.032,
-  minPathRatio = 0.92
+  minPathRatio = 0.92,
+  scale = 1.0,
+  platform = 'desktop',
+  physicalDensityRatio = null
 } = {}) {
   return analyzeArrowShaftCandidate(points, {
     minLength,
     maxRmsBase,
     maxRmsFactor,
     minPathRatio,
-    allowCurved: false
+    allowCurved: false,
+    scale,
+    platform,
+    physicalDensityRatio
   });
 }
 
-/**
- * Analizza se `tipPoints` ha la geometria di una punta a V (`>`).
- * Ritorna `{ pStart, pEnd, tip, w1, w2, avgWing, bisX, bisY }` o `null`.
- */
-export function parseChevronTip(tipPoints) {
+function _parseChevronTipCore(tipPoints) {
   if (!Array.isArray(tipPoints) || tipPoints.length < 3) return null;
 
   const n = tipPoints.length;
@@ -483,13 +517,34 @@ export function parseChevronTip(tipPoints) {
   };
 }
 
+export function parseChevronTip(tipPoints, opts = {}) {
+  const physScale = resolveRecognitionPhysScale(opts);
+  const needScale = Math.abs(physScale - 1.0) >= 1e-4;
+  const scaledPts = needScale ? scalePointsToRecognitionSpace(tipPoints, physScale) : tipPoints;
+  const res = _parseChevronTipCore(scaledPts);
+  if (!res || !needScale) return res;
+  const inv = 1 / physScale;
+  return {
+    ...res,
+    pStart: unscalePointFromRecognitionSpace(res.pStart, physScale),
+    pEnd: unscalePointFromRecognitionSpace(res.pEnd, physScale),
+    tip: unscalePointFromRecognitionSpace(res.tip, physScale),
+    w1: res.w1 * inv,
+    w2: res.w2 * inv,
+    avgWing: res.avgWing * inv
+  };
+}
+
 /**
  * Analizza se `tipPoints` è una punta `>` allineata all'estremità di un'asta (dritta o curva)
  * in `existingStrokes`. Ritorna `{ shaftIndex, isStraight, target, wingLen }` o `null`.
  */
-export function findArrowTipTarget(tipPoints, existingStrokes) {
+export function findArrowTipTarget(tipPoints, existingStrokes, opts = {}) {
   if (!Array.isArray(existingStrokes) || existingStrokes.length === 0) return null;
-  const chevron = parseChevronTip(tipPoints);
+  const physScale = resolveRecognitionPhysScale(opts);
+  const needScale = Math.abs(physScale - 1.0) >= 1e-4;
+  const scaledTipPoints = needScale ? scalePointsToRecognitionSpace(tipPoints, physScale) : tipPoints;
+  const chevron = _parseChevronTipCore(scaledTipPoints);
   if (!chevron) return null;
 
   const { pStart, pEnd, tip, avgWing, bisX, bisY } = chevron;
@@ -507,12 +562,12 @@ export function findArrowTipTarget(tipPoints, existingStrokes) {
 
   for (let i = existingStrokes.length - 1; i >= 0; i--) {
     const s = existingStrokes[i];
-    const { points: pts, isPreSmoothed } = _getVisibleStrokePoints(s);
-    if (!Array.isArray(pts) || pts.length < 2) continue;
+    const { points: rawPts, isPreSmoothed } = _getVisibleStrokePoints(s);
+    if (!Array.isArray(rawPts) || rawPts.length < 2) continue;
 
     // Filtro O(1) senza scansione punti: distanza punta dagli estremi e corda minima
-    const first = pts[0];
-    const last = pts[pts.length - 1];
+    const first = needScale ? scalePointToRecognitionSpace(rawPts[0], physScale) : rawPts[0];
+    const last = needScale ? scalePointToRecognitionSpace(rawPts[rawPts.length - 1], physScale) : rawPts[rawPts.length - 1];
     const cdx = last.x - first.x;
     const cdy = last.y - first.y;
     if (cdx * cdx + cdy * cdy < minPreChordSq) continue;
@@ -525,7 +580,8 @@ export function findArrowTipTarget(tipPoints, existingStrokes) {
       continue;
     }
 
-    const shaft = analyzeArrowShaftCandidate(pts, {
+    const pts = needScale ? scalePointsToRecognitionSpace(rawPts, physScale) : rawPts;
+    const shaft = _analyzeArrowShaftCandidateCore(pts, {
       minLength: 30,
       maxRmsBase: 5.0,
       maxRmsFactor: 0.045,
@@ -575,11 +631,22 @@ export function findArrowTipTarget(tipPoints, existingStrokes) {
   if (!bestMatch) return null;
 
   const wingLen = Math.max(9, Math.min(48, avgWing));
+  const rawTarget = bestMatch.target;
+  const target = needScale
+    ? {
+        ...rawTarget,
+        end: unscalePointFromRecognitionSpace(rawTarget.end, physScale),
+        tail: unscalePointFromRecognitionSpace(rawTarget.tail, physScale),
+        ...(Array.isArray(rawTarget.smoothedPoints)
+          ? { smoothedPoints: unscalePointsFromRecognitionSpace(rawTarget.smoothedPoints, physScale) }
+          : {})
+      }
+    : rawTarget;
   return {
     shaftIndex: bestMatch.shaftIndex,
     isStraight: bestMatch.isStraight,
-    target: bestMatch.target,
-    wingLen
+    target,
+    wingLen: needScale ? (wingLen / physScale) : wingLen
   };
 }
 
@@ -613,9 +680,12 @@ function _parseSingleWingBar(pts) {
  *   asta (dritta o curva) + aletta 1 + aletta 2 vicino alla stessa estremità dell'asta.
  * Ritorna `{ shaftIndex, wing1Index, isStraight, target, wingLen }` o `null`.
  */
-export function findThreeStrokeArrowTarget(newWingPoints, existingStrokes) {
+export function findThreeStrokeArrowTarget(newWingPoints, existingStrokes, opts = {}) {
   if (!Array.isArray(existingStrokes) || existingStrokes.length < 2) return null;
-  const wingNew = _parseSingleWingBar(newWingPoints);
+  const physScale = resolveRecognitionPhysScale(opts);
+  const needScale = Math.abs(physScale - 1.0) >= 1e-4;
+  const scaledNewWing = needScale ? scalePointsToRecognitionSpace(newWingPoints, physScale) : newWingPoints;
+  const wingNew = _parseSingleWingBar(scaledNewWing);
   if (!wingNew) return null;
 
   const startScan = Math.max(0, existingStrokes.length - 12);
@@ -630,11 +700,27 @@ export function findThreeStrokeArrowTarget(newWingPoints, existingStrokes) {
       : { tip: wing.p1, outer: wing.p0, tipDist: Math.sqrt(d1Sq), outerDist: Math.sqrt(d0Sq), len: wing.len };
   };
 
+  const scaledWindow = new Map();
+  const getScaledStroke = (idx) => {
+    let entry = scaledWindow.get(idx);
+    if (!entry) {
+      const vis = _getVisibleStrokePoints(existingStrokes[idx]);
+      entry = {
+        points: (needScale && Array.isArray(vis.points))
+          ? scalePointsToRecognitionSpace(vis.points, physScale)
+          : vis.points,
+        isPreSmoothed: vis.isPreSmoothed
+      };
+      scaledWindow.set(idx, entry);
+    }
+    return entry;
+  };
+
   for (let sIdx = existingStrokes.length - 1; sIdx >= startScan; sIdx--) {
-    const { points: shaftPts, isPreSmoothed } = _getVisibleStrokePoints(existingStrokes[sIdx]);
+    const { points: shaftPts, isPreSmoothed } = getScaledStroke(sIdx);
     if (!Array.isArray(shaftPts) || shaftPts.length < 2) continue;
 
-    const shaft = analyzeArrowShaftCandidate(shaftPts, {
+    const shaft = _analyzeArrowShaftCandidateCore(shaftPts, {
       minLength: 30,
       maxRmsBase: 5.0,
       maxRmsFactor: 0.045,
@@ -658,7 +744,7 @@ export function findThreeStrokeArrowTarget(newWingPoints, existingStrokes) {
 
       for (let wIdx = existingStrokes.length - 1; wIdx >= startScan; wIdx--) {
         if (wIdx === sIdx) continue;
-        const { points: oldWingPts } = _getVisibleStrokePoints(existingStrokes[wIdx]);
+        const { points: oldWingPts } = getScaledStroke(wIdx);
         const wingOld = _parseSingleWingBar(oldWingPts);
         if (!wingOld) continue;
 
@@ -709,7 +795,20 @@ export function findThreeStrokeArrowTarget(newWingPoints, existingStrokes) {
     }
   }
 
-  return bestMatch;
+  if (!bestMatch || !needScale) return bestMatch;
+  const rawTarget = bestMatch.target;
+  return {
+    ...bestMatch,
+    target: {
+      ...rawTarget,
+      end: unscalePointFromRecognitionSpace(rawTarget.end, physScale),
+      tail: unscalePointFromRecognitionSpace(rawTarget.tail, physScale),
+      ...(Array.isArray(rawTarget.smoothedPoints)
+        ? { smoothedPoints: unscalePointsFromRecognitionSpace(rawTarget.smoothedPoints, physScale) }
+        : {})
+    },
+    wingLen: bestMatch.wingLen / physScale
+  };
 }
 
 /**
@@ -717,9 +816,12 @@ export function findThreeStrokeArrowTarget(newWingPoints, existingStrokes) {
  * due linee parallele esistenti + punta `>` all'estremità.
  * Ritorna `{ barAIndex, barBIndex, barA, barB, chevron }` o `null`.
  */
-export function findImplicationArrowTarget(tipPoints, existingStrokes) {
+export function findImplicationArrowTarget(tipPoints, existingStrokes, opts = {}) {
   if (!Array.isArray(existingStrokes) || existingStrokes.length < 2) return null;
-  const chevron = parseChevronTip(tipPoints);
+  const physScale = resolveRecognitionPhysScale(opts);
+  const needScale = Math.abs(physScale - 1.0) >= 1e-4;
+  const scaledTipPoints = needScale ? scalePointsToRecognitionSpace(tipPoints, physScale) : tipPoints;
+  const chevron = _parseChevronTipCore(scaledTipPoints);
   if (!chevron) return null;
 
   const { pStart, pEnd, tip, avgWing, bisX, bisY } = chevron;
@@ -727,18 +829,21 @@ export function findImplicationArrowTarget(tipPoints, existingStrokes) {
   // Raccogli le aste dritte recenti orientate concordemente con -bis
   const candidates = [];
   const startScan = Math.max(0, existingStrokes.length - 30);
+  const minRawChordSq = (12 / physScale) * (12 / physScale);
   for (let i = existingStrokes.length - 1; i >= startScan; i--) {
     const s = existingStrokes[i];
-    const { points: pts } = _getVisibleStrokePoints(s);
-    if (!Array.isArray(pts) || pts.length < 2) continue;
-    const cdx = pts[pts.length - 1].x - pts[0].x;
-    const cdy = pts[pts.length - 1].y - pts[0].y;
-    if (cdx * cdx + cdy * cdy < 12 * 12) continue;
-    const shaft = analyzeStraightShaftCandidate(pts, {
+    const { points: rawPts } = _getVisibleStrokePoints(s);
+    if (!Array.isArray(rawPts) || rawPts.length < 2) continue;
+    const cdx = rawPts[rawPts.length - 1].x - rawPts[0].x;
+    const cdy = rawPts[rawPts.length - 1].y - rawPts[0].y;
+    if (cdx * cdx + cdy * cdy < minRawChordSq) continue;
+    const pts = needScale ? scalePointsToRecognitionSpace(rawPts, physScale) : rawPts;
+    const shaft = _analyzeArrowShaftCandidateCore(pts, {
       minLength: 12,
       maxRmsBase: 4.5,
       maxRmsFactor: 0.06,
-      minPathRatio: 0.86
+      minPathRatio: 0.86,
+      allowCurved: false
     });
     if (!shaft) continue;
 
@@ -848,15 +953,49 @@ export function findImplicationArrowTarget(tipPoints, existingStrokes) {
     }
   }
 
-  return bestMatch;
+  if (!bestMatch || !needScale) return bestMatch;
+  const inv = 1 / physScale;
+  return {
+    barAIndex: bestMatch.barAIndex,
+    barBIndex: bestMatch.barBIndex,
+    barA: {
+      ...bestMatch.barA,
+      chordLen: bestMatch.barA.chordLen * inv,
+      tail: unscalePointFromRecognitionSpace(bestMatch.barA.tail, physScale),
+      end: unscalePointFromRecognitionSpace(bestMatch.barA.end, physScale)
+    },
+    barB: {
+      ...bestMatch.barB,
+      chordLen: bestMatch.barB.chordLen * inv,
+      tail: unscalePointFromRecognitionSpace(bestMatch.barB.tail, physScale),
+      end: unscalePointFromRecognitionSpace(bestMatch.barB.end, physScale)
+    },
+    chevron: {
+      ...bestMatch.chevron,
+      pStart: unscalePointFromRecognitionSpace(bestMatch.chevron.pStart, physScale),
+      pEnd: unscalePointFromRecognitionSpace(bestMatch.chevron.pEnd, physScale),
+      tip: unscalePointFromRecognitionSpace(bestMatch.chevron.tip, physScale),
+      w1: bestMatch.chevron.w1 * inv,
+      w2: bestMatch.chevron.w2 * inv,
+      avgWing: bestMatch.chevron.avgWing * inv
+    }
+  };
 }
 
 /**
  * Costruisce la geometria pulita di `⇒` (2 barre parallele che terminano
  * esattamente sulle alette della punta `>`).
  */
-export function buildImplicationArrowGeometry(match, { snapAxis = true } = {}) {
+export function buildImplicationArrowGeometry(match, { snapAxis = true, ...opts } = {}) {
+  const physScale = resolveRecognitionPhysScale(opts);
+  const needScale = Math.abs(physScale - 1.0) >= 1e-4;
   const { barA, barB, chevron } = match;
+  const tailA = needScale ? scalePointToRecognitionSpace(barA.tail, physScale) : barA.tail;
+  const endA = needScale ? scalePointToRecognitionSpace(barA.end, physScale) : barA.end;
+  const tailB = needScale ? scalePointToRecognitionSpace(barB.tail, physScale) : barB.tail;
+  const endB = needScale ? scalePointToRecognitionSpace(barB.end, physScale) : barB.end;
+  const chevTip = needScale ? scalePointToRecognitionSpace(chevron.tip, physScale) : chevron.tip;
+  const chevAvgWing = needScale ? chevron.avgWing * physScale : chevron.avgWing;
 
   const sumDx = barA.dirX + barB.dirX;
   const sumDy = barA.dirY + barB.dirY;
@@ -881,8 +1020,8 @@ export function buildImplicationArrowGeometry(match, { snapAxis = true } = {}) {
   const projAlong = (p) => p.x * ux + p.y * uy;
   const projNormal = (p) => p.x * nx + p.y * ny;
 
-  const nA = (projNormal(barA.tail) + projNormal(barA.end)) * 0.5;
-  const nB = (projNormal(barB.tail) + projNormal(barB.end)) * 0.5;
+  const nA = (projNormal(tailA) + projNormal(endA)) * 0.5;
+  const nB = (projNormal(tailB) + projNormal(endB)) * 0.5;
   const midN = (nA + nB) * 0.5;
   const rawSep = Math.abs(nB - nA);
   const cleanSep = Math.max(5.5, Math.min(24, rawSep));
@@ -892,23 +1031,26 @@ export function buildImplicationArrowGeometry(match, { snapAxis = true } = {}) {
   const tanHalf = Math.tan(halfAngle);
   const sinHalf = Math.sin(halfAngle);
 
-  const tailAlong = (projAlong(barA.tail) + projAlong(barB.tail)) * 0.5;
-  const avgEndAlong = (projAlong(barA.end) + projAlong(barB.end)) * 0.5;
-  const rawTipAlong = Math.max(projAlong(chevron.tip), avgEndAlong + 3);
+  const tailAlong = (projAlong(tailA) + projAlong(tailB)) * 0.5;
+  const avgEndAlong = (projAlong(endA) + projAlong(endB)) * 0.5;
+  const rawTipAlong = Math.max(projAlong(chevTip), avgEndAlong + 3);
   const minTipAlong = tailAlong + 12 + halfSep / tanHalf;
   const tipAlong = Math.max(rawTipAlong, minTipAlong);
   const barEndAlong = tipAlong - halfSep / tanHalf;
 
-  const toPoint = (along, normal) => ({
-    x: ux * along + nx * normal,
-    y: uy * along + ny * normal
-  });
+  const toPoint = (along, normal) => {
+    const pt = {
+      x: ux * along + nx * normal,
+      y: uy * along + ny * normal
+    };
+    return needScale ? unscalePointFromRecognitionSpace(pt, physScale) : pt;
+  };
 
   const bar1Sign = nA >= nB ? 1 : -1;
   const bar2Sign = -bar1Sign;
 
   const tip = toPoint(tipAlong, midN);
-  const wingLen = Math.max(10, Math.min(48, Math.max(chevron.avgWing, halfSep / sinHalf + 4)));
+  const wingLen = Math.max(10, Math.min(48, Math.max(chevAvgWing, halfSep / sinHalf + 4)));
 
   return {
     barAEndpoints: [toPoint(tailAlong, midN + bar1Sign * halfSep), toPoint(barEndAlong, midN + bar1Sign * halfSep)],
@@ -916,7 +1058,7 @@ export function buildImplicationArrowGeometry(match, { snapAxis = true } = {}) {
     tip,
     dirX: ux,
     dirY: uy,
-    wingLen,
+    wingLen: needScale ? (wingLen / physScale) : wingLen,
     halfAngleDeg: 36
   };
 }
@@ -927,7 +1069,7 @@ function _evaluateSingleStrokeTipIdx(pts, tipIdx) {
   const tail = pts[0];
   const rawTip = pts[tipIdx];
   const shaftSlice = pts.slice(0, tipIdx + 1);
-  const shaftAnalysis = analyzeArrowShaftCandidate(shaftSlice, {
+  const shaftAnalysis = _analyzeArrowShaftCandidateCore(shaftSlice, {
     minLength: 32,
     maxRmsBase: 5.0,
     maxRmsFactor: 0.045,
@@ -992,8 +1134,11 @@ function _evaluateSingleStrokeTipIdx(pts, tipIdx) {
  * (asta dritta da raddrizzare OPPURE coda curva da regolarizzare + 2 alette finali).
  * Ritorna `{ tail, rawTip, isStraight, dirX, dirY, smoothedShaft, minAlong, avgSide }` o `null`.
  */
-export function analyzeSingleStrokeArrow(pts) {
-  if (!Array.isArray(pts) || pts.length < 7) return null;
+export function analyzeSingleStrokeArrow(rawPts, opts = {}) {
+  if (!Array.isArray(rawPts) || rawPts.length < 7) return null;
+  const physScale = resolveRecognitionPhysScale(opts);
+  const needScale = Math.abs(physScale - 1.0) >= 1e-4;
+  const pts = needScale ? scalePointsToRecognitionSpace(rawPts, physScale) : rawPts;
   const n = pts.length;
 
   const tail = pts[0];
@@ -1027,41 +1172,51 @@ export function analyzeSingleStrokeArrow(pts) {
     }
   }
 
+  let match = null;
   if (tipIdx >= 3 && tipIdx <= n - 4) {
-    const primary = _evaluateSingleStrokeTipIdx(pts, tipIdx);
-    if (primary) return primary;
+    match = _evaluateSingleStrokeTipIdx(pts, tipIdx);
   }
-
-  if (globalMaxIdx >= 3 && globalMaxIdx !== tipIdx) {
-    const atMax = _evaluateSingleStrokeTipIdx(pts, globalMaxIdx);
-    if (atMax) return atMax;
+  if (!match && globalMaxIdx >= 3 && globalMaxIdx !== tipIdx) {
+    match = _evaluateSingleStrokeTipIdx(pts, globalMaxIdx);
   }
-
-  // Fallback per code curve (es. arco ad U) dove l'inversione netta alla punta
-  // non coincide esattamente con la massima distanza dall'origine
-  const minTurnIdx = Math.max(3, Math.floor(n * 0.40));
-  let bestTurnIdx = -1;
-  let minTurnDot = 0.25;
-  for (let i = minTurnIdx; i <= n - 4; i++) {
-    const pPrev = pts[Math.max(0, i - 2)];
-    const pCurr = pts[i];
-    const pNext = pts[Math.min(n - 1, i + 2)];
-    const v1x = pCurr.x - pPrev.x;
-    const v1y = pCurr.y - pPrev.y;
-    const v2x = pNext.x - pCurr.x;
-    const v2y = pNext.y - pCurr.y;
-    const l1 = Math.hypot(v1x, v1y);
-    const l2 = Math.hypot(v2x, v2y);
-    if (l1 < 2 || l2 < 2) continue;
-    const dot = (v1x * v2x + v1y * v2y) / (l1 * l2);
-    if (dot < minTurnDot) {
-      minTurnDot = dot;
-      bestTurnIdx = i;
+  if (!match) {
+    // Fallback per code curve (es. arco ad U) dove l'inversione netta alla punta
+    // non coincide esattamente con la massima distanza dall'origine
+    const minTurnIdx = Math.max(3, Math.floor(n * 0.40));
+    let bestTurnIdx = -1;
+    let minTurnDot = 0.25;
+    for (let i = minTurnIdx; i <= n - 4; i++) {
+      const pPrev = pts[Math.max(0, i - 2)];
+      const pCurr = pts[i];
+      const pNext = pts[Math.min(n - 1, i + 2)];
+      const v1x = pCurr.x - pPrev.x;
+      const v1y = pCurr.y - pPrev.y;
+      const v2x = pNext.x - pCurr.x;
+      const v2y = pNext.y - pCurr.y;
+      const l1 = Math.hypot(v1x, v1y);
+      const l2 = Math.hypot(v2x, v2y);
+      if (l1 < 2 || l2 < 2) continue;
+      const dot = (v1x * v2x + v1y * v2y) / (l1 * l2);
+      if (dot < minTurnDot) {
+        minTurnDot = dot;
+        bestTurnIdx = i;
+      }
+    }
+    if (bestTurnIdx >= 3 && bestTurnIdx !== tipIdx && bestTurnIdx !== globalMaxIdx) {
+      match = _evaluateSingleStrokeTipIdx(pts, bestTurnIdx);
     }
   }
-  if (bestTurnIdx >= 3 && bestTurnIdx !== tipIdx && bestTurnIdx !== globalMaxIdx) {
-    return _evaluateSingleStrokeTipIdx(pts, bestTurnIdx);
-  }
 
-  return null;
+  if (!match || !needScale) return match;
+  const inv = 1 / physScale;
+  return {
+    ...match,
+    tail: unscalePointFromRecognitionSpace(match.tail, physScale),
+    rawTip: unscalePointFromRecognitionSpace(match.rawTip, physScale),
+    ...(Array.isArray(match.smoothedShaft)
+      ? { smoothedShaft: unscalePointsFromRecognitionSpace(match.smoothedShaft, physScale) }
+      : {}),
+    minAlong: match.minAlong * inv,
+    avgSide: match.avgSide * inv
+  };
 }

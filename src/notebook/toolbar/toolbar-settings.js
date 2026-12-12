@@ -27,9 +27,9 @@ export const DEFAULT_TOOLBAR_SETTINGS = {
   activeTool: 'marker',
   tools: {
     pen:         { color: '#000000', width: 3, opacity: 1.0, style: 'solid', stabilization: 30, lazyString: false, pressureSmoothing: 0, smoothing: 0, smoothingAlgorithm: DEFAULT_SMOOTHING_ALGORITHM },
-    pencil:      { color: '#000000', width: 3, opacity: 1.0, style: 'solid', stabilization: 30, lazyString: false, pressureSmoothing: 0, smoothing: 0, smoothingAlgorithm: DEFAULT_SMOOTHING_ALGORITHM },
+    pencil:      { color: '#000000', width: 3, opacity: 1.0, style: 'solid', cumulativeOverlap: true, stabilization: 30, lazyString: false, pressureSmoothing: 0, smoothing: 0, smoothingAlgorithm: DEFAULT_SMOOTHING_ALGORITHM },
     marker:      { color: '#000000', width: 3, opacity: 1.0, style: 'solid', stabilization: 30, lazyString: false, pressureSmoothing: 0, smoothing: 0, smoothingAlgorithm: DEFAULT_SMOOTHING_ALGORITHM },
-    highlighter: { color: HIGHLIGHTER_DEFAULT_COLOR, width: 3, opacity: 0.35, style: 'solid', stabilization: 30, lazyString: false, pressureSmoothing: 0, smoothing: 0, smoothingAlgorithm: DEFAULT_SMOOTHING_ALGORITHM }
+    highlighter: { color: HIGHLIGHTER_DEFAULT_COLOR, width: 3, opacity: 0.35, style: 'solid', cumulativeOverlap: false, stabilization: 30, lazyString: false, pressureSmoothing: 0, smoothing: 0, smoothingAlgorithm: DEFAULT_SMOOTHING_ALGORITHM }
   },
   eraserSize: 3,
   eraserMode: 'stroke',
@@ -173,10 +173,15 @@ function _syncRuntime() {
   state.textStyle    = { ..._current.text };
 
   if (conf) {
-    state.currentColor   = conf.color;
-    state.strokeWidth    = conf.width;
-    state.currentOpacity = conf.opacity != null ? conf.opacity : 1.0;
-    state.currentStyle   = conf.style || 'solid';
+    state.currentColor      = conf.color;
+    state.strokeWidth       = conf.width;
+    state.currentOpacity    = conf.opacity != null ? conf.opacity : 1.0;
+    state.currentStyle      = conf.style || 'solid';
+    state.cumulativeOverlap = (_activeTool === 'pencil' || _activeTool === 'highlighter')
+      ? Boolean(conf.cumulativeOverlap)
+      : false;
+  } else {
+    state.cumulativeOverlap = false;
   }
 }
 
@@ -225,6 +230,11 @@ function _normalize(raw) {
         ? Math.max(0.1, Math.min(1.0, t.opacity))
         : _defaultOpacityFor(name),
       style: _normalizeStyle(t.style),
+      ...(name === 'pencil' ? {
+        cumulativeOverlap: typeof rawTool?.cumulativeOverlap === 'boolean'
+          ? rawTool.cumulativeOverlap
+          : DEFAULT_TOOLBAR_SETTINGS.tools.pencil.cumulativeOverlap
+      } : {}),
       stabilization: _clampSmoothing(rawTool?.stabilization, toolStabFallback),
       lazyString: typeof rawTool?.lazyString === 'boolean' ? rawTool.lazyString : legacyLazyString,
       pressureSmoothing: _clampSmoothing(rawTool?.pressureSmoothing, legacyPressureSmoothing),
@@ -245,6 +255,9 @@ function _normalize(raw) {
       ? Math.max(0.1, Math.min(1.0, hl.opacity))
       : _defaultOpacityFor('highlighter'),
     style: _normalizeStyle(hl.style),
+    cumulativeOverlap: typeof rawHl?.cumulativeOverlap === 'boolean'
+      ? rawHl.cumulativeOverlap
+      : DEFAULT_TOOLBAR_SETTINGS.tools.highlighter.cumulativeOverlap,
     stabilization: _clampSmoothing(rawHl?.stabilization, hlStabFallback),
     lazyString: typeof rawHl?.lazyString === 'boolean' ? rawHl.lazyString : legacyLazyString,
     pressureSmoothing: _clampSmoothing(rawHl?.pressureSmoothing, legacyPressureSmoothing),

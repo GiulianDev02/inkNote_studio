@@ -45,8 +45,10 @@ import {
   acquireClearedStrokeScratch,
   drawTaperedSegment,
   fillContinuousInkRibbon,
-  fillContinuousBatchRibbon
+  fillContinuousBatchRibbon,
+  fillConstantWidthRibbonPass
 } from './ink-ribbon.js';
+import { computeCumulativeOverlapPasses } from './overlap-passes.js';
 import {
   computeStrokeSeed as _strokeSeed,
   renderPencilDot as _renderPencilDot,
@@ -279,7 +281,7 @@ function getStrokeStyle(stroke, isDark) {
     fillStyle = stroke.color;
   } else if (stroke.tool === 'pencil') {
     gco = 'source-over';
-    const c = hexToRgbA(getEffectiveColor(stroke.color, isDark), 0.55);
+    const c = hexToRgbA(getEffectiveColor(stroke.color, isDark), 0.78);
     strokeStyle = c; fillStyle = c;
   } else {
     gco = 'source-over';
@@ -668,6 +670,25 @@ export function renderFullStroke(ctx, stroke, forceTargetDark, overrideColor = n
       ctx.beginPath();
       ctx.arc(pts[0].x, pts[0].y, lineWidth / 2, 0, Math.PI * 2);
       ctx.fill();
+    } else if (!opaqueHL && stroke.cumulativeOverlap) {
+      const passes = computeCumulativeOverlapPasses(
+        n,
+        i => jittered[i].x,
+        i => jittered[i].y,
+        () => lineWidth * 0.5
+      );
+      for (let pIdx = 0; pIdx < passes.length; pIdx++) {
+        const pass = passes[pIdx];
+        fillConstantWidthRibbonPass(
+          ctx,
+          jittered,
+          pass.start,
+          pass.end,
+          lineWidth * 0.5,
+          pass.roundStart,
+          pass.roundEnd
+        );
+      }
     } else {
       ctx.beginPath();
       ctx.moveTo(jittered[0].x, jittered[0].y);
@@ -719,25 +740,60 @@ export function renderFullStroke(ctx, stroke, forceTargetDark, overrideColor = n
   const pipeCfg = getInkPipelineConfig();
   const curveOpts = resolveStrokeCurveOpts(stroke, pipeCfg, opts);
 
+  const opaqueStroke = !!(opts && opts.opaqueStroke);
+
   if (stroke.tool === 'pencil' && !overrideColor) {
-    _renderPencilGraphiteStroke(
-      ctx,
-      stroke,
-      renderPts,
-      widths,
-      smoothness,
-      getEffectiveColor(stroke.color, forceTargetDark),
-      opacity,
-      {
-        platformFamily,
-        caps: renderCaps,
-        ...curveOpts
+    const resolved = getEffectiveColor(stroke.color, forceTargetDark);
+    const pencilOpts = {
+      platformFamily,
+      caps: renderCaps,
+      cumulativeOverlap: Boolean(stroke.cumulativeOverlap),
+      ...curveOpts
+    };
+    const effOpacity = opaqueStroke ? 1.0 : opacity;
+    if (effOpacity < 0.999) {
+      let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity, maxW = 1;
+      for (let i = 0; i < rn; i++) {
+        const p = renderPts[i];
+        if (p.x < minX) minX = p.x;
+        if (p.x > maxX) maxX = p.x;
+        if (p.y < minY) minY = p.y;
+        if (p.y > maxY) maxY = p.y;
+        if (widths[i] > maxW) maxW = widths[i];
       }
-    );
+      const pad = Math.ceil(maxW * 1.1 + 8);
+      const tr = typeof ctx.getTransform === 'function' ? ctx.getTransform() : { a: 1, b: 0 };
+      const scale = Math.max(1, Math.min(4, fastHypot(tr.a || 1, tr.b || 0) || 1));
+      const pxMinX = Math.floor((minX - pad) * scale);
+      const pxMinY = Math.floor((minY - pad) * scale);
+      const pxMaxX = Math.ceil((maxX + pad) * scale);
+      const pxMaxY = Math.ceil((maxY + pad) * scale);
+      const pxW = Math.max(1, pxMaxX - pxMinX);
+      const pxH = Math.max(1, pxMaxY - pxMinY);
+      const bx = pxMinX / scale;
+      const by = pxMinY / scale;
+      const bw = pxW / scale;
+      const bh = pxH / scale;
+      const scratchMax = profile.rendering.scratchMaxDim || 2048;
+      const scratch = acquireClearedStrokeScratch(pxW + 4, pxH + 4, scratchMax);
+      if (scratch) {
+        const sctx = scratch.ctx;
+        sctx.save();
+        sctx.setTransform(scale, 0, 0, scale, -pxMinX, -pxMinY);
+        _renderPencilGraphiteStroke(sctx, stroke, renderPts, widths, smoothness, resolved, 1.0, pencilOpts);
+        sctx.restore();
+
+        ctx.save();
+        ctx.globalCompositeOperation = 'source-over';
+        ctx.globalAlpha = effOpacity;
+        ctx.drawImage(scratch.canvas, 0, 0, pxW, pxH, bx, by, bw, bh);
+        ctx.restore();
+        return;
+      }
+    }
+    _renderPencilGraphiteStroke(ctx, stroke, renderPts, widths, smoothness, resolved, effOpacity, pencilOpts);
     return;
   }
-
-  const opaqueStroke = !!(opts && opts.opaqueStroke);
 
   ctx.save();
   if (overrideColor) {
@@ -925,16 +981,42 @@ export function drawIncrementalBatch(ctx, stroke, fromIdx, dpr = 1, offsetX = 0,
     const jittered = getDisplayPoints(stroke);
     const baseSize = getStrokeBaseSize(stroke);
     const lineWidth = Math.max(1 * minFloorScale, baseSize * 4.0);
-    ctx.globalCompositeOperation = 'source-over';
     ctx.strokeStyle = stroke.color;
     ctx.fillStyle = stroke.color;
     ctx.lineCap = 'round';
     ctx.lineJoin = 'round';
     ctx.lineWidth = lineWidth;
-    ctx.beginPath();
-    ctx.moveTo(jittered[firstSegEnd - 1].x, jittered[firstSegEnd - 1].y);
-    for (let i = firstSegEnd; i < n; i++) ctx.lineTo(jittered[i].x, jittered[i].y);
-    ctx.stroke();
+    if (stroke.cumulativeOverlap) {
+      const opacity = stroke.opacity != null ? stroke.opacity : 1.0;
+      ctx.globalCompositeOperation = inkDark ? 'screen' : 'multiply';
+      ctx.globalAlpha = opacity;
+      const startIdx = firstSegEnd - 1;
+      const sliceLen = n - startIdx;
+      const passes = computeCumulativeOverlapPasses(
+        sliceLen,
+        i => jittered[startIdx + i].x,
+        i => jittered[startIdx + i].y,
+        () => lineWidth * 0.5
+      );
+      for (let pIdx = 0; pIdx < passes.length; pIdx++) {
+        const pass = passes[pIdx];
+        fillConstantWidthRibbonPass(
+          ctx,
+          jittered,
+          startIdx + pass.start,
+          startIdx + pass.end,
+          lineWidth * 0.5,
+          startIdx === 0 ? pass.roundStart : (pIdx === 0 ? false : pass.roundStart),
+          pass.roundEnd
+        );
+      }
+    } else {
+      ctx.globalCompositeOperation = 'source-over';
+      ctx.beginPath();
+      ctx.moveTo(jittered[firstSegEnd - 1].x, jittered[firstSegEnd - 1].y);
+      for (let i = firstSegEnd; i < n; i++) ctx.lineTo(jittered[i].x, jittered[i].y);
+      ctx.stroke();
+    }
     ctx.restore();
     return;
   }
@@ -946,16 +1028,34 @@ export function drawIncrementalBatch(ctx, stroke, fromIdx, dpr = 1, offsetX = 0,
   const pipeCfg = getInkPipelineConfig();
   const baseCurveOpts = resolveStrokeCurveOpts(stroke, pipeCfg, opts);
 
+  const profile = stroke?._deviceProfile || getDeviceProfile(state.platform?.family);
+  const minRenderWidth = profile.pressure.minRenderWidthPx * minFloorScale;
+
   if (stroke.tool === 'pencil') {
     const baseWidths = _ensureLiveBaseWidths(stroke, baseSize, inkParams, captureScale, widthScale);
+    const clampedWidths = _ensureBatchPenWidthsCap(n);
+    const clampStart = firstSegEnd === 1 ? 0 : Math.max(0, firstSegEnd - 1);
+    for (let i = clampStart; i < n; i++) {
+      const wVal = baseWidths[i];
+      clampedWidths[i] = wVal > minRenderWidth ? wVal : minRenderWidth;
+    }
     const resolved = getEffectiveColor(stroke.color, inkDark);
-    _renderPencilIncrementalSegment(ctx, stroke, pts, baseWidths, firstSegEnd, n, 0, resolved, baseCurveOpts);
+    const smoothness = getStrokeSmoothness(stroke);
+    const pencilOpts = {
+      platformFamily: profile.family,
+      caps: opts?.caps || getPenCapabilities(),
+      cumulativeOverlap: Boolean(stroke.cumulativeOverlap),
+      ...baseCurveOpts
+    };
+    if (firstSegEnd === 1) {
+      _renderPencilGraphiteStroke(ctx, stroke, pts, clampedWidths, smoothness, resolved, 1.0, pencilOpts);
+    } else {
+      _renderPencilIncrementalSegment(ctx, stroke, pts, clampedWidths, firstSegEnd, n, smoothness, resolved, pencilOpts);
+    }
     ctx.restore();
     return;
   }
 
-  const profile = stroke?._deviceProfile || getDeviceProfile(state.platform?.family);
-  const minRenderWidth = profile.pressure.minRenderWidthPx * minFloorScale;
   const rawNibSpan = profile.rendering.nibTangentMinSpanPx || 0;
   const nibMinSpan = rawNibSpan > 0 ? (rawNibSpan / Math.max(0.35, captureScale)) : 0;
 

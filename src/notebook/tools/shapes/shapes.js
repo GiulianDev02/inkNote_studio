@@ -8,7 +8,12 @@
  * @see features/history/history.js
  */
 
-import { state } from '../../../shared/core/state.js';
+import { state, viewport } from '../../../shared/core/state.js';
+import {
+  resolveRecognitionPhysScale,
+  scalePointsToRecognitionSpace,
+  unscalePointsFromRecognitionSpace
+} from './recognition-scale.js';
 import { showToast } from '../../../shared/ui-components/toast.js';
 import { isPaperDark, getStrokeBaseSize } from '../../render/canvas-helpers.js';
 import { renderFullStroke, invalidateStrokeLiveWidths } from '../../render/stroke-renderer.js';
@@ -98,6 +103,17 @@ import { getDeviceProfile } from '../../platform/profiles/index.js';
 
 export { scaleShapePointsFromCenter, applyAngleSnap };
 
+function _getRecognitionOpts(stroke = null) {
+  const scale = (Number.isFinite(stroke?.captureScale) && stroke.captureScale > 0)
+    ? stroke.captureScale
+    : (viewport.scale || 1.0);
+  return {
+    platform: state.platform?.family || 'desktop',
+    scale,
+    physicalDensityRatio: state.platform?.physicalDensityRatio ?? null
+  };
+}
+
 // ------------------------------------------------------------
 // trySnapLineDuringDraw — hold-to-snap linea interattiva con
 // maniglie e snap orizzontale / verticale
@@ -106,8 +122,8 @@ export function trySnapLineDuringDraw(pageData, stroke) {
   if (!stroke || !Array.isArray(stroke.points) || stroke.points.length < 4) return false;
   if (state.snapLines === false) return false;
 
-  const platform = state.platform?.family || 'desktop';
-  const cand = evaluateLineHoldCandidate(stroke.points, { platform });
+  const recogOpts = _getRecognitionOpts(stroke);
+  const cand = evaluateLineHoldCandidate(stroke.points, recogOpts);
   if (!cand) return false;
 
   const snapRes = applyAngleSnap(cand.start, cand.end, null, false);
@@ -151,12 +167,12 @@ export function trySnapGeometricShapeDuringDraw(pageData, stroke) {
   const allowTriangle = state.snapTriangles !== false;
   if (!allowCircle && !allowRect && !allowTriangle) return false;
 
-  const platform = state.platform?.family || 'desktop';
+  const recogOpts = _getRecognitionOpts(stroke);
   const match = detectGeometricShape(stroke.points, {
     allowCircle,
     allowRect,
     allowTriangle,
-    platform
+    ...recogOpts
   });
   if (!match) return false;
 
@@ -196,10 +212,10 @@ export function trySnapGeometricShapeDuringDraw(pageData, stroke) {
 // perfettamente dritte e regolari (altrimenti usare hold-to-snap)
 // ------------------------------------------------------------
 export function trySnapToLine(stroke, cleanPts = null) {
-  const platform = state.platform?.family || 'desktop';
-  const cand = evaluateUltraStraightLineCandidate(cleanPts || stroke.points, { platform });
+  const recogOpts = _getRecognitionOpts(stroke);
+  const cand = evaluateUltraStraightLineCandidate(cleanPts || stroke.points, recogOpts);
   if (!cand) return false;
-  stroke.points = buildStraightLinePoints(cand.start, cand.end);
+  stroke.points = buildStraightLinePoints(cand.start, cand.end, recogOpts);
   stroke.smoothing = 0;
   stroke.isShape = true;
   _invalidateStrokeCaches(stroke);
@@ -233,7 +249,8 @@ export function finalizePendingShape() {
     } else if (ps.start && ps.end) {
       const startPt = { x: ps.start.x, y: ps.start.y, pressure: 0.5 };
       const endPt = { x: ps.end.x, y: ps.end.y, pressure: 0.5 };
-      const steps = Math.max(8, Math.floor(Math.hypot(endPt.x - startPt.x, endPt.y - startPt.y) / 4));
+      const physScale = resolveRecognitionPhysScale(_getRecognitionOpts(ps));
+      const steps = Math.max(8, Math.floor((Math.hypot(endPt.x - startPt.x, endPt.y - startPt.y) * physScale) / 4));
       finalPts = [];
       for (let i = 0; i <= steps; i++) {
         const t = i / steps;
@@ -300,7 +317,12 @@ export function finalizePendingShape() {
   state.pendingShape = null;
 }
 
-function buildOpenPolylineStrokePoints(vertices, step = 8) {
+function buildOpenPolylineStrokePoints(vertices, step = 8, physScale = 1.0) {
+  const safeScale = Math.max(0.25, physScale || 1.0);
+  const inv = 1 / safeScale;
+  const minLen = 6 * inv;
+  const guardPx = 2 * inv;
+  const stepPage = step * inv;
   const out = [];
   for (let i = 0; i < vertices.length - 1; i++) {
     const a = vertices[i];
@@ -309,9 +331,9 @@ function buildOpenPolylineStrokePoints(vertices, step = 8) {
     const dy = b.y - a.y;
     const len = Math.hypot(dx, dy);
     out.push({ x: a.x, y: a.y, pressure: 0.5 });
-    if (len > 6) {
-      const guardT = Math.min(0.15, 2 / len);
-      const midSteps = Math.max(1, Math.floor((len - 4) / step));
+    if (len > minLen) {
+      const guardT = Math.min(0.15, guardPx / len);
+      const midSteps = Math.max(1, Math.floor((len - 2 * guardPx) / stepPage));
       out.push({ x: a.x + dx * guardT, y: a.y + dy * guardT, pressure: 0.5 });
       for (let k = 1; k < midSteps; k++) {
         const t = guardT + (1 - 2 * guardT) * (k / midSteps);
@@ -342,24 +364,26 @@ function _computeSymmetricArrowWingTips(tip, dirX, dirY, wingLen, halfAngleDeg =
   return { w1, w2 };
 }
 
-function buildSymmetricArrowHeadPoints(tip, dirX, dirY, wingLen, halfAngleDeg = 28) {
+function buildSymmetricArrowHeadPoints(tip, dirX, dirY, wingLen, halfAngleDeg = 28, physScale = 1.0) {
   const { w1, w2 } = _computeSymmetricArrowWingTips(tip, dirX, dirY, wingLen, halfAngleDeg);
-  return buildOpenPolylineStrokePoints([w1, tip, w2], 6);
+  return buildOpenPolylineStrokePoints([w1, tip, w2], 6, physScale);
 }
 
-function detectImplicationArrow(stroke, pageData, cleanPts) {
+function detectImplicationArrow(stroke, pageData, cleanPts, recogOpts = null) {
   if (!pageData || !Array.isArray(pageData.strokes) || pageData.strokes.length < 2) return false;
-  const match = findImplicationArrowTarget(cleanPts || stroke.points, pageData.strokes);
+  const opts = recogOpts || _getRecognitionOpts(stroke);
+  const physScale = resolveRecognitionPhysScale(opts);
+  const match = findImplicationArrowTarget(cleanPts || stroke.points, pageData.strokes, opts);
   if (!match) return false;
 
-  const geom = buildImplicationArrowGeometry(match, { snapAxis: !!state.snapLines });
+  const geom = buildImplicationArrowGeometry(match, { snapAxis: !!state.snapLines, ...opts });
   const barAStroke = pageData.strokes[match.barAIndex];
   const barBStroke = pageData.strokes[match.barBIndex];
   let dirtyRect = null;
   if (barAStroke) {
     dirtyRect = _mergeStrokeIntoDirty(dirtyRect, barAStroke);
     invalidateTilesForStroke(pageData, barAStroke);
-    barAStroke.points = buildOpenPolylineStrokePoints(geom.barAEndpoints, 4);
+    barAStroke.points = buildOpenPolylineStrokePoints(geom.barAEndpoints, 4, physScale);
     barAStroke.smoothing = 0;
     barAStroke.isShape = true;
     _invalidateStrokeCaches(barAStroke, pageData);
@@ -368,7 +392,7 @@ function detectImplicationArrow(stroke, pageData, cleanPts) {
   if (barBStroke) {
     dirtyRect = _mergeStrokeIntoDirty(dirtyRect, barBStroke);
     invalidateTilesForStroke(pageData, barBStroke);
-    barBStroke.points = buildOpenPolylineStrokePoints(geom.barBEndpoints, 4);
+    barBStroke.points = buildOpenPolylineStrokePoints(geom.barBEndpoints, 4, physScale);
     barBStroke.smoothing = 0;
     barBStroke.isShape = true;
     _invalidateStrokeCaches(barBStroke, pageData);
@@ -383,7 +407,8 @@ function detectImplicationArrow(stroke, pageData, cleanPts) {
     geom.dirX,
     geom.dirY,
     geom.wingLen,
-    geom.halfAngleDeg
+    geom.halfAngleDeg,
+    physScale
   );
   stroke.smoothing = 0;
   stroke.isShape = true;
@@ -393,9 +418,11 @@ function detectImplicationArrow(stroke, pageData, cleanPts) {
   return true;
 }
 
-function detectArrowTipOnLine(stroke, pageData, cleanPts) {
+function detectArrowTipOnLine(stroke, pageData, cleanPts, recogOpts = null) {
   if (!pageData || !Array.isArray(pageData.strokes) || pageData.strokes.length === 0) return false;
-  const match = findArrowTipTarget(cleanPts || stroke.points, pageData.strokes);
+  const opts = recogOpts || _getRecognitionOpts(stroke);
+  const physScale = resolveRecognitionPhysScale(opts);
+  const match = findArrowTipTarget(cleanPts || stroke.points, pageData.strokes, opts);
   if (!match) return false;
 
   const shaftStroke = pageData.strokes[match.shaftIndex];
@@ -419,7 +446,7 @@ function detectArrowTipOnLine(stroke, pageData, cleanPts) {
       }
       let dirtyRect = _mergeStrokeIntoDirty(null, shaftStroke);
       invalidateTilesForStroke(pageData, shaftStroke);
-      shaftStroke.points = buildOpenPolylineStrokePoints([{ x: tail.x, y: tail.y }, finalEnd], 4);
+      shaftStroke.points = buildOpenPolylineStrokePoints([{ x: tail.x, y: tail.y }, finalEnd], 4, physScale);
       shaftStroke.smoothing = 0;
       shaftStroke.isShape = true;
       _invalidateStrokeCaches(shaftStroke, pageData);
@@ -445,7 +472,9 @@ function detectArrowTipOnLine(stroke, pageData, cleanPts) {
     finalEnd,
     dirX,
     dirY,
-    match.wingLen
+    match.wingLen,
+    28,
+    physScale
   );
   stroke.smoothing = 0;
   stroke.isShape = true;
@@ -455,9 +484,11 @@ function detectArrowTipOnLine(stroke, pageData, cleanPts) {
   return true;
 }
 
-function detectThreeStrokeArrow(stroke, pageData, cleanPts) {
+function detectThreeStrokeArrow(stroke, pageData, cleanPts, recogOpts = null) {
   if (!pageData || !Array.isArray(pageData.strokes) || pageData.strokes.length < 2) return false;
-  const match = findThreeStrokeArrowTarget(cleanPts || stroke.points, pageData.strokes);
+  const opts = recogOpts || _getRecognitionOpts(stroke);
+  const physScale = resolveRecognitionPhysScale(opts);
+  const match = findThreeStrokeArrowTarget(cleanPts || stroke.points, pageData.strokes, opts);
   if (!match) return false;
 
   const shaftStroke = pageData.strokes[match.shaftIndex];
@@ -483,7 +514,7 @@ function detectThreeStrokeArrow(stroke, pageData, cleanPts) {
       }
       dirtyRect = _mergeStrokeIntoDirty(dirtyRect, shaftStroke);
       invalidateTilesForStroke(pageData, shaftStroke);
-      shaftStroke.points = buildOpenPolylineStrokePoints([{ x: tail.x, y: tail.y }, finalEnd], 4);
+      shaftStroke.points = buildOpenPolylineStrokePoints([{ x: tail.x, y: tail.y }, finalEnd], 4, physScale);
       shaftStroke.smoothing = 0;
       shaftStroke.isShape = true;
       _invalidateStrokeCaches(shaftStroke, pageData);
@@ -503,13 +534,13 @@ function detectThreeStrokeArrow(stroke, pageData, cleanPts) {
   if (wing1Stroke) {
     dirtyRect = _mergeStrokeIntoDirty(dirtyRect, wing1Stroke);
     invalidateTilesForStroke(pageData, wing1Stroke);
-    wing1Stroke.points = buildOpenPolylineStrokePoints([w1, finalEnd], 6);
+    wing1Stroke.points = buildOpenPolylineStrokePoints([w1, finalEnd], 6, physScale);
     wing1Stroke.smoothing = 0;
     wing1Stroke.isShape = true;
     _invalidateStrokeCaches(wing1Stroke, pageData);
     dirtyRect = _mergeStrokeIntoDirty(dirtyRect, wing1Stroke);
   }
-  stroke.points = buildOpenPolylineStrokePoints([finalEnd, w2], 6);
+  stroke.points = buildOpenPolylineStrokePoints([finalEnd, w2], 6, physScale);
   stroke.smoothing = 0;
   stroke.isShape = true;
   _invalidateStrokeCaches(stroke, pageData);
@@ -523,13 +554,17 @@ function detectThreeStrokeArrow(stroke, pageData, cleanPts) {
   return true;
 }
 
-function detectSingleStrokeArrow(stroke, pageData, extraStrokes, cleanPts) {
+function detectSingleStrokeArrow(stroke, pageData, extraStrokes, cleanPts, recogOpts = null) {
   if (!Array.isArray(extraStrokes)) return false;
-  const match = analyzeSingleStrokeArrow(cleanPts || stroke.points);
+  const opts = recogOpts || _getRecognitionOpts(stroke);
+  const physScale = resolveRecognitionPhysScale(opts);
+  const match = analyzeSingleStrokeArrow(cleanPts || stroke.points, opts);
   if (!match) return false;
 
   const { tail, rawTip, isStraight, dirX, dirY, smoothedShaft, minAlong, avgSide } = match;
   const rawWingLen = Math.hypot(minAlong, avgSide);
+  const minWing = 10 / physScale;
+  const maxWing = 48 / physScale;
 
   if (isStraight) {
     let finalTip = { x: rawTip.x, y: rawTip.y };
@@ -540,12 +575,12 @@ function detectSingleStrokeArrow(stroke, pageData, extraStrokes, cleanPts) {
     const finalDx = finalTip.x - tail.x;
     const finalDy = finalTip.y - tail.y;
     const finalLen = Math.hypot(finalDx, finalDy);
-    if (finalLen < 35) return false;
+    if (finalLen * physScale < 35) return false;
     const fux = finalDx / finalLen;
     const fuy = finalDy / finalLen;
-    const wingLen = Math.max(10, Math.min(48, finalLen * 0.42, rawWingLen * 0.95));
+    const wingLen = Math.max(minWing, Math.min(maxWing, finalLen * 0.42, rawWingLen * 0.95));
 
-    stroke.points = buildOpenPolylineStrokePoints([{ x: tail.x, y: tail.y }, finalTip], 4);
+    stroke.points = buildOpenPolylineStrokePoints([{ x: tail.x, y: tail.y }, finalTip], 4, physScale);
     stroke.smoothing = 0;
     stroke.isShape = true;
     _invalidateStrokeCaches(stroke);
@@ -563,13 +598,13 @@ function detectSingleStrokeArrow(stroke, pageData, extraStrokes, cleanPts) {
       style: stroke.style || 'solid',
       smoothing: 0,
       isShape: true,
-      points: buildSymmetricArrowHeadPoints(finalTip, fux, fuy, wingLen)
+      points: buildSymmetricArrowHeadPoints(finalTip, fux, fuy, wingLen, 28, physScale)
     };
     if (stroke.inkParams) headStroke.inkParams = cloneInkParams(stroke.inkParams);
     extraStrokes.push(headStroke);
   } else if (Array.isArray(smoothedShaft) && smoothedShaft.length >= 2) {
     const finalTip = smoothedShaft[smoothedShaft.length - 1];
-    const wingLen = Math.max(10, Math.min(48, rawWingLen * 0.95));
+    const wingLen = Math.max(minWing, Math.min(maxWing, rawWingLen * 0.95));
 
     stroke.points = smoothedShaft;
     stroke.smoothing = 0;
@@ -589,7 +624,7 @@ function detectSingleStrokeArrow(stroke, pageData, extraStrokes, cleanPts) {
       style: stroke.style || 'solid',
       smoothing: 0,
       isShape: true,
-      points: buildSymmetricArrowHeadPoints(finalTip, dirX, dirY, wingLen)
+      points: buildSymmetricArrowHeadPoints(finalTip, dirX, dirY, wingLen, 28, physScale)
     };
     if (stroke.inkParams) headStroke.inkParams = cloneInkParams(stroke.inkParams);
     extraStrokes.push(headStroke);
@@ -616,32 +651,39 @@ export function detectReleaseShapeOrSymbol(stroke, pageData, extraStrokes = []) 
     return false;
   }
 
-  const platform = state.platform?.family || 'desktop';
-  const rec = getDeviceProfile(platform).recognition;
+  const recogOpts = _getRecognitionOpts(stroke);
+  const physScale = resolveRecognitionPhysScale(recogOpts);
+  const needScale = Math.abs(physScale - 1.0) >= 1e-4;
+  const rec = getDeviceProfile(recogOpts.platform).recognition;
   const trimRadius = rec.releaseTailTrimRadius || 5.5;
   const pts = typeof rec.cleanReleasePoints === 'function'
-    ? rec.cleanReleasePoints(stroke.points, trimRadius)
-    : trimStationaryTail(stroke.points, trimRadius);
+    ? rec.cleanReleasePoints(stroke.points, trimRadius, recogOpts)
+    : (needScale
+        ? unscalePointsFromRecognitionSpace(
+            trimStationaryTail(scalePointsToRecognitionSpace(stroke.points, physScale), trimRadius),
+            physScale
+          )
+        : trimStationaryTail(stroke.points, trimRadius));
   if (pts.length < 3) return false;
 
   // 1. Simbolo "di conseguenza" (=> / ⇒): 2 linee parallele + punta >
-  if ((allowArrow || allowMath) && pts.length >= 3 && detectImplicationArrow(stroke, pageData, pts)) {
+  if ((allowArrow || allowMath) && pts.length >= 3 && detectImplicationArrow(stroke, pageData, pts, recogOpts)) {
     return true;
   }
 
   // 2. Freccia 2 tratti: punta a V disegnata sull'estremità di un'asta (dritta o curva)
-  if (allowArrow && pts.length >= 3 && detectArrowTipOnLine(stroke, pageData, pts)) {
+  if (allowArrow && pts.length >= 3 && detectArrowTipOnLine(stroke, pageData, pts, recogOpts)) {
     return true;
   }
 
   // 2b. Freccia 3 tratti: asta + due alette disegnate separatamente
-  if (allowArrow && pts.length >= 2 && detectThreeStrokeArrow(stroke, pageData, pts)) {
+  if (allowArrow && pts.length >= 2 && detectThreeStrokeArrow(stroke, pageData, pts, recogOpts)) {
     return true;
   }
 
   // 3. Lettere greche multi-tratto (θ, φ, ψ, π, λ)
   if (allowGreek && pageData && Array.isArray(pageData.strokes) && pageData.strokes.length > 0) {
-    const greekMulti = recognizeGreekMultiStroke(pts, pageData.strokes);
+    const greekMulti = recognizeGreekMultiStroke(pts, pageData.strokes, recogOpts);
     if (greekMulti) {
       if (Array.isArray(greekMulti.updates) && greekMulti.updates.length > 0) {
         let dirtyRect = null;
@@ -681,9 +723,10 @@ export function detectReleaseShapeOrSymbol(stroke, pageData, extraStrokes = []) 
     if (i > 0) pathLen += Math.hypot(p.x - pts[i - 1].x, p.y - pts[i - 1].y);
   }
   const bboxDiag = Math.hypot(maxX - minX, maxY - minY);
+  const bboxDiagPhys = bboxDiag * physScale;
 
   // 4. Freccia 1 tratto continuo (asta dritta o curva + 2 alette alla fine)
-  if (allowArrow && pts.length >= 7 && bboxDiag >= 30 && detectSingleStrokeArrow(stroke, pageData, extraStrokes, pts)) {
+  if (allowArrow && pts.length >= 7 && bboxDiagPhys >= 30 && detectSingleStrokeArrow(stroke, pageData, extraStrokes, pts, recogOpts)) {
     return true;
   }
 
@@ -695,12 +738,12 @@ export function detectReleaseShapeOrSymbol(stroke, pageData, extraStrokes = []) 
     return true;
   }
 
-  const isCompactLoopedGreek = allowGreek && bboxDiag >= 14 && pathLen >= bboxDiag * 1.85;
-  if (pts.length < 5 || (bboxDiag < 18 && !isCompactLoopedGreek)) return false;
+  const isCompactLoopedGreek = allowGreek && bboxDiagPhys >= 14 && pathLen >= bboxDiag * 1.85;
+  if (pts.length < 5 || (bboxDiagPhys < 18 && !isCompactLoopedGreek)) return false;
 
   // 6. Simboli matematici a 1 tratto: (), [], {}, ∑
-  if (allowMath && bboxDiag >= 18) {
-    const mathMatch = recognizeMathSymbolSingleStroke(pts);
+  if (allowMath && bboxDiagPhys >= 18) {
+    const mathMatch = recognizeMathSymbolSingleStroke(pts, recogOpts);
     if (mathMatch) {
       stroke.points = mathMatch.points;
       stroke.smoothing = 0;
@@ -714,7 +757,7 @@ export function detectReleaseShapeOrSymbol(stroke, pageData, extraStrokes = []) 
 
   // 7. Lettere greche a 1 tratto (inclusa Σ maiuscola se math disattivato)
   if (allowGreek) {
-    const upperSigma = !allowMath ? matchSummationOrUpperSigma(pts) : null;
+    const upperSigma = !allowMath ? matchSummationOrUpperSigma(pts, recogOpts) : null;
     if (upperSigma) {
       stroke.points = upperSigma.points;
       stroke.smoothing = 0;
@@ -724,7 +767,7 @@ export function detectReleaseShapeOrSymbol(stroke, pageData, extraStrokes = []) 
       triggerSnapAnimation(pageData);
       return true;
     }
-    const greekMatch = recognizeGreekSingleStroke(pts);
+    const greekMatch = recognizeGreekSingleStroke(pts, recogOpts);
     if (greekMatch) {
       stroke.points = greekMatch.points;
       stroke.smoothing = 0;
@@ -751,10 +794,11 @@ function triggerSnapAnimation(pageData) {
 // trySnapHighlighter — raddrizza mantenendo l'angolo
 // ------------------------------------------------------------
 export function trySnapHighlighter(stroke) {
-  const platform = state.platform?.family || 'desktop';
-  const cand = evaluateLineHoldCandidate(stroke.points, { platform });
-  if (!cand || cand.chordLen < 80) return false;
-  stroke.points = buildStraightLinePoints(cand.start, cand.end);
+  const recogOpts = _getRecognitionOpts(stroke);
+  const physScale = resolveRecognitionPhysScale(recogOpts);
+  const cand = evaluateLineHoldCandidate(stroke.points, recogOpts);
+  if (!cand || cand.chordLen * physScale < 80) return false;
+  stroke.points = buildStraightLinePoints(cand.start, cand.end, recogOpts);
   stroke.smoothing = 0;
   stroke.isShape = true;
   _invalidateStrokeCaches(stroke);

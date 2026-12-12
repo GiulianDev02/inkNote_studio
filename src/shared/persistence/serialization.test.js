@@ -104,5 +104,29 @@ describe('serialization: _packedCache & immutable snapshot safety', () => {
     restored.inkParams.heavyMul = 999;
     assert.equal(packed.inkParams.heavyMul, 4.1);
   });
+
+  it('preserves cumulativeOverlap flag only when true through packStroke and unpackStroke', () => {
+    const cumStroke = {
+      tool: 'pencil',
+      color: '#1e293b',
+      size: 4,
+      opacity: 1,
+      style: 'solid',
+      cumulativeOverlap: true,
+      points: [
+        { x: 10, y: 15, pressure: 0.5, tiltX: 0, tiltY: 0, speed: 1, pointerType: 'pen' },
+        { x: 50, y: 15, pressure: 0.5, tiltX: 0, tiltY: 0, speed: 1, pointerType: 'pen' }
+      ]
+    };
+    const packedCum = packStroke(cumStroke);
+    assert.equal(packedCum.cumulativeOverlap, true);
+    assert.equal(unpackStroke(packedCum).cumulativeOverlap, true);
+
+    cumStroke.cumulativeOverlap = false;
+    const packedUniform = packStroke(cumStroke);
+    assert.notEqual(packedUniform, packedCum);
+    assert.equal(packedUniform.cumulativeOverlap, undefined);
+    assert.equal(unpackStroke(packedUniform).cumulativeOverlap, undefined);
+  });
 });
 

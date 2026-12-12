@@ -29,6 +29,7 @@ export function markOverlayDirty(pageData) {
 export function shouldRebaseAfterInitialDot(stroke) {
   if (!stroke) return false;
   if (stroke.tool === 'pencil') return true;
+  if (stroke.tool === 'highlighter' && stroke.cumulativeOverlap) return true;
   if (stroke.tool !== 'highlighter' && stroke.style && stroke.style !== 'solid') return true;
   return false;
 }

@@ -8,7 +8,16 @@
  */
 
 import { perpendicularRmsDeviationSampled } from './arrow-recognition.js';
-import { getDeviceProfile } from '../../platform/profiles/index.js';
+import {
+  getDeviceProfile,
+  resolveProfileFamily,
+  resolveRelativePhysicalDensity
+} from '../../platform/profiles/index.js';
+import {
+  resolveRecognitionPhysScale,
+  scalePointsToRecognitionSpace,
+  unscalePointFromRecognitionSpace
+} from './recognition-scale.js';
 
 export const LINE_ANGLE_ENGAGE_DEG  = 4;
 export const LINE_ANGLE_RELEASE_DEG = 8;
@@ -177,13 +186,19 @@ function _headCos(pts, startPt, endPt, chordLen) {
  * Valutazione linea dritta durante l'hold (punta tenuta ferma ~320ms).
  * Attiva la modalità interattiva con maniglie e snap orizzontale/verticale.
  */
-export function evaluateLineHoldCandidate(rawPoints, { platform = 'desktop' } = {}) {
+export function evaluateLineHoldCandidate(rawPoints, {
+  platform = 'desktop',
+  scale = 1.0,
+  physicalDensityRatio = null
+} = {}) {
   const rec = getDeviceProfile(platform).recognition;
   const cfg = rec.lineHold;
+  const physScale = resolveRecognitionPhysScale({ scale, platform, physicalDensityRatio });
+  const scaledRaw = scalePointsToRecognitionSpace(rawPoints, physScale);
   const tailTrimRadius = cfg.tailTrimRadius != null ? cfg.tailTrimRadius : 5.5;
   const pts = typeof rec.cleanLinePoints === 'function'
-    ? rec.cleanLinePoints(rawPoints, tailTrimRadius)
-    : trimStationaryTail(rawPoints, tailTrimRadius);
+    ? rec.cleanLinePoints(scaledRaw, tailTrimRadius)
+    : trimStationaryTail(scaledRaw, tailTrimRadius);
   if (!pts || pts.length < 4) return null;
 
   const startPt = pts[0];
@@ -211,9 +226,9 @@ export function evaluateLineHoldCandidate(rawPoints, { platform = 'desktop' } = 
   if (_tailCos(pts, startPt, endPt, chordLen) < minTailCos) return null;
 
   return {
-    start: { x: startPt.x, y: startPt.y },
-    end: { x: endPt.x, y: endPt.y },
-    chordLen
+    start: unscalePointFromRecognitionSpace({ x: startPt.x, y: startPt.y }, physScale),
+    end: unscalePointFromRecognitionSpace({ x: endPt.x, y: endPt.y }, physScale),
+    chordLen: chordLen / physScale
   };
 }
 
@@ -221,13 +236,19 @@ export function evaluateLineHoldCandidate(rawPoints, { platform = 'desktop' } = 
  * Valutazione MOLTO restrittiva per raddrizzamento automatico al rilascio
  * (solo se l'utente ha già disegnato una linea quasi da righello).
  */
-export function evaluateUltraStraightLineCandidate(rawPoints, { platform = 'desktop' } = {}) {
+export function evaluateUltraStraightLineCandidate(rawPoints, {
+  platform = 'desktop',
+  scale = 1.0,
+  physicalDensityRatio = null
+} = {}) {
   const rec = getDeviceProfile(platform).recognition;
   const cfg = rec.lineAuto;
+  const physScale = resolveRecognitionPhysScale({ scale, platform, physicalDensityRatio });
+  const scaledRaw = scalePointsToRecognitionSpace(rawPoints, physScale);
   const tailTrimRadius = cfg.tailTrimRadius != null ? cfg.tailTrimRadius : 4.5;
   const pts = typeof rec.cleanLinePoints === 'function'
-    ? rec.cleanLinePoints(rawPoints, tailTrimRadius)
-    : trimStationaryTail(rawPoints, tailTrimRadius);
+    ? rec.cleanLinePoints(scaledRaw, tailTrimRadius)
+    : trimStationaryTail(scaledRaw, tailTrimRadius);
   if (!pts || pts.length < 6) return null;
 
   const startPt = pts[0];
@@ -265,18 +286,21 @@ export function evaluateUltraStraightLineCandidate(rawPoints, { platform = 'desk
   if (thetaDeg <= axisSnapDeg) fy = startPt.y;
   else if (90 - thetaDeg <= axisSnapDeg) fx = startPt.x;
 
+  const outStart = unscalePointFromRecognitionSpace({ x: startPt.x, y: startPt.y }, physScale);
+  const outEnd = unscalePointFromRecognitionSpace({ x: fx, y: fy }, physScale);
   return {
-    start: { x: startPt.x, y: startPt.y },
-    end: { x: fx, y: fy },
-    chordLen: Math.hypot(fx - startPt.x, fy - startPt.y)
+    start: outStart,
+    end: outEnd,
+    chordLen: Math.hypot(outEnd.x - outStart.x, outEnd.y - outStart.y)
   };
 }
 
-export function buildStraightLinePoints(startPt, endPt) {
+export function buildStraightLinePoints(startPt, endPt, opts = {}) {
   const dx = endPt.x - startPt.x;
   const dy = endPt.y - startPt.y;
   const finalLen = Math.hypot(dx, dy);
-  const steps = Math.max(8, Math.floor(finalLen / 4));
+  const physScale = resolveRecognitionPhysScale(opts);
+  const steps = Math.max(8, Math.floor((finalLen * physScale) / 4));
   const out = [];
   for (let i = 0; i <= steps; i++) {
     const t = i / steps;
@@ -291,14 +315,15 @@ export function buildStraightLinePoints(startPt, endPt) {
 
 /**
  * Calcola la tolleranza di movimento (in coordinate pagina) per considerare la penna "ferma"
- * durante l'hold-to-snap, adattandola allo zoom corrente.
+ * durante l'hold-to-snap, adattandola allo zoom corrente e alla densità fisica schermo.
  */
-export function getHoldMoveTolerancePx(scale = 1.0, platform = null) {
+export function getHoldMoveTolerancePx(scale = 1.0, platform = null, physicalDensityRatio = null) {
   const s = Math.max(0.25, Number.isFinite(scale) ? scale : 1.0);
+  const relPhys = resolveRelativePhysicalDensity(resolveProfileFamily(platform), physicalDensityRatio);
   const minHold = platform
     ? (getDeviceProfile(platform).stabilizer.holdToleranceMinPx || 8)
     : 8;
-  return Math.max(minHold, (minHold + 2) / s);
+  return Math.max(minHold * relPhys, ((minHold + 2) * relPhys) / s);
 }
 
 /**

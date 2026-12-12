@@ -15,6 +15,7 @@ import { state } from '../../shared/core/state.js';
 import { parseHexRgb } from './canvas-helpers.js';
 import { fastHypot } from '../../shared/core/helpers.js';
 import { computeTiltNorm } from '../tools/ink/pen-style.js';
+import { computeCumulativeOverlapPasses } from './overlap-passes.js';
 import { getPenCapabilities } from '../platform/profiles/index.js';
 import { createCanvasSurface } from './canvas-factory.js';
 
@@ -146,8 +147,8 @@ function _getGraphiteTileSurface(hexColor) {
       const tooth = 0.5 + 0.25 * Math.sin(x * 0.65 + y * 0.35) + 0.25 * Math.cos(x * 0.38 - y * 0.72);
       const grain = fine * 0.48 + coarse * 0.30 + tooth * 0.22;
 
-      const shaped = Math.pow(grain, 1.35);
-      const alpha = Math.round((0.26 + shaped * 0.70) * 255);
+      const shaped = Math.pow(grain, 1.15);
+      const alpha = Math.round((0.46 + shaped * 0.54) * 255);
 
       const idx = (y * size + x) * 4;
       data[idx] = rgb.r;
@@ -210,14 +211,14 @@ function _graphitePatternFor(ctx, resolvedColor) {
   }
 }
 
-function _traceSinglePassRibbonSoA(ctx, m, minWidthFloor = 0.8) {
-  if (m === 0) return;
-  if (m === 1) {
-    ctx.beginPath();
-    ctx.arc(_pSpineX[0], _pSpineY[0], Math.max(_pSpineW[0], minWidthFloor) * 0.5, 0, Math.PI * 2);
-    return;
-  }
+function _pencilAlphaForPressure(p, hasPattern) {
+  const raw = Number.isFinite(p) ? p : 0.5;
+  const clamped = raw < 0 ? 0 : (raw > 1 ? 1 : raw);
+  const tone = Math.pow(clamped, 0.78);
+  return hasPattern ? (0.34 + tone * 0.65) : (0.30 + tone * 0.64);
+}
 
+function _computePContour(m, minWidthFloor = 0.8) {
   _ensurePContourCap(m);
   let lastNx = 0, lastNy = 1;
   for (let i = 0; i < m; i++) {
@@ -241,30 +242,208 @@ function _traceSinglePassRibbonSoA(ctx, m, minWidthFloor = 0.8) {
     _pRightX[i] = sx - nx * hw;
     _pRightY[i] = sy - ny * hw;
   }
+}
 
-  ctx.beginPath();
-  ctx.moveTo(_pLeftX[0], _pLeftY[0]);
-  for (let i = 1; i < m; i++) {
+function _appendContourSubpath(ctx, startIdx, endIdx, minWidthFloor, roundStart, roundEnd) {
+  if (startIdx >= endIdx) {
+    const hw = Math.max(_pSpineW[startIdx], minWidthFloor) * 0.5;
+    ctx.moveTo(_pSpineX[startIdx] + hw, _pSpineY[startIdx]);
+    ctx.arc(_pSpineX[startIdx], _pSpineY[startIdx], hw, 0, Math.PI * 2);
+    ctx.closePath();
+    return;
+  }
+  ctx.moveTo(_pLeftX[startIdx], _pLeftY[startIdx]);
+  for (let i = startIdx + 1; i <= endIdx; i++) {
     ctx.lineTo(_pLeftX[i], _pLeftY[i]);
   }
-  const tailIdx = m - 1;
-  const tailX = _pSpineX[tailIdx];
-  const tailY = _pSpineY[tailIdx];
-  const tailPrevX = _pSpineX[tailIdx - 1];
-  const tailPrevY = _pSpineY[tailIdx - 1];
-  const endAng = Math.atan2(tailY - tailPrevY, tailX - tailPrevX);
-  ctx.arc(tailX, tailY, Math.max(_pSpineW[tailIdx], minWidthFloor) * 0.5, endAng + Math.PI * 0.5, endAng - Math.PI * 0.5, true);
-
-  for (let i = m - 1; i >= 0; i--) {
+  if (roundEnd) {
+    const tailX = _pSpineX[endIdx];
+    const tailY = _pSpineY[endIdx];
+    const tailPrevX = _pSpineX[endIdx - 1];
+    const tailPrevY = _pSpineY[endIdx - 1];
+    const endAng = Math.atan2(tailY - tailPrevY, tailX - tailPrevX);
+    ctx.arc(tailX, tailY, Math.max(_pSpineW[endIdx], minWidthFloor) * 0.5, endAng + Math.PI * 0.5, endAng - Math.PI * 0.5, true);
+  } else {
+    ctx.lineTo(_pRightX[endIdx], _pRightY[endIdx]);
+  }
+  for (let i = endIdx; i >= startIdx; i--) {
     ctx.lineTo(_pRightX[i], _pRightY[i]);
   }
-  const headX = _pSpineX[0];
-  const headY = _pSpineY[0];
-  const headNextX = _pSpineX[1];
-  const headNextY = _pSpineY[1];
-  const startAng = Math.atan2(headNextY - headY, headNextX - headX);
-  ctx.arc(headX, headY, Math.max(_pSpineW[0], minWidthFloor) * 0.5, startAng - Math.PI * 0.5, startAng + Math.PI * 0.5, true);
+  if (roundStart) {
+    const headX = _pSpineX[startIdx];
+    const headY = _pSpineY[startIdx];
+    const headNextX = _pSpineX[startIdx + 1];
+    const headNextY = _pSpineY[startIdx + 1];
+    const startAng = Math.atan2(headNextY - headY, headNextX - headX);
+    ctx.arc(headX, headY, Math.max(_pSpineW[startIdx], minWidthFloor) * 0.5, startAng - Math.PI * 0.5, startAng + Math.PI * 0.5, true);
+  }
   ctx.closePath();
+}
+
+function _fillPressureModulatedPencilRibbonRange(
+  ctx,
+  startIdx,
+  endIdx,
+  roundStart,
+  roundEnd,
+  minWidthFloor,
+  pattern,
+  resolvedColor,
+  opacity
+) {
+  const count = endIdx - startIdx + 1;
+  if (count <= 0) return;
+  ctx.fillStyle = pattern || resolvedColor;
+  const hasPattern = Boolean(pattern);
+
+  if (count === 1) {
+    if (!roundStart && !roundEnd) return;
+    ctx.beginPath();
+    ctx.arc(_pSpineX[startIdx], _pSpineY[startIdx], Math.max(_pSpineW[startIdx], minWidthFloor) * 0.5, 0, Math.PI * 2);
+    ctx.globalAlpha = opacity * _pencilAlphaForPressure(_pSpineP[startIdx], hasPattern);
+    ctx.fill();
+    return;
+  }
+
+  let minP = 1;
+  let maxP = 0;
+  let sumP = 0;
+  for (let i = startIdx; i <= endIdx; i++) {
+    const raw = _pSpineP[i];
+    const p = raw < 0 ? 0 : (raw > 1 ? 1 : raw);
+    if (p < minP) minP = p;
+    if (p > maxP) maxP = p;
+    sumP += p;
+  }
+  const spanP = maxP - minP;
+
+  if (spanP < 0.06 || count < 3) {
+    const avgP = sumP / count;
+    ctx.beginPath();
+    _appendContourSubpath(ctx, startIdx, endIdx, minWidthFloor, roundStart, roundEnd);
+    ctx.globalAlpha = opacity * _pencilAlphaForPressure(avgP, hasPattern);
+    ctx.fill();
+    return;
+  }
+
+  const LEVELS = 6;
+  let prevTargetEff = opacity * _pencilAlphaForPressure(minP, hasPattern);
+  ctx.beginPath();
+  _appendContourSubpath(ctx, startIdx, endIdx, minWidthFloor, roundStart, roundEnd);
+  ctx.globalAlpha = prevTargetEff;
+  ctx.fill();
+
+  for (let lvl = 1; lvl <= LEVELS; lvl++) {
+    const thresh = minP + ((lvl - 0.5) / LEVELS) * spanP;
+    const nextP = minP + (lvl / LEVELS) * spanP;
+    const nextTargetEff = opacity * _pencilAlphaForPressure(nextP, hasPattern);
+    const delta = nextTargetEff - prevTargetEff;
+    if (delta <= 0.002) {
+      continue;
+    }
+    const stepAlpha = Math.min(1.0, delta / Math.max(0.02, 1 - prevTargetEff));
+
+    let hasRuns = false;
+    let inRun = false;
+    let runStart = startIdx;
+    for (let i = startIdx; i <= endIdx; i++) {
+      const p = _pSpineP[i] < 0 ? 0 : (_pSpineP[i] > 1 ? 1 : _pSpineP[i]);
+      if (p >= thresh) {
+        if (!inRun) {
+          inRun = true;
+          runStart = i;
+        }
+      } else if (inRun) {
+        if (!hasRuns) {
+          ctx.beginPath();
+          hasRuns = true;
+        }
+        const runEnd = i - 1;
+        _appendContourSubpath(
+          ctx,
+          runStart,
+          runEnd,
+          minWidthFloor,
+          runStart === startIdx ? roundStart : true,
+          runEnd === endIdx ? roundEnd : true
+        );
+        inRun = false;
+      }
+    }
+    if (inRun) {
+      if (!hasRuns) {
+        ctx.beginPath();
+        hasRuns = true;
+      }
+      _appendContourSubpath(
+        ctx,
+        runStart,
+        endIdx,
+        minWidthFloor,
+        runStart === startIdx ? roundStart : true,
+        roundEnd
+      );
+    }
+
+    if (hasRuns) {
+      ctx.globalAlpha = stepAlpha;
+      ctx.fill();
+      prevTargetEff = nextTargetEff;
+    }
+  }
+}
+
+function _fillPressureModulatedPencilRibbon(
+  ctx,
+  m,
+  minWidthFloor,
+  pattern,
+  resolvedColor,
+  opacity,
+  capStart = true,
+  cumulativeOverlap = false
+) {
+  if (m === 0) return;
+  ctx.fillStyle = pattern || resolvedColor;
+  const hasPattern = Boolean(pattern);
+
+  if (m === 1) {
+    if (!capStart) return;
+    ctx.beginPath();
+    ctx.arc(_pSpineX[0], _pSpineY[0], Math.max(_pSpineW[0], minWidthFloor) * 0.5, 0, Math.PI * 2);
+    ctx.globalAlpha = opacity * _pencilAlphaForPressure(_pSpineP[0], hasPattern);
+    ctx.fill();
+    return;
+  }
+
+  _computePContour(m, minWidthFloor);
+
+  if (!cumulativeOverlap) {
+    _fillPressureModulatedPencilRibbonRange(ctx, 0, m - 1, capStart, true, minWidthFloor, pattern, resolvedColor, opacity);
+    return;
+  }
+
+  const passes = computeCumulativeOverlapPasses(
+    m,
+    i => _pSpineX[i],
+    i => _pSpineY[i],
+    i => Math.max(_pSpineW[i], minWidthFloor) * 0.5
+  );
+  for (let pIdx = 0; pIdx < passes.length; pIdx++) {
+    const pass = passes[pIdx];
+    const roundStart = pIdx === 0 ? capStart : pass.roundStart;
+    _fillPressureModulatedPencilRibbonRange(
+      ctx,
+      pass.start,
+      pass.end,
+      roundStart,
+      pass.roundEnd,
+      minWidthFloor,
+      pattern,
+      resolvedColor,
+      opacity
+    );
+  }
 }
 
 function _drawPencilFlakesFromSoASpine(ctx, m, resolvedColor, opacity, baseSeed, stepStartIdx = 0, widthScale = 1) {
@@ -361,7 +540,7 @@ function _drawPencilFlakesFromSoASpine(ctx, m, resolvedColor, opacity, baseSeed,
     }
   }
 
-  const bandAlphas = [0.13, 0.26, 0.42];
+  const bandAlphas = [0.24, 0.46, 0.74];
   ctx.fillStyle = resolvedColor;
   for (let b = 0; b < 3; b++) {
     const len = _bandLen[b];
@@ -384,7 +563,7 @@ export function renderPencilDot(ctx, pt, w, resolvedColor, opacity, seed, widthS
   const p = pt.pressure != null ? pt.pressure : 0.5;
   const r = Math.max(w * 0.5, 0.75 * ws);
   ctx.fillStyle = pattern || resolvedColor;
-  ctx.globalAlpha = opacity * (pattern ? (0.58 + p * 0.25) : 0.48);
+  ctx.globalAlpha = opacity * _pencilAlphaForPressure(p, Boolean(pattern));
   ctx.beginPath();
   ctx.arc(pt.x, pt.y, r, 0, Math.PI * 2);
   ctx.fill();
@@ -451,27 +630,19 @@ function _buildPencilSpineSoA(pts, widths, fromIdx, toIdx, smoothness, opts = nu
 }
 
 export function renderPencilIncrementalSegment(ctx, stroke, pts, batchWidths, firstSegEnd, n, smoothness, resolvedColor, opts = null) {
-  const cs = (stroke && Number.isFinite(stroke.captureScale) && stroke.captureScale > 0)
-    ? stroke.captureScale
-    : 1.0;
   const ws = (stroke && Number.isFinite(stroke.widthScale) && stroke.widthScale > 0 && stroke.widthScale < 1)
     ? stroke.widthScale
     : 1.0;
-  const curveMode = opts?.curveInterpolation || stroke?.curveInterpolation || 'catmull-rom';
-  const m = _buildPencilSpineSoA(pts, batchWidths, firstSegEnd, n - 1, smoothness, {
-    ...(opts || {}),
-    disableZeroSparseCurve: curveMode === 'catmull-rom',
-    captureScale: cs
-  });
+  const m = _buildPencilSpineSoA(pts, batchWidths, firstSegEnd, n - 1, smoothness, opts);
   if (m === 0) return;
 
   const pattern = _graphitePatternFor(ctx, resolvedColor);
   ctx.globalCompositeOperation = 'source-over';
-  _traceSinglePassRibbonSoA(ctx, m, 0.8 * ws);
-  ctx.fillStyle = pattern || resolvedColor;
-  ctx.globalAlpha = pattern ? 0.56 : 0.42;
-  ctx.fill();
-  _drawPencilFlakesFromSoASpine(ctx, m, resolvedColor, 1.0, computeStrokeSeed(stroke), firstSegEnd * 4, ws);
+  const capStart = firstSegEnd <= 1;
+  const opacity = (opts && Number.isFinite(opts.opacity)) ? opts.opacity : 1.0;
+  const cumulativeOverlap = Boolean((opts && opts.cumulativeOverlap !== undefined) ? opts.cumulativeOverlap : stroke?.cumulativeOverlap);
+  _fillPressureModulatedPencilRibbon(ctx, m, 0.8 * ws, pattern, resolvedColor, opacity, capStart, cumulativeOverlap);
+  _drawPencilFlakesFromSoASpine(ctx, m, resolvedColor, opacity, computeStrokeSeed(stroke), firstSegEnd <= 1 ? 0 : firstSegEnd * 4, ws);
 }
 
 export function renderPencilGraphiteStroke(ctx, stroke, pts, widths, smoothness, resolvedColor, opacity, opts = null) {
@@ -484,20 +655,13 @@ export function renderPencilGraphiteStroke(ctx, stroke, pts, widths, smoothness,
   ctx.save();
   ctx.globalCompositeOperation = 'source-over';
   const pattern = _graphitePatternFor(ctx, resolvedColor);
-  let sumP = 0;
-  for (let i = 0; i < m; i++) sumP += _pSpineP[i];
-  const avgP = sumP / m;
-
-  _traceSinglePassRibbonSoA(ctx, m, 0.8 * ws);
-  ctx.fillStyle = pattern || resolvedColor;
-  ctx.globalAlpha = opacity * (pattern ? (0.48 + avgP * 0.28) : 0.42);
-  ctx.fill();
-
+  const cumulativeOverlap = Boolean((opts && opts.cumulativeOverlap !== undefined) ? opts.cumulativeOverlap : stroke?.cumulativeOverlap);
+  _fillPressureModulatedPencilRibbon(ctx, m, 0.8 * ws, pattern, resolvedColor, opacity, true, cumulativeOverlap);
   _drawPencilFlakesFromSoASpine(ctx, m, resolvedColor, opacity, computeStrokeSeed(stroke), 0, ws);
   ctx.restore();
 }
 
-export function renderPencilPreviewStroke(ctx, pts, widths, resolvedColor, opacity = 1.0) {
+export function renderPencilPreviewStroke(ctx, pts, widths, resolvedColor, opacity = 1.0, opts = null) {
   if (!pts || pts.length === 0) return;
   if (pts.length === 1) {
     renderPencilDot(ctx, pts[0], widths[0], resolvedColor, opacity, 0x5F3759DF);
@@ -505,11 +669,9 @@ export function renderPencilPreviewStroke(ctx, pts, widths, resolvedColor, opaci
   }
   const n = pts.length;
   _pSpineLen = 0;
-  let sumP = 0;
   for (let i = 0; i < n; i++) {
     const pt = pts[i];
     const p = pt.pressure != null ? pt.pressure : 0.5;
-    sumP += p;
     _pushPSpine(
       pt.x,
       pt.y,
@@ -521,11 +683,7 @@ export function renderPencilPreviewStroke(ctx, pts, widths, resolvedColor, opaci
   ctx.save();
   ctx.globalCompositeOperation = 'source-over';
   const pattern = _graphitePatternFor(ctx, resolvedColor);
-  const avgP = sumP / n;
-  _traceSinglePassRibbonSoA(ctx, n);
-  ctx.fillStyle = pattern || resolvedColor;
-  ctx.globalAlpha = opacity * (pattern ? (0.48 + avgP * 0.28) : 0.42);
-  ctx.fill();
+  _fillPressureModulatedPencilRibbon(ctx, n, 0.8, pattern, resolvedColor, opacity, true, Boolean(opts && opts.cumulativeOverlap));
   _drawPencilFlakesFromSoASpine(ctx, n, resolvedColor, opacity, 0x5F3759DF, 0);
   ctx.restore();
 }

@@ -74,6 +74,43 @@ function _drawUnifiedHighlighterPass(
     return;
   }
 
+  let hasCumulative = false;
+  for (let i = 0; i < hlStrokes.length; i++) {
+    if (hlStrokes[i] && hlStrokes[i].cumulativeOverlap) {
+      hasCumulative = true;
+      break;
+    }
+  }
+  if (hasCumulative) {
+    const uniformHl = [];
+    const cumulHl = [];
+    for (let i = 0; i < hlStrokes.length; i++) {
+      const s = hlStrokes[i];
+      if (!s) continue;
+      if (s.cumulativeOverlap) cumulHl.push(s);
+      else uniformHl.push(s);
+    }
+    if (uniformHl.length > 0) {
+      _drawUnifiedHighlighterPass(
+        ctx,
+        uniformHl,
+        dpr,
+        _inkDark,
+        baseOffsetX,
+        baseOffsetY,
+        px,
+        py,
+        pw,
+        ph,
+        renderOpts
+      );
+    }
+    for (let i = 0; i < cumulHl.length; i++) {
+      renderFullStroke(ctx, cumulHl[i], _inkDark, null, renderOpts);
+    }
+    return;
+  }
+
   let uMinX = Infinity;
   let uMinY = Infinity;
   let uMaxX = -Infinity;

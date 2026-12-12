@@ -495,4 +495,160 @@ describe('dynamic exit taper on fountain pen strokes', () => {
     const hasEndpointCap = quadOps.some((o) => o.x != null && Math.abs(o.x - 90) <= 6 && Math.abs(o.y - 55) <= 6);
     assert.equal(hasEndpointCap, true);
   });
+
+  it('modulates pencil color intensity by local pressure, raises 100% alpha, and keeps live batch 100% consistent with pointerup', () => {
+    const createRecorderCtx = () => {
+      const fills = [];
+      let current = null;
+      return {
+        fills,
+        globalCompositeOperation: 'source-over',
+        globalAlpha: 1,
+        fillStyle: '#000',
+        strokeStyle: '#000',
+        save() {},
+        restore() {},
+        setTransform() {},
+        beginPath() { current = { ops: [], rects: 0 }; },
+        moveTo(x, y) { current?.ops.push(['M', Math.round(x * 100), Math.round(y * 100)]); },
+        lineTo(x, y) { current?.ops.push(['L', Math.round(x * 100), Math.round(y * 100)]); },
+        arc(x, y, r) { current?.ops.push(['A', Math.round(x * 100), Math.round(y * 100), Math.round(r * 100)]); },
+        rect() { if (current) current.rects++; },
+        closePath() { current?.ops.push(['Z']); },
+        fill() {
+          fills.push({
+            alpha: Number(this.globalAlpha.toFixed(4)),
+            opsLen: current?.ops.length || 0,
+            rects: current?.rects || 0,
+            ops: current?.ops || []
+          });
+        }
+      };
+    };
+
+    const variedPencilStroke = {
+      tool: 'pencil',
+      color: '#1e293b',
+      size: 6,
+      opacity: 1.0,
+      style: 'solid',
+      smoothing: 0,
+      points: [
+        { x: 10, y: 20, pressure: 0.12, tiltX: 0, tiltY: 0 },
+        { x: 35, y: 24, pressure: 0.35, tiltX: 0, tiltY: 0 },
+        { x: 60, y: 32, pressure: 0.72, tiltX: 0, tiltY: 0 },
+        { x: 85, y: 40, pressure: 0.94, tiltX: 0, tiltY: 0 }
+      ]
+    };
+
+    const liveCtx = createRecorderCtx();
+    drawIncrementalBatch(liveCtx, variedPencilStroke, 1, 1, 0, 0);
+
+    const finalCtx = createRecorderCtx();
+    renderFullStroke(finalCtx, variedPencilStroke, false, null, {
+      platformFamily: 'desktop',
+      defaultSmoothing: 0,
+      enablePostSmoothing: false
+    });
+
+    // Live (firstSegEnd=1) and pointerup renderFullStroke emit identical fills, alphas, and geometry
+    assert.deepEqual(liveCtx.fills, finalCtx.fills, 'live pencil batch must match final renderFullStroke bit-for-bit');
+
+    // Pressure-varying stroke emits base ribbon pass + multiple higher-pressure intensity passes before flake rects
+    const ribbonPasses = finalCtx.fills.filter((f) => f.opsLen > 0 && f.rects === 0);
+    assert.ok(ribbonPasses.length >= 4, `expected multi-band pressure intensity passes, got ${ribbonPasses.length}`);
+    assert.ok(ribbonPasses[0].alpha < 0.50, `light-pressure base pass should stay subtle (got ${ribbonPasses[0].alpha})`);
+
+    // Uniform firm stroke at 100% opacity uses rich alpha (>= 0.85 without pattern, ~0.92 with pattern)
+    const firmCtx = createRecorderCtx();
+    renderFullStroke(firmCtx, {
+      ...variedPencilStroke,
+      points: variedPencilStroke.points.map((p) => ({ ...p, pressure: 0.95 }))
+    }, false, null, { platformFamily: 'desktop', defaultSmoothing: 0, enablePostSmoothing: false });
+    const firmRibbonPasses = firmCtx.fills.filter((f) => f.opsLen > 0 && f.rects === 0);
+    assert.equal(firmRibbonPasses.length, 1);
+    assert.ok(firmRibbonPasses[0].alpha >= 0.85, `expected rich 100% pencil alpha >= 0.85, got ${firmRibbonPasses[0].alpha}`);
+  });
+
+  it('splits cumulativeOverlap strokes on back-and-forth passes for both pencil and highlighter', () => {
+    const backAndForthPts = [
+      { x: 10, y: 40, pressure: 0.6 },
+      { x: 35, y: 40, pressure: 0.6 },
+      { x: 60, y: 40, pressure: 0.6 },
+      { x: 85, y: 40, pressure: 0.6 },
+      { x: 60, y: 41, pressure: 0.6 },
+      { x: 35, y: 41, pressure: 0.6 },
+      { x: 10, y: 41, pressure: 0.6 }
+    ];
+
+    const createCtx = () => {
+      const draws = [];
+      let current = null;
+      return {
+        draws,
+        globalCompositeOperation: 'source-over',
+        globalAlpha: 1,
+        fillStyle: '#000',
+        strokeStyle: '#000',
+        lineCap: 'round',
+        lineJoin: 'round',
+        lineWidth: 1,
+        save() {},
+        restore() {},
+        setTransform() {},
+        setLineDash() {},
+        getTransform() { return { a: 1, b: 0 }; },
+        beginPath() { current = { ops: 0, rects: 0 }; },
+        moveTo() { if (current) current.ops++; },
+        lineTo() { if (current) current.ops++; },
+        arc() { if (current) current.ops++; },
+        rect() { if (current) current.rects++; },
+        closePath() { if (current) current.ops++; },
+        fill() {
+          draws.push({ kind: 'fill', gco: this.globalCompositeOperation, alpha: Number(this.globalAlpha.toFixed(3)), rects: current?.rects || 0 });
+        },
+        stroke() {
+          draws.push({ kind: 'stroke', gco: this.globalCompositeOperation, alpha: Number(this.globalAlpha.toFixed(3)) });
+        }
+      };
+    };
+
+    // Highlighter with cumulativeOverlap=false draws 1 stroke pass (both live and final)
+    const uniformHl = { tool: 'highlighter', color: '#FFEB3B', size: 4, opacity: 0.35, style: 'solid', points: backAndForthPts };
+    const uLive = createCtx();
+    drawIncrementalBatch(uLive, uniformHl, 1, 1, 0, 0);
+    assert.equal(uLive.draws.length, 1);
+
+    const uFinal = createCtx();
+    renderFullStroke(uFinal, uniformHl, false, null);
+    assert.equal(uFinal.draws.length, 1);
+    assert.equal(uFinal.draws[0].gco, 'multiply');
+
+    // Highlighter with cumulativeOverlap=true draws 2 passes with multiply & user opacity in BOTH live and final
+    const cumulHl = { ...uniformHl, cumulativeOverlap: true };
+    const cLive = createCtx();
+    drawIncrementalBatch(cLive, cumulHl, 1, 1, 0, 0);
+    assert.equal(cLive.draws.length, 2);
+    assert.equal(cLive.draws[0].gco, 'multiply');
+    assert.equal(cLive.draws[0].alpha, 0.35);
+    assert.equal(cLive.draws[1].alpha, 0.35);
+
+    const cFinal = createCtx();
+    renderFullStroke(cFinal, cumulHl, false, null);
+    assert.equal(cFinal.draws.length, 2);
+    assert.equal(cFinal.draws[0].gco, 'multiply');
+    assert.equal(cFinal.draws[0].alpha, 0.35);
+
+    // Pencil with cumulativeOverlap=true emits 2 ribbon fills (plus flake rects), whereas cumulativeOverlap=false emits 1
+    const basePencil = { tool: 'pencil', color: '#1e293b', size: 5, opacity: 1.0, style: 'solid', smoothing: 0, points: backAndForthPts };
+    const pUniformCtx = createCtx();
+    renderFullStroke(pUniformCtx, basePencil, false, null, { platformFamily: 'desktop', defaultSmoothing: 0, enablePostSmoothing: false });
+    const pUniformRibbons = pUniformCtx.draws.filter(d => d.kind === 'fill' && d.rects === 0);
+    assert.equal(pUniformRibbons.length, 1);
+
+    const pCumulCtx = createCtx();
+    renderFullStroke(pCumulCtx, { ...basePencil, cumulativeOverlap: true }, false, null, { platformFamily: 'desktop', defaultSmoothing: 0, enablePostSmoothing: false });
+    const pCumulRibbons = pCumulCtx.draws.filter(d => d.kind === 'fill' && d.rects === 0);
+    assert.equal(pCumulRibbons.length, 2);
+  });
 });

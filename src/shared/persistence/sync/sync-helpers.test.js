@@ -75,6 +75,10 @@ test('sanitizeToolbarSettingsForCloud strips undefined and preserves paperColor/
   assert.equal(cleaned.tools.marker.smoothing, 75);
   assert.equal(cleaned.tools.marker.smoothingAlgorithm, 'gaussian');
   assert.equal(cleaned.tools.highlighter.opacity, 0.35);
+  assert.equal(cleaned.tools.pencil.cumulativeOverlap, true);
+  assert.equal(cleaned.tools.highlighter.cumulativeOverlap, false);
+  assert.equal('cumulativeOverlap' in cleaned.tools.pen, false);
+  assert.equal('cumulativeOverlap' in cleaned.tools.marker, false);
   assert.equal(cleaned.text.fontFamily, 'mono');
   assert.equal(cleaned.text.fontSize, 72);
   assert.equal(cleaned.text.color, '#000000');

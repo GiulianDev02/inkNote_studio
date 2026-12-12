@@ -720,4 +720,31 @@ test('recognizeGreekMultiStroke rejects 2-stroke uppercase B flush at baseline w
   assert.equal(recognizeGreekMultiStroke(descenderBelly, [{ points: smallStem }])?.symbol, 'β');
 });
 
+test('recognizes math & Greek symbols identically at 0.5x and 2.0x zoom in page coordinates', () => {
+  // Compact summation at 2.0x zoom: 18x14 in page space (36x28 CSS px on screen)
+  const smallSum = samplePolyline([
+    { x: 130, y: 100 },
+    { x: 112, y: 100 },
+    { x: 122, y: 107 },
+    { x: 112, y: 114 },
+    { x: 130, y: 114 }
+  ], 8);
+  assert.equal(recognizeMathSymbolSingleStroke(smallSum, { scale: 1.0 }), null);
+  const sum2x = recognizeMathSymbolSingleStroke(smallSum, { scale: 2.0 });
+  assert.equal(sum2x?.symbol, '∑');
+  assert.ok(sum2x.points[0].y >= 99 && sum2x.points[0].y <= 115);
+
+  // Large 2-stroke theta at 0.5x zoom: rx=44, ry=56 in page space
+  const bigOval = [];
+  for (let i = 0; i <= 32; i++) {
+    const a = (i / 32) * Math.PI * 2;
+    bigOval.push({ x: 300 + Math.cos(a) * 44, y: 300 + Math.sin(a) * 56 });
+  }
+  const bigBar = sampleLine(252, 300, 348, 300, 10);
+  const thetaHalf = recognizeGreekMultiStroke(bigBar, [{ points: bigOval }], { scale: 0.5 });
+  assert.equal(thetaHalf?.symbol, 'θ');
+  assert.equal(thetaHalf?.updates?.length, 1);
+  assert.ok(Math.abs(thetaHalf.points[0].y - 300) < 2);
+});
+
 

@@ -151,4 +151,19 @@ describe('line-snap: straight-line angle origin (X axis vs Y topographic azimuth
     assert.equal(computeLineAngleDegrees(o, { x: 99.8, y: 0 }, 'y'), 0);
     assert.equal(computeLineAngleDegrees(o, o, 'y'), 0);
   });
+
+  it('normalizes hold and ultra-straight line recognition across 0.5x and 2.0x zoom', () => {
+    // 25px chord in page coords == 50 CSS px at 200% zoom -> must snap when scale=2.0
+    const tinyZoomedIn = makeLine(100, 100, 146, 100, 16, 0.2);
+    assert.equal(evaluateUltraStraightLineCandidate(tinyZoomedIn, { scale: 1.0 }), null);
+    const snappedAt2x = evaluateUltraStraightLineCandidate(tinyZoomedIn, { scale: 2.0 });
+    assert.ok(snappedAt2x, 'expected 46px page chord (92 CSS px at 2x zoom) to auto-snap');
+    assert.ok(Math.hypot(snappedAt2x.end.x - 146, snappedAt2x.end.y - 100) < 1);
+
+    // 440px chord drawn at 0.5x zoom (220 CSS px) -> hold candidate works & preserves page coords
+    const largeZoomedOut = makeLine(100, 200, 540, 204, 24, 1.5);
+    const holdAtHalf = evaluateLineHoldCandidate(largeZoomedOut, { scale: 0.5 });
+    assert.ok(holdAtHalf, 'expected 440px page chord at 0.5x zoom to be accepted');
+    assert.ok(Math.hypot(holdAtHalf.end.x - 540, holdAtHalf.end.y - 204) < 2);
+  });
 });

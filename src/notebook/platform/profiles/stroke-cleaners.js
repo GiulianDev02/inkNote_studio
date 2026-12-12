@@ -5,6 +5,12 @@
  * (atterraggio iniziale e sollevamento finale stilo) condivise tra iOS e Android.
  */
 
+import {
+  resolveRecognitionPhysScale,
+  scalePointsToRecognitionSpace,
+  unscalePointsFromRecognitionSpace
+} from '../../tools/shapes/recognition-scale.js';
+
 function _pathLength(pts) {
   let len = 0;
   for (let i = 1; i < pts.length; i++) {
@@ -104,18 +110,20 @@ export function trimLandingHook(points, maxHookPx = 14, minDot = 0.55) {
  * elimina solo il cluster stazionario finale e micro-uncini <= 8.2px dovuti al sollevamento
  * dello stilo, senza troncare alette di frecce né gambi di simboli.
  */
-export function cleanStylusReleasePoints(rawPoints, tailTrimRadius = 6.5) {
+export function cleanStylusReleasePoints(rawPoints, tailTrimRadius = 6.5, opts = null) {
   if (!Array.isArray(rawPoints) || rawPoints.length < 5) return rawPoints;
+  const physScale = opts ? resolveRecognitionPhysScale(opts) : 1.0;
+  const srcPts = scalePointsToRecognitionSpace(rawPoints, physScale);
 
   let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
   let pathLen = 0;
-  for (let i = 0; i < rawPoints.length; i++) {
-    const p = rawPoints[i];
+  for (let i = 0; i < srcPts.length; i++) {
+    const p = srcPts[i];
     if (p.x < minX) minX = p.x;
     if (p.x > maxX) maxX = p.x;
     if (p.y < minY) minY = p.y;
     if (p.y > maxY) maxY = p.y;
-    if (i > 0) pathLen += Math.hypot(p.x - rawPoints[i - 1].x, p.y - rawPoints[i - 1].y);
+    if (i > 0) pathLen += Math.hypot(p.x - srcPts[i - 1].x, p.y - srcPts[i - 1].y);
   }
   const diag = Math.hypot(maxX - minX, maxY - minY);
 
@@ -128,11 +136,11 @@ export function cleanStylusReleasePoints(rawPoints, tailTrimRadius = 6.5) {
   const tailRadius = Math.min(tailTrimRadius, Math.max(1.4, tailTrimRadius * scale));
   const headRadius = Math.min(4.5, Math.max(1.2, 4.5 * scale));
 
-  let pts = trimLiftOffHook(rawPoints, hookMax, 0.58);
+  let pts = trimLiftOffHook(srcPts, hookMax, 0.58);
   pts = trimClusterTail(pts, tailRadius);
   pts = trimLandingHook(pts, hookMax, 0.50);
   pts = trimClusterHead(pts, headRadius);
-  return pts;
+  return unscalePointsFromRecognitionSpace(pts, physScale);
 }
 
 /**
@@ -140,9 +148,11 @@ export function cleanStylusReleasePoints(rawPoints, tailTrimRadius = 6.5) {
  * rettangoli, triangoli): rimuove sbavature di appoggio/stacco prima della chiusura
  * mantenendo intatti lati, archi e vertici.
  */
-export function cleanStylusShapePoints(rawPoints, tailTrimRadius = 10.5) {
+export function cleanStylusShapePoints(rawPoints, tailTrimRadius = 10.5, opts = null) {
   if (!Array.isArray(rawPoints) || rawPoints.length < 8) return rawPoints;
-  let pts = trimLiftOffHook(rawPoints, 16, 0.58);
+  const physScale = opts ? resolveRecognitionPhysScale(opts) : 1.0;
+  const srcPts = scalePointsToRecognitionSpace(rawPoints, physScale);
+  let pts = trimLiftOffHook(srcPts, 16, 0.58);
   pts = trimClusterTail(pts, tailTrimRadius);
   pts = trimLandingHook(pts, 15, 0.52);
   pts = trimClusterHead(pts, 5.5);
@@ -158,29 +168,31 @@ export function cleanStylusShapePoints(rawPoints, tailTrimRadius = 10.5) {
         y: 0.22 * pts[i - 1].y + 0.56 * pts[i].y + 0.22 * pts[i + 1].y
       };
     }
-    return out;
+    return unscalePointsFromRecognitionSpace(out, physScale);
   }
-  return pts;
+  return unscalePointsFromRecognitionSpace(pts, physScale);
 }
 
 /**
  * Rimuove micro-ganci di atterraggio/sollevamento ai soli estremi e cluster stazionari
  * su copie temporanee usate SOLO per il riconoscimento linee.
  */
-export function cleanStylusLinePoints(rawPoints, tailTrimRadius = 7.5) {
+export function cleanStylusLinePoints(rawPoints, tailTrimRadius = 7.5, opts = null) {
   if (!Array.isArray(rawPoints) || rawPoints.length < 4) return rawPoints;
+  const physScale = opts ? resolveRecognitionPhysScale(opts) : 1.0;
+  const srcPts = scalePointsToRecognitionSpace(rawPoints, physScale);
 
-  let pts = trimLiftOffHook(rawPoints, 15, 0.62);
+  let pts = trimLiftOffHook(srcPts, 15, 0.62);
   pts = trimClusterTail(pts, tailTrimRadius);
-  if (pts.length < 5) return pts;
+  if (pts.length < 5) return unscalePointsFromRecognitionSpace(pts, physScale);
 
   pts = trimLandingHook(pts, 14, 0.58);
   pts = trimClusterHead(pts, 5.5);
 
-  if (pts.length < 8) return pts;
+  if (pts.length < 8) return unscalePointsFromRecognitionSpace(pts, physScale);
 
   const totalChord = Math.hypot(pts[pts.length - 1].x - pts[0].x, pts[pts.length - 1].y - pts[0].y);
-  if (totalChord < 50) return pts;
+  if (totalChord < 50) return unscalePointsFromRecognitionSpace(pts, physScale);
 
   const n = pts.length;
   const maxHeadTrimDist = Math.min(18, totalChord * 0.15);
@@ -270,10 +282,10 @@ export function cleanStylusLinePoints(rawPoints, tailTrimRadius = 7.5) {
       }
       cur = next;
     }
-    return cur;
+    return unscalePointsFromRecognitionSpace(cur, physScale);
   }
 
-  return pts;
+  return unscalePointsFromRecognitionSpace(pts, physScale);
 }
 
 /**

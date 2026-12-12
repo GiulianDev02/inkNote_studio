@@ -456,20 +456,26 @@ export async function buildPdfDocumentCore(payload, onProgress = null) {
               pdfPage.pushOperators(setLineJoin(LineJoinStyle.Round));
               setRoundJoinOnPage = true;
             }
-            const opts = {
-              x: 0,
-              y: PDF_HEIGHT,
-              scale: 1,
-              borderColor: color,
-              borderWidth: vec.lineWidth,
-              borderOpacity: vec.opacity,
-              borderLineCap: LineCapStyle.Round
-            };
-            if (vec.dashArray && vec.dashArray.length > 0) {
-              opts.borderDashArray = vec.dashArray;
+            const passes = Array.isArray(vec.svgPasses) && vec.svgPasses.length > 0
+              ? vec.svgPasses
+              : [{ svgPath: vec.svgPath, roundCaps: true }];
+            for (let pIdx = 0; pIdx < passes.length; pIdx++) {
+              const pass = passes[pIdx];
+              const opts = {
+                x: 0,
+                y: PDF_HEIGHT,
+                scale: 1,
+                borderColor: color,
+                borderWidth: vec.lineWidth,
+                borderOpacity: vec.opacity,
+                borderLineCap: pass.roundCaps === false ? LineCapStyle.Butt : LineCapStyle.Round
+              };
+              if (vec.dashArray && vec.dashArray.length > 0) {
+                opts.borderDashArray = vec.dashArray;
+              }
+              if (blend) opts.blendMode = blend;
+              pdfPage.drawSvgPath(pass.svgPath, opts);
             }
-            if (blend) opts.blendMode = blend;
-            pdfPage.drawSvgPath(vec.svgPath, opts);
           }
         }
       }

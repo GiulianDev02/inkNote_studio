@@ -373,6 +373,7 @@ test('compressPageData and decompressPageData roundtrip optional per-stroke smoo
     style: 'solid',
     curveInterpolation: 'linear',
     curveTension: 0.2,
+    cumulativeOverlap: true,
     points: [
       { x: 10, y: 10, pressure: 0.5, tiltX: 0, tiltY: 0, speed: 1, pointerType: 'pen' },
       { x: 30, y: 40, pressure: 0.5, tiltX: 0, tiltY: 0, speed: 1, pointerType: 'pen' }
@@ -407,6 +408,8 @@ test('compressPageData and decompressPageData roundtrip optional per-stroke smoo
   assert.equal(restored[2].postBaked, undefined);
   assert.equal(restored[3].curveInterpolation, 'linear');
   assert.equal(restored[3].curveTension, undefined);
+  assert.equal(restored[3].cumulativeOverlap, true);
+  assert.equal(restored[1].cumulativeOverlap, undefined);
 
   const bundle = await compressPageBundle([sWithSmooth, sWithoutSmooth, sAutoSmooth], []);
   const restoredBundle = await decompressPageBundle(bundle.buffer);

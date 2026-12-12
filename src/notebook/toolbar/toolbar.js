@@ -1151,6 +1151,7 @@ export function setTool(toolName, opts = {}) {
   applyActiveToolToUI();
   applyEraserLevelToUI();
   applyStrokeStyleToUI();
+  applyCumulativeOverlapToUI();
   applyTextControlsToUI();
   applyLassoControlsToUI();
   _syncPageCursorsForActiveTool();
@@ -1218,6 +1219,7 @@ function _syncToolConfigPopoverControls(toolName) {
   if (smoothingAlgoSelect) smoothingAlgoSelect.value = smoothingAlgo;
 
   applyStrokeStyleToUI(toolName);
+  applyCumulativeOverlapToUI(toolName);
 }
 
 export function applyActiveToolToUI() {
@@ -1311,6 +1313,41 @@ export function applyStrokeStyleToUI(targetTool = null) {
   document.querySelectorAll('.stroke-style-btn').forEach(btn => {
     btn.classList.toggle('active', btn.dataset.style === style);
   });
+}
+
+const OVERLAP_CAPABLE_TOOLS = ['pencil', 'highlighter'];
+
+export function updateCumulativeOverlap(enabled) {
+  const nextVal = !!enabled;
+  const current = getToolbarSettings();
+  const toolName = _getToolForConfigUpdate();
+  if (!OVERLAP_CAPABLE_TOOLS.includes(toolName)) return;
+  const tool = current.tools?.[toolName];
+  if (!tool) return;
+  updateToolbarSettings({
+    tools: { ...current.tools, [toolName]: { ...tool, cumulativeOverlap: nextVal } }
+  });
+  _activateToolFromConfigPopover();
+  applyCumulativeOverlapToUI(toolName);
+}
+
+export function applyCumulativeOverlapToUI(targetTool = null) {
+  const toolName = targetTool || (
+    _toolConfigOpenFor && WRITING_TOOLS.includes(_toolConfigOpenFor)
+      ? _toolConfigOpenFor
+      : state.activeTool
+  );
+  const row = document.getElementById('cumulativeOverlapRow');
+  const isCapable = OVERLAP_CAPABLE_TOOLS.includes(toolName);
+  if (row) {
+    row.classList.toggle('hidden', !isCapable);
+    row.style.display = isCapable ? '' : 'none';
+  }
+  if (!isCapable) return;
+  const settings = getToolbarSettings();
+  const conf = settings.tools?.[toolName] || getActiveToolConfig();
+  const toggle = document.getElementById('cumulativeOverlapToggle');
+  if (toggle) toggle.checked = Boolean(conf.cumulativeOverlap);
 }
 
 // ============================================================

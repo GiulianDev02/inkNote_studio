@@ -10,6 +10,12 @@ import { distSqPointToSegment } from './arrow-recognition.js';
 import { trimStationaryTail } from './line-snap.js';
 import { getDeviceProfile } from '../../platform/profiles/index.js';
 import { cleanIosShapePoints } from '../../platform/profiles/ios.js';
+import {
+  resolveRecognitionPhysScale,
+  scalePointsToRecognitionSpace,
+  unscalePointFromRecognitionSpace,
+  unscalePointsFromRecognitionSpace
+} from './recognition-scale.js';
 
 /**
  * Campiona punti collineari lungo i lati di un poligono chiuso con piccoli
@@ -802,21 +808,34 @@ export function detectGeometricShape(rawPoints, {
   allowCircle = true,
   allowRect = true,
   allowTriangle = true,
-  platform = 'desktop'
+  platform = 'desktop',
+  scale = 1.0,
+  physicalDensityRatio = null
 } = {}) {
   if (!allowCircle && !allowRect && !allowTriangle) return null;
   if (!Array.isArray(rawPoints) || rawPoints.length < 8) return null;
+  const physScale = resolveRecognitionPhysScale({ scale, platform, physicalDensityRatio });
+  const scaledRaw = scalePointsToRecognitionSpace(rawPoints, physScale);
   const profile = getDeviceProfile(platform);
+  const _unscaleResult = (res) => {
+    if (!res || Math.abs(physScale - 1.0) < 1e-4) return res;
+    return {
+      ...res,
+      center: unscalePointFromRecognitionSpace(res.center, physScale),
+      points: unscalePointsFromRecognitionSpace(res.points, physScale)
+    };
+  };
+
   if (profile?.recognition?.shapeDetection === 'ios-istraw-rdp') {
-    return _detectGeometricShapeIos(rawPoints, {
+    return _unscaleResult(_detectGeometricShapeIos(scaledRaw, {
       allowCircle,
       allowRect,
       allowTriangle,
       cleanShapePoints: profile.recognition.cleanShapePoints
-    });
+    }));
   }
 
-  const pts = trimStationaryTail(rawPoints, 6.0);
+  const pts = trimStationaryTail(scaledRaw, 6.0);
   if (pts.length < 8) return null;
 
   let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity, pathLen = 0;
@@ -883,13 +902,13 @@ export function detectGeometricShape(rawPoints, {
 
   if (isCircle && (!isRect || (iso.isoQuotient >= 0.855 && rectCornerAvgRatio > 0.10) || radiusCv * 0.58 < rectRmsNorm)) {
     const circlePts = _buildCirclePoints(cx, cy, avgRadius);
-    return {
+    return _unscaleResult({
       kind: 'circle',
       label: 'Forma: Cerchio',
       icon: '⭕',
       center: { x: cx, y: cy },
       points: circlePts
-    };
+    });
   }
 
   // 3. Ellisse (valutata prima di rettangolo ambiguo quando la forma è chiaramente ovale)
@@ -919,36 +938,36 @@ export function detectGeometricShape(rawPoints, {
   }
 
   if (ellipseMatch && (!isRect || (ellipseMatch.rmsEll < 0.085 && rectCornerAvgRatio > 0.115 && ellipseMatch.rmsEll * 0.52 < rectRmsNorm))) {
-    return {
+    return _unscaleResult({
       kind: ellipseMatch.kind,
       label: ellipseMatch.label,
       icon: ellipseMatch.icon,
       center: ellipseMatch.center,
       points: ellipseMatch.points
-    };
+    });
   }
 
   if (isRect) {
-    return {
+    return _unscaleResult({
       kind: 'rectangle',
       label: 'Forma: Rettangolo',
       icon: '⬛',
       center: { x: cx, y: cy },
       points: buildPolygonStrokePoints(boxVerts)
-    };
+    });
   }
 
   // 4. Triangolo
   if (allowTriangle) {
     const triVerts = detectTriangleVertices(uPts, pathLen, bboxDiag);
     if (triVerts) {
-      return {
+      return _unscaleResult({
         kind: 'triangle',
         label: 'Forma: Triangolo',
         icon: '🔺',
         center: { x: cx, y: cy },
         points: buildPolygonStrokePoints(triVerts)
-      };
+      });
     }
   }
 

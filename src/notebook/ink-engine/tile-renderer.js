@@ -14,7 +14,7 @@
 import { getRawStrokeBBox, bboxesOverlap, setNonEnumerable } from '../render/stroke-geometry.js';
 import { getStrokeBaseSize } from '../render/canvas-helpers.js';
 import { renderFullStroke } from '../render/stroke-renderer.js';
-import { computeHighlighterLayerParams } from '../render/highlighter-layer.js';
+import { computeHighlighterLayerParams, acquireClearedHighlighterLayer } from '../render/highlighter-layer.js';
 import { DEFAULT_SMOOTHING_ALGORITHM } from '../tools/filters/post-smoothing.js';
 import { createCanvasSurface, releaseCanvasSurface } from '../render/canvas-factory.js';
 import {
@@ -168,6 +168,7 @@ export function serializeStrokeForRenderWorker(stroke) {
       ? { widthScale: stroke.widthScale }
       : {}),
     ...(stroke.postBaked ? { postBaked: true } : {}),
+    ...(stroke.cumulativeOverlap ? { cumulativeOverlap: true } : {}),
     isShape: !!stroke.isShape,
     inkParams: stroke.inkParams ? { ...stroke.inkParams } : null,
     postSmoothCache,
@@ -222,17 +223,76 @@ export function renderTileLayersToSurfaces({
       hctx.setTransform(1, 0, 0, 1, 0, 0);
       hctx.clearRect(0, 0, pxW, pxH);
       hctx.setTransform(dpr, 0, 0, dpr, -tile.x * dpr, -tile.y * dpr);
-      const { layerAlpha, relativeAlphas } = computeHighlighterLayerParams(hlStrokes);
-      if (layerAlpha > 0) {
-        hlLayerAlpha = layerAlpha;
+
+      let hasCumulativeHl = false;
+      for (let i = 0; i < hlStrokes.length; i++) {
+        if (hlStrokes[i] && hlStrokes[i].cumulativeOverlap) {
+          hasCumulativeHl = true;
+          break;
+        }
+      }
+
+      if (!hasCumulativeHl) {
+        const { layerAlpha, relativeAlphas } = computeHighlighterLayerParams(hlStrokes);
+        if (layerAlpha > 0) {
+          hlLayerAlpha = layerAlpha;
+          for (let i = 0; i < hlStrokes.length; i++) {
+            const stroke = hlStrokes[i];
+            renderFullStroke(hctx, stroke, inkDark, null, {
+              ...baseOpts,
+              opaqueHighlighter: true,
+              opaqueAlpha: relativeAlphas[i]
+            });
+          }
+          hasHl = true;
+        }
+      } else {
+        const uniformHl = [];
+        const cumulHl = [];
         for (let i = 0; i < hlStrokes.length; i++) {
-          const stroke = hlStrokes[i];
-          renderFullStroke(hctx, stroke, inkDark, null, {
+          const s = hlStrokes[i];
+          if (!s) continue;
+          if (s.cumulativeOverlap) cumulHl.push(s);
+          else uniformHl.push(s);
+        }
+        if (uniformHl.length === 1) {
+          const uAlpha = uniformHl[0].opacity != null ? uniformHl[0].opacity : 0.35;
+          renderFullStroke(hctx, uniformHl[0], inkDark, null, {
             ...baseOpts,
             opaqueHighlighter: true,
-            opaqueAlpha: relativeAlphas[i]
+            opaqueAlpha: uAlpha
           });
+        } else if (uniformHl.length >= 2) {
+          const { layerAlpha, relativeAlphas } = computeHighlighterLayerParams(uniformHl);
+          const uLayer = layerAlpha > 0 ? acquireClearedHighlighterLayer(pxW, pxH) : null;
+          if (uLayer) {
+            const uCtx = uLayer.ctx;
+            uCtx.save();
+            uCtx.setTransform(dpr, 0, 0, dpr, -tile.x * dpr, -tile.y * dpr);
+            for (let i = 0; i < uniformHl.length; i++) {
+              renderFullStroke(uCtx, uniformHl[i], inkDark, null, {
+                ...baseOpts,
+                opaqueHighlighter: true,
+                opaqueAlpha: relativeAlphas[i]
+              });
+            }
+            uCtx.restore();
+            hctx.save();
+            hctx.setTransform(1, 0, 0, 1, 0, 0);
+            hctx.globalCompositeOperation = 'source-over';
+            hctx.globalAlpha = layerAlpha;
+            hctx.drawImage(uLayer.canvas, 0, 0, pxW, pxH, 0, 0, pxW, pxH);
+            hctx.restore();
+          } else {
+            for (let i = 0; i < uniformHl.length; i++) {
+              renderFullStroke(hctx, uniformHl[i], inkDark, null, baseOpts);
+            }
+          }
         }
+        for (let i = 0; i < cumulHl.length; i++) {
+          renderFullStroke(hctx, cumulHl[i], inkDark, null, baseOpts);
+        }
+        hlLayerAlpha = 1.0;
         hasHl = true;
       }
       hctx.restore();

@@ -418,3 +418,23 @@ test('aligns 2-stroke arrowhead directly on postBaked curved shaft without Stage
   assert.equal(match.target.smoothedPoints.length, bakedCurve.length);
   assert.equal(bakedShaft._postSmoothCache, undefined);
 });
+
+test('maintains arrow & implication recognition identically at 0.5x and 2.0x zoom', () => {
+  // Compact zoomed-in arrow at 2.0x: shaft 22px in page coords (44 CSS px on screen)
+  const smallShaft = { points: sampleLine(100, 200, 122, 200, 10) };
+  const smallTip = sampleVShape({ x: 116, y: 194 }, { x: 122.5, y: 200 }, { x: 116, y: 206 });
+  assert.equal(findArrowTipTarget(smallTip, [smallShaft], { scale: 1.0 }), null);
+  const match2x = findArrowTipTarget(smallTip, [smallShaft], { scale: 2.0 });
+  assert.ok(match2x, 'Expected 2x zoomed compact 2-stroke arrow to match');
+  assert.ok(Math.hypot(match2x.target.end.x - 122, match2x.target.end.y - 200) < 0.5);
+  assert.ok(match2x.wingLen > 4 && match2x.wingLen < 16);
+
+  // Giant zoomed-out 1-stroke arrow at 0.5x: shaft 400px in page coords (200 CSS px on screen)
+  const bigShaft = sampleLine(100, 300, 500, 300, 16);
+  const bigW1 = sampleLine(500, 300, 464, 272, 4).slice(1);
+  const bigBack = sampleLine(464, 272, 500, 300, 3).slice(1);
+  const bigW2 = sampleLine(500, 300, 464, 328, 4).slice(1);
+  const resHalf = analyzeSingleStrokeArrow([...bigShaft, ...bigW1, ...bigBack, ...bigW2], { scale: 0.5 });
+  assert.ok(resHalf, 'Expected 0.5x zoomed-out 1-stroke arrow to match');
+  assert.ok(Math.hypot(resHalf.rawTip.x - 500, resHalf.rawTip.y - 300) < 10);
+});

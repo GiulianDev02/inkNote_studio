@@ -16,6 +16,7 @@ import { bindSingleLineEnterSubmit } from '../../shared/ui-components/enter-subm
 import { signInWithGoogle } from '../../shared/auth/firebase.js';
 import {
   setMainMenu, setTool, selectColor, updateStrokeWidth, updateOpacity,
+  updateCumulativeOverlap,
   updateStabilization, updateLazyString, updatePressureSmoothing,
   updateSmoothing, updateSmoothingAlgorithm,
   updateEraserMode, toggleCompactMode, initCompactFullscreenSync,
@@ -127,6 +128,9 @@ export function bindEditorUI() {
 
   document.getElementById('toolOpacitySlider')
     ?.addEventListener('input', (e) => updateOpacity(e.target.value));
+
+  document.getElementById('cumulativeOverlapToggle')
+    ?.addEventListener('change', (e) => updateCumulativeOverlap(e.target.checked));
 
   document.getElementById('stabilizationSlider')
     ?.addEventListener('input', (e) => updateStabilization(e.target.value));

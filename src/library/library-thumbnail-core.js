@@ -21,6 +21,7 @@ import {
   computeStrokeWidth,
   _buildLineDash
 } from '../notebook/render/stroke-renderer.js';
+import { computeCumulativeOverlapPasses } from '../notebook/render/overlap-passes.js';
 import { drawTextBoxOnCanvas } from '../notebook/render/text-box-render.js';
 import { resolveNotebookThumbnailAppearance } from './library-helpers.js';
 
@@ -56,6 +57,7 @@ export function prepareThumbnailPagePayload(pageData) {
         : {}),
       opacity: stroke.opacity,
       style: stroke.style || 'solid',
+      ...(stroke.cumulativeOverlap ? { cumulativeOverlap: true } : {}),
       points: pts
     });
   }
@@ -207,6 +209,22 @@ export function paintLibraryThumbnailOntoSurface(targetCanvas, { nb, pageData, i
         ctx.beginPath();
         ctx.arc(pts[0].x, pts[0].y, lineWidth / 2, 0, Math.PI * 2);
         ctx.fill();
+      } else if (tool === 'highlighter' && stroke.cumulativeOverlap) {
+        const passes = computeCumulativeOverlapPasses(
+          pts.length,
+          idx => pts[idx].x,
+          idx => pts[idx].y,
+          () => lineWidth * 0.5
+        );
+        for (let pIdx = 0; pIdx < passes.length; pIdx++) {
+          const pass = passes[pIdx];
+          ctx.beginPath();
+          ctx.moveTo(pts[pass.start].x, pts[pass.start].y);
+          for (let j = pass.start + 1; j <= pass.end; j++) {
+            ctx.lineTo(pts[j].x, pts[j].y);
+          }
+          ctx.stroke();
+        }
       } else {
         ctx.beginPath();
         ctx.moveTo(pts[0].x, pts[0].y);

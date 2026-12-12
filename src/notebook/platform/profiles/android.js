@@ -16,16 +16,16 @@ import {
   shouldCaptureStylusPointerUpEndpoint
 } from './stroke-cleaners.js';
 
-export function cleanAndroidReleasePoints(rawPoints, tailTrimRadius = 6.0) {
-  return cleanStylusReleasePoints(rawPoints, tailTrimRadius);
+export function cleanAndroidReleasePoints(rawPoints, tailTrimRadius = 6.0, opts = null) {
+  return cleanStylusReleasePoints(rawPoints, tailTrimRadius, opts);
 }
 
-export function cleanAndroidShapePoints(rawPoints, tailTrimRadius = 9.5) {
-  return cleanStylusShapePoints(rawPoints, tailTrimRadius);
+export function cleanAndroidShapePoints(rawPoints, tailTrimRadius = 9.5, opts = null) {
+  return cleanStylusShapePoints(rawPoints, tailTrimRadius, opts);
 }
 
-export function cleanAndroidLinePoints(rawPoints, tailTrimRadius = 7.0) {
-  return cleanStylusLinePoints(rawPoints, tailTrimRadius);
+export function cleanAndroidLinePoints(rawPoints, tailTrimRadius = 7.0, opts = null) {
+  return cleanStylusLinePoints(rawPoints, tailTrimRadius, opts);
 }
 
 export const androidProfile = Object.freeze({

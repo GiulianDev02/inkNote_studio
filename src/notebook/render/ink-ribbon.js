@@ -700,3 +700,90 @@ export function fillContinuousBatchRibbon(targetCtx, pts, firstSegEnd, n, widthS
 
   _fillContinuousOutlineFromBuffers(targetCtx, res);
 }
+
+/**
+ * Disegna una passata a spessore costante lungo `pts[startIdx .. endIdx]`
+ * con terminazioni arrotondate selettive (`roundStart`, `roundEnd`).
+ */
+export function fillConstantWidthRibbonPass(targetCtx, pts, startIdx, endIdx, radius, roundStart = true, roundEnd = true) {
+  if (!targetCtx || !pts || endIdx <= startIdx) return;
+  const r = Math.max(0.25, radius);
+
+  if (roundStart && roundEnd) {
+    targetCtx.save();
+    targetCtx.lineCap = 'round';
+    targetCtx.lineJoin = 'round';
+    targetCtx.lineWidth = r * 2;
+    targetCtx.beginPath();
+    targetCtx.moveTo(pts[startIdx].x, pts[startIdx].y);
+    for (let i = startIdx + 1; i <= endIdx; i++) {
+      targetCtx.lineTo(pts[i].x, pts[i].y);
+    }
+    targetCtx.stroke();
+    targetCtx.restore();
+    return;
+  }
+
+  _spineLen = 0;
+  const minDistSq = 0.04;
+  for (let i = startIdx; i < endIdx; i++) {
+    _pushSpineNode(pts[i].x, pts[i].y, r, i === startIdx ? 0 : minDistSq);
+  }
+  const lastP = pts[endIdx];
+  if (_spineLen >= 2 && fastHypot(lastP.x - _spineX[_spineLen - 1], lastP.y - _spineY[_spineLen - 1]) < 0.2) {
+    _spineX[_spineLen - 1] = lastP.x;
+    _spineY[_spineLen - 1] = lastP.y;
+    _spineR[_spineLen - 1] = r;
+  } else {
+    _pushSpineNode(lastP.x, lastP.y, r, 0);
+  }
+
+  const m = _spineLen;
+  if (m < 2) {
+    if (m === 1 && (roundStart || roundEnd)) {
+      targetCtx.beginPath();
+      targetCtx.arc(_spineX[0], _spineY[0], r, 0, Math.PI * 2);
+      targetCtx.fill();
+    }
+    return;
+  }
+
+  const res = _buildOutlineFromSpine(m, 3.5);
+  if (!res || res.isDot || res.leftLen < 1 || res.rightLen < 1) return;
+
+  targetCtx.beginPath();
+  targetCtx.moveTo(_leftX[0], _leftY[0]);
+  for (let i = 1; i < res.leftLen; i++) {
+    targetCtx.lineTo(_leftX[i], _leftY[i]);
+  }
+  if (roundEnd) {
+    const nLx = -res.endTy;
+    const nLy = res.endTx;
+    for (let k = 0; k < CAP_STEPS - 1; k++) {
+      const ca = CAP_COS[k];
+      const sa = CAP_SIN[k];
+      targetCtx.lineTo(
+        res.endX + (nLx * ca + res.endTx * sa) * res.endR,
+        res.endY + (nLy * ca + res.endTy * sa) * res.endR
+      );
+    }
+  }
+  for (let i = res.rightLen - 1; i >= 0; i--) {
+    targetCtx.lineTo(_rightX[i], _rightY[i]);
+  }
+  if (roundStart) {
+    const n0x = -res.startTy;
+    const n0y = res.startTx;
+    for (let k = 0; k < CAP_STEPS - 1; k++) {
+      const ca = CAP_COS[k];
+      const sa = CAP_SIN[k];
+      targetCtx.lineTo(
+        res.startX + (-n0x * ca - res.startTx * sa) * res.startR,
+        res.startY + (-n0y * ca - res.startTy * sa) * res.startR
+      );
+    }
+  }
+  targetCtx.closePath();
+  targetCtx.fill();
+}
+

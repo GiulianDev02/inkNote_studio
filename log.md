@@ -1,5 +1,13 @@
 # InkNote Studio — Changelog
 
+## v0.6.19 — 2026-12-12
+- **Opzione "Scurisci al ripasso" per Matita ed Evidenziatore**: nel menu rapido dello strumento è ora disponibile il controllo per scegliere se le passate sovrapposte o incrociate all'interno dello stesso tratto debbano scurirsi progressivamente oppure mantenere un'intensità uniforme. L'opzione è attiva per impostazione predefinita sulla Matita, per riprodurre la sovrapposizione naturale della grafite durante il tratteggio, e disattivata sull'Evidenziatore, restando perfettamente coerente tra anteprima in diretta, tratto salvato, zoom ad alta definizione ed esportazione in PDF.
+
+## v0.6.18 — 2026-12-12
+- **Matita coerente tra scrittura in diretta e tratto finale, con intensità legata alla pressione**: il tratto della matita non cambia più aspetto al sollevamento della penna, modula l'intensità della grafite in base alla pressione applicata punto per punto e risulta più pieno e leggibile al 100% di opacità.
+- **Coloritura libera con la matita senza cancellazioni involontarie**: i movimenti ampi o rapidi avanti e indietro eseguiti con la matita per sfumare o colorare non vengono più scambiati per il gesto di cancellazione rapida.
+- **Riconoscimento di gesti, linee e forme uniforme a qualsiasi zoom**: cancellazione rapida con la penna, raddrizzamento delle linee, forme geometriche, frecce e simboli rispondono ora alle stesse distanze e velocità fisiche sullo schermo sia al 50% sia al 200% di ingrandimento.
+
 ## v0.6.17 — 2026-12-11
 - **Risolti i fogli bianchi e i caricamenti lenti dopo l'uso prolungato**: corretti i blocchi nel disegno in background delle pagine che potevano lasciare i fogli temporaneamente vuoti o rallentarli chiudendo e riaprendo più volte i quaderni o nella vista panoramica.
 - **Migliore gestione della memoria video e grafica**: alla chiusura o al cambio di quaderno la memoria grafica usata dalle pagine precedenti viene liberata completamente e i limiti della cache sui dispositivi medi e veloci sono più equilibrati.

@@ -15,6 +15,7 @@ import {
   computeFullStrokePointsAndWidths
 } from '../render/stroke-renderer.js';
 import { buildContinuousInkRibbonGeometry } from '../render/ink-ribbon.js';
+import { computeCumulativeOverlapPasses } from '../render/overlap-passes.js';
 import { getInkPipelineConfig } from '../ink-engine/pipeline-config.js';
 import { resolveStrokeCurveOpts } from '../render/stroke-geometry.js';
 
@@ -127,6 +128,30 @@ export function computeStrokePdfVector(stroke, {
       };
     }
     const jittered = getDisplayPoints(stroke);
+    if (stroke.cumulativeOverlap) {
+      const passes = computeCumulativeOverlapPasses(
+        n,
+        i => jittered[i].x,
+        i => jittered[i].y,
+        () => lineWidth * 0.5
+      );
+      if (passes.length > 1) {
+        const svgPasses = passes.map((p) => ({
+          svgPath: buildSvgPolylinePath(jittered.slice(p.start, p.end + 1), sx, sy),
+          roundCaps: Boolean(p.roundStart && p.roundEnd)
+        }));
+        return {
+          kind: 'stroke',
+          svgPath: svgPasses[0].svgPath,
+          svgPasses,
+          colorHex,
+          opacity,
+          lineWidth: lineWidth * scaleAvg,
+          dashArray: null,
+          blendMode
+        };
+      }
+    }
     return {
       kind: 'stroke',
       svgPath: buildSvgPolylinePath(jittered, sx, sy),

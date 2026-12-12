@@ -185,4 +185,29 @@ describe('geometric-shapes: hold-to-snap detection with iPad tail jitter', () =>
     const maxDev = Math.max(...radii) - Math.min(...radii);
     assert.ok(maxDev < 1e-6, `Expected uniform circular radius, got dev=${maxDev}`);
   });
+
+  it('recognizes shapes identically across 0.5x and 2.0x zoom in page space', () => {
+    // Small radius 14px in page space (28px at 200% zoom -> 56 CSS px diameter)
+    const cx = 150, cy = 150, r = 14;
+    const zoomedInCircle = [];
+    for (let i = 0; i <= 32; i++) {
+      const a = (i / 32) * Math.PI * 2;
+      zoomedInCircle.push({ x: cx + Math.cos(a) * r, y: cy + Math.sin(a) * r, pressure: 0.5 });
+    }
+    assert.equal(detectGeometricShape(zoomedInCircle, { scale: 1.0 }), null);
+    const res2x = detectGeometricShape(zoomedInCircle, { scale: 2.0 });
+    assert.ok(res2x && res2x.kind === 'circle', 'expected 2x zoomed small circle to be recognized');
+    assert.ok(Math.hypot(res2x.center.x - cx, res2x.center.y - cy) < 1);
+    assert.ok(Math.abs(Math.hypot(res2x.points[0].x - res2x.center.x, res2x.points[0].y - res2x.center.y) - r) < 1);
+
+    // Large radius 130px in page space at 0.5x zoom (65 CSS px)
+    const bigPts = [];
+    for (let i = 0; i <= 36; i++) {
+      const a = (i / 36) * Math.PI * 2;
+      bigPts.push({ x: 300 + Math.cos(a) * 130, y: 300 + Math.sin(a) * 130, pressure: 0.5 });
+    }
+    const resHalf = detectGeometricShape(bigPts, { scale: 0.5 });
+    assert.ok(resHalf && resHalf.kind === 'circle');
+    assert.ok(Math.hypot(resHalf.center.x - 300, resHalf.center.y - 300) < 1);
+  });
 });

@@ -111,6 +111,8 @@ export const state = {
   currentOpacity: 1.0,
   /** @type {'solid'|'dashed'|'dotted'|'dash-dot'} stile del tratto corrente */
   currentStyle: 'solid',
+  /** @type {boolean|undefined} scurisci al ripasso interno (matita/evidenziatore) */
+  cumulativeOverlap: undefined,
   /** @type {number} 1..5 livello dimensione gomma (1=piccola, 5=grande) */
   eraserSize: 3,
   /** @type {'stroke'|'point'} modalità gomma */

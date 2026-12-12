@@ -159,6 +159,7 @@ function _appendCommittedPoint(stroke, committedPt, pageData, profile, pipelineC
   let holdAnchorY;
   let holdTol;
 
+  const physDensity = state.platform?.physicalDensityRatio ?? null;
   if (isScreenSpace) {
     if (!Array.isArray(stroke._screenPoints)) {
       setNonEnumerable(stroke, '_screenPoints', []);
@@ -182,7 +183,7 @@ function _appendCommittedPoint(stroke, committedPt, pageData, profile, pipelineC
 
     holdAnchorX = committedPt.x;
     holdAnchorY = committedPt.y;
-    holdTol = getHoldMoveTolerancePx(1.0, profile);
+    holdTol = getHoldMoveTolerancePx(1.0, profile, physDensity);
   } else {
     pagePt = committedPt;
     stroke.points.push(pagePt);
@@ -201,7 +202,7 @@ function _appendCommittedPoint(stroke, committedPt, pageData, profile, pipelineC
 
     holdAnchorX = pagePt.x;
     holdAnchorY = pagePt.y;
-    holdTol = getHoldMoveTolerancePx(viewport.scale, profile);
+    holdTol = getHoldMoveTolerancePx(viewport.scale, profile, physDensity);
   }
 
   if (stroke._pathLen === undefined) stroke._pathLen = 0;
@@ -379,7 +380,8 @@ function _renderBatchTarget(pageData, drawnIdx) {
   const offsetY = useHdLive ? pageData._hdRegion.y : 0;
 
   if (oc) {
-    oc.style.opacity = opacity < 1.0 ? String(opacity) : '';
+    const isCumulHl = stroke.tool === 'highlighter' && !!stroke.cumulativeOverlap;
+    oc.style.opacity = (!isCumulHl && opacity < 1.0) ? String(opacity) : '';
     oc.style.mixBlendMode = stroke.tool === 'highlighter'
       ? (state.isDarkMode ? 'screen' : 'multiply')
       : '';
@@ -399,14 +401,16 @@ function _renderBatchTarget(pageData, drawnIdx) {
 function _flushOverlayForActiveStroke(pageData, drawnIdx) {
   const stroke = state.currentStroke;
   if (!stroke || !state.isDrawing || state.pendingShape || state.scribbleMode) return;
+  const isCumulHl = stroke.tool === 'highlighter' && !!stroke.cumulativeOverlap;
   if (stroke.points.length >= 2) {
+    const curveCfg = resolveStrokeCurveOpts(stroke, getInkPipelineConfig());
+    const maxRebasePts = (stroke.tool === 'pencil' || isCumulHl) ? 400 : 180;
     const canLiveSplineRebase = drawnIdx > 0 &&
-      stroke.points.length <= 180 &&
-      stroke.tool !== 'pencil' &&
-      stroke.tool !== 'highlighter' &&
+      stroke.points.length <= maxRebasePts &&
+      (stroke.tool !== 'highlighter' || isCumulHl) &&
       (!stroke.style || stroke.style === 'solid') &&
       !stroke.isShape &&
-      resolveStrokeCurveOpts(stroke, getInkPipelineConfig()).enableSplineCurves;
+      (curveCfg.enableSplineCurves || stroke.tool === 'pencil' || isCumulHl);
     if (stroke._needsOverlayRebase || stroke._initialDotDirty || canLiveSplineRebase) {
       stroke._needsOverlayRebase = false;
       stroke._initialDotDirty = false;
@@ -426,8 +430,8 @@ function _flushOverlayForActiveStroke(pageData, drawnIdx) {
     if (keepHd) {
       clearActiveOverlayDirtyRect(pageData, stroke, { target: 'hd', resetStyles: false });
       renderStrokeDot(pageData._hdLiveCtx, pageData._hdRegion.dpr, stroke, inkDark, {
-        applyHighlighterComposite: false,
-        applyOpacity: false,
+        applyHighlighterComposite: isCumulHl,
+        applyOpacity: isCumulHl,
         offsetX: pageData._hdRegion.x,
         offsetY: pageData._hdRegion.y
       });
@@ -436,8 +440,8 @@ function _flushOverlayForActiveStroke(pageData, drawnIdx) {
       clearActiveOverlayDirtyRect(pageData, stroke, { target: 'overlay', resetStyles: false });
       const overlayDpr = pageData.overlayDpr || pageData.dpr || 1;
       renderStrokeDot(pageData.overlayCtx, overlayDpr, stroke, inkDark, {
-        applyHighlighterComposite: false,
-        applyOpacity: false
+        applyHighlighterComposite: isCumulHl,
+        applyOpacity: isCumulHl
       });
       markOverlayDirty(pageData);
       trackOverlayDirtyPoints(stroke, stroke.points, { target: 'overlay' });

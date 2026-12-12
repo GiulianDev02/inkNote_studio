@@ -88,6 +88,9 @@ export function prepareCloudStrokePayload(raw) {
   if (s.postBaked) {
     out.postBaked = true;
   }
+  if (s.cumulativeOverlap) {
+    out.cumulativeOverlap = true;
+  }
   if (s.inkParams && typeof s.inkParams === 'object') {
     out.inkParams = s.inkParams;
   }
@@ -316,6 +319,9 @@ export async function compressPageBundle(strokes, textBoxes = []) {
     if (s.postBaked) {
       metaObj.postBaked = true;
     }
+    if (s.cumulativeOverlap) {
+      metaObj.cumulativeOverlap = true;
+    }
     if (s.inkParams && typeof s.inkParams === 'object') {
       metaObj.inkParams = s.inkParams;
     }
@@ -428,6 +434,9 @@ export async function decompressPageBundle(compressedBuf) {
     }
     if (meta.postBaked) {
       strokeEntry.postBaked = true;
+    }
+    if (meta.cumulativeOverlap) {
+      strokeEntry.cumulativeOverlap = true;
     }
     if (meta.inkParams && typeof meta.inkParams === 'object') {
       strokeEntry.inkParams = meta.inkParams;
