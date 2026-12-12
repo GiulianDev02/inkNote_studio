@@ -7,7 +7,8 @@
 import { state, viewport } from '../../shared/core/state.js';
 import {
   getDeviceProfile,
-  getPenCapabilities
+  getPenCapabilities,
+  resolveRelativePhysicalDensity
 } from '../platform/profiles/index.js';
 import { SHAPE_CAPABLE_TOOLS, isPaperDark, getStrokeBaseSize } from '../render/canvas-helpers.js';
 import { emit } from '../../shared/core/events.js';
@@ -48,6 +49,7 @@ import { invalidatePageTiles, invalidateTilesForStroke } from '../ink-engine/til
 import { doesDirtyRectOverlapOtherStrokes, invalidateSpatialIndex } from '../ink-engine/spatial-index.js';
 import {
   isSmoothWorkerAvailable,
+  isTileWorkerAvailable,
   schedulePostSmoothStrokeInWorker,
   schedulePageTilesInWorker
 } from '../render/render-worker-client.js';
@@ -291,7 +293,13 @@ export function beginInkStroke(point, pageData = null, rawEvent = null) {
     startPipelineCfg.enableHoverPrediction
   );
   const hoverTrail = hoverPredEnabled
-    ? consumeHoverPreContactTrail(point, pageData.index)
+    ? consumeHoverPreContactTrail(point, pageData.index, {
+        scale: captureScale,
+        relPhys: resolveRelativePhysicalDensity(
+          startProfile.family,
+          state.platform?.physicalDensityRatio ?? null
+        )
+      })
     : (clearHoverBuffer(), null);
 
   setNonEnumerable(state.currentStroke, '_deviceProfile', startProfile);
@@ -699,7 +707,7 @@ export function endInkStroke(pageData) {
         }
         if (dirtyRect && pageData.ctx && pageData.canvas) {
           if (_doesDirtyRectOverlapOtherContent(pageData, stroke, dirtyRect)) {
-            redrawPageCanvas(pageData, state.isDarkMode, { dirtyRect, skipCacheBuild: true });
+            redrawPageCanvas(pageData, state.isDarkMode, { dirtyRect, skipCacheBuild: isTileWorkerAvailable() });
           } else {
             redrawSingleStrokeDirtyRect(pageData, stroke, dirtyRect, state.isDarkMode);
           }
@@ -751,7 +759,7 @@ function _renderFinalStroke(pageData, stroke, _snapped) {
     const pad = Math.max(28, Math.ceil(getStrokeBaseSize(stroke) * 4 + 14));
     const dirtyRect = getStrokeBBox(stroke, pad);
     if (dirtyRect && _doesDirtyRectOverlapOtherContent(pageData, stroke, dirtyRect)) {
-      redrawPageCanvas(pageData, state.isDarkMode, { dirtyRect, skipCacheBuild: true });
+      redrawPageCanvas(pageData, state.isDarkMode, { dirtyRect, skipCacheBuild: isTileWorkerAvailable() });
       return;
     }
   }

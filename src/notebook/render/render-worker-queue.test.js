@@ -1,0 +1,113 @@
+import { describe, it } from 'node:test';
+import assert from 'node:assert/strict';
+
+import {
+  getTileJobPriorityRank,
+  mergeTileJobCompletions,
+  supersedeTileJobsForBand,
+  insertTileJobByPriority,
+  requeueTileJobFront,
+  drainTileQueueCallbacks
+} from './render-worker-queue.js';
+
+describe('render/render-worker-queue: priority ordering and race-free active job superseding', () => {
+  it('ranks priorities high < normal < low and defaults unknown priority to normal', () => {
+    assert.equal(getTileJobPriorityRank('high'), 0);
+    assert.equal(getTileJobPriorityRank('normal'), 1);
+    assert.equal(getTileJobPriorityRank('low'), 2);
+    assert.equal(getTileJobPriorityRank('other'), 1);
+    assert.equal(getTileJobPriorityRank(undefined), 1);
+  });
+
+  it('inserts at the tail of each priority band and requeues paused jobs at the front of their band', () => {
+    const queue = [];
+    const low1 = { id: 'low1', priority: 'low' };
+    const norm1 = { id: 'norm1', priority: 'normal' };
+    const norm2 = { id: 'norm2', priority: 'normal' };
+    const high1 = { id: 'high1', priority: 'high' };
+    const high2 = { id: 'high2', priority: 'high' };
+
+    insertTileJobByPriority(queue, low1);
+    insertTileJobByPriority(queue, norm1);
+    insertTileJobByPriority(queue, high1);
+    insertTileJobByPriority(queue, norm2);
+    insertTileJobByPriority(queue, high2);
+    assert.deepEqual(queue.map((j) => j.id), ['high1', 'high2', 'norm1', 'norm2', 'low1']);
+
+    const pausedNorm = { id: 'pausedNorm', priority: 'normal', superseded: false };
+    requeueTileJobFront(queue, pausedNorm);
+    assert.deepEqual(queue.map((j) => j.id), ['high1', 'high2', 'pausedNorm', 'norm1', 'norm2', 'low1']);
+
+    // Superseded active job must never be requeued
+    requeueTileJobFront(queue, { id: 'staleHigh', priority: 'high', superseded: true });
+    assert.deepEqual(queue.map((j) => j.id), ['high1', 'high2', 'pausedNorm', 'norm1', 'norm2', 'low1']);
+  });
+
+  it('supersedes matching active and queued jobs for the same (page, lodBand) without disturbing unrelated pages and chains callbacks in FIFO order', () => {
+    const pageA = { pageId: 'A' };
+    const pageB = { pageId: 'B' };
+    const callOrder = [];
+
+    const activeJob = {
+      id: 'activeA-lod1',
+      page: pageA,
+      lodBand: 'lod1',
+      priority: 'high',
+      superseded: false,
+      onComplete: (p, n) => callOrder.push(`active:${p.pageId}:${n}`)
+    };
+    const queue = [
+      {
+        id: 'queuedB-lod1',
+        page: pageB,
+        lodBand: 'lod1',
+        priority: 'high',
+        onComplete: (p, n) => callOrder.push(`B:${p.pageId}:${n}`)
+      },
+      {
+        id: 'queuedA-lod0',
+        page: pageA,
+        lodBand: 'lod0',
+        priority: 'low',
+        onComplete: (p, n) => callOrder.push(`A-lod0:${p.pageId}:${n}`)
+      },
+      {
+        id: 'queuedA-lod1-old',
+        page: pageA,
+        lodBand: 'lod1',
+        priority: 'normal',
+        onComplete: (p, n) => callOrder.push(`queued:${p.pageId}:${n}`)
+      }
+    ];
+
+    const chained = supersedeTileJobsForBand(queue, activeJob, pageA, 'lod1');
+    assert.equal(activeJob.superseded, true);
+    assert.equal(activeJob.onComplete, null);
+    assert.deepEqual(queue.map((j) => j.id), ['queuedB-lod1', 'queuedA-lod0']);
+
+    const merged = mergeTileJobCompletions(chained, (p, n) => callOrder.push(`next:${p.pageId}:${n}`));
+    merged(pageA, 4);
+    assert.deepEqual(callOrder, ['active:A:4', 'queued:A:4', 'next:A:4']);
+  });
+
+  it('drains active and queued callbacks once in FIFO order and skips already-superseded entries', () => {
+    const pageA = { pageId: 'A' };
+    const pageB = { pageId: 'B' };
+    const activeJob = { page: pageA, _applied: 3, superseded: false, onComplete: () => {} };
+    const queue = [
+      { page: pageB, _applied: 0, superseded: true, onComplete: () => {} },
+      { page: pageB, _applied: 2, superseded: false, onComplete: () => {} }
+    ];
+
+    const drained = drainTileQueueCallbacks(queue, activeJob);
+    assert.equal(queue.length, 0);
+    assert.equal(activeJob.superseded, true);
+    assert.equal(activeJob.onComplete, null);
+    assert.deepEqual(
+      drained.map((d) => ({ id: d.page.pageId, applied: d.applied })),
+      [{ id: 'A', applied: 3 }, { id: 'B', applied: 2 }]
+    );
+
+    assert.deepEqual(drainTileQueueCallbacks(queue, activeJob), []);
+  });
+});

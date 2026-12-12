@@ -7,10 +7,19 @@
  * mantenendo invece naturale l'accumulo per penna, matita e stilografica.
  */
 
-import { createCanvasSurface } from './canvas-factory.js';
+import { createCanvasSurface, releaseCanvasSurface } from './canvas-factory.js';
 
 let _hlLayerCanvas = null;
 let _hlLayerCtx = null;
+
+/**
+ * Rilascia il buffer offscreen globale dell'evidenziatore dalla memoria GPU/RAM.
+ */
+export function releaseHighlighterLayerSurface() {
+  releaseCanvasSurface(_hlLayerCanvas);
+  _hlLayerCanvas = null;
+  _hlLayerCtx = null;
+}
 
 /**
  * Calcola l'opacità globale del livello unificato evidenziatore (`layerAlpha`)

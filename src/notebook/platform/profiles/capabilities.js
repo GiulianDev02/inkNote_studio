@@ -182,13 +182,13 @@ export function getTierPipelineConfig({
       maxOverlayDpr: isIOS ? 1.5 : Math.min(safeDpr, 2.0),
       poolSize: 5,
       poolRadius: 2,
-      zoomOutMaxSlots: 24,
+      zoomOutMaxSlots: 14,
       tileBudget: isIOS
-        ? { maxEntries: 380, maxPixels: 44_000_000 }
-        : { maxEntries: 640, maxPixels: 84_000_000 },
-      hdMaxPixels: isIOS ? 5_000_000 : 6_000_000,
+        ? { maxEntries: 260, maxPixels: 32_000_000 }
+        : { maxEntries: 380, maxPixels: 48_000_000 },
+      hdMaxPixels: isIOS ? 4_200_000 : 5_000_000,
       hdMaxDpr: 5.5,
-      hdBufferRatio: 0.30,
+      hdBufferRatio: 0.28,
       allowOverviewTransientFallback: true,
       prewarmAdjacentPages: true
     };
@@ -200,11 +200,11 @@ export function getTierPipelineConfig({
     maxOverlayDpr: isIOS ? 1.25 : Math.min(safeDpr, 2.0),
     poolSize: 5,
     poolRadius: 2,
-    zoomOutMaxSlots: 16,
+    zoomOutMaxSlots: 12,
     tileBudget: isIOS
-      ? { maxEntries: 240, maxPixels: 30_000_000 }
-      : { maxEntries: 280, maxPixels: 40_000_000 },
-    hdMaxPixels: 4_500_000,
+      ? { maxEntries: 192, maxPixels: 24_000_000 }
+      : { maxEntries: 240, maxPixels: 32_000_000 },
+    hdMaxPixels: 4_000_000,
     hdMaxDpr: 5.0,
     hdBufferRatio: 0.22,
     allowOverviewTransientFallback: true,

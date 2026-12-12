@@ -1,0 +1,124 @@
+/**
+ * @module notebook/render/render-worker-queue
+ *
+ * Helper puri per la gestione race-free della coda a priorità del Render Worker.
+ * Il job attualmente in esecuzione (`activeJob`) viene estratto dalla coda prima
+ * dell'`await`, così eventuali ri-pianificazioni o inserimenti prioritari non
+ * possono mai spostare o rimuovere il job di un'altra pagina.
+ */
+
+const PRIORITY_RANK = Object.freeze({
+  high: 0,
+  normal: 1,
+  low: 2
+});
+
+export function getTileJobPriorityRank(priority) {
+  return PRIORITY_RANK[priority] ?? PRIORITY_RANK.normal;
+}
+
+/**
+ * Concatena in ordine FIFO le callback `onComplete` di eventuali job sostituiti
+ * con la nuova callback `nextOnComplete`.
+ */
+export function mergeTileJobCompletions(chainedCompletes, nextOnComplete) {
+  const list = Array.isArray(chainedCompletes)
+    ? chainedCompletes.filter((fn) => typeof fn === 'function')
+    : [];
+  const hasNext = typeof nextOnComplete === 'function';
+  if (list.length === 0 && !hasNext) return null;
+  if (list.length === 0) return nextOnComplete;
+  return (donePage, appliedCount) => {
+    for (let i = 0; i < list.length; i++) {
+      try { list[i](donePage, appliedCount); } catch {}
+    }
+    if (hasNext) {
+      nextOnComplete(donePage, appliedCount);
+    }
+  };
+}
+
+/**
+ * Rimuove dalla coda i job in attesa corrispondenti a `(page, lodBand)` e, se
+ * `activeJob` appartiene alla stessa coppia `(page, lodBand)`, lo marca come
+ * `superseded` così non notificherà una `onComplete` obsoleta al ritorno del batch.
+ * Restituisce le callback `onComplete` raccolte in ordine FIFO.
+ */
+export function supersedeTileJobsForBand(queue, activeJob, page, lodBand) {
+  const chained = [];
+  if (
+    activeJob &&
+    !activeJob.superseded &&
+    activeJob.page === page &&
+    activeJob.lodBand === lodBand
+  ) {
+    activeJob.superseded = true;
+    if (typeof activeJob.onComplete === 'function') {
+      chained.push(activeJob.onComplete);
+      activeJob.onComplete = null;
+    }
+  }
+  for (let i = 0; i < queue.length; i++) {
+    const oldJob = queue[i];
+    if (oldJob && oldJob.page === page && oldJob.lodBand === lodBand) {
+      if (typeof oldJob.onComplete === 'function') {
+        chained.push(oldJob.onComplete);
+      }
+      queue.splice(i, 1);
+      i--;
+    }
+  }
+  return chained;
+}
+
+/**
+ * Inserisce `jobEntry` in fondo alla propria fascia di priorità (`high` < `normal` < `low`).
+ */
+export function insertTileJobByPriority(queue, jobEntry) {
+  const rank = getTileJobPriorityRank(jobEntry?.priority);
+  for (let i = 0; i < queue.length; i++) {
+    if (getTileJobPriorityRank(queue[i]?.priority) > rank) {
+      queue.splice(i, 0, jobEntry);
+      return;
+    }
+  }
+  queue.push(jobEntry);
+}
+
+/**
+ * Reinserisce un job parzialmente completato/messo in pausa in testa alla propria
+ * fascia di priorità (dopo eventuali job di priorità strettamente superiore).
+ */
+export function requeueTileJobFront(queue, jobEntry) {
+  if (!jobEntry || jobEntry.superseded) return;
+  const rank = getTileJobPriorityRank(jobEntry.priority);
+  for (let i = 0; i < queue.length; i++) {
+    if (getTileJobPriorityRank(queue[i]?.priority) >= rank) {
+      queue.splice(i, 0, jobEntry);
+      return;
+    }
+  }
+  queue.push(jobEntry);
+}
+
+/**
+ * Rimuove `activeJob` se ancora presente e drena tutte le callback pendenti in FIFO.
+ */
+export function drainTileQueueCallbacks(queue, activeJob = null) {
+  const callbacks = [];
+  if (activeJob && !activeJob.superseded) {
+    activeJob.superseded = true;
+    if (typeof activeJob.onComplete === 'function') {
+      callbacks.push({ fn: activeJob.onComplete, page: activeJob.page, applied: activeJob._applied || 0 });
+      activeJob.onComplete = null;
+    }
+  }
+  while (queue.length > 0) {
+    const job = queue.shift();
+    if (job && !job.superseded && typeof job.onComplete === 'function') {
+      callbacks.push({ fn: job.onComplete, page: job.page, applied: job._applied || 0 });
+      job.onComplete = null;
+    }
+  }
+  return callbacks;
+}

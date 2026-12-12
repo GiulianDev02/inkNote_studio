@@ -15,6 +15,18 @@ export const DEFAULT_HOVER_MAX_ANCHOR_GAP_PX = 32;
 export const DEFAULT_HOVER_MIN_SPAN_PX = 1.5;
 export const DEFAULT_HOVER_MIN_STEP_PX = 0.4;
 
+function _resolvePageScaleFactor(opts) {
+  const rawScale = opts?.scale;
+  const scale = (Number.isFinite(rawScale) && rawScale > 0)
+    ? Math.max(0.25, Math.min(8, rawScale))
+    : 1;
+  const rawRel = opts?.relPhys;
+  const relPhys = (Number.isFinite(rawRel) && rawRel > 0)
+    ? Math.max(0.5, Math.min(3, rawRel))
+    : 1;
+  return relPhys / scale;
+}
+
 export function createHoverPreContactBuffer({
   capacity = DEFAULT_HOVER_BUFFER_CAPACITY,
   maxAgeMs = DEFAULT_HOVER_MAX_AGE_MS,
@@ -38,10 +50,11 @@ export function createHoverPreContactBuffer({
     _pageIndex = null;
   }
 
-  function recordSample(point, pageIndex = null) {
+  function recordSample(point, pageIndex = null, opts = null) {
     if (!point || point.pointerType !== 'pen') return false;
     if (!Number.isFinite(point.x) || !Number.isFinite(point.y)) return false;
 
+    const effMinStep = minStepPx * _resolvePageScaleFactor(opts);
     const ts = Number.isFinite(point.timeStamp) && point.timeStamp > 0 ? point.timeStamp : 0;
     if (_pageIndex !== pageIndex) {
       _head = 0;
@@ -58,7 +71,7 @@ export function createHoverPreContactBuffer({
       } else {
         const dx = point.x - prev.x;
         const dy = point.y - prev.y;
-        if (dx * dx + dy * dy < minStepPx * minStepPx) {
+        if (dx * dx + dy * dy < effMinStep * effMinStep) {
           // Punta praticamente ferma in hover: aggiorna solo posizione/timestamp sullo slot corrente
           prev.x = point.x;
           prev.y = point.y;
@@ -77,7 +90,10 @@ export function createHoverPreContactBuffer({
     return true;
   }
 
-  function consumeTrail(downPoint, pageIndex = null, { out = null } = {}) {
+  function consumeTrail(downPoint, pageIndex = null, { out = null, scale = 1, relPhys = 1 } = {}) {
+    const scaleFactor = _resolvePageScaleFactor({ scale, relPhys });
+    const effMaxAnchorGap = maxAnchorGapPx * scaleFactor;
+    const effMinSpan = minSpanPx * scaleFactor;
     const result = Array.isArray(out) ? out : [];
     result.length = 0;
 
@@ -118,7 +134,7 @@ export function createHoverPreContactBuffer({
 
     const lastHover = result[result.length - 1];
     const gap = fastHypot(downPoint.x - lastHover.x, downPoint.y - lastHover.y);
-    if (gap > maxAnchorGapPx) {
+    if (gap > effMaxAnchorGap) {
       result.length = 0;
       return result;
     }
@@ -126,7 +142,7 @@ export function createHoverPreContactBuffer({
     const firstHover = result[0];
     const totalSpan = fastHypot(downPoint.x - firstHover.x, downPoint.y - firstHover.y);
     const hoverSpan = fastHypot(lastHover.x - firstHover.x, lastHover.y - firstHover.y);
-    if (Math.max(totalSpan, hoverSpan) < minSpanPx) {
+    if (Math.max(totalSpan, hoverSpan) < effMinSpan) {
       result.length = 0;
       return result;
     }
@@ -147,8 +163,8 @@ export function createHoverPreContactBuffer({
 
 const _sharedHoverBuffer = createHoverPreContactBuffer();
 
-export function recordPenHoverSample(point, pageIndex = null) {
-  return _sharedHoverBuffer.recordSample(point, pageIndex);
+export function recordPenHoverSample(point, pageIndex = null, opts = null) {
+  return _sharedHoverBuffer.recordSample(point, pageIndex, opts);
 }
 
 export function consumeHoverPreContactTrail(downPoint, pageIndex = null, opts = null) {

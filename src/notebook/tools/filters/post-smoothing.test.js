@@ -589,4 +589,63 @@ describe('filters/post-smoothing: Automatico (Ibrido), Scrittura, e Disegno (Flu
     assert.equal(payload.postBaked, true);
     assert.equal(payload.postSmoothCache, null);
   });
+
+  it('keeps buildGaussianSmoothedPoints and classifyStrokeIntent invariant in screen coordinates across captureScale', () => {
+    const buildScreenWave = (scale) => {
+      const pts = [];
+      for (let i = 0; i <= 30; i++) {
+        const t = i / 30;
+        const sx = 40 + t * 180;
+        const sy = 140 + Math.sin(t * Math.PI * 2) * 28 + (i > 0 && i < 30 ? ((i % 2 === 0 ? 1 : -1) * 2.2) : 0);
+        pts.push({
+          x: sx / scale,
+          y: sy / scale,
+          pressure: 0.5,
+          speed: 1.8 / scale,
+          pointerType: 'pen',
+          timeStamp: 1000 + i * 16.67
+        });
+      }
+      return pts;
+    };
+
+    const ref = buildGaussianSmoothedPoints(buildScreenWave(1.0), 0.55, 'desktop', { captureScale: 1.0 });
+    for (const scale of [0.5, 2.5]) {
+      const out = buildGaussianSmoothedPoints(buildScreenWave(scale), 0.55, 'desktop', { captureScale: scale });
+      assert.equal(out.length, ref.length);
+      let maxScreenDiff = 0;
+      for (let i = 0; i < ref.length; i++) {
+        const d = Math.hypot(out[i].x * scale - ref[i].x, out[i].y * scale - ref[i].y);
+        if (d > maxScreenDiff) maxScreenDiff = d;
+      }
+      assert.ok(maxScreenDiff < 0.05, `Gaussian smoothing at captureScale=${scale} diverged in screen space by ${maxScreenDiff}px`);
+    }
+
+    const buildScaledCursive = (scale) => {
+      const pts = [];
+      for (let i = 0; i <= 24; i++) {
+        const t = i / 24;
+        const sx = 40 + t * 55 + Math.sin(t * Math.PI * 4) * 8;
+        const sy = 120 - Math.sin(t * Math.PI * 4) * 14;
+        pts.push({ x: sx / scale, y: sy / scale, pressure: 0.5, speed: 0.8 / scale, pointerType: 'pen' });
+      }
+      return pts;
+    };
+    const buildScaledArc = (scale) => {
+      const pts = [];
+      for (let i = 0; i <= 28; i++) {
+        const t = i / 28;
+        const sx = 30 + t * 280;
+        const sy = 220 - Math.sin(t * Math.PI) * 55;
+        pts.push({ x: sx / scale, y: sy / scale, pressure: 0.5, speed: 2.2 / scale, pointerType: 'pen' });
+      }
+      return pts;
+    };
+
+    for (const scale of [0.5, 1.0, 2.5]) {
+      assert.equal(classifyStrokeIntent(buildScaledCursive(scale), { captureScale: scale }), 'writing');
+      assert.equal(classifyStrokeIntent(buildScaledArc(scale), { captureScale: scale }), 'drawing');
+    }
+  });
 });
+

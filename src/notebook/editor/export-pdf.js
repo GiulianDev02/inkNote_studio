@@ -8,6 +8,7 @@ import { state } from '../../shared/core/state.js';
 import { getSettings } from '../../shared/core/app-settings.js';
 import { getCurrentNotebook } from '../../shared/persistence/session.js';
 import { getPenCapabilities } from '../platform/profiles/index.js';
+import { getInkPipelineConfig } from '../ink-engine/pipeline-config.js';
 import { finalizePendingShape } from '../tools/shapes/shapes.js';
 import { commitActiveTextBox } from '../tools/text.js';
 import { closeAllEditorMenus } from '../toolbar/toolbar.js';
@@ -245,7 +246,9 @@ export function exportToPDF() {
           patternColor: state.patternColor || null
         },
         platformFamily: state.platform?.family || 'desktop',
+        physicalDensityRatio: state.platform?.physicalDensityRatio ?? null,
         defaultSmoothing: state.smoothing,
+        inkPipeline: getInkPipelineConfig(),
         caps: getPenCapabilities(),
         options: {
           includeBackground,

@@ -13,7 +13,7 @@ import {
 } from './stroke-geometry.js';
 import { getPenCapabilities } from '../platform/profiles/index.js';
 import { fastHypot } from '../../shared/core/helpers.js';
-import { createCanvasSurface } from './canvas-factory.js';
+import { createCanvasSurface, releaseCanvasSurface } from './canvas-factory.js';
 
 const _ribbonPtB = { x: 0, y: 0 };
 const _ribbonSegCurve = { linear: false, m1x: 0, m1y: 0, m2x: 0, m2y: 0 };
@@ -22,6 +22,17 @@ let _strokeScratchCanvas = null;
 let _strokeScratchCtx = null;
 let _scratchDirtyW = 0;
 let _scratchDirtyH = 0;
+
+/**
+ * Rilascia la superficie scratch offscreen riusabile per tratti semi-trasparenti.
+ */
+export function releaseStrokeScratchSurface() {
+  releaseCanvasSurface(_strokeScratchCanvas);
+  _strokeScratchCanvas = null;
+  _strokeScratchCtx = null;
+  _scratchDirtyW = 0;
+  _scratchDirtyH = 0;
+}
 
 export function acquireClearedStrokeScratch(reqW, reqH, maxDim = 2048) {
   if (reqW <= 0 || reqH <= 0 || reqW > maxDim || reqH > maxDim) return null;

@@ -16,6 +16,7 @@ import { redrawPageCanvas, renderStrokeOntoHdRegion } from '../../render/render.
 import { clearOverlay } from '../../render/canvas-overlay.js';
 import { renderPendingShapeOnOverlay } from './shape-preview.js';
 import { invalidatePageTiles, invalidateTilesForStroke } from '../../ink-engine/tile-cache.js';
+import { isTileWorkerAvailable } from '../../render/render-worker-client.js';
 import { doesDirtyRectOverlapOtherStrokes, invalidateSpatialIndex } from '../../ink-engine/spatial-index.js';
 import {
   getRawStrokeBBox,
@@ -119,6 +120,9 @@ export function trySnapLineDuringDraw(pageData, stroke) {
     tool: stroke.tool,
     color: stroke.color,
     size: stroke.size,
+    ...(Number.isFinite(stroke.captureScale) && stroke.captureScale > 0
+      ? { captureScale: stroke.captureScale }
+      : {}),
     ...(Number.isFinite(stroke.widthScale) && stroke.widthScale > 0 && stroke.widthScale !== 1
       ? { widthScale: stroke.widthScale }
       : {}),
@@ -168,6 +172,9 @@ export function trySnapGeometricShapeDuringDraw(pageData, stroke) {
     tool: stroke.tool,
     color: stroke.color,
     size: stroke.size,
+    ...(Number.isFinite(stroke.captureScale) && stroke.captureScale > 0
+      ? { captureScale: stroke.captureScale }
+      : {}),
     ...(Number.isFinite(stroke.widthScale) && stroke.widthScale > 0 && stroke.widthScale !== 1
       ? { widthScale: stroke.widthScale }
       : {}),
@@ -243,6 +250,9 @@ export function finalizePendingShape() {
         tool: ps.tool,
         color: ps.color,
         size: ps.size,
+        ...(Number.isFinite(ps.captureScale) && ps.captureScale > 0
+          ? { captureScale: ps.captureScale }
+          : {}),
         ...(Number.isFinite(ps.widthScale) && ps.widthScale > 0 && ps.widthScale !== 1
           ? { widthScale: ps.widthScale }
           : {}),
@@ -263,7 +273,7 @@ export function finalizePendingShape() {
         const pad = Math.max(28, Math.ceil(getStrokeBaseSize(newStroke) * 4 + 14));
         const dirtyRect = getStrokeBBox(newStroke, pad);
         if (dirtyRect && _doesShapeDirtyRectOverlapOtherContent(curr, newStroke, dirtyRect)) {
-          redrawPageCanvas(curr, state.isDarkMode, { dirtyRect, skipCacheBuild: true });
+          redrawPageCanvas(curr, state.isDarkMode, { dirtyRect, skipCacheBuild: isTileWorkerAvailable() });
           handledUnified = true;
         }
       }
@@ -543,6 +553,9 @@ function detectSingleStrokeArrow(stroke, pageData, extraStrokes, cleanPts) {
       tool: stroke.tool,
       color: stroke.color,
       size: stroke.size,
+      ...(Number.isFinite(stroke.captureScale) && stroke.captureScale > 0
+        ? { captureScale: stroke.captureScale }
+        : {}),
       ...(Number.isFinite(stroke.widthScale) && stroke.widthScale > 0 && stroke.widthScale !== 1
         ? { widthScale: stroke.widthScale }
         : {}),
@@ -566,6 +579,9 @@ function detectSingleStrokeArrow(stroke, pageData, extraStrokes, cleanPts) {
       tool: stroke.tool,
       color: stroke.color,
       size: stroke.size,
+      ...(Number.isFinite(stroke.captureScale) && stroke.captureScale > 0
+        ? { captureScale: stroke.captureScale }
+        : {}),
       ...(Number.isFinite(stroke.widthScale) && stroke.widthScale > 0 && stroke.widthScale !== 1
         ? { widthScale: stroke.widthScale }
         : {}),

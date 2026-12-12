@@ -247,6 +247,7 @@ export function syncHdZoomSlotGeometry(slot, page, vpRect, { visible, dpr, force
     prev.dpr === spec.dpr &&
     slot.hdCanvas.width === spec.pxW &&
     slot.hdCanvas.height === spec.pxH &&
+    Boolean(slot.hdCtx) &&
     slot.hdCanvas.style.display === 'block';
 
   if (sameGeometry) {
@@ -256,7 +257,7 @@ export function syncHdZoomSlotGeometry(slot, page, vpRect, { visible, dpr, force
     return { active: true, changed: false };
   }
 
-  if (slot.hdCanvas.width !== spec.pxW || slot.hdCanvas.height !== spec.pxH) {
+  if (slot.hdCanvas.width !== spec.pxW || slot.hdCanvas.height !== spec.pxH || !slot.hdCtx) {
     slot.hdCanvas.width = spec.pxW;
     slot.hdCanvas.height = spec.pxH;
     slot.hdCtx = slot.hdCanvas.getContext('2d');

@@ -16,8 +16,8 @@ import {
 } from '../platform/profiles/index.js';
 import { redrawPageCanvas, redrawPageRegion } from '../render/render.js';
 import { drawPaperBackground } from '../render/paper-background.js';
-import { isWorkerOffscreenSupported } from '../render/canvas-factory.js';
 import {
+  isTileWorkerAvailable,
   schedulePageTilesInWorker,
   cancelBackgroundPagePrewarm
 } from '../render/render-worker-client.js';
@@ -36,7 +36,10 @@ import {
   syncHdZoomSlotGeometry,
   updateHdZoomRegion
 } from '../render/hd-zoom.js';
-import { releasePredictionCanvasForPage } from '../render/prediction.js';
+import {
+  releasePredictionCanvasForPage,
+  disposeSharedPredictionCanvas
+} from '../render/prediction.js';
 import { overviewCompositor } from './overview-compositor.js';
 
 const DEFAULT_MAX_RENDER_DPR = 4;
@@ -101,7 +104,7 @@ class PageSlot {
         if (page && this.hdRegion) {
           page._hdCtx = this.hdCtx;
           redrawPageRegion(this.hdCtx, page, this.hdRegion, this.hdRegion.dpr, state.isDarkMode, {
-            skipCacheBuild: isWorkerOffscreenSupported()
+            skipCacheBuild: isTileWorkerAvailable()
           });
         }
       }
@@ -229,11 +232,16 @@ class PageRendererPool {
         page._pendingBgPaint = false;
         page._hdMainStale = false;
       }
+      this._disposeSlotBuffers(slot);
+      slot.ctx = null;
+      slot.hdCtx = null;
+      slot.overlayCtx = null;
       slot.pageIndex = -1;
       slot.wrapper = null;
       slot.dpr = 0;
       slot.overlayDpr = 0;
     }
+    disposeSharedPredictionCanvas();
     const targetMinSlots = _getTierCfg().poolSize;
     while (this.slots.length > targetMinSlots) {
       this._disposeSlotBuffers(this.slots.pop());
@@ -389,14 +397,18 @@ class PageRendererPool {
         } else if (page._pendingBgPaint) {
           page._pendingBgPaint = false;
           page._hdMainStale = false;
+          const useWorker = isTileWorkerAvailable();
           syncHdZoomSlotGeometry(existing, page, vpRect, {
             visible: true,
             dpr: existing.dpr,
             pageRect
           });
           redrawPageCanvas(page, state.isDarkMode, {
-            skipCacheBuild: isWorkerOffscreenSupported()
+            skipCacheBuild: useWorker
           });
+          if (useWorker && !state.isDrawing && Array.isArray(page.strokes) && page.strokes.length > 0) {
+            _scheduleVisiblePageTiles(page, existing.dpr, { priority: 'high', delayMs: 0 });
+          }
           if (page.index === state.activePageIndex && hasLassoSelectionItems()) {
             redrawSelectionOverlay(page);
           }
@@ -441,11 +453,12 @@ class PageRendererPool {
           this._releaseSlot(slot);
         }
       }
-      while (this.slots.length > 3) {
-        const last = this.slots[this.slots.length - 1];
-        if (last.pageIndex >= 0) break;
-        this._disposeSlotBuffers(last);
-        this.slots.pop();
+      for (let idx = this.slots.length - 1; idx >= 0 && this.slots.length > 3; idx--) {
+        const slot = this.slots[idx];
+        if (slot.pageIndex < 0) {
+          this._disposeSlotBuffers(slot);
+          this.slots.splice(idx, 1);
+        }
       }
       overviewCompositor.scheduleRender();
       return;
@@ -607,8 +620,20 @@ function _refreshPageTilesDirtyRect(donePage, installedEntries) {
   }
 }
 
+function _scheduleVisiblePageTiles(page, baseDpr, { priority = 'normal', delayMs = 0 } = {}) {
+  if (!page || !Array.isArray(page.strokes) || page.strokes.length === 0) return;
+  const tierCfg = _getTierCfg();
+  schedulePageTilesInWorker(page, {
+    targetDpr: quantizeTileDpr(baseDpr || 1, tierCfg.hdMaxDpr),
+    includePrefetchRing: false,
+    inkDark: isPaperDark(state.isDarkMode, state.paperColor),
+    delayMs,
+    priority
+  });
+}
+
 function _updateHdZoomForSlot(slot, page, vpRect, opts = {}) {
-  const useWorkerPrewarm = isWorkerOffscreenSupported();
+  const useWorkerPrewarm = isTileWorkerAvailable();
   const res = updateHdZoomRegion(slot, page, vpRect, {
     ...opts,
     skipCacheBuild: useWorkerPrewarm
@@ -619,6 +644,9 @@ function _updateHdZoomForSlot(slot, page, vpRect, opts = {}) {
       skipCacheBuild: useWorkerPrewarm,
       skipHdSync: true
     });
+    if (useWorkerPrewarm && !state.isDrawing && Array.isArray(page.strokes) && page.strokes.length > 0) {
+      _scheduleVisiblePageTiles(page, slot?.dpr || page.dpr, { priority: 'normal', delayMs: 80 });
+    }
   }
   if (
     res.active &&
@@ -729,8 +757,12 @@ function _resizeSlot(slot, page, cachedVpRect = null, opts = {}) {
     if (visible && page._pendingBgPaint && !(opts && opts.skipRedraw)) {
       page._pendingBgPaint = false;
       page._hdMainStale = false;
+      const useWorker = isTileWorkerAvailable();
       syncHdZoomSlotGeometry(slot, page, effectiveVpRect, { visible, dpr, pageRect });
-      redrawPageCanvas(page, state.isDarkMode, { skipCacheBuild: isWorkerOffscreenSupported() });
+      redrawPageCanvas(page, state.isDarkMode, { skipCacheBuild: useWorker });
+      if (useWorker && !state.isDrawing && Array.isArray(page.strokes) && page.strokes.length > 0) {
+        _scheduleVisiblePageTiles(page, dpr, { priority: 'high', delayMs: 0 });
+      }
       if (page.index === state.activePageIndex && hasLassoSelectionItems()) {
         redrawSelectionOverlay(page);
       }
@@ -763,7 +795,7 @@ function _resizeSlot(slot, page, cachedVpRect = null, opts = {}) {
   page.overlayCtx = slot.overlayCtx;
   if (opts && opts.skipRedraw) return;
 
-  const useWorker = isWorkerOffscreenSupported();
+  const useWorker = isTileWorkerAvailable();
   const canDeferOffscreen =
     !visible &&
     useWorker &&
@@ -781,6 +813,7 @@ function _resizeSlot(slot, page, cachedVpRect = null, opts = {}) {
       targetDpr: quantizeTileDpr(dpr, tierCfg.hdMaxDpr),
       includePrefetchRing: false,
       inkDark,
+      priority: 'low',
       onComplete: (donePage) => {
         if (!donePage || donePage.canvas !== slot.canvas || !donePage._pendingBgPaint) {
           return;
@@ -788,7 +821,7 @@ function _resizeSlot(slot, page, cachedVpRect = null, opts = {}) {
         donePage._pendingBgPaint = false;
         donePage._hdMainStale = false;
         redrawPageCanvas(donePage, state.isDarkMode, {
-          skipCacheBuild: useWorker
+          skipCacheBuild: isTileWorkerAvailable()
         });
         if (donePage.index === state.activePageIndex && hasLassoSelectionItems()) {
           redrawSelectionOverlay(donePage);

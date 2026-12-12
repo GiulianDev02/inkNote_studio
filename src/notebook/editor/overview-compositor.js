@@ -14,13 +14,17 @@ import {
   getStartupDevicePerfTier,
   getTierPipelineConfig
 } from '../platform/profiles/index.js';
-import { isWorkerOffscreenSupported } from '../render/canvas-factory.js';
 import { drawPaperBackground } from '../render/paper-background.js';
 import { drawTextBoxOnCanvas } from '../render/text-box-render.js';
 import { TILE_SIZE, TILE_LOD_OVERVIEW_DPR, getTilesIntersectingRect } from '../ink-engine/tile-math.js';
 import { ensurePageTileMeta, getCachedTile, buildLod0EntryFromSource } from '../ink-engine/tile-cache.js';
 import { collectTileStrokes, blitCachedTileOntoContext, renderTileTransientOntoContext } from '../ink-engine/tile-renderer.js';
-import { schedulePageTilesInWorker } from '../render/render-worker-client.js';
+import { getInkPipelineConfig } from '../ink-engine/pipeline-config.js';
+import {
+  isTileWorkerAvailable,
+  getPrewarmCancelGen,
+  schedulePageTilesInWorker
+} from '../render/render-worker-client.js';
 import { hasLassoSelectionItems } from '../tools/selection/lasso-overlay.js';
 import {
   OVERVIEW_ZOOM_THRESHOLD,
@@ -166,7 +170,7 @@ class OverviewCompositor {
     const pages = Array.isArray(state.pages) ? state.pages : [];
     if (pages.length === 0) return true;
 
-    const workerOk = isWorkerOffscreenSupported();
+    const workerOk = isTileWorkerAvailable();
     const caps = getPenCapabilities();
     const perfTier = getStartupDevicePerfTier();
     const tierCfg = getTierPipelineConfig({
@@ -239,8 +243,10 @@ class OverviewCompositor {
                 if (!renderContext) {
                   renderContext = {
                     platformFamily: state.platform?.family || 'desktop',
+                    physicalDensityRatio: state.platform?.physicalDensityRatio ?? null,
                     defaultSmoothing: state.smoothing,
                     defaultSmoothingAlgorithm: state.smoothingAlgorithm,
+                    inkPipeline: getInkPipelineConfig(),
                     caps
                   };
                 }
@@ -257,7 +263,7 @@ class OverviewCompositor {
         if (missingTiles && workerOk) {
           const meta = ensurePageTileMeta(page);
           const pageRev = meta ? meta.pageRev : 0;
-          const jobGen = this._jobGen;
+          const jobGen = `${this._jobGen}:${getPrewarmCancelGen()}`;
           if (shouldScheduleOverviewWorkerJob(this._scheduledJobs, page, { pageRev, inkDark, jobGen })) {
             schedulePageTilesInWorker(page, {
               targetDpr: TILE_LOD_OVERVIEW_DPR,

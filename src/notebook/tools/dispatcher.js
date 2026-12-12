@@ -12,7 +12,12 @@
  */
 
 import { state, viewport } from '../../shared/core/state.js';
-import { getDeviceProfile, getPenCapabilities, recordPenCapabilityEvent } from '../platform/profiles/index.js';
+import {
+  getDeviceProfile,
+  getPenCapabilities,
+  recordPenCapabilityEvent,
+  resolveRelativePhysicalDensity
+} from '../platform/profiles/index.js';
 import { emit } from '../../shared/core/events.js';
 import {
   getCanvasCoords, getScreenCanvasCoords, invalidateStrokeRect, resetPointPool,
@@ -466,7 +471,14 @@ export function handlePointerMove(e, pageData) {
       const pipeCfg = getInkPipelineConfig();
       if (pipeCfg.enablePrediction && pipeCfg.enableHoverPrediction) {
         const hoverPt = getCanvasCoords(e, pageData.canvas, 'pen');
-        recordPenHoverSample(hoverPt, pageData.index);
+        const relPhys = resolveRelativePhysicalDensity(
+          profile.family,
+          state.platform?.physicalDensityRatio ?? null
+        );
+        recordPenHoverSample(hoverPt, pageData.index, {
+          scale: viewport?.scale || 1,
+          relPhys
+        });
       }
     }
   }

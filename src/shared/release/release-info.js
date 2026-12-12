@@ -2,17 +2,26 @@
 // NON modificare manualmente: viene rigenerato ad ogni `npm run build`.
 
 export const RELEASE_INFO = Object.freeze({
-  "version": "0.6.16",
-  "builtAt": "2026-12-11T16:23:02.329Z",
+  "version": "0.6.17",
+  "builtAt": "2026-12-12T00:03:30.727Z",
   "date": "2026-12-11",
   "currentNotes": [
-    "**Intensità regolabile per il filtro anti-tremolio**: aggiunta nelle *Impostazioni → Input & Penna* la regolazione dell'intensità del filtro base contro i micro-tremolii, per calibrare la pulizia della punta senza smussare gli spigoli vivi.",
-    "**Impostazioni di scrittura più essenziali**: rimossi i doppioni di attivazione per stabilizzazione live e smorzamento pressione, ora controllati direttamente dai rispettivi cursori nel menu dello strumento mantenendo la compatibilità con le preferenze salvate.",
-    "**Annulla immediato e spessore coerente**: annullare un tratto appena rifinito in background lo rimuove ora sempre con un solo passaggio e il calcolo degli ingombri rispetta lo spessore costante sullo schermo in ogni ridisegno."
+    "**Risolti i fogli bianchi e i caricamenti lenti dopo l'uso prolungato**: corretti i blocchi nel disegno in background delle pagine che potevano lasciare i fogli temporaneamente vuoti o rallentarli chiudendo e riaprendo più volte i quaderni o nella vista panoramica.",
+    "**Migliore gestione della memoria video e grafica**: alla chiusura o al cambio di quaderno la memoria grafica usata dalle pagine precedenti viene liberata completamente e i limiti della cache sui dispositivi medi e veloci sono più equilibrati.",
+    "**Arrotondamento ed esportazione ancora più coerenti a ogni zoom**: completato l'adattamento alle dimensioni reali sullo schermo anche per la rifinitura automatica finale, l'avvio predittivo della penna in avvicinamento, le forme raddrizzate e l'esportazione in PDF."
   ],
-  "notesSourceVersion": "0.6.16",
+  "notesSourceVersion": "0.6.17",
   "hasExactChangelog": true,
   "releases": [
+    {
+      "version": "0.6.17",
+      "date": "2026-12-11",
+      "items": [
+        "**Risolti i fogli bianchi e i caricamenti lenti dopo l'uso prolungato**: corretti i blocchi nel disegno in background delle pagine che potevano lasciare i fogli temporaneamente vuoti o rallentarli chiudendo e riaprendo più volte i quaderni o nella vista panoramica.",
+        "**Migliore gestione della memoria video e grafica**: alla chiusura o al cambio di quaderno la memoria grafica usata dalle pagine precedenti viene liberata completamente e i limiti della cache sui dispositivi medi e veloci sono più equilibrati.",
+        "**Arrotondamento ed esportazione ancora più coerenti a ogni zoom**: completato l'adattamento alle dimensioni reali sullo schermo anche per la rifinitura automatica finale, l'avvio predittivo della penna in avvicinamento, le forme raddrizzate e l'esportazione in PDF."
+      ]
+    },
     {
       "version": "0.6.16",
       "date": "2026-12-11",

@@ -1,5 +1,10 @@
 # InkNote Studio — Changelog
 
+## v0.6.17 — 2026-12-11
+- **Risolti i fogli bianchi e i caricamenti lenti dopo l'uso prolungato**: corretti i blocchi nel disegno in background delle pagine che potevano lasciare i fogli temporaneamente vuoti o rallentarli chiudendo e riaprendo più volte i quaderni o nella vista panoramica.
+- **Migliore gestione della memoria video e grafica**: alla chiusura o al cambio di quaderno la memoria grafica usata dalle pagine precedenti viene liberata completamente e i limiti della cache sui dispositivi medi e veloci sono più equilibrati.
+- **Arrotondamento ed esportazione ancora più coerenti a ogni zoom**: completato l'adattamento alle dimensioni reali sullo schermo anche per la rifinitura automatica finale, l'avvio predittivo della penna in avvicinamento, le forme raddrizzate e l'esportazione in PDF.
+
 ## v0.6.16 — 2026-12-11
 - **Intensità regolabile per il filtro anti-tremolio**: aggiunta nelle *Impostazioni → Input & Penna* la regolazione dell'intensità del filtro base contro i micro-tremolii, per calibrare la pulizia della punta senza smussare gli spigoli vivi.
 - **Impostazioni di scrittura più essenziali**: rimossi i doppioni di attivazione per stabilizzazione live e smorzamento pressione, ora controllati direttamente dai rispettivi cursori nel menu dello strumento mantenendo la compatibilità con le preferenze salvate.

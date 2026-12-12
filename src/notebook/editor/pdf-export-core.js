@@ -315,7 +315,9 @@ export async function buildPdfDocumentCore(payload, onProgress = null) {
     notebookTitle = '',
     paperConfig = {},
     platformFamily = 'desktop',
+    physicalDensityRatio = null,
     defaultSmoothing = 0.5,
+    inkPipeline = null,
     caps = null
   } = payload || {};
 
@@ -383,7 +385,9 @@ export async function buildPdfDocumentCore(payload, onProgress = null) {
       inkDark: effectiveInkDark,
       renderOpts: {
         platformFamily,
+        physicalDensityRatio,
         defaultSmoothing,
+        ...(inkPipeline ? { inkPipeline } : {}),
         caps
       }
     });
@@ -427,7 +431,9 @@ export async function buildPdfDocumentCore(payload, onProgress = null) {
             sx,
             sy,
             platformFamily,
+            physicalDensityRatio,
             defaultSmoothing,
+            inkPipeline,
             caps
           });
           if (!vec) continue;

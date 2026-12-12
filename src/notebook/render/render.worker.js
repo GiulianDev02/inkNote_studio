@@ -9,6 +9,9 @@
 
 import { renderTileLayersToSurfaces } from '../ink-engine/tile-renderer.js';
 import { computePostSmoothedPoints, normalizeSmoothingAlgorithm } from '../tools/filters/post-smoothing.js';
+import { releaseCanvasSurface } from './canvas-factory.js';
+import { releaseHighlighterLayerSurface } from './highlighter-layer.js';
+import { releaseStrokeScratchSurface } from './ink-ribbon.js';
 import {
   LIBRARY_THUMB_W,
   LIBRARY_THUMB_H,
@@ -18,6 +21,17 @@ import {
 let _scratch = null;
 let _tileInkScratch = null;
 let _tileHlScratch = null;
+
+function _releaseWorkerScratchSurfaces() {
+  releaseCanvasSurface(_scratch);
+  releaseCanvasSurface(_tileInkScratch);
+  releaseCanvasSurface(_tileHlScratch);
+  _scratch = null;
+  _tileInkScratch = null;
+  _tileHlScratch = null;
+  releaseHighlighterLayerSurface();
+  releaseStrokeScratchSurface();
+}
 
 function _ensureOffscreenSurface(current, w, h) {
   const safeW = Math.max(1, Math.floor(Number(w) || 1));
@@ -45,6 +59,12 @@ async function _exportBitmap(offscreen) {
 self.onmessage = async (e) => {
   const { id, type } = e.data || {};
   try {
+    if (type === 'releaseScratch') {
+      _releaseWorkerScratchSurfaces();
+      if (id != null) self.postMessage({ id, ok: true, result: true });
+      return;
+    }
+
     if (type === 'smoothStroke') {
       const {
         points = [],

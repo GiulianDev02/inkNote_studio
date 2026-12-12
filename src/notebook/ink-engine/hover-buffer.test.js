@@ -69,4 +69,31 @@ describe('ink-engine/hover-buffer: pre-contact hover ring buffer', () => {
     clearHoverBuffer();
     assert.deepEqual(consumeHoverPreContactTrail({ x: 58, y: 70, timeStamp: 2020 }, 0), []);
   });
+
+  it('normalizes minStepPx, maxAnchorGapPx, and minSpanPx across viewport scale and relPhys', () => {
+    const buf = createHoverPreContactBuffer({ minStepPx: 0.75, maxAnchorGapPx: 32, minSpanPx: 1.5 });
+
+    // At 2.5x zoom-in, a 0.5 page-px step equals 1.25 CSS screen px (> 0.75) and must be recorded distinctly
+    const zoomIn = { scale: 2.5, relPhys: 1.0 };
+    buf.recordSample({ x: 100.0, y: 100.0, pointerType: 'pen', timeStamp: 100 }, 0, zoomIn);
+    buf.recordSample({ x: 100.5, y: 100.0, pointerType: 'pen', timeStamp: 108 }, 0, zoomIn);
+    buf.recordSample({ x: 101.0, y: 100.0, pointerType: 'pen', timeStamp: 116 }, 0, zoomIn);
+    assert.equal(buf.getSize(), 3);
+    // Total span 1.0 page px = 2.5 screen px (> 1.5)
+    const trailIn = buf.consumeTrail({ x: 101.5, y: 100.0, timeStamp: 124 }, 0, zoomIn);
+    assert.equal(trailIn.length, 3);
+
+    // At 2.5x zoom-in, a 20 page-px gap equals 50 screen px (> 32) and must be rejected
+    buf.recordSample({ x: 10, y: 10, pointerType: 'pen', timeStamp: 200 }, 0, zoomIn);
+    buf.recordSample({ x: 11, y: 10, pointerType: 'pen', timeStamp: 208 }, 0, zoomIn);
+    assert.deepEqual(buf.consumeTrail({ x: 31, y: 10, timeStamp: 216 }, 0, zoomIn), []);
+
+    // At 0.5x zoom-out, a 48 page-px gap equals 24 screen px (< 32) and remains accepted
+    const zoomOut = { scale: 0.5, relPhys: 1.5 };
+    buf.recordSample({ x: 10, y: 10, pointerType: 'pen', timeStamp: 300 }, 0, zoomOut);
+    buf.recordSample({ x: 18, y: 10, pointerType: 'pen', timeStamp: 308 }, 0, zoomOut);
+    const trailOut = buf.consumeTrail({ x: 66, y: 10, timeStamp: 316 }, 0, zoomOut);
+    assert.equal(trailOut.length, 2);
+  });
 });
+

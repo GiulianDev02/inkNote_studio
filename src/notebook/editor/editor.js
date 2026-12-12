@@ -34,6 +34,10 @@ import { invalidateStrokeRect } from '../tools/pointer-utils.js';
 import { pagePool } from './page-pool.js';
 import { overviewCompositor } from './overview-compositor.js';
 import { clearTileCache } from '../ink-engine/tile-cache.js';
+import { releaseHighlighterLayerSurface } from '../render/highlighter-layer.js';
+import { releaseStrokeScratchSurface } from '../render/ink-ribbon.js';
+import { disposeSharedPredictionCanvas } from '../render/prediction.js';
+import { releaseRenderWorkerMemory } from '../render/render-worker-client.js';
 import {
   refreshPageCounter, setDockDrawingHidden,
   applyBgPatternToUI, applySnapTogglesToUI, applyEraserLevelToUI,
@@ -152,6 +156,10 @@ function _resetEditorWorkspace({ keepNotebook = false } = {}) {
   overviewCompositor.reset();
   pagePool.reset();
   clearTileCache();
+  releaseHighlighterLayerSurface();
+  releaseStrokeScratchSurface();
+  disposeSharedPredictionCanvas();
+  releaseRenderWorkerMemory();
   const container = document.getElementById('canvasContainer');
   if (container) container.innerHTML = '';
   state.pages = [];
@@ -311,6 +319,8 @@ export async function openNotebook(id) {
     applyToolbarControlsToUI();
 
     pagePool.reset();
+    clearTileCache();
+    releaseRenderWorkerMemory();
 
     const container = document.getElementById('canvasContainer');
     container.innerHTML = '';

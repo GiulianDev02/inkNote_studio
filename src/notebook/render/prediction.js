@@ -279,6 +279,28 @@ export function releasePredictionCanvasForPage(pageData) {
   pageData._lastPredStroke = null;
 }
 
+/**
+ * Rilascia fisicamente il backing store GPU del canvas condiviso `.prediction-canvas`
+ * (chiamato al reset pool / chiusura quaderno).
+ */
+export function disposeSharedPredictionCanvas() {
+  if (_sharedPredOwnerPage) {
+    releasePredictionCanvasForPage(_sharedPredOwnerPage);
+  }
+  if (_sharedPredCanvas) {
+    if (_sharedPredCanvas.parentNode && typeof _sharedPredCanvas.parentNode.removeChild === 'function') {
+      try { _sharedPredCanvas.parentNode.removeChild(_sharedPredCanvas); } catch {}
+    }
+    try {
+      _sharedPredCanvas.width = 0;
+      _sharedPredCanvas.height = 0;
+    } catch {}
+  }
+  _sharedPredCtx = null;
+  _sharedPredDpr = 0;
+  _sharedPredOwnerPage = null;
+}
+
 export function ensurePredictionCanvas(pageData, opts = null) {
   if (!pageData || !pageData.wrapper) return null;
   const dpr = _getPredictionDpr(opts?.profile, opts?.caps);

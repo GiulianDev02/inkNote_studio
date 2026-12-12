@@ -97,7 +97,9 @@ export function computeStrokePdfVector(stroke, {
   sx = 1,
   sy = 1,
   platformFamily = 'desktop',
+  physicalDensityRatio = null,
   defaultSmoothing = 0.5,
+  inkPipeline = null,
   caps = null
 } = {}) {
   if (!canExportStrokeAsVector(stroke)) return null;
@@ -163,12 +165,16 @@ export function computeStrokePdfVector(stroke, {
     };
   }
 
-  const pipeCfg = getInkPipelineConfig();
+  const pipeCfg = inkPipeline || getInkPipelineConfig();
   const { minRenderWidth, smoothness, renderPts, widths } = computeFullStrokePointsAndWidths(
     stroke,
     platformFamily,
     defaultSmoothing,
-    { enablePostSmoothing: pipeCfg.enablePostSmoothing }
+    {
+      enablePostSmoothing: pipeCfg.enablePostSmoothing,
+      enableDiagonalWobbleFilter: pipeCfg.enableDiagonalWobbleFilter,
+      physicalDensityRatio
+    }
   );
   const curveOpts = resolveStrokeCurveOpts(stroke, pipeCfg);
   const geom = buildContinuousInkRibbonGeometry(renderPts, widths, smoothness, platformFamily, minRenderWidth, caps, curveOpts);
