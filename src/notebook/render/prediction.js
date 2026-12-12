@@ -13,6 +13,7 @@ import {
   getAdaptivePredictionDpr
 } from '../platform/profiles/index.js';
 import { getPressureParams, computePredictionWidth } from '../tools/ink/pen-style.js';
+import { getInkPipelineConfig } from '../ink-engine/pipeline-config.js';
 
 export const PREDICTION_ALPHA = 0.80;
 export const PREDICTION_SUBPIXEL_SKIP_PX = 0.25;
@@ -892,7 +893,12 @@ export function drawPredictions(pageData, events, rect, bridgePoints = null, opt
   const minTipW = 0.35 * wsFloorScale;
   const wBase = Math.max(minPredW, Number.isFinite(strokeW) ? strokeW : 1);
 
-  if (stabLevel < 0.005) {
+  const pipeCfg = getInkPipelineConfig();
+  const useLinearPrediction = (stroke.curveInterpolation === 'linear') ||
+    (opts?.enableSplineCurves === false) ||
+    !pipeCfg.enableSplineCurves;
+
+  if (useLinearPrediction) {
     ctx.lineWidth = wBase;
     ctx.beginPath();
     ctx.moveTo(_predPtsX[0], _predPtsY[0]);

@@ -20,6 +20,7 @@ import {
   normalizeSmoothingAlgorithm,
   DEFAULT_SMOOTHING_ALGORITHM
 } from '../tools/filters/post-smoothing.js';
+import { buildLiveOverlayDisplayPoints } from './live-overlay-filter.js';
 import { getInkPipelineConfig } from '../ink-engine/pipeline-config.js';
 import { state } from '../../shared/core/state.js';
 import {
@@ -1073,6 +1074,19 @@ export function drawIncrementalBatch(ctx, stroke, fromIdx, dpr = 1, offsetX = 0,
   const profile = stroke?._deviceProfile || getDeviceProfile(state.platform?.family);
   const minRenderWidth = profile.pressure.minRenderWidthPx * minFloorScale;
 
+  const smoothness = getStrokeSmoothness(stroke);
+  const displayPts = buildLiveOverlayDisplayPoints(pts, {
+    fromIdx: firstSegEnd,
+    tool: stroke.tool,
+    style: stroke.style || 'solid',
+    isShape: Boolean(stroke.isShape),
+    smoothness,
+    captureScale,
+    platformFamily: profile.family,
+    physicalDensityRatio: state.platform?.physicalDensityRatio ?? null,
+    enablePostSmoothing: pipeCfg.enablePostSmoothing
+  });
+
   if (stroke.tool === 'pencil') {
     const baseWidths = _ensureLiveBaseWidths(stroke, baseSize, inkParams, captureScale, widthScale);
     const clampedWidths = _ensureBatchPenWidthsCap(n);
@@ -1082,7 +1096,6 @@ export function drawIncrementalBatch(ctx, stroke, fromIdx, dpr = 1, offsetX = 0,
       clampedWidths[i] = wVal > minRenderWidth ? wVal : minRenderWidth;
     }
     const resolved = getEffectiveColor(stroke.color, inkDark);
-    const smoothness = getStrokeSmoothness(stroke);
     const pencilOpts = {
       platformFamily: profile.family,
       caps: opts?.caps || getPenCapabilities(),
@@ -1090,9 +1103,9 @@ export function drawIncrementalBatch(ctx, stroke, fromIdx, dpr = 1, offsetX = 0,
       ...baseCurveOpts
     };
     if (firstSegEnd === 1) {
-      _renderPencilGraphiteStroke(ctx, stroke, pts, clampedWidths, smoothness, resolved, 1.0, pencilOpts);
+      _renderPencilGraphiteStroke(ctx, stroke, displayPts, clampedWidths, smoothness, resolved, 1.0, pencilOpts);
     } else {
-      _renderPencilIncrementalSegment(ctx, stroke, pts, clampedWidths, firstSegEnd, n, smoothness, resolved, pencilOpts);
+      _renderPencilIncrementalSegment(ctx, stroke, displayPts, clampedWidths, firstSegEnd, n, smoothness, resolved, pencilOpts);
     }
     ctx.restore();
     return;
@@ -1112,7 +1125,7 @@ export function drawIncrementalBatch(ctx, stroke, fromIdx, dpr = 1, offsetX = 0,
     const styled = _ensureBatchPenWidthsCap(n);
     for (let i = startIdx; i < n; i++) {
       const taper = getTaper(i, n, 'pen', false, null, captureScale);
-      const nib = getPointNibFactor(pts, i, 'pen', nibMinSpan);
+      const nib = getPointNibFactor(displayPts, i, 'pen', nibMinSpan);
       const wVal = baseWidths[i] * taper * nib;
       styled[i] = wVal > minRenderWidth ? wVal : minRenderWidth;
     }
@@ -1136,17 +1149,17 @@ export function drawIncrementalBatch(ctx, stroke, fromIdx, dpr = 1, offsetX = 0,
   // Scrittura live: nastro continuo curvo (Catmull-Rom / Cardinal / Quadratica o lineare)
   if (unified) {
     const batchCurveOpts = {
-      smoothness: getStrokeSmoothness(stroke),
+      smoothness,
       platform: profile.family,
       caps: opts?.caps || getPenCapabilities(),
       ...baseCurveOpts
     };
-    fillContinuousBatchRibbon(ctx, pts, firstSegEnd, n, batchWidths, minRenderWidth, batchCurveOpts);
+    fillContinuousBatchRibbon(ctx, displayPts, firstSegEnd, n, batchWidths, minRenderWidth, batchCurveOpts);
   } else {
     let w1 = Math.max(minRenderWidth, batchWidths[firstSegEnd - 1]);
     for (let i = firstSegEnd; i < n; i++) {
-      const p1 = pts[i - 1];
-      const p2 = pts[i];
+      const p1 = displayPts[i - 1];
+      const p2 = displayPts[i];
       const w2 = Math.max(minRenderWidth, batchWidths[i]);
       drawTaperedSegment(ctx, p1, p2, w1, w2, minRenderWidth);
       w1 = w2;

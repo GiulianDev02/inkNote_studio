@@ -1,5 +1,9 @@
 # InkNote Studio — Changelog
 
+## v0.6.25 — 2026-12-12
+- **Anteprima sotto la punta sempre fluida anche senza stabilizzazione**: la previsione del tratto segue ora curve morbide e coerenti anche quando la stabilizzazione è impostata allo 0%, eliminando gli spigoli temporanei sotto la punta della penna.
+- **Passaggio ancora più morbido al tratto definitivo in zoom-out e con arrotondamento attivo**: scrivendo con la pagina molto rimpicciolita o con l'arrotondamento abilitato, il tratto visibile in diretta anticipa già con naturalezza la pulizia finale senza introdurre ritardi né appesantire la scrittura.
+
 ## v0.6.24 — 2026-12-12
 - **Chiusura del tratto uniforme a ogni zoom su iPad e tablet Android**: il controllo finale allo stacco della penna si adatta ora allo zoom e allo schermo reali, evitando sia tagli involontari dell'ultima punta quando si scrive molto ingranditi sia micro-sbavature quando si scrive rimpiccioliti.
 

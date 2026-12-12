@@ -391,10 +391,10 @@ describe('prediction context & polyline bridging', () => {
       drawPredictions(pageData, [], rect, [], { scale: 1, hoverTrail });
 
       const moveOps = ops.filter((o) => o.op === 'moveTo');
-      const lineOps = ops.filter((o) => o.op === 'lineTo');
+      const quadOps = ops.filter((o) => o.op === 'quad');
       assert.equal(moveOps[0].x, 120, 'prediction starts strictly at touchdown point, never backward in hover');
-      assert.ok(lineOps.length >= 2);
-      const tip = lineOps[lineOps.length - 1];
+      assert.ok(quadOps.length >= 2);
+      const tip = quadOps[quadOps.length - 1];
       assert.ok(tip.x > 120 && tip.x <= 140.01, `expected forward clamped advance from x=120, got x=${tip.x}`);
 
       // Sharp reversal between hover approach and touchdown must suppress prediction
@@ -437,9 +437,10 @@ describe('prediction context & polyline bridging', () => {
       // 2x zoom => screen bridge (216, 250) maps to page (108, 125)
       const screenBridge = [{ x: 216, y: 250, timeStamp: 1008 }];
       drawPredictions(pageData, [], rect, screenBridge, { scale: 2, bridgeCoordSpace: 'screen' });
-      const lineOps = ops.filter((o) => o.op === 'lineTo');
-      assert.equal(lineOps[0].x, 108);
-      assert.equal(lineOps[0].y, 125);
+      const quadOps = ops.filter((o) => o.op === 'quad');
+      assert.ok(quadOps.length >= 2);
+      assert.equal(quadOps[0].cx, 108);
+      assert.equal(quadOps[0].cy, 125);
       // Caller screen bridge coordinates remain untouched
       assert.equal(screenBridge[0].x, 216);
       assert.equal(screenBridge[0].y, 250);
@@ -451,6 +452,16 @@ describe('prediction context & polyline bridging', () => {
         shouldSkipSubpixelPredictionRedraw(pageData, state.currentStroke, [{ x: 216.3, y: 250 }], false, 2, 'screen'),
         false
       );
+
+      // Explicit linear interpolation falls back to lineTo segments
+      clearPredictions(pageData);
+      ops.length = 0;
+      state.currentStroke.curveInterpolation = 'linear';
+      drawPredictions(pageData, [], rect, screenBridge, { scale: 2, bridgeCoordSpace: 'screen' });
+      const linearOps = ops.filter((o) => o.op === 'lineTo');
+      assert.equal(ops.filter((o) => o.op === 'quad').length, 0);
+      assert.equal(linearOps[0].x, 108);
+      assert.equal(linearOps[0].y, 125);
     } finally {
       state.currentStroke = prevStroke;
     }
@@ -481,10 +492,10 @@ describe('prediction context & polyline bridging', () => {
         ]
       };
       drawPredictions(pageData, [], rect, [], { scale: 1, rawRing });
-      const zeroStabLines = ops.filter((o) => o.op === 'lineTo');
-      assert.ok(zeroStabLines.length >= 2, '0% stabilization projects through raw tip even with empty bridgePoints');
-      assert.equal(zeroStabLines[0].x, 140, 'first post-rAF bridge step reaches unfiltered raw tip 140');
-      const fastEndX = zeroStabLines[zeroStabLines.length - 1].x;
+      const zeroStabQuads = ops.filter((o) => o.op === 'quad');
+      assert.ok(zeroStabQuads.length >= 2, '0% stabilization projects through raw tip smoothly even with empty bridgePoints');
+      assert.equal(zeroStabQuads[0].cx, 140, 'first post-rAF bridge control point passes through unfiltered raw tip 140');
+      const fastEndX = zeroStabQuads[zeroStabQuads.length - 1].x;
       assert.ok(fastEndX > 168 && fastEndX <= 140 + PREDICTION_MAX_ADVANCE_PX + 0.01, `expected extended fast advance beyond 28px (got ${fastEndX - 140})`);
 
       // 2. Tight corner brakes advance sharply vs straight run at same speed
