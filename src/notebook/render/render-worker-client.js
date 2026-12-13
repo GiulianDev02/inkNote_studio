@@ -29,7 +29,7 @@ import {
   installCachedTile,
   shouldRenderTileInWorker
 } from '../ink-engine/tile-cache.js';
-import { collectTileStrokes, serializeStrokeForRenderWorker } from '../ink-engine/tile-renderer.js';
+import { collectTileStrokes, encodeTileBatchStrokes } from '../ink-engine/tile-renderer.js';
 import {
   normalizeSmoothingAlgorithm,
   DEFAULT_SMOOTHING_ALGORITHM,
@@ -187,14 +187,18 @@ function _releaseResultBitmaps(result) {
   }
 }
 
-function _callWorker(type, payload, requireOffscreen = true) {
+function _callWorker(type, payload, requireOffscreen = true, transfer = undefined) {
   const worker = _getWorker(requireOffscreen);
   if (!worker) return Promise.resolve(null);
   return new Promise((resolve, reject) => {
     const id = _nextId++;
     _pending.set(id, { resolve, reject });
     try {
-      worker.postMessage({ id, type, ...payload });
+      if (Array.isArray(transfer) && transfer.length > 0) {
+        worker.postMessage({ id, type, ...payload }, transfer);
+      } else {
+        worker.postMessage({ id, type, ...payload });
+      }
     } catch (err) {
       _pending.delete(id);
       reject(err);
@@ -434,15 +438,15 @@ async function _processTileJobBatch(job) {
   const { page, dpr, tiles, inkDark, renderContext } = job;
   const tasks = [];
   const strokeLookup = new Map();
-  const serializedStrokes = [];
+  const batchStrokes = [];
 
   const registerStroke = (origIdx) => {
     let localIdx = strokeLookup.get(origIdx);
     if (localIdx != null) return localIdx;
-    const serialized = serializeStrokeForRenderWorker(page.strokes[origIdx]);
-    if (!serialized) return -1;
-    localIdx = serializedStrokes.length;
-    serializedStrokes.push(serialized);
+    const rawStroke = page.strokes[origIdx];
+    if (!rawStroke || !Array.isArray(rawStroke.points)) return -1;
+    localIdx = batchStrokes.length;
+    batchStrokes.push(rawStroke);
     strokeLookup.set(origIdx, localIdx);
     return localIdx;
   };
@@ -496,12 +500,15 @@ async function _processTileJobBatch(job) {
     return { done: job.cursor >= tiles.length, applied: 0 };
   }
 
+  const { strokeMetas, packedPoints } = encodeTileBatchStrokes(batchStrokes);
+  const transfer = packedPoints.byteLength > 0 ? [packedPoints.buffer] : undefined;
   const expectedGen = _prewarmGen;
   const results = await _callWorker('renderPageTiles', {
     tasks,
-    strokes: serializedStrokes,
+    strokeMetas,
+    packedPoints,
     renderContext
-  });
+  }, true, transfer);
 
   if (!Array.isArray(results)) {
     return { done: true, applied: 0 };

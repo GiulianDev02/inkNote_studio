@@ -7,7 +7,7 @@
  *   - Miniature Pagina 1 per la libreria
  */
 
-import { renderTileLayersToSurfaces } from '../ink-engine/tile-renderer.js';
+import { renderTileLayersToSurfaces, decodeTileBatchStrokes } from '../ink-engine/tile-renderer.js';
 import { computePostSmoothedPoints, normalizeSmoothingAlgorithm } from '../tools/filters/post-smoothing.js';
 import { releaseCanvasSurface } from './canvas-factory.js';
 import { releaseHighlighterLayerSurface } from './highlighter-layer.js';
@@ -93,7 +93,10 @@ self.onmessage = async (e) => {
     }
 
     if (type === 'renderPageTiles') {
-      const { tasks = [], strokes = [], renderContext = null } = e.data;
+      const { tasks = [], renderContext = null } = e.data;
+      const strokes = Array.isArray(e.data?.strokeMetas)
+        ? decodeTileBatchStrokes({ strokeMetas: e.data.strokeMetas, packedPoints: e.data.packedPoints })
+        : (e.data?.strokes || []);
       const results = [];
       const transfer = [];
 

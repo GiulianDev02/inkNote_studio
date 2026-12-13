@@ -179,6 +179,219 @@ export function serializeStrokeForRenderWorker(stroke) {
   };
 }
 
+export const WORKER_PACKED_STRIDE = 8;
+
+function _pointerTypeToWorkerInt(pt) {
+  switch (pt) {
+    case 'touch': return 1;
+    case 'mouse': return 2;
+    case 'eraser': return 3;
+    default: return 0;
+  }
+}
+
+function _workerIntToPointerType(n) {
+  switch (n) {
+    case 1: return 'touch';
+    case 2: return 'mouse';
+    case 3: return 'eraser';
+    default: return 'pen';
+  }
+}
+
+function _resolveBaseTimestampMs(pts) {
+  for (let i = 0; i < pts.length; i++) {
+    const ts = pts[i]?.timeStamp;
+    if (Number.isFinite(ts) && ts > 0) return ts;
+  }
+  return 0;
+}
+
+function _packPointsIntoBatch(pts, buf, startFloatIdx, baseTsMs) {
+  for (let i = 0; i < pts.length; i++) {
+    const p = pts[i];
+    const o = startFloatIdx + i * WORKER_PACKED_STRIDE;
+    buf[o]     = p.x;
+    buf[o + 1] = p.y;
+    buf[o + 2] = p.pressure != null ? p.pressure : 0.5;
+    buf[o + 3] = p.tiltX || 0;
+    buf[o + 4] = p.tiltY || 0;
+    buf[o + 5] = p.speed || 0;
+    buf[o + 6] = _pointerTypeToWorkerInt(p.pointerType);
+    if (baseTsMs > 0) {
+      buf[o + 7] = (Number.isFinite(p.timeStamp) && p.timeStamp > 0) ? (p.timeStamp - baseTsMs) : NaN;
+    } else {
+      buf[o + 7] = 0;
+    }
+  }
+}
+
+function _unpackPointsFromBatch(buf, floatOffset, count, baseTsMs) {
+  const points = new Array(count);
+  for (let i = 0; i < count; i++) {
+    const o = floatOffset + i * WORKER_PACKED_STRIDE;
+    const dt = buf[o + 7];
+    points[i] = {
+      x: buf[o],
+      y: buf[o + 1],
+      pressure: buf[o + 2],
+      tiltX: buf[o + 3],
+      tiltY: buf[o + 4],
+      speed: buf[o + 5],
+      pointerType: _workerIntToPointerType(buf[o + 6]),
+      timeStamp: (baseTsMs > 0 && Number.isFinite(dt)) ? (baseTsMs + dt) : 0
+    };
+  }
+  return points;
+}
+
+/**
+ * Impacchetta i tratti di un batch `renderPageTiles` dentro un singolo `Float32Array`
+ * contiguo trasferibile (`[packedPoints.buffer]`), evitando la serializzazione
+ * di migliaia di oggetti JS sul main thread senza mutare o staccare `_packedCache`.
+ */
+export function encodeTileBatchStrokes(strokes) {
+  if (!Array.isArray(strokes) || strokes.length === 0) {
+    return { strokeMetas: [], packedPoints: new Float32Array(0) };
+  }
+
+  let totalPoints = 0;
+  for (let i = 0; i < strokes.length; i++) {
+    const s = strokes[i];
+    if (!s || !Array.isArray(s.points)) continue;
+    totalPoints += s.points.length;
+    const cachedSmooth = s._postSmoothCache;
+    if (cachedSmooth && typeof cachedSmooth.key === 'string' && Array.isArray(cachedSmooth.points)) {
+      totalPoints += cachedSmooth.points.length;
+    }
+  }
+
+  const packedPoints = new Float32Array(totalPoints * WORKER_PACKED_STRIDE);
+  const strokeMetas = new Array(strokes.length);
+  let floatCursor = 0;
+
+  for (let i = 0; i < strokes.length; i++) {
+    const stroke = strokes[i];
+    if (!stroke || !Array.isArray(stroke.points)) {
+      strokeMetas[i] = null;
+      continue;
+    }
+    const pts = stroke.points;
+    const count = pts.length;
+    const offset = floatCursor;
+    const baseTsMs = _resolveBaseTimestampMs(pts);
+    if (count > 0) {
+      _packPointsIntoBatch(pts, packedPoints, offset, baseTsMs);
+      floatCursor += count * WORKER_PACKED_STRIDE;
+    }
+
+    let postSmoothKey = null;
+    let smoothOffset = -1;
+    let smoothCount = 0;
+    let smoothBaseTsMs = 0;
+    const cachedSmooth = stroke._postSmoothCache;
+    if (cachedSmooth && typeof cachedSmooth.key === 'string' && Array.isArray(cachedSmooth.points)) {
+      postSmoothKey = cachedSmooth.key;
+      smoothOffset = floatCursor;
+      smoothCount = cachedSmooth.points.length;
+      smoothBaseTsMs = _resolveBaseTimestampMs(cachedSmooth.points);
+      if (smoothCount > 0) {
+        _packPointsIntoBatch(cachedSmooth.points, packedPoints, smoothOffset, smoothBaseTsMs);
+        floatCursor += smoothCount * WORKER_PACKED_STRIDE;
+      }
+    }
+
+    strokeMetas[i] = {
+      tool: stroke.tool,
+      color: stroke.color,
+      size: stroke.size,
+      opacity: stroke.opacity,
+      style: stroke.style || 'solid',
+      smoothing: stroke.smoothing,
+      smoothingAlgorithm: stroke.smoothingAlgorithm || null,
+      ...(stroke.curveInterpolation && stroke.curveInterpolation !== 'catmull-rom'
+        ? { curveInterpolation: stroke.curveInterpolation }
+        : {}),
+      ...(stroke.curveInterpolation === 'cardinal' && Number.isFinite(stroke.curveTension)
+        ? { curveTension: stroke.curveTension }
+        : {}),
+      captureScale: stroke.captureScale || 1.0,
+      ...(Number.isFinite(stroke.widthScale) && stroke.widthScale > 0 && stroke.widthScale !== 1
+        ? { widthScale: stroke.widthScale }
+        : {}),
+      ...(stroke.postBaked ? { postBaked: true } : {}),
+      ...(stroke.cumulativeOverlap ? { cumulativeOverlap: true } : {}),
+      isShape: !!stroke.isShape,
+      inkParams: stroke.inkParams ? { ...stroke.inkParams } : null,
+      offset,
+      count,
+      baseTsMs,
+      postSmoothKey,
+      smoothOffset,
+      smoothCount,
+      smoothBaseTsMs
+    };
+  }
+
+  return { strokeMetas, packedPoints };
+}
+
+/**
+ * Ricostruisce nel Web Worker gli oggetti stroke a partire da `strokeMetas`
+ * e dal buffer tipizzato trasferito `packedPoints`.
+ */
+export function decodeTileBatchStrokes({ strokeMetas = [], packedPoints = null } = {}) {
+  if (!Array.isArray(strokeMetas) || strokeMetas.length === 0) return [];
+  const buf = packedPoints instanceof Float32Array
+    ? packedPoints
+    : (packedPoints ? new Float32Array(packedPoints) : new Float32Array(0));
+  const strokes = new Array(strokeMetas.length);
+
+  for (let i = 0; i < strokeMetas.length; i++) {
+    const m = strokeMetas[i];
+    if (!m) {
+      strokes[i] = null;
+      continue;
+    }
+    const count = m.count > 0 ? m.count : 0;
+    const points = count > 0
+      ? _unpackPointsFromBatch(buf, m.offset || 0, count, m.baseTsMs || 0)
+      : [];
+
+    let postSmoothCache = null;
+    if (typeof m.postSmoothKey === 'string' && m.smoothOffset >= 0) {
+      const sCount = m.smoothCount > 0 ? m.smoothCount : 0;
+      const sPts = sCount > 0
+        ? _unpackPointsFromBatch(buf, m.smoothOffset, sCount, m.smoothBaseTsMs || 0)
+        : [];
+      postSmoothCache = { key: m.postSmoothKey, points: sPts };
+    }
+
+    strokes[i] = {
+      tool: m.tool,
+      color: m.color,
+      size: m.size,
+      opacity: m.opacity,
+      style: m.style || 'solid',
+      smoothing: m.smoothing,
+      smoothingAlgorithm: m.smoothingAlgorithm || null,
+      ...(m.curveInterpolation ? { curveInterpolation: m.curveInterpolation } : {}),
+      ...(m.curveTension != null ? { curveTension: m.curveTension } : {}),
+      captureScale: m.captureScale || 1.0,
+      ...(m.widthScale != null ? { widthScale: m.widthScale } : {}),
+      ...(m.postBaked ? { postBaked: true } : {}),
+      ...(m.cumulativeOverlap ? { cumulativeOverlap: true } : {}),
+      isShape: !!m.isShape,
+      inkParams: m.inkParams || null,
+      postSmoothCache,
+      points
+    };
+  }
+
+  return strokes;
+}
+
+
 /**
  * Renderizza `hlStrokes` su `hlSurface` (se presente) e `inkStrokes` su `inkSurface`
  * nelle coordinate locali `[0..pxW, 0..pxH]` della `tile`.

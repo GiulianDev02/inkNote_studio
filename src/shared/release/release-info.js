@@ -2,16 +2,22 @@
 // NON modificare manualmente: viene rigenerato ad ogni `npm run build`.
 
 export const RELEASE_INFO = Object.freeze({
-  "version": "0.6.25",
-  "builtAt": "2026-12-12T22:32:09.403Z",
-  "date": "2026-12-12",
+  "version": "0.6.26",
+  "builtAt": "2026-12-13T09:40:10.529Z",
+  "date": "2026-12-13",
   "currentNotes": [
-    "**Anteprima sotto la punta sempre fluida anche senza stabilizzazione**: la previsione del tratto segue ora curve morbide e coerenti anche quando la stabilizzazione è impostata allo 0%, eliminando gli spigoli temporanei sotto la punta della penna.",
-    "**Passaggio ancora più morbido al tratto definitivo in zoom-out e con arrotondamento attivo**: scrivendo con la pagina molto rimpicciolita o con l'arrotondamento abilitato, il tratto visibile in diretta anticipa già con naturalezza la pulizia finale senza introdurre ritardi né appesantire la scrittura."
+    "**Zoom e scorrimento più reattivi sulle pagine molto ricche di tratti**: migliorato il trasferimento dei dati verso il rendering in background riducendo drasticamente il carico sul thread principale durante lo zoom e lo sfogliamento di pagine dense di disegni o appunti."
   ],
-  "notesSourceVersion": "0.6.25",
+  "notesSourceVersion": "0.6.26",
   "hasExactChangelog": true,
   "releases": [
+    {
+      "version": "0.6.26",
+      "date": "2026-12-13",
+      "items": [
+        "**Zoom e scorrimento più reattivi sulle pagine molto ricche di tratti**: migliorato il trasferimento dei dati verso il rendering in background riducendo drasticamente il carico sul thread principale durante lo zoom e lo sfogliamento di pagine dense di disegni o appunti."
+      ]
+    },
     {
       "version": "0.6.25",
       "date": "2026-12-12",
