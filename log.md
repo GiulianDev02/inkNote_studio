@@ -1,5 +1,9 @@
 # InkNote Studio — Changelog
 
+## v0.7.8 — 2026-12-13
+- **Protezione dal palmo molto più rigorosa e su misura per Destro e Mancino**: avvicinando la mano al tablet o portando la penna vicino allo schermo, lo scorrimento e lo zoom a due dita vengono bloccati subito ed eventuali micro-spostamenti accidentali del palmo vengono annullati automaticamente.
+- **Nuovi livelli di protezione in Impostazioni → Input & Penna**: scegli tra **Standard**, **Rigorosa** (predefinita, tarata sull'area di appoggio destra o sinistra) e **Solo penna** per impedire completamente lo spostamento del foglio con le dita sui tablet; aggiunta anche una nota pratica su come disattivare i gesti ai bordi di Windows su Surface e tablet PC.
+
 ## v0.7.7 — 2026-12-13
 - **Predizione della punta molto più stabile nelle curve strette**: ridotto l'effetto di sfarfallio nei cambi rapidi di direzione durante la scrittura grazie a una stima della traiettoria più ferma e a un'anticipazione visiva più contenuta e aderente alla punta.
 

@@ -51,6 +51,7 @@ import {
 import { renderLibraryThumbnailsOffThread } from '../render/render-worker-client.js';
 import { onToolbarSettingsChanged } from '../toolbar/toolbar-settings.js';
 import { invalidateClampCache } from '../viewport/transform.js';
+import { shouldBlockEdgeTouchForPalm } from '../viewport/gestures.js';
 import {
   deletePage, movePage, addNewPage, scrollToPage
 } from '../editor/pages.js';
@@ -461,6 +462,11 @@ function _setupEdgeSwipe() {
 
     const startedOnTab = Boolean(e.target?.closest?.('#pagesSidebarTab'));
     const startedInSidebar = Boolean(e.target?.closest?.('#pagesSidebar'));
+    if (!startedOnTab && !startedInSidebar && shouldBlockEdgeTouchForPalm(e)) {
+      swipe = null;
+      return;
+    }
+
     const sidebarPosition = sidebar.dataset.position === 'right' ? 'right' : 'left';
     const tabRect = tab.getBoundingClientRect();
 
@@ -493,8 +499,8 @@ function _setupEdgeSwipe() {
 
   window.addEventListener('pointermove', (e) => {
     if (!swipe) return;
-    if (e.pointerId !== swipe.pointerId) {
-      // Secondo dito (es. pinch) → annulla subito lo swipe sidebar
+    if (e.pointerId !== swipe.pointerId || (!swipe.startedOnTab && shouldBlockEdgeTouchForPalm(e))) {
+      // Secondo dito (es. pinch) o arrivo penna/palmo → annulla subito lo swipe sidebar
       clearSwipe();
       return;
     }

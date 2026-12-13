@@ -181,6 +181,12 @@ export const state = {
    */
   palmRejection: true,
   /**
+   * Intensità del palm rejection ('standard' | 'strict' | 'pen-only').
+   * Derivato dallo store: vedi core/app-settings.js.
+   * @type {'standard'|'strict'|'pen-only'}
+   */
+  palmRejectionLevel: 'strict',
+  /**
    * Scrittura con il dito (derivato da `!palmRejection`).
    * - true  → 1 dito disegna, 2 dita fanno pan/zoom
    * - false → 1 dito fa pan, 2 dita fanno pinch, penna disegna

@@ -186,6 +186,7 @@
  * @property {number} pressureSpeedWeight  0..100
  * @property {number} scrollSensitivity    0..100
  * @property {boolean} palmRejection
+ * @property {'standard'|'strict'|'pen-only'} [palmRejectionLevel]
  * @property {boolean} horizontalScrollLock
  * @property {number} [baseJitterStrength] 0..100
  * @property {number} [diagonalWobbleStrength] 0..100

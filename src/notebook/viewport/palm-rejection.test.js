@@ -3,51 +3,211 @@ import assert from 'node:assert/strict';
 import {
   createPalmRejectionTracker,
   isPalmContact,
+  isTouchInHandedPalmZone,
+  normalizePalmRejectionLevel,
+  resolvePalmRejectionPolicy,
   shouldCommitPinch,
   PEN_CONTACT_GRACE_MS,
+  PEN_CONTACT_GRACE_STANDARD_MS,
   PEN_LEAVE_GRACE_MS,
   PEN_HOVER_TIMEOUT_MS,
   PEN_CANCEL_GESTURE_WINDOW_MS
 } from './palm-rejection.js';
 
-test('isPalmContact allows tablet finger/thumb sizes and blocks true palm contacts', () => {
-  // Normal fingertips and wider tablet thumbs used for scrolling / pull-to-add-page
+test('normalizePalmRejectionLevel and resolvePalmRejectionPolicy handle levels cleanly', () => {
+  assert.equal(normalizePalmRejectionLevel('standard'), 'standard');
+  assert.equal(normalizePalmRejectionLevel('strict'), 'strict');
+  assert.equal(normalizePalmRejectionLevel('pen-only'), 'pen-only');
+  assert.equal(normalizePalmRejectionLevel('unknown'), 'strict');
+
+  const strictPolicy = resolvePalmRejectionPolicy('strict', false);
+  const standardPolicy = resolvePalmRejectionPolicy('standard', false);
+  assert.equal(strictPolicy.isStrict, true);
+  assert.equal(standardPolicy.isStrict, false);
+  assert.ok(strictPolicy.penContactGraceMs > standardPolicy.penContactGraceMs);
+  assert.ok(strictPolicy.pinchMaxInitialDist < standardPolicy.pinchMaxInitialDist);
+});
+
+test('isPalmContact enforces stricter default thresholds while standard retains wider tolerance', () => {
+  // Normal fingertips and drivers reporting 0/1 are allowed in both modes
   assert.equal(isPalmContact({ width: 24, height: 26 }, false), false);
-  assert.equal(isPalmContact({ width: 48, height: 52 }, false), false);
   assert.equal(isPalmContact({ width: 32, height: 34 }, true), false);
-  assert.equal(isPalmContact({ width: 70, height: 75 }, true), false);
-  // Drivers reporting 0 or 1
   assert.equal(isPalmContact({ width: 0, height: 0 }, false), false);
   assert.equal(isPalmContact({ width: 1, height: 1 }, true), false);
 
-  // Genuine large palm contacts (> 60px non-iOS, > 100px iOS)
-  assert.equal(isPalmContact({ width: 65, height: 40 }, false), true);
-  assert.equal(isPalmContact({ width: 40, height: 68 }, false), true);
-  assert.equal(isPalmContact({ width: 105, height: 50 }, true), true);
-  assert.equal(isPalmContact({ width: 55, height: 110 }, true), true);
+  // Medium/wide thumb contacts (42x46 non-iOS, 64x68 iOS) are blocked in 'strict' (default)
+  // and still allowed in 'standard'
+  assert.equal(isPalmContact({ width: 42, height: 46 }, false, 'strict'), true);
+  assert.equal(isPalmContact({ width: 42, height: 46 }, false, 'standard'), false);
+  assert.equal(isPalmContact({ width: 64, height: 68 }, true, 'strict'), true);
+  assert.equal(isPalmContact({ width: 64, height: 68 }, true, 'standard'), false);
+
+  // Area-based flat knuckle detection (32x34 in strict >= 1020; 48x52 in standard >= 2300)
+  assert.equal(isPalmContact({ width: 32, height: 34 }, false, 'strict'), true);
+  assert.equal(isPalmContact({ width: 48, height: 52 }, false, 'standard'), true);
+
+  // Genuine large palm contacts blocked in both modes
+  assert.equal(isPalmContact({ width: 65, height: 40 }, false, 'standard'), true);
+  assert.equal(isPalmContact({ width: 105, height: 50 }, true, 'standard'), true);
+});
+
+test('isTouchInHandedPalmZone distinguishes right-handed vs left-handed resting palm sectors', () => {
+  const viewportRect = { left: 0, top: 0, width: 1000, height: 800 };
+
+  // Right-handed writer: pen at (420, 360) -> palm rests to bottom-right; top-left is free
+  assert.equal(
+    isTouchInHandedPalmZone({
+      clientX: 540,
+      clientY: 460,
+      handedness: 'right',
+      lastPenPos: { x: 420, y: 360 },
+      lastPenPosTime: 1000,
+      now: 2500,
+      viewportRect
+    }).blocked,
+    true
+  );
+  assert.equal(
+    isTouchInHandedPalmZone({
+      clientX: 180,
+      clientY: 160,
+      handedness: 'right',
+      lastPenPos: { x: 420, y: 360 },
+      lastPenPosTime: 1000,
+      now: 2500,
+      viewportRect
+    }).blocked,
+    false
+  );
+
+  // Left-handed writer: pen at (580, 360) -> palm rests to bottom-left; right side is free
+  assert.equal(
+    isTouchInHandedPalmZone({
+      clientX: 430,
+      clientY: 450,
+      handedness: 'left',
+      lastPenPos: { x: 580, y: 360 },
+      lastPenPosTime: 1000,
+      now: 2500,
+      viewportRect
+    }).blocked,
+    true
+  );
+  assert.equal(
+    isTouchInHandedPalmZone({
+      clientX: 820,
+      clientY: 220,
+      handedness: 'left',
+      lastPenPos: { x: 580, y: 360 },
+      lastPenPosTime: 1000,
+      now: 2500,
+      viewportRect
+    }).blocked,
+    false
+  );
+
+  // Before hover arrives, 'strict' mode blocks dominant corner if hasSeenPen/2 fingers/wide contact
+  assert.equal(
+    isTouchInHandedPalmZone({
+      clientX: 820,
+      clientY: 640,
+      width: 26,
+      height: 26,
+      handedness: 'right',
+      level: 'strict',
+      hasSeenPen: false,
+      viewportRect,
+      pointerCount: 1
+    }).blocked,
+    true
+  );
+  // Same touch in opposite corner or in 'standard' mode without recent pen is allowed
+  assert.equal(
+    isTouchInHandedPalmZone({
+      clientX: 180,
+      clientY: 640,
+      width: 26,
+      height: 26,
+      handedness: 'right',
+      level: 'strict',
+      hasSeenPen: false,
+      viewportRect,
+      pointerCount: 1
+    }).blocked,
+    false
+  );
+  assert.equal(
+    isTouchInHandedPalmZone({
+      clientX: 820,
+      clientY: 640,
+      width: 26,
+      height: 26,
+      handedness: 'right',
+      level: 'standard',
+      hasSeenPen: false,
+      viewportRect,
+      pointerCount: 1
+    }).blocked,
+    false
+  );
 });
 
 test('pen grace blocks inter-stroke knuckle bounces and allows intentional touch right after', () => {
   const tracker = createPalmRejectionTracker({ isIOS: false });
 
-  tracker.onPenDown(1000);
+  tracker.onPenDown(1000, { x: 300, y: 300 });
   assert.equal(tracker.evaluateTouchDown({ width: 20, height: 20 }, {
     now: 1050, palmRejection: true, isDrawing: true
   }).allow, false);
 
-  // Lift pen: still blocked within PEN_CONTACT_GRACE_MS (120ms)
-  tracker.onPenUp(1100);
+  // Lift pen: still blocked within PEN_CONTACT_GRACE_MS (650ms in strict)
+  tracker.onPenUp(1100, { x: 320, y: 310 });
   assert.equal(tracker.evaluateTouchDown({ width: 20, height: 20 }, {
-    now: 1100 + PEN_CONTACT_GRACE_MS - 30, palmRejection: true, isDrawing: false
+    now: 1100 + PEN_CONTACT_GRACE_MS - 40, palmRejection: true, isDrawing: false
   }).allow, false);
 
-  // After grace expires: intentional finger scroll is immediately allowed
-  assert.equal(tracker.evaluateTouchDown({ width: 48, height: 48 }, {
-    now: 1100 + PEN_CONTACT_GRACE_MS + 10, palmRejection: true, isDrawing: false
+  // In 'standard' mode grace expires earlier (320ms)
+  assert.equal(tracker.evaluateTouchDown({ width: 20, height: 20, clientX: 120, clientY: 120 }, {
+    now: 1100 + PEN_CONTACT_GRACE_STANDARD_MS + 20,
+    palmRejection: true,
+    isDrawing: false,
+    level: 'standard'
+  }).allow, true);
+
+  // After strict grace expires: intentional finger scroll outside handed palm zone is allowed
+  assert.equal(tracker.evaluateTouchDown({ width: 28, height: 28, clientX: 120, clientY: 120 }, {
+    now: 1100 + PEN_CONTACT_GRACE_MS + 20,
+    palmRejection: true,
+    isDrawing: false,
+    level: 'strict',
+    handedness: 'right'
   }).allow, true);
 });
 
-test('palm contact on touch down triggers short cooldown without cancelling active scroll', () => {
+test('pen-only level blocks all touch navigation while preserving mouse', () => {
+  const tracker = createPalmRejectionTracker({ isIOS: false });
+
+  const touchRes = tracker.evaluateTouchDown({ width: 16, height: 16, clientX: 100, clientY: 100 }, {
+    now: 2000,
+    palmRejection: true,
+    isDrawing: false,
+    level: 'pen-only',
+    pointerType: 'touch'
+  });
+  assert.equal(touchRes.allow, false);
+  assert.equal(touchRes.reason, 'pen-only');
+
+  const mouseRes = tracker.evaluateTouchDown({ width: 1, height: 1, clientX: 100, clientY: 100 }, {
+    now: 2000,
+    palmRejection: true,
+    isDrawing: false,
+    level: 'pen-only',
+    pointerType: 'mouse'
+  });
+  assert.equal(mouseRes.allow, true);
+});
+
+test('palm contact on touch down triggers cooldown without cancelling active scroll', () => {
   const tracker = createPalmRejectionTracker({ isIOS: false });
 
   const res = tracker.evaluateTouchDown({ width: 72, height: 64 }, {
@@ -67,24 +227,29 @@ test('palm contact on touch down triggers short cooldown without cancelling acti
 
 test('shouldCommitPinch ignores minor knuckle jitter and commits intentional pinch/pan', () => {
   assert.equal(
-    shouldCommitPinch(120, { x: 400, y: 500 }, 126, { x: 404, y: 503 }),
+    shouldCommitPinch(120, { x: 400, y: 500 }, 128, { x: 406, y: 505 }, 'strict'),
     false
   );
   assert.equal(
-    shouldCommitPinch(120, { x: 400, y: 500 }, 136, { x: 400, y: 500 }),
+    shouldCommitPinch(120, { x: 400, y: 500 }, 142, { x: 400, y: 500 }, 'strict'),
     true
   );
   assert.equal(
-    shouldCommitPinch(120, { x: 400, y: 500 }, 121, { x: 417, y: 500 }),
+    shouldCommitPinch(120, { x: 400, y: 500 }, 121, { x: 426, y: 500 }, 'strict'),
+    true
+  );
+  // Standard threshold stays more responsive
+  assert.equal(
+    shouldCommitPinch(120, { x: 400, y: 500 }, 135, { x: 400, y: 500 }, 'standard'),
     true
   );
 });
 
-test('shouldRollbackGestureOnPenArrival rolls back BOTH accidental pinch and pan on pen arrival', () => {
+test('shouldRollbackGestureOnPenArrival rolls back accidental pinch/pan and extends window for palm-zone touches', () => {
   const tracker = createPalmRejectionTracker({ isIOS: false });
   const origin = { x: 100, y: 200, scale: 1.0 };
 
-  // Accidental pinch triggered by pinky knuckle + palm edge 700ms before pen lands
+  // Accidental pinch triggered before pen lands
   assert.equal(tracker.shouldRollbackGestureOnPenArrival({
     isPanning: false,
     isPinching: true,
@@ -103,12 +268,25 @@ test('shouldRollbackGestureOnPenArrival rolls back BOTH accidental pinch and pan
     panCommitted: false,
     pinchCommitted: false,
     gestureStartTime: 1000,
-    now: 3000,
+    now: 4000,
     originTransform: origin,
     currentTransform: origin
   }), true);
 
-  // Large intentional pinch (>1200ms and >22% zoom) before tapping pen is preserved
+  // Gesture starting inside dominant-hand palm zone gets doubled rollback window
+  assert.equal(tracker.shouldRollbackGestureOnPenArrival({
+    isPanning: true,
+    isPinching: false,
+    panCommitted: true,
+    pinchCommitted: false,
+    gestureStartTime: 1000,
+    now: 1000 + PEN_CANCEL_GESTURE_WINDOW_MS + 400,
+    originTransform: origin,
+    currentTransform: { x: 100, y: 460, scale: 1.0 },
+    startedInPalmZone: true
+  }), true);
+
+  // Large intentional pinch (>1800ms and >38% zoom) outside palm zone is preserved
   assert.equal(tracker.shouldRollbackGestureOnPenArrival({
     isPanning: false,
     isPinching: true,
@@ -120,7 +298,7 @@ test('shouldRollbackGestureOnPenArrival rolls back BOTH accidental pinch and pan
     currentTransform: { x: 80, y: 150, scale: 1.55 }
   }), false);
 
-  // Large intentional pan (>1200ms and >160px) before writing at new area is preserved
+  // Large intentional pan (>1800ms and >240px) outside palm zone is preserved
   assert.equal(tracker.shouldRollbackGestureOnPenArrival({
     isPanning: true,
     isPinching: false,
@@ -133,17 +311,19 @@ test('shouldRollbackGestureOnPenArrival rolls back BOTH accidental pinch and pan
   }), false);
 });
 
-test('pen hover locks pan and zoom even when palmRejection setting is disabled', () => {
+test('pen hover locks pan and zoom immediately even when palmRejection setting is disabled', () => {
   const tracker = createPalmRejectionTracker({ isIOS: false });
 
-  tracker.onPenEnter(1000);
-  // Steady hover for 600ms without movement still blocks touch pan/pinch even with palmRejection=false
+  tracker.onPenEnter(1000, { x: 400, y: 400 });
+  assert.deepEqual(tracker.getLastPenPos(), { x: 400, y: 400, time: 1000 });
+
+  // Steady hover blocks touch pan/pinch even with palmRejection=false
   assert.equal(tracker.evaluateTouchDown({ width: 16, height: 16 }, {
     now: 1600, palmRejection: false, isDrawing: false
   }).allow, false);
 
-  // Moving pen in hover refreshes timer
-  tracker.onPenHoverMove(2000);
+  // Moving pen in hover refreshes timer and pen position
+  tracker.onPenHoverMove(2000, { x: 415, y: 405 });
   assert.equal(tracker.evaluateTouchDown({ width: 16, height: 16 }, {
     now: 2500, palmRejection: false, isDrawing: false
   }).allow, false);
@@ -158,9 +338,8 @@ test('pen hover locks pan and zoom even when palmRejection setting is disabled',
   }).allow, true);
 
   // If hover leaves silently without pointerleave, timeout eventually unlocks
-  tracker.onPenEnter(4000);
+  tracker.onPenEnter(4000, { x: 420, y: 410 });
   assert.equal(tracker.evaluateTouchDown({ width: 16, height: 16 }, {
     now: 4000 + PEN_HOVER_TIMEOUT_MS + 50, palmRejection: false, isDrawing: false
   }).allow, true);
 });
-

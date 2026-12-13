@@ -119,6 +119,7 @@ textarea,
 html, body {
   max-width: 100%;
   overflow: hidden;
+  touch-action: none;
   overscroll-behavior: none;
   -webkit-touch-callout: none;
   -webkit-user-select: none;
@@ -527,6 +528,7 @@ body.compact-mode #viewport {
 .custom-scrollbar {
   scrollbar-color: auto;
   scrollbar-width: auto;
+  touch-action: pan-y;
 }
 
 /* 1. Stile per Chrome, Edge, Safari (WebKit/Blink) */

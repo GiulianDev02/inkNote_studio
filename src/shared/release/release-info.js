@@ -2,15 +2,24 @@
 // NON modificare manualmente: viene rigenerato ad ogni `npm run build`.
 
 export const RELEASE_INFO = Object.freeze({
-  "version": "0.7.7",
-  "builtAt": "2026-12-13T18:00:18.261Z",
+  "version": "0.7.8",
+  "builtAt": "2026-12-13T18:36:27.978Z",
   "date": "2026-12-13",
   "currentNotes": [
-    "**Predizione della punta molto più stabile nelle curve strette**: ridotto l'effetto di sfarfallio nei cambi rapidi di direzione durante la scrittura grazie a una stima della traiettoria più ferma e a un'anticipazione visiva più contenuta e aderente alla punta."
+    "**Protezione dal palmo molto più rigorosa e su misura per Destro e Mancino**: avvicinando la mano al tablet o portando la penna vicino allo schermo, lo scorrimento e lo zoom a due dita vengono bloccati subito ed eventuali micro-spostamenti accidentali del palmo vengono annullati automaticamente.",
+    "**Nuovi livelli di protezione in Impostazioni → Input & Penna**: scegli tra **Standard**, **Rigorosa** (predefinita, tarata sull'area di appoggio destra o sinistra) e **Solo penna** per impedire completamente lo spostamento del foglio con le dita sui tablet; aggiunta anche una nota pratica su come disattivare i gesti ai bordi di Windows su Surface e tablet PC."
   ],
-  "notesSourceVersion": "0.7.7",
+  "notesSourceVersion": "0.7.8",
   "hasExactChangelog": true,
   "releases": [
+    {
+      "version": "0.7.8",
+      "date": "2026-12-13",
+      "items": [
+        "**Protezione dal palmo molto più rigorosa e su misura per Destro e Mancino**: avvicinando la mano al tablet o portando la penna vicino allo schermo, lo scorrimento e lo zoom a due dita vengono bloccati subito ed eventuali micro-spostamenti accidentali del palmo vengono annullati automaticamente.",
+        "**Nuovi livelli di protezione in Impostazioni → Input & Penna**: scegli tra **Standard**, **Rigorosa** (predefinita, tarata sull'area di appoggio destra o sinistra) e **Solo penna** per impedire completamente lo spostamento del foglio con le dita sui tablet; aggiunta anche una nota pratica su come disattivare i gesti ai bordi di Windows su Surface e tablet PC."
+      ]
+    },
     {
       "version": "0.7.7",
       "date": "2026-12-13",

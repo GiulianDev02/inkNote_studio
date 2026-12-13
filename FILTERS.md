@@ -18,7 +18,7 @@ I controlli della scrittura sono suddivisi in due aree complementari:
 
 2. **Finestra Impostazioni** *(icona ingranaggio)*
    - **Scheda `Input & Penna`**:
-     - Controlli generali: **Scrittura con il dito**, **Auto-range pressione stilo**, **Esclusione palmo**, **Pallino puntatore della penna**, **Spessore costante sullo schermo**, **Inchiostro delegato di sistema**.
+     - Controlli generali: **Scrittura con il dito**, **Auto-range pressione stilo**, **Esclusione palmo** *(con modalità **Standard**, **Rigorosa** e **Solo penna**, e profilo **Destro / Mancino**)*, **Pallino puntatore della penna**, **Spessore costante sullo schermo**, **Inchiostro delegato di sistema**.
      - **Sezione `1. Filtri live e permanenti`** *(agiscono mentre scrivi e restano salvati nei punti del tratto)*: **Uniforma risposta allo schermo**, **Deduplica campioni ravvicinati**, **Fusione micro-cluster (centroide)**, **Filtro base anti-jitter micro-tremolii** con cursore **Intensità anti-jitter (`0–100`, predefinito `50`)**, **Correzione atterraggio punta**, **Correzione diagonali (Surface / MPP)** con cursore **Intensità correzione diagonali (`0–100`, predefinito `65`)**, **Smorzamento inclinazione stilo**.
      - **Sezione `2. Filtri post-scrittura e permanenti`** *(rifinitura al rilascio prima di salvare il tratto)*: **Pulizia automatica in zoom-out (`< 90%`)** *(attiva di default)*, **Compattazione collineare post-tratto** *(attiva di default)*.
       - **Sezione `3. Solo visualizzazione grafica (non altera i nuovi tratti)`**: **Interpolazione curve (nuovi tratti)** (`Catmull-Rom centripeta`, `Cardinal Spline` + **Tensione Cardinal**, `Quadratica morbida`, `Lineare`), **Predizione punta a schermo** *(spenta di default)*, **Predizione pre-contatto da hover** *(dipende dalla predizione a schermo)*, e **Ottimizza tratti precedenti (rendering & PDF)** *(attiva di default)* con cursore **Livello ottimizzazione vecchi tratti (`0–100%`, predefinito `35%`)**.
@@ -36,7 +36,7 @@ Ogni tratto attraversa gli stadi seguenti **esattamente in quest'ordine**. I nom
 1. **Scrittura con il dito** *(Impostazioni → Input & Penna)*
    - **Spento**: il tocco del dito scorre/pizzica la pagina e solo la penna scrive.
    - **Acceso**: 1 dito scrive e 2 dita muovono/zoomano la pagina.
-   - *Nota*: indipendentemente da questa spunta, avvicinando la punta dello stilo al foglio il sistema blocca automaticamente scroll e zoom accidentali con il palmo o le dita.
+   - *Nota*: indipendentemente da questa spunta, avvicinando la punta dello stilo al foglio il sistema blocca automaticamente scroll e zoom accidentali con il palmo o le dita (con protezione tarata sul lato della mano **Destro / Mancino** in **Impostazioni → Input & Penna**).
 
 2. **Inchiostro delegato di sistema (bassa latenza)** *(Impostazioni → Input & Penna, opzionale)*
    - Se supportato dal browser/OS e attivo, attiva la scia hardware diretta del sistema operativo per penna e stilografica **insieme** alla predizione dell'app per confronto visivo diretto. Disattivandolo si usa esclusivamente la predizione interna dell'app.
