@@ -4,6 +4,8 @@ import assert from 'node:assert/strict';
 import {
   PAGE_THUMB_W,
   PAGE_THUMB_H,
+  EDITOR_THUMBNAIL_MEMORY_CACHE_LIMIT,
+  LIBRARY_THUMBNAIL_MEMORY_CACHE_LIMIT,
   buildPageThumbnailKey,
   buildPageThumbnailKeyForNotebook,
   registerThumbnailOffThreadRenderer,
@@ -13,7 +15,10 @@ import {
   invalidatePageThumbnail,
   invalidateNotebookThumbnails,
   syncSavedNotebookThumbnails,
-  clearThumbnailMemoryCache
+  clearThumbnailMemoryCache,
+  setThumbnailMemoryCacheLimit,
+  getThumbnailMemoryCacheLimit,
+  getPageThumbnailGeneration
 } from './thumbnail-service.js';
 
 function makeSurface(label) {
@@ -143,5 +148,40 @@ describe('thumbnail-service shared keys, LRU cache, and race safety', () => {
     invalidateNotebookThumbnails('nb-124', { persistDelete: false });
     assert.equal(newest.s.closed, true);
     assert.equal(getCachedThumbnailSurface(newest.k), null);
+  });
+
+  it('dynamically trims memory LRU when switching to editor cap and purges deleted page metadata', () => {
+    const created = [];
+    try {
+      for (let i = 0; i < 60; i++) {
+        const k = buildPageThumbnailKey({ notebookId: 'nb-trim', pageId: `p-${i}`, isDarkMode: false });
+        const s = makeSurface(`trim-${i}`);
+        created.push({ k, s });
+        storeThumbnailInMemory(k, s, { notebookId: 'nb-trim', pageId: `p-${i}`, stamp: 's1' });
+      }
+      assert.equal(getThumbnailMemoryCacheLimit(), LIBRARY_THUMBNAIL_MEMORY_CACHE_LIMIT);
+
+      const applied = setThumbnailMemoryCacheLimit(EDITOR_THUMBNAIL_MEMORY_CACHE_LIMIT);
+      assert.equal(applied, 48);
+
+      for (let i = 0; i < 12; i++) {
+        assert.equal(created[i].s.closed, true);
+        assert.equal(getCachedThumbnailSurface(created[i].k), null);
+      }
+      for (let i = 12; i < 60; i++) {
+        assert.equal(created[i].s.closed, false);
+      }
+
+      invalidatePageThumbnail('nb-trim', 'p-59', { persistDelete: false });
+      assert.equal(getPageThumbnailGeneration('nb-trim', 'p-59'), 1);
+
+      syncSavedNotebookThumbnails({
+        notebookId: 'nb-trim',
+        deletedPageIds: ['p-59']
+      });
+      assert.equal(getPageThumbnailGeneration('nb-trim', 'p-59'), 0);
+    } finally {
+      setThumbnailMemoryCacheLimit(LIBRARY_THUMBNAIL_MEMORY_CACHE_LIMIT);
+    }
   });
 });

@@ -212,6 +212,7 @@ function _getRenderContextSnapshot() {
   const caps = getPenCapabilities();
   return {
     platformFamily: state.platform?.family || 'desktop',
+    isIOS: state.platform?.family === 'ios',
     physicalDensityRatio: state.platform?.physicalDensityRatio ?? null,
     defaultSmoothing: state.smoothing,
     defaultSmoothingAlgorithm: state.smoothingAlgorithm || DEFAULT_SMOOTHING_ALGORITHM,
@@ -332,6 +333,18 @@ export function cancelBackgroundPagePrewarm() {
     _activePrewarmJob.onComplete = null;
   }
   _prewarmQueue.length = 0;
+}
+
+export function hasPendingTileJobsForPage(page) {
+  if (!page) return false;
+  if (_activePrewarmJob && !_activePrewarmJob.superseded && _activePrewarmJob.page === page) {
+    return true;
+  }
+  for (let i = 0; i < _prewarmQueue.length; i++) {
+    const j = _prewarmQueue[i];
+    if (j && !j.superseded && j.page === page) return true;
+  }
+  return false;
 }
 
 function _enqueuePrewarmTimer(delayMs) {
@@ -532,7 +545,7 @@ async function _processTileJobBatch(job) {
   for (let i = 0; i < results.length; i++) {
     const res = results[i];
     if (!res) continue;
-    const entry = installCachedTile(page, res, renderContext.perfTier);
+    const entry = installCachedTile(page, res, renderContext.perfTier, !!renderContext.isIOS);
     if (entry) {
       applied++;
       installedEntries.push(entry);

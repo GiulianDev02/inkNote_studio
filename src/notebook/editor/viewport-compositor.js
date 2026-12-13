@@ -44,8 +44,12 @@ import {
   isTileWorkerAvailable,
   getPrewarmCancelGen,
   schedulePageTilesInWorker,
-  cancelBackgroundPagePrewarm
+  cancelBackgroundPagePrewarm,
+  hasPendingTileJobsForPage
 } from '../render/render-worker-client.js';
+import { isPageDirty } from '../../shared/persistence/session.js';
+import { packStrokes } from '../../shared/persistence/serialization.js';
+import { collectProtectedEditorPages, pruneOffscreenPagesMemory } from './page-memory.js';
 import { snapshotVisiblePageGeometry } from './page-layout-geometry.js';
 import {
   computeViewportBackingDpr,
@@ -66,6 +70,8 @@ class ViewportCompositor {
     this._scheduledJobs = new WeakMap();
     this._pendingSyncTransientPages = new Set();
     this._workerDebounceTimer = null;
+    this._pruneTimer = null;
+    this._lastPruneAt = 0;
   }
 
   _clearPendingTimers() {
@@ -80,6 +86,10 @@ class ViewportCompositor {
     if (this._workerDebounceTimer !== null) {
       clearTimeout(this._workerDebounceTimer);
       this._workerDebounceTimer = null;
+    }
+    if (this._pruneTimer !== null) {
+      clearTimeout(this._pruneTimer);
+      this._pruneTimer = null;
     }
   }
 
@@ -117,6 +127,7 @@ class ViewportCompositor {
     this._jobGen++;
     this._scheduledJobs = new WeakMap();
     this._pendingSyncTransientPages.clear();
+    this._lastPruneAt = 0;
     if (typeof document !== 'undefined') {
       const canvas = document.getElementById('viewportCompositorCanvas');
       if (canvas && (canvas.width > 0 || canvas.height > 0)) {
@@ -412,7 +423,7 @@ class ViewportCompositor {
             if (tileTargetDpr <= 0.625 && entry.lodBand !== 'lod0') {
               if (downsampleBudget > 0) {
                 downsampleBudget--;
-                const down = buildLod0EntryFromSource(page, entry, perfTier);
+                const down = buildLod0EntryFromSource(page, entry, perfTier, isIOS);
                 blitCachedTileOntoContext(ctx, down || entry, inkDark);
               } else {
                 hasPendingDownsamples = true;
@@ -495,7 +506,38 @@ class ViewportCompositor {
     }
 
     redrawActiveLiveOverlays();
+    if (!isMoving && !state.isDrawing && pages.length > 4) {
+      this._scheduleOffscreenMemoryPrune(visibleIndices, perfTier);
+    }
     return true;
+  }
+
+  _scheduleOffscreenMemoryPrune(visibleIndices, perfTier) {
+    if (this._pruneTimer !== null) return;
+    const now = Date.now();
+    const waitMs = Math.max(120, 800 - (now - this._lastPruneAt));
+    const visCopy = Array.isArray(visibleIndices) ? visibleIndices.slice() : [];
+    this._pruneTimer = setTimeout(() => {
+      this._pruneTimer = null;
+      if (state.isDrawing || viewport?.isPinching || viewport?.isPanning) return;
+      const pages = Array.isArray(state.pages) ? state.pages : [];
+      if (pages.length <= 4) return;
+      this._lastPruneAt = Date.now();
+      const protectedPages = collectProtectedEditorPages(pages, state);
+      pruneOffscreenPagesMemory({
+        pages,
+        visibleIndices: visCopy,
+        activePageIndex: state.activePageIndex,
+        protectedPages,
+        perfTier,
+        packFn: packStrokes,
+        canRecompactPage: (page) => (
+          !isPageDirty(page.pageId) &&
+          !hasPendingTileJobsForPage(page) &&
+          !this._pendingSyncTransientPages.has(page)
+        )
+      });
+    }, waitMs);
   }
 }
 

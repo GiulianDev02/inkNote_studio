@@ -96,8 +96,7 @@ export function invalidateStrokeBBox(stroke) {
 
 /**
  * Trasla uno stroke di `(dx, dy)` aggiornando in-place sia i punti che
- * le cache runtime (`_bbox`, `_hlPts`, `_postSmoothCache`, `_cacheCanvas.bbox`) senza dover
- * ricostruire la bitmap offscreen.
+ * le cache runtime (`_bbox`, `_hlPts`, `_postSmoothCache`) senza invalidare inutilmente la geometria.
  */
 export function translateStrokeInPlace(stroke, dx, dy) {
   if (!stroke || (dx === 0 && dy === 0)) return;
@@ -128,11 +127,6 @@ export function translateStrokeInPlace(stroke, dx, dy) {
       smoothCache.points[i].x += dx;
       smoothCache.points[i].y += dy;
     }
-  }
-  const cacheEntry = stroke._cacheCanvas;
-  if (cacheEntry && cacheEntry.bbox) {
-    cacheEntry.bbox.x += dx;
-    cacheEntry.bbox.y += dy;
   }
   invalidateStrokePacked(stroke);
 }

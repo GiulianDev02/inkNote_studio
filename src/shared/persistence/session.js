@@ -45,6 +45,10 @@ export function markPageDirty(pageId) {
   }
 }
 
+export function isPageDirty(pageId) {
+  return typeof pageId === 'string' && pageId ? _dirtyPageIds.has(pageId) : false;
+}
+
 export function markPageDeleted(pageId) {
   if (typeof pageId === 'string' && pageId) {
     _dirtyPageIds.delete(pageId);

@@ -636,7 +636,8 @@ export function endInkStroke(pageData) {
   if (canStampDirectly) {
     stampRes = stampStrokeOntoCachedTiles(pageData, stroke, {
       inkDark: prewarmInkDark,
-      perfTier
+      perfTier,
+      isIOS: state.platform?.family === 'ios'
     });
   } else {
     invalidateTilesForStroke(pageData, stroke);

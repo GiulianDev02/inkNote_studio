@@ -41,6 +41,11 @@ import { disposeViewportLiveCanvas } from '../render/canvas-overlay.js';
 import { disposeSharedPredictionCanvas } from '../render/prediction.js';
 import { releaseRenderWorkerMemory } from '../render/render-worker-client.js';
 import {
+  setThumbnailMemoryCacheLimit,
+  EDITOR_THUMBNAIL_MEMORY_CACHE_LIMIT,
+  LIBRARY_THUMBNAIL_MEMORY_CACHE_LIMIT
+} from '../../shared/persistence/thumbnail-service.js';
+import {
   refreshPageCounter, setDockDrawingHidden,
   applyBgPatternToUI, applySnapTogglesToUI, applyEraserLevelToUI,
   closeAllEditorMenus
@@ -218,6 +223,7 @@ export async function openNotebook(id) {
   }
 
   pushEditorBackState(id);
+  setThumbnailMemoryCacheLimit(EDITOR_THUMBNAIL_MEMORY_CACHE_LIMIT);
   _closeOpenDialog();
 
   const openDlg = _ensureOpenDialog('Apertura quaderno...');
@@ -230,7 +236,10 @@ export async function openNotebook(id) {
     if (_openGuard.isCurrent(myToken)) {
       _openGuard.finishOpen(myToken);
       _closeOpenDialog();
-      if (!getCurrentNotebook()) popEditorBackStateIfActive();
+      if (!getCurrentNotebook()) {
+        setThumbnailMemoryCacheLimit(LIBRARY_THUMBNAIL_MEMORY_CACHE_LIMIT);
+        popEditorBackStateIfActive();
+      }
     }
     console.error('[editor] load failed:', err);
     showToast('Errore nel caricamento del quaderno', '❌');
@@ -244,7 +253,10 @@ export async function openNotebook(id) {
   if (!nb) {
     _openGuard.finishOpen(myToken);
     _closeOpenDialog();
-    if (!getCurrentNotebook()) popEditorBackStateIfActive();
+    if (!getCurrentNotebook()) {
+      setThumbnailMemoryCacheLimit(LIBRARY_THUMBNAIL_MEMORY_CACHE_LIMIT);
+      popEditorBackStateIfActive();
+    }
     return;
   }
 
@@ -495,6 +507,7 @@ export async function returnToLibrary({ fromPopstate = false } = {}) {
     }
 
     _resetEditorWorkspace();
+    setThumbnailMemoryCacheLimit(LIBRARY_THUMBNAIL_MEMORY_CACHE_LIMIT);
 
     window.dispatchEvent(new CustomEvent('inknote:notebook-closed'));
     document.getElementById('libraryView').classList.remove('hidden');
@@ -558,6 +571,7 @@ export function closeNotebookIfOpen(id) {
     abortCurrentDrawing();
   }
   if (!getCurrentNotebook()) {
+    setThumbnailMemoryCacheLimit(LIBRARY_THUMBNAIL_MEMORY_CACHE_LIMIT);
     popEditorBackStateIfActive();
   }
   window.dispatchEvent(new CustomEvent('inknote:notebook-closed'));

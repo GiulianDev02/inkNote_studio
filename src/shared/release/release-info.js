@@ -2,17 +2,24 @@
 // NON modificare manualmente: viene rigenerato ad ogni `npm run build`.
 
 export const RELEASE_INFO = Object.freeze({
-  "version": "0.7.0",
-  "builtAt": "2026-12-13T12:53:04.227Z",
+  "version": "0.7.1",
+  "builtAt": "2026-12-13T13:34:21.932Z",
   "date": "2026-12-13",
   "currentNotes": [
-    "**Motore grafico unificato e molto più leggero in memoria**: sostituiti i vecchi strati multipli delle pagine con una vista unica a schermo intero, riducendo drasticamente il consumo di memoria grafica e migliorando fluidità e reattività durante scrittura, scorrimento e zoom sui tablet compatti come Surface Go.",
-    "**Rilascio automatico della memoria temporanea**: le superfici di appoggio e le grane grafite inutilizzate vengono ora liberate automaticamente dopo brevi pause di inattività o al cambio di quaderno, evitando accumuli durante le sessioni lunghe.",
-    "**Miniature dei quaderni salvate localmente e aggiornate in modo intelligente**: le anteprime delle pagine e delle copertine restano salvate sul dispositivo per riaperture istantanee della libreria e della barra laterale, condividono l'anteprima della prima pagina e si rigenerano solo a scrittura ferma senza mai rallentare i tratti."
+    "**Memoria ancora più snella nei quaderni lunghi e su iPad**: l'applicazione libera automaticamente i dati temporanei delle pagine lontane dalla vista mantenendo intatta la resa visiva già pronta e applica limiti di memoria grafica dedicati sui dispositivi iOS.",
+    "**Pulizia automatica anche dopo brevi pause**: i buffer grafici di appoggio e le miniature della barra laterale nascosta vengono rilasciati automaticamente durante le pause e alla chiusura del pannello, riducendo l'occupazione di RAM nelle sessioni prolungate."
   ],
-  "notesSourceVersion": "0.7.0",
+  "notesSourceVersion": "0.7.1",
   "hasExactChangelog": true,
   "releases": [
+    {
+      "version": "0.7.1",
+      "date": "2026-12-13",
+      "items": [
+        "**Memoria ancora più snella nei quaderni lunghi e su iPad**: l'applicazione libera automaticamente i dati temporanei delle pagine lontane dalla vista mantenendo intatta la resa visiva già pronta e applica limiti di memoria grafica dedicati sui dispositivi iOS.",
+        "**Pulizia automatica anche dopo brevi pause**: i buffer grafici di appoggio e le miniature della barra laterale nascosta vengono rilasciati automaticamente durante le pause e alla chiusura del pannello, riducendo l'occupazione di RAM nelle sessioni prolungate."
+      ]
+    },
     {
       "version": "0.7.0",
       "date": "2026-12-13",

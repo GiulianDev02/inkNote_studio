@@ -14,8 +14,9 @@ import { PAGE_WIDTH, PAGE_HEIGHT } from '../render/canvas-helpers.js';
 import { emit, on } from '../../shared/core/events.js';
 import { generatePageId } from '../../shared/core/helpers.js';
 import { showConfirmDialog } from '../../shared/ui-components/confirm-dialog.js';
-import { invalidatePageTiles } from '../ink-engine/tile-cache.js';
+import { invalidatePageTiles, syncPageTileMetaStrokesRef } from '../ink-engine/tile-cache.js';
 import { clearOverlay } from '../render/canvas-overlay.js';
+import { releasePredictionCanvasForPage } from '../render/prediction.js';
 import { attachPointerListeners } from '../tools/dispatcher.js';
 import { pushHistory, syncHistoryToPage, dropPageHistory } from '../history/history.js';
 import { shouldClearSelectionOnRestore } from '../history/history-helpers.js';
@@ -84,7 +85,8 @@ export function createNewPageDOM(
   };
 
   attachLazyStrokes(pageData, initialStrokes, unpackStrokes, {
-    alreadyUnpacked: !!opts.alreadyUnpacked
+    alreadyUnpacked: !!opts.alreadyUnpacked,
+    onReunpack: (page, unpackedStrokes) => syncPageTileMetaStrokesRef(page, unpackedStrokes)
   });
 
   state.pages.push(pageData);
@@ -541,6 +543,7 @@ export function deletePage(index) {
   }
 
   invalidatePageTiles(page, null);
+  releasePredictionCanvasForPage(page);
 
   page.wrapper.remove();
   state.pages.splice(index, 1);

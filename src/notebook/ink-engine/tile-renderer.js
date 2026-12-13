@@ -584,59 +584,78 @@ export function renderTileTransientOntoContext(
   if (!ctx || !tile || (hlStrokes.length === 0 && inkStrokes.length === 0)) return;
   const pxW = Math.max(1, Math.round(tile.w * dpr));
   const pxH = Math.max(1, Math.round(tile.h * dpr));
-
-  const hlSurface = hlStrokes.length > 0 ? createCanvasSurface(pxW, pxH) : null;
-  let hlLayerAlpha = 0;
-  let hasHl = false;
-  if (hlSurface) {
-    const res = renderTileLayersToSurfaces({
-      hlSurface,
-      inkSurface: null,
-      tile,
-      dpr,
-      inkDark,
-      hlStrokes,
-      inkStrokes: [],
-      renderContext
-    });
-    hasHl = res.hasHl;
-    hlLayerAlpha = res.hlLayerAlpha;
-  } else if (hlStrokes.length > 0) {
-    for (let i = 0; i < hlStrokes.length; i++) {
-      renderFullStroke(ctx, hlStrokes[i], inkDark, null, renderOpts);
-    }
-  }
+  const baseOpts = {
+    platformFamily: renderContext?.platformFamily || 'desktop',
+    defaultSmoothing: renderContext?.defaultSmoothing != null ? renderContext.defaultSmoothing : 0,
+    defaultSmoothingAlgorithm: renderContext?.defaultSmoothingAlgorithm || DEFAULT_SMOOTHING_ALGORITHM,
+    physicalDensityRatio: renderContext?.physicalDensityRatio ?? null,
+    caps: renderContext?.caps || null,
+    clipRect: tile,
+    ...(renderContext?.inkPipeline
+      ? {
+          enableSplineCurves: renderContext.inkPipeline.enableSplineCurves !== false,
+          enablePostSmoothing: renderContext.inkPipeline.enablePostSmoothing !== false,
+          enableDiagonalWobbleFilter: renderContext.inkPipeline.enableDiagonalWobbleFilter !== false
+        }
+      : {}),
+    ...(renderOpts || {})
+  };
 
   ctx.save();
   ctx.beginPath();
   ctx.rect(tile.x, tile.y, tile.w, tile.h);
   ctx.clip();
 
-  if (hasHl && hlSurface && hlLayerAlpha > 0) {
-    ctx.save();
-    ctx.globalCompositeOperation = inkDark ? 'screen' : 'multiply';
-    ctx.globalAlpha = hlLayerAlpha;
-    ctx.drawImage(hlSurface, tile.x, tile.y, tile.w, tile.h);
-    ctx.restore();
-  }
-  if (hlSurface) {
-    releaseCanvasSurface(hlSurface);
-  }
+  if (hlStrokes.length > 0) {
+    const uniformHl = [];
+    const cumulHl = [];
+    for (let i = 0; i < hlStrokes.length; i++) {
+      const s = hlStrokes[i];
+      if (!s) continue;
+      if (s.cumulativeOverlap) cumulHl.push(s);
+      else uniformHl.push(s);
+    }
 
-  const effectiveRenderOpts = renderContext?.inkPipeline
-    ? {
-        enableSplineCurves: renderContext.inkPipeline.enableSplineCurves !== false,
-        enablePostSmoothing: renderContext.inkPipeline.enablePostSmoothing !== false,
-        enableDiagonalWobbleFilter: renderContext.inkPipeline.enableDiagonalWobbleFilter !== false,
-        physicalDensityRatio: renderContext?.physicalDensityRatio ?? null,
-        ...(renderOpts || {})
+    if (uniformHl.length === 1) {
+      renderFullStroke(ctx, uniformHl[0], inkDark, null, baseOpts);
+    } else if (uniformHl.length >= 2) {
+      const { layerAlpha, relativeAlphas } = computeHighlighterLayerParams(uniformHl);
+      const layer = layerAlpha > 0 ? acquireClearedHighlighterLayer(pxW, pxH) : null;
+      if (layer) {
+        const hlCtx = layer.ctx;
+        hlCtx.save();
+        hlCtx.setTransform(dpr, 0, 0, dpr, -tile.x * dpr, -tile.y * dpr);
+        for (let i = 0; i < uniformHl.length; i++) {
+          renderFullStroke(hlCtx, uniformHl[i], inkDark, null, {
+            ...baseOpts,
+            opaqueHighlighter: true,
+            opaqueAlpha: relativeAlphas[i]
+          });
+        }
+        hlCtx.restore();
+
+        ctx.save();
+        ctx.globalCompositeOperation = inkDark ? 'screen' : 'multiply';
+        ctx.globalAlpha = layerAlpha;
+        ctx.drawImage(layer.canvas, 0, 0, pxW, pxH, tile.x, tile.y, tile.w, tile.h);
+        ctx.restore();
+      } else if (layerAlpha > 0) {
+        for (let i = 0; i < uniformHl.length; i++) {
+          renderFullStroke(ctx, uniformHl[i], inkDark, null, baseOpts);
+        }
       }
-    : renderOpts;
+    }
+
+    for (let i = 0; i < cumulHl.length; i++) {
+      renderFullStroke(ctx, cumulHl[i], inkDark, null, baseOpts);
+    }
+  }
 
   for (let i = 0; i < inkStrokes.length; i++) {
     const stroke = inkStrokes[i];
+    _hydratePostSmoothCache(stroke);
     const isTarget = Boolean(targetSet && targetSet.has(stroke));
-    renderFullStroke(ctx, stroke, inkDark, isTarget ? SCRIBBLE_TARGET_COLOR : null, effectiveRenderOpts);
+    renderFullStroke(ctx, stroke, inkDark, isTarget ? SCRIBBLE_TARGET_COLOR : null, baseOpts);
   }
 
   ctx.restore();
@@ -650,9 +669,10 @@ export function buildTileCacheEntrySync(
   tile,
   dpr,
   inkDark,
-  { perfTier = 'balanced', renderContext = null, preCollected = null } = {}
+  { perfTier = 'balanced', isIOS = null, renderContext = null, preCollected = null } = {}
 ) {
   if (!pageData || !tile || !(dpr > 0)) return null;
+  const resolvedIOS = isIOS != null ? !!isIOS : !!renderContext?.isIOS;
   const { pageRev, tileRev } = getTileRevisionTokens(pageData, tile.tx, tile.ty);
   const collected = preCollected || collectTileStrokes(pageData, tile);
 
@@ -669,7 +689,7 @@ export function buildTileCacheEntrySync(
       pageRev,
       tileRev,
       empty: true
-    }, perfTier);
+    }, perfTier, resolvedIOS);
   }
 
   const pxW = Math.max(1, Math.round(tile.w * dpr));
@@ -712,7 +732,7 @@ export function buildTileCacheEntrySync(
     hlBitmap: rendered.hasHl ? hlSurface : null,
     hlLayerAlpha: rendered.hlLayerAlpha,
     empty: !rendered.hasInk && !rendered.hasHl
-  }, perfTier);
+  }, perfTier, resolvedIOS);
 }
 
 /**
@@ -726,6 +746,7 @@ export function stampStrokeOntoCachedTiles(
   {
     inkDark = false,
     perfTier = 'balanced',
+    isIOS = null,
     renderContext = null,
     createSurface = createCanvasSurface
   } = {}
@@ -733,6 +754,7 @@ export function stampStrokeOntoCachedTiles(
   if (!pageData || !stroke) {
     return { touched: 0, patched: 0, invalidated: 0 };
   }
+  const resolvedIOS = isIOS != null ? !!isIOS : !!renderContext?.isIOS;
   const raw = getRawStrokeBBox(stroke);
   if (!raw) {
     const dropped = invalidatePageTiles(pageData, null);
@@ -802,6 +824,7 @@ export function stampStrokeOntoCachedTiles(
         return { ok: false };
       }
     },
-    perfTier
+    perfTier,
+    resolvedIOS
   );
 }

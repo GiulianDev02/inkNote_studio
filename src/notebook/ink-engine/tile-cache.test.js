@@ -16,6 +16,8 @@ import {
 } from './tile-math.js';
 import {
   getTileCacheBudget,
+  ensurePageTileMeta,
+  syncPageTileMetaStrokesRef,
   getTileRevisionTokens,
   invalidatePageTiles,
   invalidateTilesForStroke,
@@ -535,5 +537,40 @@ describe('tile-cache & tile-renderer', () => {
     });
     assert.equal(rejected, null);
     assert.equal(staleWorkerBmp.closed, true);
+  });
+
+  it('enforces tighter iOS tile budgets and syncPageTileMetaStrokesRef avoids false invalidations', () => {
+    assert.deepEqual(getTileCacheBudget('low', true), { maxEntries: 120, maxPixels: 16_000_000 });
+    assert.deepEqual(getTileCacheBudget('balanced', true), { maxEntries: 192, maxPixels: 24_000_000 });
+    assert.deepEqual(getTileCacheBudget('high', true), { maxEntries: 260, maxPixels: 32_000_000 });
+
+    const pageData = { pageId: 'ios-budget-page', strokes: [makeStroke(10, 10, 40, 40)] };
+    const metaBefore = ensurePageTileMeta(pageData);
+    assert.equal(metaBefore.pageRev, 1);
+
+    const installed = [];
+    for (let i = 0; i < 125; i++) {
+      const bmp = makeBitmap(128, 128);
+      installed.push(bmp);
+      installCachedTile({ pageId: `ios-p-${i}`, strokes: [makeStroke(10, 10, 20, 20)] }, {
+        tx: 0, ty: 0, x: 0, y: 0, w: 128, h: 128,
+        dpr: 1, inkDark: false,
+        pageRev: 1, tileRev: 0,
+        inkBitmap: bmp
+      }, 'low', true);
+    }
+
+    assert.equal(getTileCacheStats().entries, 120);
+    for (let i = 0; i < 5; i++) {
+      assert.equal(installed[i].closed, true);
+    }
+    assert.equal(installed[124].closed, false);
+
+    // Simulates lazy re-unpack producing a fresh array with identical stroke count
+    const reUnpacked = [makeStroke(10, 10, 40, 40)];
+    pageData.strokes = reUnpacked;
+    syncPageTileMetaStrokesRef(pageData, reUnpacked);
+    const metaAfter = ensurePageTileMeta(pageData);
+    assert.equal(metaAfter.pageRev, 1);
   });
 });

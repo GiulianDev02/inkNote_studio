@@ -305,7 +305,10 @@ export function closePagesSidebar({ silent = false } = {}) {
     return;
   }
 
-  _pausePendingDrawBatch();
+  _clearThumbnailsDOM();
+  _thumbsNeedFullRebuild = true;
+  _thumbsNeedFullRedraw = false;
+  _dirtyThumbKeys.clear();
   sidebar.classList.add('hidden');
   document.body.classList.remove('pages-sidebar-open');
   _isOpen = false;
@@ -807,18 +810,6 @@ function _cancelDrawBatch() {
   _drawQueue = [];
 }
 
-function _pausePendingDrawBatch() {
-  _drawBatchToken++;
-  if (_drawBatchRaf !== null) {
-    cancelAnimationFrame(_drawBatchRaf);
-    _drawBatchRaf = null;
-  }
-  for (const item of _drawQueue) {
-    if (item && item.key != null) _dirtyThumbKeys.add(item.key);
-  }
-  _drawQueue = [];
-}
-
 function _startProgressiveDraw() {
   _cancelDrawBatch();
   if (state.pages.length === 0) return;
@@ -923,6 +914,12 @@ function _clearThumbnailsDOM() {
   if (_sortableInstance) {
     try { _sortableInstance.destroy(); } catch {}
     _sortableInstance = null;
+  }
+  for (const canvas of _thumbCanvases.values()) {
+    if (canvas) {
+      canvas.width = 0;
+      canvas.height = 0;
+    }
   }
   _thumbCanvases.clear();
   const list = document.getElementById('pagesThumbnailsList');

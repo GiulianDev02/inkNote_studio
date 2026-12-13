@@ -19,10 +19,30 @@ import { computeCumulativeOverlapPasses } from './overlap-passes.js';
 import { getPenCapabilities } from '../platform/profiles/index.js';
 import { createCanvasSurface, releaseCanvasSurface } from './canvas-factory.js';
 
+const IS_BROWSER_MAIN = typeof window !== 'undefined' && typeof document !== 'undefined';
+const MAIN_SCRATCH_IDLE_MS = 10000;
+
 const _pencilPtB = { x: 0, y: 0 };
 const _pencilSegCurve = { linear: false, m1x: 0, m1y: 0, m2x: 0, m2y: 0 };
 const _graphiteTileCache = new Map();
 let _graphitePatternCache = new WeakMap();
+let _pencilGrainIdleTimer = null;
+
+function _clearPencilGrainIdleTimer() {
+  if (_pencilGrainIdleTimer !== null) {
+    clearTimeout(_pencilGrainIdleTimer);
+    _pencilGrainIdleTimer = null;
+  }
+}
+
+function _schedulePencilGrainIdleRelease() {
+  if (!IS_BROWSER_MAIN) return;
+  _clearPencilGrainIdleTimer();
+  _pencilGrainIdleTimer = setTimeout(() => {
+    _pencilGrainIdleTimer = null;
+    releasePencilGrainCaches();
+  }, MAIN_SCRATCH_IDLE_MS);
+}
 
 // Buffer SoA riutilizzabili per eliminare allocazioni JS per ogni segmento/tratto Matita
 let _pSpineCap = 512;
@@ -116,6 +136,7 @@ export function computeStrokeSeed(stroke) {
 }
 
 export function releasePencilGrainCaches() {
+  _clearPencilGrainIdleTimer();
   for (const entry of _graphiteTileCache.values()) {
     if (!entry) continue;
     if (entry.bitmap) releaseCanvasSurface(entry.bitmap);
@@ -133,6 +154,7 @@ function _getGraphiteTileEntry(hexColor) {
   if (cached) {
     _graphiteTileCache.delete(key);
     _graphiteTileCache.set(key, cached);
+    _schedulePencilGrainIdleRelease();
     return cached;
   }
 
@@ -201,6 +223,7 @@ function _getGraphiteTileEntry(hexColor) {
     } catch {}
   }
 
+  _schedulePencilGrainIdleRelease();
   return entry;
 }
 

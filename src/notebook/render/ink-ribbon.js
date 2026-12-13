@@ -18,15 +18,36 @@ import { createCanvasSurface, releaseCanvasSurface } from './canvas-factory.js';
 const _ribbonPtB = { x: 0, y: 0 };
 const _ribbonSegCurve = { linear: false, m1x: 0, m1y: 0, m2x: 0, m2y: 0 };
 
+const IS_BROWSER_MAIN = typeof window !== 'undefined' && typeof document !== 'undefined';
+const MAIN_SCRATCH_IDLE_MS = 10000;
+
 let _strokeScratchCanvas = null;
 let _strokeScratchCtx = null;
 let _scratchDirtyW = 0;
 let _scratchDirtyH = 0;
+let _scratchIdleTimer = null;
+
+function _clearScratchIdleTimer() {
+  if (_scratchIdleTimer !== null) {
+    clearTimeout(_scratchIdleTimer);
+    _scratchIdleTimer = null;
+  }
+}
+
+function _scheduleScratchIdleRelease() {
+  if (!IS_BROWSER_MAIN) return;
+  _clearScratchIdleTimer();
+  _scratchIdleTimer = setTimeout(() => {
+    _scratchIdleTimer = null;
+    releaseStrokeScratchSurface();
+  }, MAIN_SCRATCH_IDLE_MS);
+}
 
 /**
  * Rilascia la superficie scratch offscreen riusabile per tratti semi-trasparenti.
  */
 export function releaseStrokeScratchSurface() {
+  _clearScratchIdleTimer();
   releaseCanvasSurface(_strokeScratchCanvas);
   _strokeScratchCanvas = null;
   _strokeScratchCtx = null;
@@ -64,6 +85,7 @@ export function acquireClearedStrokeScratch(reqW, reqH, maxDim = 2048) {
   }
   _scratchDirtyW = reqW;
   _scratchDirtyH = reqH;
+  _scheduleScratchIdleRelease();
 
   return { canvas: _strokeScratchCanvas, ctx: _strokeScratchCtx };
 }

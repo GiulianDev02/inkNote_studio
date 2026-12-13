@@ -34,7 +34,11 @@ import {
 
 export const PAGE_THUMB_W = LIBRARY_THUMB_W;
 export const PAGE_THUMB_H = LIBRARY_THUMB_H;
-const MAX_MEMORY_CACHE_ENTRIES = 120;
+export const LIBRARY_THUMBNAIL_MEMORY_CACHE_LIMIT = 120;
+export const EDITOR_THUMBNAIL_MEMORY_CACHE_LIMIT = 48;
+const MAX_MEMORY_CACHE_ENTRIES = LIBRARY_THUMBNAIL_MEMORY_CACHE_LIMIT;
+
+let _memoryCacheLimit = MAX_MEMORY_CACHE_ENTRIES;
 
 /** @type {Map<string, ImageBitmap|HTMLCanvasElement|OffscreenCanvas>} */
 const _memoryCache = new Map();
@@ -114,7 +118,7 @@ export function buildPageThumbnailKeyForNotebook(nb, pageId, isDarkMode = false)
 }
 
 function _trimMemoryCacheIfNeeded() {
-  while (_memoryCache.size > MAX_MEMORY_CACHE_ENTRIES) {
+  while (_memoryCache.size > _memoryCacheLimit) {
     const oldestKey = _memoryCache.keys().next().value;
     if (oldestKey === undefined) break;
     const evicted = _memoryCache.get(oldestKey);
@@ -122,6 +126,17 @@ function _trimMemoryCacheIfNeeded() {
     _memoryMeta.delete(oldestKey);
     releaseCanvasSurface(evicted);
   }
+}
+
+export function getThumbnailMemoryCacheLimit() {
+  return _memoryCacheLimit;
+}
+
+export function setThumbnailMemoryCacheLimit(limit) {
+  const safe = Math.max(16, Math.min(240, Math.floor(Number(limit) || MAX_MEMORY_CACHE_ENTRIES)));
+  _memoryCacheLimit = safe;
+  _trimMemoryCacheIfNeeded();
+  return _memoryCacheLimit;
 }
 
 export function getCachedThumbnailSurface(key, { expectedStamp = null, requireStampMatch = false } = {}) {
@@ -195,7 +210,29 @@ export function invalidateNotebookThumbnails(notebookId, { persistDelete = true 
   }
 }
 
-export function invalidatePageThumbnail(notebookId, pageId, { persistDelete = true } = {}) {
+export function purgeDeletedPageThumbnailMetadata(notebookId, pageId) {
+  if (!notebookId || !pageId) return;
+  const scoped = _pageScopedId(notebookId, pageId);
+  _pageGenerations.delete(scoped);
+  _pageLastDirtyAt.delete(scoped);
+  _pageLastRenderedAt.delete(scoped);
+}
+
+export function purgeDeletedNotebookThumbnailMetadata(notebookId) {
+  if (!notebookId) return;
+  const nbPrefix = `${notebookId}|`;
+  for (const scoped of Array.from(_pageGenerations.keys())) {
+    if (scoped.startsWith(nbPrefix)) _pageGenerations.delete(scoped);
+  }
+  for (const scoped of Array.from(_pageLastDirtyAt.keys())) {
+    if (scoped.startsWith(nbPrefix)) _pageLastDirtyAt.delete(scoped);
+  }
+  for (const scoped of Array.from(_pageLastRenderedAt.keys())) {
+    if (scoped.startsWith(nbPrefix)) _pageLastRenderedAt.delete(scoped);
+  }
+}
+
+export function invalidatePageThumbnail(notebookId, pageId, { persistDelete = true, purgeMetadata = false } = {}) {
   if (!notebookId || !pageId) return;
   const keyPrefix = `${notebookId}|${pageId}|`;
   for (const key of Array.from(_memoryCache.keys())) {
@@ -206,8 +243,12 @@ export function invalidatePageThumbnail(notebookId, pageId, { persistDelete = tr
       releaseCanvasSurface(val);
     }
   }
-  _bumpPageGeneration(notebookId, pageId);
-  _pageLastDirtyAt.set(_pageScopedId(notebookId, pageId), Date.now());
+  if (purgeMetadata) {
+    purgeDeletedPageThumbnailMetadata(notebookId, pageId);
+  } else {
+    _bumpPageGeneration(notebookId, pageId);
+    _pageLastDirtyAt.set(_pageScopedId(notebookId, pageId), Date.now());
+  }
   if (persistDelete) {
     void deletePageThumbnailsFromDB(notebookId, pageId);
   }
@@ -226,7 +267,7 @@ export function syncSavedNotebookThumbnails({
   if (Array.isArray(deletedPageIds)) {
     for (let i = 0; i < deletedPageIds.length; i++) {
       const pid = deletedPageIds[i];
-      if (pid) invalidatePageThumbnail(notebookId, pid, { persistDelete: false });
+      if (pid) invalidatePageThumbnail(notebookId, pid, { persistDelete: false, purgeMetadata: true });
     }
   }
 
@@ -532,7 +573,9 @@ export function bindThumbnailInvalidationListeners() {
   on('db:items-deleted', (detail) => {
     if (Array.isArray(detail?.notebookIds)) {
       for (let i = 0; i < detail.notebookIds.length; i++) {
-        invalidateNotebookThumbnails(detail.notebookIds[i], { persistDelete: false });
+        const nbId = detail.notebookIds[i];
+        invalidateNotebookThumbnails(nbId, { persistDelete: false });
+        purgeDeletedNotebookThumbnailMetadata(nbId);
       }
     }
   });

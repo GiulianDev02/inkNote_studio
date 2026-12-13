@@ -9,13 +9,34 @@
 
 import { createCanvasSurface, releaseCanvasSurface } from './canvas-factory.js';
 
+const IS_BROWSER_MAIN = typeof window !== 'undefined' && typeof document !== 'undefined';
+const MAIN_SCRATCH_IDLE_MS = 10000;
+
 let _hlLayerCanvas = null;
 let _hlLayerCtx = null;
+let _hlIdleTimer = null;
+
+function _clearHighlighterIdleTimer() {
+  if (_hlIdleTimer !== null) {
+    clearTimeout(_hlIdleTimer);
+    _hlIdleTimer = null;
+  }
+}
+
+function _scheduleHighlighterIdleRelease() {
+  if (!IS_BROWSER_MAIN) return;
+  _clearHighlighterIdleTimer();
+  _hlIdleTimer = setTimeout(() => {
+    _hlIdleTimer = null;
+    releaseHighlighterLayerSurface();
+  }, MAIN_SCRATCH_IDLE_MS);
+}
 
 /**
  * Rilascia il buffer offscreen globale dell'evidenziatore dalla memoria GPU/RAM.
  */
 export function releaseHighlighterLayerSurface() {
+  _clearHighlighterIdleTimer();
   releaseCanvasSurface(_hlLayerCanvas);
   _hlLayerCanvas = null;
   _hlLayerCtx = null;
@@ -74,5 +95,6 @@ export function acquireClearedHighlighterLayer(pxW, pxH, maxDim = 4096) {
   _hlLayerCtx.setTransform(1, 0, 0, 1, 0, 0);
   _hlLayerCtx.clearRect(0, 0, reqW, reqH);
   _hlLayerCtx.restore();
+  _scheduleHighlighterIdleRelease();
   return { canvas: _hlLayerCanvas, ctx: _hlLayerCtx, width: reqW, height: reqH };
 }

@@ -1,6 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { attachLazyStrokes } from './lazy-strokes.js';
+import {
+  attachLazyStrokes,
+  isPageStrokesUnpacked,
+  peekUnpackedStrokes,
+  recompactLazyStrokes
+} from './lazy-strokes.js';
 
 test('does not call unpackFn until strokes property is read', () => {
   let unpackCalls = 0;
@@ -75,4 +80,51 @@ test('alreadyUnpacked or empty rawStrokes assigns directly without calling unpac
   }, { alreadyUnpacked: true });
   assert.strictEqual(prePage.strokes, pre);
   assert.equal(unpackCalls, 0);
+});
+
+test('peekUnpackedStrokes and recompactLazyStrokes support lossless compaction and onReunpack without triggering lazy getter', () => {
+  let unpackCalls = 0;
+  let reunpackCalls = 0;
+  const page = { pageId: 'p-compact' };
+
+  attachLazyStrokes(
+    page,
+    [{ id: 's1' }, { id: 's2' }],
+    (raw) => {
+      unpackCalls++;
+      return raw.map((item) => ({ ...item, unpacked: true }));
+    },
+    {
+      onReunpack: (_target, strokes) => {
+        reunpackCalls++;
+        assert.equal(strokes.length, 2);
+      }
+    }
+  );
+
+  assert.equal(isPageStrokesUnpacked(page), false);
+  assert.equal(peekUnpackedStrokes(page), null);
+  assert.equal(unpackCalls, 0);
+
+  const first = page.strokes;
+  assert.equal(first.length, 2);
+  assert.equal(unpackCalls, 1);
+  assert.equal(reunpackCalls, 1);
+  assert.equal(isPageStrokesUnpacked(page), true);
+  assert.strictEqual(peekUnpackedStrokes(page), first);
+
+  const compactedCount = recompactLazyStrokes(page, (strokes) => strokes.map((s) => ({ id: s.id })));
+  assert.equal(compactedCount, 2);
+  assert.equal(isPageStrokesUnpacked(page), false);
+  assert.equal(peekUnpackedStrokes(page), null);
+
+  const second = page.strokes;
+  assert.equal(unpackCalls, 2);
+  assert.equal(reunpackCalls, 2);
+  assert.deepEqual(second, [{ id: 's1', unpacked: true }, { id: 's2', unpacked: true }]);
+
+  // Explicit assignment replaces without calling onReunpack
+  page.strokes = [{ id: 'replaced' }];
+  assert.equal(reunpackCalls, 2);
+  assert.equal(isPageStrokesUnpacked(page), true);
 });

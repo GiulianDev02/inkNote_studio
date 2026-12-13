@@ -26,6 +26,12 @@ const TILE_BUDGETS = Object.freeze({
   high: Object.freeze(getTierPipelineConfig({ perfTier: 'high' }).tileBudget)
 });
 
+const TILE_BUDGETS_IOS = Object.freeze({
+  low: Object.freeze(getTierPipelineConfig({ perfTier: 'low', isIOS: true }).tileBudget),
+  balanced: Object.freeze(getTierPipelineConfig({ perfTier: 'balanced', isIOS: true }).tileBudget),
+  high: Object.freeze(getTierPipelineConfig({ perfTier: 'high', isIOS: true }).tileBudget)
+});
+
 const _pageFallbackIds = new WeakMap();
 let _nextPageSeq = 1;
 
@@ -66,16 +72,17 @@ function _releaseEntrySurfaces(entry) {
   }
 }
 
-export function getTileCacheBudget(perfTier = 'balanced') {
-  return TILE_BUDGETS[perfTier] || TILE_BUDGETS.balanced;
+export function getTileCacheBudget(perfTier = 'balanced', isIOS = false) {
+  const map = isIOS ? TILE_BUDGETS_IOS : TILE_BUDGETS;
+  return map[perfTier] || map.balanced;
 }
 
 function _pickEvictionKey() {
   return _cache.keys().next().value || null;
 }
 
-function _evictToBudget(incomingPixels, perfTier = 'balanced') {
-  const { maxEntries, maxPixels } = getTileCacheBudget(perfTier);
+function _evictToBudget(incomingPixels, perfTier = 'balanced', isIOS = false) {
+  const { maxEntries, maxPixels } = getTileCacheBudget(perfTier, isIOS);
   while (
     _cache.size > 0 &&
     (_cache.size >= maxEntries || _totalPixels + incomingPixels > maxPixels)
@@ -149,6 +156,19 @@ function _ensurePageTileMetaForExplicitSync(pageData) {
   }
 
   meta.strokesLen = strokesLen;
+  return meta;
+}
+
+/**
+ * Riallinea `meta.strokesRef` dopo una riespansione lazy trasparente di `pageData.strokes`
+ * senza incrementare `pageRev`, evitando invalidazioni false delle tile ancora in cache.
+ */
+export function syncPageTileMetaStrokesRef(pageData, strokes) {
+  if (!pageData || typeof pageData !== 'object') return null;
+  const meta = pageData._tileMeta;
+  if (!meta || !Array.isArray(strokes)) return meta || null;
+  meta.strokesRef = strokes;
+  meta.strokesLen = strokes.length;
   return meta;
 }
 
@@ -239,7 +259,8 @@ export function patchTileCacheEntriesInRect(
   rect,
   inkDark,
   patchEntryFn,
-  perfTier = 'balanced'
+  perfTier = 'balanced',
+  isIOS = false
 ) {
   if (!pageData || !rect || typeof patchEntryFn !== 'function') {
     return { touched: 0, patched: 0, invalidated: 0 };
@@ -292,7 +313,7 @@ export function patchTileCacheEntriesInRect(
 
       _cache.delete(cacheKey);
       if (deltaPixels > 0) {
-        _evictToBudget(deltaPixels, perfTier);
+        _evictToBudget(deltaPixels, perfTier, isIOS);
       }
 
       if (entry.inkBitmap && entry.inkBitmap !== newInkSurface) {
@@ -439,7 +460,8 @@ export function installCachedTile(
     hlLayerAlpha = 0,
     empty = false
   },
-  perfTier = 'balanced'
+  perfTier = 'balanced',
+  isIOS = false
 ) {
   const meta = ensurePageTileMeta(pageData);
   const expectedTileRev = meta ? (meta.tileRevs[`${tx}:${ty}`] || 0) : -1;
@@ -463,7 +485,7 @@ export function installCachedTile(
     _releaseEntrySurfaces(existing);
   }
 
-  _evictToBudget(pixels, perfTier);
+  _evictToBudget(pixels, perfTier, isIOS);
 
   const entry = {
     key: cacheKey,
@@ -516,7 +538,7 @@ function _downsampleSurface(srcBitmap, dstW, dstH) {
  * Ricava e mette in cache una tile panoramica `lod0` (`0.5x`) riducendo direttamente
  * una tile `lod1`/`lod2` già rasterizzata, evitando una seconda passata vettoriale.
  */
-export function buildLod0EntryFromSource(pageData, sourceEntry, perfTier = 'balanced') {
+export function buildLod0EntryFromSource(pageData, sourceEntry, perfTier = 'balanced', isIOS = false) {
   if (!pageData || !sourceEntry) return null;
   if (sourceEntry.lodBand === 'lod0') return sourceEntry;
   const meta = ensurePageTileMeta(pageData);
@@ -539,7 +561,7 @@ export function buildLod0EntryFromSource(pageData, sourceEntry, perfTier = 'bala
       pageRev: sourceEntry.pageRev,
       tileRev: sourceEntry.tileRev,
       empty: true
-    }, perfTier);
+    }, perfTier, isIOS);
   }
 
   const dstW = Math.max(1, Math.round(sourceEntry.w * TILE_LOD_OVERVIEW_DPR));
@@ -563,7 +585,7 @@ export function buildLod0EntryFromSource(pageData, sourceEntry, perfTier = 'bala
     hlBitmap: hlDown,
     hlLayerAlpha: sourceEntry.hlLayerAlpha,
     empty: false
-  }, perfTier);
+  }, perfTier, isIOS);
 }
 
 /**

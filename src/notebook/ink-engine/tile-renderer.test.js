@@ -5,8 +5,10 @@ import {
   WORKER_PACKED_STRIDE,
   serializeStrokeForRenderWorker,
   encodeTileBatchStrokes,
-  decodeTileBatchStrokes
+  decodeTileBatchStrokes,
+  renderTileTransientOntoContext
 } from './tile-renderer.js';
+import { releaseHighlighterLayerSurface } from '../render/highlighter-layer.js';
 import { packStroke } from '../../shared/persistence/serialization.js';
 import { setNonEnumerable } from '../render/stroke-geometry.js';
 
@@ -142,5 +144,87 @@ describe('tile-renderer transferable Float32Array batch encoding', () => {
     const decoded = decodeTileBatchStrokes(zeroPtBatch);
     assert.equal(decoded.length, 1);
     assert.deepEqual(decoded[0].points, []);
+  });
+});
+
+describe('tile-renderer transient pooled highlighter compositing', () => {
+  it('reuses pooled highlighter layer surface across calls instead of allocating per-call canvases', () => {
+    const prevOffscreen = globalThis.OffscreenCanvas;
+    let offscreenCount = 0;
+
+    class MockOffscreenCanvas {
+      constructor(w, h) {
+        this.width = w;
+        this.height = h;
+        offscreenCount++;
+      }
+      getContext() {
+        return {
+          save() {},
+          restore() {},
+          setTransform() {},
+          clearRect() {},
+          beginPath() {},
+          rect() {},
+          clip() {},
+          moveTo() {},
+          lineTo() {},
+          arc() {},
+          closePath() {},
+          fill() {},
+          stroke() {}
+        };
+      }
+    }
+
+    globalThis.OffscreenCanvas = MockOffscreenCanvas;
+    releaseHighlighterLayerSurface();
+    try {
+      const drawCalls = [];
+      const ctx = {
+        globalAlpha: 1,
+        globalCompositeOperation: 'source-over',
+        save() {},
+        restore() {},
+        beginPath() {},
+        rect() {},
+        clip() {},
+        drawImage(...args) { drawCalls.push(args); }
+      };
+      const tile = { x: 0, y: 0, w: 256, h: 256 };
+      const hlStrokes = [
+        {
+          tool: 'highlighter',
+          color: '#fde047',
+          size: 10,
+          opacity: 0.35,
+          points: [{ x: 10, y: 20, pressure: 0.5 }, { x: 120, y: 20, pressure: 0.5 }]
+        },
+        {
+          tool: 'highlighter',
+          color: '#fde047',
+          size: 10,
+          opacity: 0.35,
+          points: [{ x: 40, y: 10, pressure: 0.5 }, { x: 40, y: 120, pressure: 0.5 }]
+        }
+      ];
+
+      renderTileTransientOntoContext(ctx, tile, 1.5, false, { hlStrokes });
+      renderTileTransientOntoContext(ctx, tile, 1.5, false, { hlStrokes });
+
+      assert.equal(offscreenCount, 1, 'must allocate pooled highlighter layer at most once across calls');
+      assert.equal(drawCalls.length, 2);
+      assert.equal(drawCalls[0][1], 0);
+      assert.equal(drawCalls[0][2], 0);
+      assert.equal(drawCalls[0][3], Math.round(256 * 1.5));
+      assert.equal(drawCalls[0][4], Math.round(256 * 1.5));
+      assert.equal(drawCalls[0][5], 0);
+      assert.equal(drawCalls[0][6], 0);
+      assert.equal(drawCalls[0][7], 256);
+      assert.equal(drawCalls[0][8], 256);
+    } finally {
+      releaseHighlighterLayerSurface();
+      globalThis.OffscreenCanvas = prevOffscreen;
+    }
   });
 });

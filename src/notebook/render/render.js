@@ -40,6 +40,7 @@ export function buildTileRenderContext() {
   const caps = getPenCapabilities();
   return {
     platformFamily: state.platform?.family || 'desktop',
+    isIOS: state.platform?.family === 'ios',
     physicalDensityRatio: state.platform?.physicalDensityRatio ?? null,
     defaultSmoothing: state.smoothing,
     defaultSmoothingAlgorithm: state.smoothingAlgorithm,
