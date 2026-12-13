@@ -80,7 +80,7 @@ export function getBackgroundCanvas(patternName, isDark, paperColor, patternColo
   return canvas;
 }
 
-export function drawPaperBackground(ctx, isDark, dirtyRect = null) {
+export function drawPaperBackground(ctx, isDark, dirtyRect = null, opts = null) {
   const bg = getBackgroundCanvas(
     state.bgPattern,
     isDark,
@@ -90,10 +90,15 @@ export function drawPaperBackground(ctx, isDark, dirtyRect = null) {
   );
   if (!bg) return;
   if (dirtyRect) {
-    const sx = Math.max(0, Math.floor(dirtyRect.minX * BACKGROUND_DPR));
-    const sy = Math.max(0, Math.floor(dirtyRect.minY * BACKGROUND_DPR));
-    const sRight = Math.min(bg.width, Math.ceil(dirtyRect.maxX * BACKGROUND_DPR));
-    const sBottom = Math.min(bg.height, Math.ceil(dirtyRect.maxY * BACKGROUND_DPR));
+    const bleed = (opts && Number.isFinite(opts.bleed) && opts.bleed > 0) ? opts.bleed : 0;
+    const minX = Math.max(0, dirtyRect.minX - bleed);
+    const minY = Math.max(0, dirtyRect.minY - bleed);
+    const maxX = Math.min(PAGE_WIDTH, dirtyRect.maxX + bleed);
+    const maxY = Math.min(PAGE_HEIGHT, dirtyRect.maxY + bleed);
+    const sx = Math.max(0, Math.floor(minX * BACKGROUND_DPR));
+    const sy = Math.max(0, Math.floor(minY * BACKGROUND_DPR));
+    const sRight = Math.min(bg.width, Math.ceil(maxX * BACKGROUND_DPR));
+    const sBottom = Math.min(bg.height, Math.ceil(maxY * BACKGROUND_DPR));
     const sw = sRight - sx;
     const sh = sBottom - sy;
     if (sw > 0 && sh > 0) {
@@ -113,7 +118,7 @@ export function drawPaperBackground(ctx, isDark, dirtyRect = null) {
  * la bitmap cache 2x), opzionalmente ritagliato alla regione visibile `clipRect`
  * per mantenere righe, quadretti e punti nitidi anche a 300%–400% di zoom.
  */
-export function drawPaperBackgroundVector(ctx, isDark, clipRect = null) {
+export function drawPaperBackgroundVector(ctx, isDark, clipRect = null, opts = null) {
   const marginsFlag = state.showMargins !== false;
   const { bgFill, lineColor, dotColor, marginColor } = resolvePaperColors({
     isDark: !!isDark,
@@ -121,13 +126,14 @@ export function drawPaperBackgroundVector(ctx, isDark, clipRect = null) {
     patternColor: state.patternColor
   });
 
-  const minX = clipRect ? Math.max(0, clipRect.minX ?? clipRect.x ?? 0) : 0;
-  const minY = clipRect ? Math.max(0, clipRect.minY ?? clipRect.y ?? 0) : 0;
+  const bleed = (clipRect && opts && Number.isFinite(opts.bleed) && opts.bleed > 0) ? opts.bleed : 0;
+  const minX = clipRect ? Math.max(0, (clipRect.minX ?? clipRect.x ?? 0) - bleed) : 0;
+  const minY = clipRect ? Math.max(0, (clipRect.minY ?? clipRect.y ?? 0) - bleed) : 0;
   const maxX = clipRect
-    ? Math.min(PAGE_WIDTH, clipRect.maxX ?? ((clipRect.x ?? 0) + (clipRect.w ?? PAGE_WIDTH)))
+    ? Math.min(PAGE_WIDTH, (clipRect.maxX ?? ((clipRect.x ?? 0) + (clipRect.w ?? PAGE_WIDTH))) + bleed)
     : PAGE_WIDTH;
   const maxY = clipRect
-    ? Math.min(PAGE_HEIGHT, clipRect.maxY ?? ((clipRect.y ?? 0) + (clipRect.h ?? PAGE_HEIGHT)))
+    ? Math.min(PAGE_HEIGHT, (clipRect.maxY ?? ((clipRect.y ?? 0) + (clipRect.h ?? PAGE_HEIGHT))) + bleed)
     : PAGE_HEIGHT;
 
   if (maxX <= minX || maxY <= minY) return;

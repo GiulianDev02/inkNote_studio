@@ -1,5 +1,8 @@
 # InkNote Studio — Changelog
 
+## v0.6.27 — 2026-12-13
+- **Eliminate le sottili linee temporanee sui bordi della griglia durante zoom e scrittura**: risolto un problema sub-pixel negli aggiornamenti parziali ad alta definizione che poteva mostrare leggere righe orizzontali o verticali tra una porzione di foglio e l'altra fino al ridisegno successivo.
+
 ## v0.6.26 — 2026-12-13
 - **Zoom e scorrimento più reattivi sulle pagine molto ricche di tratti**: migliorato il trasferimento dei dati verso il rendering in background riducendo drasticamente il carico sul thread principale durante lo zoom e lo sfogliamento di pagine dense di disegni o appunti.
 

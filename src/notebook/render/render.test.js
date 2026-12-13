@@ -295,4 +295,95 @@ describe('tile-cache & skipCacheBuild', () => {
       state.bgPattern = prevPattern;
     }
   });
+
+  it('covers full cleared pixel box with bleed margin on fractional HD DPR to prevent faint tile-border seams', () => {
+    const prevPattern = state.bgPattern;
+    clearTileCache();
+    try {
+      state.bgPattern = 'blank';
+      const fillRects = [];
+      const clearRects = [];
+      const hdRegion = { x: 12.3, y: 18.7, w: 600, h: 600, dpr: 2.73, pxW: 1638, pxH: 1638 };
+      const hdCtx = {
+        ...createMockMainCtx(),
+        clearRect(x, y, w, h) { clearRects.push({ x, y, w, h }); },
+        fillRect(x, y, w, h) { fillRects.push({ x, y, w, h }); }
+      };
+
+      const pageData = {
+        pageId: 'render-test-fractional-seam',
+        canvas: { width: PAGE_WIDTH, height: PAGE_HEIGHT },
+        ctx: createMockMainCtx(),
+        dpr: 1,
+        _hdCtx: hdCtx,
+        _hdRegion: hdRegion,
+        strokes: [{ tool: 'pen', size: 3, color: '#000', opacity: 1, points: makePoints(10, 260, 260) }],
+        textBoxes: []
+      };
+
+      const tokens = getTileRevisionTokens(pageData, 1, 1);
+      const installed = installCachedTile(pageData, {
+        tx: 1, ty: 1, x: 256, y: 256, w: 256, h: 256,
+        dpr: 2.73, inkDark: false,
+        pageRev: tokens.pageRev, tileRev: tokens.tileRev,
+        inkBitmap: { width: 700, height: 700, close() {} }
+      });
+
+      blitInstalledTilesOntoPage(pageData, [installed], false);
+      assert.equal(clearRects.length, 1);
+      assert.equal(fillRects.length, 1);
+
+      // Physical pixel start of clearRect in page coordinates is strictly < 256
+      const clearedPageMinX = clearRects[0].x / hdRegion.dpr + hdRegion.x;
+      const clearedPageMinY = clearRects[0].y / hdRegion.dpr + hdRegion.y;
+      const clearedPageMaxX = (clearRects[0].x + clearRects[0].w) / hdRegion.dpr + hdRegion.x;
+      const clearedPageMaxY = (clearRects[0].y + clearRects[0].h) / hdRegion.dpr + hdRegion.y;
+
+      assert.ok(fillRects[0].x <= clearedPageMinX, `fillRect x=${fillRects[0].x} must cover cleared minX=${clearedPageMinX}`);
+      assert.ok(fillRects[0].y <= clearedPageMinY, `fillRect y=${fillRects[0].y} must cover cleared minY=${clearedPageMinY}`);
+      assert.ok(fillRects[0].x + fillRects[0].w >= clearedPageMaxX, 'fillRect right edge must cover cleared maxX');
+      assert.ok(fillRects[0].y + fillRects[0].h >= clearedPageMaxY, 'fillRect bottom edge must cover cleared maxY');
+
+      // dirtyRect on redrawPageRegion also covers the cleared pixel box completely
+      clearRects.length = 0;
+      fillRects.length = 0;
+      redrawPageRegion(hdCtx, pageData, hdRegion, hdRegion.dpr, false, {
+        skipCacheBuild: true,
+        dirtyRect: { minX: 100.4, minY: 120.7, maxX: 250.3, maxY: 280.8 }
+      });
+      assert.equal(clearRects.length, 1);
+      assert.ok(fillRects[0].x <= clearRects[0].x / hdRegion.dpr + hdRegion.x);
+      assert.ok(fillRects[0].y <= clearRects[0].y / hdRegion.dpr + hdRegion.y);
+
+      // Progressive preview uses exact un-rounded source dimensions for uncached base-canvas fallback
+      const drawCalls = [];
+      const progCtx = {
+        ...createMockMainCtx(),
+        drawImage(...args) { drawCalls.push(args); }
+      };
+      const progPage = {
+        pageId: 'render-test-prog-bounds',
+        canvas: { width: Math.round(PAGE_WIDTH * 1.5), height: Math.round(PAGE_HEIGHT * 1.5) },
+        dpr: 1.5,
+        strokes: [{ tool: 'pen', size: 3, color: '#000', opacity: 1, points: makePoints(6, 50, 1030) }],
+        textBoxes: []
+      };
+      // Bottom row tile (0, 4): y=1024, h=99 -> 99 * 1.5 = 148.5 (previously ceiled to 149)
+      paintHdRegionProgressivePreview(progCtx, progPage, { x: 0, y: 1030, w: 200, h: 93, dpr: 2.5, pxW: 500, pxH: 233 }, false);
+      assert.equal(drawCalls.length, 1);
+      const [, sx, sy, sw, sh, dx, dy, dw, dh] = drawCalls[0];
+      assert.equal(sx, 0);
+      assert.equal(sy, 1024 * 1.5);
+      assert.equal(sw, 256 * 1.5);
+      assert.equal(sh, 99 * 1.5);
+      assert.equal(dx, 0);
+      assert.equal(dy, 1024);
+      assert.equal(dw, 256);
+      assert.equal(dh, 99);
+    } finally {
+      clearTileCache();
+      state.bgPattern = prevPattern;
+    }
+  });
 });
+

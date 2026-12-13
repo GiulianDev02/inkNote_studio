@@ -2,15 +2,22 @@
 // NON modificare manualmente: viene rigenerato ad ogni `npm run build`.
 
 export const RELEASE_INFO = Object.freeze({
-  "version": "0.6.26",
-  "builtAt": "2026-12-13T09:40:10.529Z",
+  "version": "0.6.27",
+  "builtAt": "2026-12-13T10:20:34.125Z",
   "date": "2026-12-13",
   "currentNotes": [
-    "**Zoom e scorrimento più reattivi sulle pagine molto ricche di tratti**: migliorato il trasferimento dei dati verso il rendering in background riducendo drasticamente il carico sul thread principale durante lo zoom e lo sfogliamento di pagine dense di disegni o appunti."
+    "**Eliminate le sottili linee temporanee sui bordi della griglia durante zoom e scrittura**: risolto un problema sub-pixel negli aggiornamenti parziali ad alta definizione che poteva mostrare leggere righe orizzontali o verticali tra una porzione di foglio e l'altra fino al ridisegno successivo."
   ],
-  "notesSourceVersion": "0.6.26",
+  "notesSourceVersion": "0.6.27",
   "hasExactChangelog": true,
   "releases": [
+    {
+      "version": "0.6.27",
+      "date": "2026-12-13",
+      "items": [
+        "**Eliminate le sottili linee temporanee sui bordi della griglia durante zoom e scrittura**: risolto un problema sub-pixel negli aggiornamenti parziali ad alta definizione che poteva mostrare leggere righe orizzontali o verticali tra una porzione di foglio e l'altra fino al ridisegno successivo."
+      ]
+    },
     {
       "version": "0.6.26",
       "date": "2026-12-13",

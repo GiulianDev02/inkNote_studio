@@ -407,7 +407,7 @@ export function redrawPageCanvas(pageData, forceTargetDark = state.isDarkMode, o
   ctx.scale(dpr, dpr);
 
   if (!skipBackground) {
-    drawPaperBackground(ctx, forceTargetDark, dirtyRect);
+    drawPaperBackground(ctx, forceTargetDark, dirtyRect, dirtyRect ? { bleed: 2 } : null);
   }
 
   const isExport = !!pageData._isExport;
@@ -567,7 +567,7 @@ export function redrawPageRegion(ctx, pageData, region, hdDpr, forceTargetDark =
   }
 
   ctx.setTransform(dpr, 0, 0, dpr, -region.x * dpr, -region.y * dpr);
-  drawPaperBackgroundVector(ctx, forceTargetDark, clipRect);
+  drawPaperBackgroundVector(ctx, forceTargetDark, clipRect, opts.dirtyRect ? { bleed: 2 } : null);
 
   _renderPageStrokesWithTileCache(
     ctx,
@@ -665,12 +665,12 @@ export function paintHdRegionProgressivePreview(ctx, pageData, region, forceTarg
       if (entry) {
         blitCachedTileOntoContext(ctx, entry, inkDark);
       } else if (canBlitBaseCanvas) {
-        const sx = Math.max(0, Math.floor(tile.x * baseDpr));
-        const sy = Math.max(0, Math.floor(tile.y * baseDpr));
-        const sw = Math.min(pageData.canvas.width - sx, Math.ceil(tile.w * baseDpr));
-        const sh = Math.min(pageData.canvas.height - sy, Math.ceil(tile.h * baseDpr));
+        const sx = Math.max(0, tile.x * baseDpr);
+        const sy = Math.max(0, tile.y * baseDpr);
+        const sw = Math.min(pageData.canvas.width - sx, tile.w * baseDpr);
+        const sh = Math.min(pageData.canvas.height - sy, tile.h * baseDpr);
         if (sw > 0 && sh > 0) {
-          ctx.drawImage(pageData.canvas, sx, sy, sw, sh, tile.x, tile.y, tile.w, tile.h);
+          ctx.drawImage(pageData.canvas, sx, sy, sw, sh, tile.x, tile.y, sw / baseDpr, sh / baseDpr);
         }
       }
     }
@@ -725,7 +725,7 @@ export function blitInstalledTilesOntoPage(pageData, installedEntries, forceTarg
             hdCtx.rect(destPx, destPy, destPw, destPh);
             hdCtx.clip();
             hdCtx.setTransform(hdDpr, 0, 0, hdDpr, -hd.x * hdDpr, -hd.y * hdDpr);
-            drawPaperBackgroundVector(hdCtx, forceTargetDark, clipRect);
+            drawPaperBackgroundVector(hdCtx, forceTargetDark, clipRect, { bleed: 2 });
             blitCachedTileOntoContext(hdCtx, e, inkDark);
             _drawVisibleTextBoxesForClip(hdCtx, pageData, clipRect, inkDark);
             hdCtx.restore();
@@ -751,7 +751,7 @@ export function blitInstalledTilesOntoPage(pageData, installedEntries, forceTarg
         mainCtx.rect(destPx, destPy, destPw, destPh);
         mainCtx.clip();
         mainCtx.scale(mainDpr, mainDpr);
-        drawPaperBackground(mainCtx, forceTargetDark, tileRect);
+        drawPaperBackground(mainCtx, forceTargetDark, tileRect, { bleed: 2 });
         blitCachedTileOntoContext(mainCtx, e, inkDark);
         _drawVisibleTextBoxesForClip(mainCtx, pageData, tileRect, inkDark);
         mainCtx.restore();
@@ -826,7 +826,7 @@ export function redrawSingleStrokeDirtyRect(
       ctx.rect(destPx, destPy, destPw, destPh);
       ctx.clip();
       ctx.scale(dpr, dpr);
-      drawPaperBackground(ctx, forceTargetDark, clamped);
+      drawPaperBackground(ctx, forceTargetDark, clamped, { bleed: 2 });
       renderFullStroke(ctx, stroke, inkDark, null, opts.renderOpts || null);
       ctx.restore();
     }
@@ -857,7 +857,7 @@ export function redrawSingleStrokeDirtyRect(
         hdCtx.rect(destPx, destPy, destPw, destPh);
         hdCtx.clip();
         hdCtx.setTransform(hdDpr, 0, 0, hdDpr, -region.x * hdDpr, -region.y * hdDpr);
-        drawPaperBackgroundVector(hdCtx, forceTargetDark, clipRect);
+        drawPaperBackgroundVector(hdCtx, forceTargetDark, clipRect, { bleed: 2 });
         renderFullStroke(hdCtx, stroke, inkDark, null, opts.renderOpts || null);
         hdCtx.restore();
       }
