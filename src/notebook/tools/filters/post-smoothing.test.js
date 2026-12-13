@@ -647,5 +647,132 @@ describe('filters/post-smoothing: Automatico (Ibrido), Scrittura, e Disegno (Flu
       assert.equal(classifyStrokeIntent(buildScaledArc(scale), { captureScale: scale }), 'drawing');
     }
   });
+
+  it('produces OneNote-smooth curves when writing zoomed-out (0.35x..0.65x) and later zooming in while keeping corners and micro-letters crisp', () => {
+    const distToPoly = (p, poly) => {
+      let best = Infinity;
+      for (let i = 1; i < poly.length; i++) {
+        const a = poly[i - 1];
+        const b = poly[i];
+        const dx = b.x - a.x;
+        const dy = b.y - a.y;
+        const l2 = dx * dx + dy * dy;
+        const t = l2 > 1e-8 ? Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.y - a.y) * dy) / l2)) : 0;
+        const d = Math.hypot(p.x - (a.x + t * dx), p.y - (a.y + t * dy));
+        if (d < best) best = d;
+      }
+      return best;
+    };
+    const unitCurvatureEnergy = (arr) => {
+      let sum = 0;
+      let count = 0;
+      for (let i = 1; i < arr.length - 1; i++) {
+        const l1 = Math.hypot(arr[i].x - arr[i - 1].x, arr[i].y - arr[i - 1].y);
+        const l2 = Math.hypot(arr[i + 1].x - arr[i].x, arr[i + 1].y - arr[i].y);
+        if (l1 < 0.05 || l2 < 0.05) continue;
+        const dx = (arr[i + 1].x - arr[i].x) / l2 - (arr[i].x - arr[i - 1].x) / l1;
+        const dy = (arr[i + 1].y - arr[i].y) / l2 - (arr[i].y - arr[i - 1].y) / l1;
+        sum += dx * dx + dy * dy;
+        count++;
+      }
+      return sum / Math.max(1, count);
+    };
+    const ySpan = (arr) => Math.max(...arr.map((p) => p.y)) - Math.min(...arr.map((p) => p.y));
+
+    for (const cs of [0.35, 0.45, 0.65]) {
+      const cleanCursive = [];
+      const noisyCursive = [];
+      for (let i = 0; i <= 60; i++) {
+        const t = i / 60;
+        const sx = 20 + t * 65 + Math.sin(t * Math.PI * 6) * 4.5;
+        const sy = 50 - Math.sin(t * Math.PI * 6) * 7.5;
+        const jitter = (i > 0 && i < 60) ? ((i % 2 === 0 ? 1 : -1) * 0.9) : 0;
+        cleanCursive.push({
+          x: sx / cs,
+          y: sy / cs,
+          pressure: 0.5,
+          speed: 1.1 / cs,
+          pointerType: 'pen',
+          timeStamp: 1000 + i * 8.3
+        });
+        noisyCursive.push({
+          x: (sx + jitter * 0.4) / cs,
+          y: (sy + jitter * 0.9) / cs,
+          pressure: 0.5,
+          speed: 1.1 / cs,
+          pointerType: 'pen',
+          timeStamp: 1000 + i * 8.3
+        });
+      }
+
+      for (const algo of ['auto', 'hybrid', 'polynomial']) {
+        const out = computePostSmoothedPoints(noisyCursive, {
+          smoothness: 0,
+          algorithm: algo,
+          platform: 'desktop',
+          captureScale: cs
+        });
+        const rmsScreenPx = Math.sqrt(
+          out.reduce((acc, p) => acc + Math.pow(distToPoly(p, cleanCursive) * cs, 2), 0) / out.length
+        );
+        assert.ok(
+          rmsScreenPx < 0.48,
+          `cs=${cs} (${algo}) must stay faithful to clean curve while crushing tremor (rmsScreen=${rmsScreenPx}px)`
+        );
+        assert.ok(
+          unitCurvatureEnergy(out) < unitCurvatureEnergy(noisyCursive) * 0.25,
+          `cs=${cs} (${algo}) must strongly suppress direction wobble for crisp zoom-in`
+        );
+        assert.ok(
+          ySpan(out) >= ySpan(cleanCursive) * 0.92,
+          `cs=${cs} (${algo}) must preserve handwritten letter vertical amplitude`
+        );
+      }
+
+      // Resampled curved zoom-out output must have dense enough chords so zooming to 300% never looks faceted
+      const outAuto = computePostSmoothedPoints(noisyCursive, {
+        smoothness: 0,
+        algorithm: 'auto',
+        platform: 'desktop',
+        captureScale: cs
+      });
+      let maxChordA4 = 0;
+      for (let i = 1; i < outAuto.length; i++) {
+        const d = Math.hypot(outAuto[i].x - outAuto[i - 1].x, outAuto[i].y - outAuto[i - 1].y);
+        if (d > maxChordA4) maxChordA4 = d;
+      }
+      assert.ok(maxChordA4 <= 4.2, `cs=${cs} resampled chord spacing should stay <= 4.2 A4 px (got ${maxChordA4})`);
+
+      // Sharp V corner under deep zoom-out must remain crisp
+      const sharpV = [];
+      for (let i = 0; i <= 8; i++) sharpV.push({ x: 80 + i * 4, y: 80 + i * 10, pressure: 0.5, pointerType: 'pen' });
+      for (let i = 1; i <= 8; i++) sharpV.push({ x: 112 + i * 4, y: 160 - i * 10, pressure: 0.5, pointerType: 'pen' });
+      const outV = fitHybridGoodNotesStroke(sharpV, 0, 'desktop', cs);
+      const vDist = outV.reduce((b, p) => Math.min(b, Math.hypot(p.x - 112, p.y - 160)), Infinity);
+      assert.ok(vDist < 2.2, `cs=${cs} sharp V corner must stay crisp (got ${vDist}px)`);
+    }
+
+    // Tight 16 A4 px micro-letter in zoom-out preserves >= 82% of noisy vertical span without collapsing
+    const tinyE = [];
+    for (let i = 0; i <= 24; i++) {
+      const t = i / 24;
+      const a = -0.3 + t * Math.PI * 1.85;
+      tinyE.push({
+        x: 50 + t * 16 + Math.cos(a) * 5.8,
+        y: 100 - Math.sin(a) * 8 + (i > 0 && i < 24 ? (i % 2 === 0 ? 0.4 : -0.4) : 0),
+        pressure: 0.5,
+        speed: 0.9 / 0.45,
+        pointerType: 'pen',
+        timeStamp: 1000 + i * 16.67
+      });
+    }
+    const outTinyE = computePostSmoothedPoints(tinyE, {
+      smoothness: 0,
+      algorithm: 'hybrid',
+      platform: 'desktop',
+      captureScale: 0.45
+    });
+    assert.ok(ySpan(outTinyE) >= ySpan(tinyE) * 0.82, 'zoom-out tiny 16px letter must preserve loop span');
+  });
 });
 

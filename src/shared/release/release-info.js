@@ -2,16 +2,22 @@
 // NON modificare manualmente: viene rigenerato ad ogni `npm run build`.
 
 export const RELEASE_INFO = Object.freeze({
-  "version": "0.7.3",
-  "builtAt": "2026-12-13T14:28:15.643Z",
+  "version": "0.7.4",
+  "builtAt": "2026-12-13T15:03:58.756Z",
   "date": "2026-12-13",
   "currentNotes": [
-    "**Zoom a due dita sui tablet molto più fluido e fedele**: il foglio segue con precisione la posizione delle dita senza più blocchi iniziali o scatti durante l'ingrandimento e lo scorrimento.",
-    "**Pinch sul trackpad per Mac**: aggiunto il supporto allo zoom con due dita direttamente dal trackpad nell'app per macOS e su Safari."
+    "**Scrittura molto più fluida e morbida quando scrivi rimpicciolito e poi ingrandisci**: scrivendo con la pagina molto lontana, i tratti vengono ora ripuliti e arrotondati automaticamente preservando gli angoli netti delle lettere e lo spessore naturale della penna, così restano puliti e privi di tremolii anche tornando a ingrandire molto il foglio."
   ],
-  "notesSourceVersion": "0.7.3",
+  "notesSourceVersion": "0.7.4",
   "hasExactChangelog": true,
   "releases": [
+    {
+      "version": "0.7.4",
+      "date": "2026-12-13",
+      "items": [
+        "**Scrittura molto più fluida e morbida quando scrivi rimpicciolito e poi ingrandisci**: scrivendo con la pagina molto lontana, i tratti vengono ora ripuliti e arrotondati automaticamente preservando gli angoli netti delle lettere e lo spessore naturale della penna, così restano puliti e privi di tremolii anche tornando a ingrandire molto il foglio."
+      ]
+    },
     {
       "version": "0.7.3",
       "date": "2026-12-13",

@@ -628,12 +628,27 @@ function _computeRightTangent(pts, idx, minDist = 1.5) {
   return _unitVec(pts[idx - 1].x - pts[idx].x, pts[idx - 1].y - pts[idx].y);
 }
 
-function _computeCenterTangent(pts, idx) {
-  const v1x = pts[idx - 1].x - pts[idx].x;
-  const v1y = pts[idx - 1].y - pts[idx].y;
-  const v2x = pts[idx].x - pts[idx + 1].x;
-  const v2y = pts[idx].y - pts[idx + 1].y;
-  return _unitVec((v1x + v2x) * 0.5, (v1y + v2y) * 0.5);
+function _computeCenterTangent(pts, idx, minDist = 1.5) {
+  const start = Math.max(0, idx - 4);
+  let prevIdx = idx - 1;
+  for (let j = idx - 1; j >= start; j--) {
+    prevIdx = j;
+    if (Math.hypot(pts[j].x - pts[idx].x, pts[j].y - pts[idx].y) > minDist) break;
+  }
+  const end = Math.min(pts.length - 1, idx + 4);
+  let nextIdx = idx + 1;
+  for (let j = idx + 1; j <= end; j++) {
+    nextIdx = j;
+    if (Math.hypot(pts[j].x - pts[idx].x, pts[j].y - pts[idx].y) > minDist) break;
+  }
+  const v1 = _unitVec(pts[prevIdx].x - pts[idx].x, pts[prevIdx].y - pts[idx].y);
+  const v2 = _unitVec(pts[idx].x - pts[nextIdx].x, pts[idx].y - pts[nextIdx].y);
+  const sumX = v1.x + v2.x;
+  const sumY = v1.y + v2.y;
+  if (Math.hypot(sumX, sumY) <= 1e-8) {
+    return _unitVec(pts[prevIdx].x - pts[nextIdx].x, pts[prevIdx].y - pts[nextIdx].y);
+  }
+  return _unitVec(sumX, sumY);
 }
 
 function _chordLengthParameterize(pts, first, last) {
@@ -763,7 +778,7 @@ function _computeMaxError(pts, first, last, bez, u) {
   return { maxDistSq, splitPoint };
 }
 
-function _fitCubicRecursive(pts, first, last, tHat1, tHat2, errorSq, outCurves, depth = 0) {
+function _fitCubicRecursive(pts, first, last, tHat1, tHat2, errorSq, outCurves, depth = 0, tangentMinDist = 1.5) {
   const nPts = last - first + 1;
   if (nPts === 2) {
     const dist = Math.hypot(pts[last].x - pts[first].x, pts[last].y - pts[first].y) / 3;
@@ -802,13 +817,18 @@ function _fitCubicRecursive(pts, first, last, tHat1, tHat2, errorSq, outCurves, 
 
   if (splitPoint <= first) splitPoint = first + 1;
   if (splitPoint >= last) splitPoint = last - 1;
-  const tHatCenter = _computeCenterTangent(pts, splitPoint);
-  _fitCubicRecursive(pts, first, splitPoint, tHat1, tHatCenter, errorSq, outCurves, depth + 1);
-  _fitCubicRecursive(pts, splitPoint, last, { x: -tHatCenter.x, y: -tHatCenter.y }, tHat2, errorSq, outCurves, depth + 1);
+  const tHatCenter = _computeCenterTangent(pts, splitPoint, tangentMinDist);
+  _fitCubicRecursive(pts, first, splitPoint, tHat1, tHatCenter, errorSq, outCurves, depth + 1, tangentMinDist);
+  _fitCubicRecursive(pts, splitPoint, last, { x: -tHatCenter.x, y: -tHatCenter.y }, tHat2, errorSq, outCurves, depth + 1, tangentMinDist);
 }
 
 function _sampleCubicBezierChains(origPts, origArc, curves, captureScale = 1.0) {
-  const cs = clamp(captureScale || 1.0, 0.35, 4.5);
+  const cs = clamp(captureScale || 1.0, 0.25, 4.5);
+  const isZoomOut = cs < 0.90;
+  const sampleScale = isZoomOut
+    ? Math.max(1.0, Math.min(1.85, 0.78 / Math.max(0.42, cs)))
+    : Math.max(1.0, cs);
+  const maxSteps = isZoomOut ? 30 : 24;
   const totalOrigArc = Math.max(1e-6, origArc[origPts.length - 1]);
   const out = [{
     x: origPts[0].x,
@@ -840,12 +860,11 @@ function _sampleCubicBezierChains(origPts, origArc, curves, captureScale = 1.0) 
     const estLen = curveLens[c];
     const flatDev = Math.hypot((p1.x - p0.x) - (p3.x - p0.x) / 3, (p1.y - p0.y) - (p3.y - p0.y) / 3) +
       Math.hypot((p2.x - p0.x) - (2 * (p3.x - p0.x)) / 3, (p2.y - p0.y) - (2 * (p3.y - p0.y)) / 3);
-    const sampleScale = Math.max(1.0, cs);
     const estLenScreen = estLen * sampleScale;
     const flatDevScreen = flatDev * sampleScale;
     const steps = estLenScreen < 0.8
       ? 1
-      : Math.max(2, Math.min(24, Math.ceil(estLenScreen / 3.5 + flatDevScreen * 0.35)));
+      : Math.max(2, Math.min(maxSteps, Math.ceil(estLenScreen / 3.5 + flatDevScreen * 0.35)));
     for (let s = 1; s <= steps; s++) {
       const t = s / steps;
       const q = _evalBezier(p0, p1, p2, p3, t);
@@ -878,11 +897,10 @@ function _sampleCubicBezierChains(origPts, origArc, curves, captureScale = 1.0) 
 export function fitHybridGoodNotesStroke(pts, smoothness, platform = null, captureScale = 1.0, opts = null) {
   if (!Array.isArray(pts) || pts.length < 4) return pts;
   const cs = (Number.isFinite(captureScale) && captureScale > 0) ? captureScale : 1.0;
-  const zoomOutSeverity = cs < 0.90 ? clamp01((0.90 - cs) / 0.55) : 0;
+  const zoomOutSeverity = cs < 0.90 ? clamp01((0.90 - cs) / 0.45) : 0;
   const rawS = clamp01(smoothness == null ? 0 : smoothness);
-  const s = (rawS <= 0.005 && zoomOutSeverity > 0)
-    ? (0.24 * zoomOutSeverity)
-    : rawS;
+  const zoomOutFloorS = zoomOutSeverity > 0 ? (0.36 * zoomOutSeverity) : 0;
+  const s = Math.max(rawS, zoomOutFloorS);
   if (s <= 0.005) return pts;
 
   const platFamily = platform ? getDeviceProfile(platform).family : 'desktop';
@@ -897,28 +915,56 @@ export function fitHybridGoodNotesStroke(pts, smoothness, platform = null, captu
 
   const origArc = _computeCumArc(pts);
   const zoomOutBoost = cs < 1.0
-    ? clamp(1 / Math.pow(Math.max(0.32, cs), 0.85), 1.0, 2.35)
+    ? clamp(1 / Math.pow(Math.max(0.28, cs), 0.92), 1.0, 3.20)
     : invCs;
+
+  let tinyStrokeGuard = 1.0;
+  if (cs < 0.90) {
+    let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+    for (let i = 0; i < pts.length; i++) {
+      const p = pts[i];
+      if (p.x < minX) minX = p.x;
+      if (p.x > maxX) maxX = p.x;
+      if (p.y < minY) minY = p.y;
+      if (p.y > maxY) maxY = p.y;
+    }
+    const diagScreenPhys = (Math.hypot(maxX - minX, maxY - minY) * cs) / relPhys;
+    if (diagScreenPhys < 14) {
+      tinyStrokeGuard = clamp(diagScreenPhys / 14, 0.56, 1.0);
+    }
+  }
 
   const meanSpeed = _computeMeanSpeed(pts, cs, relPhys);
   const speedFactor = meanSpeed == null ? 1.0 : (meanSpeed < 1.1 ? 1.15 : (meanSpeed > 3.0 ? 0.85 : 1.0));
 
-  const preSmoothCap = cs < 0.90 ? (0.34 + 0.20 * zoomOutSeverity) : 0.34;
-  const preSmoothLevel = clamp(Math.pow(s, 1.22) * 0.62 * speedFactor * (cs < 1.0 ? zoomOutBoost : 1.0), 0, preSmoothCap);
+  const zoomOutPreFloor = zoomOutSeverity > 0 ? ((0.35 + 0.25 * zoomOutSeverity) * tinyStrokeGuard) : 0;
+  const preSmoothCap = cs < 0.90 ? (0.34 + 0.34 * zoomOutSeverity * tinyStrokeGuard) : 0.34;
+  const preSmoothLevel = clamp(
+    Math.max(
+      Math.pow(s, 1.15) * 0.64 * speedFactor * (cs < 1.0 ? zoomOutBoost : 1.0) * tinyStrokeGuard,
+      zoomOutPreFloor * speedFactor
+    ),
+    0,
+    preSmoothCap
+  );
   let denoisedPts = buildGaussianSmoothedPoints(pts, preSmoothLevel, platform, gaussOpts);
-  if (cs < 0.85 && denoisedPts.length >= 6) {
-    denoisedPts = buildGaussianSmoothedPoints(denoisedPts, clamp(preSmoothLevel * 0.72, 0.06, 0.34), platform, gaussOpts);
+  if (cs < 0.88 && denoisedPts.length >= 6) {
+    denoisedPts = buildGaussianSmoothedPoints(denoisedPts, clamp(preSmoothLevel * 0.78, 0.08, 0.46), platform, gaussOpts);
   }
   const invDensify = 1 / Math.max(1.0, csClamped);
-  const prePts = _densifySparseSegments(denoisedPts, 9 * relPhys * invDensify, csClamped, relPhys);
+  const densifyStepPx = cs < 0.90
+    ? clamp(9 / Math.pow(zoomOutBoost, 0.5), 5.0, 9.0) * relPhys
+    : 9 * relPhys * invDensify;
+  const prePts = _densifySparseSegments(denoisedPts, densifyStepPx, csClamped, relPhys);
   const preArc = _computeCumArc(prePts);
 
   const cornerCos = 0.28 - Math.pow(s, 1.25) * 0.22;
-  const cornerMinLeg = 6.5 * zoomOutBoost * relPhys;
+  const cornerMinLeg = 6.5 * (cs < 0.90 ? Math.min(zoomOutBoost, 1.85) : zoomOutBoost) * relPhys;
   const corners = _findCornerIndices(prePts, preArc, cornerCos, cornerMinLeg);
   const boundaries = [0, ...corners, prePts.length - 1];
 
-  const maxErrorPx = (0.04 + Math.pow(s, 1.35) * 0.95) * zoomOutBoost * relPhys;
+  const zoomOutErrFloor = zoomOutSeverity > 0 ? (0.48 + 0.32 * zoomOutSeverity) : 0;
+  const maxErrorPx = Math.max(0.04 + Math.pow(s, 1.35) * 0.95, zoomOutErrFloor) * zoomOutBoost * relPhys;
   const errorSq = maxErrorPx * maxErrorPx;
   const tangentMinDist = 1.5 * invCs;
 
@@ -929,11 +975,11 @@ export function fitHybridGoodNotesStroke(pts, smoothness, platform = null, captu
     if (endIdx <= startIdx) continue;
     const tHat1 = _computeLeftTangent(prePts, startIdx, tangentMinDist);
     const tHat2 = _computeRightTangent(prePts, endIdx, tangentMinDist);
-    _fitCubicRecursive(prePts, startIdx, endIdx, tHat1, tHat2, errorSq, allCurves, 0);
+    _fitCubicRecursive(prePts, startIdx, endIdx, tHat1, tHat2, errorSq, allCurves, 0, tangentMinDist);
   }
 
   if (allCurves.length === 0) return prePts;
-  return _sampleCubicBezierChains(pts, origArc, allCurves, csClamped);
+  return _sampleCubicBezierChains(pts, origArc, allCurves, cs);
 }
 
 // ============================================================
@@ -1086,11 +1132,10 @@ function _fitPolyRecursive(pts, arc, first, last, deg, maxErrThreshold, outSpans
 export function fitPolynomialStroke(pts, smoothness, captureScale = 1.0, platform = null, opts = null) {
   if (!Array.isArray(pts) || pts.length < 4) return pts;
   const cs = (Number.isFinite(captureScale) && captureScale > 0) ? captureScale : 1.0;
-  const zoomOutSeverity = cs < 0.90 ? clamp01((0.90 - cs) / 0.55) : 0;
+  const zoomOutSeverity = cs < 0.90 ? clamp01((0.90 - cs) / 0.45) : 0;
   const rawS = clamp01(smoothness == null ? 0 : smoothness);
-  const s = (rawS <= 0.005 && zoomOutSeverity > 0)
-    ? (0.24 * zoomOutSeverity)
-    : rawS;
+  const zoomOutFloorS = zoomOutSeverity > 0 ? (0.36 * zoomOutSeverity) : 0;
+  const s = Math.max(rawS, zoomOutFloorS);
   if (s <= 0.005) return pts;
 
   const platFamily = platform ? getDeviceProfile(platform).family : 'desktop';
@@ -1104,23 +1149,39 @@ export function fitPolynomialStroke(pts, smoothness, captureScale = 1.0, platfor
   };
 
   const zoomOutBoost = cs < 1.0
-    ? clamp(1 / Math.pow(Math.max(0.32, cs), 0.85), 1.0, 2.35)
+    ? clamp(1 / Math.pow(Math.max(0.28, cs), 0.92), 1.0, 3.20)
     : invCs;
 
   const meanSpeed = _computeMeanSpeed(pts, cs, relPhys);
   const speedFactor = (meanSpeed != null && meanSpeed < 1.1) ? 1.16 : 1.0;
-  const preSmoothCap = cs < 0.90 ? (0.34 + 0.18 * zoomOutSeverity) : 0.34;
-  const preSmooth = clamp(Math.pow(s, 1.25) * 0.56 * speedFactor * (cs < 1.0 ? zoomOutBoost : 1.0), 0, preSmoothCap);
-  const denoisedPts = buildGaussianSmoothedPoints(pts, preSmooth, platform, gaussOpts);
+  const zoomOutPreFloor = zoomOutSeverity > 0 ? (0.35 + 0.25 * zoomOutSeverity) : 0;
+  const preSmoothCap = cs < 0.90 ? (0.34 + 0.34 * zoomOutSeverity) : 0.34;
+  const preSmooth = clamp(
+    Math.max(
+      Math.pow(s, 1.15) * 0.60 * speedFactor * (cs < 1.0 ? zoomOutBoost : 1.0),
+      zoomOutPreFloor * speedFactor
+    ),
+    0,
+    preSmoothCap
+  );
+  let denoisedPts = buildGaussianSmoothedPoints(pts, preSmooth, platform, gaussOpts);
+  if (cs < 0.88 && denoisedPts.length >= 6) {
+    denoisedPts = buildGaussianSmoothedPoints(denoisedPts, clamp(preSmooth * 0.78, 0.08, 0.46), platform, gaussOpts);
+  }
   const invDensify = 1 / Math.max(1.0, csClamped);
-  const workPts = _densifySparseSegments(denoisedPts, 10 * relPhys * invDensify, csClamped, relPhys);
+  const densifyStepPx = cs < 0.90
+    ? clamp(10 / Math.pow(zoomOutBoost, 0.5), 5.5, 10.0) * relPhys
+    : 10 * relPhys * invDensify;
+  const workPts = _densifySparseSegments(denoisedPts, densifyStepPx, csClamped, relPhys);
   const arc = _computeCumArc(workPts);
 
   const deg = s < 0.45 ? 5 : (s < 0.78 ? 4 : 3);
-  const maxErrThreshold = (0.04 + Math.pow(s, 1.75) * 8.96) * zoomOutBoost * relPhys;
+  const zoomOutErrFloor = zoomOutSeverity > 0 ? (0.48 + 0.34 * zoomOutSeverity) : 0;
+  const maxErrThreshold = Math.max(0.04 + Math.pow(s, 1.75) * 8.96, zoomOutErrFloor) * zoomOutBoost * relPhys;
 
   const cornerCos = 0.20 - Math.pow(s, 1.25) * 0.54;
-  const corners = _findCornerIndices(workPts, arc, cornerCos, 7.0 * zoomOutBoost * relPhys);
+  const cornerMinLeg = 7.0 * (cs < 0.90 ? Math.min(zoomOutBoost, 1.90) : zoomOutBoost) * relPhys;
+  const corners = _findCornerIndices(workPts, arc, cornerCos, cornerMinLeg);
   const boundaries = [0, ...corners, workPts.length - 1];
 
   const spans = [];
@@ -1145,13 +1206,15 @@ export function fitPolynomialStroke(pts, smoothness, captureScale = 1.0, platfor
     pointerType: pts[0].pointerType || 'pen'
   }];
 
+  const polySampleScale = cs < 0.90
+    ? Math.max(1.0, Math.min(1.85, 0.78 / Math.max(0.42, cs)))
+    : Math.max(1.0, csClamped);
   let accArc = 0;
   for (let sIdx = 0; sIdx < spans.length; sIdx++) {
     const sp = spans[sIdx];
     const spanLen = Math.max(0, sp.arcLen || 0);
     const dim = sp.cx ? sp.cx.length : 0;
-    const sampleScale = Math.max(1.0, csClamped);
-    const spanLenScreen = spanLen * sampleScale;
+    const spanLenScreen = spanLen * polySampleScale;
     const steps = dim === 0
       ? 1
       : (spanLenScreen < 1.0 ? 1 : Math.max(2, Math.min(36, Math.ceil(spanLenScreen / 3.5))));

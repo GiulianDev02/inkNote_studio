@@ -1,5 +1,8 @@
 # InkNote Studio — Changelog
 
+## v0.7.4 — 2026-12-13
+- **Scrittura molto più fluida e morbida quando scrivi rimpicciolito e poi ingrandisci**: scrivendo con la pagina molto lontana, i tratti vengono ora ripuliti e arrotondati automaticamente preservando gli angoli netti delle lettere e lo spessore naturale della penna, così restano puliti e privi di tremolii anche tornando a ingrandire molto il foglio.
+
 ## v0.7.3 — 2026-12-13
 - **Zoom a due dita sui tablet molto più fluido e fedele**: il foglio segue con precisione la posizione delle dita senza più blocchi iniziali o scatti durante l'ingrandimento e lo scorrimento.
 - **Pinch sul trackpad per Mac**: aggiunto il supporto allo zoom con due dita direttamente dal trackpad nell'app per macOS e su Safari.

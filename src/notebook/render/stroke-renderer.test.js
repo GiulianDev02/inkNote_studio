@@ -719,4 +719,48 @@ describe('dynamic exit taper on fountain pen strokes', () => {
     assert.ok(clippedCtx.rectOps < fullCtx.rectOps * 0.65, `expected clipped flake rects (${clippedCtx.rectOps}) << full (${fullCtx.rectOps})`);
     assert.equal(farEmptyCtx.fillCalls, 0, 'far disjoint tile clip must skip all pencil ribbon and flake draws');
   });
+
+  it('applies extra internal width smoothing pass on pen/marker strokes captured in zoom-out without altering 1x behavior', () => {
+    const ripplePts = [];
+    for (let i = 0; i < 16; i++) {
+      ripplePts.push({
+        x: 20 + i * 8,
+        y: 60 + Math.sin(i * 0.3) * 4,
+        pressure: 0.5 + (i % 2 === 0 ? 0.08 : -0.08),
+        tiltX: 0,
+        tiltY: 0,
+        speed: 1.5,
+        pointerType: 'pen'
+      });
+    }
+    const widthRippleEnergy = (widths) => {
+      let acc = 0;
+      for (let i = 3; i < widths.length - 5; i++) {
+        const d2 = widths[i + 1] - 2 * widths[i] + widths[i - 1];
+        acc += d2 * d2;
+      }
+      return acc;
+    };
+
+    const res1x = computeFullStrokePointsAndWidths({
+      tool: 'pen',
+      size: 4,
+      smoothing: 0,
+      captureScale: 1.0,
+      points: ripplePts.map((p) => ({ ...p }))
+    }, 'desktop', 0, { enablePostSmoothing: false });
+
+    const resZoomOut = computeFullStrokePointsAndWidths({
+      tool: 'pen',
+      size: 4,
+      smoothing: 0,
+      captureScale: 0.45,
+      points: ripplePts.map((p) => ({ ...p }))
+    }, 'desktop', 0, { enablePostSmoothing: false });
+
+    assert.ok(
+      widthRippleEnergy(resZoomOut.widths) < widthRippleEnergy(res1x.widths) * 0.55,
+      `zoom-out widths should have less micro-ripple (${widthRippleEnergy(resZoomOut.widths)} vs ${widthRippleEnergy(res1x.widths)})`
+    );
+  });
 });

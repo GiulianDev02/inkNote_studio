@@ -612,13 +612,16 @@ export function computeFullStrokePointsAndWidths(
   }
 
   if (!stroke.isShape && rn >= 6 && (stroke.tool === 'pen' || stroke.tool === 'marker')) {
-    let prevW = widths[1];
-    for (let i = 2; i <= rn - 4; i++) {
-      const currW = widths[i];
-      const nextW = widths[i + 1];
-      const sw = prevW * 0.15 + currW * 0.70 + nextW * 0.15;
-      widths[i] = sw > minRenderWidth ? sw : minRenderWidth;
-      prevW = currW;
+    const widthPasses = captureScale < 0.90 ? 2 : 1;
+    for (let wp = 0; wp < widthPasses; wp++) {
+      let prevW = widths[1];
+      for (let i = 2; i <= rn - 4; i++) {
+        const currW = widths[i];
+        const nextW = widths[i + 1];
+        const sw = prevW * 0.15 + currW * 0.70 + nextW * 0.15;
+        widths[i] = sw > minRenderWidth ? sw : minRenderWidth;
+        prevW = currW;
+      }
     }
   }
 
