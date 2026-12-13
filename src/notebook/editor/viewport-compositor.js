@@ -476,13 +476,15 @@ class ViewportCompositor {
     const perfTier = getStartupDevicePerfTier();
     const isIOS = state.platform?.family === 'ios';
     const tierCfg = getTierPipelineConfig({ perfTier, deviceDpr, isIOS });
+    const isMoving = Boolean(viewport?.isPinching || viewport?.isPanning);
     const backingDpr = computeViewportBackingDpr({
       deviceDpr,
       perfTier,
       isIOS,
       vpWidth: vpRect.width,
       vpHeight: vpRect.height,
-      maxPixels: tierCfg.viewportMaxPixels
+      maxPixels: tierCfg.viewportMaxPixels,
+      maxDprOverride: isMoving ? (isIOS ? 1.0 : 1.25) : null
     });
 
     const pxW = Math.max(1, Math.round(vpRect.width * backingDpr));
@@ -505,7 +507,6 @@ class ViewportCompositor {
     }
 
     const workerOk = isTileWorkerAvailable();
-    const isMoving = Boolean(viewport?.isPinching || viewport?.isPanning);
     const scale = viewport?.scale || 1;
     const inkDark = isPaperDark(state.isDarkMode, state.paperColor);
     const tileTargetDpr = computeAdaptiveTileDpr({
@@ -596,7 +597,7 @@ class ViewportCompositor {
               hadBlurryFallback = true;
             }
 
-            if (tileTargetDpr <= 0.625 && entry.lodBand !== 'lod0') {
+            if (!isMoving && tileTargetDpr <= 0.625 && entry.lodBand !== 'lod0') {
               if (downsampleBudget > 0) {
                 downsampleBudget--;
                 const down = buildLod0EntryFromSource(page, entry, perfTier, isIOS);
@@ -632,7 +633,7 @@ class ViewportCompositor {
           });
         }
 
-        if (!skipWorkerSchedule && missingWorkerKeys.length > 0 && workerOk && !state.isDrawing) {
+        if (!skipWorkerSchedule && !viewport?.isPinching && missingWorkerKeys.length > 0 && workerOk && !state.isDrawing) {
           this._scheduleWorkerForVisiblePage({
             page,
             pageIndex: i,

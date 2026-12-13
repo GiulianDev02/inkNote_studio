@@ -6,7 +6,7 @@
 
 import { viewport, state } from '../../shared/core/state.js';
 import { computeHorizontalBounds } from './viewport-bounds.js';
-import { computeFitWidthScale } from './zoom-snap.js';
+import { computeFitWidthScale, computePinchTranslation } from './zoom-snap.js';
 import { viewportCompositor } from '../editor/viewport-compositor.js';
 import { invalidatePageLayoutCache } from '../editor/page-layout-geometry.js';
 
@@ -50,7 +50,17 @@ function _computeClampBounds() {
     if (contentW1 <= 0 || contentH1 <= 0) return null;
     const firstPage = state.pages[0]?.wrapper || container.querySelector('.page-wrapper');
     const pageW1 = (firstPage && firstPage.offsetWidth > 0) ? firstPage.offsetWidth : contentW1;
-    base = { key: cacheKey, vw, vh, contentW1, contentH1, pageW1 };
+    const vpRect = vpEl.getBoundingClientRect();
+    base = {
+      key: cacheKey,
+      vw,
+      vh,
+      contentW1,
+      contentH1,
+      pageW1,
+      vpLeft: vpRect && vpRect.width > 0 ? vpRect.left : null,
+      vpTop: vpRect && vpRect.height > 0 ? vpRect.top : null
+    };
     _clampCache = base;
   }
 
@@ -148,22 +158,44 @@ export function clampViewport(rawX, rawY) {
   return { x, y, clampX, clampY, bounds: b };
 }
 
+function _getViewportOrigin() {
+  const vpEl = document.getElementById('viewport');
+  if (!vpEl) return { left: 0, top: 0 };
+  const cacheKey = `${state.pages.length}|${window.innerWidth}|${window.innerHeight}`;
+  if (
+    _clampCache &&
+    _clampCache.key === cacheKey &&
+    Number.isFinite(_clampCache.vpLeft) &&
+    Number.isFinite(_clampCache.vpTop)
+  ) {
+    return { left: _clampCache.vpLeft, top: _clampCache.vpTop };
+  }
+  const rect = vpEl.getBoundingClientRect();
+  if (_clampCache && _clampCache.key === cacheKey && rect.width > 0 && rect.height > 0) {
+    _clampCache.vpLeft = rect.left;
+    _clampCache.vpTop = rect.top;
+  }
+  return { left: rect.left || 0, top: rect.top || 0 };
+}
+
 // ------------------------------------------------------------
 // APPLY TRANSFORM
 // ------------------------------------------------------------
 
-export function applyTransform(animate = false) {
+export function applyTransform(animate = false, opts = {}) {
   const container = document.getElementById('canvasContainer');
   if (!container) return;
   clearTimeout(container._transTimer);
   clearTimeout(container._willChangeTimer);
   const scale = viewport.scale || 1;
   if (scale >= 0.7) {
-    container.classList.add('is-transforming');
+    if (!container.classList.contains('is-transforming')) {
+      container.classList.add('is-transforming');
+    }
     container._willChangeTimer = setTimeout(() => {
       container.classList.remove('is-transforming');
     }, animate ? 380 : 180);
-  } else {
+  } else if (container.classList.contains('is-transforming')) {
     container.classList.remove('is-transforming');
   }
   if (animate) {
@@ -171,13 +203,29 @@ export function applyTransform(animate = false) {
     container._transTimer = setTimeout(() => {
       container.classList.remove('with-transition');
     }, 350);
-  } else {
+  } else if (container.classList.contains('with-transition')) {
     container.classList.remove('with-transition');
   }
   container.style.transform = `translate(${viewport.x}px, ${viewport.y}px) scale(${viewport.scale})`;
   const zoomText = document.getElementById('zoomText');
-  if (zoomText) zoomText.innerText = `${Math.round(viewport.scale * 100)}%`;
-  viewportCompositor.renderNow();
+  if (zoomText) {
+    const zoomPct = Math.round(viewport.scale * 100);
+    if (zoomText._lastPct !== zoomPct) {
+      zoomText._lastPct = zoomPct;
+      zoomText.innerText = `${zoomPct}%`;
+    }
+  }
+  const deferCompositor = Boolean(
+    opts?.deferCompositor ||
+    (!animate && (viewport.isPinching || viewport.isPanning))
+  );
+  if (deferCompositor) {
+    viewportCompositor.scheduleRender({
+      skipWorkerSchedule: Boolean(viewport.isPinching)
+    });
+  } else {
+    viewportCompositor.renderNow();
+  }
   if (animate) {
     viewportCompositor.startTransitionSync(360);
   }
@@ -190,16 +238,22 @@ export function applyTransform(animate = false) {
 // fuori esca dai bordi del viewport.
 // ------------------------------------------------------------
 
-export function applyPinchTransform(startCenter, startTransform, newCenter, targetScale) {
-  const contentX = (startCenter.x - startTransform.x) / startTransform.scale;
-  const contentY = (startCenter.y - startTransform.y) / startTransform.scale;
-  viewport.x = newCenter.x - contentX * targetScale;
-  viewport.y = newCenter.y - contentY * targetScale;
+export function applyPinchTransform(startCenter, startTransform, newCenter, targetScale, opts = {}) {
+  const viewportOrigin = _getViewportOrigin();
+  const nextPos = computePinchTranslation({
+    startCenter,
+    startTransform,
+    newCenter,
+    targetScale,
+    viewportOrigin
+  });
+  viewport.x = nextPos.x;
+  viewport.y = nextPos.y;
   viewport.scale = targetScale;
 
   const c = clampViewport(viewport.x, viewport.y);
   viewport.x = c.x;
   viewport.y = c.y;
 
-  applyTransform();
+  applyTransform(false, opts);
 }

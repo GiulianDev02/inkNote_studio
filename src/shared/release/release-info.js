@@ -2,15 +2,24 @@
 // NON modificare manualmente: viene rigenerato ad ogni `npm run build`.
 
 export const RELEASE_INFO = Object.freeze({
-  "version": "0.7.2",
-  "builtAt": "2026-12-13T14:04:45.313Z",
+  "version": "0.7.3",
+  "builtAt": "2026-12-13T14:28:15.643Z",
   "date": "2026-12-13",
   "currentNotes": [
-    "**Eliminati i flash improvvisi durante scrittura e cancellazione**: scrivere, cancellare con la gomma o modificare selezioni sulle pagine ricche di appunti non fa più sparire e riapparire momentaneamente i tratti durante gli aggiornamenti in background."
+    "**Zoom a due dita sui tablet molto più fluido e fedele**: il foglio segue con precisione la posizione delle dita senza più blocchi iniziali o scatti durante l'ingrandimento e lo scorrimento.",
+    "**Pinch sul trackpad per Mac**: aggiunto il supporto allo zoom con due dita direttamente dal trackpad nell'app per macOS e su Safari."
   ],
-  "notesSourceVersion": "0.7.2",
+  "notesSourceVersion": "0.7.3",
   "hasExactChangelog": true,
   "releases": [
+    {
+      "version": "0.7.3",
+      "date": "2026-12-13",
+      "items": [
+        "**Zoom a due dita sui tablet molto più fluido e fedele**: il foglio segue con precisione la posizione delle dita senza più blocchi iniziali o scatti durante l'ingrandimento e lo scorrimento.",
+        "**Pinch sul trackpad per Mac**: aggiunto il supporto allo zoom con due dita direttamente dal trackpad nell'app per macOS e su Safari."
+      ]
+    },
     {
       "version": "0.7.2",
       "date": "2026-12-13",

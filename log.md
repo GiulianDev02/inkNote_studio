@@ -1,5 +1,9 @@
 # InkNote Studio — Changelog
 
+## v0.7.3 — 2026-12-13
+- **Zoom a due dita sui tablet molto più fluido e fedele**: il foglio segue con precisione la posizione delle dita senza più blocchi iniziali o scatti durante l'ingrandimento e lo scorrimento.
+- **Pinch sul trackpad per Mac**: aggiunto il supporto allo zoom con due dita direttamente dal trackpad nell'app per macOS e su Safari.
+
 ## v0.7.2 — 2026-12-13
 - **Eliminati i flash improvvisi durante scrittura e cancellazione**: scrivere, cancellare con la gomma o modificare selezioni sulle pagine ricche di appunti non fa più sparire e riapparire momentaneamente i tratti durante gli aggiornamenti in background.
 

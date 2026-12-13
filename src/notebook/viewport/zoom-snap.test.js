@@ -4,9 +4,11 @@ import assert from 'node:assert/strict';
 import {
   computeFitWidthScale,
   computePinchSnapTolerance,
+  computePinchTranslation,
   resolvePinchScaleWithSnap,
   resolveWheelScaleWithSnap,
   resolveStepZoomWithSnap,
+  resolveWebkitGestureScale,
   WHEEL_BREAKOUT_DELTA
 } from './zoom-snap.js';
 
@@ -42,9 +44,9 @@ describe('viewport/zoom-snap: fit-to-width magnetic snap & breakout', () => {
     const vw = 1200;
     const fit = computeFitWidthScale({ viewportWidth: vw, pageWidth: 794 });
 
-    // Piccola variazione involontaria durante lo scorrimento a 2 dita (< breakout threshold)
+    // Piccola variazione involontaria durante lo scorrimento a 2 dita (< breakout threshold 4.5%)
     const held = resolvePinchScaleWithSnap({
-      rawScale: fit * 1.07,
+      rawScale: fit * 1.03,
       fitWidthScale: fit,
       viewportWidth: vw,
       anchored: true,
@@ -170,4 +172,60 @@ describe('viewport/zoom-snap: fit-to-width magnetic snap & breakout', () => {
     assert.equal(steppedOut.anchored, false);
     assert.ok(steppedOut.scale > fit * 1.19);
   });
+
+  it('keeps pinch and trackpad zoom anchored strictly under finger midpoint despite toolbar/sidebar viewport offset', () => {
+    const viewportOrigin = { left: 240, top: 104 };
+    const startTransform = { x: 40, y: -120, scale: 1.0 };
+    const startCenter = { x: 640, y: 404 };
+    const newCenter = { x: 670, y: 424 };
+    const targetScale = 2.0;
+
+    // Punto nel foglio sotto il centro iniziale:
+    // contentX = (640 - 240 - 40) / 1 = 360
+    // contentY = (404 - 104 - (-120)) / 1 = 420
+    const next = computePinchTranslation({
+      startCenter,
+      startTransform,
+      newCenter,
+      targetScale,
+      viewportOrigin
+    });
+
+    // Posizione a schermo risultante dello stesso punto nel foglio:
+    // screenX = vpLeft + next.x + contentX * targetScale
+    const contentX = (startCenter.x - viewportOrigin.left - startTransform.x) / startTransform.scale;
+    const contentY = (startCenter.y - viewportOrigin.top - startTransform.y) / startTransform.scale;
+    const resultScreenX = viewportOrigin.left + next.x + contentX * targetScale;
+    const resultScreenY = viewportOrigin.top + next.y + contentY * targetScale;
+
+    assert.ok(Math.abs(resultScreenX - newCenter.x) < 1e-9);
+    assert.ok(Math.abs(resultScreenY - newCenter.y) < 1e-9);
+  });
+
+  it('maps cumulative WebKit GestureEvent e.scale relative to breakout anchor and clamps to limits', () => {
+    // Partenza a 1.0x, e.scale = 1.25 -> 1.25x
+    assert.ok(Math.abs(resolveWebkitGestureScale({
+      gestureScale: 1.25,
+      anchorGestureScale: 1.0,
+      anchorScale: 1.0
+    }) - 1.25) < 1e-9);
+
+    // Dopo breakout a e.scale = 1.06 ri-ancorato su fitWidthScale = 1.2:
+    // quando e.scale prosegue a 1.59, fattore relativo = 1.59 / 1.06 = 1.5 -> 1.8x
+    assert.ok(Math.abs(resolveWebkitGestureScale({
+      gestureScale: 1.59,
+      anchorGestureScale: 1.06,
+      anchorScale: 1.2
+    }) - 1.8) < 1e-9);
+
+    // Clamp ai limiti viewport
+    assert.equal(resolveWebkitGestureScale({
+      gestureScale: 10,
+      anchorGestureScale: 1.0,
+      anchorScale: 1.5,
+      minScale: 0.25,
+      maxScale: 4.0
+    }), 4.0);
+  });
 });
+

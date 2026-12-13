@@ -10,9 +10,9 @@
 import { PAGE_WIDTH } from '../render/canvas-helpers.js';
 
 export const FIT_WIDTH_EDGE_TOLERANCE_PX = 28;
-export const FIT_WIDTH_SNAP_MIN_RATIO = 0.038;
-export const FIT_WIDTH_SNAP_MAX_RATIO = 0.068;
-export const FIT_WIDTH_BREAKOUT_RATIO = 0.115;
+export const FIT_WIDTH_SNAP_MIN_RATIO = 0.024;
+export const FIT_WIDTH_SNAP_MAX_RATIO = 0.042;
+export const FIT_WIDTH_BREAKOUT_RATIO = 0.045;
 
 export const WHEEL_BREAKOUT_DELTA = 42;
 export const WHEEL_BREAKOUT_COOLDOWN_MS = 320;
@@ -254,3 +254,61 @@ export function resolveStepZoomWithSnap({
 
   return { scale: rawNext, anchored: false };
 }
+
+/**
+ * Calcola la traslazione `(x, y)` del foglio mantenendo il punto sotto `startCenter`
+ * ancorato sotto `newCenter` nello spazio locale di `#viewport` (`viewportOrigin`).
+ */
+export function computePinchTranslation({
+  startCenter,
+  startTransform,
+  newCenter,
+  targetScale,
+  viewportOrigin = { left: 0, top: 0 }
+} = {}) {
+  const originLeft = Number.isFinite(viewportOrigin?.left) ? viewportOrigin.left : 0;
+  const originTop = Number.isFinite(viewportOrigin?.top) ? viewportOrigin.top : 0;
+  const startScale = (Number.isFinite(startTransform?.scale) && startTransform.scale > 0)
+    ? startTransform.scale
+    : 1;
+  const nextScale = (Number.isFinite(targetScale) && targetScale > 0)
+    ? targetScale
+    : startScale;
+  const sx = Number.isFinite(startTransform?.x) ? startTransform.x : 0;
+  const sy = Number.isFinite(startTransform?.y) ? startTransform.y : 0;
+  const cx0 = Number.isFinite(startCenter?.x) ? startCenter.x : originLeft;
+  const cy0 = Number.isFinite(startCenter?.y) ? startCenter.y : originTop;
+  const cx1 = Number.isFinite(newCenter?.x) ? newCenter.x : cx0;
+  const cy1 = Number.isFinite(newCenter?.y) ? newCenter.y : cy0;
+
+  const contentX = (cx0 - originLeft - sx) / startScale;
+  const contentY = (cy0 - originTop - sy) / startScale;
+
+  return {
+    x: cx1 - originLeft - contentX * nextScale,
+    y: cy1 - originTop - contentY * nextScale
+  };
+}
+
+/**
+ * Converte il fattore cumulativo `e.scale` dei WebKit `GestureEvent` (trackpad macOS / Safari)
+ * rispetto all'ultimo ancoraggio in una scala target clampata ai limiti viewport.
+ */
+export function resolveWebkitGestureScale({
+  gestureScale,
+  anchorGestureScale = 1,
+  anchorScale = 1,
+  minScale = 0.25,
+  maxScale = 4.0
+} = {}) {
+  const safeAnchorScale = _clampScale(anchorScale, minScale, maxScale);
+  const safeAnchorRatio = (Number.isFinite(anchorGestureScale) && anchorGestureScale > 0)
+    ? anchorGestureScale
+    : 1;
+  const safeGestureScale = (Number.isFinite(gestureScale) && gestureScale > 0)
+    ? gestureScale
+    : safeAnchorRatio;
+  const factor = safeGestureScale / safeAnchorRatio;
+  return _clampScale(safeAnchorScale * factor, minScale, maxScale);
+}
+

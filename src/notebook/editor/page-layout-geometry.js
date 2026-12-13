@@ -68,9 +68,11 @@ export function computeVisiblePageIndicesFromLayout({
 }
 
 let _layoutCache = null;
+let _vpRectCache = null;
 
 export function invalidatePageLayoutCache() {
   _layoutCache = null;
+  _vpRectCache = null;
 }
 
 function _readBaseLayoutMetrics(pages, container) {
@@ -125,6 +127,20 @@ function _readBaseLayoutMetrics(pages, container) {
   return _layoutCache;
 }
 
+function _readViewportRectCached(resolvedVp, totalPages) {
+  const winW = typeof window !== 'undefined' ? window.innerWidth : 0;
+  const winH = typeof window !== 'undefined' ? window.innerHeight : 0;
+  const key = `${totalPages}|${winW}|${winH}`;
+  if (_vpRectCache && _vpRectCache.key === key && _vpRectCache.vpEl === resolvedVp) {
+    return _vpRectCache.rect;
+  }
+  const rect = resolvedVp.getBoundingClientRect();
+  if (rect && rect.width > 0 && rect.height > 0) {
+    _vpRectCache = { key, vpEl: resolvedVp, rect };
+  }
+  return rect;
+}
+
 function _buildScaledLayout(vpEl) {
   const pages = Array.isArray(state.pages) ? state.pages : [];
   if (pages.length === 0 || typeof document === 'undefined') return null;
@@ -133,10 +149,33 @@ function _buildScaledLayout(vpEl) {
   const container = document.getElementById('canvasContainer');
   if (!resolvedVp || !container) return null;
 
-  const vpRect = resolvedVp.getBoundingClientRect();
+  const vpRect = _readViewportRectCached(resolvedVp, pages.length);
   const base = _readBaseLayoutMetrics(pages, container);
   if (!base) {
     return { vpRect, pages, scaled: null };
+  }
+
+  const isCssTransition = Boolean(container.classList?.contains?.('with-transition'));
+  if (
+    !isCssTransition &&
+    vpRect &&
+    Number.isFinite(viewport?.x) &&
+    Number.isFinite(viewport?.y) &&
+    Number.isFinite(viewport?.scale) &&
+    viewport.scale > 0
+  ) {
+    const scale = viewport.scale;
+    return {
+      vpRect,
+      pages,
+      scaled: {
+        originLeft: vpRect.left + viewport.x + base.page0OffsetLeft * scale,
+        originTop: vpRect.top + viewport.y + base.page0OffsetTop * scale,
+        stepY: base.stepY * scale,
+        width: base.pageBoxW * scale,
+        height: base.pageBoxH * scale
+      }
+    };
   }
 
   const containerRect = container.getBoundingClientRect();

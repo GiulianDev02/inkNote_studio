@@ -14,8 +14,8 @@ export const PEN_HOVER_TIMEOUT_MS = 1500;
 
 export const PAN_START_THRESHOLD_PX = 6;
 export const PINCH_MIN_INITIAL_DIST = 30;
-export const PINCH_MAX_INITIAL_DIST_IOS = 850;
-export const PINCH_MAX_INITIAL_DIST_DEFAULT = 650;
+export const PINCH_MAX_INITIAL_DIST_IOS = 1050;
+export const PINCH_MAX_INITIAL_DIST_DEFAULT = 950;
 export const PINCH_START_DIST_DELTA_PX = 12;
 export const PINCH_START_MOVE_PX = 14;
 

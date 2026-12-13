@@ -32,7 +32,8 @@ import {
 } from './transform.js';
 import {
   resolvePinchScaleWithSnap,
-  resolveWheelScaleWithSnap
+  resolveWheelScaleWithSnap,
+  resolveWebkitGestureScale
 } from './zoom-snap.js';
 import {
   createPalmRejectionTracker,
@@ -88,6 +89,14 @@ let _gestureOriginFitAnchored = false;
 let _panCommitted = false;
 let _pinchCommitted = false;
 let _pinchBreakoutLocked = false;
+let _webkitGestureActive = false;
+let _webkitGestureBreakoutLocked = false;
+let _webkitGestureAnchorRatio = 1;
+let _webkitGestureStartTransform = { x: 0, y: 0, scale: 1 };
+let _webkitGesturePivot = { x: 0, y: 0 };
+let _lastWebkitGestureTs = 0;
+let _lastCursorClientX = null;
+let _lastCursorClientY = null;
 let _wheelBreakoutAccum = 0;
 let _wheelSnapCooldownUntil = 0;
 let _wheelLastZoomTs = 0;
@@ -287,6 +296,8 @@ function _cancelCurrentGesture(rollbackPosition) {
   _panCommitted = false;
   _pinchCommitted = false;
   _pinchBreakoutLocked = false;
+  _webkitGestureActive = false;
+  _webkitGestureBreakoutLocked = false;
   _startedAtBottom = false;
   _scrollDecisionMade = false;
   _scrollAxisLocked = false;
@@ -325,11 +336,138 @@ export function setupViewportGestures() {
     abortCurrentDrawing();
   });
 
-  // Safari/iPadOS: blocca zoom/scroll nativo browser su #viewport
+  // Safari/iPadOS/macOS WKWebView:
+  // - blocca zoom nativo del browser su #viewport
+  // - gestisce GestureEvent (pinch su trackpad MacBook) evitando doppio zoom su iPadOS 2-dita
   const preventNativeGesture = (e) => e.preventDefault();
-  viewportEl.addEventListener('gesturestart', preventNativeGesture, { passive: false });
-  viewportEl.addEventListener('gesturechange', preventNativeGesture, { passive: false });
-  viewportEl.addEventListener('gestureend', preventNativeGesture, { passive: false });
+  const resolveWebkitPivot = (e) => {
+    if (e && Number.isFinite(e.clientX) && Number.isFinite(e.clientY) && (e.clientX !== 0 || e.clientY !== 0)) {
+      return { x: e.clientX, y: e.clientY };
+    }
+    if (Number.isFinite(_lastCursorClientX) && Number.isFinite(_lastCursorClientY)) {
+      return { x: _lastCursorClientX, y: _lastCursorClientY };
+    }
+    const rect = viewportEl?.getBoundingClientRect?.();
+    if (rect && rect.width > 0 && rect.height > 0) {
+      return { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };
+    }
+    return { x: 0, y: 0 };
+  };
+
+  viewportEl.addEventListener('gesturestart', (e) => {
+    e.preventDefault();
+    if (viewport.activePointers.size >= 2) return;
+    const now = performance.now();
+    if (state.isDrawing || _palmTracker.isPenBlockingTouches(now)) {
+      _webkitGestureActive = false;
+      return;
+    }
+    _cancelTouchLongPress();
+    hideSelectionStylePopover();
+    hidePasteContextMenu();
+    _cancelMomentum();
+    if (viewport.activePointers.size === 0) {
+      _gestureStartTime = now;
+      _gestureOriginTransform = { x: viewport.x, y: viewport.y, scale: viewport.scale };
+      _gestureOriginFitAnchored = Boolean(viewport.fitWidthAnchored);
+    }
+    _webkitGestureActive = true;
+    _webkitGestureBreakoutLocked = false;
+    _webkitGestureAnchorRatio = (Number.isFinite(e.scale) && e.scale > 0) ? e.scale : 1;
+    _webkitGestureStartTransform = { x: viewport.x, y: viewport.y, scale: viewport.scale };
+    _webkitGesturePivot = resolveWebkitPivot(e);
+    _lastWebkitGestureTs = now;
+    viewport.isPinching = true;
+  }, { passive: false });
+
+  viewportEl.addEventListener('gesturechange', (e) => {
+    e.preventDefault();
+    if (viewport.activePointers.size >= 2) {
+      _webkitGestureActive = false;
+      return;
+    }
+    const now = performance.now();
+    if (state.isDrawing || _palmTracker.isPenBlockingTouches(now)) {
+      _webkitGestureActive = false;
+      _webkitGestureBreakoutLocked = false;
+      if (viewport.activePointers.size < 2) viewport.isPinching = false;
+      return;
+    }
+    if (!_webkitGestureActive) {
+      _webkitGestureActive = true;
+      _webkitGestureBreakoutLocked = false;
+      _webkitGestureAnchorRatio = (Number.isFinite(e.scale) && e.scale > 0) ? e.scale : 1;
+      _webkitGestureStartTransform = { x: viewport.x, y: viewport.y, scale: viewport.scale };
+      _webkitGesturePivot = resolveWebkitPivot(e);
+      _lastWebkitGestureTs = now;
+      viewport.isPinching = true;
+      return;
+    }
+    _lastWebkitGestureTs = now;
+    if (state.zoomLocked) return;
+
+    const rawScale = resolveWebkitGestureScale({
+      gestureScale: e.scale,
+      anchorGestureScale: _webkitGestureAnchorRatio,
+      anchorScale: _webkitGestureStartTransform.scale,
+      minScale: viewport.minScale,
+      maxScale: viewport.maxScale
+    });
+    const currentPivot = resolveWebkitPivot(e);
+    const metrics = getViewportFitWidthMetrics();
+    if (metrics) {
+      const resolved = resolvePinchScaleWithSnap({
+        rawScale,
+        fitWidthScale: metrics.fitWidthScale,
+        viewportWidth: metrics.viewportWidth,
+        anchored: Boolean(viewport.fitWidthAnchored),
+        breakoutLocked: _webkitGestureBreakoutLocked,
+        minScale: viewport.minScale,
+        maxScale: viewport.maxScale
+      });
+      viewport.fitWidthAnchored = resolved.anchored;
+      _webkitGestureBreakoutLocked = resolved.breakoutLocked;
+
+      applyPinchTransform(
+        _webkitGesturePivot,
+        _webkitGestureStartTransform,
+        currentPivot,
+        resolved.scale,
+        { deferCompositor: true }
+      );
+
+      if (resolved.snappedNow || resolved.brokeOutNow) {
+        _webkitGestureAnchorRatio = (Number.isFinite(e.scale) && e.scale > 0) ? e.scale : 1;
+        _webkitGestureStartTransform = { x: viewport.x, y: viewport.y, scale: viewport.scale };
+        _webkitGesturePivot = { x: currentPivot.x, y: currentPivot.y };
+      }
+    } else {
+      viewport.fitWidthAnchored = false;
+      applyPinchTransform(
+        _webkitGesturePivot,
+        _webkitGestureStartTransform,
+        currentPivot,
+        rawScale,
+        { deferCompositor: true }
+      );
+    }
+  }, { passive: false });
+
+  const finishWebkitGesture = (e) => {
+    e.preventDefault();
+    if (!_webkitGestureActive) return;
+    _webkitGestureActive = false;
+    _webkitGestureBreakoutLocked = false;
+    _lastWebkitGestureTs = performance.now();
+    if (viewport.activePointers.size < 2) {
+      viewport.isPinching = false;
+    }
+    scheduleResolutionRefresh({ immediate: true });
+    updateActivePageFromViewport({ immediate: true });
+  };
+  viewportEl.addEventListener('gestureend', finishWebkitGesture, { passive: false });
+  viewportEl.addEventListener('gesturecancel', finishWebkitGesture, { passive: false });
+
   if (state.platform.isIOS) {
     viewportEl.addEventListener('touchmove', preventNativeGesture, { passive: false });
   }
@@ -365,6 +503,10 @@ export function setupViewportGestures() {
   }, { capture: true, passive: true });
 
   viewportEl.addEventListener('pointermove', (e) => {
+    if (e.pointerType !== 'touch' && Number.isFinite(e.clientX) && Number.isFinite(e.clientY)) {
+      _lastCursorClientX = e.clientX;
+      _lastCursorClientY = e.clientY;
+    }
     if (_isPenEvent(e)) {
       const now = performance.now();
       _palmTracker.onPenHoverMove(now);
@@ -821,6 +963,9 @@ export function setupViewportGestures() {
           _resetVelocitySamples();
           _pushVelocitySample(remaining.x, remaining.y);
         }
+      } else if (wasPinchCommitted) {
+        scheduleResolutionRefresh({ immediate: true });
+        updateActivePageFromViewport({ immediate: true });
       }
       _startedAtBottom = false;
     }
@@ -836,6 +981,10 @@ export function setupViewportGestures() {
   // ----------------------------------------------------------
   viewportEl.addEventListener('wheel', (e) => {
     e.preventDefault();
+    if (Number.isFinite(e.clientX) && Number.isFinite(e.clientY)) {
+      _lastCursorClientX = e.clientX;
+      _lastCursorClientY = e.clientY;
+    }
     const now = performance.now();
     if (state.isDrawing || _palmTracker.isPenBlockingTouches(now)) {
       _cancelTouchLongPress();
@@ -847,6 +996,7 @@ export function setupViewportGestures() {
     hidePasteContextMenu();
     _cancelMomentum();
     if (e.ctrlKey) {
+      if (_webkitGestureActive || (now - _lastWebkitGestureTs) < 120) return;
       if (state.zoomLocked) return;
       const clampedDelta = Math.max(-50, Math.min(50, e.deltaY));
       const zoomFactor = Math.exp(-clampedDelta * 0.01);
@@ -885,7 +1035,8 @@ export function setupViewportGestures() {
         pivot,
         { x: viewport.x, y: viewport.y, scale: viewport.scale },
         pivot,
-        newScale
+        newScale,
+        { deferCompositor: true }
       );
     } else {
       const c0 = clampViewport(viewport.x, viewport.y);
@@ -896,7 +1047,7 @@ export function setupViewportGestures() {
       const c = clampViewport(viewport.x, viewport.y);
       viewport.x = c.x;
       viewport.y = c.y;
-      applyTransform();
+      applyTransform(false, { deferCompositor: true });
     }
   }, { passive: false });
 }
