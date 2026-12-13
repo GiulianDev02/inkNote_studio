@@ -2,17 +2,24 @@
 // NON modificare manualmente: viene rigenerato ad ogni `npm run build`.
 
 export const RELEASE_INFO = Object.freeze({
-  "version": "0.7.5",
-  "builtAt": "2026-12-13T16:40:22.923Z",
+  "version": "0.7.6",
+  "builtAt": "2026-12-13T16:55:16.147Z",
   "date": "2026-12-13",
   "currentNotes": [
-    "**Controlli di scrittura più chiari e suddivisi per effetto**: le impostazioni di penna e input sono ora organizzate in tre gruppi distinti tra filtri live permanenti, filtri post-scrittura e opzioni di sola visualizzazione grafica, con l'aggiunta della regolazione dedicata alla pulizia automatica in zoom-out e all'ottimizzazione non distruttiva (su schermo e PDF) dei soli tratti dei quaderni precedenti.",
-    "**Correzione diagonali Surface / MPP indipendente e senza ritardo**: il filtro anti-ondulazione diagonale lavora ora in modo autonomo con regolazione d'intensità propria, riducendo l'oscillazione sulle diagonali lente sia in diretta (senza rallentare la punta) sia al rilascio della penna.",
-    "**Nuova scheda «Filtri e tratto» nella guida rapida**: aggiunto nel pannello aiuto un riepilogo semplice di tutti i filtri disponibili per lo strumento e nelle impostazioni."
+    "**Predizione punta disattivata di default**: la predizione visiva sotto la punta è ora spenta per impostazione predefinita (e riattivabile dalle impostazioni), lasciando la punta fedele al tratto reale senza anticipazioni grafiche automatiche.",
+    "**Ottimizzazione tratti precedenti ancora più precisa**: sui quaderni vecchi privi di un arrotondamento salvato comanda esclusivamente il cursore dedicato nelle impostazioni, senza ereditare le regolazioni dello strumento attivo."
   ],
-  "notesSourceVersion": "0.7.5",
+  "notesSourceVersion": "0.7.6",
   "hasExactChangelog": true,
   "releases": [
+    {
+      "version": "0.7.6",
+      "date": "2026-12-13",
+      "items": [
+        "**Predizione punta disattivata di default**: la predizione visiva sotto la punta è ora spenta per impostazione predefinita (e riattivabile dalle impostazioni), lasciando la punta fedele al tratto reale senza anticipazioni grafiche automatiche.",
+        "**Ottimizzazione tratti precedenti ancora più precisa**: sui quaderni vecchi privi di un arrotondamento salvato comanda esclusivamente il cursore dedicato nelle impostazioni, senza ereditare le regolazioni dello strumento attivo."
+      ]
+    },
     {
       "version": "0.7.5",
       "date": "2026-12-13",

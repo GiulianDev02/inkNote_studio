@@ -21,7 +21,7 @@ I controlli della scrittura sono suddivisi in due aree complementari:
      - Controlli generali: **Scrittura con il dito**, **Auto-range pressione stilo**, **Esclusione palmo**, **Pallino puntatore della penna**, **Spessore costante sullo schermo**, **Inchiostro delegato di sistema**.
      - **Sezione `1. Filtri live e permanenti`** *(agiscono mentre scrivi e restano salvati nei punti del tratto)*: **Uniforma risposta allo schermo**, **Deduplica campioni ravvicinati**, **Fusione micro-cluster (centroide)**, **Filtro base anti-jitter micro-tremolii** con cursore **Intensità anti-jitter (`0–100`, predefinito `50`)**, **Correzione atterraggio punta**, **Correzione diagonali (Surface / MPP)** con cursore **Intensità correzione diagonali (`0–100`, predefinito `65`)**, **Smorzamento inclinazione stilo**.
      - **Sezione `2. Filtri post-scrittura e permanenti`** *(rifinitura al rilascio prima di salvare il tratto)*: **Pulizia automatica in zoom-out (`< 90%`)** *(attiva di default)*, **Compattazione collineare post-tratto** *(attiva di default)*.
-     - **Sezione `3. Solo visualizzazione grafica (non altera i nuovi tratti)`**: **Interpolazione curve (nuovi tratti)** (`Catmull-Rom centripeta`, `Cardinal Spline` + **Tensione Cardinal**, `Quadratica morbida`, `Lineare`), **Predizione punta a schermo**, **Predizione pre-contatto da hover**, e **Ottimizza tratti precedenti (rendering & PDF)** *(attiva di default)* con cursore **Livello ottimizzazione vecchi tratti (`0–100%`, predefinito `35%`)**.
+      - **Sezione `3. Solo visualizzazione grafica (non altera i nuovi tratti)`**: **Interpolazione curve (nuovi tratti)** (`Catmull-Rom centripeta`, `Cardinal Spline` + **Tensione Cardinal**, `Quadratica morbida`, `Lineare`), **Predizione punta a schermo** *(spenta di default)*, **Predizione pre-contatto da hover** *(dipende dalla predizione a schermo)*, e **Ottimizza tratti precedenti (rendering & PDF)** *(attiva di default)* con cursore **Livello ottimizzazione vecchi tratti (`0–100%`, predefinito `35%`)**.
    - **Scheda `Inchiostro`**:
      - **Sensibilità pressione**, **Tratto leggero**, **Tratto pesante**, **Curva pressione**, **Influenza velocità**.
 
@@ -114,7 +114,7 @@ Appena alzi la penna, l'eventuale elaborazione asincrona in background consolida
 
 17. **Ottimizza tratti precedenti (rendering & PDF)** + **Livello ottimizzazione (`0–100%`, predefinito `35%`)**
     - Agisce **solo in visualizzazione sullo schermo e durante l'esportazione PDF**, senza modificare il file salvato né i tratti nuovi già consolidati.
-    - Utilizza esattamente la stessa scala `0–100%` del cursore dello strumento (senza effetto cordino) e si applica **esclusivamente** ai tratti di vecchi quaderni non ancora consolidati al salvataggio: attivandola o regolando il cursore puoi migliorare o ripristinare al volo l'aspetto dei vecchi appunti senza toccare ciò che disegni oggi.
+    - Utilizza esattamente la stessa scala `0–100%` del cursore dello strumento (senza effetto cordino) e si applica **esclusivamente** ai tratti di vecchi quaderni non ancora consolidati al salvataggio: sui vecchi tratti privi di un valore salvato comanda al 100% questo cursore (senza ereditare il cursore dello strumento attivo), così puoi migliorare o ripristinare al volo l'aspetto dei vecchi appunti senza toccare ciò che disegni oggi.
 
 ---
 

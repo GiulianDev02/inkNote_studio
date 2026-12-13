@@ -226,7 +226,11 @@ function _syncModalControlsFromSettings(s) {
   for (let i = 0; i < PIPE_CHECK_FIELDS.length; i++) {
     const [elId, key] = PIPE_CHECK_FIELDS[i];
     const el = document.getElementById(elId);
-    if (el) el.checked = pipe[key] !== false;
+    if (el) {
+      el.checked = pipe[key] !== undefined
+        ? Boolean(pipe[key])
+        : Boolean(DEFAULT_SETTINGS.inkPipeline?.[key]);
+    }
   }
 
   _setValue('baseJitterStrengthSlider',  s.baseJitterStrength != null ? s.baseJitterStrength : DEFAULT_SETTINGS.baseJitterStrength);
@@ -235,7 +239,7 @@ function _syncModalControlsFromSettings(s) {
   _syncDiagonalWobbleStrengthState(pipe.enableDiagonalWobbleFilter !== false);
   _setValue('legacySmoothingStrengthSlider', s.legacySmoothingStrength != null ? s.legacySmoothingStrength : DEFAULT_SETTINGS.legacySmoothingStrength);
   _syncLegacySmoothingStrengthState(pipe.enablePostSmoothing !== false);
-  _syncHoverPredictionState(pipe.enablePrediction !== false);
+  _syncHoverPredictionState(Boolean(pipe.enablePrediction));
 
   _setValue('curveInterpolationSelect',  s.curveInterpolation || 'catmull-rom');
   _setValue('curveTensionSlider',        Math.round((s.curveTension != null ? s.curveTension : 0.5) * 100));

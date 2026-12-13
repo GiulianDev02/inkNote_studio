@@ -26,7 +26,7 @@ export const DEFAULT_INK_PIPELINE_CONFIG = Object.freeze({
   enableTiltSmoothing: true,
 
   // Rendering live & finale
-  enablePrediction: true,
+  enablePrediction: false,
   enableHoverPrediction: true,
   enableSplineCurves: true,
 
@@ -50,7 +50,7 @@ export function normalizeInkPipelineConfig(raw) {
     enableDiagonalWobbleFilter: src.enableDiagonalWobbleFilter !== false,
     enablePressureSmoothing: src.enablePressureSmoothing !== false,
     enableTiltSmoothing: src.enableTiltSmoothing !== false,
-    enablePrediction: src.enablePrediction !== false,
+    enablePrediction: src.enablePrediction === true,
     enableHoverPrediction: src.enableHoverPrediction !== false,
     enableSplineCurves: src.enableSplineCurves !== false,
     enablePostSmoothing: src.enablePostSmoothing !== false,

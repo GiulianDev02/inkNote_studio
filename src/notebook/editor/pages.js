@@ -46,6 +46,8 @@ import { getVisiblePageCenterSearchData, invalidatePageLayoutCache } from './pag
 import { invalidateStrokeRect } from '../tools/pointer-utils.js';
 import { unpackStrokes } from '../../shared/persistence/serialization.js';
 import { attachLazyStrokes } from '../../shared/persistence/lazy-strokes.js';
+import { evictPageRenderCaches } from './page-memory.js';
+import { getInkPipelineConfig } from '../ink-engine/pipeline-config.js';
 
 let _resolutionRefreshTimer = null;
 let _resolutionRefreshRaf = null;
@@ -760,8 +762,12 @@ on('settings:changed', ({ changed } = {}) => {
     changed.includes('diagonalWobbleStrength') ||
     changed.includes('legacySmoothingStrength')
   ) {
+    const legacyOptOff = !getInkPipelineConfig().enablePostSmoothing;
     for (let i = 0; i < state.pages.length; i++) {
       invalidatePageTiles(state.pages[i]);
+      if (legacyOptOff) {
+        evictPageRenderCaches(state.pages[i]);
+      }
     }
     viewportCompositor.invalidateWorkerJobs();
     viewportCompositor.renderNow({ syncUncached: true });

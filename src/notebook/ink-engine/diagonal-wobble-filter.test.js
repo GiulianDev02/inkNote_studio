@@ -6,7 +6,8 @@ import {
   normalizeDiagonalWobbleStrength,
   createDiagonalWobbleLiveFilter,
   hasSlowDesktopPenDiagonal,
-  applyDiagonalWobblePostFilter
+  applyDiagonalWobblePostFilter,
+  releaseDiagonalWobbleScratch
 } from './diagonal-wobble-filter.js';
 
 function makeSlowDiagSawtooth(count = 28, step = 1.15, amp = 1.05, pointerType = 'pen') {
@@ -137,4 +138,15 @@ describe('ink-engine/diagonal-wobble-filter: independent hybrid MPP anti-wobble'
     assert.ok(meanErr(cleaned65) < meanErr(diagPts) * 0.75);
     assert.ok(meanErr(cleaned95) <= meanErr(cleaned65));
   });
+
+  it('handles oversized >9000-point strokes cleanly and trims/releases scratch buffers without retaining leaks', () => {
+    const hugePts = makeSlowDiagSawtooth(9200, 1.15, 1.0, 'pen');
+    assert.equal(hasSlowDesktopPenDiagonal(hugePts, 'desktop', { enableDiagonalWobbleFilter: true, diagonalWobbleStrength: 65 }), true);
+    const cleanedHuge = applyDiagonalWobblePostFilter(hugePts, 'desktop', { diagonalWobbleStrength: 65 });
+    assert.equal(cleanedHuge.length, hugePts.length);
+    releaseDiagonalWobbleScratch();
+    const followUp = applyDiagonalWobblePostFilter(makeSlowDiagSawtooth(24, 1.15, 1.0, 'pen'), 'desktop', { diagonalWobbleStrength: 65 });
+    assert.equal(followUp.length, 25);
+  });
 });
+

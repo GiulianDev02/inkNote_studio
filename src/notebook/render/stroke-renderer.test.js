@@ -827,4 +827,48 @@ describe('dynamic exit taper on fountain pen strokes', () => {
       'legacySmoothingStrength=35 must match exact 35% tool post-smoothing scale'
     );
   });
+
+  it('governs unbaked legacy strokes without saved smoothing 100% via legacySmoothingStrength, ignoring defaultSmoothing', () => {
+    const wavePts = [];
+    for (let i = 0; i <= 16; i++) {
+      wavePts.push({
+        x: 20 + i * 10,
+        y: 80 + Math.sin(i * 0.5) * 8 + (i > 0 && i < 16 ? (i % 2 === 0 ? 1.8 : -1.8) : 0),
+        pressure: 0.5,
+        tiltX: 0,
+        tiltY: 0,
+        speed: 1.5,
+        pointerType: 'pen',
+        timeStamp: 1000 + i * 16.67
+      });
+    }
+
+    const noSmoothingStroke = {
+      tool: 'pen',
+      size: 4,
+      points: wavePts.map((p) => ({ ...p }))
+    };
+
+    const resAt35 = computeFullStrokePointsAndWidths(noSmoothingStroke, 'desktop', 0.85, {
+      enablePostSmoothing: true,
+      legacySmoothingStrength: 35
+    });
+    assert.equal(resAt35.smoothness, 0.35);
+    assert.notEqual(resAt35.renderPts, noSmoothingStroke.points);
+
+    const resAt0 = computeFullStrokePointsAndWidths(noSmoothingStroke, 'desktop', 0.85, {
+      enablePostSmoothing: true,
+      legacySmoothingStrength: 0
+    });
+    assert.equal(resAt0.smoothness, 0);
+    assert.equal(resAt0.renderPts, noSmoothingStroke.points, 'legacySmoothingStrength=0 must keep raw points even with high defaultSmoothing');
+
+    const resDisabled = computeFullStrokePointsAndWidths(noSmoothingStroke, 'desktop', 0.85, {
+      enablePostSmoothing: false,
+      legacySmoothingStrength: 75
+    });
+    assert.equal(resDisabled.smoothness, 0);
+    assert.equal(resDisabled.renderPts, noSmoothingStroke.points);
+  });
 });
+

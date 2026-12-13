@@ -41,7 +41,9 @@ export function normalizeSmoothingAlgorithm(algo) {
   return DEFAULT_SMOOTHING_ALGORITHM;
 }
 
-let _gaussBufCap = 2048;
+const BASE_GAUSS_CAP = 2048;
+const MAX_RETAINED_GAUSS_CAP = 8192;
+let _gaussBufCap = BASE_GAUSS_CAP;
 let _gaussArc = new Float64Array(_gaussBufCap);
 let _gaussTime = new Float64Array(_gaussBufCap);
 let _gaussCell = new Float64Array(_gaussBufCap);
@@ -54,6 +56,20 @@ function _ensureGaussBuf(minCap) {
   _gaussTime = new Float64Array(nextCap);
   _gaussCell = new Float64Array(nextCap);
   _gaussBufCap = nextCap;
+}
+
+function _trimGaussBufIfOversized() {
+  if (_gaussBufCap > MAX_RETAINED_GAUSS_CAP) {
+    releasePostSmoothingScratch();
+  }
+}
+
+export function releasePostSmoothingScratch() {
+  if (_gaussBufCap === BASE_GAUSS_CAP) return;
+  _gaussBufCap = BASE_GAUSS_CAP;
+  _gaussArc = new Float64Array(BASE_GAUSS_CAP);
+  _gaussTime = new Float64Array(BASE_GAUSS_CAP);
+  _gaussCell = new Float64Array(BASE_GAUSS_CAP);
 }
 
 /**
@@ -76,209 +92,212 @@ export function buildGaussianSmoothedPoints(pts, smoothness, platform = null, op
   const isSmoothPressure = Boolean(profile && profile.rendering && profile.rendering.smoothPressurePass);
   const n = pts.length;
   _ensureGaussBuf(n);
+  try {
+    const passes = (s >= 0.78 || (isSmoothPressure && s >= 0.55)) ? 2 : 1;
+    const sigmaArc = (0.90 + Math.pow(s, 1.35) * 7.60) * relPhys * invCs;
+    const sigmaTimeMs = 1.8 + Math.pow(s, 1.45) * 15.2;
+    const blend = Math.min(0.82, 0.82 * Math.pow(s, 1.45));
+    const maxShift = (0.015 + Math.pow(s, 1.55) * 2.485) * relPhys * invCs;
+    const cornerCosLimit = 0.42 - Math.pow(s, 1.25) * 0.24;
+    const cornerMinFactor = 0.03 + Math.pow(s, 1.85) * 0.15;
+    const cornerSpan = 8.0 * relPhys * invCs;
+    const minCornerLeg = 5.0 * relPhys * invCs;
+    const cornerScaleDenom = 4.5 * relPhys * invCs;
 
-  const passes = (s >= 0.78 || (isSmoothPressure && s >= 0.55)) ? 2 : 1;
-  const sigmaArc = (0.90 + Math.pow(s, 1.35) * 7.60) * relPhys * invCs;
-  const sigmaTimeMs = 1.8 + Math.pow(s, 1.45) * 15.2;
-  const blend = Math.min(0.82, 0.82 * Math.pow(s, 1.45));
-  const maxShift = (0.015 + Math.pow(s, 1.55) * 2.485) * relPhys * invCs;
-  const cornerCosLimit = 0.42 - Math.pow(s, 1.25) * 0.24;
-  const cornerMinFactor = 0.03 + Math.pow(s, 1.85) * 0.15;
-  const cornerSpan = 8.0 * relPhys * invCs;
-  const minCornerLeg = 5.0 * relPhys * invCs;
-  const cornerScaleDenom = 4.5 * relPhys * invCs;
-
-  let hasTimestamps = true;
-  let prevTs = Number.isFinite(pts[0].timeStamp) && pts[0].timeStamp > 0 ? pts[0].timeStamp : 0;
-  if (prevTs <= 0) {
-    hasTimestamps = false;
-  } else {
-    _gaussTime[0] = 0;
-    for (let i = 1; i < n; i++) {
-      const ts = pts[i].timeStamp;
-      if (!Number.isFinite(ts) || ts <= prevTs) {
-        hasTimestamps = false;
-        break;
-      }
-      _gaussTime[i] = _gaussTime[i - 1] + (ts - prevTs);
-      prevTs = ts;
-    }
-  }
-
-  const inv2S2 = 0.5 / (sigmaArc * sigmaArc);
-  const inv2T2 = 0.5 / (sigmaTimeMs * sigmaTimeMs);
-  const cutoffArc = sigmaArc * 3.3;
-  const cutoffTime = sigmaTimeMs * 3.3;
-
-  let src = pts;
-  for (let pass = 0; pass < passes; pass++) {
-    _gaussArc[0] = 0;
-    for (let i = 1; i < n; i++) {
-      _gaussArc[i] = _gaussArc[i - 1] + Math.hypot(src[i].x - src[i - 1].x, src[i].y - src[i - 1].y);
-    }
-
-    if (hasTimestamps) {
-      const d0 = Math.hypot((_gaussArc[1] - _gaussArc[0]) / sigmaArc, (_gaussTime[1] - _gaussTime[0]) / sigmaTimeMs);
-      _gaussCell[0] = Math.max(0.15, 0.5 * d0);
-      const dN = Math.hypot((_gaussArc[n - 1] - _gaussArc[n - 2]) / sigmaArc, (_gaussTime[n - 1] - _gaussTime[n - 2]) / sigmaTimeMs);
-      _gaussCell[n - 1] = Math.max(0.15, 0.5 * dN);
-      for (let i = 1; i < n - 1; i++) {
-        const uLeft = Math.hypot((_gaussArc[i] - _gaussArc[i - 1]) / sigmaArc, (_gaussTime[i] - _gaussTime[i - 1]) / sigmaTimeMs);
-        const uRight = Math.hypot((_gaussArc[i + 1] - _gaussArc[i]) / sigmaArc, (_gaussTime[i + 1] - _gaussTime[i]) / sigmaTimeMs);
-        _gaussCell[i] = Math.max(0.15, 0.5 * (uLeft + uRight));
-      }
+    let hasTimestamps = true;
+    let prevTs = Number.isFinite(pts[0].timeStamp) && pts[0].timeStamp > 0 ? pts[0].timeStamp : 0;
+    if (prevTs <= 0) {
+      hasTimestamps = false;
     } else {
-      const minCell = 0.25 * invCs;
-      _gaussCell[0] = Math.max(minCell, 0.5 * (_gaussArc[1] - _gaussArc[0]));
-      _gaussCell[n - 1] = Math.max(minCell, 0.5 * (_gaussArc[n - 1] - _gaussArc[n - 2]));
-      for (let i = 1; i < n - 1; i++) {
-        _gaussCell[i] = Math.max(minCell, 0.5 * (_gaussArc[i + 1] - _gaussArc[i - 1]));
+      _gaussTime[0] = 0;
+      for (let i = 1; i < n; i++) {
+        const ts = pts[i].timeStamp;
+        if (!Number.isFinite(ts) || ts <= prevTs) {
+          hasTimestamps = false;
+          break;
+        }
+        _gaussTime[i] = _gaussTime[i - 1] + (ts - prevTs);
+        prevTs = ts;
       }
     }
 
-    const out = new Array(n);
-    out[0] = src[0];
-    out[n - 1] = src[n - 1];
-    for (let i = 1; i < n - 1; i++) {
-      const curr = src[i];
-      const arcI = _gaussArc[i];
-      const timeI = hasTimestamps ? _gaussTime[i] : 0;
+    const inv2S2 = 0.5 / (sigmaArc * sigmaArc);
+    const inv2T2 = 0.5 / (sigmaTimeMs * sigmaTimeMs);
+    const cutoffArc = sigmaArc * 3.3;
+    const cutoffTime = sigmaTimeMs * 3.3;
 
-      let backIdx = i - 1;
-      while (backIdx > 0 && (arcI - _gaussArc[backIdx]) < cornerSpan) backIdx--;
-      let fwdIdx = i + 1;
-      while (fwdIdx < n - 1 && (_gaussArc[fwdIdx] - arcI) < cornerSpan) fwdIdx++;
+    let src = pts;
+    for (let pass = 0; pass < passes; pass++) {
+      _gaussArc[0] = 0;
+      for (let i = 1; i < n; i++) {
+        _gaussArc[i] = _gaussArc[i - 1] + Math.hypot(src[i].x - src[i - 1].x, src[i].y - src[i - 1].y);
+      }
 
-      let localBlend = blend;
-      let cornerScale = 0;
-      const vx1 = curr.x - src[backIdx].x;
-      const vy1 = curr.y - src[backIdx].y;
-      const vx2 = src[fwdIdx].x - curr.x;
-      const vy2 = src[fwdIdx].y - curr.y;
-      const len1 = Math.hypot(vx1, vy1);
-      const len2 = Math.hypot(vx2, vy2);
-      const minLeg = Math.min(len1, len2);
-      if (minLeg > minCornerLeg) {
-        const cosAng = (vx1 * vx2 + vy1 * vy2) / (len1 * len2);
-        if (cosAng < cornerCosLimit) {
-          cornerScale = Math.min(1, (minLeg - minCornerLeg) / cornerScaleDenom);
-          const minTurnCos = Math.min(0.05, cornerCosLimit - 0.12);
-          const t = Math.max(0, Math.min(1, (cosAng - minTurnCos) / Math.max(0.05, cornerCosLimit - minTurnCos)));
-          const factor = cornerMinFactor + (1 - cornerMinFactor) * t;
-          localBlend *= 1 - (1 - factor) * cornerScale;
+      if (hasTimestamps) {
+        const d0 = Math.hypot((_gaussArc[1] - _gaussArc[0]) / sigmaArc, (_gaussTime[1] - _gaussTime[0]) / sigmaTimeMs);
+        _gaussCell[0] = Math.max(0.15, 0.5 * d0);
+        const dN = Math.hypot((_gaussArc[n - 1] - _gaussArc[n - 2]) / sigmaArc, (_gaussTime[n - 1] - _gaussTime[n - 2]) / sigmaTimeMs);
+        _gaussCell[n - 1] = Math.max(0.15, 0.5 * dN);
+        for (let i = 1; i < n - 1; i++) {
+          const uLeft = Math.hypot((_gaussArc[i] - _gaussArc[i - 1]) / sigmaArc, (_gaussTime[i] - _gaussTime[i - 1]) / sigmaTimeMs);
+          const uRight = Math.hypot((_gaussArc[i + 1] - _gaussArc[i]) / sigmaArc, (_gaussTime[i + 1] - _gaussTime[i]) / sigmaTimeMs);
+          _gaussCell[i] = Math.max(0.15, 0.5 * (uLeft + uRight));
+        }
+      } else {
+        const minCell = 0.25 * invCs;
+        _gaussCell[0] = Math.max(minCell, 0.5 * (_gaussArc[1] - _gaussArc[0]));
+        _gaussCell[n - 1] = Math.max(minCell, 0.5 * (_gaussArc[n - 1] - _gaussArc[n - 2]));
+        for (let i = 1; i < n - 1; i++) {
+          _gaussCell[i] = Math.max(minCell, 0.5 * (_gaussArc[i + 1] - _gaussArc[i - 1]));
         }
       }
 
-      let diagBoost = 0;
-      if (
-        diagWobbleEnabled &&
-        (curr.pointerType == null || curr.pointerType === 'pen') &&
-        cornerScale < 0.35
-      ) {
-        const cdx = src[fwdIdx].x - src[backIdx].x;
-        const cdy = src[fwdIdx].y - src[backIdx].y;
-        const cLenSq = cdx * cdx + cdy * cdy;
-        const minDiagSpan = 4.0 * relPhys * invCs;
-        if (cLenSq > minDiagSpan * minDiagSpan) {
-          const diagRatio = (2 * Math.abs(cdx * cdy)) / cLenSq;
-          if (diagRatio > 0.35) {
-            let chordSpeedPhysPxS = 60;
-            if (hasTimestamps) {
-              const chordDtMs = Math.max(1, _gaussTime[fwdIdx] - _gaussTime[backIdx]);
-              chordSpeedPhysPxS = ((Math.sqrt(cLenSq) * cs) / (chordDtMs * 0.001)) / relPhys;
-            } else if (Number.isFinite(curr.speed) && curr.speed > 0) {
-              chordSpeedPhysPxS = (curr.speed * cs * 60) / relPhys;
-            }
-            if (chordSpeedPhysPxS < 185) {
-              const diagWeight = Math.pow((diagRatio - 0.35) / 0.65, 1.15);
-              const speedWeight = clamp01(1 - Math.max(0, chordSpeedPhysPxS - 45) / 140);
-              const nonCorner = 1 - cornerScale / 0.35;
-              diagBoost = diagWeight * speedWeight * nonCorner;
+      const out = new Array(n);
+      out[0] = src[0];
+      out[n - 1] = src[n - 1];
+      for (let i = 1; i < n - 1; i++) {
+        const curr = src[i];
+        const arcI = _gaussArc[i];
+        const timeI = hasTimestamps ? _gaussTime[i] : 0;
+
+        let backIdx = i - 1;
+        while (backIdx > 0 && (arcI - _gaussArc[backIdx]) < cornerSpan) backIdx--;
+        let fwdIdx = i + 1;
+        while (fwdIdx < n - 1 && (_gaussArc[fwdIdx] - arcI) < cornerSpan) fwdIdx++;
+
+        let localBlend = blend;
+        let cornerScale = 0;
+        const vx1 = curr.x - src[backIdx].x;
+        const vy1 = curr.y - src[backIdx].y;
+        const vx2 = src[fwdIdx].x - curr.x;
+        const vy2 = src[fwdIdx].y - curr.y;
+        const len1 = Math.hypot(vx1, vy1);
+        const len2 = Math.hypot(vx2, vy2);
+        const minLeg = Math.min(len1, len2);
+        if (minLeg > minCornerLeg) {
+          const cosAng = (vx1 * vx2 + vy1 * vy2) / (len1 * len2);
+          if (cosAng < cornerCosLimit) {
+            cornerScale = Math.min(1, (minLeg - minCornerLeg) / cornerScaleDenom);
+            const minTurnCos = Math.min(0.05, cornerCosLimit - 0.12);
+            const t = Math.max(0, Math.min(1, (cosAng - minTurnCos) / Math.max(0.05, cornerCosLimit - minTurnCos)));
+            const factor = cornerMinFactor + (1 - cornerMinFactor) * t;
+            localBlend *= 1 - (1 - factor) * cornerScale;
+          }
+        }
+
+        let diagBoost = 0;
+        if (
+          diagWobbleEnabled &&
+          (curr.pointerType == null || curr.pointerType === 'pen') &&
+          cornerScale < 0.35
+        ) {
+          const cdx = src[fwdIdx].x - src[backIdx].x;
+          const cdy = src[fwdIdx].y - src[backIdx].y;
+          const cLenSq = cdx * cdx + cdy * cdy;
+          const minDiagSpan = 4.0 * relPhys * invCs;
+          if (cLenSq > minDiagSpan * minDiagSpan) {
+            const diagRatio = (2 * Math.abs(cdx * cdy)) / cLenSq;
+            if (diagRatio > 0.35) {
+              let chordSpeedPhysPxS = 60;
+              if (hasTimestamps) {
+                const chordDtMs = Math.max(1, _gaussTime[fwdIdx] - _gaussTime[backIdx]);
+                chordSpeedPhysPxS = ((Math.sqrt(cLenSq) * cs) / (chordDtMs * 0.001)) / relPhys;
+              } else if (Number.isFinite(curr.speed) && curr.speed > 0) {
+                chordSpeedPhysPxS = (curr.speed * cs * 60) / relPhys;
+              }
+              if (chordSpeedPhysPxS < 185) {
+                const diagWeight = Math.pow((diagRatio - 0.35) / 0.65, 1.15);
+                const speedWeight = clamp01(1 - Math.max(0, chordSpeedPhysPxS - 45) / 140);
+                const nonCorner = 1 - cornerScale / 0.35;
+                diagBoost = diagWeight * speedWeight * nonCorner;
+              }
             }
           }
         }
-      }
 
-      const effSigmaArc = diagBoost > 0 ? (sigmaArc + 2.4 * diagBoost * relPhys * invCs) : sigmaArc;
-      const effSigmaTime = diagBoost > 0 ? Math.max(sigmaTimeMs, 18.0 + 18.0 * diagBoost) : sigmaTimeMs;
-      const effInv2S2 = diagBoost > 0 ? (0.5 / (effSigmaArc * effSigmaArc)) : inv2S2;
-      const effInv2T2 = diagBoost > 0 ? (0.5 / (effSigmaTime * effSigmaTime)) : inv2T2;
-      const effCutoffArc = diagBoost > 0 ? (effSigmaArc * 3.3) : cutoffArc;
-      const effCutoffTime = diagBoost > 0 ? (effSigmaTime * 3.3) : cutoffTime;
+        const effSigmaArc = diagBoost > 0 ? (sigmaArc + 2.4 * diagBoost * relPhys * invCs) : sigmaArc;
+        const effSigmaTime = diagBoost > 0 ? Math.max(sigmaTimeMs, 18.0 + 18.0 * diagBoost) : sigmaTimeMs;
+        const effInv2S2 = diagBoost > 0 ? (0.5 / (effSigmaArc * effSigmaArc)) : inv2S2;
+        const effInv2T2 = diagBoost > 0 ? (0.5 / (effSigmaTime * effSigmaTime)) : inv2T2;
+        const effCutoffArc = diagBoost > 0 ? (effSigmaArc * 3.3) : cutoffArc;
+        const effCutoffTime = diagBoost > 0 ? (effSigmaTime * 3.3) : cutoffTime;
 
-      const wCenter = _gaussCell[i];
-      let sumW = wCenter;
-      let sumX = curr.x * wCenter;
-      let sumY = curr.y * wCenter;
+        const wCenter = _gaussCell[i];
+        let sumW = wCenter;
+        let sumX = curr.x * wCenter;
+        let sumY = curr.y * wCenter;
 
-      const currPenPressure = curr.pointerType === 'pen' && Number.isFinite(curr.pressure);
-      let sumPW = currPenPressure ? wCenter : 0;
-      let sumP = currPenPressure ? curr.pressure * wCenter : 0;
+        const currPenPressure = curr.pointerType === 'pen' && Number.isFinite(curr.pressure);
+        let sumPW = currPenPressure ? wCenter : 0;
+        let sumP = currPenPressure ? curr.pressure * wCenter : 0;
 
-      for (let j = i - 1; j >= 0; j--) {
-        const ds = arcI - _gaussArc[j];
-        if (ds > effCutoffArc) break;
-        const dt = hasTimestamps ? (timeI - _gaussTime[j]) : 0;
-        if (hasTimestamps && dt > effCutoffTime) break;
-        const w = Math.exp(-(ds * ds * effInv2S2 + dt * dt * effInv2T2)) * _gaussCell[j];
-        const pj = src[j];
-        sumW += w;
-        sumX += pj.x * w;
-        sumY += pj.y * w;
-        if (currPenPressure && Number.isFinite(pj.pressure)) {
-          sumPW += w;
-          sumP += pj.pressure * w;
+        for (let j = i - 1; j >= 0; j--) {
+          const ds = arcI - _gaussArc[j];
+          if (ds > effCutoffArc) break;
+          const dt = hasTimestamps ? (timeI - _gaussTime[j]) : 0;
+          if (hasTimestamps && dt > effCutoffTime) break;
+          const w = Math.exp(-(ds * ds * effInv2S2 + dt * dt * effInv2T2)) * _gaussCell[j];
+          const pj = src[j];
+          sumW += w;
+          sumX += pj.x * w;
+          sumY += pj.y * w;
+          if (currPenPressure && Number.isFinite(pj.pressure)) {
+            sumPW += w;
+            sumP += pj.pressure * w;
+          }
         }
-      }
 
-      for (let j = i + 1; j < n; j++) {
-        const ds = _gaussArc[j] - arcI;
-        if (ds > effCutoffArc) break;
-        const dt = hasTimestamps ? (_gaussTime[j] - timeI) : 0;
-        if (hasTimestamps && dt > effCutoffTime) break;
-        const w = Math.exp(-(ds * ds * effInv2S2 + dt * dt * effInv2T2)) * _gaussCell[j];
-        const pj = src[j];
-        sumW += w;
-        sumX += pj.x * w;
-        sumY += pj.y * w;
-        if (currPenPressure && Number.isFinite(pj.pressure)) {
-          sumPW += w;
-          sumP += pj.pressure * w;
+        for (let j = i + 1; j < n; j++) {
+          const ds = _gaussArc[j] - arcI;
+          if (ds > effCutoffArc) break;
+          const dt = hasTimestamps ? (_gaussTime[j] - timeI) : 0;
+          if (hasTimestamps && dt > effCutoffTime) break;
+          const w = Math.exp(-(ds * ds * effInv2S2 + dt * dt * effInv2T2)) * _gaussCell[j];
+          const pj = src[j];
+          sumW += w;
+          sumX += pj.x * w;
+          sumY += pj.y * w;
+          if (currPenPressure && Number.isFinite(pj.pressure)) {
+            sumPW += w;
+            sumP += pj.pressure * w;
+          }
         }
+
+        const gx = sumX / sumW;
+        const gy = sumY / sumW;
+
+        const effBlend = diagBoost > 0 ? Math.min(0.90, localBlend + 0.28 * diagBoost) : localBlend;
+        const effMaxShift = diagBoost > 0 ? (maxShift + 0.65 * diagBoost * Math.min(1, s / 0.12) * relPhys * invCs) : maxShift;
+
+        const shiftX = (gx - curr.x) * effBlend;
+        const shiftY = (gy - curr.y) * effBlend;
+        const mag = Math.hypot(shiftX, shiftY);
+        const scale = mag > effMaxShift ? (effMaxShift / mag) : 1;
+
+        let outPressure = curr.pressure;
+        if (currPenPressure && sumPW > 0) {
+          const gp = sumP / sumPW;
+          const pWeight = isSmoothPressure ? Math.max(0.55, localBlend * 0.72) : (localBlend * 0.16);
+          outPressure = curr.pressure + (gp - curr.pressure) * pWeight;
+        }
+
+        out[i] = {
+          x: curr.x + shiftX * scale,
+          y: curr.y + shiftY * scale,
+          pressure: outPressure,
+          tiltX: curr.tiltX,
+          tiltY: curr.tiltY,
+          speed: curr.speed,
+          pointerType: curr.pointerType,
+          timeStamp: curr.timeStamp
+        };
       }
-
-      const gx = sumX / sumW;
-      const gy = sumY / sumW;
-
-      const effBlend = diagBoost > 0 ? Math.min(0.90, localBlend + 0.28 * diagBoost) : localBlend;
-      const effMaxShift = diagBoost > 0 ? (maxShift + 0.65 * diagBoost * Math.min(1, s / 0.12) * relPhys * invCs) : maxShift;
-
-      const shiftX = (gx - curr.x) * effBlend;
-      const shiftY = (gy - curr.y) * effBlend;
-      const mag = Math.hypot(shiftX, shiftY);
-      const scale = mag > effMaxShift ? (effMaxShift / mag) : 1;
-
-      let outPressure = curr.pressure;
-      if (currPenPressure && sumPW > 0) {
-        const gp = sumP / sumPW;
-        const pWeight = isSmoothPressure ? Math.max(0.55, localBlend * 0.72) : (localBlend * 0.16);
-        outPressure = curr.pressure + (gp - curr.pressure) * pWeight;
-      }
-
-      out[i] = {
-        x: curr.x + shiftX * scale,
-        y: curr.y + shiftY * scale,
-        pressure: outPressure,
-        tiltX: curr.tiltX,
-        tiltY: curr.tiltY,
-        speed: curr.speed,
-        pointerType: curr.pointerType,
-        timeStamp: curr.timeStamp
-      };
+      src = out;
     }
-    src = out;
+    return src;
+  } finally {
+    _trimGaussBufIfOversized();
   }
-  return src;
 }
 
 

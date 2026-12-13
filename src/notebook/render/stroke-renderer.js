@@ -491,7 +491,7 @@ function _ensureLiveBaseWidths(stroke, baseSize, inkParams, captureScale = 1.0, 
 export function computeFullStrokePointsAndWidths(
   stroke,
   platformFamily = state.platform?.family,
-  defaultSmoothing = state.smoothing,
+  _defaultSmoothing = state.smoothing,
   opts = null
 ) {
   const pts = stroke?.points || [];
@@ -504,7 +504,8 @@ export function computeFullStrokePointsAndWidths(
   const minRenderWidth = profile.pressure.minRenderWidthPx * minFloorScale;
   const rawNibSpan = profile.rendering.nibTangentMinSpanPx || 0;
   const nibMinSpan = rawNibSpan > 0 ? (rawNibSpan / Math.max(0.35, captureScale)) : 0;
-  const toolSmoothness = (stroke && Number.isFinite(stroke.smoothing)) ? stroke.smoothing : defaultSmoothing;
+  const hasSavedSmoothing = Boolean(stroke && Number.isFinite(stroke.smoothing));
+  const toolSmoothness = hasSavedSmoothing ? stroke.smoothing : 0;
   const defaultAlgo = normalizeSmoothingAlgorithm(
     opts?.defaultSmoothingAlgorithm || state.smoothingAlgorithm || DEFAULT_SMOOTHING_ALGORITHM
   );
@@ -531,8 +532,10 @@ export function computeFullStrokePointsAndWidths(
     : 0;
   const isUnbakedLegacy = Boolean(stroke && stroke.postBaked !== true && !stroke.isShape);
   const applyLegacyOpt = Boolean(enablePostSmoothing && isUnbakedLegacy);
-  const smoothness = (applyLegacyOpt && legacyStrengthPct > 0)
-    ? Math.max(Number.isFinite(toolSmoothness) ? toolSmoothness : 0, legacyStrengthPct / 100)
+  const smoothness = applyLegacyOpt
+    ? (hasSavedSmoothing
+        ? (legacyStrengthPct > 0 ? Math.max(toolSmoothness, legacyStrengthPct / 100) : toolSmoothness)
+        : (legacyStrengthPct / 100))
     : toolSmoothness;
   const physicalDensityRatio = opts?.physicalDensityRatio ?? state.platform?.physicalDensityRatio ?? null;
   const skipPostSmooth = Boolean(

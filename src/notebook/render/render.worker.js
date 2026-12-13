@@ -8,7 +8,12 @@
  */
 
 import { renderTileLayersToSurfaces, decodeTileBatchStrokes } from '../ink-engine/tile-renderer.js';
-import { computePostSmoothedPoints, normalizeSmoothingAlgorithm } from '../tools/filters/post-smoothing.js';
+import {
+  computePostSmoothedPoints,
+  normalizeSmoothingAlgorithm,
+  releasePostSmoothingScratch
+} from '../tools/filters/post-smoothing.js';
+import { releaseDiagonalWobbleScratch } from '../ink-engine/diagonal-wobble-filter.js';
 import {
   releaseCanvasSurface,
   canvasSurfaceToWebpBlob,
@@ -56,6 +61,8 @@ function _releaseWorkerScratchSurfaces() {
   releaseHighlighterLayerSurface();
   releaseStrokeScratchSurface();
   releasePencilGrainCaches();
+  releasePostSmoothingScratch();
+  releaseDiagonalWobbleScratch();
 }
 
 function _ensureOffscreenSurface(current, w, h) {

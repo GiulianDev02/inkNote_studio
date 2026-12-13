@@ -138,3 +138,40 @@ test('computeStrokePdfVector applies legacySmoothingStrength to unbaked legacy s
   assert.notEqual(vecLegacyOn.svgPath, vecLegacyOff.svgPath, 'legacy stroke PDF vector should be smoothed when enablePostSmoothing is enabled');
   assert.equal(vecBakedOn.svgPath, vecLegacyOff.svgPath, 'postBaked stroke PDF vector must remain untouched by legacySmoothingStrength');
 });
+
+test('computeStrokePdfVector ignores defaultSmoothing on unbaked legacy strokes without saved smoothing and obeys legacySmoothingStrength', () => {
+  const zigzagPts = Array.from({ length: 14 }, (_, i) => ({
+    x: 40 + i * 12,
+    y: 100 + (i > 0 && i < 13 ? (i % 2 === 0 ? 2.5 : -2.5) : 0),
+    pressure: 0.5,
+    pointerType: 'pen',
+    timeStamp: 1000 + i * 16.67
+  }));
+
+  const noSmoothingLegacy = {
+    tool: 'pen',
+    color: '#000000',
+    size: 4,
+    points: zigzagPts.map((p) => ({ ...p }))
+  };
+
+  const vecOff = computeStrokePdfVector(noSmoothingLegacy, {
+    inkPipeline: { enablePostSmoothing: false },
+    defaultSmoothing: 0.85,
+    legacySmoothingStrength: 35
+  });
+  const vecZero = computeStrokePdfVector(noSmoothingLegacy, {
+    inkPipeline: { enablePostSmoothing: true },
+    defaultSmoothing: 0.85,
+    legacySmoothingStrength: 0
+  });
+  const vec35 = computeStrokePdfVector(noSmoothingLegacy, {
+    inkPipeline: { enablePostSmoothing: true },
+    defaultSmoothing: 0.85,
+    legacySmoothingStrength: 35
+  });
+
+  assert.equal(vecZero.svgPath, vecOff.svgPath, 'legacySmoothingStrength=0 must not fall back to defaultSmoothing=0.85');
+  assert.notEqual(vec35.svgPath, vecZero.svgPath, 'legacySmoothingStrength=35 must smooth legacy stroke without saved smoothing');
+});
+
