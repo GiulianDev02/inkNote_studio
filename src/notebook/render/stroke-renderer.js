@@ -20,6 +20,7 @@ import {
   normalizeSmoothingAlgorithm,
   DEFAULT_SMOOTHING_ALGORITHM
 } from '../tools/filters/post-smoothing.js';
+import { normalizeDiagonalWobbleStrength } from '../ink-engine/diagonal-wobble-filter.js';
 import { buildLiveOverlayDisplayPoints } from './live-overlay-filter.js';
 import { getInkPipelineConfig } from '../ink-engine/pipeline-config.js';
 import { state } from '../../shared/core/state.js';
@@ -503,7 +504,7 @@ export function computeFullStrokePointsAndWidths(
   const minRenderWidth = profile.pressure.minRenderWidthPx * minFloorScale;
   const rawNibSpan = profile.rendering.nibTangentMinSpanPx || 0;
   const nibMinSpan = rawNibSpan > 0 ? (rawNibSpan / Math.max(0.35, captureScale)) : 0;
-  const smoothness = (stroke && Number.isFinite(stroke.smoothing)) ? stroke.smoothing : defaultSmoothing;
+  const toolSmoothness = (stroke && Number.isFinite(stroke.smoothing)) ? stroke.smoothing : defaultSmoothing;
   const defaultAlgo = normalizeSmoothingAlgorithm(
     opts?.defaultSmoothingAlgorithm || state.smoothingAlgorithm || DEFAULT_SMOOTHING_ALGORITHM
   );
@@ -512,15 +513,40 @@ export function computeFullStrokePointsAndWidths(
   const enablePostSmoothing = opts?.enablePostSmoothing != null
     ? Boolean(opts.enablePostSmoothing)
     : pipeCfg.enablePostSmoothing;
+  const enableZoomOutPostSmoothing = opts?.enableZoomOutPostSmoothing != null
+    ? Boolean(opts.enableZoomOutPostSmoothing)
+    : pipeCfg.enableZoomOutPostSmoothing !== false;
   const enableDiagonalWobbleFilter = opts?.enableDiagonalWobbleFilter != null
     ? Boolean(opts.enableDiagonalWobbleFilter)
     : pipeCfg.enableDiagonalWobbleFilter !== false;
+  const rawDiagStrength = opts?.diagonalWobbleStrength !== undefined
+    ? opts.diagonalWobbleStrength
+    : state.settings?.diagonalWobbleStrength;
+  const diagonalWobbleStrength = normalizeDiagonalWobbleStrength(rawDiagStrength);
+  const rawLegacyStrength = opts?.legacySmoothingStrength !== undefined
+    ? opts.legacySmoothingStrength
+    : state.settings?.legacySmoothingStrength;
+  const legacyStrengthPct = (typeof rawLegacyStrength === 'number' && Number.isFinite(rawLegacyStrength))
+    ? Math.max(0, Math.min(100, Math.round(rawLegacyStrength)))
+    : 0;
+  const isUnbakedLegacy = Boolean(stroke && stroke.postBaked !== true && !stroke.isShape);
+  const applyLegacyOpt = Boolean(enablePostSmoothing && isUnbakedLegacy);
+  const smoothness = (applyLegacyOpt && legacyStrengthPct > 0)
+    ? Math.max(Number.isFinite(toolSmoothness) ? toolSmoothness : 0, legacyStrengthPct / 100)
+    : toolSmoothness;
   const physicalDensityRatio = opts?.physicalDensityRatio ?? state.platform?.physicalDensityRatio ?? null;
-  const skipPostSmooth = Boolean(opts?.skipPostSmooth || stroke?._postSmoothPending || !enablePostSmoothing);
+  const skipPostSmooth = Boolean(
+    opts?.skipPostSmooth ||
+    stroke?._postSmoothPending ||
+    stroke?.postBaked === true ||
+    !enablePostSmoothing
+  );
   const renderPts = skipPostSmooth
     ? pts
     : getPostSmoothedStrokePoints(stroke, smoothness, resolvedPlatform, algo, {
         enableDiagonalWobbleFilter,
+        diagonalWobbleStrength,
+        enableZoomOutPostSmoothing,
         physicalDensityRatio
       });
   const rn = renderPts.length;
@@ -528,11 +554,14 @@ export function computeFullStrokePointsAndWidths(
   const inkParams = stroke.inkParams || LEGACY_PRESSURE_PARAMS;
 
   const smoothKey = Math.round((Number.isFinite(smoothness) ? smoothness : 0) * 100);
-  const dwKey = enableDiagonalWobbleFilter ? 1 : 0;
+  const dwKey = enableDiagonalWobbleFilter ? diagonalWobbleStrength : -1;
+  const zoKey = enableZoomOutPostSmoothing ? 1 : 0;
+  const legKey = applyLegacyOpt ? legacyStrengthPct : 0;
+  const pbKey = stroke?.postBaked === true ? 1 : 0;
   const prKey = Math.round((Number.isFinite(physicalDensityRatio) ? physicalDensityRatio : 1) * 100);
   const csKey = Math.round(captureScale * 100);
   const wsKey = Math.round(widthScale * 10000);
-  const vecKey = `${resolvedPlatform}|${smoothKey}|${algo}|${skipPostSmooth ? 1 : 0}|${dwKey}|${prKey}|${csKey}|${wsKey}|${stroke.tool}|${stroke.size}|${pts.length}|${rn}`;
+  const vecKey = `${resolvedPlatform}|${smoothKey}|${algo}|${skipPostSmooth ? 1 : 0}|${dwKey}|${zoKey}|${legKey}|${pbKey}|${prKey}|${csKey}|${wsKey}|${stroke.tool}|${stroke.size}|${pts.length}|${rn}`;
   const cachedVec = stroke?._renderVectorsCache;
   if (
     cachedVec &&
@@ -1092,7 +1121,7 @@ export function drawIncrementalBatch(ctx, stroke, fromIdx, dpr = 1, offsetX = 0,
     captureScale,
     platformFamily: profile.family,
     physicalDensityRatio: state.platform?.physicalDensityRatio ?? null,
-    enablePostSmoothing: pipeCfg.enablePostSmoothing
+    enableZoomOutPostSmoothing: pipeCfg.enableZoomOutPostSmoothing !== false
   });
 
   if (stroke.tool === 'pencil') {

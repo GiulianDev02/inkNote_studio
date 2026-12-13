@@ -318,6 +318,8 @@ export async function buildPdfDocumentCore(payload, onProgress = null) {
     physicalDensityRatio = null,
     defaultSmoothing = 0.5,
     inkPipeline = null,
+    diagonalWobbleStrength = 65,
+    legacySmoothingStrength = 35,
     caps = null
   } = payload || {};
 
@@ -387,7 +389,16 @@ export async function buildPdfDocumentCore(payload, onProgress = null) {
         platformFamily,
         physicalDensityRatio,
         defaultSmoothing,
-        ...(inkPipeline ? { inkPipeline } : {}),
+        diagonalWobbleStrength,
+        legacySmoothingStrength,
+        ...(inkPipeline
+          ? {
+              enableSplineCurves: inkPipeline.enableSplineCurves !== false,
+              enablePostSmoothing: inkPipeline.enablePostSmoothing !== false,
+              enableZoomOutPostSmoothing: inkPipeline.enableZoomOutPostSmoothing !== false,
+              enableDiagonalWobbleFilter: inkPipeline.enableDiagonalWobbleFilter !== false
+            }
+          : {}),
         caps
       }
     });
@@ -434,6 +445,8 @@ export async function buildPdfDocumentCore(payload, onProgress = null) {
             physicalDensityRatio,
             defaultSmoothing,
             inkPipeline,
+            diagonalWobbleStrength,
+            legacySmoothingStrength,
             caps
           });
           if (!vec) continue;

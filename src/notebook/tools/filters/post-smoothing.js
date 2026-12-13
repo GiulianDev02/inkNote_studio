@@ -16,9 +16,23 @@
 import { clamp, clamp01 } from '../../../shared/core/helpers.js';
 import { getDeviceProfile, resolveRelativePhysicalDensity } from '../../platform/profiles/index.js';
 import { setNonEnumerable } from '../../render/stroke-geometry.js';
+import {
+  hasSlowDesktopPenDiagonal,
+  applyDiagonalWobblePostFilter,
+  DEFAULT_DIAGONAL_WOBBLE_STRENGTH,
+  normalizeDiagonalWobbleStrength
+} from '../../ink-engine/diagonal-wobble-filter.js';
 
 export const SMOOTHING_ALGORITHMS = Object.freeze(['auto', 'hybrid', 'polynomial']);
 export const DEFAULT_SMOOTHING_ALGORITHM = 'auto';
+export const DEFAULT_LEGACY_SMOOTHING_STRENGTH = 35;
+
+export function normalizeLegacySmoothingStrength(value) {
+  if (typeof value !== 'number' || !Number.isFinite(value)) {
+    return DEFAULT_LEGACY_SMOOTHING_STRENGTH;
+  }
+  return clamp(Math.round(value), 0, 100);
+}
 
 export function normalizeSmoothingAlgorithm(algo) {
   if (algo === 'auto') return 'auto';
@@ -897,12 +911,14 @@ function _sampleCubicBezierChains(origPts, origArc, curves, captureScale = 1.0) 
 export function fitHybridGoodNotesStroke(pts, smoothness, platform = null, captureScale = 1.0, opts = null) {
   if (!Array.isArray(pts) || pts.length < 4) return pts;
   const cs = (Number.isFinite(captureScale) && captureScale > 0) ? captureScale : 1.0;
-  const zoomOutSeverity = cs < 0.90 ? clamp01((0.90 - cs) / 0.45) : 0;
+  const enableZoomOutPostSmoothing = opts?.enableZoomOutPostSmoothing !== false;
+  const zoomOutSeverity = (enableZoomOutPostSmoothing && cs < 0.90) ? clamp01((0.90 - cs) / 0.45) : 0;
   const rawS = clamp01(smoothness == null ? 0 : smoothness);
-  const zoomOutFloorS = zoomOutSeverity > 0 ? (0.36 * zoomOutSeverity) : 0;
+  const zoomOutFloorS = zoomOutSeverity > 0 ? (0.35 * zoomOutSeverity) : 0;
   const s = Math.max(rawS, zoomOutFloorS);
   if (s <= 0.005) return pts;
 
+  const isZoomOutActive = zoomOutSeverity > 0;
   const platFamily = platform ? getDeviceProfile(platform).family : 'desktop';
   const relPhys = resolveRelativePhysicalDensity(platFamily, opts?.physicalDensityRatio ?? null);
   const csClamped = clamp(cs, 0.35, 4.5);
@@ -919,7 +935,7 @@ export function fitHybridGoodNotesStroke(pts, smoothness, platform = null, captu
     : invCs;
 
   let tinyStrokeGuard = 1.0;
-  if (cs < 0.90) {
+  if (isZoomOutActive) {
     let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
     for (let i = 0; i < pts.length; i++) {
       const p = pts[i];
@@ -938,7 +954,7 @@ export function fitHybridGoodNotesStroke(pts, smoothness, platform = null, captu
   const speedFactor = meanSpeed == null ? 1.0 : (meanSpeed < 1.1 ? 1.15 : (meanSpeed > 3.0 ? 0.85 : 1.0));
 
   const zoomOutPreFloor = zoomOutSeverity > 0 ? ((0.35 + 0.25 * zoomOutSeverity) * tinyStrokeGuard) : 0;
-  const preSmoothCap = cs < 0.90 ? (0.34 + 0.34 * zoomOutSeverity * tinyStrokeGuard) : 0.34;
+  const preSmoothCap = isZoomOutActive ? (0.34 + 0.34 * zoomOutSeverity * tinyStrokeGuard) : 0.34;
   const preSmoothLevel = clamp(
     Math.max(
       Math.pow(s, 1.15) * 0.64 * speedFactor * (cs < 1.0 ? zoomOutBoost : 1.0) * tinyStrokeGuard,
@@ -948,18 +964,18 @@ export function fitHybridGoodNotesStroke(pts, smoothness, platform = null, captu
     preSmoothCap
   );
   let denoisedPts = buildGaussianSmoothedPoints(pts, preSmoothLevel, platform, gaussOpts);
-  if (cs < 0.88 && denoisedPts.length >= 6) {
+  if (enableZoomOutPostSmoothing && cs < 0.88 && denoisedPts.length >= 6) {
     denoisedPts = buildGaussianSmoothedPoints(denoisedPts, clamp(preSmoothLevel * 0.78, 0.08, 0.46), platform, gaussOpts);
   }
   const invDensify = 1 / Math.max(1.0, csClamped);
-  const densifyStepPx = cs < 0.90
+  const densifyStepPx = isZoomOutActive
     ? clamp(9 / Math.pow(zoomOutBoost, 0.5), 5.0, 9.0) * relPhys
     : 9 * relPhys * invDensify;
   const prePts = _densifySparseSegments(denoisedPts, densifyStepPx, csClamped, relPhys);
   const preArc = _computeCumArc(prePts);
 
   const cornerCos = 0.28 - Math.pow(s, 1.25) * 0.22;
-  const cornerMinLeg = 6.5 * (cs < 0.90 ? Math.min(zoomOutBoost, 1.85) : zoomOutBoost) * relPhys;
+  const cornerMinLeg = 6.5 * (isZoomOutActive ? Math.min(zoomOutBoost, 1.85) : zoomOutBoost) * relPhys;
   const corners = _findCornerIndices(prePts, preArc, cornerCos, cornerMinLeg);
   const boundaries = [0, ...corners, prePts.length - 1];
 
@@ -1132,12 +1148,14 @@ function _fitPolyRecursive(pts, arc, first, last, deg, maxErrThreshold, outSpans
 export function fitPolynomialStroke(pts, smoothness, captureScale = 1.0, platform = null, opts = null) {
   if (!Array.isArray(pts) || pts.length < 4) return pts;
   const cs = (Number.isFinite(captureScale) && captureScale > 0) ? captureScale : 1.0;
-  const zoomOutSeverity = cs < 0.90 ? clamp01((0.90 - cs) / 0.45) : 0;
+  const enableZoomOutPostSmoothing = opts?.enableZoomOutPostSmoothing !== false;
+  const zoomOutSeverity = (enableZoomOutPostSmoothing && cs < 0.90) ? clamp01((0.90 - cs) / 0.45) : 0;
   const rawS = clamp01(smoothness == null ? 0 : smoothness);
-  const zoomOutFloorS = zoomOutSeverity > 0 ? (0.36 * zoomOutSeverity) : 0;
+  const zoomOutFloorS = zoomOutSeverity > 0 ? (0.35 * zoomOutSeverity) : 0;
   const s = Math.max(rawS, zoomOutFloorS);
   if (s <= 0.005) return pts;
 
+  const isZoomOutActive = zoomOutSeverity > 0;
   const platFamily = platform ? getDeviceProfile(platform).family : 'desktop';
   const relPhys = resolveRelativePhysicalDensity(platFamily, opts?.physicalDensityRatio ?? null);
   const csClamped = clamp(cs, 0.35, 4.5);
@@ -1155,7 +1173,7 @@ export function fitPolynomialStroke(pts, smoothness, captureScale = 1.0, platfor
   const meanSpeed = _computeMeanSpeed(pts, cs, relPhys);
   const speedFactor = (meanSpeed != null && meanSpeed < 1.1) ? 1.16 : 1.0;
   const zoomOutPreFloor = zoomOutSeverity > 0 ? (0.35 + 0.25 * zoomOutSeverity) : 0;
-  const preSmoothCap = cs < 0.90 ? (0.34 + 0.34 * zoomOutSeverity) : 0.34;
+  const preSmoothCap = isZoomOutActive ? (0.34 + 0.34 * zoomOutSeverity) : 0.34;
   const preSmooth = clamp(
     Math.max(
       Math.pow(s, 1.15) * 0.60 * speedFactor * (cs < 1.0 ? zoomOutBoost : 1.0),
@@ -1165,11 +1183,11 @@ export function fitPolynomialStroke(pts, smoothness, captureScale = 1.0, platfor
     preSmoothCap
   );
   let denoisedPts = buildGaussianSmoothedPoints(pts, preSmooth, platform, gaussOpts);
-  if (cs < 0.88 && denoisedPts.length >= 6) {
+  if (enableZoomOutPostSmoothing && cs < 0.88 && denoisedPts.length >= 6) {
     denoisedPts = buildGaussianSmoothedPoints(denoisedPts, clamp(preSmooth * 0.78, 0.08, 0.46), platform, gaussOpts);
   }
   const invDensify = 1 / Math.max(1.0, csClamped);
-  const densifyStepPx = cs < 0.90
+  const densifyStepPx = isZoomOutActive
     ? clamp(10 / Math.pow(zoomOutBoost, 0.5), 5.5, 10.0) * relPhys
     : 10 * relPhys * invDensify;
   const workPts = _densifySparseSegments(denoisedPts, densifyStepPx, csClamped, relPhys);
@@ -1180,7 +1198,7 @@ export function fitPolynomialStroke(pts, smoothness, captureScale = 1.0, platfor
   const maxErrThreshold = Math.max(0.04 + Math.pow(s, 1.75) * 8.96, zoomOutErrFloor) * zoomOutBoost * relPhys;
 
   const cornerCos = 0.20 - Math.pow(s, 1.25) * 0.54;
-  const cornerMinLeg = 7.0 * (cs < 0.90 ? Math.min(zoomOutBoost, 1.90) : zoomOutBoost) * relPhys;
+  const cornerMinLeg = 7.0 * (isZoomOutActive ? Math.min(zoomOutBoost, 1.90) : zoomOutBoost) * relPhys;
   const corners = _findCornerIndices(workPts, arc, cornerCos, cornerMinLeg);
   const boundaries = [0, ...corners, workPts.length - 1];
 
@@ -1265,256 +1283,13 @@ export function fitPolynomialStroke(pts, smoothness, captureScale = 1.0, platfor
 
 // ============================================================
 // PASSATA CHIRURGICA DIAGONALE A SMOOTHNESS 0 (MPP / N-trig)
+// Delega al modulo dedicato `diagonal-wobble-filter.js`.
 // ============================================================
 
-export function hasSlowDesktopPenDiagonal(pts, platform = null, opts = null) {
-  if (opts && opts.enableDiagonalWobbleFilter === false) return false;
-  const profile = platform ? getDeviceProfile(platform) : null;
-  const platFamily = profile ? profile.family : (platform || 'desktop');
-  if (platFamily !== 'desktop') return false;
-  if (!Array.isArray(pts) || pts.length < 5) return false;
-  if (pts[0]?.pointerType !== 'pen') return false;
-
-  const relPhys = resolveRelativePhysicalDensity(platFamily, opts?.physicalDensityRatio ?? null);
-  const cs = clamp(opts?.captureScale || 1.0, 0.35, 4.5);
-  const invCs = 1 / cs;
-  const n = pts.length;
-  const minDiagSpan = 4.0 * relPhys * invCs;
-  const minDiagSpanSq = minDiagSpan * minDiagSpan;
-  const arc = new Float64Array(n);
-  for (let i = 1; i < n; i++) {
-    arc[i] = arc[i - 1] + Math.hypot(pts[i].x - pts[i - 1].x, pts[i].y - pts[i - 1].y);
-  }
-  const cornerSpan = 8.0 * relPhys * invCs;
-  const minCornerLeg = 5.0 * relPhys * invCs;
-
-  for (let i = 1; i < n - 1; i++) {
-    const curr = pts[i];
-    if (curr.pointerType != null && curr.pointerType !== 'pen') continue;
-    let backIdx = i - 1;
-    while (backIdx > 0 && (arc[i] - arc[backIdx]) < cornerSpan) backIdx--;
-    let fwdIdx = i + 1;
-    while (fwdIdx < n - 1 && (arc[fwdIdx] - arc[i]) < cornerSpan) fwdIdx++;
-
-    const vx1 = curr.x - pts[backIdx].x;
-    const vy1 = curr.y - pts[backIdx].y;
-    const vx2 = pts[fwdIdx].x - curr.x;
-    const vy2 = pts[fwdIdx].y - curr.y;
-    const len1 = Math.hypot(vx1, vy1);
-    const len2 = Math.hypot(vx2, vy2);
-    if (Math.min(len1, len2) > minCornerLeg) {
-      const cosAng = (vx1 * vx2 + vy1 * vy2) / (len1 * len2);
-      if (cosAng < 0.35) continue;
-    }
-
-    const cdx = pts[fwdIdx].x - pts[backIdx].x;
-    const cdy = pts[fwdIdx].y - pts[backIdx].y;
-    const cLenSq = cdx * cdx + cdy * cdy;
-    if (cLenSq <= minDiagSpanSq) continue;
-    const diagRatio = (2 * Math.abs(cdx * cdy)) / cLenSq;
-    if (diagRatio <= 0.35) continue;
-
-    let chordSpeedPhysPxS = 60;
-    const t0 = pts[backIdx].timeStamp;
-    const t1 = pts[fwdIdx].timeStamp;
-    if (Number.isFinite(t0) && t0 > 0 && Number.isFinite(t1) && t1 > t0) {
-      chordSpeedPhysPxS = ((Math.sqrt(cLenSq) * cs) / ((t1 - t0) * 0.001)) / relPhys;
-    } else if (Number.isFinite(curr.speed) && curr.speed > 0) {
-      chordSpeedPhysPxS = (curr.speed * cs * 60) / relPhys;
-    }
-    if (chordSpeedPhysPxS < 140) return true;
-  }
-  return false;
-}
+export { hasSlowDesktopPenDiagonal };
 
 export function buildDiagonalWobblePass(pts, platform = null, opts = null) {
-  if (!Array.isArray(pts) || pts.length < 5) return pts;
-  const profile = platform ? getDeviceProfile(platform) : null;
-  const platFamily = profile ? profile.family : 'desktop';
-  if (platFamily !== 'desktop' || (opts && opts.enableDiagonalWobbleFilter === false)) return pts;
-  if (pts[0]?.pointerType !== 'pen') return pts;
-
-  const relPhys = resolveRelativePhysicalDensity(platFamily, opts?.physicalDensityRatio ?? null);
-  const cs = clamp(opts?.captureScale || 1.0, 0.35, 4.5);
-  const invCs = 1 / cs;
-  const n = pts.length;
-  _ensureGaussBuf(n);
-
-  _gaussArc[0] = 0;
-  for (let i = 1; i < n; i++) {
-    _gaussArc[i] = _gaussArc[i - 1] + Math.hypot(pts[i].x - pts[i - 1].x, pts[i].y - pts[i - 1].y);
-  }
-
-  let hasTimestamps = true;
-  let prevTs = Number.isFinite(pts[0].timeStamp) && pts[0].timeStamp > 0 ? pts[0].timeStamp : 0;
-  if (prevTs <= 0) {
-    hasTimestamps = false;
-  } else {
-    _gaussTime[0] = 0;
-    for (let i = 1; i < n; i++) {
-      const ts = pts[i].timeStamp;
-      if (!Number.isFinite(ts) || ts <= prevTs) {
-        hasTimestamps = false;
-        break;
-      }
-      _gaussTime[i] = _gaussTime[i - 1] + (ts - prevTs);
-      prevTs = ts;
-    }
-  }
-
-  const baseSigmaArc = Math.max(0.8 * invCs, 1.5 * relPhys * invCs);
-  const baseSigmaTime = 18.0;
-  if (hasTimestamps) {
-    const d0 = Math.hypot((_gaussArc[1] - _gaussArc[0]) / baseSigmaArc, (_gaussTime[1] - _gaussTime[0]) / baseSigmaTime);
-    _gaussCell[0] = Math.max(0.15, 0.5 * d0);
-    const dN = Math.hypot((_gaussArc[n - 1] - _gaussArc[n - 2]) / baseSigmaArc, (_gaussTime[n - 1] - _gaussTime[n - 2]) / baseSigmaTime);
-    _gaussCell[n - 1] = Math.max(0.15, 0.5 * dN);
-    for (let i = 1; i < n - 1; i++) {
-      const uL = Math.hypot((_gaussArc[i] - _gaussArc[i - 1]) / baseSigmaArc, (_gaussTime[i] - _gaussTime[i - 1]) / baseSigmaTime);
-      const uR = Math.hypot((_gaussArc[i + 1] - _gaussArc[i]) / baseSigmaArc, (_gaussTime[i + 1] - _gaussTime[i]) / baseSigmaTime);
-      _gaussCell[i] = Math.max(0.15, 0.5 * (uL + uR));
-    }
-  } else {
-    _gaussCell[0] = Math.max(0.25 * invCs, 0.5 * (_gaussArc[1] - _gaussArc[0]));
-    _gaussCell[n - 1] = Math.max(0.25 * invCs, 0.5 * (_gaussArc[n - 1] - _gaussArc[n - 2]));
-    for (let i = 1; i < n - 1; i++) {
-      _gaussCell[i] = Math.max(0.25 * invCs, 0.5 * (_gaussArc[i + 1] - _gaussArc[i - 1]));
-    }
-  }
-
-  const cornerSpan = 8.0 * relPhys * invCs;
-  const minCornerLeg = 5.0 * relPhys * invCs;
-  const cornerScaleDenom = 4.5 * relPhys * invCs;
-  const minDiagSpan = 4.0 * relPhys * invCs;
-  const minDiagSpanSq = minDiagSpan * minDiagSpan;
-
-  const out = new Array(n);
-  out[0] = pts[0];
-  out[n - 1] = pts[n - 1];
-  let anyChanged = false;
-
-  for (let i = 1; i < n - 1; i++) {
-    const curr = pts[i];
-    if (curr.pointerType != null && curr.pointerType !== 'pen') {
-      out[i] = curr;
-      continue;
-    }
-
-    const arcI = _gaussArc[i];
-    const timeI = hasTimestamps ? _gaussTime[i] : 0;
-
-    let backIdx = i - 1;
-    while (backIdx > 0 && (arcI - _gaussArc[backIdx]) < cornerSpan) backIdx--;
-    let fwdIdx = i + 1;
-    while (fwdIdx < n - 1 && (_gaussArc[fwdIdx] - arcI) < cornerSpan) fwdIdx++;
-
-    let cornerScale = 0;
-    const vx1 = curr.x - pts[backIdx].x;
-    const vy1 = curr.y - pts[backIdx].y;
-    const vx2 = pts[fwdIdx].x - curr.x;
-    const vy2 = pts[fwdIdx].y - curr.y;
-    const len1 = Math.hypot(vx1, vy1);
-    const len2 = Math.hypot(vx2, vy2);
-    const minLeg = Math.min(len1, len2);
-    if (minLeg > minCornerLeg) {
-      const cosAng = (vx1 * vx2 + vy1 * vy2) / (len1 * len2);
-      if (cosAng < 0.42) {
-        cornerScale = Math.min(1, (minLeg - minCornerLeg) / cornerScaleDenom);
-      }
-    }
-
-    let diagBoost = 0;
-    if (cornerScale < 0.35) {
-      const cdx = pts[fwdIdx].x - pts[backIdx].x;
-      const cdy = pts[fwdIdx].y - pts[backIdx].y;
-      const cLenSq = cdx * cdx + cdy * cdy;
-      if (cLenSq > minDiagSpanSq) {
-        const diagRatio = (2 * Math.abs(cdx * cdy)) / cLenSq;
-        if (diagRatio > 0.35) {
-          let chordSpeedPhysPxS = 60;
-          if (hasTimestamps) {
-            const chordDtMs = Math.max(1, _gaussTime[fwdIdx] - _gaussTime[backIdx]);
-            chordSpeedPhysPxS = ((Math.sqrt(cLenSq) * cs) / (chordDtMs * 0.001)) / relPhys;
-          } else if (Number.isFinite(curr.speed) && curr.speed > 0) {
-            chordSpeedPhysPxS = (curr.speed * cs * 60) / relPhys;
-          }
-          if (chordSpeedPhysPxS < 150) {
-            const diagWeight = Math.pow((diagRatio - 0.35) / 0.65, 1.15);
-            const speedWeight = clamp01(1 - Math.max(0, chordSpeedPhysPxS - 50) / 100);
-            const nonCorner = 1 - cornerScale / 0.35;
-            diagBoost = diagWeight * speedWeight * nonCorner;
-          }
-        }
-      }
-    }
-
-    if (diagBoost <= 1e-4) {
-      out[i] = curr;
-      continue;
-    }
-
-    const effSigmaArc = (1.1 + 2.4 * diagBoost) * relPhys * invCs;
-    const effSigmaTime = 22.0 + 18.0 * diagBoost;
-    const inv2S2 = 0.5 / (effSigmaArc * effSigmaArc);
-    const inv2T2 = 0.5 / (effSigmaTime * effSigmaTime);
-    const cutoffArc = effSigmaArc * 3.3;
-    const cutoffTime = effSigmaTime * 3.3;
-
-    const wCenter = _gaussCell[i];
-    let sumW = wCenter;
-    let sumX = curr.x * wCenter;
-    let sumY = curr.y * wCenter;
-
-    for (let j = i - 1; j >= 0; j--) {
-      const ds = arcI - _gaussArc[j];
-      if (ds > cutoffArc) break;
-      const dt = hasTimestamps ? (timeI - _gaussTime[j]) : 0;
-      if (hasTimestamps && dt > cutoffTime) break;
-      const w = Math.exp(-(ds * ds * inv2S2 + dt * dt * inv2T2)) * _gaussCell[j];
-      const pj = pts[j];
-      sumW += w;
-      sumX += pj.x * w;
-      sumY += pj.y * w;
-    }
-
-    for (let j = i + 1; j < n; j++) {
-      const ds = _gaussArc[j] - arcI;
-      if (ds > cutoffArc) break;
-      const dt = hasTimestamps ? (_gaussTime[j] - timeI) : 0;
-      if (hasTimestamps && dt > cutoffTime) break;
-      const w = Math.exp(-(ds * ds * inv2S2 + dt * dt * inv2T2)) * _gaussCell[j];
-      const pj = pts[j];
-      sumW += w;
-      sumX += pj.x * w;
-      sumY += pj.y * w;
-    }
-
-    const gx = sumX / sumW;
-    const gy = sumY / sumW;
-    const effBlend = Math.min(0.85, 0.78 * diagBoost);
-    const effMaxShift = 0.90 * diagBoost * relPhys * invCs;
-    const shiftX = (gx - curr.x) * effBlend;
-    const shiftY = (gy - curr.y) * effBlend;
-    const mag = Math.hypot(shiftX, shiftY);
-    if (mag <= 1e-4) {
-      out[i] = curr;
-      continue;
-    }
-    anyChanged = true;
-    const clampScale = mag > effMaxShift ? (effMaxShift / mag) : 1;
-    out[i] = {
-      x: curr.x + shiftX * clampScale,
-      y: curr.y + shiftY * clampScale,
-      pressure: curr.pressure,
-      tiltX: curr.tiltX,
-      tiltY: curr.tiltY,
-      speed: curr.speed,
-      pointerType: curr.pointerType,
-      timeStamp: curr.timeStamp
-    };
-  }
-
-  return anyChanged ? out : pts;
+  return applyDiagonalWobblePostFilter(pts, platform, opts);
 }
 
 // ============================================================
@@ -1527,31 +1302,57 @@ export function computePostSmoothedPoints(pts, {
   platform = null,
   captureScale = 1.0,
   enableDiagonalWobbleFilter = true,
+  diagonalWobbleStrength = DEFAULT_DIAGONAL_WOBBLE_STRENGTH,
+  enableZoomOutPostSmoothing = true,
   physicalDensityRatio = null
 } = {}) {
   if (!Array.isArray(pts) || pts.length < 4) return pts;
   const cs = (Number.isFinite(captureScale) && captureScale > 0) ? captureScale : 1.0;
   const s = clamp01(smoothness == null ? 0 : smoothness);
-  const fitOpts = { enableDiagonalWobbleFilter, physicalDensityRatio, captureScale: cs };
-  if (s <= 0.005 && cs >= 0.90) {
-    if (hasSlowDesktopPenDiagonal(pts, platform, fitOpts)) {
-      return buildDiagonalWobblePass(pts, platform, fitOpts);
-    }
-    return pts;
+  const zoomOutEnabled = enableZoomOutPostSmoothing !== false;
+  const hasZoomOut = zoomOutEnabled && cs < 0.90;
+  const diagEnabled = enableDiagonalWobbleFilter !== false;
+  const diagStrength = normalizeDiagonalWobbleStrength(diagonalWobbleStrength);
+
+  // Passata diagonale indipendente eseguita PRIMA di classificatore e fitting Bézier/Chebyshev
+  let workPts = pts;
+  if (diagEnabled && diagStrength > 0 && hasSlowDesktopPenDiagonal(pts, platform, {
+    enableDiagonalWobbleFilter: true,
+    diagonalWobbleStrength: diagStrength,
+    physicalDensityRatio,
+    captureScale: cs
+  })) {
+    workPts = applyDiagonalWobblePostFilter(pts, platform, {
+      enableDiagonalWobbleFilter: true,
+      diagonalWobbleStrength: diagStrength,
+      physicalDensityRatio,
+      captureScale: cs
+    });
   }
+
+  if (s <= 0.005 && !hasZoomOut) {
+    return workPts;
+  }
+
+  const fitOpts = {
+    enableDiagonalWobbleFilter: false,
+    enableZoomOutPostSmoothing: zoomOutEnabled,
+    physicalDensityRatio,
+    captureScale: cs
+  };
 
   const algo = normalizeSmoothingAlgorithm(algorithm);
   if (algo === 'auto') {
-    const intent = classifyStrokeIntent(pts, { captureScale: cs, platform, physicalDensityRatio });
+    const intent = classifyStrokeIntent(workPts, { captureScale: cs, platform, physicalDensityRatio });
     if (intent === 'drawing') {
-      return fitPolynomialStroke(pts, s, cs, platform, fitOpts);
+      return fitPolynomialStroke(workPts, s, cs, platform, fitOpts);
     }
-    return fitHybridGoodNotesStroke(pts, s, platform, cs, fitOpts);
+    return fitHybridGoodNotesStroke(workPts, s, platform, cs, fitOpts);
   }
   if (algo === 'polynomial') {
-    return fitPolynomialStroke(pts, s, cs, platform, fitOpts);
+    return fitPolynomialStroke(workPts, s, cs, platform, fitOpts);
   }
-  return fitHybridGoodNotesStroke(pts, s, platform, cs, fitOpts);
+  return fitHybridGoodNotesStroke(workPts, s, platform, cs, fitOpts);
 }
 
 /**
@@ -1571,18 +1372,23 @@ export function getPostSmoothedStrokePoints(
   const captureScale = (stroke && Number.isFinite(stroke.captureScale) && stroke.captureScale > 0)
     ? stroke.captureScale
     : 1.0;
-  const hasZoomOutCapture = !stroke?.isShape && captureScale < 0.90;
+  const enableZoomOutPostSmoothing = opts?.enableZoomOutPostSmoothing !== false;
+  const hasZoomOutCapture = enableZoomOutPostSmoothing && !stroke?.isShape && captureScale < 0.90;
   const s = clamp01(smoothness == null ? 0 : smoothness);
   const algo = normalizeSmoothingAlgorithm(stroke?.smoothingAlgorithm || defaultAlgorithm);
   const platKey = platformFamily || 'desktop';
   const enableDiagonalWobbleFilter = opts?.enableDiagonalWobbleFilter !== false;
+  const diagonalWobbleStrength = normalizeDiagonalWobbleStrength(opts?.diagonalWobbleStrength);
   const physicalDensityRatio = opts?.physicalDensityRatio ?? null;
   const needsZeroDiagWobble = s <= 0.005 && !hasZoomOutCapture &&
     !stroke?.isShape &&
     (!stroke?.style || stroke.style === 'solid') &&
     stroke?.tool !== 'highlighter' &&
+    enableDiagonalWobbleFilter &&
+    diagonalWobbleStrength > 0 &&
     hasSlowDesktopPenDiagonal(pts, platKey, {
-      enableDiagonalWobbleFilter,
+      enableDiagonalWobbleFilter: true,
+      diagonalWobbleStrength,
       physicalDensityRatio,
       captureScale
     });
@@ -1590,30 +1396,29 @@ export function getPostSmoothedStrokePoints(
   if (s <= 0.005 && !hasZoomOutCapture && !needsZeroDiagWobble) return pts;
 
   const relPhys = resolveRelativePhysicalDensity(platKey, physicalDensityRatio);
-  const dwTag = enableDiagonalWobbleFilter ? '' : '|dw0';
+  const dwTag = !enableDiagonalWobbleFilter
+    ? '|dw0'
+    : (diagonalWobbleStrength !== DEFAULT_DIAGONAL_WOBBLE_STRENGTH ? `|dws${diagonalWobbleStrength}` : '');
+  const zoTag = enableZoomOutPostSmoothing ? '' : '|zo0';
   const prPct = Math.round(relPhys * 100);
   const prTag = prPct !== 100 ? `|pr${prPct}` : '';
-  const cacheKey = `${pts.length}|${Math.round(s * 100)}|${algo}|${platKey}|${Math.round(captureScale * 100)}${dwTag}${prTag}`;
+  const cacheKey = `${pts.length}|${Math.round(s * 100)}|${algo}|${platKey}|${Math.round(captureScale * 100)}${dwTag}${zoTag}${prTag}`;
 
   const existing = stroke._postSmoothCache;
   if (existing && existing.key === cacheKey && Array.isArray(existing.points)) {
     return existing.points;
   }
 
-  const smoothed = needsZeroDiagWobble
-    ? buildDiagonalWobblePass(pts, platKey, {
-        enableDiagonalWobbleFilter,
-        physicalDensityRatio,
-        captureScale
-      })
-    : computePostSmoothedPoints(pts, {
-        smoothness: s,
-        algorithm: algo,
-        platform: platKey,
-        captureScale,
-        enableDiagonalWobbleFilter,
-        physicalDensityRatio
-      });
+  const smoothed = computePostSmoothedPoints(pts, {
+    smoothness: s,
+    algorithm: algo,
+    platform: platKey,
+    captureScale,
+    enableDiagonalWobbleFilter,
+    diagonalWobbleStrength,
+    enableZoomOutPostSmoothing,
+    physicalDensityRatio
+  });
 
   setNonEnumerable(stroke, '_postSmoothCache', {
     key: cacheKey,

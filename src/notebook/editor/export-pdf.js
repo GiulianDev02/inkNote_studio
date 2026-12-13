@@ -249,6 +249,8 @@ export function exportToPDF() {
         physicalDensityRatio: state.platform?.physicalDensityRatio ?? null,
         defaultSmoothing: state.smoothing,
         inkPipeline: getInkPipelineConfig(),
+        diagonalWobbleStrength: settings.diagonalWobbleStrength,
+        legacySmoothingStrength: settings.legacySmoothingStrength,
         caps: getPenCapabilities(),
         options: {
           includeBackground,

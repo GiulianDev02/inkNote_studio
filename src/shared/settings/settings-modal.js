@@ -57,6 +57,7 @@ const PIPE_CHECK_FIELDS = Object.freeze([
   ['settingPipeTiltSmooth', 'enableTiltSmoothing'],
   ['settingPipePrediction', 'enablePrediction'],
   ['settingPipeHoverPrediction', 'enableHoverPrediction'],
+  ['settingPipeZoomOutPostSmooth', 'enableZoomOutPostSmoothing'],
   ['settingPipePostSmooth', 'enablePostSmoothing'],
   ['settingPipePostCompaction', 'enablePostCompaction']
 ]);
@@ -230,6 +231,10 @@ function _syncModalControlsFromSettings(s) {
 
   _setValue('baseJitterStrengthSlider',  s.baseJitterStrength != null ? s.baseJitterStrength : DEFAULT_SETTINGS.baseJitterStrength);
   _syncBaseJitterStrengthState(pipe.enableBaseMicroJitterFilter !== false);
+  _setValue('diagonalWobbleStrengthSlider', s.diagonalWobbleStrength != null ? s.diagonalWobbleStrength : DEFAULT_SETTINGS.diagonalWobbleStrength);
+  _syncDiagonalWobbleStrengthState(pipe.enableDiagonalWobbleFilter !== false);
+  _setValue('legacySmoothingStrengthSlider', s.legacySmoothingStrength != null ? s.legacySmoothingStrength : DEFAULT_SETTINGS.legacySmoothingStrength);
+  _syncLegacySmoothingStrengthState(pipe.enablePostSmoothing !== false);
   _syncHoverPredictionState(pipe.enablePrediction !== false);
 
   _setValue('curveInterpolationSelect',  s.curveInterpolation || 'catmull-rom');
@@ -334,10 +339,12 @@ export function confirmSettings() {
   const delegatedInk = delegatedInkEl ? !!delegatedInkEl.checked : !!s.delegatedInk;
   const inkPipeline  = _readInkPipelineFromModal(s.inkPipeline);
 
-  const baseJitterStrength = _getIntValue('baseJitterStrengthSlider', s.baseJitterStrength);
-  const curveInterpolation = _getValue('curveInterpolationSelect') || s.curveInterpolation || 'catmull-rom';
-  const curveTensionPct    = _getIntValue('curveTensionSlider', Math.round((s.curveTension != null ? s.curveTension : 0.5) * 100));
-  const curveTension       = Math.round(Math.max(0, Math.min(100, curveTensionPct))) / 100;
+  const baseJitterStrength     = _getIntValue('baseJitterStrengthSlider', s.baseJitterStrength);
+  const diagonalWobbleStrength = _getIntValue('diagonalWobbleStrengthSlider', s.diagonalWobbleStrength);
+  const legacySmoothingStrength = _getIntValue('legacySmoothingStrengthSlider', s.legacySmoothingStrength);
+  const curveInterpolation     = _getValue('curveInterpolationSelect') || s.curveInterpolation || 'catmull-rom';
+  const curveTensionPct        = _getIntValue('curveTensionSlider', Math.round((s.curveTension != null ? s.curveTension : 0.5) * 100));
+  const curveTension           = Math.round(Math.max(0, Math.min(100, curveTensionPct))) / 100;
 
   const pressureSensitivity = _getIntValue('pressureSensitivitySlider', s.pressureSensitivity);
   const pressureLight       = _getIntValue('pressureLightSlider', s.pressureLight);
@@ -368,6 +375,8 @@ export function confirmSettings() {
     curveInterpolation,
     curveTension,
     baseJitterStrength,
+    diagonalWobbleStrength,
+    legacySmoothingStrength,
     inkPipeline,
     pressureSensitivity,
     pressureLight,
@@ -400,6 +409,18 @@ function _syncBaseJitterStrengthState(enabled) {
   if (row) row.classList.toggle('opacity-50', !enabled);
   if (slider) slider.disabled = !enabled;
 }
+function _syncDiagonalWobbleStrengthState(enabled) {
+  const row = document.getElementById('diagonalWobbleStrengthRow');
+  const slider = document.getElementById('diagonalWobbleStrengthSlider');
+  if (row) row.classList.toggle('opacity-50', !enabled);
+  if (slider) slider.disabled = !enabled;
+}
+function _syncLegacySmoothingStrengthState(enabled) {
+  const row = document.getElementById('legacySmoothingStrengthRow');
+  const slider = document.getElementById('legacySmoothingStrengthSlider');
+  if (row) row.classList.toggle('opacity-50', !enabled);
+  if (slider) slider.disabled = !enabled;
+}
 function _syncHoverPredictionState(enabled) {
   const row = document.getElementById('settingPipeHoverPredictionRow');
   const cb = document.getElementById('settingPipeHoverPrediction');
@@ -420,6 +441,8 @@ function _syncHoverPredictionState(enabled) {
 function _refreshLabels() {
   const s = getSettings();
   _setText('baseJitterStrengthValue',  s.baseJitterStrength != null ? s.baseJitterStrength : DEFAULT_SETTINGS.baseJitterStrength);
+  _setText('diagonalWobbleStrengthValue', s.diagonalWobbleStrength != null ? s.diagonalWobbleStrength : DEFAULT_SETTINGS.diagonalWobbleStrength);
+  _setText('legacySmoothingStrengthValue', `${s.legacySmoothingStrength != null ? s.legacySmoothingStrength : DEFAULT_SETTINGS.legacySmoothingStrength}%`);
   _setText('curveTensionValue',        `${Math.round((s.curveTension != null ? s.curveTension : 0.5) * 100)}%`);
   _setText('pressureSensitivityValue', s.pressureSensitivity);
   _setText('pressureLightValue',       s.pressureLight);
@@ -516,6 +539,10 @@ function _bindAll() {
       const checked = !!e.target.checked;
       if (key === 'enableBaseMicroJitterFilter') {
         _syncBaseJitterStrengthState(checked);
+      } else if (key === 'enableDiagonalWobbleFilter') {
+        _syncDiagonalWobbleStrengthState(checked);
+      } else if (key === 'enablePostSmoothing') {
+        _syncLegacySmoothingStrengthState(checked);
       } else if (key === 'enablePrediction') {
         _syncHoverPredictionState(checked);
       }
@@ -531,6 +558,20 @@ function _bindAll() {
     if (!Number.isFinite(val)) return;
     updateSettings({ baseJitterStrength: val }, { persist: false });
     _setText('baseJitterStrengthValue', val);
+  });
+
+  document.getElementById('diagonalWobbleStrengthSlider')?.addEventListener('input', (e) => {
+    const val = parseInt(e.target.value, 10);
+    if (!Number.isFinite(val)) return;
+    updateSettings({ diagonalWobbleStrength: val }, { persist: false });
+    _setText('diagonalWobbleStrengthValue', val);
+  });
+
+  document.getElementById('legacySmoothingStrengthSlider')?.addEventListener('input', (e) => {
+    const val = parseInt(e.target.value, 10);
+    if (!Number.isFinite(val)) return;
+    updateSettings({ legacySmoothingStrength: val }, { persist: false });
+    _setText('legacySmoothingStrengthValue', `${val}%`);
   });
 
   document.getElementById('curveInterpolationSelect')?.addEventListener('change', (e) => {

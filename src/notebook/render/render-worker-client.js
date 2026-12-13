@@ -35,8 +35,13 @@ import { collectTileStrokes, encodeTileBatchStrokes } from '../ink-engine/tile-r
 import {
   normalizeSmoothingAlgorithm,
   DEFAULT_SMOOTHING_ALGORITHM,
+  DEFAULT_LEGACY_SMOOTHING_STRENGTH,
   hasSlowDesktopPenDiagonal
 } from '../tools/filters/post-smoothing.js';
+import {
+  DEFAULT_DIAGONAL_WOBBLE_STRENGTH,
+  normalizeDiagonalWobbleStrength
+} from '../ink-engine/diagonal-wobble-filter.js';
 import { getInkPipelineConfig } from '../ink-engine/pipeline-config.js';
 import { paintLibraryThumbnailOntoSurface } from '../../library/library-thumbnail-core.js';
 import {
@@ -217,6 +222,8 @@ function _getRenderContextSnapshot() {
     defaultSmoothing: state.smoothing,
     defaultSmoothingAlgorithm: state.smoothingAlgorithm || DEFAULT_SMOOTHING_ALGORITHM,
     inkPipeline: getInkPipelineConfig(),
+    diagonalWobbleStrength: state.settings?.diagonalWobbleStrength ?? DEFAULT_DIAGONAL_WOBBLE_STRENGTH,
+    legacySmoothingStrength: state.settings?.legacySmoothingStrength ?? DEFAULT_LEGACY_SMOOTHING_STRENGTH,
     caps,
     perfTier: caps?.perfTier || 'balanced'
   };
@@ -233,10 +240,12 @@ export async function schedulePostSmoothStrokeInWorker(stroke, renderContext = n
   const captureScale = (Number.isFinite(stroke.captureScale) && stroke.captureScale > 0)
     ? stroke.captureScale
     : 1.0;
-  const hasZoomOutCapture = !stroke.isShape && captureScale < 0.90;
 
   const ctxSnap = renderContext || _getRenderContextSnapshot();
-  if (ctxSnap.inkPipeline && ctxSnap.inkPipeline.enablePostSmoothing === false) return null;
+  const enableZoomOutPostSmoothing = ctxSnap.inkPipeline
+    ? ctxSnap.inkPipeline.enableZoomOutPostSmoothing !== false
+    : true;
+  const hasZoomOutCapture = enableZoomOutPostSmoothing && !stroke.isShape && captureScale < 0.90;
   const platform = ctxSnap.platformFamily || 'desktop';
   const algo = normalizeSmoothingAlgorithm(
     stroke.smoothingAlgorithm || ctxSnap.defaultSmoothingAlgorithm || DEFAULT_SMOOTHING_ALGORITHM
@@ -244,14 +253,22 @@ export async function schedulePostSmoothStrokeInWorker(stroke, renderContext = n
   const enableDiagonalWobbleFilter = ctxSnap.inkPipeline
     ? ctxSnap.inkPipeline.enableDiagonalWobbleFilter !== false
     : true;
+  const diagonalWobbleStrength = normalizeDiagonalWobbleStrength(
+    ctxSnap.diagonalWobbleStrength !== undefined
+      ? ctxSnap.diagonalWobbleStrength
+      : state.settings?.diagonalWobbleStrength
+  );
   const physicalDensityRatio = ctxSnap.physicalDensityRatio ?? null;
   const needsZeroDiagWobble = !(smoothness > 0.005) &&
     !hasZoomOutCapture &&
     !stroke.isShape &&
     stroke.tool !== 'highlighter' &&
     (!stroke.style || stroke.style === 'solid') &&
+    enableDiagonalWobbleFilter &&
+    diagonalWobbleStrength > 0 &&
     hasSlowDesktopPenDiagonal(pts, platform, {
-      enableDiagonalWobbleFilter,
+      enableDiagonalWobbleFilter: true,
+      diagonalWobbleStrength,
       physicalDensityRatio,
       captureScale
     });
@@ -259,10 +276,13 @@ export async function schedulePostSmoothStrokeInWorker(stroke, renderContext = n
   if (!(smoothness > 0.005) && !hasZoomOutCapture && !needsZeroDiagWobble) return null;
 
   const relPhys = resolveRelativePhysicalDensity(platform, physicalDensityRatio);
-  const dwTag = enableDiagonalWobbleFilter ? '' : '|dw0';
+  const dwTag = !enableDiagonalWobbleFilter
+    ? '|dw0'
+    : (diagonalWobbleStrength !== DEFAULT_DIAGONAL_WOBBLE_STRENGTH ? `|dws${diagonalWobbleStrength}` : '');
+  const zoTag = enableZoomOutPostSmoothing ? '' : '|zo0';
   const prPct = Math.round(relPhys * 100);
   const prTag = prPct !== 100 ? `|pr${prPct}` : '';
-  const cacheKey = `${pts.length}|${Math.round(smoothness * 100)}|${algo}|${platform}|${Math.round(captureScale * 100)}${dwTag}${prTag}`;
+  const cacheKey = `${pts.length}|${Math.round(smoothness * 100)}|${algo}|${platform}|${Math.round(captureScale * 100)}${dwTag}${zoTag}${prTag}`;
 
   const serializedPts = new Array(pts.length);
   for (let i = 0; i < pts.length; i++) {
@@ -287,6 +307,8 @@ export async function schedulePostSmoothStrokeInWorker(stroke, renderContext = n
       platform,
       captureScale,
       enableDiagonalWobbleFilter,
+      diagonalWobbleStrength,
+      enableZoomOutPostSmoothing,
       physicalDensityRatio
     }, false);
     if (!Array.isArray(points)) return null;

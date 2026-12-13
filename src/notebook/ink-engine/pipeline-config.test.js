@@ -10,10 +10,11 @@ import {
 import { state } from '../../shared/core/state.js';
 
 describe('ink-engine/pipeline-config: flags & normalization', () => {
-  it('enables all 14 pipeline stages by default and preserves exact key list', () => {
-    assert.equal(INK_PIPELINE_KEYS.length, 14);
+  it('enables all 15 pipeline stages by default and preserves exact key list', () => {
+    assert.equal(INK_PIPELINE_KEYS.length, 15);
     assert.equal(INK_PIPELINE_KEYS.includes('enableBaseMicroJitterFilter'), true);
     assert.equal(INK_PIPELINE_KEYS.includes('enableDiagonalWobbleFilter'), true);
+    assert.equal(INK_PIPELINE_KEYS.includes('enableZoomOutPostSmoothing'), true);
     assert.ok(
       INK_PIPELINE_KEYS.indexOf('enableBaseMicroJitterFilter') > INK_PIPELINE_KEYS.indexOf('enableCentroidMerge') &&
       INK_PIPELINE_KEYS.indexOf('enableBaseMicroJitterFilter') < INK_PIPELINE_KEYS.indexOf('enableLandingFix'),

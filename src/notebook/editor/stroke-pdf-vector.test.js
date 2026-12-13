@@ -99,3 +99,42 @@ test('buildSvgPolygonPath includes scaled sharpCaps and buildSvgCirclePath forms
   assert.ok(circle.startsWith('M 15 20 A 5 5'));
   assert.ok(circle.endsWith(' Z'));
 });
+
+test('computeStrokePdfVector applies legacySmoothingStrength to unbaked legacy strokes and preserves postBaked strokes', () => {
+  const zigzagPts = Array.from({ length: 14 }, (_, i) => ({
+    x: 40 + i * 12,
+    y: 100 + (i > 0 && i < 13 ? (i % 2 === 0 ? 2.5 : -2.5) : 0),
+    pressure: 0.5,
+    pointerType: 'pen',
+    timeStamp: 1000 + i * 16.67
+  }));
+
+  const legacyStroke = {
+    tool: 'pen',
+    color: '#000000',
+    size: 4,
+    smoothing: 0,
+    points: zigzagPts.map((p) => ({ ...p }))
+  };
+  const bakedStroke = {
+    ...legacyStroke,
+    postBaked: true,
+    points: zigzagPts.map((p) => ({ ...p }))
+  };
+
+  const vecLegacyOff = computeStrokePdfVector(legacyStroke, {
+    inkPipeline: { enablePostSmoothing: false },
+    legacySmoothingStrength: 35
+  });
+  const vecLegacyOn = computeStrokePdfVector(legacyStroke, {
+    inkPipeline: { enablePostSmoothing: true },
+    legacySmoothingStrength: 35
+  });
+  const vecBakedOn = computeStrokePdfVector(bakedStroke, {
+    inkPipeline: { enablePostSmoothing: true },
+    legacySmoothingStrength: 35
+  });
+
+  assert.notEqual(vecLegacyOn.svgPath, vecLegacyOff.svgPath, 'legacy stroke PDF vector should be smoothed when enablePostSmoothing is enabled');
+  assert.equal(vecBakedOn.svgPath, vecLegacyOff.svgPath, 'postBaked stroke PDF vector must remain untouched by legacySmoothingStrength');
+});

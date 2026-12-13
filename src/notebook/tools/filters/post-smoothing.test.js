@@ -318,8 +318,8 @@ describe('filters/post-smoothing: Automatico (Ibrido), Scrittura, e Disegno (Flu
       ...p,
       y: p.y + (i > 0 && i < wideArc.length - 1 ? Math.sin(i * 2.1) * 2.4 : 0)
     }));
-    const autoDrawing = computePostSmoothedPoints(noisyWideArc, { smoothness: 0.65, algorithm: 'auto', platform: 'desktop' });
-    const polyDrawing = fitPolynomialStroke(noisyWideArc, 0.65, 1.0, 'desktop');
+    const autoDrawing = computePostSmoothedPoints(noisyWideArc, { smoothness: 0.65, algorithm: 'auto', platform: 'desktop', enableDiagonalWobbleFilter: false });
+    const polyDrawing = fitPolynomialStroke(noisyWideArc, 0.65, 1.0, 'desktop', { enableDiagonalWobbleFilter: false });
     assert.equal(autoDrawing.length, polyDrawing.length);
     assert.equal(autoDrawing[Math.floor(autoDrawing.length / 2)].y, polyDrawing[Math.floor(polyDrawing.length / 2)].y);
   });
@@ -773,6 +773,49 @@ describe('filters/post-smoothing: Automatico (Ibrido), Scrittura, e Disegno (Flu
       captureScale: 0.45
     });
     assert.ok(ySpan(outTinyE) >= ySpan(tinyE) * 0.82, 'zoom-out tiny 16px letter must preserve loop span');
+  });
+
+  it('disables automatic zoom-out fairing at 0% when enableZoomOutPostSmoothing is false and keys diagonalWobbleStrength in cache', () => {
+    const zoomWave = makeZigzagCurve(18, 2.0);
+    const outDisabled = computePostSmoothedPoints(zoomWave, {
+      smoothness: 0,
+      algorithm: 'auto',
+      platform: 'desktop',
+      captureScale: 0.45,
+      enableZoomOutPostSmoothing: false
+    });
+    assert.equal(outDisabled, zoomWave, 'enableZoomOutPostSmoothing=false at 0% must stay 1:1 bypass even in zoom-out');
+
+    const stroke = {
+      tool: 'pen',
+      size: 3,
+      smoothing: 0,
+      captureScale: 0.45,
+      points: zoomWave
+    };
+    assert.equal(
+      getPostSmoothedStrokePoints(stroke, 0, 'desktop', 'auto', { enableZoomOutPostSmoothing: false }),
+      zoomWave
+    );
+
+    const diagPts = Array.from({ length: 24 }, (_, i) => {
+      const s = i * 1.2;
+      const w = i > 0 && i < 23 ? Math.sin(i * 1.65) * 0.9 : 0;
+      return {
+        x: 60 + s - w * 0.7071,
+        y: 60 + s + w * 0.7071,
+        pressure: 0.5,
+        speed: 0.9,
+        pointerType: 'pen',
+        timeStamp: 1000 + i * 16.67
+      };
+    });
+    const diagStroke = { tool: 'pen', size: 3, smoothing: 0, captureScale: 1.0, points: diagPts };
+    const c65 = getPostSmoothedStrokePoints(diagStroke, 0, 'desktop', 'auto', { diagonalWobbleStrength: 65 });
+    const k65 = diagStroke._postSmoothCache.key;
+    const c90 = getPostSmoothedStrokePoints(diagStroke, 0, 'desktop', 'auto', { diagonalWobbleStrength: 90 });
+    assert.notEqual(c90, c65);
+    assert.ok(diagStroke._postSmoothCache.key.includes('|dws90') && diagStroke._postSmoothCache.key !== k65);
   });
 });
 

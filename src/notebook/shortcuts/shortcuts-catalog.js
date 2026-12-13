@@ -113,16 +113,94 @@ export function shouldToggleShortcutsModalKey(e) {
   return e.key === '?';
 }
 
-export const HELP_MODAL_TABS = ['guide', 'shortcuts'];
+export const HELP_MODAL_TABS = ['guide', 'filters', 'shortcuts'];
 
 /**
  * Normalizza il tab attivo della modale Guida & Scorciatoie.
  *
  * @param {string | null | undefined} tab
- * @returns {'guide' | 'shortcuts'}
+ * @returns {'guide' | 'filters' | 'shortcuts'}
  */
 export function normalizeHelpTab(tab) {
-  return tab === 'guide' ? 'guide' : 'shortcuts';
+  if (tab === 'guide') return 'guide';
+  if (tab === 'filters') return 'filters';
+  return 'shortcuts';
+}
+
+/**
+ * Restituisce le sezioni descrittive sui filtri live, post-scrittura
+ * e di rendering/PDF per la scheda dedicata nella modale Guida.
+ *
+ * @returns {Array<{
+ *   id: string,
+ *   title: string,
+ *   badge: string,
+ *   items: Array<{ title: string, description: string }>
+ * }>}
+ */
+export function getFilterGuideSections() {
+  return [
+    {
+      id: 'live-tool-stabilization',
+      title: 'Stabilizzazione Live (Menu Strumento)',
+      badge: 'Durante la scrittura',
+      items: [
+        {
+          title: 'Slider Stabilizzazione live (0–100%)',
+          description: 'Agisce in tempo reale mentre scrivi sui punti che verranno salvati: attenua i tremolii della mano con un filtro adattivo in velocità e, ai valori alti, aggiunge un leggero cordino elastico. Allo 0% lascia passare il tracciato diretto della punta.'
+        },
+        {
+          title: 'Filtro base anti-jitter micro-tremolii (0–100)',
+          description: 'Attivo in Impostazioni → Input & Penna anche con stabilizzazione allo 0%: ripulisce solo i micro-zig-zag di sub-pixel ad alta frequenza prima del filtro live, proteggendo gli spigoli vivi.'
+        }
+      ]
+    },
+    {
+      id: 'live-permanent-settings',
+      title: 'Filtri Live e Permanenti (Impostazioni)',
+      badge: 'Sui punti salvati',
+      items: [
+        {
+          title: 'Correzione diagonali Surface / MPP (0–100)',
+          description: 'Filtro ibrido completamente indipendente dallo slider di stabilizzazione: durante la scrittura smorza solo in direzione perpendicolare il serpeggio lento tipico delle stilo MPP sulle diagonali (zero ritardo in avanti), e al rilascio riallinea la diagonale prima del consolidamento curve. Lascia intatti spigoli e tratti orizzontali/verticali.'
+        },
+        {
+          title: 'Deduplica, Micro-cluster, Atterraggio e Zoom uniforme',
+          description: 'Eliminano micro-punti ridondanti, fondono i piccoli grappoli iniziali, smorzano il micro-uncino al primo appoggio della punta e calibrano le soglie in millimetri fisici sullo schermo a qualsiasi livello di zoom.'
+        }
+      ]
+    },
+    {
+      id: 'post-write-permanent',
+      title: 'Filtri Post-Scrittura e Permanenti',
+      badge: 'Al sollevamento penna',
+      items: [
+        {
+          title: 'Arrotondamento post-tratto dello strumento (0–100%)',
+          description: 'Eseguito una sola volta al sollevamento della penna sui nuovi tratti: oltre lo 0% consolida i punti salvati adattando curve Ibride (scrittura con spigoli protetti), Polinomiali (archi ampi) o Automatiche. I tratti salvati restano stabili anche cambiando le opzioni di visualizzazione.'
+        },
+        {
+          title: 'Pulizia automatica in zoom-out (< 90%) e Compattazione',
+          description: 'Quando scrivi con il foglio rimpicciolito (< 90%), compensa i campioni più radi con una rifinitura automatica al rilascio (fino al 35% senza cordino) e un leggero micro-smussamento nell’anteprima allo 0%. La compattazione collineare alleggerisce i tratti dritti preservando curve e pressione.'
+        }
+      ]
+    },
+    {
+      id: 'visual-rendering-only',
+      title: 'Solo Visualizzazione Grafica & Export PDF',
+      badge: 'Non modifica i punti',
+      items: [
+        {
+          title: 'Interpolazione curve e Predizione a schermo',
+          description: 'Catmull-Rom, Cardinal, Quadratica o Lineare scelgono solo come unire graficamente i punti salvati; la predizione anticipa la punta solo durante l’anteprima a schermo senza mai entrare nel file.'
+        },
+        {
+          title: 'Ottimizza tratti precedenti (rendering & PDF, 0–100%)',
+          description: 'Agisce in tempo reale solo sulla visualizzazione a schermo e sull’esportazione PDF dei tratti vecchi o non ancora consolidati (usando la stessa scala 0–100% dello strumento senza cordino), senza toccare i nuovi tratti già salvati.'
+        }
+      ]
+    }
+  ];
 }
 
 /**

@@ -33,11 +33,12 @@ describe('live-overlay-filter', () => {
     // 2. Non-rebase incremental segment (fromIdx > 1) -> identity reference
     assert.equal(buildLiveOverlayDisplayPoints(pts, { fromIdx: 4, smoothness: 0.6, captureScale: 1.0 }), pts);
 
-    // 3. Shapes, highlighters, dashed styles, or disabled Stage 4 -> identity reference
+    // 3. Shapes, highlighters, dashed styles, or disabled zoom-out at 0% -> identity reference
     assert.equal(buildLiveOverlayDisplayPoints(pts, { fromIdx: 1, smoothness: 0.6, isShape: true }), pts);
     assert.equal(buildLiveOverlayDisplayPoints(pts, { fromIdx: 1, smoothness: 0.6, tool: 'highlighter' }), pts);
     assert.equal(buildLiveOverlayDisplayPoints(pts, { fromIdx: 1, smoothness: 0.6, style: 'dashed' }), pts);
-    assert.equal(buildLiveOverlayDisplayPoints(pts, { fromIdx: 1, smoothness: 0.6, enablePostSmoothing: false }), pts);
+    assert.equal(buildLiveOverlayDisplayPoints(pts, { fromIdx: 1, smoothness: 0, captureScale: 0.45, enableZoomOutPostSmoothing: false }), pts);
+    assert.notEqual(buildLiveOverlayDisplayPoints(pts, { fromIdx: 1, smoothness: 0.6, captureScale: 1.0, enableZoomOutPostSmoothing: false }), pts);
   });
 
   it('bypasses short strokes (< 4 pts) cleanly', () => {

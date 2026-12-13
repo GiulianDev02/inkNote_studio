@@ -98,6 +98,8 @@ self.onmessage = async (e) => {
         platform = 'desktop',
         captureScale = 1.0,
         enableDiagonalWobbleFilter = true,
+        diagonalWobbleStrength = 65,
+        enableZoomOutPostSmoothing = true,
         physicalDensityRatio = null
       } = e.data;
       const algo = normalizeSmoothingAlgorithm(algorithm);
@@ -107,6 +109,8 @@ self.onmessage = async (e) => {
         platform,
         captureScale,
         enableDiagonalWobbleFilter,
+        diagonalWobbleStrength,
+        enableZoomOutPostSmoothing,
         physicalDensityRatio
       });
       self.postMessage({ id, ok: true, result });

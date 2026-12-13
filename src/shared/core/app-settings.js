@@ -28,6 +28,14 @@ import {
   normalizeBaseJitterStrength
 } from '../../notebook/ink-engine/base-jitter-filter.js';
 import {
+  DEFAULT_DIAGONAL_WOBBLE_STRENGTH,
+  normalizeDiagonalWobbleStrength
+} from '../../notebook/ink-engine/diagonal-wobble-filter.js';
+import {
+  DEFAULT_LEGACY_SMOOTHING_STRENGTH,
+  normalizeLegacySmoothingStrength
+} from '../../notebook/tools/filters/post-smoothing.js';
+import {
   DEFAULT_CURVE_INTERPOLATION,
   DEFAULT_CURVE_TENSION,
   normalizeCurveInterpolation,
@@ -64,6 +72,8 @@ export const DEFAULT_SETTINGS = {
   curveInterpolation: DEFAULT_CURVE_INTERPOLATION,
   curveTension: DEFAULT_CURVE_TENSION,
   baseJitterStrength: DEFAULT_BASE_JITTER_STRENGTH,
+  diagonalWobbleStrength: DEFAULT_DIAGONAL_WOBBLE_STRENGTH,
+  legacySmoothingStrength: DEFAULT_LEGACY_SMOOTHING_STRENGTH,
   autoHideDock: false,
   inkPipeline: { ...DEFAULT_INK_PIPELINE_CONFIG },
 
@@ -167,6 +177,8 @@ function _normalizeSettings(raw) {
   out.curveInterpolation = normalizeCurveInterpolation(legacySplineOff ? 'linear' : out.curveInterpolation);
   out.curveTension = normalizeCurveTension(out.curveTension);
   out.baseJitterStrength = normalizeBaseJitterStrength(out.baseJitterStrength);
+  out.diagonalWobbleStrength = normalizeDiagonalWobbleStrength(out.diagonalWobbleStrength);
+  out.legacySmoothingStrength = normalizeLegacySmoothingStrength(out.legacySmoothingStrength);
   out.adaptivePressure = out.adaptivePressure !== false;
   out.inkPipeline = normalizeInkPipelineConfig(out.inkPipeline);
   out.inkPipeline.enableLiveSpatialFilter = true;

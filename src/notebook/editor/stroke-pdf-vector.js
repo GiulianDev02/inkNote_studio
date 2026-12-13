@@ -101,6 +101,8 @@ export function computeStrokePdfVector(stroke, {
   physicalDensityRatio = null,
   defaultSmoothing = 0.5,
   inkPipeline = null,
+  diagonalWobbleStrength = undefined,
+  legacySmoothingStrength = undefined,
   caps = null
 } = {}) {
   if (!canExportStrokeAsVector(stroke)) return null;
@@ -197,7 +199,10 @@ export function computeStrokePdfVector(stroke, {
     defaultSmoothing,
     {
       enablePostSmoothing: pipeCfg.enablePostSmoothing,
+      enableZoomOutPostSmoothing: pipeCfg.enableZoomOutPostSmoothing !== false,
       enableDiagonalWobbleFilter: pipeCfg.enableDiagonalWobbleFilter,
+      diagonalWobbleStrength,
+      legacySmoothingStrength,
       physicalDensityRatio
     }
   );

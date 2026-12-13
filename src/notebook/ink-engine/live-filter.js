@@ -16,6 +16,11 @@ import {
   DEFAULT_BASE_JITTER_STRENGTH,
   normalizeBaseJitterStrength
 } from './base-jitter-filter.js';
+import {
+  createDiagonalWobbleLiveFilter,
+  DEFAULT_DIAGONAL_WOBBLE_STRENGTH,
+  normalizeDiagonalWobbleStrength
+} from './diagonal-wobble-filter.js';
 import { createStrokeStabilizer } from '../tools/filters/live-stabilizer.js';
 import { createPressureSmoother, createTiltSmoother } from '../tools/ink/pen-style.js';
 import { getInkPipelineConfig } from './pipeline-config.js';
@@ -29,7 +34,9 @@ export function createLiveFilter({
   physicalDensityRatio = null,
   coordSpace = 'page',
   baseJitterStrength = DEFAULT_BASE_JITTER_STRENGTH,
+  diagonalWobbleStrength = DEFAULT_DIAGONAL_WOBBLE_STRENGTH,
   baseJitterFilter = null,
+  diagonalWobbleFilter = null,
   stabilizer = null,
   pressureSmoother = null,
   tiltSmoother = null,
@@ -41,6 +48,7 @@ export function createLiveFilter({
   }
 
   const defaultBaseJitterStrength = normalizeBaseJitterStrength(baseJitterStrength);
+  const defaultDiagonalWobbleStrength = normalizeDiagonalWobbleStrength(diagonalWobbleStrength);
   const hintDt = dtMsHint ?? caps?.pointerMedianDtMs ?? caps?.frameMedianDtMs ?? null;
   const baseJitter = baseJitterFilter || createBaseJitterFilter(initialPoint, {
     platform,
@@ -52,6 +60,11 @@ export function createLiveFilter({
     platform,
     dtMsHint: hintDt,
     physicalDensityRatio
+  });
+  const diagWobble = diagonalWobbleFilter || createDiagonalWobbleLiveFilter(initialPoint, {
+    platform,
+    physicalDensityRatio,
+    strength: defaultDiagonalWobbleStrength
   });
   const pSmooth = pressureSmoother || createPressureSmoother(initialPoint.pressure, {
     initialTimeStamp: initialPoint.timeStamp,
@@ -85,6 +98,20 @@ export function createLiveFilter({
     dtMs: 16.67
   };
 
+  const _diagWobbleScratch = {
+    x: initialPoint.x,
+    y: initialPoint.y,
+    shiftX: 0,
+    shiftY: 0,
+    applied: false
+  };
+  const _diagInputScratch = {
+    x: initialPoint.x,
+    y: initialPoint.y,
+    pointerType: initialPoint.pointerType || pointerType || 'pen',
+    timeStamp: initialPoint.timeStamp || 0
+  };
+
   let _standaloneCount = 1;
   let _lastStandalonePrev = {
     x: initialPoint.x,
@@ -105,6 +132,7 @@ export function createLiveFilter({
 
   let _emaSpeed = 0;
   let _hasEmaSpeed = false;
+  let _accumAcceptDtMs = 0;
   let _lastFlushScale = 1.0;
   let _lastFlushStab = 0.30;
   let _lastFlushDecoupleZoom = true;
@@ -178,6 +206,7 @@ export function createLiveFilter({
       lazyString = false,
       physicalDensityRatio: overrideDensity = undefined,
       baseJitterStrength: overrideBaseJitterStrength = undefined,
+      diagonalWobbleStrength: overrideDiagWobbleStrength = undefined,
       pipelineConfig = null
     } = {}) {
       if (!rawPoint) return null;
@@ -194,6 +223,9 @@ export function createLiveFilter({
       const effBaseJitterStrength = overrideBaseJitterStrength !== undefined
         ? normalizeBaseJitterStrength(overrideBaseJitterStrength)
         : defaultBaseJitterStrength;
+      const effDiagWobbleStrength = overrideDiagWobbleStrength !== undefined
+        ? normalizeDiagonalWobbleStrength(overrideDiagWobbleStrength)
+        : defaultDiagonalWobbleStrength;
       _lastFlushScale = effScale;
       _lastFlushStab = effStab;
       _lastFlushDecoupleZoom = decoupleZoom;
@@ -214,12 +246,13 @@ export function createLiveFilter({
         scale: filterScale,
         decoupleZoom: filterDecouple,
         lazyString: cfg.enableLiveSpatialFilter ? !!lazyString : false,
-        diagonalWobbleFilter: cfg.enableDiagonalWobbleFilter !== false,
+        diagonalWobbleFilter: false,
         physicalDensityRatio: effDensity,
         out: _stabScratch
       });
 
       const dtMs = filt.dtMs || _resolveDtMs(rawPoint);
+      _accumAcceptDtMs += dtMs;
 
       let outPressure;
       if (rawPoint.pointerType === 'pen') {
@@ -251,22 +284,45 @@ export function createLiveFilter({
 
       if (!filt.accepted) return null;
 
+      const acceptedDtMs = _accumAcceptDtMs > 0 ? _accumAcceptDtMs : dtMs;
+      _accumAcceptDtMs = 0;
+
+      const effPointer = rawPoint.pointerType || pointerType || 'pen';
+      _diagInputScratch.x = filt.x;
+      _diagInputScratch.y = filt.y;
+      _diagInputScratch.pointerType = effPointer;
+      _diagInputScratch.timeStamp = rawPoint.timeStamp || 0;
+      const diagOut = diagWobble.filterPoint(_diagInputScratch, {
+        enabled: cfg.enableDiagonalWobbleFilter !== false,
+        strength: effDiagWobbleStrength,
+        platform,
+        pointerType: effPointer,
+        scale: filterScale,
+        decoupleZoom: filterDecouple,
+        dtMs: acceptedDtMs,
+        physicalDensityRatio: effDensity,
+        out: _diagWobbleScratch
+      });
+
+      const outX = diagOut.x;
+      const outY = diagOut.y;
+
       const lastCommitted = _getLastCommittedPoint();
       if (lastCommitted) {
-        const dist = Math.hypot(filt.x - lastCommitted.x, filt.y - lastCommitted.y);
-        const instantSpeed = (dist / Math.max(2, dtMs)) * 16.67;
+        const dist = Math.hypot(outX - lastCommitted.x, outY - lastCommitted.y);
+        const instantSpeed = (dist / Math.max(2, acceptedDtMs)) * 16.67;
         _emaSpeed = _hasEmaSpeed ? (_emaSpeed * 0.65 + instantSpeed * 0.35) : instantSpeed;
         _hasEmaSpeed = true;
       }
 
       const pt = {
-        x: filt.x,
-        y: filt.y,
+        x: outX,
+        y: outY,
         pressure: outPressure,
         tiltX: outTiltX,
         tiltY: outTiltY,
         speed: _hasEmaSpeed ? _emaSpeed : 0,
-        pointerType: rawPoint.pointerType || pointerType || 'pen',
+        pointerType: effPointer,
         timeStamp: rawPoint.timeStamp || 0
       };
       _recordStandaloneCommit(pt);

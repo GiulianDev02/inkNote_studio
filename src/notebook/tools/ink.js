@@ -85,6 +85,7 @@ import {
   shouldOffloadPostSmoothing,
   shouldCompactPostStroke,
   compactStrokePointsPostWrite,
+  computePostSmoothedPoints,
   bakePostSmoothedPoints
 } from '../ink-engine/post-filter.js';
 import { finalizeScribble } from './scribble.js';
@@ -223,6 +224,7 @@ export function beginInkStroke(point, pageData = null, rawEvent = null) {
     physicalDensityRatio: state.platform?.physicalDensityRatio ?? null,
     coordSpace,
     baseJitterStrength: state.settings?.baseJitterStrength,
+    diagonalWobbleStrength: state.settings?.diagonalWobbleStrength,
     committedPoints: screenPoints || points
   });
 
@@ -595,27 +597,62 @@ export function endInkStroke(pageData) {
     }
   }
 
+  const strokeSmoothness = getStrokeSmoothness(stroke);
+  const diagWobbleStrength = state.settings?.diagonalWobbleStrength;
+  const workerAvail = isSmoothWorkerAvailable();
   const shouldOffloadSmooth = shouldOffloadPostSmoothing(stroke, {
     snapped,
-    smoothness: getStrokeSmoothness(stroke),
-    isWorkerAvailable: isSmoothWorkerAvailable(),
-    enablePostSmoothing: pipelineCfg.enablePostSmoothing,
+    smoothness: strokeSmoothness,
+    isWorkerAvailable: workerAvail,
+    enableZoomOutPostSmoothing: pipelineCfg.enableZoomOutPostSmoothing,
     enableDiagonalWobbleFilter: pipelineCfg.enableDiagonalWobbleFilter,
+    diagonalWobbleStrength: diagWobbleStrength,
     platformFamily: state.platform?.family,
     physicalDensityRatio: state.platform?.physicalDensityRatio ?? null
   });
 
-  if (!shouldOffloadSmooth && shouldCompactPostStroke(stroke, {
-    snapped,
-    enablePostCompaction: pipelineCfg.enablePostCompaction
-  })) {
-    const compactedPts = compactStrokePointsPostWrite(pts, {
-      captureScale: stroke.captureScale || 1.0
+  if (!shouldOffloadSmooth) {
+    const needsSyncStage4 = !workerAvail && shouldOffloadPostSmoothing(stroke, {
+      snapped,
+      smoothness: strokeSmoothness,
+      isWorkerAvailable: true,
+      enableZoomOutPostSmoothing: pipelineCfg.enableZoomOutPostSmoothing,
+      enableDiagonalWobbleFilter: pipelineCfg.enableDiagonalWobbleFilter,
+      diagonalWobbleStrength: diagWobbleStrength,
+      platformFamily: state.platform?.family,
+      physicalDensityRatio: state.platform?.physicalDensityRatio ?? null
     });
-    if (compactedPts !== pts) {
-      stroke.points = compactedPts;
-      pts = compactedPts;
+    if (needsSyncStage4) {
+      const syncPts = computePostSmoothedPoints(pts, {
+        smoothness: strokeSmoothness,
+        algorithm: stroke.smoothingAlgorithm || state.smoothingAlgorithm || 'auto',
+        platform: state.platform?.family || 'desktop',
+        captureScale: stroke.captureScale || 1.0,
+        enableDiagonalWobbleFilter: pipelineCfg.enableDiagonalWobbleFilter !== false,
+        diagonalWobbleStrength: diagWobbleStrength,
+        enableZoomOutPostSmoothing: pipelineCfg.enableZoomOutPostSmoothing !== false,
+        physicalDensityRatio: state.platform?.physicalDensityRatio ?? null
+      });
+      bakePostSmoothedPoints(stroke, syncPts, {
+        enablePostCompaction: pipelineCfg.enablePostCompaction
+      });
+      pts = stroke.points;
       invalidateStrokeBBox(stroke);
+    } else {
+      if (shouldCompactPostStroke(stroke, {
+        snapped,
+        enablePostCompaction: pipelineCfg.enablePostCompaction
+      })) {
+        const compactedPts = compactStrokePointsPostWrite(pts, {
+          captureScale: stroke.captureScale || 1.0
+        });
+        if (compactedPts !== pts) {
+          stroke.points = compactedPts;
+          pts = compactedPts;
+          invalidateStrokeBBox(stroke);
+        }
+      }
+      stroke.postBaked = true;
     }
   }
 
@@ -727,6 +764,7 @@ export function endInkStroke(pageData) {
             coalescePostBakeHistory(pageData.pageId);
           }
         }
+        stroke.postBaked = true;
         viewportCompositor.scheduleDeferredWorkerRefresh(pageData, 550);
       }
     });

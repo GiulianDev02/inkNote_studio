@@ -16,6 +16,7 @@ import { state } from '../../shared/core/state.js';
 import { escapeHtml } from '../../shared/core/helpers.js';
 import {
   getAppGuideSections,
+  getFilterGuideSections,
   getModifierKeyLabel,
   getShortcutGroups,
   normalizeHelpTab
@@ -95,6 +96,7 @@ function _syncTabButtons() {
   if (!_modalEl) return;
   const tabButtons = [
     { id: 'helpTabGuide', tab: 'guide' },
+    { id: 'helpTabFilters', tab: 'filters' },
     { id: 'helpTabShortcuts', tab: 'shortcuts' }
   ];
 
@@ -124,9 +126,13 @@ function _refreshModalContent() {
 
   const subtitleEl = _modalEl.querySelector('#shortcutsModalSubtitle');
   if (subtitleEl) {
-    subtitleEl.textContent = _activeTab === 'guide'
-      ? 'Suggerimenti rapidi e funzioni nascoste dell\'app'
-      : `Tasti rapidi nell'editor quaderno · Modificatore principale: ${modLabel}`;
+    if (_activeTab === 'guide') {
+      subtitleEl.textContent = 'Suggerimenti rapidi e funzioni nascoste dell\'app';
+    } else if (_activeTab === 'filters') {
+      subtitleEl.textContent = 'Come agiscono i filtri su punti salvati, zoom, anteprima ed export PDF';
+    } else {
+      subtitleEl.textContent = `Tasti rapidi nell'editor quaderno · Modificatore principale: ${modLabel}`;
+    }
   }
 
   const bodyEl = _modalEl.querySelector('#shortcutsModalBody');
@@ -134,6 +140,13 @@ function _refreshModalContent() {
 
   if (_activeTab === 'guide') {
     const sections = getAppGuideSections(platformInfo);
+    bodyEl.innerHTML = `
+      <div class="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+        ${sections.map(_renderGuideSectionCard).join('')}
+      </div>
+    `;
+  } else if (_activeTab === 'filters') {
+    const sections = getFilterGuideSections();
     bodyEl.innerHTML = `
       <div class="grid grid-cols-1 md:grid-cols-2 gap-3.5">
         ${sections.map(_renderGuideSectionCard).join('')}
@@ -192,10 +205,14 @@ function _ensureModal() {
           </button>
         </div>
 
-        <div class="inline-flex items-center p-1 rounded-xl bg-slate-100 dark:bg-slate-800/90 border border-slate-200/70 dark:border-slate-700/70 gap-1" role="tablist" aria-label="Sezioni guida">
+        <div class="inline-flex flex-wrap items-center p-1 rounded-xl bg-slate-100 dark:bg-slate-800/90 border border-slate-200/70 dark:border-slate-700/70 gap-1" role="tablist" aria-label="Sezioni guida">
           <button id="helpTabGuide" type="button" role="tab" aria-selected="false"
             class="px-3 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer">
             Guida e trucchi
+          </button>
+          <button id="helpTabFilters" type="button" role="tab" aria-selected="false"
+            class="px-3 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer">
+            Filtri e tratto
           </button>
           <button id="helpTabShortcuts" type="button" role="tab" aria-selected="true"
             class="px-3 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer">
@@ -233,6 +250,7 @@ function _ensureModal() {
   wrapper.querySelector('#shortcutsModalCloseBtn')?.addEventListener('click', () => _modalCtrl.close('button'));
   wrapper.querySelector('#shortcutsModalDoneBtn')?.addEventListener('click', () => _modalCtrl.close('button'));
   wrapper.querySelector('#helpTabGuide')?.addEventListener('click', () => _setActiveTab('guide'));
+  wrapper.querySelector('#helpTabFilters')?.addEventListener('click', () => _setActiveTab('filters'));
   wrapper.querySelector('#helpTabShortcuts')?.addEventListener('click', () => _setActiveTab('shortcuts'));
 
   return _modalCtrl;

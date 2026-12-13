@@ -1,5 +1,10 @@
 # InkNote Studio — Changelog
 
+## v0.7.5 — 2026-12-13
+- **Controlli di scrittura più chiari e suddivisi per effetto**: le impostazioni di penna e input sono ora organizzate in tre gruppi distinti tra filtri live permanenti, filtri post-scrittura e opzioni di sola visualizzazione grafica, con l'aggiunta della regolazione dedicata alla pulizia automatica in zoom-out e all'ottimizzazione non distruttiva (su schermo e PDF) dei soli tratti dei quaderni precedenti.
+- **Correzione diagonali Surface / MPP indipendente e senza ritardo**: il filtro anti-ondulazione diagonale lavora ora in modo autonomo con regolazione d'intensità propria, riducendo l'oscillazione sulle diagonali lente sia in diretta (senza rallentare la punta) sia al rilascio della penna.
+- **Nuova scheda «Filtri e tratto» nella guida rapida**: aggiunto nel pannello aiuto un riepilogo semplice di tutti i filtri disponibili per lo strumento e nelle impostazioni.
+
 ## v0.7.4 — 2026-12-13
 - **Scrittura molto più fluida e morbida quando scrivi rimpicciolito e poi ingrandisci**: scrivendo con la pagina molto lontana, i tratti vengono ora ripuliti e arrotondati automaticamente preservando gli angoli netti delle lettere e lo spessore naturale della penna, così restano puliti e privi di tremolii anche tornando a ingrandire molto il foglio.
 

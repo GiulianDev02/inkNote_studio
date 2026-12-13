@@ -44,12 +44,11 @@ function _copyPointInto(dst, src) {
 export function resolveLiveOverlayFilterAlpha({
   smoothness = 0,
   captureScale = 1.0,
-  enablePostSmoothing = true
+  enableZoomOutPostSmoothing = true
 } = {}) {
-  if (enablePostSmoothing === false) return 0;
   const s = Number.isFinite(smoothness) ? clamp01(smoothness) : 0;
   const cs = (Number.isFinite(captureScale) && captureScale > 0) ? captureScale : 1.0;
-  const zoomOutSeverity = cs < 0.90 ? clamp01((0.90 - cs) / 0.55) : 0;
+  const zoomOutSeverity = (enableZoomOutPostSmoothing !== false && cs < 0.90) ? clamp01((0.90 - cs) / 0.55) : 0;
   const zoomOutAlpha = 0.28 * zoomOutSeverity;
   const smoothAlpha = s > 0.005 ? Math.min(0.42, 0.12 + s * 0.30) : 0;
   return Math.max(smoothAlpha, zoomOutAlpha);
@@ -69,7 +68,7 @@ export function buildLiveOverlayDisplayPoints(pts, {
   captureScale = 1.0,
   platformFamily = 'desktop',
   physicalDensityRatio = null,
-  enablePostSmoothing = true
+  enableZoomOutPostSmoothing = true
 } = {}) {
   if (!Array.isArray(pts)) return pts;
   const n = pts.length;
@@ -79,7 +78,7 @@ export function buildLiveOverlayDisplayPoints(pts, {
   const alpha = resolveLiveOverlayFilterAlpha({
     smoothness,
     captureScale,
-    enablePostSmoothing
+    enableZoomOutPostSmoothing
   });
   if (alpha <= 0.005) return pts;
 

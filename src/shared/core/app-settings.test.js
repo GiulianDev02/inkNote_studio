@@ -87,7 +87,7 @@ describe('app-settings: updateSettings & resetSettings', () => {
     assert.equal(persistedAfterReset.pressureSensitivity, DEFAULT_SETTINGS.pressureSensitivity);
   });
 
-  it('persists adaptivePressure, showPenCursor, delegatedInk, baseJitterStrength and migrates legacy inkPipeline flags', () => {
+  it('persists adaptivePressure, showPenCursor, delegatedInk, baseJitterStrength, diagonalWobbleStrength, legacySmoothingStrength and migrates legacy inkPipeline flags', () => {
     const updated = updateSettings({
       adaptivePressure: false,
       showPenCursor: false,
@@ -96,10 +96,13 @@ describe('app-settings: updateSettings & resetSettings', () => {
       curveInterpolation: 'cardinal',
       curveTension: 0.25,
       baseJitterStrength: 82,
+      diagonalWobbleStrength: 78,
+      legacySmoothingStrength: 45,
       inkPipeline: {
         enableDedup: false,
         decoupleZoom: false,
         enableHoverPrediction: false,
+        enableZoomOutPostSmoothing: false,
         enablePostSmoothing: false,
         enablePostCompaction: false
       }
@@ -112,9 +115,12 @@ describe('app-settings: updateSettings & resetSettings', () => {
     assert.equal(updated.curveInterpolation, 'cardinal');
     assert.equal(updated.curveTension, 0.25);
     assert.equal(updated.baseJitterStrength, 82);
+    assert.equal(updated.diagonalWobbleStrength, 78);
+    assert.equal(updated.legacySmoothingStrength, 45);
     assert.equal(updated.inkPipeline.enableDedup, false);
     assert.equal(updated.inkPipeline.decoupleZoom, false);
     assert.equal(updated.inkPipeline.enableHoverPrediction, false);
+    assert.equal(updated.inkPipeline.enableZoomOutPostSmoothing, false);
     assert.equal(updated.inkPipeline.enablePostSmoothing, false);
     assert.equal(updated.inkPipeline.enablePostCompaction, false);
     assert.equal(updated.inkPipeline.enableLiveSpatialFilter, true);
@@ -135,10 +141,18 @@ describe('app-settings: updateSettings & resetSettings', () => {
     assert.equal(migrated.inkPipeline.enableLiveSpatialFilter, true);
     assert.equal(migrated.inkPipeline.enablePressureSmoothing, true);
 
-    const invalidFallback = updateSettings({ curveInterpolation: 'bogus', curveTension: 5, baseJitterStrength: 200 }, { persist: false });
+    const invalidFallback = updateSettings({
+      curveInterpolation: 'bogus',
+      curveTension: 5,
+      baseJitterStrength: 200,
+      diagonalWobbleStrength: 150,
+      legacySmoothingStrength: -12
+    }, { persist: false });
     assert.equal(invalidFallback.curveInterpolation, 'catmull-rom');
     assert.equal(invalidFallback.curveTension, 1);
     assert.equal(invalidFallback.baseJitterStrength, 100);
+    assert.equal(invalidFallback.diagonalWobbleStrength, 100);
+    assert.equal(invalidFallback.legacySmoothingStrength, 0);
 
     const restored = resetSettings({ persist: true });
     assert.equal(restored.adaptivePressure, DEFAULT_SETTINGS.adaptivePressure);
@@ -148,6 +162,8 @@ describe('app-settings: updateSettings & resetSettings', () => {
     assert.equal(restored.curveInterpolation, 'catmull-rom');
     assert.equal(restored.curveTension, 0.5);
     assert.equal(restored.baseJitterStrength, DEFAULT_SETTINGS.baseJitterStrength);
+    assert.equal(restored.diagonalWobbleStrength, 65);
+    assert.equal(restored.legacySmoothingStrength, 35);
     assert.deepEqual(restored.inkPipeline, DEFAULT_SETTINGS.inkPipeline);
   });
 });

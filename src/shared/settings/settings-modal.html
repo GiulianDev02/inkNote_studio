@@ -291,9 +291,9 @@
 
         <div class="rounded-xl border border-slate-200 dark:border-slate-700/80 bg-slate-50/70 dark:bg-slate-800/40 p-3 space-y-2.5">
           <div>
-            <span class="block font-semibold text-slate-800 dark:text-slate-200">Moduli permanenti sui punti salvati</span>
+            <span class="block font-semibold text-slate-800 dark:text-slate-200">1. Filtri live e permanenti (durante la scrittura)</span>
             <span class="block text-[10px] text-slate-500 dark:text-slate-400 mt-0.5 leading-relaxed">
-              Questi moduli filtrano, correggono o alleggeriscono direttamente le coordinate salvate sul foglio durante la scrittura o al sollevamento della penna.
+              Questi moduli filtrano, correggono o calibrano direttamente i punti raccolti in tempo reale mentre la punta scorre sul foglio.
             </span>
           </div>
 
@@ -349,13 +349,24 @@
               </span>
             </label>
 
-            <label class="flex items-start gap-2.5 cursor-pointer">
-              <input type="checkbox" id="settingPipeDiagonalWobble" checked class="mt-0.5 shrink-0">
-              <span>
-                <span class="block font-medium text-slate-800 dark:text-slate-200">Riduzione ondulazione diagonale (Surface / MPP)</span>
-                <span class="block text-[10px] text-slate-500 dark:text-slate-400">Attenua il micro-serpeggio lento sulle diagonali tipico degli stilo MPP su Windows/Surface, lasciando intatte linee H/V e archi veloci.</span>
-              </span>
-            </label>
+            <div class="space-y-1.5">
+              <label class="flex items-start gap-2.5 cursor-pointer">
+                <input type="checkbox" id="settingPipeDiagonalWobble" checked class="mt-0.5 shrink-0">
+                <span>
+                  <span class="block font-medium text-slate-800 dark:text-slate-200">Correzione diagonali (Surface / MPP)</span>
+                  <span class="block text-[10px] text-slate-500 dark:text-slate-400">Filtro ibrido indipendente: smorza in tempo reale il serpeggio lento sulle diagonali perpendicolarmente (zero ritardo della punta) e rifinisce prima del consolidamento al rilascio.</span>
+                </span>
+              </label>
+              <div id="diagonalWobbleStrengthRow" class="pl-6">
+                <label for="diagonalWobbleStrengthSlider" class="flex items-center justify-between text-[11px] font-medium text-slate-700 dark:text-slate-300 mb-0.5">
+                  <span>Intensità correzione diagonali</span>
+                  <span id="diagonalWobbleStrengthValue" class="text-indigo-600 dark:text-indigo-400 tabular-nums font-semibold">65</span>
+                </label>
+                <input type="range" id="diagonalWobbleStrengthSlider" min="0" max="100" value="65"
+                       class="w-full cursor-pointer" style="touch-action: pan-y;">
+                <p class="text-[10px] text-slate-500 dark:text-slate-400">0 = spento · 65 = equilibrato (Surface/MPP) · 100 = deciso (protegge spigoli e linee H/V)</p>
+              </div>
+            </div>
 
             <label class="flex items-start gap-2.5 cursor-pointer">
               <input type="checkbox" id="settingPipeTiltSmooth" checked class="mt-0.5 shrink-0">
@@ -364,12 +375,30 @@
                 <span class="block text-[10px] text-slate-500 dark:text-slate-400">Rende più graduale l'inclinazione di matita e stilografica.</span>
               </span>
             </label>
+          </div>
+        </div>
+
+        <div class="rounded-xl border border-slate-200 dark:border-slate-700/80 bg-slate-50/70 dark:bg-slate-800/40 p-3 space-y-2.5">
+          <div>
+            <span class="block font-semibold text-slate-800 dark:text-slate-200">2. Filtri post-scrittura e permanenti (al sollevamento penna)</span>
+            <span class="block text-[10px] text-slate-500 dark:text-slate-400 mt-0.5 leading-relaxed">
+              Eseguiti una volta sola al sollevamento dello stilo sui nuovi tratti: consolidano la geometria salvata (indipendenti dalle opzioni di rendering).
+            </span>
+          </div>
+
+          <div class="space-y-2 pt-1.5 border-t border-slate-200/80 dark:border-slate-700/60">
+            <div class="rounded-lg bg-white/80 dark:bg-slate-900/50 border border-slate-200/80 dark:border-slate-700/60 px-2.5 py-2">
+              <span class="block font-medium text-slate-800 dark:text-slate-200">Arrotondamento post-tratto dello strumento (0–100%)</span>
+              <span class="block text-[10px] text-slate-500 dark:text-slate-400 mt-0.5 leading-relaxed">
+                Regolabile nel menu di Penna, Stilografica e Matita: oltre lo 0% adatta le curve in modo permanente al rilascio secondo l'algoritmo scelto.
+              </span>
+            </div>
 
             <label class="flex items-start gap-2.5 cursor-pointer">
-              <input type="checkbox" id="settingPipePostSmooth" checked class="mt-0.5 shrink-0">
+              <input type="checkbox" id="settingPipeZoomOutPostSmooth" checked class="mt-0.5 shrink-0">
               <span>
-                <span class="block font-medium text-slate-800 dark:text-slate-200">Arrotondamento post-tratto</span>
-                <span class="block text-[10px] text-slate-500 dark:text-slate-400">Ottimizza e rifinisce la geometria finale al sollevamento dello stilo (inclusi tratti in zoom-out e diagonali lente su PC).</span>
+                <span class="block font-medium text-slate-800 dark:text-slate-200">Pulizia automatica in zoom-out (&lt; 90%)</span>
+                <span class="block text-[10px] text-slate-500 dark:text-slate-400">Quando scrivi rimpicciolito (&lt; 90%), compensa i campioni più radi applicando una rifinitura al rilascio (fino al 35% senza cordino, più micro-smussamento live allo 0%).</span>
               </span>
             </label>
 
@@ -385,9 +414,9 @@
 
         <div class="rounded-xl border border-indigo-200/80 dark:border-indigo-900/50 bg-indigo-50/40 dark:bg-indigo-950/20 p-3 space-y-2.5">
           <div>
-            <span class="block font-semibold text-slate-800 dark:text-slate-200">Rendering curve e anteprima (solo visualizzazione)</span>
+            <span class="block font-semibold text-slate-800 dark:text-slate-200">3. Solo visualizzazione grafica (non modificano i punti)</span>
             <span class="block text-[10px] text-slate-500 dark:text-slate-400 mt-0.5 leading-relaxed">
-              Controlla solo come i punti vengono uniti e disegnati a schermo senza alterarne le coordinate. Lo stile scelto viene salvato su ogni nuovo tratto, lasciando invariati i quaderni precedenti.
+              Controlla esclusivamente come i punti vengono uniti a schermo o rifiniti in rendering ed export PDF, senza alterare le coordinate salvate dei tratti.
             </span>
           </div>
 
@@ -434,6 +463,25 @@
                   <span id="settingPipeHoverPredictionDesc" class="block text-[10px] text-slate-500 dark:text-slate-400">Usa la traiettoria in avvicinamento prima del tocco per anticipare l'attacco (solo anteprima, mai salvata).</span>
                 </span>
               </label>
+
+              <div class="space-y-1.5 pt-1.5 border-t border-indigo-200/60 dark:border-indigo-900/40">
+                <label class="flex items-start gap-2.5 cursor-pointer">
+                  <input type="checkbox" id="settingPipePostSmooth" checked class="mt-0.5 shrink-0">
+                  <span>
+                    <span class="block font-medium text-slate-800 dark:text-slate-200">Ottimizza tratti precedenti (rendering &amp; PDF)</span>
+                    <span class="block text-[10px] text-slate-500 dark:text-slate-400">Applica l'arrotondamento solo in visualizzazione ed export PDF ai tratti salvati in quaderni precedenti o non ancora consolidati, senza toccare i nuovi tratti.</span>
+                  </span>
+                </label>
+                <div id="legacySmoothingStrengthRow" class="pl-6">
+                  <label for="legacySmoothingStrengthSlider" class="flex items-center justify-between text-[11px] font-medium text-slate-700 dark:text-slate-300 mb-0.5">
+                    <span>Livello ottimizzazione (scala strumento)</span>
+                    <span id="legacySmoothingStrengthValue" class="text-indigo-600 dark:text-indigo-400 tabular-nums font-semibold">35%</span>
+                  </label>
+                  <input type="range" id="legacySmoothingStrengthSlider" min="0" max="100" value="35"
+                         class="w-full cursor-pointer" style="touch-action: pan-y;">
+                  <p class="text-[10px] text-slate-500 dark:text-slate-400">0% = nessuna forzatura · 35% = equilibrato · 100% = massimo (stessa scala 0–100% dello strumento, senza cordino)</p>
+                </div>
+              </div>
             </div>
           </div>
         </div>

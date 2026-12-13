@@ -35,6 +35,8 @@ import {
   buildTileCacheEntrySync
 } from '../ink-engine/tile-renderer.js';
 import { getInkPipelineConfig } from '../ink-engine/pipeline-config.js';
+import { DEFAULT_LEGACY_SMOOTHING_STRENGTH } from '../tools/filters/post-smoothing.js';
+import { DEFAULT_DIAGONAL_WOBBLE_STRENGTH } from '../ink-engine/diagonal-wobble-filter.js';
 
 export function buildTileRenderContext() {
   const caps = getPenCapabilities();
@@ -45,6 +47,8 @@ export function buildTileRenderContext() {
     defaultSmoothing: state.smoothing,
     defaultSmoothingAlgorithm: state.smoothingAlgorithm,
     inkPipeline: getInkPipelineConfig(),
+    diagonalWobbleStrength: state.settings?.diagonalWobbleStrength ?? DEFAULT_DIAGONAL_WOBBLE_STRENGTH,
+    legacySmoothingStrength: state.settings?.legacySmoothingStrength ?? DEFAULT_LEGACY_SMOOTHING_STRENGTH,
     caps,
     perfTier: caps?.perfTier || 'balanced'
   };
@@ -253,7 +257,10 @@ export function renderTilesTransientOntoContext(
   const effectiveRenderOpts = {
     enableSplineCurves: rc.inkPipeline.enableSplineCurves !== false,
     enablePostSmoothing: rc.inkPipeline.enablePostSmoothing !== false,
+    enableZoomOutPostSmoothing: rc.inkPipeline.enableZoomOutPostSmoothing !== false,
     enableDiagonalWobbleFilter: rc.inkPipeline.enableDiagonalWobbleFilter !== false,
+    diagonalWobbleStrength: rc.diagonalWobbleStrength,
+    legacySmoothingStrength: rc.legacySmoothingStrength,
     physicalDensityRatio: rc.physicalDensityRatio ?? null,
     clipRect: unionRect,
     ...(renderOpts || {})

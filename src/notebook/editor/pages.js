@@ -755,7 +755,11 @@ on('settings:changed', ({ changed } = {}) => {
   if (!Array.isArray(changed)) return;
   if (state.pages.length === 0) return;
 
-  if (changed.includes('inkPipeline')) {
+  if (
+    changed.includes('inkPipeline') ||
+    changed.includes('diagonalWobbleStrength') ||
+    changed.includes('legacySmoothingStrength')
+  ) {
     for (let i = 0; i < state.pages.length; i++) {
       invalidatePageTiles(state.pages[i]);
     }

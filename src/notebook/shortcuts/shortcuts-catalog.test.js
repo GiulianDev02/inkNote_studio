@@ -8,7 +8,8 @@ import {
   shouldToggleShortcutsModalKey,
   HELP_MODAL_TABS,
   normalizeHelpTab,
-  getAppGuideSections
+  getAppGuideSections,
+  getFilterGuideSections
 } from './shortcuts-catalog.js';
 
 describe('shortcuts-catalog', () => {
@@ -87,9 +88,10 @@ describe('shortcuts-catalog', () => {
     );
   });
 
-  it('normalizes help modal tabs and provides drag-and-drop & app guide sections', () => {
-    assert.deepEqual(HELP_MODAL_TABS, ['guide', 'shortcuts']);
+  it('normalizes help modal tabs and provides drag-and-drop, filter guide & app guide sections', () => {
+    assert.deepEqual(HELP_MODAL_TABS, ['guide', 'filters', 'shortcuts']);
     assert.equal(normalizeHelpTab('guide'), 'guide');
+    assert.equal(normalizeHelpTab('filters'), 'filters');
     assert.equal(normalizeHelpTab('shortcuts'), 'shortcuts');
     assert.equal(normalizeHelpTab('unknown'), 'shortcuts');
     assert.equal(normalizeHelpTab(undefined), 'shortcuts');
@@ -101,5 +103,15 @@ describe('shortcuts-catalog', () => {
 
     const macSections = getAppGuideSections({ os: 'macos' });
     assert.ok(macSections[3].items.some(i => i.description.includes('⌘+S')));
+
+    const filterSections = getFilterGuideSections();
+    assert.deepEqual(filterSections.map(s => s.id), [
+      'live-tool-stabilization',
+      'live-permanent-settings',
+      'post-write-permanent',
+      'visual-rendering-only'
+    ]);
+    assert.ok(filterSections.some(s => s.items.some(i => i.title.includes('Surface / MPP'))));
+    assert.ok(filterSections.some(s => s.items.some(i => i.title.includes('Ottimizza tratti precedenti'))));
   });
 });

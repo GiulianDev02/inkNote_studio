@@ -18,6 +18,10 @@ import {
   computePostSmoothedPoints,
   getPostSmoothedStrokePoints
 } from '../tools/filters/post-smoothing.js';
+import {
+  DEFAULT_DIAGONAL_WOBBLE_STRENGTH,
+  normalizeDiagonalWobbleStrength
+} from './diagonal-wobble-filter.js';
 import { compactStrokePointsPostWrite } from './post-compaction.js';
 import { getInkPipelineConfig } from './pipeline-config.js';
 
@@ -38,34 +42,38 @@ export function shouldOffloadPostSmoothing(stroke, {
   snapped = false,
   smoothness = 0,
   isWorkerAvailable = true,
-  enablePostSmoothing = null,
+  enableZoomOutPostSmoothing = null,
   enableDiagonalWobbleFilter = null,
+  diagonalWobbleStrength = DEFAULT_DIAGONAL_WOBBLE_STRENGTH,
   platformFamily = 'desktop',
   physicalDensityRatio = null
 } = {}) {
   if (snapped || !stroke || stroke.postBaked === true || !Array.isArray(stroke.points) || stroke.points.length < 4) {
     return false;
   }
-  const pipeCfg = getInkPipelineConfig();
-  const enabled = enablePostSmoothing != null
-    ? Boolean(enablePostSmoothing)
-    : pipeCfg.enablePostSmoothing;
-  if (!enabled) return false;
   if (stroke.tool === 'highlighter') return false;
   if (stroke.style && stroke.style !== 'solid') return false;
-  const hasZoomOutCapture = !stroke.isShape &&
+  const pipeCfg = getInkPipelineConfig();
+  const zoomOutEnabled = enableZoomOutPostSmoothing != null
+    ? Boolean(enableZoomOutPostSmoothing)
+    : pipeCfg.enableZoomOutPostSmoothing !== false;
+  const hasZoomOutCapture = zoomOutEnabled &&
+    !stroke.isShape &&
     Number.isFinite(stroke.captureScale) &&
     stroke.captureScale > 0 &&
     stroke.captureScale < 0.90;
   const diagEnabled = enableDiagonalWobbleFilter != null
     ? Boolean(enableDiagonalWobbleFilter)
     : pipeCfg.enableDiagonalWobbleFilter !== false;
+  const diagStrength = normalizeDiagonalWobbleStrength(diagonalWobbleStrength);
   const needsZeroDiagWobble = !(smoothness > 0.005) &&
     !hasZoomOutCapture &&
     !stroke.isShape &&
     diagEnabled &&
+    diagStrength > 0 &&
     hasSlowDesktopPenDiagonal(stroke.points, platformFamily, {
       enableDiagonalWobbleFilter: diagEnabled,
+      diagonalWobbleStrength: diagStrength,
       physicalDensityRatio,
       captureScale: stroke.captureScale || 1.0
     });

@@ -763,4 +763,68 @@ describe('dynamic exit taper on fountain pen strokes', () => {
       `zoom-out widths should have less micro-ripple (${widthRippleEnergy(resZoomOut.widths)} vs ${widthRippleEnergy(res1x.widths)})`
     );
   });
+
+  it('keeps postBaked strokes immune to legacy optimization while applying legacySmoothingStrength 1:1 on unbaked strokes', () => {
+    const wavePts = [];
+    for (let i = 0; i <= 16; i++) {
+      wavePts.push({
+        x: 20 + i * 10,
+        y: 80 + Math.sin(i * 0.5) * 8 + (i > 0 && i < 16 ? (i % 2 === 0 ? 1.8 : -1.8) : 0),
+        pressure: 0.5,
+        tiltX: 0,
+        tiltY: 0,
+        speed: 1.5,
+        pointerType: 'pen',
+        timeStamp: 1000 + i * 16.67
+      });
+    }
+
+    const bakedStroke = {
+      tool: 'pen',
+      size: 4,
+      smoothing: 0,
+      postBaked: true,
+      points: wavePts.map((p) => ({ ...p }))
+    };
+    const bakedOn = computeFullStrokePointsAndWidths(bakedStroke, 'desktop', 0, {
+      enablePostSmoothing: true,
+      legacySmoothingStrength: 75
+    });
+    assert.equal(bakedOn.renderPts, bakedStroke.points, 'postBaked strokes must stay untouched by legacy optimization');
+
+    const legacyStroke = {
+      tool: 'pen',
+      size: 4,
+      smoothing: 0,
+      points: wavePts.map((p) => ({ ...p }))
+    };
+    const legacyOff = computeFullStrokePointsAndWidths(legacyStroke, 'desktop', 0, {
+      enablePostSmoothing: false,
+      legacySmoothingStrength: 35
+    });
+    assert.equal(legacyOff.renderPts, legacyStroke.points);
+
+    const legacyOn35 = computeFullStrokePointsAndWidths(legacyStroke, 'desktop', 0, {
+      enablePostSmoothing: true,
+      legacySmoothingStrength: 35
+    });
+    assert.equal(legacyOn35.smoothness, 0.35);
+    assert.notEqual(legacyOn35.renderPts, legacyStroke.points);
+    assert.equal(legacyStroke.postBaked, undefined);
+
+    const explicit35 = computeFullStrokePointsAndWidths({
+      tool: 'pen',
+      size: 4,
+      smoothing: 0.35,
+      points: wavePts.map((p) => ({ ...p }))
+    }, 'desktop', 0, {
+      enablePostSmoothing: true,
+      legacySmoothingStrength: 0
+    });
+    assert.deepEqual(
+      legacyOn35.renderPts.map((p) => [p.x, p.y]),
+      explicit35.renderPts.map((p) => [p.x, p.y]),
+      'legacySmoothingStrength=35 must match exact 35% tool post-smoothing scale'
+    );
+  });
 });

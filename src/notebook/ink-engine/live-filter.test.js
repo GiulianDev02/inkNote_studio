@@ -184,18 +184,20 @@ describe('ink-engine: Stage 3 pure live filter (zero lookahead) & Stage 4 post-f
     };
 
     assert.equal(shouldOffloadPostSmoothing(stroke, { snapped: false, smoothness: 0.35, isWorkerAvailable: true, enablePostSmoothing: true }), true);
-    assert.equal(shouldOffloadPostSmoothing(stroke, { snapped: false, smoothness: 0.35, isWorkerAvailable: true, enablePostSmoothing: false }), false);
+    // Disabling legacy rendering optimization (enablePostSmoothing: false) must NOT block Stage 4 baking on new strokes
+    assert.equal(shouldOffloadPostSmoothing(stroke, { snapped: false, smoothness: 0.35, isWorkerAvailable: true, enablePostSmoothing: false }), true);
     assert.equal(shouldOffloadPostSmoothing(stroke, { snapped: false, smoothness: 0, isWorkerAvailable: true, enablePostSmoothing: true }), false);
     assert.equal(shouldOffloadPostSmoothing(stroke, { snapped: true, smoothness: 0.50, isWorkerAvailable: true, enablePostSmoothing: true }), false);
     assert.equal(shouldOffloadPostSmoothing({ ...stroke, tool: 'highlighter' }, { snapped: false, smoothness: 0.50, isWorkerAvailable: true, enablePostSmoothing: true }), false);
     assert.equal(shouldOffloadPostSmoothing({ ...stroke, style: 'dashed' }, { snapped: false, smoothness: 0.50, isWorkerAvailable: true, enablePostSmoothing: true }), false);
     assert.equal(shouldOffloadPostSmoothing(stroke, { snapped: false, smoothness: 0.50, isWorkerAvailable: false, enablePostSmoothing: true }), false);
 
-    // Zoom-out captureScale < 0.90 triggers Stage 4 fairing even when smoothness slider is 0 (unless shape)
-    assert.equal(shouldOffloadPostSmoothing({ ...stroke, captureScale: 0.45 }, { snapped: false, smoothness: 0, isWorkerAvailable: true, enablePostSmoothing: true }), true);
-    assert.equal(shouldOffloadPostSmoothing({ ...stroke, captureScale: 0.45, isShape: true }, { snapped: false, smoothness: 0, isWorkerAvailable: true, enablePostSmoothing: true }), false);
+    // Zoom-out captureScale < 0.90 triggers Stage 4 fairing only when enableZoomOutPostSmoothing is true
+    assert.equal(shouldOffloadPostSmoothing({ ...stroke, captureScale: 0.45 }, { snapped: false, smoothness: 0, isWorkerAvailable: true, enableZoomOutPostSmoothing: true }), true);
+    assert.equal(shouldOffloadPostSmoothing({ ...stroke, captureScale: 0.45 }, { snapped: false, smoothness: 0, isWorkerAvailable: true, enableZoomOutPostSmoothing: false }), false);
+    assert.equal(shouldOffloadPostSmoothing({ ...stroke, captureScale: 0.45, isShape: true }, { snapped: false, smoothness: 0, isWorkerAvailable: true, enableZoomOutPostSmoothing: true }), false);
 
-    // Slow diagonal desktop pen triggers Stage 4 zero-slider diagonal pass when enabled
+    // Slow diagonal desktop pen triggers Stage 4 zero-slider diagonal pass when enabled and strength > 0
     const diagPenStroke = {
       tool: 'pen',
       style: 'solid',
@@ -206,10 +208,11 @@ describe('ink-engine: Stage 3 pure live filter (zero lookahead) & Stage 4 post-f
         timeStamp: 1000 + i * 16.67
       }))
     };
-    assert.equal(shouldOffloadPostSmoothing(diagPenStroke, { snapped: false, smoothness: 0, isWorkerAvailable: true, enablePostSmoothing: true, enableDiagonalWobbleFilter: true, platformFamily: 'desktop' }), true);
-    assert.equal(shouldOffloadPostSmoothing(diagPenStroke, { snapped: false, smoothness: 0, isWorkerAvailable: true, enablePostSmoothing: true, enableDiagonalWobbleFilter: false, platformFamily: 'desktop' }), false);
-    assert.equal(shouldOffloadPostSmoothing({ ...stroke, postBaked: true }, { snapped: false, smoothness: 0.75, isWorkerAvailable: true, enablePostSmoothing: true }), false);
-    assert.equal(shouldOffloadPostSmoothing({ ...diagPenStroke, postBaked: true }, { snapped: false, smoothness: 0, isWorkerAvailable: true, enablePostSmoothing: true, enableDiagonalWobbleFilter: true, platformFamily: 'desktop' }), false);
+    assert.equal(shouldOffloadPostSmoothing(diagPenStroke, { snapped: false, smoothness: 0, isWorkerAvailable: true, enableDiagonalWobbleFilter: true, diagonalWobbleStrength: 65, platformFamily: 'desktop' }), true);
+    assert.equal(shouldOffloadPostSmoothing(diagPenStroke, { snapped: false, smoothness: 0, isWorkerAvailable: true, enableDiagonalWobbleFilter: true, diagonalWobbleStrength: 0, platformFamily: 'desktop' }), false);
+    assert.equal(shouldOffloadPostSmoothing(diagPenStroke, { snapped: false, smoothness: 0, isWorkerAvailable: true, enableDiagonalWobbleFilter: false, diagonalWobbleStrength: 65, platformFamily: 'desktop' }), false);
+    assert.equal(shouldOffloadPostSmoothing({ ...stroke, postBaked: true }, { snapped: false, smoothness: 0.75, isWorkerAvailable: true }), false);
+    assert.equal(shouldOffloadPostSmoothing({ ...diagPenStroke, postBaked: true }, { snapped: false, smoothness: 0, isWorkerAvailable: true, enableDiagonalWobbleFilter: true, platformFamily: 'desktop' }), false);
   });
 
   it('bakes Stage 4 smoothed points permanently into stroke.points with collinear post-compaction and marks postBaked=true', () => {
@@ -238,12 +241,12 @@ describe('ink-engine: Stage 3 pure live filter (zero lookahead) & Stage 4 post-f
     assert.equal(shouldOffloadPostSmoothing(stroke, { snapped: false, smoothness: 0.5, isWorkerAvailable: true, enablePostSmoothing: true }), false);
   });
 
-  it('forwards enableDiagonalWobbleFilter flag cleanly in Stage 3 createLiveFilter', () => {
+  it('forwards enableDiagonalWobbleFilter and diagonalWobbleStrength cleanly in Stage 3 createLiveFilter independent of stabilization', () => {
     const p0 = { x: 100, y: 100, pressure: 0.5, tiltX: 0, tiltY: 0, pointerType: 'pen', timeStamp: 1000 };
     const fOn = createLiveFilter({ initialPoint: p0, platform: 'desktop', physicalDensityRatio: 1.16 });
     const fOff = createLiveFilter({ initialPoint: p0, platform: 'desktop', physicalDensityRatio: 1.16 });
-    const cfgOn = normalizeInkPipelineConfig({ enableDiagonalWobbleFilter: true });
-    const cfgOff = normalizeInkPipelineConfig({ enableDiagonalWobbleFilter: false });
+    const cfgOn = normalizeInkPipelineConfig({ enableDiagonalWobbleFilter: true, enableBaseMicroJitterFilter: false, enableLiveSpatialFilter: false });
+    const cfgOff = normalizeInkPipelineConfig({ enableDiagonalWobbleFilter: false, enableBaseMicroJitterFilter: false, enableLiveSpatialFilter: false });
 
     let errOn = 0;
     let errOff = 0;
@@ -261,13 +264,13 @@ describe('ink-engine: Stage 3 pure live filter (zero lookahead) & Stage 4 post-f
         pointerType: 'pen',
         timeStamp: 1000 + i * 16.67
       };
-      const outOn = fOn.ingestSample(sample, { stabilization: 0.35, scale: 1.0, pipelineConfig: cfgOn });
-      const outOff = fOff.ingestSample(sample, { stabilization: 0.35, scale: 1.0, pipelineConfig: cfgOff });
+      const outOn = fOn.ingestSample(sample, { stabilization: 0, scale: 1.0, diagonalWobbleStrength: 75, pipelineConfig: cfgOn });
+      const outOff = fOff.ingestSample(sample, { stabilization: 0, scale: 1.0, diagonalWobbleStrength: 75, pipelineConfig: cfgOff });
       if (outOn) { errOn += Math.abs(outOn.y - outOn.x) * Math.SQRT1_2; countOn++; }
       if (outOff) { errOff += Math.abs(outOff.y - outOff.x) * Math.SQRT1_2; countOff++; }
     }
     assert.ok(countOn > 5 && countOff > 5);
-    assert.ok((errOn / countOn) < (errOff / countOff) * 0.92);
+    assert.ok((errOn / countOn) < (errOff / countOff) * 0.90);
   });
 
   it('runs Stages 1-3 in raw screen CSS pixels with coordSpace="screen" identically across 120% and 400% zoom', () => {
