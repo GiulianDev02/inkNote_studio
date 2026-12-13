@@ -192,10 +192,10 @@ describe('prediction context & polyline bridging', () => {
     const h240 = computeDynamicPredictionHorizonMs({ frameMedianDtMs: 4.17, stabilization: 0.30 });
     const h60Calligraphic = computeDynamicPredictionHorizonMs({ frameMedianDtMs: 16.67, stabilization: 0.95 });
 
-    assert.ok(h60 >= 22 && h60 <= 26, `expected ~24ms at 60Hz, got ${h60}`);
-    assert.ok(h120 >= 12 && h120 <= 15, `expected ~13ms at 120Hz, got ${h120}`);
-    assert.ok(h240 >= 8.5 && h240 <= h120, '240Hz stays bounded without overshoot');
-    assert.ok(h60Calligraphic > h60 + 2.5, 'high calligraphic stabilizer compensates slightly with extended lookahead');
+    assert.ok(h60 >= 16 && h60 <= 18.5, `expected ~17.3ms at 60Hz, got ${h60}`);
+    assert.ok(h120 >= 8.5 && h120 <= 11, `expected ~9.4ms at 120Hz, got ${h120}`);
+    assert.ok(h240 >= 6.5 && h240 <= h120, '240Hz stays bounded without overshoot');
+    assert.ok(h60Calligraphic > h60 + 2.0, 'high calligraphic stabilizer compensates slightly with extended lookahead');
   });
 
   it('batches uniform-width strokes, merges clear+draw save/restore, and skips sub-pixel tip deltas', () => {
@@ -495,13 +495,14 @@ describe('prediction context & polyline bridging', () => {
       const zeroStabQuads = ops.filter((o) => o.op === 'quad');
       assert.ok(zeroStabQuads.length >= 2, '0% stabilization projects through raw tip smoothly even with empty bridgePoints');
       assert.equal(zeroStabQuads[0].cx, 140, 'first post-rAF bridge control point passes through unfiltered raw tip 140');
+      assert.equal(PREDICTION_MAX_ADVANCE_PX, 24);
       const fastEndX = zeroStabQuads[zeroStabQuads.length - 1].x;
-      assert.ok(fastEndX > 168 && fastEndX <= 140 + PREDICTION_MAX_ADVANCE_PX + 0.01, `expected extended fast advance beyond 28px (got ${fastEndX - 140})`);
+      assert.ok(fastEndX > 158 && fastEndX <= 140 + PREDICTION_MAX_ADVANCE_PX + 0.01, `expected clamped fast advance within 24px (got ${fastEndX - 140})`);
 
       // 2. Tight corner brakes advance sharply vs straight run at same speed
       clearPredictions(pageData);
       ops.length = 0;
-      const cornerRing = createPredictionRawRing(4);
+      const cornerRing = createPredictionRawRing(6);
       recordPredictionRawPoint(cornerRing, { x: 100, y: 100, timeStamp: 2000 });
       recordPredictionRawPoint(cornerRing, { x: 120, y: 100, timeStamp: 2005 });
       recordPredictionRawPoint(cornerRing, { x: 122, y: 118, timeStamp: 2010 });
@@ -517,12 +518,12 @@ describe('prediction context & polyline bridging', () => {
       const cornerQuads = ops.filter((o) => o.op === 'quad');
       const cornerTip = cornerQuads.length ? cornerQuads[cornerQuads.length - 1] : { x: 122, y: 118 };
       const cornerAdvance = Math.hypot(cornerTip.x - 122, cornerTip.y - 118);
-      assert.ok(cornerAdvance < 10, `tight 84-deg turn should brake lookahead strongly (got ${cornerAdvance})`);
+      assert.ok(cornerAdvance < 8, `tight 84-deg turn should brake lookahead strongly (got ${cornerAdvance})`);
 
-      // 3. Short native predicted event (+4ms) is completed smoothly toward target horizon (~24.5ms)
+      // 3. Short native predicted event (+4ms) is completed smoothly toward target horizon (~17.3ms)
       clearPredictions(pageData);
       ops.length = 0;
-      const shortRing = createPredictionRawRing(4);
+      const shortRing = createPredictionRawRing(6);
       recordPredictionRawPoint(shortRing, { x: 100, y: 100, timeStamp: 3000 });
       recordPredictionRawPoint(shortRing, { x: 112, y: 100, timeStamp: 3005 });
       recordPredictionRawPoint(shortRing, { x: 124, y: 100, timeStamp: 3010 });
@@ -538,7 +539,92 @@ describe('prediction context & polyline bridging', () => {
       drawPredictions(pageData, shortPredicted, rect, [], { scale: 1, rawRing: shortRing });
       const topUpQuads = ops.filter((o) => o.op === 'quad');
       const topUpTip = topUpQuads[topUpQuads.length - 1];
-      assert.ok(topUpTip.x > 145, `expected short +4ms native prediction (x=132) to be topped up along tangent (got x=${topUpTip.x})`);
+      assert.ok(topUpTip.x > 138 && topUpTip.x <= 124 + PREDICTION_MAX_ADVANCE_PX + 0.01, `expected short +4ms native prediction (x=132) to be topped up along tangent (got x=${topUpTip.x})`);
+    } finally {
+      state.currentStroke = prevStroke;
+    }
+  });
+
+  it('prevents rawRing+bridgePoints duplicate zigzag, caps/truncates wild native predictions, and damps directional flicker', () => {
+    const prevStroke = state.currentStroke;
+    try {
+      const { ops, pageData } = createMockPredPage();
+      const rect = { left: 0, top: 0, width: PAGE_WIDTH, height: PAGE_HEIGHT };
+
+      // 1. Overlapping rawRing and bridgePoints (exact runtime scenario in moveInkStroke) must NOT fold back [A,B,A,B]
+      const overlapRing = createPredictionRawRing(6);
+      const overlapBridge = [
+        { x: 110, y: 100, timeStamp: 1008 },
+        { x: 120, y: 100, timeStamp: 1016 }
+      ];
+      recordPredictionRawPoint(overlapRing, { x: 100, y: 100, timeStamp: 1000 });
+      recordPredictionRawPoint(overlapRing, overlapBridge[0]);
+      recordPredictionRawPoint(overlapRing, overlapBridge[1]);
+
+      state.currentStroke = {
+        tool: 'pen',
+        size: 3,
+        color: '#000000',
+        opacity: 1.0,
+        stabilization: 0.30,
+        points: [{ x: 100, y: 100, pressure: 0.5, timeStamp: 1000 }]
+      };
+      drawPredictions(pageData, [], rect, overlapBridge, { scale: 1, rawRing: overlapRing });
+      const overlapQuads = ops.filter((o) => o.op === 'quad');
+      assert.ok(overlapQuads.length >= 1, 'overlapping rawRing + bridgePoints must still predict cleanly');
+      const overlapTip = overlapQuads[overlapQuads.length - 1];
+      assert.ok(overlapTip.x > 122, `expected forward advance past bridge tip x=120, got x=${overlapTip.x}`);
+
+      // 2. Native getPredictedEvents() with >2 points or sharp bend are capped and truncated without overshoot
+      clearPredictions(pageData);
+      ops.length = 0;
+      const nativeRing = createPredictionRawRing(6);
+      recordPredictionRawPoint(nativeRing, { x: 100, y: 100, timeStamp: 2000 });
+      recordPredictionRawPoint(nativeRing, { x: 110, y: 100, timeStamp: 2008 });
+      recordPredictionRawPoint(nativeRing, { x: 120, y: 100, timeStamp: 2016 });
+      state.currentStroke = {
+        tool: 'pen',
+        size: 3,
+        color: '#000000',
+        opacity: 1.0,
+        stabilization: 0.30,
+        points: [{ x: 120, y: 100, pressure: 0.5, timeStamp: 2016 }]
+      };
+      const noisyNative = [
+        { clientX: 128, clientY: 100, timeStamp: 2020 },
+        { clientX: 126, clientY: 114, timeStamp: 2026 }, // sharp ~98-deg bend relative to rightward run
+        { clientX: 155, clientY: 130, timeStamp: 2034 }  // excess 3rd/4th points
+      ];
+      drawPredictions(pageData, noisyNative, rect, [], { scale: 1, rawRing: nativeRing });
+      const nativeQuads = ops.filter((o) => o.op === 'quad');
+      const nativeTip = nativeQuads[nativeQuads.length - 1];
+      assert.equal(nativeTip.x, 128, 'stops at valid first native event before sharp bend');
+      assert.equal(nativeTip.y, 100, 'does not draw wildly bent or extra 3rd+ native points');
+
+      // 3. Single-point lookahead for moderate curve/short advance + chord stability over 240Hz micro-jitter
+      clearPredictions(pageData);
+      ops.length = 0;
+      const jitterRing = createPredictionRawRing(6);
+      recordPredictionRawPoint(jitterRing, { x: 200, y: 200, timeStamp: 3000 });
+      recordPredictionRawPoint(jitterRing, { x: 201.4, y: 200.6, timeStamp: 3004 });
+      recordPredictionRawPoint(jitterRing, { x: 202.8, y: 199.7, timeStamp: 3008 });
+      recordPredictionRawPoint(jitterRing, { x: 204.2, y: 200.4, timeStamp: 3012 });
+      recordPredictionRawPoint(jitterRing, { x: 205.6, y: 199.9, timeStamp: 3016 });
+      state.currentStroke = {
+        tool: 'pen',
+        size: 3,
+        color: '#000000',
+        opacity: 1.0,
+        stabilization: 0.30,
+        points: [{ x: 205.6, y: 199.9, pressure: 0.5, timeStamp: 3016 }]
+      };
+      drawPredictions(pageData, [], rect, [], { scale: 1, rawRing: jitterRing });
+      const jitterQuads = ops.filter((o) => o.op === 'quad');
+      if (jitterQuads.length > 0) {
+        const jTip = jitterQuads[jitterQuads.length - 1];
+        // Chord (200,200) -> (205.6,199.9) is nearly horizontal even though last 1.4px sample dipped downward
+        assert.ok(Math.abs(jTip.y - 200) < 2.0, `chord-stabilized tangent suppresses 240Hz vertical jitter swing (got y=${jTip.y})`);
+      }
     } finally {
       state.currentStroke = prevStroke;
     }

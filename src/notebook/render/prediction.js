@@ -18,7 +18,8 @@ import { getInkPipelineConfig } from '../ink-engine/pipeline-config.js';
 export const PREDICTION_ALPHA = 0.80;
 export const PREDICTION_SUBPIXEL_SKIP_PX = 0.25;
 export const PREDICTION_SUBPIXEL_SKIP_SQ = PREDICTION_SUBPIXEL_SKIP_PX * PREDICTION_SUBPIXEL_SKIP_PX;
-export const PREDICTION_MAX_ADVANCE_PX = 44;
+export const PREDICTION_MAX_ADVANCE_PX = 24;
+export const PREDICTION_MAX_NATIVE_POINTS = 2;
 
 export function acquirePredictionContext(canvas) {
   if (!canvas || typeof canvas.getContext !== 'function') return null;
@@ -29,7 +30,7 @@ export function acquirePredictionContext(canvas) {
   }
 }
 
-export function createPredictionRawRing(capacity = 4) {
+export function createPredictionRawRing(capacity = 6) {
   const cap = Math.max(2, capacity | 0);
   return {
     cap,
@@ -85,8 +86,8 @@ export function recordPredictionRawPoint(
 
 /**
  * Calcola dinamicamente l'orizzonte temporale (ms) della predizione cinematica
- * verso la latenza reale end-to-end del canvas (~1,45x il tempo frame: ~24ms a 60Hz,
- * ~13ms a 120Hz) con piccolo compenso extra ai livelli alti di stabilizzazione.
+ * calibrato per la scrittura fluida senza sovraelongazioni (~17 ms a 60Hz,
+ * ~9.4 ms a 120Hz, ~7 ms a 240Hz) con leggero compenso ai livelli alti di stabilizzazione.
  */
 export function computeDynamicPredictionHorizonMs({
   frameMedianDtMs = null,
@@ -96,11 +97,11 @@ export function computeDynamicPredictionHorizonMs({
   const baseFrameDt = (Number.isFinite(frameMedianDtMs) && frameMedianDtMs >= 3.5 && frameMedianDtMs <= 34)
     ? frameMedianDtMs
     : (Number.isFinite(defaultDtMs) && defaultDtMs >= 3.5 && defaultDtMs <= 34 ? defaultDtMs : 16.67);
-  let horizon = Math.min(28, Math.max(9.0, baseFrameDt * 1.38 + 1.5));
+  let horizon = Math.min(18, Math.max(7.0, baseFrameDt * 0.95 + 1.5));
   const stab = Math.max(0, Math.min(1, Number.isFinite(stabilization) ? stabilization : 0));
-  if (stab > 0.30) {
-    const extraFrac = (stab - 0.30) / 0.70;
-    horizon += Math.pow(extraFrac, 1.3) * Math.min(7.5, baseFrameDt * 0.42);
+  if (stab > 0.35) {
+    const extraFrac = (stab - 0.35) / 0.65;
+    horizon += Math.pow(extraFrac, 1.3) * Math.min(3.5, baseFrameDt * 0.22);
   }
   return Math.round(horizon * 100) / 100;
 }
@@ -108,9 +109,11 @@ export function computeDynamicPredictionHorizonMs({
 let _predCap = 64;
 let _predPtsX = new Float64Array(_predCap);
 let _predPtsY = new Float64Array(_predCap);
-const _kinTrailX = new Float64Array(16);
-const _kinTrailY = new Float64Array(16);
-const _kinTrailTs = new Float64Array(16);
+const _KIN_TRAIL_CAP = 20;
+const _kinTrailX = new Float64Array(_KIN_TRAIL_CAP);
+const _kinTrailY = new Float64Array(_KIN_TRAIL_CAP);
+const _kinTrailTs = new Float64Array(_KIN_TRAIL_CAP);
+const _strokePredFilterState = new WeakMap();
 
 function _ensurePredCapacity(needed) {
   if (needed <= _predCap) return;
@@ -143,7 +146,7 @@ function _populateKinematicTrail({
 
   if (useHoverSeed) {
     const start = Math.max(0, hoverTrail.length - 4);
-    for (let i = start; i < hoverTrail.length; i++) {
+    for (let i = start; i < hoverTrail.length && n < _KIN_TRAIL_CAP; i++) {
       const p = hoverTrail[i];
       if (p && Number.isFinite(p.x) && Number.isFinite(p.y)) {
         _kinTrailX[n] = p.x;
@@ -154,23 +157,28 @@ function _populateKinematicTrail({
     }
   }
 
+  let hasAuthoritativeRawRing = false;
+  let lastRawTs = 0;
   if (rawCount >= 2 || (useHoverSeed && rawCount >= 1)) {
+    hasAuthoritativeRawRing = true;
     const cap = rawRing.cap;
     const startIdx = (rawRing.head - rawCount + cap) % cap;
-    for (let i = 0; i < rawCount; i++) {
+    for (let i = 0; i < rawCount && n < _KIN_TRAIL_CAP; i++) {
       const slot = (startIdx + i) % cap;
       const rx = rawRing.xs[slot];
       const ry = rawRing.ys[slot];
       if (Number.isFinite(rx) && Number.isFinite(ry)) {
+        const ts = rawRing.ts[slot] > 0 ? rawRing.ts[slot] : NaN;
         _kinTrailX[n] = rx;
         _kinTrailY[n] = ry;
-        _kinTrailTs[n] = rawRing.ts[slot] > 0 ? rawRing.ts[slot] : NaN;
+        _kinTrailTs[n] = ts;
+        if (Number.isFinite(ts) && ts > lastRawTs) lastRawTs = ts;
         n++;
       }
     }
   } else if (strokeLen > 0) {
-    const start = Math.max(0, strokeLen - 4);
-    for (let i = start; i < strokeLen; i++) {
+    const start = Math.max(0, strokeLen - 6);
+    for (let i = start; i < strokeLen && n < _KIN_TRAIL_CAP; i++) {
       const p = strokePoints[i];
       if (p && Number.isFinite(p.x) && Number.isFinite(p.y)) {
         _kinTrailX[n] = p.x;
@@ -182,16 +190,23 @@ function _populateKinematicTrail({
   }
 
   if (bridgeLen > 0) {
-    const start = Math.max(0, bridgeLen - 4);
-    for (let i = start; i < bridgeLen; i++) {
+    const start = Math.max(0, bridgeLen - 6);
+    for (let i = start; i < bridgeLen && n < _KIN_TRAIL_CAP; i++) {
       const p = bridgePoints[i];
       if (!p || !Number.isFinite(p.x) || !Number.isFinite(p.y)) continue;
+      // rawRing e bridgePoints ricevono gli stessi campioni in moveInkStroke:
+      // quando rawRing è popolato accetta dal bridge solo campioni strettamente più recenti
+      // per evitare il ripiegamento a zig-zag [A, B, A, B].
+      if (hasAuthoritativeRawRing) {
+        const pTs = Number.isFinite(p.timeStamp) && p.timeStamp > 0 ? p.timeStamp : 0;
+        if (!(pTs > 0 && lastRawTs > 0 && pTs > lastRawTs)) continue;
+      }
       const bx = isScreenBridge ? (p.x * bridgeScaleX) : p.x;
       const by = isScreenBridge ? (p.y * bridgeScaleY) : p.y;
       if (n > 0) {
         const lastX = _kinTrailX[n - 1];
         const lastY = _kinTrailY[n - 1];
-        if (Math.hypot(bx - lastX, by - lastY) < 0.1 * invScale) {
+        if (Math.hypot(bx - lastX, by - lastY) < 0.12 * invScale) {
           continue;
         }
       }
@@ -205,18 +220,54 @@ function _populateKinematicTrail({
   return { n, useHoverSeed };
 }
 
+function _resolveTailChordTangent(n, invScale = 1.0) {
+  if (n < 2) return null;
+  const currX = _kinTrailX[n - 1];
+  const currY = _kinTrailY[n - 1];
+  const minChordPx = 2.4 * invScale;
+  let refIdx = n - 2;
+  let dx = currX - _kinTrailX[refIdx];
+  let dy = currY - _kinTrailY[refIdx];
+  let dist = Math.hypot(dx, dy);
+  while (dist < minChordPx && refIdx > 0) {
+    refIdx--;
+    dx = currX - _kinTrailX[refIdx];
+    dy = currY - _kinTrailY[refIdx];
+    dist = Math.hypot(dx, dy);
+  }
+  if (dist < 0.6 * invScale) return null;
+  return { ux: dx / dist, uy: dy / dist, dist, refIdx };
+}
+
 function _computeKinematicAdvance(
   n,
   useHoverSeed,
   horizonMs,
   maxAdvancePx = PREDICTION_MAX_ADVANCE_PX,
   minStepPx = 1.0,
-  invScale = 1.0
+  invScale = 1.0,
+  stroke = null
 ) {
-  if (n < 2) return null;
+  const filterState = (!useHoverSeed && stroke && typeof stroke === 'object')
+    ? _strokePredFilterState.get(stroke) || null
+    : null;
+  const resetFilterState = () => {
+    if (filterState) {
+      filterState.hasDir = false;
+      filterState.advLen = 0;
+    }
+  };
+
+  if (n < 2) {
+    resetFilterState();
+    return null;
+  }
 
   const effMinStepPx = minStepPx * invScale;
   const effMaxAdvCap = maxAdvancePx * invScale;
+  const minChordPx = 3.5 * invScale;
+  const prevChordPx = 3.0 * invScale;
+
   const currX = _kinTrailX[n - 1];
   const currY = _kinTrailY[n - 1];
   let refIdx = n - 2;
@@ -224,18 +275,16 @@ function _computeKinematicAdvance(
   let dy = currY - _kinTrailY[refIdx];
   let stepDist = Math.hypot(dx, dy);
 
-  if (stepDist < effMinStepPx && n >= 3) {
-    const altDx = currX - _kinTrailX[n - 3];
-    const altDy = currY - _kinTrailY[n - 3];
-    const altDist = Math.hypot(altDx, altDy);
-    if (useHoverSeed || altDist >= effMinStepPx) {
-      refIdx = n - 3;
-      dx = altDx;
-      dy = altDy;
-      stepDist = altDist;
-    }
+  while (stepDist < minChordPx && refIdx > 0) {
+    refIdx--;
+    dx = currX - _kinTrailX[refIdx];
+    dy = currY - _kinTrailY[refIdx];
+    stepDist = Math.hypot(dx, dy);
   }
-  if (stepDist < effMinStepPx) return null;
+  if (stepDist < effMinStepPx) {
+    resetFilterState();
+    return null;
+  }
 
   const t1 = _kinTrailTs[n - 1];
   const t0 = _kinTrailTs[refIdx];
@@ -249,53 +298,71 @@ function _computeKinematicAdvance(
   const speed1 = stepDist / dt1;
 
   if (refIdx >= 1) {
-    const pdx = _kinTrailX[refIdx] - _kinTrailX[refIdx - 1];
-    const pdy = _kinTrailY[refIdx] - _kinTrailY[refIdx - 1];
-    const prevDist = Math.hypot(pdx, pdy);
-    if (prevDist >= 0.45 * invScale) {
+    let prevIdx = refIdx - 1;
+    let pdx = _kinTrailX[refIdx] - _kinTrailX[prevIdx];
+    let pdy = _kinTrailY[refIdx] - _kinTrailY[prevIdx];
+    let prevDist = Math.hypot(pdx, pdy);
+    while (prevDist < prevChordPx && prevIdx > 0) {
+      prevIdx--;
+      pdx = _kinTrailX[refIdx] - _kinTrailX[prevIdx];
+      pdy = _kinTrailY[refIdx] - _kinTrailY[prevIdx];
+      prevDist = Math.hypot(pdx, pdy);
+    }
+
+    if (prevDist >= 0.75 * invScale) {
       const dot = (dx * pdx + dy * pdy) / (stepDist * prevDist);
-      if (dot < (useHoverSeed ? 0.15 : -0.15)) return null;
-      if (dot < 0.85) {
-        const turnNorm = Math.max(0, Math.min(1, (dot + 0.15) / 1.0));
-        dirScale = Math.pow(turnNorm, 1.55);
+      if (dot < (useHoverSeed ? 0.25 : 0.05)) {
+        resetFilterState();
+        return null;
+      }
+      if (dot < 0.92) {
+        const turnNorm = Math.max(0, Math.min(1, (dot - 0.05) / 0.87));
+        dirScale = Math.pow(turnNorm, 1.85);
       }
 
-      if (!useHoverSeed && refIdx >= 2) {
-        const p2dx = _kinTrailX[refIdx - 1] - _kinTrailX[refIdx - 2];
-        const p2dy = _kinTrailY[refIdx - 1] - _kinTrailY[refIdx - 2];
-        const prev2Dist = Math.hypot(p2dx, p2dy);
-        if (prev2Dist >= 0.45 * invScale) {
+      if (!useHoverSeed && prevIdx >= 1) {
+        let p2Idx = prevIdx - 1;
+        let p2dx = _kinTrailX[prevIdx] - _kinTrailX[p2Idx];
+        let p2dy = _kinTrailY[prevIdx] - _kinTrailY[p2Idx];
+        let prev2Dist = Math.hypot(p2dx, p2dy);
+        while (prev2Dist < prevChordPx && p2Idx > 0) {
+          p2Idx--;
+          p2dx = _kinTrailX[prevIdx] - _kinTrailX[p2Idx];
+          p2dy = _kinTrailY[prevIdx] - _kinTrailY[p2Idx];
+          prev2Dist = Math.hypot(p2dx, p2dy);
+        }
+        if (prev2Dist >= 0.75 * invScale) {
           const dot3 = (dx * p2dx + dy * p2dy) / (stepDist * prev2Dist);
-          if (dot3 < 0.70) {
-            const turn3 = Math.pow(Math.max(0, (dot3 + 0.35) / 1.05), 1.3);
+          if (dot3 < 0.80) {
+            const turn3 = Math.pow(Math.max(0, (dot3 + 0.10) / 0.90), 1.55);
             if (turn3 < dirScale) dirScale = turn3;
           }
         }
       }
 
-      const tp = _kinTrailTs[refIdx - 1];
+      const tp = _kinTrailTs[prevIdx];
       const hasTs0 = hasTs1 && Number.isFinite(t0) && Number.isFinite(tp) && t0 > tp;
       const dt0 = hasTs0 ? Math.min(56, Math.max(2, t0 - tp)) : dt1;
       const v0x = pdx / dt0;
       const v0y = pdy / dt0;
       const speed0 = prevDist / dt0;
 
-      if (hasTs0 && speed0 > 1e-4 && speed1 < speed0 * 0.90) {
-        accelScale = Math.max(0.22, Math.min(1.0, (speed1 / speed0) * 1.05));
+      if (hasTs0 && speed0 > 1e-4 && speed1 < speed0 * 0.92) {
+        accelScale = Math.max(0.20, Math.min(1.0, (speed1 / speed0) * 0.95));
       } else if (!useHoverSeed) {
-        vx = vx * 0.72 + v0x * 0.28;
-        vy = vy * 0.72 + v0y * 0.28;
-        if (dot >= 0.82 && speed1 > speed0) {
-          vx += (v1xSafe(dx, dt1) - v0x) * 0.18;
-          vy += (v1xSafe(dy, dt1) - v0y) * 0.18;
+        vx = vx * 0.65 + v0x * 0.35;
+        vy = vy * 0.65 + v0y * 0.35;
+        if (dot >= 0.88 && speed1 > speed0) {
+          vx += (v1xSafe(dx, dt1) - v0x) * 0.14;
+          vy += (v1xSafe(dy, dt1) - v0y) * 0.14;
         }
       }
     }
   }
 
-  const effHorizon = useHoverSeed ? (horizonMs * 0.80) : horizonMs;
-  const baseMaxAdv = useHoverSeed ? Math.min(effMaxAdvCap, 20 * invScale) : effMaxAdvCap;
-  const effMaxAdvance = baseMaxAdv * (0.25 + 0.75 * dirScale) * accelScale;
+  const effHorizon = useHoverSeed ? (horizonMs * 0.75) : horizonMs;
+  const baseMaxAdv = useHoverSeed ? Math.min(effMaxAdvCap, 16 * invScale) : effMaxAdvCap;
+  const effMaxAdvance = baseMaxAdv * (0.15 + 0.85 * dirScale) * accelScale;
 
   let advX;
   let advY;
@@ -303,20 +370,63 @@ function _computeKinematicAdvance(
     advX = vx * effHorizon * dirScale * accelScale;
     advY = vy * effHorizon * dirScale * accelScale;
   } else {
-    const projScale = Math.min(2.0, Math.max(0.45, effHorizon / 16.67));
+    const projScale = Math.min(1.35, Math.max(0.40, effHorizon / 16.67));
     advX = dx * projScale * dirScale * accelScale;
     advY = dy * projScale * dirScale * accelScale;
   }
 
-  const advLen = Math.hypot(advX, advY);
-  if (advLen < 0.75 * invScale) return null;
+  let advLen = Math.hypot(advX, advY);
+  if (advLen < 0.75 * invScale) {
+    resetFilterState();
+    return null;
+  }
   if (advLen > effMaxAdvance) {
     const s = effMaxAdvance / advLen;
     advX *= s;
     advY *= s;
+    advLen = effMaxAdvance;
   }
 
-  return { currX, currY, advX, advY, vx, vy, dirScale, accelScale, effMaxAdvance };
+  if (!useHoverSeed && stroke && typeof stroke === 'object') {
+    let st = filterState;
+    if (!st) {
+      st = { hasDir: false, dirX: 0, dirY: 0, advLen: 0 };
+      _strokePredFilterState.set(stroke, st);
+    }
+    let ux = advX / advLen;
+    let uy = advY / advLen;
+    if (st.hasDir) {
+      const dotPrev = ux * st.dirX + uy * st.dirY;
+      if (dotPrev < 0.15) {
+        st.dirX = ux;
+        st.dirY = uy;
+        advLen *= 0.35;
+      } else {
+        const dirBlend = 0.36 + 0.30 * dirScale;
+        const bx = st.dirX + (ux - st.dirX) * dirBlend;
+        const by = st.dirY + (uy - st.dirY) * dirBlend;
+        const bLen = Math.hypot(bx, by);
+        if (bLen > 1e-4) {
+          ux = bx / bLen;
+          uy = by / bLen;
+          st.dirX = ux;
+          st.dirY = uy;
+        }
+      }
+      const lenBlend = advLen < st.advLen ? 0.65 : 0.42;
+      advLen = st.advLen + (advLen - st.advLen) * lenBlend;
+    } else {
+      st.hasDir = true;
+      st.dirX = ux;
+      st.dirY = uy;
+    }
+    st.advLen = advLen;
+    if (advLen < 0.75 * invScale) return null;
+    advX = ux * advLen;
+    advY = uy * advLen;
+  }
+
+  return { currX, currY, advX, advY, advLen, vx, vy, dirScale, accelScale, effMaxAdvance };
 }
 
 function v1xSafe(d, dt) {
@@ -335,7 +445,8 @@ function _appendKinematicScratch(
   bridgeCoordSpace = 'page',
   bridgeScaleX = 1.0,
   bridgeScaleY = 1.0,
-  rawRing = null
+  rawRing = null,
+  stroke = null
 ) {
   const invScale = 1 / Math.max(0.5, Number.isFinite(scale) ? scale : 1.0);
   const { n, useHoverSeed } = _populateKinematicTrail({
@@ -348,15 +459,25 @@ function _appendKinematicScratch(
     bridgeScaleY,
     invScale
   });
-  const adv = _computeKinematicAdvance(n, useHoverSeed, horizonMs, maxAdvancePx, minStepPx, invScale);
+  const adv = _computeKinematicAdvance(n, useHoverSeed, horizonMs, maxAdvancePx, minStepPx, invScale, stroke);
   if (!adv) return ptsCount;
 
-  _ensurePredCapacity(ptsCount + 2);
-  _predPtsX[ptsCount] = adv.currX + adv.advX * 0.5;
-  _predPtsY[ptsCount] = adv.currY + adv.advY * 0.5;
-  _predPtsX[ptsCount + 1] = adv.currX + adv.advX;
-  _predPtsY[ptsCount + 1] = adv.currY + adv.advY;
-  return ptsCount + 2;
+  // Nei cambi di direzione o per avanzamenti brevi emette 1 solo punto mirato
+  // per azzerare l'effetto coda/sfarfallio; 2 punti solo sui tratti lunghi e dritti.
+  const useTwoSegments = adv.advLen > 10 * invScale && adv.dirScale >= 0.72;
+  if (useTwoSegments) {
+    _ensurePredCapacity(ptsCount + 2);
+    _predPtsX[ptsCount] = adv.currX + adv.advX * 0.5;
+    _predPtsY[ptsCount] = adv.currY + adv.advY * 0.5;
+    _predPtsX[ptsCount + 1] = adv.currX + adv.advX;
+    _predPtsY[ptsCount + 1] = adv.currY + adv.advY;
+    return ptsCount + 2;
+  }
+
+  _ensurePredCapacity(ptsCount + 1);
+  _predPtsX[ptsCount] = adv.currX + adv.advX;
+  _predPtsY[ptsCount] = adv.currY + adv.advY;
+  return ptsCount + 1;
 }
 
 function _appendNativePredictedContinuation(
@@ -370,9 +491,10 @@ function _appendNativePredictedContinuation(
   scale = 1.0,
   bridgeCoordSpace = 'page',
   bridgeScaleX = 1.0,
-  bridgeScaleY = 1.0
+  bridgeScaleY = 1.0,
+  stroke = null
 ) {
-  if (!(remainingMs >= 2.5) || ptsCount < 2) return ptsCount;
+  if (!(remainingMs >= 3.0) || ptsCount < 2) return ptsCount;
   const invScale = 1 / Math.max(0.5, Number.isFinite(scale) ? scale : 1.0);
   const { n, useHoverSeed } = _populateKinematicTrail({
     strokePoints,
@@ -386,8 +508,8 @@ function _appendNativePredictedContinuation(
   });
   if (useHoverSeed || n < 2) return ptsCount;
 
-  const kin = _computeKinematicAdvance(n, false, remainingMs, PREDICTION_MAX_ADVANCE_PX, 1.0, invScale);
-  if (!kin) return ptsCount;
+  const kin = _computeKinematicAdvance(n, false, remainingMs, PREDICTION_MAX_ADVANCE_PX, 1.0, invScale, stroke);
+  if (!kin || kin.dirScale < 0.75) return ptsCount;
 
   const tailX = _predPtsX[ptsCount - 1];
   const tailY = _predPtsY[ptsCount - 1];
@@ -398,7 +520,7 @@ function _appendNativePredictedContinuation(
   const tDist = Math.hypot(tdx, tdy);
   const nativeDist = Math.hypot(tailX - startAnchorX, tailY - startAnchorY);
   const remainingBudget = Math.max(0, kin.effMaxAdvance - nativeDist);
-  if (remainingBudget < 1.2 * invScale) return ptsCount;
+  if (remainingBudget < 1.5 * invScale) return ptsCount;
 
   let dirX = kin.advX;
   let dirY = kin.advY;
@@ -407,7 +529,7 @@ function _appendNativePredictedContinuation(
 
   if (tDist >= 0.4 * invScale) {
     const dot = (tdx * dirX + tdy * dirY) / (tDist * kinLen);
-    if (dot < 0.25) return ptsCount;
+    if (dot < 0.45) return ptsCount;
     const uxT = tdx / tDist;
     const uyT = tdy / tDist;
     const uxK = dirX / kinLen;
@@ -427,7 +549,7 @@ function _appendNativePredictedContinuation(
     dirX *= s;
     dirY *= s;
   }
-  if (Math.hypot(dirX, dirY) < 1.0 * invScale) return ptsCount;
+  if (Math.hypot(dirX, dirY) < 1.2 * invScale) return ptsCount;
 
   _ensurePredCapacity(ptsCount + 1);
   _predPtsX[ptsCount] = tailX + dirX;
@@ -751,28 +873,6 @@ export function drawPredictions(pageData, events, rect, bridgePoints = null, opt
   const anchorTipX = _predPtsX[ptsCount - 1];
   const anchorTipY = _predPtsY[ptsCount - 1];
 
-  let predAdded = 0;
-  let lastPredTs = 0;
-  if (predLen > 0 && hasRectScale) {
-    for (let i = 0; i < predLen; i++) {
-      const ev = events[i];
-      if (!ev || !Number.isFinite(ev.clientX) || !Number.isFinite(ev.clientY)) continue;
-      const x = (ev.clientX - r.left) * rectScaleX;
-      const y = (ev.clientY - r.top) * rectScaleY;
-      _predPtsX[ptsCount] = x;
-      _predPtsY[ptsCount] = y;
-      ptsCount++;
-      predAdded++;
-      if (x < minX) minX = x;
-      if (x > maxX) maxX = x;
-      if (y < minY) minY = y;
-      if (y > maxY) maxY = y;
-      if (Number.isFinite(ev.timeStamp) && ev.timeStamp > lastPredTs) {
-        lastPredTs = ev.timeStamp;
-      }
-    }
-  }
-
   const stabLevel = stroke.stabilization != null ? stroke.stabilization : (state.stabilization ?? 0.30);
   const hoverTrail = opts?.hoverTrail || null;
   const horizonMs = computeDynamicPredictionHorizonMs({
@@ -781,7 +881,77 @@ export function drawPredictions(pageData, events, rect, bridgePoints = null, opt
     stabilization: stabLevel
   });
 
-  if (predAdded === 0) {
+  let predAdded = 0;
+  let lastPredTs = 0;
+  let nativeTruncatedByTurn = false;
+  if (predLen > 0 && hasRectScale) {
+    const trailInfo = _populateKinematicTrail({
+      strokePoints: stroke.points,
+      bridgePoints,
+      hoverTrail: null,
+      rawRing,
+      bridgeCoordSpace,
+      bridgeScaleX: rectScaleX,
+      bridgeScaleY: rectScaleY,
+      invScale
+    });
+    const inTangent = _resolveTailChordTangent(trailInfo.n, invScale);
+    let prevUx = inTangent ? inTangent.ux : 0;
+    let prevUy = inTangent ? inTangent.uy : 0;
+    let hasPrevDir = Boolean(inTangent);
+    const maxNativeAdv = PREDICTION_MAX_ADVANCE_PX * invScale;
+    const minSegPx = 0.45 * invScale;
+
+    for (let i = 0; i < predLen && predAdded < PREDICTION_MAX_NATIVE_POINTS; i++) {
+      const ev = events[i];
+      if (!ev || !Number.isFinite(ev.clientX) || !Number.isFinite(ev.clientY)) continue;
+      let x = (ev.clientX - r.left) * rectScaleX;
+      let y = (ev.clientY - r.top) * rectScaleY;
+      const segDx = x - _predPtsX[ptsCount - 1];
+      const segDy = y - _predPtsY[ptsCount - 1];
+      const segDist = Math.hypot(segDx, segDy);
+      if (segDist < minSegPx) continue;
+
+      const ux = segDx / segDist;
+      const uy = segDy / segDist;
+      if (hasPrevDir) {
+        const dot = ux * prevUx + uy * prevUy;
+        if (dot < 0.25) {
+          nativeTruncatedByTurn = true;
+          break;
+        }
+      }
+
+      const advDx = x - anchorTipX;
+      const advDy = y - anchorTipY;
+      const advDist = Math.hypot(advDx, advDy);
+      let hitBudgetCap = false;
+      if (advDist > maxNativeAdv && advDist > 1e-4) {
+        const s = maxNativeAdv / advDist;
+        x = anchorTipX + advDx * s;
+        y = anchorTipY + advDy * s;
+        hitBudgetCap = true;
+      }
+
+      _predPtsX[ptsCount] = x;
+      _predPtsY[ptsCount] = y;
+      ptsCount++;
+      predAdded++;
+      prevUx = ux;
+      prevUy = uy;
+      hasPrevDir = true;
+      if (x < minX) minX = x;
+      if (x > maxX) maxX = x;
+      if (y < minY) minY = y;
+      if (y > maxY) maxY = y;
+      if (Number.isFinite(ev.timeStamp) && ev.timeStamp > lastPredTs) {
+        lastPredTs = ev.timeStamp;
+      }
+      if (hitBudgetCap) break;
+    }
+  }
+
+  if (predAdded === 0 && !nativeTruncatedByTurn) {
     const prevCount = ptsCount;
     ptsCount = _appendKinematicScratch(
       ptsCount,
@@ -795,7 +965,8 @@ export function drawPredictions(pageData, events, rect, bridgePoints = null, opt
       bridgeCoordSpace,
       rectScaleX,
       rectScaleY,
-      rawRing
+      rawRing,
+      stroke
     );
     for (let i = prevCount; i < ptsCount; i++) {
       const kx = _predPtsX[i];
@@ -805,12 +976,12 @@ export function drawPredictions(pageData, events, rect, bridgePoints = null, opt
       if (ky < minY) minY = ky;
       if (ky > maxY) maxY = ky;
     }
-  } else if (lastPredTs > 0 && lastRealTs > 0) {
+  } else if (predAdded > 0 && !nativeTruncatedByTurn && lastPredTs > 0 && lastRealTs > 0) {
     const coveredMs = lastPredTs > lastRealTs
       ? (lastPredTs - lastRealTs)
-      : (predAdded <= 2 ? Math.min(horizonMs * 0.5, 4 * predAdded) : horizonMs);
+      : (predAdded === 1 ? Math.min(horizonMs * 0.5, 4) : horizonMs);
     const remainingMs = horizonMs - coveredMs;
-    if (remainingMs >= 2.5) {
+    if (remainingMs >= 3.0) {
       const prevCount = ptsCount;
       ptsCount = _appendNativePredictedContinuation(
         ptsCount,
@@ -823,7 +994,8 @@ export function drawPredictions(pageData, events, rect, bridgePoints = null, opt
         opts?.scale || 1.0,
         bridgeCoordSpace,
         rectScaleX,
-        rectScaleY
+        rectScaleY,
+        stroke
       );
       for (let i = prevCount; i < ptsCount; i++) {
         const kx = _predPtsX[i];

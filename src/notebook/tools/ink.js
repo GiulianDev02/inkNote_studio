@@ -296,7 +296,7 @@ export function beginInkStroke(point, pageData = null, rawEvent = null) {
     '_hoverPredSeed',
     Array.isArray(hoverTrail) && hoverTrail.length >= 2 ? hoverTrail : null
   );
-  const rawPredRing = createPredictionRawRing(4);
+  const rawPredRing = createPredictionRawRing(6);
   recordPredictionRawPoint(rawPredRing, initialPt, false, 1.0, 1.0);
   setNonEnumerable(state.currentStroke, '_rawPredRing', rawPredRing);
   const startPressureCtx = _ensureStrokePressureContext(state.currentStroke, startInkParams, startCaps);

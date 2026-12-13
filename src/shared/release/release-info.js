@@ -2,16 +2,22 @@
 // NON modificare manualmente: viene rigenerato ad ogni `npm run build`.
 
 export const RELEASE_INFO = Object.freeze({
-  "version": "0.7.6",
-  "builtAt": "2026-12-13T16:55:16.147Z",
+  "version": "0.7.7",
+  "builtAt": "2026-12-13T18:00:18.261Z",
   "date": "2026-12-13",
   "currentNotes": [
-    "**Predizione punta disattivata di default**: la predizione visiva sotto la punta è ora spenta per impostazione predefinita (e riattivabile dalle impostazioni), lasciando la punta fedele al tratto reale senza anticipazioni grafiche automatiche.",
-    "**Ottimizzazione tratti precedenti ancora più precisa**: sui quaderni vecchi privi di un arrotondamento salvato comanda esclusivamente il cursore dedicato nelle impostazioni, senza ereditare le regolazioni dello strumento attivo."
+    "**Predizione della punta molto più stabile nelle curve strette**: ridotto l'effetto di sfarfallio nei cambi rapidi di direzione durante la scrittura grazie a una stima della traiettoria più ferma e a un'anticipazione visiva più contenuta e aderente alla punta."
   ],
-  "notesSourceVersion": "0.7.6",
+  "notesSourceVersion": "0.7.7",
   "hasExactChangelog": true,
   "releases": [
+    {
+      "version": "0.7.7",
+      "date": "2026-12-13",
+      "items": [
+        "**Predizione della punta molto più stabile nelle curve strette**: ridotto l'effetto di sfarfallio nei cambi rapidi di direzione durante la scrittura grazie a una stima della traiettoria più ferma e a un'anticipazione visiva più contenuta e aderente alla punta."
+      ]
+    },
     {
       "version": "0.7.6",
       "date": "2026-12-13",
