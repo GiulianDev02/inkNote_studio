@@ -10,6 +10,7 @@
  */
 
 import { setNonEnumerable, isLegacyBlackColor } from '../core/helpers.js';
+import { repairStrokeRecord } from './notebook-repair.js';
 
 export const PACKED_STRIDE = 7;
 
@@ -172,8 +173,11 @@ export function packStroke(s) {
   return packed;
 }
 
-export function unpackStroke(s) {
-  if (!s) return s;
+export function unpackStroke(rawStroke) {
+  if (!rawStroke) return rawStroke;
+  const repaired = repairStrokeRecord(rawStroke);
+  if (repaired.dropped || !repaired.stroke) return null;
+  const s = repaired.stroke;
 
   // Legacy: stroke highlighter nero pre-palette colorata
   let color = s.color;
@@ -216,7 +220,10 @@ export function unpackStroke(s) {
   }
 
   const buf = s.packed;
-  const n = s.count != null ? s.count : (buf ? (buf.length / PACKED_STRIDE) | 0 : 0);
+  const maxFromBuf = buf ? ((buf.length / PACKED_STRIDE) | 0) : 0;
+  const n = (Number.isFinite(s.count) && s.count >= 0)
+    ? Math.min(s.count | 0, maxFromBuf)
+    : maxFromBuf;
   const pts = new Array(n);
   for (let i = 0; i < n; i++) {
     const o = i * PACKED_STRIDE;
@@ -266,6 +273,7 @@ export function unpackStroke(s) {
 }
 
 export function packStrokes(strokes) {
+  if (!Array.isArray(strokes)) return [];
   const n = strokes.length;
   const out = new Array(n);
   for (let i = 0; i < n; i++) out[i] = packStroke(strokes[i]);
@@ -273,9 +281,12 @@ export function packStrokes(strokes) {
 }
 
 export function unpackStrokes(strokes) {
-  if (!strokes) return [];
+  if (!Array.isArray(strokes)) return [];
   const n = strokes.length;
-  const out = new Array(n);
-  for (let i = 0; i < n; i++) out[i] = unpackStroke(strokes[i]);
+  const out = [];
+  for (let i = 0; i < n; i++) {
+    const unpacked = unpackStroke(strokes[i]);
+    if (unpacked) out.push(unpacked);
+  }
   return out;
 }

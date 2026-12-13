@@ -78,7 +78,7 @@ function _isV4PagesKeyPath(keyPath) {
 }
 
 function _strokeNeedsUpgrade(s) {
-  if (!s) return false;
+  if (!s || typeof s !== 'object') return true;
   if (!s.packed && Array.isArray(s.points)) return true;
   if (s.opacity == null) return true;
   if (s.tool === 'highlighter' && (!s.color || s.color === '#000000' || s.color === '#000' || s.color === 'black')) {
@@ -573,8 +573,12 @@ export function loadNotebookWithPages(id, opts = {}) {
       const rawWithoutId = [];
       for (const rec of rawPages) {
         if (!rec) continue;
+        const hasValidStrokesArr = Array.isArray(rec.strokes);
+        if (!hasValidStrokesArr) {
+          pagesAdjusted = true;
+        }
         const entry = {
-          strokes: rec.strokes || [],
+          strokes: hasValidStrokesArr ? rec.strokes : [],
           textBoxes: Array.isArray(rec.textBoxes) ? rec.textBoxes : []
         };
         if (typeof rec.pageId === 'string' && rec.pageId) {
@@ -589,7 +593,7 @@ export function loadNotebookWithPages(id, opts = {}) {
         for (const rec of rawWithoutId) {
           const pid = generatePageId();
           rawMap.set(pid, {
-            strokes: rec.strokes || [],
+            strokes: Array.isArray(rec.strokes) ? rec.strokes : [],
             textBoxes: Array.isArray(rec.textBoxes) ? rec.textBoxes : []
           });
         }
@@ -625,7 +629,9 @@ export function loadNotebookWithPages(id, opts = {}) {
         pagesAdjusted = true;
       }
 
-      const expectedCount = typeof nb.pageCount === 'number' ? nb.pageCount : order.length;
+      const expectedCount = (typeof nb.pageCount === 'number' && Number.isFinite(nb.pageCount) && nb.pageCount > 0)
+        ? Math.min(2000, Math.floor(nb.pageCount))
+        : order.length;
       while (order.length < expectedCount) {
         const pid = generatePageId();
         order.push(pid);
@@ -638,8 +644,8 @@ export function loadNotebookWithPages(id, opts = {}) {
       const fullPages = order.map((pageId, i) => {
         const hasRec = rawMap.has(pageId);
         const rec = hasRec ? rawMap.get(pageId) : { strokes: [], textBoxes: [] };
-        const strokes = rec.strokes;
-        const textBoxes = rec.textBoxes;
+        const strokes = Array.isArray(rec.strokes) ? rec.strokes : [];
+        const textBoxes = Array.isArray(rec.textBoxes) ? rec.textBoxes : [];
         if (!hasRec) {
           pagesAdjusted = true;
         }

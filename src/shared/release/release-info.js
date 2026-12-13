@@ -2,16 +2,22 @@
 // NON modificare manualmente: viene rigenerato ad ogni `npm run build`.
 
 export const RELEASE_INFO = Object.freeze({
-  "version": "0.6.28",
-  "builtAt": "2026-12-13T10:49:08.300Z",
+  "version": "0.6.29",
+  "builtAt": "2026-12-13T11:12:21.879Z",
   "date": "2026-12-13",
   "currentNotes": [
-    "**Priorità assoluta al retro della penna**: usando il retro della penna (o il tasto gomma sullo stilo) ora la cancellazione funziona e mostra il cursore gomma anche mentre è selezionato il Lazo o qualsiasi altro strumento, senza disegnare selezioni sovrapposte.",
-    "**Cancellazione continua più fluida e stabile**: eliminata la ricostruzione ripetuta delle porzioni di foglio in memoria grafica durante il trascinamento della gomma, evitando rallentamenti e blocchi della pagina dopo cancellazioni prolungate."
+    "**Riparazione automatica sicura all'apertura dei quaderni**: all'apertura di un quaderno l'app controlla e risana automaticamente eventuali tratti, caselle di testo o riferimenti pagina danneggiati salvando subito la versione pulita, così i quaderni rimasti bloccati dopo un errore tornano apribili senza perdere gli appunti validi."
   ],
-  "notesSourceVersion": "0.6.28",
+  "notesSourceVersion": "0.6.29",
   "hasExactChangelog": true,
   "releases": [
+    {
+      "version": "0.6.29",
+      "date": "2026-12-13",
+      "items": [
+        "**Riparazione automatica sicura all'apertura dei quaderni**: all'apertura di un quaderno l'app controlla e risana automaticamente eventuali tratti, caselle di testo o riferimenti pagina danneggiati salvando subito la versione pulita, così i quaderni rimasti bloccati dopo un errore tornano apribili senza perdere gli appunti validi."
+      ]
+    },
     {
       "version": "0.6.28",
       "date": "2026-12-13",

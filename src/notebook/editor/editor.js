@@ -23,6 +23,7 @@ import {
   formatNotebookOpeningTitle
 } from './open-loader-plan.js';
 import { packStrokes, unpackStrokes } from '../../shared/persistence/serialization.js';
+import { repairLoadedNotebook } from '../../shared/persistence/notebook-repair.js';
 import { showProgressDialog } from '../../shared/ui-components/progress-dialog.js';
 import {
   createNewPageDOM, scheduleResolutionRefresh, scheduleVisibleSlotEnsure,
@@ -262,48 +263,75 @@ export async function openNotebook(id) {
 
     initToolbarSettings(nb.toolbarSettings || null);
 
-    if (needsUpgrade) {
-      wasUpgraded = true;
-      const dlg = _ensureOpenDialog('Aggiornamento quaderno al nuovo formato...');
+    const repairSummary = repairLoadedNotebook(nb);
+    let wasRepaired = false;
+
+    if (needsUpgrade || repairSummary.repaired) {
+      if (needsUpgrade) wasUpgraded = true;
+      if (
+        repairSummary.removedCorruptStrokes > 0 ||
+        repairSummary.repairedStrokes > 0 ||
+        repairSummary.repairedTextBoxes > 0
+      ) {
+        wasRepaired = true;
+      }
+
+      const dlg = _ensureOpenDialog(
+        needsUpgrade ? 'Aggiornamento quaderno al nuovo formato...' : 'Riparazione quaderno in corso...'
+      );
       const totalPages = nb.pages.length || 1;
-      dlg.update({ done: 0, total: totalPages, label: 'Conversione pagine in corso...' });
+      dlg.update({
+        done: 0,
+        total: totalPages,
+        label: needsUpgrade ? 'Conversione pagine in corso...' : 'Verifica e pulizia pagine...'
+      });
       await _yieldToUI();
       if (!_openGuard.isCurrent(myToken)) return;
 
-      const pagesToPersist = [];
+      const pagesToPersistSet = new Set(repairSummary.repairedPageIds);
       for (let i = 0; i < nb.pages.length; i++) {
         if (!_openGuard.isCurrent(myToken)) return;
         const pageData = nb.pages[i];
-        if (legacyIdSet.has(pageData.pageId)) {
+        if (legacyIdSet.has(pageData.pageId) || pagesToPersistSet.has(pageData.pageId)) {
           const unpacked = unpackStrokes(pageData.strokes || []);
           pageData.strokes = packStrokes(unpacked);
           unpackedByPageId.set(pageData.pageId, unpacked);
-          pagesToPersist.push(pageData.pageId);
+          pagesToPersistSet.add(pageData.pageId);
         }
-        dlg.update({ done: i + 1, total: totalPages, label: 'Conversione pagine al nuovo formato' });
+        dlg.update({
+          done: i + 1,
+          total: totalPages,
+          label: needsUpgrade ? 'Conversione pagine al nuovo formato' : 'Riparazione pagine in corso'
+        });
         if ((i & 3) === 3) await _yieldToUI();
       }
 
       if (!_openGuard.isCurrent(myToken)) return;
 
-      nb.pattern = nb.pattern || 'ruled';
-      nb.lastEditAt = nb.lastEditAt || nb.updatedAt || nb.createdAt || new Date().toISOString();
-      nb.toolbarSettings = getToolbarSettingsForSave();
-      nb.formatVersion = CURRENT_NOTEBOOK_FORMAT;
+      if (needsUpgrade) {
+        nb.pattern = nb.pattern || 'ruled';
+        nb.lastEditAt = nb.lastEditAt || nb.updatedAt || nb.createdAt || new Date().toISOString();
+        nb.toolbarSettings = getToolbarSettingsForSave();
+        nb.formatVersion = CURRENT_NOTEBOOK_FORMAT;
+      }
 
-      dlg.update({ done: totalPages, total: totalPages, label: 'Salvataggio nel nuovo formato...' });
+      dlg.update({
+        done: totalPages,
+        total: totalPages,
+        label: needsUpgrade ? 'Salvataggio nel nuovo formato...' : 'Salvataggio dati riparati...'
+      });
       await _yieldToUI();
       if (!_openGuard.isCurrent(myToken)) return;
 
       try {
-        await saveNotebookToDB(nb, pagesToPersist, {
-          saveOrder: true,
-          replaceAllPages: orderReconstructed,
+        await saveNotebookToDB(nb, Array.from(pagesToPersistSet), {
+          saveOrder: needsUpgrade || orderReconstructed || repairSummary.orderRepaired,
+          replaceAllPages: orderReconstructed || repairSummary.orderRepaired,
           preserveLastEditAt: true,
           preserveUpdatedAt: true
         });
       } catch (saveErr) {
-        console.warn('[editor] Salvataggio upgrade fallito:', saveErr);
+        console.warn('[editor] Salvataggio upgrade/riparazione fallito:', saveErr);
       }
 
       if (!_openGuard.isCurrent(myToken)) return;
@@ -369,10 +397,10 @@ export async function openNotebook(id) {
 
     if (!_openGuard.isCurrent(myToken)) return;
 
-    const targetIndex = Math.min(
-      typeof nb.lastPageIndex === 'number' ? nb.lastPageIndex : 0,
-      state.pages.length - 1
-    );
+    const rawLastPage = (typeof nb.lastPageIndex === 'number' && Number.isFinite(nb.lastPageIndex))
+      ? Math.floor(nb.lastPageIndex)
+      : 0;
+    const targetIndex = Math.min(rawLastPage, state.pages.length - 1);
     state.activePageIndex = Math.max(0, targetIndex);
 
     const renderOrder = getPoolRenderOrder(state.activePageIndex, state.pages.length, 2);
@@ -436,7 +464,9 @@ export async function openNotebook(id) {
     resetHistory();
     if (!_openGuard.isCurrent(myToken)) return;
 
-    if (wasUpgraded) {
+    if (wasRepaired) {
+      showToast(`Quaderno "${nb.title}" riparato automaticamente`, '🛠️');
+    } else if (wasUpgraded) {
       showToast(`Quaderno "${nb.title}" aggiornato al nuovo formato`, '✨');
     }
   } finally {

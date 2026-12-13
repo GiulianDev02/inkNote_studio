@@ -31,10 +31,15 @@ export function getRawStrokeBBox(stroke) {
   let maxY = -Infinity;
   for (let i = 0; i < n; i++) {
     const p = pts[i];
+    if (!p || !Number.isFinite(p.x) || !Number.isFinite(p.y)) continue;
     if (p.x < minX) minX = p.x;
     if (p.x > maxX) maxX = p.x;
     if (p.y < minY) minY = p.y;
     if (p.y > maxY) maxY = p.y;
+  }
+
+  if (!Number.isFinite(minX) || !Number.isFinite(minY)) {
+    return null;
   }
 
   const bbox = { minX, maxX, minY, maxY, len: n };

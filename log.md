@@ -1,5 +1,8 @@
 # InkNote Studio — Changelog
 
+## v0.6.29 — 2026-12-13
+- **Riparazione automatica sicura all'apertura dei quaderni**: all'apertura di un quaderno l'app controlla e risana automaticamente eventuali tratti, caselle di testo o riferimenti pagina danneggiati salvando subito la versione pulita, così i quaderni rimasti bloccati dopo un errore tornano apribili senza perdere gli appunti validi.
+
 ## v0.6.28 — 2026-12-13
 - **Priorità assoluta al retro della penna**: usando il retro della penna (o il tasto gomma sullo stilo) ora la cancellazione funziona e mostra il cursore gomma anche mentre è selezionato il Lazo o qualsiasi altro strumento, senza disegnare selezioni sovrapposte.
 - **Cancellazione continua più fluida e stabile**: eliminata la ricostruzione ripetuta delle porzioni di foglio in memoria grafica durante il trascinamento della gomma, evitando rallentamenti e blocchi della pagina dopo cancellazioni prolungate.

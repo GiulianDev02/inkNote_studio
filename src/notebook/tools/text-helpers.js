@@ -23,16 +23,20 @@ export function generateTextBoxId() {
 export function normalizeTextBox(raw) {
   if (!raw || typeof raw !== 'object') return null;
   const text = typeof raw.text === 'string' ? raw.text : '';
-  const fontSize = typeof raw.fontSize === 'number'
+  const fontSize = (typeof raw.fontSize === 'number' && Number.isFinite(raw.fontSize))
     ? Math.max(10, Math.min(72, Math.round(raw.fontSize)))
     : 18;
-  const width = typeof raw.width === 'number'
+  const width = (typeof raw.width === 'number' && Number.isFinite(raw.width))
     ? Math.max(MIN_BOX_WIDTH, Math.min(PAGE_WIDTH - 16, raw.width))
     : DEFAULT_BOX_WIDTH;
-  const x = typeof raw.x === 'number' ? raw.x : 40;
-  const y = typeof raw.y === 'number' ? raw.y : 60;
-  const height = typeof raw.height === 'number'
-    ? Math.max(24, raw.height)
+  const x = (typeof raw.x === 'number' && Number.isFinite(raw.x))
+    ? Math.max(-50_000, Math.min(50_000, raw.x))
+    : 40;
+  const y = (typeof raw.y === 'number' && Number.isFinite(raw.y))
+    ? Math.max(-50_000, Math.min(50_000, raw.y))
+    : 60;
+  const height = (typeof raw.height === 'number' && Number.isFinite(raw.height))
+    ? Math.max(24, Math.min(50_000, raw.height))
     : Math.ceil(fontSize * TEXT_LINE_HEIGHT_MULT + TEXT_PAD_Y * 2);
 
   return {
