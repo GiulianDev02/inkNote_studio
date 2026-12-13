@@ -268,17 +268,27 @@ describe('platform capabilities: refresh tier, dynamic vs flat pressure, hover &
 
     const lowCfg = getTierPipelineConfig({ perfTier: 'low', deviceDpr: 2.0, isIOS: false });
     const surfaceLowCfg = getTierPipelineConfig({ perfTier: 'low', deviceDpr: 1.5, isIOS: false });
+    const iosLowCfg = getTierPipelineConfig({ perfTier: 'low', deviceDpr: 2.0, isIOS: true });
     const highCfg = getTierPipelineConfig({ perfTier: 'high', deviceDpr: 2.0, isIOS: false });
-    assert.equal(lowCfg.poolSize, 3);
+    const iosHighCfg = getTierPipelineConfig({ perfTier: 'high', deviceDpr: 3.0, isIOS: true });
+
+    assert.equal(lowCfg.basePageDpr, 1.5);
     assert.equal(lowCfg.maxOverlayDpr, 1.5);
+    assert.equal(surfaceLowCfg.basePageDpr, 1.5);
     assert.equal(surfaceLowCfg.maxOverlayDpr, 1.5);
-    assert.equal(lowCfg.hdMaxDpr, 4.5);
-    assert.equal(lowCfg.allowOverviewTransientFallback, false);
+    assert.equal(iosLowCfg.maxOverlayDpr, 1.0);
+    assert.equal(lowCfg.maxTileDpr, 3.0);
+    assert.equal(lowCfg.viewportMaxPixels, 3_600_000);
     assert.equal(lowCfg.prewarmAdjacentPages, false);
-    assert.equal(highCfg.poolSize, 5);
+
+    assert.equal(highCfg.basePageDpr, 2.0);
+    assert.equal(highCfg.maxOverlayDpr, 2.0);
+    assert.equal(iosHighCfg.maxOverlayDpr, 1.5);
+    assert.equal(iosHighCfg.viewportMaxPixels, 4_200_000);
+    assert.equal(highCfg.maxTileDpr, 4.5);
     assert.equal(highCfg.prewarmAdjacentPages, true);
     assert.ok(highCfg.tileBudget.maxPixels > lowCfg.tileBudget.maxPixels);
-    assert.ok(highCfg.hdMaxPixels > lowCfg.hdMaxPixels);
+    assert.ok(highCfg.viewportMaxPixels > lowCfg.viewportMaxPixels);
   });
 });
 

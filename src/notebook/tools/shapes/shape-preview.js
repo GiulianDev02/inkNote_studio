@@ -12,7 +12,13 @@ import {
 import { fastHypot } from '../../../shared/core/helpers.js';
 import { computeLineAngleDegrees } from './line-snap.js';
 import { renderFullStroke, computeStrokeWidth, _buildLineDash } from '../../render/stroke-renderer.js';
-import { markOverlayDirty } from '../../render/canvas-overlay.js';
+import {
+  clearOverlay,
+  markOverlayDirty,
+  beginViewportLivePageTransform,
+  endViewportLivePageTransform,
+  registerLiveSurfaceRedrawCallback
+} from '../../render/canvas-overlay.js';
 
 export function drawPendingShape(ctx, forceTargetDark) {
   const ps = state.pendingShape;
@@ -130,13 +136,35 @@ export function drawPendingShape(ctx, forceTargetDark) {
   ctx.restore();
 }
 
+export function syncShapePreviewLiveCallback() {
+  registerLiveSurfaceRedrawCallback(
+    'shape-preview',
+    state.pendingShape
+      ? () => {
+          const ps = state.pendingShape;
+          if (!ps) return;
+          let curr = ps.pageId ? state.pages.find(p => p.pageId === ps.pageId) : null;
+          if (!curr) {
+            const idx = typeof ps.pageIndex === 'number' ? ps.pageIndex : state.activePageIndex;
+            curr = state.pages[idx] || null;
+          }
+          if (!curr) return;
+          clearOverlay(curr);
+          renderPendingShapeOnOverlay(curr);
+        }
+      : null
+  );
+}
+
 export function renderPendingShapeOnOverlay(pageData) {
-  if (!pageData.overlayCtx) return;
+  if (!pageData || !state.pendingShape) return;
+  const tx = beginViewportLivePageTransform(pageData);
+  if (!tx || !tx.ctx) return;
   markOverlayDirty(pageData);
-  const octx = pageData.overlayCtx;
-  const dpr = pageData.overlayDpr || pageData.dpr || 1;
-  octx.save();
-  octx.setTransform(dpr, 0, 0, dpr, 0, 0);
-  drawPendingShape(octx, isPaperDark(state.isDarkMode, state.paperColor));
-  octx.restore();
+  try {
+    drawPendingShape(tx.ctx, isPaperDark(state.isDarkMode, state.paperColor));
+  } finally {
+    endViewportLivePageTransform(tx);
+  }
+  syncShapePreviewLiveCallback();
 }

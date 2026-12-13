@@ -133,19 +133,19 @@
 // ============================================================
 
 /**
- * Una pagina del notebook (canvas + overlay + stroke + textBoxes).
+ * Una pagina del notebook (wrapper interattivo + strokes + textBoxes).
  *
  * @typedef {Object} PageData
  * @property {number} index
  * @property {HTMLDivElement} wrapper
- * @property {HTMLCanvasElement} canvas
- * @property {CanvasRenderingContext2D} ctx
- * @property {HTMLCanvasElement} overlayCanvas
- * @property {CanvasRenderingContext2D} overlayCtx
+ * @property {HTMLCanvasElement|null} [canvas]
+ * @property {CanvasRenderingContext2D|null} [ctx]
+ * @property {HTMLCanvasElement|null} [overlayCanvas]
+ * @property {CanvasRenderingContext2D|null} [overlayCtx]
  * @property {Stroke[]} strokes
  * @property {TextBox[]} textBoxes
- * @property {number} [dpr]           device pixel ratio canvas principale
- * @property {number} [overlayDpr]    dpr overlay (limitato a 1.5)
+ * @property {number|null} [dpr]
+ * @property {number|null} [overlayDpr]
  * @property {HTMLCanvasElement} [_predCanvas]  canvas prediction events
  * @property {CanvasRenderingContext2D} [_predCtx]
  */

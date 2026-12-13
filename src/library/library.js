@@ -11,7 +11,7 @@ import { getEmptyStateIconSvg } from '../shared/ui-components/ui-icons.js';
 import { state } from '../shared/core/state.js';
 import { getSettings, updateSettings, onSettingsChanged } from '../shared/core/app-settings.js';
 import {
-  loadAllNotebooksFromDB, loadNotebookFirstPagesFromDB, deleteNotebookFromDB,
+  loadAllNotebooksFromDB, deleteNotebookFromDB,
   updateNotebookMetadataInDB, loadAllFoldersFromDB, saveFolderToDB, deleteLibraryItemsFromDB
 } from '../shared/persistence/db.js';
 import { waitForPendingSaves } from '../shared/persistence/session.js';
@@ -842,24 +842,10 @@ export function renderLibraryView() {
     _syncLibraryScrollState?.({ resetScroll: folderChanged });
 
     if (showPagePreview && thumbTargets.length > 0) {
-      const targetIds = thumbTargets.map(item => item.nb.id);
-      loadNotebookFirstPagesFromDB(targetIds)
-        .then((firstPagesMap) => {
-          if (token !== _renderRequestToken) return;
-          scheduleNotebookFirstPageThumbnails({
-            items: thumbTargets,
-            firstPagesMap,
-            isDarkMode
-          });
-        })
-        .catch(() => {
-          if (token !== _renderRequestToken) return;
-          scheduleNotebookFirstPageThumbnails({
-            items: thumbTargets,
-            firstPagesMap: new Map(),
-            isDarkMode
-          });
-        });
+      void scheduleNotebookFirstPageThumbnails({
+        items: thumbTargets,
+        isDarkMode
+      });
     }
   }).catch((err) => {
     if (token !== _renderRequestToken) return;
@@ -1706,15 +1692,10 @@ export function bindLibraryUI() {
   _syncLibraryControlsToUI();
 }
 
-on('db:item-saved', (payload) => {
-  if (payload?.kind === 'notebooks' && payload?.id) {
-    invalidateNotebookThumbnailCache(payload.id);
-  }
-});
 on('db:items-deleted', (payload) => {
   if (Array.isArray(payload?.notebookIds)) {
     for (const nbId of payload.notebookIds) {
-      invalidateNotebookThumbnailCache(nbId);
+      invalidateNotebookThumbnailCache(nbId, { persistDelete: false });
     }
   }
 });

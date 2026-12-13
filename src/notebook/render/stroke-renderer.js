@@ -317,7 +317,8 @@ export function renderStrokeDot(ctx, dpr, stroke, inkDark, {
   applyHighlighterComposite = true,
   applyOpacity = true,
   offsetX = 0,
-  offsetY = 0
+  offsetY = 0,
+  preserveTransform = false
 } = {}) {
   const pts = stroke?.points;
   if (!ctx || !pts || pts.length === 0) return;
@@ -325,7 +326,9 @@ export function renderStrokeDot(ctx, dpr, stroke, inkDark, {
   const opacity = applyOpacity && stroke.opacity != null ? stroke.opacity : 1.0;
 
   ctx.save();
-  ctx.setTransform(dpr || 1, 0, 0, dpr || 1, -(offsetX || 0) * (dpr || 1), -(offsetY || 0) * (dpr || 1));
+  if (!preserveTransform) {
+    ctx.setTransform(dpr || 1, 0, 0, dpr || 1, -(offsetX || 0) * (dpr || 1), -(offsetY || 0) * (dpr || 1));
+  }
 
   const widthScale = _resolveWidthScale(stroke);
   const minFloorScale = Math.min(1, widthScale);
@@ -974,7 +977,9 @@ export function drawIncrementalBatch(ctx, stroke, fromIdx, dpr = 1, offsetX = 0,
   if (firstSegEnd >= n) return;
 
   ctx.save();
-  ctx.setTransform(dpr, 0, 0, dpr, -(offsetX || 0) * dpr, -(offsetY || 0) * dpr);
+  if (!opts?.preserveTransform) {
+    ctx.setTransform(dpr, 0, 0, dpr, -(offsetX || 0) * dpr, -(offsetY || 0) * dpr);
+  }
 
   const inkDark = isPaperDark(state.isDarkMode, state.paperColor);
   const styleInfo = getStrokeStyle(stroke, inkDark);

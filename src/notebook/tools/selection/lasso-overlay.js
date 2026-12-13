@@ -9,7 +9,12 @@
 import { state, viewport } from '../../../shared/core/state.js';
 import { PAGE_WIDTH, PAGE_HEIGHT, isPaperDark, roundRect } from '../../render/canvas-helpers.js';
 import { getSelectionBBoxFromItems } from '../../render/stroke-geometry.js';
-import { clearOverlay, markOverlayDirty } from '../../render/canvas-overlay.js';
+import {
+  clearOverlay,
+  markOverlayDirty,
+  beginViewportLivePageTransform,
+  endViewportLivePageTransform
+} from '../../render/canvas-overlay.js';
 import { drawTextBoxOnCanvas } from '../../render/text-box-render.js';
 import { renderFullStroke } from '../../render/stroke-renderer.js';
 import { computeLineAngleDegrees } from '../shapes/line-snap.js';
@@ -311,13 +316,9 @@ export function drawSelectionBadge(ctx, bbox, label, fillOverride = null) {
 }
 
 export function drawLassoIncrementalOnOverlay(pageData) {
-  if (!pageData.overlayCtx) return;
-  if (state.activeTool !== 'lasso') return;
+  if (!pageData || state.activeTool !== 'lasso') return;
   const n = state.lassoPath.length;
   if (n < 2) return;
-  markOverlayDirty(pageData);
-  const octx = pageData.overlayCtx;
-  const dpr = pageData.overlayDpr || pageData.dpr || 1;
 
   if (state.lassoMode === 'rect') {
     const p0 = state.lassoPath[0];
@@ -326,30 +327,39 @@ export function drawLassoIncrementalOnOverlay(pageData) {
     const minY = Math.min(p0.y, p1.y);
     const w = Math.abs(p1.x - p0.x);
     const h = Math.abs(p1.y - p0.y);
-    octx.save();
-    octx.setTransform(1, 0, 0, 1, 0, 0);
-    octx.clearRect(0, 0, pageData.overlayCanvas.width, pageData.overlayCanvas.height);
-    octx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    octx.fillStyle = state.isDarkMode ? 'rgba(129, 140, 248, 0.08)' : 'rgba(79, 70, 229, 0.06)';
-    octx.strokeStyle = state.isDarkMode ? 'rgba(129, 140, 248, 0.9)' : 'rgba(79, 70, 229, 0.85)';
-    octx.lineWidth = 1.35;
-    octx.setLineDash([5, 4]);
-    octx.fillRect(minX, minY, w, h);
-    octx.strokeRect(minX, minY, w, h);
-    octx.restore();
+    clearOverlay(pageData);
+    const tx = beginViewportLivePageTransform(pageData);
+    if (!tx || !tx.ctx) return;
+    markOverlayDirty(pageData);
+    const octx = tx.ctx;
+    try {
+      octx.fillStyle = state.isDarkMode ? 'rgba(129, 140, 248, 0.08)' : 'rgba(79, 70, 229, 0.06)';
+      octx.strokeStyle = state.isDarkMode ? 'rgba(129, 140, 248, 0.9)' : 'rgba(79, 70, 229, 0.85)';
+      octx.lineWidth = 1.35;
+      octx.setLineDash([5, 4]);
+      octx.fillRect(minX, minY, w, h);
+      octx.strokeRect(minX, minY, w, h);
+    } finally {
+      endViewportLivePageTransform(tx);
+    }
     return;
   }
 
   const p1 = state.lassoPath[n - 2];
   const p2 = state.lassoPath[n - 1];
-  octx.save();
-  octx.setTransform(dpr, 0, 0, dpr, 0, 0);
-  octx.strokeStyle = state.isDarkMode ? 'rgba(129, 140, 248, 0.85)' : 'rgba(79, 70, 229, 0.78)';
-  octx.lineWidth = 1.25;
-  octx.lineCap = 'round';
-  octx.setLineDash([4, 4]);
-  octx.beginPath(); octx.moveTo(p1.x, p1.y); octx.lineTo(p2.x, p2.y); octx.stroke();
-  octx.restore();
+  const tx = beginViewportLivePageTransform(pageData);
+  if (!tx || !tx.ctx) return;
+  markOverlayDirty(pageData);
+  const octx = tx.ctx;
+  try {
+    octx.strokeStyle = state.isDarkMode ? 'rgba(129, 140, 248, 0.85)' : 'rgba(79, 70, 229, 0.78)';
+    octx.lineWidth = 1.25;
+    octx.lineCap = 'round';
+    octx.setLineDash([4, 4]);
+    octx.beginPath(); octx.moveTo(p1.x, p1.y); octx.lineTo(p2.x, p2.y); octx.stroke();
+  } finally {
+    endViewportLivePageTransform(tx);
+  }
 }
 
 function _shiftShapeGeo(shapeGeo, dx, dy) {
@@ -361,7 +371,7 @@ function _shiftShapeGeo(shapeGeo, dx, dy) {
 }
 
 export function drawSelectionBBoxOnOverlay(pageData, overrideVisualBBox = null, dragOffset = null) {
-  if (!pageData.overlayCtx) return;
+  if (!pageData) return;
   let shapeGeo = getActiveEditableShapeGeometry();
   if (dragOffset && shapeGeo) {
     shapeGeo = _shiftShapeGeo(shapeGeo, dragOffset.dx || 0, dragOffset.dy || 0);
@@ -374,48 +384,52 @@ export function drawSelectionBBoxOnOverlay(pageData, overrideVisualBBox = null, 
     visualBBox = getVisualBoundingBox(null, shapeGeo);
   }
   if (!visualBBox && !shapeGeo) return;
+
+  const tx = beginViewportLivePageTransform(pageData);
+  if (!tx || !tx.ctx) return;
   markOverlayDirty(pageData);
-  const octx = pageData.overlayCtx;
-  const dpr = pageData.overlayDpr || pageData.dpr || 1;
+
+  const octx = tx.ctx;
   const scale = viewport.scale;
   const strokeCol = state.isDarkMode ? 'rgba(129, 140, 248, 0.78)' : 'rgba(37, 99, 235, 0.65)';
   const fillCol = state.isDarkMode ? 'rgba(129, 140, 248, 0.045)' : 'rgba(37, 99, 235, 0.03)';
-  octx.save();
-  octx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
-  if (shapeGeo && shapeGeo.kind === 'line' && shapeGeo.vertices.length === 2) {
-    const [a, b] = shapeGeo.vertices;
-    octx.strokeStyle = state.isDarkMode ? 'rgba(129, 140, 248, 0.35)' : 'rgba(37, 99, 235, 0.25)';
-    octx.lineWidth = Math.max(6 / scale, 4);
-    octx.lineCap = 'round';
-    octx.beginPath();
-    octx.moveTo(a.x, a.y);
-    octx.lineTo(b.x, b.y);
-    octx.stroke();
-  } else if (visualBBox) {
-    octx.fillStyle = fillCol;
-    octx.strokeStyle = strokeCol;
-    octx.lineWidth = 1 / scale;
-    roundRect(octx, visualBBox.minX, visualBBox.minY, visualBBox.width, visualBBox.height, 4 / scale);
-    octx.fill();
-    octx.stroke();
+  try {
+    if (shapeGeo && shapeGeo.kind === 'line' && shapeGeo.vertices.length === 2) {
+      const [a, b] = shapeGeo.vertices;
+      octx.strokeStyle = state.isDarkMode ? 'rgba(129, 140, 248, 0.35)' : 'rgba(37, 99, 235, 0.25)';
+      octx.lineWidth = Math.max(6 / scale, 4);
+      octx.lineCap = 'round';
+      octx.beginPath();
+      octx.moveTo(a.x, a.y);
+      octx.lineTo(b.x, b.y);
+      octx.stroke();
+    } else if (visualBBox) {
+      octx.fillStyle = fillCol;
+      octx.strokeStyle = strokeCol;
+      octx.lineWidth = 1 / scale;
+      roundRect(octx, visualBBox.minX, visualBBox.minY, visualBBox.width, visualBBox.height, 4 / scale);
+      octx.fill();
+      octx.stroke();
+    }
+
+    const realBBox = visualBBox || {
+      minX: Math.min(...shapeGeo.vertices.map(v => v.x)),
+      maxX: Math.max(...shapeGeo.vertices.map(v => v.x)),
+      minY: Math.min(...shapeGeo.vertices.map(v => v.y)),
+      maxY: Math.max(...shapeGeo.vertices.map(v => v.y)),
+      width: 0,
+      height: 0
+    };
+    if (realBBox && realBBox.width === 0 && shapeGeo?.kind === 'line') {
+      realBBox.width = realBBox.maxX - realBBox.minX;
+      realBBox.height = realBBox.maxY - realBBox.minY;
+    }
+
+    drawSelectionHandles(octx, visualBBox || realBBox, shapeGeo);
+  } finally {
+    endViewportLivePageTransform(tx);
   }
-
-  const realBBox = visualBBox || {
-    minX: Math.min(...shapeGeo.vertices.map(v => v.x)),
-    maxX: Math.max(...shapeGeo.vertices.map(v => v.x)),
-    minY: Math.min(...shapeGeo.vertices.map(v => v.y)),
-    maxY: Math.max(...shapeGeo.vertices.map(v => v.y)),
-    width: 0,
-    height: 0
-  };
-  if (realBBox && realBBox.width === 0 && shapeGeo?.kind === 'line') {
-    realBBox.width = realBBox.maxX - realBBox.minX;
-    realBBox.height = realBBox.maxY - realBBox.minY;
-  }
-
-  drawSelectionHandles(octx, visualBBox || realBBox, shapeGeo);
-  octx.restore();
 }
 
 export function redrawSelectionOverlay(pageData, opts = null) {
@@ -423,25 +437,27 @@ export function redrawSelectionOverlay(pageData, opts = null) {
   const hasStrokes = state.selectedStrokes.length > 0;
   const hasText = Array.isArray(state.selectedTextBoxes) && state.selectedTextBoxes.length > 0;
   if (!hasStrokes && !hasText) return;
-  const octx = pageData.overlayCtx;
-  if (octx) {
+
+  const tx = beginViewportLivePageTransform(pageData);
+  if (tx && tx.ctx) {
     markOverlayDirty(pageData);
-    const dpr = pageData.overlayDpr || pageData.dpr || 1;
+    const octx = tx.ctx;
     const inkDark = isPaperDark(state.isDarkMode, state.paperColor);
-    octx.save();
-    octx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    if (hasStrokes) {
-      for (let i = 0; i < state.selectedStrokes.length; i++) {
-        renderFullStroke(octx, state.selectedStrokes[i], inkDark);
+    try {
+      if (hasStrokes) {
+        for (let i = 0; i < state.selectedStrokes.length; i++) {
+          renderFullStroke(octx, state.selectedStrokes[i], inkDark);
+        }
       }
-    }
-    if (hasText) {
-      for (let i = 0; i < state.selectedTextBoxes.length; i++) {
-        const tb = state.selectedTextBoxes[i];
-        if (tb) drawTextBoxOnCanvas(octx, tb, inkDark);
+      if (hasText) {
+        for (let i = 0; i < state.selectedTextBoxes.length; i++) {
+          const tb = state.selectedTextBoxes[i];
+          if (tb) drawTextBoxOnCanvas(octx, tb, inkDark);
+        }
       }
+    } finally {
+      endViewportLivePageTransform(tx);
     }
-    octx.restore();
   }
   if (!opts || !opts.skipBBox) {
     drawSelectionBBoxOnOverlay(pageData);

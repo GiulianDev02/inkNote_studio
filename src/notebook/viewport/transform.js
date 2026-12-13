@@ -7,7 +7,7 @@
 import { viewport, state } from '../../shared/core/state.js';
 import { computeHorizontalBounds } from './viewport-bounds.js';
 import { computeFitWidthScale } from './zoom-snap.js';
-import { overviewCompositor } from '../editor/overview-compositor.js';
+import { viewportCompositor } from '../editor/viewport-compositor.js';
 import { invalidatePageLayoutCache } from '../editor/page-layout-geometry.js';
 
 let _viewportChangeHandler = null;
@@ -177,8 +177,9 @@ export function applyTransform(animate = false) {
   container.style.transform = `translate(${viewport.x}px, ${viewport.y}px) scale(${viewport.scale})`;
   const zoomText = document.getElementById('zoomText');
   if (zoomText) zoomText.innerText = `${Math.round(viewport.scale * 100)}%`;
-  if (overviewCompositor.isActive() || overviewCompositor._active) {
-    overviewCompositor.scheduleRender();
+  viewportCompositor.renderNow();
+  if (animate) {
+    viewportCompositor.startTransitionSync(360);
   }
   if (_viewportChangeHandler) _viewportChangeHandler();
 }

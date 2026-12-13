@@ -5,34 +5,33 @@
 import { state, viewport } from '../../shared/core/state.js';
 import { getStrokeBaseSize } from '../render/canvas-helpers.js';
 import { fastHypot } from '../../shared/core/helpers.js';
-import { redrawPageCanvas } from '../render/render.js';
-import { clearOverlay, markOverlayDirty } from '../render/canvas-overlay.js';
+import { viewportCompositor } from '../editor/viewport-compositor.js';
+import {
+  clearOverlay,
+  markOverlayDirty,
+  beginViewportLivePageTransform,
+  endViewportLivePageTransform
+} from '../render/canvas-overlay.js';
 import { invalidateTilesForStroke } from '../ink-engine/tile-cache.js';
 import { querySpatialIndicesForRect, invalidateSpatialIndex } from '../ink-engine/spatial-index.js';
 import { getRawStrokeBBox, invalidateStrokeBBox, mergeDirtyBBox } from '../render/stroke-geometry.js';
 import { pushHistory } from '../history/history.js';
 import { scheduleSave } from '../../shared/persistence/autosave.js';
 import {
-  resolveRecognitionPhysScale,
-  scalePointsToRecognitionSpace
+  resolveRecognitionPhysScale
 } from './shapes/recognition-scale.js';
+import {
+  SCRIBBLE_MIN_POINTS,
+  SCRIBBLE_MAX_DURATION_MS,
+  isScribbleShape,
+  isScribbleAllowedForTool
+} from './scribble-recognition.js';
 
-const SCRIBBLE_MIN_POINTS = 12;
-const SCRIBBLE_MIN_REVERSALS = 7;
+export { isScribbleShape, isScribbleAllowedForTool };
+
 const SCRIBBLE_HIT_RADIUS = 6;
 const SCRIBBLE_BBOX_PAD = 16;
 const SCRIBBLE_STROKE_WEIGHT = 0.6;
-
-const SCRIBBLE_MAX_DURATION_MS = 1200;
-const SCRIBBLE_MAX_BBOX_DIAGONAL = 180;
-const SCRIBBLE_MAX_PATH_LEN = 1500;
-const SCRIBBLE_MIN_AVG_SPEED = 100;
-const SCRIBBLE_MIN_RETURN_RATIO = 0.50;
-const SCRIBBLE_MIN_MULTI_RETURN_RATIO = 0.12;
-const SCRIBBLE_RETURN_RADIUS = 6;
-const SCRIBBLE_RETURN_SKIP = 8;
-const SCRIBBLE_MAX_NET_RATIO_2D = 0.38;
-const SCRIBBLE_RESAMPLE_DIST = 2.0;
 
 // Throttle temporale: invece di controllare ogni 3 punti (che con la
 // penna a 240Hz significa ogni 12ms — troppo frequente — e con batch
@@ -50,13 +49,15 @@ let _lastScribbleCheckTime = 0;
 
 const SCRIBBLE_ERASE_COLOR = 'rgba(220, 38, 38, 0.6)';
 
-export function drawScribbleSegment(ctx, stroke, dpr = 1) {
+export function drawScribbleSegment(ctx, stroke, dpr = 1, { preserveTransform = false } = {}) {
   const pts = stroke.points;
   const n = pts.length;
-  if (n < 2) return;
+  if (n < 2 || !ctx) return;
   const p1 = pts[n - 2], p2 = pts[n - 1];
   ctx.save();
-  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  if (!preserveTransform) {
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  }
   ctx.strokeStyle = SCRIBBLE_ERASE_COLOR;
   ctx.fillStyle = SCRIBBLE_ERASE_COLOR;
   ctx.lineCap = 'round';
@@ -66,11 +67,13 @@ export function drawScribbleSegment(ctx, stroke, dpr = 1) {
   ctx.restore();
 }
 
-export function drawScribbleStroke(ctx, stroke, dpr = 1) {
+export function drawScribbleStroke(ctx, stroke, dpr = 1, { preserveTransform = false } = {}) {
   const pts = stroke.points;
-  if (pts.length < 2) return;
+  if (pts.length < 2 || !ctx) return;
   ctx.save();
-  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  if (!preserveTransform) {
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  }
   ctx.strokeStyle = SCRIBBLE_ERASE_COLOR;
   ctx.fillStyle = SCRIBBLE_ERASE_COLOR;
   ctx.lineCap = 'round';
@@ -88,118 +91,6 @@ export function resetScribbleState() {
   state.scribbleTargets = [];
   _lastScribbleTargetCheckTime = 0;
   _lastScribbleCheckTime = 0;
-}
-
-function resamplePoints(pts) {
-  if (pts.length === 0) return [];
-  const out = [pts[0]];
-  let last = pts[0];
-  for (let i = 1; i < pts.length; i++) {
-    const p = pts[i];
-    if (fastHypot(p.x - last.x, p.y - last.y) >= SCRIBBLE_RESAMPLE_DIST) {
-      out.push(p); last = p;
-    }
-  }
-  const lastOrig = pts[pts.length - 1];
-  if (out[out.length - 1] !== lastOrig) out.push(lastOrig);
-  return out;
-}
-
-function computeReturnRatio(sampled, cellSize, skip) {
-  const n = sampled.length;
-  if (n < skip + 1) return 0;
-  const cells = new Map();
-  let returns = 0;
-  for (let i = 0; i < n; i++) {
-    const p = sampled[i];
-    const cx = Math.floor(p.x / cellSize), cy = Math.floor(p.y / cellSize);
-    let hasReturn = false;
-    for (let dx = -1; dx <= 1 && !hasReturn; dx++) {
-      for (let dy = -1; dy <= 1 && !hasReturn; dy++) {
-        const key = (cx + dx) + ',' + (cy + dy);
-        const prevIdx = cells.get(key);
-        if (prevIdx !== undefined && i - prevIdx >= skip) hasReturn = true;
-      }
-    }
-    if (hasReturn) returns++;
-    cells.set(cx + ',' + cy, i);
-  }
-  return returns / n;
-}
-
-function computeMultiReturnRatio(sampled, cellSize, skip) {
-  const n = sampled.length;
-  if (n < skip + 1) return 0;
-  const cells = new Map();
-  let multiReturns = 0;
-  for (let i = 0; i < n; i++) {
-    const p = sampled[i];
-    const cx = Math.floor(p.x / cellSize), cy = Math.floor(p.y / cellSize);
-    const key = cx + ',' + cy;
-    const arr = cells.get(key);
-    if (arr) {
-      let count = 0;
-      for (const prevIdx of arr) if (i - prevIdx >= skip) count++;
-      if (count >= 2) multiReturns++;
-      arr.push(i);
-    } else {
-      cells.set(key, [i]);
-    }
-  }
-  return multiReturns / n;
-}
-
-function computeNetRatio2D(sampled) {
-  if (sampled.length < 2) return 1;
-  const start = sampled[0], end = sampled[sampled.length - 1];
-  let pathLen = 0;
-  for (let i = 1; i < sampled.length; i++)
-    pathLen += fastHypot(sampled[i].x - sampled[i - 1].x, sampled[i].y - sampled[i - 1].y);
-  if (pathLen < 1) return 1;
-  return fastHypot(end.x - start.x, end.y - start.y) / pathLen;
-}
-
-export function isScribbleShape(pts, durationMs, opts = {}) {
-  if (!Array.isArray(pts) || pts.length < SCRIBBLE_MIN_POINTS) return false;
-  if (!durationMs || durationMs > SCRIBBLE_MAX_DURATION_MS) return false;
-  const physScale = resolveRecognitionPhysScale(opts);
-  const scaledPts = scalePointsToRecognitionSpace(pts, physScale);
-  const sampled = resamplePoints(scaledPts);
-  if (sampled.length < SCRIBBLE_MIN_POINTS) return false;
-  let reversalCount = 0, pathLen = 0;
-  let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
-  for (let i = 0; i < sampled.length; i++) {
-    const p = sampled[i];
-    if (p.x < minX) minX = p.x; if (p.x > maxX) maxX = p.x;
-    if (p.y < minY) minY = p.y; if (p.y > maxY) maxY = p.y;
-    if (i > 0) pathLen += fastHypot(p.x - sampled[i - 1].x, p.y - sampled[i - 1].y);
-    if (i >= 2) {
-      const v1x = sampled[i - 1].x - sampled[i - 2].x;
-      const v1y = sampled[i - 1].y - sampled[i - 2].y;
-      const v2x = sampled[i].x - sampled[i - 1].x;
-      const v2y = sampled[i].y - sampled[i - 1].y;
-      if (v1x * v2x + v1y * v2y < 0) reversalCount++;
-    }
-  }
-  const bboxW = maxX - minX, bboxH = maxY - minY;
-  const bboxDiag = fastHypot(bboxW, bboxH);
-  const avgSpeed = pathLen / (durationMs / 1000);
-  const returnRatio = computeReturnRatio(sampled, SCRIBBLE_RETURN_RADIUS, SCRIBBLE_RETURN_SKIP);
-  const multiReturnRatio = computeMultiReturnRatio(sampled, SCRIBBLE_RETURN_RADIUS, SCRIBBLE_RETURN_SKIP);
-  const netRatio2D = computeNetRatio2D(sampled);
-  if (bboxDiag < 15) return false;
-  if (bboxDiag > SCRIBBLE_MAX_BBOX_DIAGONAL) return false;
-  if (pathLen > SCRIBBLE_MAX_PATH_LEN) return false;
-  if (reversalCount < SCRIBBLE_MIN_REVERSALS) return false;
-  if (avgSpeed < SCRIBBLE_MIN_AVG_SPEED) return false;
-  if (returnRatio < SCRIBBLE_MIN_RETURN_RATIO) return false;
-  if (multiReturnRatio < SCRIBBLE_MIN_MULTI_RETURN_RATIO) return false;
-  if (netRatio2D > SCRIBBLE_MAX_NET_RATIO_2D) return false;
-  return true;
-}
-
-export function isScribbleAllowedForTool(tool) {
-  return tool !== 'eraser' && tool !== 'lasso' && tool !== 'highlighter' && tool !== 'text' && tool !== 'pencil';
 }
 
 export function checkForScribble(pageData) {
@@ -232,7 +123,6 @@ export function checkForScribble(pageData) {
     _lastScribbleCheckTime = now;
   }
 
-  const overlayDpr = pageData.overlayDpr || pageData.dpr || 1;
   const scale = (Number.isFinite(state.currentStroke?.captureScale) && state.currentStroke.captureScale > 0)
     ? state.currentStroke.captureScale
     : (viewport.scale || 1.0);
@@ -243,34 +133,35 @@ export function checkForScribble(pageData) {
   };
   const physScale = resolveRecognitionPhysScale(recogOpts);
 
+  const _drawScribbleOnLive = () => {
+    clearOverlay(pageData);
+    const tx = beginViewportLivePageTransform(pageData);
+    if (!tx || !tx.ctx) return;
+    try {
+      markOverlayDirty(pageData);
+      drawScribbleStroke(tx.ctx, state.currentStroke, tx.effectiveDpr || 1, { preserveTransform: true });
+    } finally {
+      endViewportLivePageTransform(tx);
+    }
+  };
+
   if (!state.scribbleMode) {
     if (!isScribbleShape(pts, durationMs, recogOpts)) return;
     state.scribbleMode = true;
     state.scribbleTargets = findStrokesIntersectingScribble(pts, pageData, physScale);
     _lastScribbleTargetCheckTime = performance.now();
-    const dirtyRect = _computeStrokesDirtyRect(state.scribbleTargets);
-    redrawPageCanvas(pageData, state.isDarkMode, dirtyRect ? { dirtyRect } : {});
-    clearOverlay(pageData);
-    markOverlayDirty(pageData);
-    drawScribbleStroke(pageData.overlayCtx, state.currentStroke, overlayDpr);
+    viewportCompositor.renderNow({ pageData, allowSyncTransient: true });
+    _drawScribbleOnLive();
   } else {
-    // Throttle temporale per l'aggiornamento dei target in scribble mode.
-    // Prima era `pts.length - _lastScribbleTargetCheck < 15`, che con
-    // la penna significava aggiornamenti ogni ~10ms (inutili e costosi)
-    // e con il mouse ogni ~75ms (troppo diradato).
     const now = performance.now();
     if (now - _lastScribbleTargetCheckTime < SCRIBBLE_TARGET_INTERVAL_MS) return;
     _lastScribbleTargetCheckTime = now;
     const prevTargets = state.scribbleTargets;
     const newTargets = findStrokesIntersectingScribble(pts, pageData, physScale);
     if (newTargets.length !== prevTargets.length) {
-      const combined = new Set([...prevTargets, ...newTargets]);
-      const dirtyRect = _computeStrokesDirtyRect(Array.from(combined));
       state.scribbleTargets = newTargets;
-      redrawPageCanvas(pageData, state.isDarkMode, dirtyRect ? { dirtyRect } : {});
-      clearOverlay(pageData);
-      markOverlayDirty(pageData);
-      drawScribbleStroke(pageData.overlayCtx, state.currentStroke, overlayDpr);
+      viewportCompositor.renderNow({ pageData, allowSyncTransient: true });
+      _drawScribbleOnLive();
     }
   }
 }
@@ -410,9 +301,14 @@ export function finalizeScribble(pageData) {
   state.scribbleTargets = [];
   _lastScribbleTargetCheckTime = 0;
   _lastScribbleCheckTime = 0;
-  if (dirtyRect) {
-    redrawPageCanvas(pageData, state.isDarkMode, { dirtyRect });
-  }
   clearOverlay(pageData);
+  if (targets.length > 0) {
+    viewportCompositor.invalidateAndRender(pageData, dirtyRect || null, {
+      allowSyncTransient: true,
+      delayWorkerMs: 550
+    });
+  } else if (prevTargets.length > 0) {
+    viewportCompositor.renderNow({ pageData, allowSyncTransient: true });
+  }
   return true;
 }

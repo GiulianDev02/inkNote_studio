@@ -16,7 +16,7 @@ import {
 } from './db-scope-helpers.js';
 
 const DB_NAME = 'InkNoteStudioDB';
-const DB_VERSION = 5;
+const DB_VERSION = 6;
 export const CURRENT_NOTEBOOK_FORMAT = 4;
 
 let db = null;
@@ -170,6 +170,11 @@ export function initDB() {
       if (!database.objectStoreNames.contains('folders')) {
         const folderStore = database.createObjectStore('folders', { keyPath: 'id' });
         folderStore.createIndex('parentId', 'parentId');
+      }
+
+      if (!database.objectStoreNames.contains('thumbnails')) {
+        const thumbStore = database.createObjectStore('thumbnails', { keyPath: 'key' });
+        thumbStore.createIndex('by_notebook', 'notebookId', { unique: false });
       }
 
       const hasPages = database.objectStoreNames.contains('pages');
@@ -472,7 +477,11 @@ export function saveNotebookToDB(notebook, dirtyPageIds = [], opts = {}) {
       ? normalizeOwnerUid(opts.ownerUid)
       : _activeOwnerUid;
 
-    const tx = db.transaction(['notebooks', 'pageOrders', 'pages'], 'readwrite');
+    const hasThumbsStore = db.objectStoreNames.contains('thumbnails');
+    const stores = ['notebooks', 'pageOrders', 'pages'];
+    if (hasThumbsStore) stores.push('thumbnails');
+
+    const tx = db.transaction(stores, 'readwrite');
     try {
       const nbStore = tx.objectStore('notebooks');
       const existingNbReq = nbStore.get(notebook.id);
@@ -495,6 +504,31 @@ export function saveNotebookToDB(notebook, dirtyPageIds = [], opts = {}) {
       }
 
       const pagesStore = tx.objectStore('pages');
+      const thumbsStore = hasThumbsStore ? tx.objectStore('thumbnails') : null;
+      const deletedSet = new Set(
+        Array.isArray(opts.deletedPageIds)
+          ? opts.deletedPageIds.filter((delId) => typeof delId === 'string' && delId)
+          : []
+      );
+      const dirtyIdSet = !opts.preserveThumbnails
+        ? new Set(dirtyPagesToPut.map((p) => p?.pageId).filter(Boolean))
+        : null;
+
+      if (thumbsStore && (opts.replaceAllPages || deletedSet.size > 0 || (dirtyIdSet && dirtyIdSet.size > 0))) {
+        thumbsStore.index('by_notebook').openCursor(IDBKeyRange.only(notebook.id)).onsuccess = (ev) => {
+          const cursor = ev.target.result;
+          if (!cursor) return;
+          const pid = cursor.value?.pageId;
+          const shouldDelete =
+            (opts.replaceAllPages && (!pid || !seenIds?.has(pid))) ||
+            (pid && deletedSet.has(pid)) ||
+            (pid && dirtyIdSet && dirtyIdSet.has(pid));
+          if (shouldDelete) {
+            cursor.delete();
+          }
+          cursor.continue();
+        };
+      }
 
       if (opts.replaceAllPages) {
         const range = IDBKeyRange.only(notebook.id);
@@ -508,11 +542,9 @@ export function saveNotebookToDB(notebook, dirtyPageIds = [], opts = {}) {
         };
       }
 
-      if (Array.isArray(opts.deletedPageIds)) {
-        for (const delId of opts.deletedPageIds) {
-          if (typeof delId === 'string' && delId) {
-            pagesStore.delete([notebook.id, delId]);
-          }
+      if (deletedSet.size > 0) {
+        for (const delId of deletedSet) {
+          pagesStore.delete([notebook.id, delId]);
         }
       }
 
@@ -780,10 +812,15 @@ export function loadNotebookFirstPagesFromDB(notebookIds = []) {
 export function deleteNotebookFromDB(id, opts = {}) {
   return new Promise((resolve, reject) => {
     if (!db) return reject(_dbUnavailableError());
-    const tx = db.transaction(['notebooks', 'pageOrders', 'pages'], 'readwrite');
+    const hasThumbsStore = db.objectStoreNames.contains('thumbnails');
+    const stores = ['notebooks', 'pageOrders', 'pages'];
+    if (hasThumbsStore) stores.push('thumbnails');
+
+    const tx = db.transaction(stores, 'readwrite');
     const nbStore = tx.objectStore('notebooks');
     const pageOrdersStore = tx.objectStore('pageOrders');
     const pagesStore = tx.objectStore('pages');
+    const thumbsStore = hasThumbsStore ? tx.objectStore('thumbnails') : null;
     let deletedOwnerUid = null;
     let didDelete = false;
 
@@ -805,6 +842,15 @@ export function deleteNotebookFromDB(id, opts = {}) {
         pagesStore.delete(cursor.primaryKey);
         cursor.continue();
       };
+
+      if (thumbsStore) {
+        thumbsStore.index('by_notebook').openKeyCursor(IDBKeyRange.only(id)).onsuccess = (ev) => {
+          const cursor = ev.target.result;
+          if (!cursor) return;
+          thumbsStore.delete(cursor.primaryKey);
+          cursor.continue();
+        };
+      }
     };
 
     tx.oncomplete = () => {
@@ -937,13 +983,16 @@ export function deleteLibraryItemsFromDB({
 
     const stores = ['notebooks', 'pageOrders', 'pages'];
     const hasFoldersStore = db.objectStoreNames.contains('folders');
+    const hasThumbsStore = db.objectStoreNames.contains('thumbnails');
     if (hasFoldersStore) stores.push('folders');
+    if (hasThumbsStore) stores.push('thumbnails');
 
     const tx = db.transaction(stores, 'readwrite');
     const folderStore = hasFoldersStore ? tx.objectStore('folders') : null;
     const nbStore = tx.objectStore('notebooks');
     const pageOrdersStore = tx.objectStore('pageOrders');
     const pagesStore = tx.objectStore('pages');
+    const thumbsStore = hasThumbsStore ? tx.objectStore('thumbnails') : null;
 
     const explicitFolderIds = new Set((folderIds || []).filter(Boolean));
     const explicitNbIds = new Set((notebookIds || []).filter(Boolean));
@@ -1046,6 +1095,14 @@ export function deleteLibraryItemsFromDB({
           pagesStore.delete(cursor.primaryKey);
           cursor.continue();
         };
+        if (thumbsStore) {
+          thumbsStore.index('by_notebook').openKeyCursor(IDBKeyRange.only(nbId)).onsuccess = (ev) => {
+            const cursor = ev.target.result;
+            if (!cursor) return;
+            thumbsStore.delete(cursor.primaryKey);
+            cursor.continue();
+          };
+        }
       }
 
       deletedFolderIds = Array.from(foldersToDelete);
@@ -1131,5 +1188,245 @@ export function assignGuestLibraryItemsToOwner(uid) {
     tx.oncomplete = () => resolve({ notebooksUpdated, foldersUpdated });
     tx.onerror = () => reject(tx.error || new Error('Errore associazione quaderni all’account'));
     tx.onabort = () => reject(tx.error || new Error('Associazione quaderni annullata'));
+  });
+}
+
+// ============================================================
+// MINIATURE LOCALI (store `thumbnails` — solo locale, mai sync cloud)
+// ============================================================
+
+/**
+ * Legge solo il `pageId` della Pagina 1 per ciascun quaderno indicato senza
+ * deserializzare tratti o caselle di testo.
+ *
+ * @param {string[]} notebookIds
+ * @returns {Promise<Map<string, string|null>>}
+ */
+export function loadNotebookFirstPageIdsFromDB(notebookIds = []) {
+  return new Promise((resolve) => {
+    const ids = Array.from(new Set((notebookIds || []).filter((id) => typeof id === 'string' && id)));
+    if (ids.length === 0 || !db) {
+      resolve(new Map());
+      return;
+    }
+
+    const result = new Map();
+    try {
+      const tx = db.transaction(['pageOrders', 'pages'], 'readonly');
+      const orderStore = tx.objectStore('pageOrders');
+      const pagesByNbIndex = tx.objectStore('pages').index('notebookId');
+
+      for (const nbId of ids) {
+        const orderReq = orderStore.get(nbId);
+        orderReq.onsuccess = () => {
+          const orderRec = orderReq.result;
+          const firstId = Array.isArray(orderRec?.order)
+            ? orderRec.order.find((pid) => typeof pid === 'string' && pid)
+            : null;
+          if (firstId) {
+            result.set(nbId, firstId);
+            return;
+          }
+          const keyCursorReq = pagesByNbIndex.openKeyCursor(IDBKeyRange.only(nbId));
+          keyCursorReq.onsuccess = (ev) => {
+            const cursor = ev.target.result;
+            if (!cursor) return;
+            const pk = cursor.primaryKey;
+            const fallbackPid = Array.isArray(pk) && typeof pk[1] === 'string' ? pk[1] : null;
+            if (fallbackPid) result.set(nbId, fallbackPid);
+          };
+        };
+      }
+
+      tx.oncomplete = () => resolve(result);
+      tx.onerror = () => resolve(result);
+      tx.onabort = () => resolve(result);
+    } catch {
+      resolve(result);
+    }
+  });
+}
+
+export function getThumbnailFromDB(key) {
+  return new Promise((resolve) => {
+    if (!key || !db || !db.objectStoreNames.contains('thumbnails')) {
+      resolve(null);
+      return;
+    }
+    try {
+      const tx = db.transaction('thumbnails', 'readonly');
+      const req = tx.objectStore('thumbnails').get(key);
+      req.onsuccess = () => resolve(req.result || null);
+      req.onerror = () => resolve(null);
+    } catch {
+      resolve(null);
+    }
+  });
+}
+
+export function getThumbnailsBatchFromDB(keys = []) {
+  return new Promise((resolve) => {
+    const out = new Map();
+    const uniqueKeys = Array.from(new Set((keys || []).filter((k) => typeof k === 'string' && k)));
+    if (uniqueKeys.length === 0 || !db || !db.objectStoreNames.contains('thumbnails')) {
+      resolve(out);
+      return;
+    }
+    try {
+      const tx = db.transaction('thumbnails', 'readonly');
+      const store = tx.objectStore('thumbnails');
+      for (let i = 0; i < uniqueKeys.length; i++) {
+        const key = uniqueKeys[i];
+        const req = store.get(key);
+        req.onsuccess = () => {
+          if (req.result) out.set(key, req.result);
+        };
+      }
+      tx.oncomplete = () => resolve(out);
+      tx.onerror = () => resolve(out);
+      tx.onabort = () => resolve(out);
+    } catch {
+      resolve(out);
+    }
+  });
+}
+
+export function putThumbnailInDB(record) {
+  return new Promise((resolve) => {
+    if (!record || !record.key || !db || !db.objectStoreNames.contains('thumbnails')) {
+      resolve(false);
+      return;
+    }
+    try {
+      const tx = db.transaction('thumbnails', 'readwrite');
+      tx.objectStore('thumbnails').put(record);
+      tx.oncomplete = () => resolve(true);
+      tx.onerror = () => resolve(false);
+      tx.onabort = () => resolve(false);
+    } catch {
+      resolve(false);
+    }
+  });
+}
+
+export function putThumbnailsBatchInDB(records = []) {
+  return new Promise((resolve) => {
+    const valid = (Array.isArray(records) ? records : []).filter((r) => r && r.key);
+    if (valid.length === 0 || !db || !db.objectStoreNames.contains('thumbnails')) {
+      resolve(false);
+      return;
+    }
+    try {
+      const tx = db.transaction('thumbnails', 'readwrite');
+      const store = tx.objectStore('thumbnails');
+      for (let i = 0; i < valid.length; i++) {
+        store.put(valid[i]);
+      }
+      tx.oncomplete = () => resolve(true);
+      tx.onerror = () => resolve(false);
+      tx.onabort = () => resolve(false);
+    } catch {
+      resolve(false);
+    }
+  });
+}
+
+export function updateThumbnailStampInDB(notebookId, pageId, stamp) {
+  return new Promise((resolve) => {
+    if (!notebookId || !pageId || !db || !db.objectStoreNames.contains('thumbnails')) {
+      resolve(0);
+      return;
+    }
+    let updatedCount = 0;
+    try {
+      const tx = db.transaction('thumbnails', 'readwrite');
+      const idx = tx.objectStore('thumbnails').index('by_notebook');
+      idx.openCursor(IDBKeyRange.only(notebookId)).onsuccess = (ev) => {
+        const cursor = ev.target.result;
+        if (!cursor) return;
+        const val = cursor.value;
+        if (val && val.pageId === pageId && val.stamp !== stamp) {
+          cursor.update({ ...val, stamp: String(stamp || '') });
+          updatedCount++;
+        }
+        cursor.continue();
+      };
+      tx.oncomplete = () => resolve(updatedCount);
+      tx.onerror = () => resolve(updatedCount);
+      tx.onabort = () => resolve(updatedCount);
+    } catch {
+      resolve(0);
+    }
+  });
+}
+
+export function deleteThumbnailFromDB(key) {
+  return new Promise((resolve) => {
+    if (!key || !db || !db.objectStoreNames.contains('thumbnails')) {
+      resolve(false);
+      return;
+    }
+    try {
+      const tx = db.transaction('thumbnails', 'readwrite');
+      tx.objectStore('thumbnails').delete(key);
+      tx.oncomplete = () => resolve(true);
+      tx.onerror = () => resolve(false);
+      tx.onabort = () => resolve(false);
+    } catch {
+      resolve(false);
+    }
+  });
+}
+
+export function deleteNotebookThumbnailsFromDB(notebookId) {
+  return new Promise((resolve) => {
+    if (!notebookId || !db || !db.objectStoreNames.contains('thumbnails')) {
+      resolve(0);
+      return;
+    }
+    let deleted = 0;
+    try {
+      const tx = db.transaction('thumbnails', 'readwrite');
+      const store = tx.objectStore('thumbnails');
+      store.index('by_notebook').openKeyCursor(IDBKeyRange.only(notebookId)).onsuccess = (ev) => {
+        const cursor = ev.target.result;
+        if (!cursor) return;
+        store.delete(cursor.primaryKey);
+        deleted++;
+        cursor.continue();
+      };
+      tx.oncomplete = () => resolve(deleted);
+      tx.onerror = () => resolve(deleted);
+      tx.onabort = () => resolve(deleted);
+    } catch {
+      resolve(0);
+    }
+  });
+}
+
+export function deletePageThumbnailsFromDB(notebookId, pageId) {
+  return new Promise((resolve) => {
+    if (!notebookId || !pageId || !db || !db.objectStoreNames.contains('thumbnails')) {
+      resolve(0);
+      return;
+    }
+    let deleted = 0;
+    try {
+      const tx = db.transaction('thumbnails', 'readwrite');
+      tx.objectStore('thumbnails').index('by_notebook').openCursor(IDBKeyRange.only(notebookId)).onsuccess = (ev) => {
+        const cursor = ev.target.result;
+        if (!cursor) return;
+        if (cursor.value?.pageId === pageId) {
+          cursor.delete();
+          deleted++;
+        }
+        cursor.continue();
+      };
+      tx.oncomplete = () => resolve(deleted);
+      tx.onerror = () => resolve(deleted);
+      tx.onabort = () => resolve(deleted);
+    } catch {
+      resolve(0);
+    }
   });
 }

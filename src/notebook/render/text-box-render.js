@@ -5,7 +5,12 @@
  * per le caselle di testo.
  */
 
-import { clearOverlay, markOverlayDirty } from './canvas-overlay.js';
+import {
+  clearOverlay,
+  markOverlayDirty,
+  beginViewportLivePageTransform,
+  endViewportLivePageTransform
+} from './canvas-overlay.js';
 import { state, viewport } from '../../shared/core/state.js';
 import { getEffectiveColor, isPaperDark, roundRect } from './canvas-helpers.js';
 
@@ -144,11 +149,13 @@ export function drawTextBoxOnCanvas(ctx, tb, forceTargetDark = state.isDarkMode)
 
 export function drawTextBoxSelectionOnOverlay(pageData, tb, opts = {}) {
   clearOverlay(pageData);
-  if (!pageData || !pageData.overlayCtx || !tb) return;
+  if (!pageData || !tb) return;
+
+  const tx = beginViewportLivePageTransform(pageData);
+  if (!tx || !tx.ctx) return;
   markOverlayDirty(pageData);
 
-  const octx = pageData.overlayCtx;
-  const dpr = pageData.overlayDpr || pageData.dpr || 1;
+  const octx = tx.ctx;
   const scale = viewport.scale || 1;
   const w = Math.max(80, tb.width || 240);
   const layout = layoutTextBox(octx, tb);
@@ -159,39 +166,40 @@ export function drawTextBoxSelectionOnOverlay(pageData, tb, opts = {}) {
   const handleAccent = state.isDarkMode ? '#818cf8' : '#4f46e5';
 
   octx.save();
-  octx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  try {
+    if (opts.drawBox) {
+      drawTextBoxOnCanvas(octx, tb, isPaperDark(state.isDarkMode, state.paperColor));
+    }
 
-  if (opts.drawBox) {
-    drawTextBoxOnCanvas(octx, tb, isPaperDark(state.isDarkMode, state.paperColor));
-  }
+    if (angle !== 0) {
+      const cx = tb.x + w * 0.5;
+      const cy = tb.y + h * 0.5;
+      octx.translate(cx, cy);
+      octx.rotate(angle);
+      octx.translate(-cx, -cy);
+    }
 
-  if (angle !== 0) {
-    const cx = tb.x + w * 0.5;
-    const cy = tb.y + h * 0.5;
-    octx.translate(cx, cy);
-    octx.rotate(angle);
-    octx.translate(-cx, -cy);
-  }
-
-  octx.fillStyle = fillCol;
-  octx.strokeStyle = strokeCol;
-  octx.lineWidth = 1 / scale;
-  roundRect(octx, tb.x, tb.y, w, h, 4 / scale);
-  octx.fill();
-  octx.stroke();
-
-  const handleW = 5 / scale;
-  const handleH = Math.min(h * 0.52, 18 / scale);
-  const midY = tb.y + h / 2;
-
-  [tb.x, tb.x + w].forEach(hx => {
-    octx.fillStyle = '#ffffff';
-    octx.strokeStyle = handleAccent;
-    octx.lineWidth = 1.25 / scale;
-    roundRect(octx, hx - handleW / 2, midY - handleH / 2, handleW, handleH, handleW / 2);
+    octx.fillStyle = fillCol;
+    octx.strokeStyle = strokeCol;
+    octx.lineWidth = 1 / scale;
+    roundRect(octx, tb.x, tb.y, w, h, 4 / scale);
     octx.fill();
     octx.stroke();
-  });
 
-  octx.restore();
+    const handleW = 5 / scale;
+    const handleH = Math.min(h * 0.52, 18 / scale);
+    const midY = tb.y + h / 2;
+
+    [tb.x, tb.x + w].forEach(hx => {
+      octx.fillStyle = '#ffffff';
+      octx.strokeStyle = handleAccent;
+      octx.lineWidth = 1.25 / scale;
+      roundRect(octx, hx - handleW / 2, midY - handleH / 2, handleW, handleH, handleW / 2);
+      octx.fill();
+      octx.stroke();
+    });
+  } finally {
+    octx.restore();
+    endViewportLivePageTransform(tx);
+  }
 }

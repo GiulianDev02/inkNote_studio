@@ -683,7 +683,7 @@ export function drawPredictions(pageData, events, rect, bridgePoints = null, opt
   if (!ctx) return;
   const dpr = pageData._predDpr || _getPredictionDpr(profile, caps);
 
-  const r = rect || pageData.canvas?.getBoundingClientRect?.();
+  const r = rect || (pageData.wrapper || pageData.canvas)?.getBoundingClientRect?.();
   const hasRectScale = Boolean(r && r.width > 0 && r.height > 0);
   const rectScaleX = hasRectScale ? (PAGE_WIDTH / r.width) : 1;
   const rectScaleY = hasRectScale ? (PAGE_HEIGHT / r.height) : 1;

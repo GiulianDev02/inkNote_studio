@@ -3,6 +3,7 @@
 // ============================================================
 
 import { state } from '../core/state.js';
+import { emit } from '../core/events.js';
 import { generatePageId } from '../core/helpers.js';
 import { saveNotebookToDB, getActiveLibraryOwnerUid } from './db.js';
 import { packStrokes } from './serialization.js';
@@ -120,8 +121,17 @@ export function saveCurrentNotebook() {
 
     return saveNotebookToDB(targetNb, dirtyIds, {
       deletedPageIds: deletedIds,
-      orderChanged
+      orderChanged,
+      preserveThumbnails: true
     }).then(() => {
+      emit('session:notebook-saved', {
+        notebookId: targetNb.id,
+        stamp: String(targetNb.lastEditAt || targetNb.updatedAt || ''),
+        firstPageId: targetNb.pageOrder?.[0] || null,
+        dirtyPageIds: dirtyIds,
+        deletedPageIds: deletedIds,
+        orderChanged
+      });
       if (dirtyIds.length > 0 || deletedIds.length > 0 || orderChanged) {
         broadcastTabEvent('notebook:saved', {
           ownerUid: targetNb.ownerUid ?? getActiveLibraryOwnerUid(),

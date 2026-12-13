@@ -55,14 +55,14 @@ import { createInitialPlatformState } from './platform.js';
  * @typedef {Object} PageData
  * @property {number} index
  * @property {HTMLDivElement} wrapper
- * @property {HTMLCanvasElement} canvas
- * @property {CanvasRenderingContext2D} ctx
- * @property {HTMLCanvasElement} overlayCanvas
- * @property {CanvasRenderingContext2D} overlayCtx
+ * @property {HTMLCanvasElement|null} [canvas]
+ * @property {CanvasRenderingContext2D|null} [ctx]
+ * @property {HTMLCanvasElement|null} [overlayCanvas]
+ * @property {CanvasRenderingContext2D|null} [overlayCtx]
  * @property {Stroke[]} strokes
  * @property {Array} textBoxes
- * @property {number} [dpr]
- * @property {number} [overlayDpr]  DPR usata per l'overlay (limitato a 2)
+ * @property {number|null} [dpr]
+ * @property {number|null} [overlayDpr]
  */
 
 /**

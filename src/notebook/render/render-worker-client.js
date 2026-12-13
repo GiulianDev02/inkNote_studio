@@ -21,7 +21,9 @@ import { isPaperDark, PAGE_WIDTH, PAGE_HEIGHT } from './canvas-helpers.js';
 import {
   isWorkerOffscreenSupported,
   createCanvasSurface,
-  releaseCanvasSurface
+  releaseCanvasSurface,
+  canvasSurfaceToWebpBlob,
+  THUMBNAIL_WEBP_QUALITY
 } from './canvas-factory.js';
 import { planVisibleTiles, resolveTileLodBand } from '../ink-engine/tile-math.js';
 import {
@@ -377,7 +379,7 @@ export function schedulePageTilesInWorker(page, {
     deviceDpr,
     isIOS: renderContext.platformFamily === 'ios'
   });
-  const maxRenderDpr = profile.rendering?.maxRenderDpr != null ? profile.rendering.maxRenderDpr : tierCfg.hdMaxDpr;
+  const maxRenderDpr = profile.rendering?.maxRenderDpr != null ? profile.rendering.maxRenderDpr : tierCfg.maxTileDpr;
 
   const plan = planVisibleTiles({
     visibleRect,
@@ -385,7 +387,7 @@ export function schedulePageTilesInWorker(page, {
     deviceDpr,
     perfTier: tierCfg.perfTier,
     maxRenderDpr,
-    maxZoomDpr: tierCfg.hdMaxDpr,
+    maxZoomDpr: tierCfg.maxTileDpr,
     pageWidth: PAGE_WIDTH,
     pageHeight: PAGE_HEIGHT,
     includePrefetchRing
@@ -623,16 +625,32 @@ export async function renderLibraryThumbnailsOffThread(items = []) {
   for (let i = 0; i < items.length; i++) {
     const item = items[i];
     if (!item || !item.key) continue;
-    const surface = createCanvasSurface(item.width || 240, item.height || 339);
+    const w = item.width || 240;
+    const h = item.height || 339;
+    const surface = createCanvasSurface(w, h);
     if (!surface) continue;
-    paintLibraryThumbnailOntoSurface(surface, {
+    const ok = paintLibraryThumbnailOntoSurface(surface, {
       nb: item.nb,
       pageData: item.pageData,
       isDarkMode: !!item.isDarkMode
     });
-    out.push({ key: item.key, bitmap: surface });
+    if (!ok) {
+      releaseCanvasSurface(surface);
+      continue;
+    }
+    const blob = item.encodeWebp === false
+      ? null
+      : await canvasSurfaceToWebpBlob(surface, THUMBNAIL_WEBP_QUALITY);
+    out.push({ key: item.key, bitmap: surface, blob, width: w, height: h });
   }
   return out;
+}
+
+export function releaseRenderWorkerScratch() {
+  if (!_worker) return;
+  try {
+    _worker.postMessage({ type: 'releaseScratch' });
+  } catch {}
 }
 
 /**
@@ -647,11 +665,7 @@ export function releaseRenderWorkerMemory() {
     _workerRetryAfterTs = 0;
     _workerFailed = false;
   }
-  if (_worker) {
-    try {
-      _worker.postMessage({ type: 'releaseScratch' });
-    } catch {}
-  }
+  releaseRenderWorkerScratch();
 }
 
 /**

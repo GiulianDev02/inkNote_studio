@@ -10,14 +10,19 @@
 
 import { state } from '../../shared/core/state.js';
 import { PAGE_WIDTH, getStrokeBaseSize } from '../render/canvas-helpers.js';
-import { invalidatePageTiles } from '../ink-engine/tile-cache.js';
 import { querySpatialIndicesForRect, invalidateSpatialIndex } from '../ink-engine/spatial-index.js';
 import { getRawStrokeBBox, invalidateStrokeBBox, mergeDirtyBBox } from '../render/stroke-geometry.js';
-import { redrawPageCanvas } from '../render/render.js';
+import { viewportCompositor } from '../editor/viewport-compositor.js';
 import { markPageDirty } from '../../shared/persistence/session.js';
 import { getEraserRadius } from '../toolbar/toolbar-settings.js';
-import { getCanvasCoords, getCanvasRect, isPenEraser, resetPointPool } from './pointer-utils.js';
-import { buildEraserRedrawOptions, replaceArrayInPlace } from './eraser-helpers.js';
+import {
+  getCanvasCoords,
+  getCanvasRect,
+  getPageSurfaceElement,
+  isPenEraser,
+  resetPointPool
+} from './pointer-utils.js';
+import { replaceArrayInPlace } from './eraser-helpers.js';
 import { cloneInkParams } from './ink/pen-style.js';
 import { distSqPointToSegment } from './shapes/arrow-recognition.js';
 
@@ -48,9 +53,10 @@ function _applyEraserCursorFrame() {
   _eraserCursorRaf = null;
   const el = _eraserCursorEl;
   const pageData = _eraserCursorPageData;
-  if (!el || !pageData) return;
+  const surfaceEl = getPageSurfaceElement(pageData);
+  if (!el || !surfaceEl) return;
 
-  const rect = getCanvasRect(pageData.canvas);
+  const rect = getCanvasRect(surfaceEl);
 
   const radiusCanvas = getEraserRadius();
   const radiusScreen = radiusCanvas * (rect.width / PAGE_WIDTH);
@@ -124,7 +130,7 @@ export function flushEraserFrame(pageData = null) {
   if (_pendingEraserPoints.length === 0) return;
   const pts = _pendingEraserPoints;
   _pendingEraserPoints = [];
-  if (page && page.canvas) {
+  if (getPageSurfaceElement(page)) {
     performEraserBatch(page, pts);
   }
 }
@@ -154,8 +160,10 @@ export function moveEraserStroke(pageData, e) {
   const coalesced = typeof e.getCoalescedEvents === 'function' ? e.getCoalescedEvents() : null;
   const evs = (coalesced && coalesced.length > 0) ? coalesced : [e];
   resetPointPool();
+  const surfaceEl = getPageSurfaceElement(pageData);
+  if (!surfaceEl) return;
   for (let i = 0; i < evs.length; i++) {
-    const p = getCanvasCoords(evs[i], pageData.canvas);
+    const p = getCanvasCoords(evs[i], surfaceEl);
     _pendingEraserPoints.push({ x: p.x, y: p.y });
   }
   if (_pendingEraserPoints.length > 96) {
@@ -435,8 +443,10 @@ function performEraserBatch(pageData, points) {
       invalidateStrokeBBox(s);
     });
     invalidateSpatialIndex(pageData);
-    invalidatePageTiles(pageData, dirtyRect || null);
-    redrawPageCanvas(pageData, state.isDarkMode, buildEraserRedrawOptions(dirtyRect));
+    viewportCompositor.invalidateAndRender(pageData, dirtyRect || null, {
+      allowSyncTransient: true,
+      scheduleWorkerRefetch: false
+    });
     if (pageData.pageId) markPageDirty(pageData.pageId);
   }
 }

@@ -15,45 +15,20 @@ import {
   unscalePointsFromRecognitionSpace
 } from './recognition-scale.js';
 import { showToast } from '../../../shared/ui-components/toast.js';
-import { isPaperDark, getStrokeBaseSize } from '../../render/canvas-helpers.js';
-import { renderFullStroke, invalidateStrokeLiveWidths } from '../../render/stroke-renderer.js';
-import { redrawPageCanvas, renderStrokeOntoHdRegion } from '../../render/render.js';
+import { getStrokeBaseSize } from '../../render/canvas-helpers.js';
+import { invalidateStrokeLiveWidths } from '../../render/stroke-renderer.js';
+import { viewportCompositor } from '../../editor/viewport-compositor.js';
 import { clearOverlay } from '../../render/canvas-overlay.js';
-import { renderPendingShapeOnOverlay } from './shape-preview.js';
-import { invalidatePageTiles, invalidateTilesForStroke } from '../../ink-engine/tile-cache.js';
-import { isTileWorkerAvailable } from '../../render/render-worker-client.js';
-import { doesDirtyRectOverlapOtherStrokes, invalidateSpatialIndex } from '../../ink-engine/spatial-index.js';
+import { getPageSurfaceElement } from '../pointer-utils.js';
+import { renderPendingShapeOnOverlay, syncShapePreviewLiveCallback } from './shape-preview.js';
+import { invalidateTilesForStroke } from '../../ink-engine/tile-cache.js';
+import { invalidateSpatialIndex } from '../../ink-engine/spatial-index.js';
 import {
   getRawStrokeBBox,
   getStrokeBBox,
-  bboxesOverlap,
-  getTextBoxAABB,
   invalidateStrokeBBox,
   mergeDirtyBBox
 } from '../../render/stroke-geometry.js';
-
-function _doesShapeDirtyRectOverlapOtherContent(pageData, targetStroke, dirtyRect) {
-  if (!pageData || !dirtyRect) return false;
-  if (doesDirtyRectOverlapOtherStrokes(pageData, targetStroke, dirtyRect)) {
-    return true;
-  }
-  const textBoxes = pageData.textBoxes;
-  if (Array.isArray(textBoxes) && textBoxes.length > 0) {
-    for (let i = 0; i < textBoxes.length; i++) {
-      const tb = textBoxes[i];
-      if (!tb) continue;
-      if (tb.id === state.editingTextBoxId || tb.id === state._draggingTextBoxId) continue;
-      const w = Math.max(80, tb.width || 240);
-      const hEst = Math.max(48, tb.height || (tb._layoutCache && tb._layoutCache.height) || 400);
-      const aabb = getTextBoxAABB({ ...tb, width: w, height: hEst });
-      const tbBox = aabb
-        ? { minX: aabb.minX - 8, maxX: aabb.maxX + 8, minY: aabb.minY - 8, maxY: aabb.maxY + 12 }
-        : { minX: tb.x - 8, maxX: tb.x + w + 8, minY: tb.y - 8, maxY: tb.y + hEst + 12 };
-      if (bboxesOverlap(tbBox, dirtyRect, 0)) return true;
-    }
-  }
-  return false;
-}
 
 function _invalidateStrokeCaches(stroke, pageData = null) {
   if (!stroke) return;
@@ -282,30 +257,14 @@ export function finalizePendingShape() {
       if (ps.inkParams) newStroke.inkParams = ps.inkParams;
       curr.strokes.push(newStroke);
       invalidateSpatialIndex(curr);
-      invalidateTilesForStroke(curr, newStroke);
 
-      const inkDark = isPaperDark(state.isDarkMode, state.paperColor);
-      let handledUnified = false;
-      if (newStroke.tool === 'highlighter' && curr.ctx && curr.canvas) {
-        const pad = Math.max(28, Math.ceil(getStrokeBaseSize(newStroke) * 4 + 14));
-        const dirtyRect = getStrokeBBox(newStroke, pad);
-        if (dirtyRect && _doesShapeDirtyRectOverlapOtherContent(curr, newStroke, dirtyRect)) {
-          redrawPageCanvas(curr, state.isDarkMode, { dirtyRect, skipCacheBuild: isTileWorkerAvailable() });
-          handledUnified = true;
-        }
-      }
-      if (!handledUnified) {
-        if (curr.canvas && curr.ctx) {
-          const pctx = curr.ctx, dpr = curr.dpr || 1;
-          pctx.save(); pctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-          renderFullStroke(pctx, newStroke, inkDark);
-          pctx.restore();
-        }
-        if (curr._hdCtx && curr._hdRegion) {
-          renderStrokeOntoHdRegion(curr, newStroke, state.isDarkMode);
-        }
-      }
+      const pad = Math.max(28, Math.ceil(getStrokeBaseSize(newStroke) * 4 + 14));
+      const dirtyRect = getStrokeBBox(newStroke, pad);
       clearOverlay(curr);
+      viewportCompositor.invalidateAndRender(curr, dirtyRect || null, {
+        allowSyncTransient: true,
+        delayWorkerMs: 550
+      });
       triggerSnapAnimation(curr);
 
       scheduleSave({ pageId: curr.pageId });
@@ -315,6 +274,7 @@ export function finalizePendingShape() {
     }
   }
   state.pendingShape = null;
+  syncShapePreviewLiveCallback();
 }
 
 function buildOpenPolylineStrokePoints(vertices, step = 8, physScale = 1.0) {
@@ -398,8 +358,11 @@ function detectImplicationArrow(stroke, pageData, cleanPts, recogOpts = null) {
     _invalidateStrokeCaches(barBStroke, pageData);
     dirtyRect = _mergeStrokeIntoDirty(dirtyRect, barBStroke);
   }
-  if (pageData.canvas && pageData.ctx) {
-    redrawPageCanvas(pageData, state.isDarkMode, dirtyRect ? { dirtyRect } : {});
+  if (getPageSurfaceElement(pageData)) {
+    viewportCompositor.invalidateAndRender(pageData, dirtyRect || null, {
+      allowSyncTransient: true,
+      scheduleWorkerRefetch: false
+    });
   }
 
   stroke.points = buildSymmetricArrowHeadPoints(
@@ -451,8 +414,11 @@ function detectArrowTipOnLine(stroke, pageData, cleanPts, recogOpts = null) {
       shaftStroke.isShape = true;
       _invalidateStrokeCaches(shaftStroke, pageData);
       dirtyRect = _mergeStrokeIntoDirty(dirtyRect, shaftStroke);
-      if (pageData.canvas && pageData.ctx) {
-        redrawPageCanvas(pageData, state.isDarkMode, dirtyRect ? { dirtyRect } : {});
+      if (getPageSurfaceElement(pageData)) {
+        viewportCompositor.invalidateAndRender(pageData, dirtyRect || null, {
+          allowSyncTransient: true,
+          scheduleWorkerRefetch: false
+        });
       }
     } else if (Array.isArray(match.target.smoothedPoints) && match.target.smoothedPoints.length >= 2) {
       let dirtyRect = _mergeStrokeIntoDirty(null, shaftStroke);
@@ -462,8 +428,11 @@ function detectArrowTipOnLine(stroke, pageData, cleanPts, recogOpts = null) {
       shaftStroke.isShape = true;
       _invalidateStrokeCaches(shaftStroke, pageData);
       dirtyRect = _mergeStrokeIntoDirty(dirtyRect, shaftStroke);
-      if (pageData.canvas && pageData.ctx) {
-        redrawPageCanvas(pageData, state.isDarkMode, dirtyRect ? { dirtyRect } : {});
+      if (getPageSurfaceElement(pageData)) {
+        viewportCompositor.invalidateAndRender(pageData, dirtyRect || null, {
+          allowSyncTransient: true,
+          scheduleWorkerRefetch: false
+        });
       }
     }
   }
@@ -546,8 +515,11 @@ function detectThreeStrokeArrow(stroke, pageData, cleanPts, recogOpts = null) {
   _invalidateStrokeCaches(stroke, pageData);
   dirtyRect = _mergeStrokeIntoDirty(dirtyRect, stroke);
 
-  if (pageData.canvas && pageData.ctx) {
-    redrawPageCanvas(pageData, state.isDarkMode, dirtyRect ? { dirtyRect } : {});
+  if (getPageSurfaceElement(pageData)) {
+    viewportCompositor.invalidateAndRender(pageData, dirtyRect || null, {
+      allowSyncTransient: true,
+      scheduleWorkerRefetch: false
+    });
   }
   showToast('Forma: Freccia', '➡️');
   triggerSnapAnimation(pageData);
@@ -699,9 +671,11 @@ export function detectReleaseShapeOrSymbol(stroke, pageData, extraStrokes = []) 
             dirtyRect = _mergeStrokeIntoDirty(dirtyRect, targetStroke);
           }
         }
-        invalidatePageTiles(pageData, dirtyRect || null);
-        if (pageData.canvas && pageData.ctx) {
-          redrawPageCanvas(pageData, state.isDarkMode, dirtyRect ? { dirtyRect } : {});
+        if (getPageSurfaceElement(pageData)) {
+          viewportCompositor.invalidateAndRender(pageData, dirtyRect || null, {
+            allowSyncTransient: true,
+            scheduleWorkerRefetch: false
+          });
         }
       }
       stroke.points = greekMulti.points;

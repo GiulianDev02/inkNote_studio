@@ -146,8 +146,8 @@ export function resolveStartupDevicePerfTier({
 }
 
 /**
- * Restituisce i parametri operativi di rendering, pool, TileCache e HD-Zoom
- * calibrati sulla fascia hardware rilevata all'avvio.
+ * Restituisce i parametri operativi di rendering per TileCache e compositor
+ * unificato su viewport calibrati sulla fascia hardware rilevata all'avvio.
  */
 export function getTierPipelineConfig({
   perfTier = 'balanced',
@@ -161,16 +161,11 @@ export function getTierPipelineConfig({
       perfTier: 'low',
       basePageDpr: Math.min(safeDpr, 1.5),
       maxOverlayDpr: isIOS ? 1.0 : Math.min(safeDpr, 1.5),
-      poolSize: 3,
-      poolRadius: 1,
-      zoomOutMaxSlots: 10,
       tileBudget: isIOS
         ? { maxEntries: 120, maxPixels: 16_000_000 }
         : { maxEntries: 150, maxPixels: 18_000_000 },
-      hdMaxPixels: 3_600_000,
-      hdMaxDpr: 4.5,
-      hdBufferRatio: 0.16,
-      allowOverviewTransientFallback: false,
+      viewportMaxPixels: 3_600_000,
+      maxTileDpr: 3.0,
       prewarmAdjacentPages: false
     };
   }
@@ -180,16 +175,11 @@ export function getTierPipelineConfig({
       perfTier: 'high',
       basePageDpr: Math.min(safeDpr, 3.0),
       maxOverlayDpr: isIOS ? 1.5 : Math.min(safeDpr, 2.0),
-      poolSize: 5,
-      poolRadius: 2,
-      zoomOutMaxSlots: 14,
       tileBudget: isIOS
         ? { maxEntries: 260, maxPixels: 32_000_000 }
         : { maxEntries: 380, maxPixels: 48_000_000 },
-      hdMaxPixels: isIOS ? 4_200_000 : 5_000_000,
-      hdMaxDpr: 5.5,
-      hdBufferRatio: 0.28,
-      allowOverviewTransientFallback: true,
+      viewportMaxPixels: isIOS ? 4_200_000 : 5_000_000,
+      maxTileDpr: 4.5,
       prewarmAdjacentPages: true
     };
   }
@@ -198,16 +188,11 @@ export function getTierPipelineConfig({
     perfTier: 'balanced',
     basePageDpr: Math.min(safeDpr, 2.5),
     maxOverlayDpr: isIOS ? 1.25 : Math.min(safeDpr, 2.0),
-    poolSize: 5,
-    poolRadius: 2,
-    zoomOutMaxSlots: 12,
     tileBudget: isIOS
       ? { maxEntries: 192, maxPixels: 24_000_000 }
       : { maxEntries: 240, maxPixels: 32_000_000 },
-    hdMaxPixels: 4_000_000,
-    hdMaxDpr: 5.0,
-    hdBufferRatio: 0.22,
-    allowOverviewTransientFallback: true,
+    viewportMaxPixels: 4_000_000,
+    maxTileDpr: 3.5,
     prewarmAdjacentPages: false
   };
 }

@@ -19,10 +19,11 @@ import {
   markOverlayDirty,
   shouldRebaseAfterInitialDot,
   trackOverlayDirtyPoints,
-  clearActiveOverlayDirtyRect
+  clearActiveOverlayDirtyRect,
+  beginViewportLivePageTransform,
+  endViewportLivePageTransform,
+  applyLiveOverlayStrokeStyles
 } from '../render/canvas-overlay.js';
-import { releaseHdLiveSurface } from '../render/hd-zoom.js';
-import { isPointInsideHdRegion } from '../render/hd-zoom-helpers.js';
 import { state, viewport } from '../../shared/core/state.js';
 import { on } from '../../shared/core/events.js';
 import {
@@ -60,6 +61,7 @@ import { getHoldMoveTolerancePx } from './shapes/line-snap.js';
 import { shouldSuspendPredictionForLazyString } from './filters/live-stabilizer.js';
 import {
   getCanvasRect,
+  getPageSurfaceElement,
   screenPointToPage,
   pagePointToScreen,
   seedLastValidPenPressure
@@ -255,9 +257,15 @@ function _appendCommittedPoint(stroke, committedPt, pageData, profile, pipelineC
   }
 
   if (state.scribbleMode) {
-    markOverlayDirty(pageData);
-    drawScribbleSegment(pageData.overlayCtx, stroke,
-                        pageData.overlayDpr || pageData.dpr);
+    const tx = beginViewportLivePageTransform(pageData);
+    if (tx && tx.ctx) {
+      try {
+        markOverlayDirty(pageData);
+        drawScribbleSegment(tx.ctx, stroke, tx.effectiveDpr || 1, { preserveTransform: true });
+      } finally {
+        endViewportLivePageTransform(tx);
+      }
+    }
   }
 }
 
@@ -296,7 +304,7 @@ function _processPointerPoint(rawPoint, pageData, preloadedProfile = null, prelo
     invalidateStrokeLiveWidths(stroke);
     if ((stroke._drawnIdx || 0) > 0) {
       stroke._needsOverlayRebase = true;
-    } else if (stroke.points.length >= 1 && pageData && pageData.overlayCtx) {
+    } else if (stroke.points.length >= 1 && getPageSurfaceElement(pageData)) {
       stroke._initialDotDirty = true;
     }
   }
@@ -366,60 +374,36 @@ function _runPostBatchChecks(pageData) {
   }
 }
 
-function _allStrokePointsInRegion(pts, region) {
-  if (!pts || !region) return false;
-  for (let i = 0; i < pts.length; i++) {
-    if (!isPointInsideHdRegion(pts[i], region, 0)) return false;
-  }
-  return true;
-}
-
 function _renderBatchTarget(pageData, drawnIdx) {
-  if (!state.currentStroke) return;
+  if (!state.currentStroke || !pageData) return;
 
   const stroke = state.currentStroke;
   const opacity = stroke.opacity != null ? stroke.opacity : 1.0;
+  const isCumulHl = stroke.tool === 'highlighter' && !!stroke.cumulativeOverlap;
+  const inkDark = isPaperDark(state.isDarkMode, state.paperColor);
 
-  let useHdLive = Boolean(
-    stroke._useHdLive &&
-    pageData._hdLiveCanvas &&
-    pageData._hdLiveCtx &&
-    pageData._hdRegion &&
-    pageData._hdLiveActive
-  );
-  if (useHdLive && !_allStrokePointsInRegion(stroke.points, pageData._hdRegion)) {
-    // Fallback pulito sull'overlay full-page se il tratto supera il buffer HD
-    releaseHdLiveSurface(pageData);
-    stroke._useHdLive = false;
-    stroke._prevOverlayBBox = null;
-    setNonEnumerable(stroke, '_hdDirtyBBox', null);
-    useHdLive = false;
-    drawnIdx = 0;
-  }
+  const tx = beginViewportLivePageTransform(pageData);
+  if (!tx || !tx.ctx) return;
 
-  const oc = useHdLive ? pageData._hdLiveCanvas : pageData.overlayCanvas;
-  const targetCtx = useHdLive ? pageData._hdLiveCtx : pageData.overlayCtx;
-  const dpr = useHdLive ? pageData._hdRegion.dpr : (pageData.overlayDpr || pageData.dpr);
-  const offsetX = useHdLive ? pageData._hdRegion.x : 0;
-  const offsetY = useHdLive ? pageData._hdRegion.y : 0;
+  try {
+    applyLiveOverlayStrokeStyles({
+      opacity: (!isCumulHl && opacity < 1.0) ? opacity : 1,
+      blendMode: stroke.tool === 'highlighter'
+        ? (inkDark ? 'screen' : 'multiply')
+        : ''
+    });
 
-  if (oc) {
-    const isCumulHl = stroke.tool === 'highlighter' && !!stroke.cumulativeOverlap;
-    oc.style.opacity = (!isCumulHl && opacity < 1.0) ? String(opacity) : '';
-    oc.style.mixBlendMode = stroke.tool === 'highlighter'
-      ? (state.isDarkMode ? 'screen' : 'multiply')
-      : '';
-  }
-
-  if (!useHdLive) {
     markOverlayDirty(pageData);
+    trackOverlayDirtyPoints(stroke, stroke.points, {
+      fromIdx: Math.max(0, drawnIdx - 1)
+    });
+    drawIncrementalBatch(tx.ctx, stroke, drawnIdx, tx.effectiveDpr || 1, 0, 0, {
+      preserveTransform: true
+    });
+    stroke._drawnIdx = stroke.points.length;
+  } finally {
+    endViewportLivePageTransform(tx);
   }
-  trackOverlayDirtyPoints(stroke, stroke.points, {
-    target: useHdLive ? 'hd' : 'overlay',
-    fromIdx: Math.max(0, drawnIdx - 1)
-  });
-  drawIncrementalBatch(targetCtx, stroke, drawnIdx, dpr, offsetX, offsetY);
-  stroke._drawnIdx = stroke.points.length;
 }
 
 function _flushOverlayForActiveStroke(pageData, drawnIdx) {
@@ -439,36 +423,34 @@ function _flushOverlayForActiveStroke(pageData, drawnIdx) {
       stroke._needsOverlayRebase = false;
       stroke._initialDotDirty = false;
       stroke._dashOffset = null;
-      const keepHd = Boolean(stroke._useHdLive && pageData._hdLiveActive && pageData._hdLiveCtx);
-      clearActiveOverlayDirtyRect(pageData, stroke, {
-        target: keepHd ? 'hd' : 'overlay',
-        resetStyles: false
-      });
+      clearActiveOverlayDirtyRect(pageData, stroke, { resetStyles: false });
       drawnIdx = 0;
     }
     _renderBatchTarget(pageData, drawnIdx);
-  } else if (stroke._initialDotDirty && pageData.overlayCtx) {
+  } else if (stroke._initialDotDirty && getPageSurfaceElement(pageData)) {
     stroke._initialDotDirty = false;
     const inkDark = isPaperDark(state.isDarkMode, state.paperColor);
-    const keepHd = Boolean(stroke._useHdLive && pageData._hdLiveActive && pageData._hdLiveCtx && pageData._hdRegion);
-    if (keepHd) {
-      clearActiveOverlayDirtyRect(pageData, stroke, { target: 'hd', resetStyles: false });
-      renderStrokeDot(pageData._hdLiveCtx, pageData._hdRegion.dpr, stroke, inkDark, {
-        applyHighlighterComposite: isCumulHl,
-        applyOpacity: isCumulHl,
-        offsetX: pageData._hdRegion.x,
-        offsetY: pageData._hdRegion.y
-      });
-      trackOverlayDirtyPoints(stroke, stroke.points, { target: 'hd' });
-    } else {
-      clearActiveOverlayDirtyRect(pageData, stroke, { target: 'overlay', resetStyles: false });
-      const overlayDpr = pageData.overlayDpr || pageData.dpr || 1;
-      renderStrokeDot(pageData.overlayCtx, overlayDpr, stroke, inkDark, {
-        applyHighlighterComposite: isCumulHl,
-        applyOpacity: isCumulHl
-      });
-      markOverlayDirty(pageData);
-      trackOverlayDirtyPoints(stroke, stroke.points, { target: 'overlay' });
+    const opacity = stroke.opacity != null ? stroke.opacity : 1.0;
+    clearActiveOverlayDirtyRect(pageData, stroke, { resetStyles: false });
+    const tx = beginViewportLivePageTransform(pageData);
+    if (tx && tx.ctx) {
+      try {
+        applyLiveOverlayStrokeStyles({
+          opacity: (!isCumulHl && opacity < 1.0) ? opacity : 1,
+          blendMode: stroke.tool === 'highlighter'
+            ? (inkDark ? 'screen' : 'multiply')
+            : ''
+        });
+        renderStrokeDot(tx.ctx, tx.effectiveDpr || 1, stroke, inkDark, {
+          applyHighlighterComposite: isCumulHl,
+          applyOpacity: isCumulHl,
+          preserveTransform: true
+        });
+        markOverlayDirty(pageData);
+        trackOverlayDirtyPoints(stroke, stroke.points);
+      } finally {
+        endViewportLivePageTransform(tx);
+      }
     }
     stroke._needsOverlayRebase = shouldRebaseAfterInitialDot(stroke);
   }
@@ -481,8 +463,9 @@ function _processFlushedBatch(pageData, batch) {
   const batchCaps = getPenCapabilities();
   const pipelineCfg = getInkPipelineConfig();
   const coordSpace = stroke._coordSpace === 'screen' ? 'screen' : 'page';
+  const surfaceEl = getPageSurfaceElement(pageData);
   const rect = coordSpace === 'screen'
-    ? (pageData?.canvas ? getCanvasRect(pageData.canvas) : (stroke._coordRect || null))
+    ? (surfaceEl ? getCanvasRect(surfaceEl) : (stroke._coordRect || null))
     : null;
 
   if (!stroke._lastRawAcceptedPt && stroke.points?.length > 0) {
@@ -528,7 +511,7 @@ function _onRafFlushBatch(pageData, batch) {
   _processFlushedBatch(pageData, batch);
 
   const stroke = state.currentStroke;
-  const presentationArea = pageData.canvas || pageData.wrapper;
+  const presentationArea = getPageSurfaceElement(pageData);
   if (stroke &&
       stroke._lastRawPointerEvent &&
       state.settings?.delegatedInk === true &&
@@ -573,7 +556,8 @@ function _onRafFlushBatch(pageData, batch) {
       )
     );
     if (isPenStroke && pipelineCfg.enablePrediction && !lazySuspended) {
-      const rect = pageData.canvas ? getCanvasRect(pageData.canvas) : (stroke._coordRect || null);
+      const surfaceEl = getPageSurfaceElement(pageData);
+      const rect = surfaceEl ? getCanvasRect(surfaceEl) : (stroke._coordRect || null);
       const profile = stroke._deviceProfile || getDeviceProfile(state.platform?.family);
       const caps = getPenCapabilities();
       const hoverTrail = (stroke.points.length < 3 && pipelineCfg.enableHoverPrediction && stroke._hoverPredSeed)

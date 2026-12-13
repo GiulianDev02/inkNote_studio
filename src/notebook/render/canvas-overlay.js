@@ -1,31 +1,190 @@
 /**
  * @module features/render/canvas-overlay
  *
- * Helper condivisi di pulizia per il canvas overlay della pagina
- * e tracciamento incrementale del bounding box sporco.
+ * Gestione della singola surface live su viewport (`#viewportLiveCanvas`):
+ * ospita il tratto in corso (matita/penna/evidenziatore), le anteprime forme,
+ * la selezione/trascinamento Lazo e la cornice/maniglie della casella testo attiva,
+ * garantendo pulizia chirurgica O(1) sul bounding box sporco e ri-sincronia
+ * automatica durante pan/zoom.
  */
 
+import { state } from '../../shared/core/state.js';
 import { setNonEnumerable } from '../../shared/core/helpers.js';
-import { getStrokeBaseSize } from './canvas-helpers.js';
+import { getStartupDevicePerfTier, getTierPipelineConfig } from '../platform/profiles/index.js';
+import { PAGE_WIDTH, PAGE_HEIGHT, getStrokeBaseSize } from './canvas-helpers.js';
 import { getRawStrokeBBox, mergeDirtyBBox } from './stroke-geometry.js';
-import { releaseHdLiveSurface } from './hd-zoom.js';
+import { computeViewportBackingDpr } from '../editor/viewport-compositor-helpers.js';
+
+const _redrawCallbacks = new Map();
+let _testLiveSurface = null;
+let _lastVpScaleHint = 0;
+
+/**
+ * Solo per test unitari Node senza DOM completo.
+ */
+export function setTestViewportLiveSurface(surface) {
+  _testLiveSurface = surface || null;
+}
+
+export function registerLiveSurfaceRedrawCallback(id, fn) {
+  if (!id) return;
+  if (typeof fn === 'function') _redrawCallbacks.set(id, fn);
+  else _redrawCallbacks.delete(id);
+}
+
+export function unregisterLiveSurfaceRedrawCallback(id) {
+  if (id) _redrawCallbacks.delete(id);
+}
+
+export function redrawActiveLiveOverlays() {
+  if (state.isDrawing || state.currentStroke) return false;
+  if (_redrawCallbacks.size === 0) return false;
+  for (const fn of _redrawCallbacks.values()) {
+    try {
+      fn();
+    } catch {}
+  }
+  return true;
+}
+
+export function getViewportLiveSurface({ createIfNeeded = true } = {}) {
+  if (_testLiveSurface) return _testLiveSurface;
+  if (typeof document === 'undefined') return null;
+
+  const vpEl = document.getElementById('viewport');
+  const canvas = document.getElementById('viewportLiveCanvas');
+  if (!vpEl || !canvas) return null;
+
+  const vpRect = vpEl.getBoundingClientRect();
+  if (!(vpRect.width > 0) || !(vpRect.height > 0)) return null;
+
+  const deviceDpr = state.platform?.dpr || (typeof window !== 'undefined' ? window.devicePixelRatio : 1) || 1;
+  const perfTier = getStartupDevicePerfTier();
+  const isIOS = state.platform?.family === 'ios';
+  const tierCfg = getTierPipelineConfig({ perfTier, deviceDpr, isIOS });
+  const backingDpr = computeViewportBackingDpr({
+    deviceDpr,
+    perfTier,
+    isIOS,
+    vpWidth: vpRect.width,
+    vpHeight: vpRect.height,
+    maxPixels: tierCfg.viewportMaxPixels,
+    maxDprOverride: tierCfg.maxOverlayDpr
+  });
+
+  const pxW = Math.max(1, Math.round(vpRect.width * backingDpr));
+  const pxH = Math.max(1, Math.round(vpRect.height * backingDpr));
+  if (createIfNeeded && (canvas.width !== pxW || canvas.height !== pxH)) {
+    canvas.width = pxW;
+    canvas.height = pxH;
+  }
+
+  const ctx = canvas.getContext?.('2d') || null;
+  if (!ctx) return null;
+
+  return {
+    vpEl,
+    canvas,
+    ctx,
+    vpRect,
+    backingDpr,
+    cssW: vpRect.width,
+    cssH: vpRect.height
+  };
+}
+
+export function disposeViewportLiveCanvas() {
+  if (_testLiveSurface) return;
+  if (typeof document === 'undefined') return;
+  const canvas = document.getElementById('viewportLiveCanvas');
+  if (!canvas) return;
+  canvas.style.opacity = '';
+  canvas.style.mixBlendMode = '';
+  if (canvas.width > 0 || canvas.height > 0) {
+    canvas.width = 0;
+    canvas.height = 0;
+  }
+}
+
+export function applyLiveOverlayStrokeStyles({ opacity = 1, blendMode = '' } = {}) {
+  const surface = getViewportLiveSurface({ createIfNeeded: false });
+  const canvas = surface?.canvas;
+  if (!canvas) return;
+  canvas.style.opacity = opacity < 1 ? String(opacity) : '';
+  canvas.style.mixBlendMode = blendMode || '';
+}
+
+export function resetLiveOverlayStrokeStyles() {
+  const surface = getViewportLiveSurface({ createIfNeeded: false });
+  const canvas = surface?.canvas;
+  if (!canvas) return;
+  canvas.style.opacity = '';
+  canvas.style.mixBlendMode = '';
+}
+
+function _resolvePageRect(pageData, surface) {
+  if (pageData?._testPageRect) return pageData._testPageRect;
+  const el = pageData?.wrapper || pageData?.canvas || null;
+  if (!el || typeof el.getBoundingClientRect !== 'function') {
+    return surface?.vpRect || null;
+  }
+  return el.getBoundingClientRect();
+}
+
+/**
+ * Configura il contesto di `#viewportLiveCanvas` in coordinate logiche della pagina `pageData`
+ * (salvando lo stato con `ctx.save()` — abbinare sempre a `endViewportLivePageTransform`).
+ */
+export function beginViewportLivePageTransform(pageData, { clipToPage = true } = {}) {
+  const surface = getViewportLiveSurface({ createIfNeeded: true });
+  if (!surface || !surface.ctx || !pageData) return null;
+
+  const pageRect = _resolvePageRect(pageData, surface);
+  if (!pageRect || !(pageRect.width > 0) || !(pageRect.height > 0)) return null;
+
+  const { ctx, canvas, vpRect, backingDpr } = surface;
+  const sx = pageRect.width / PAGE_WIDTH;
+  const sy = pageRect.height / PAGE_HEIGHT;
+  const ox = pageRect.left - vpRect.left;
+  const oy = pageRect.top - vpRect.top;
+
+  ctx.save();
+  ctx.setTransform(backingDpr * sx, 0, 0, backingDpr * sy, ox * backingDpr, oy * backingDpr);
+  if (clipToPage) {
+    ctx.beginPath();
+    ctx.rect(0, 0, PAGE_WIDTH, PAGE_HEIGHT);
+    ctx.clip();
+  }
+
+  _lastVpScaleHint = sx;
+  return {
+    canvas,
+    ctx,
+    backingDpr,
+    effectiveDpr: backingDpr * sx,
+    sx,
+    sy,
+    ox,
+    oy,
+    pageRect,
+    vpRect
+  };
+}
+
+export function endViewportLivePageTransform(txSurface) {
+  if (txSurface?.ctx) {
+    txSurface.ctx.restore();
+  }
+}
+
+export function getLastLiveScaleHint() {
+  return _lastVpScaleHint || 1;
+}
 
 export function markOverlayDirty(pageData) {
   if (pageData) pageData._overlayDirty = true;
 }
 
-/**
- * Stabilisce se il punto iniziale disegnato al `pointerdown` da `renderStrokeDot`
- * richieda davvero di pulire e ridisegnare da `drawnIdx = 0` al primo movimento.
- *
- * - `pencil` disegna grafite/scaglie semitrasparenti direttamente su `overlayCtx`:
- *   senza rebase `p0` verrebbe sommato in alpha.
- * - tratti tratteggiati/punteggiati (non highlighter) usano un punto pieno in
- *   attesa del tracciato tratteggiato.
- * - `marker`, `pen`, `highlighter` solidi usano `source-over` opaco su overlay
- *   (opacità e blend gestiti via CSS sul canvas), quindi non richiedono rebase
- *   salvo modifiche retroattive a `p0` (`_pendingInitialPressure` / `landingStabilizePx`).
- */
 export function shouldRebaseAfterInitialDot(stroke) {
   if (!stroke) return false;
   if (stroke.tool === 'pencil') return true;
@@ -34,10 +193,6 @@ export function shouldRebaseAfterInitialDot(stroke) {
   return false;
 }
 
-/**
- * Calcola un padding prudenziale in coordinate logiche A4 che copre l'intero
- * spessore massimo possibile del tratto (pressione massima, tilt, grafite/evidenziatore).
- */
 export function computeOverlayStrokeDirtyPad(stroke) {
   const baseSize = getStrokeBaseSize({
     size: stroke?.size != null ? stroke.size : 4,
@@ -81,89 +236,54 @@ function _expandDirtyBoxWithPoints(acc, points, pad, fromIdx = 0) {
   return { minX, maxX, minY, maxY };
 }
 
-/**
- * Espande il bounding box sporco accumulato dello stroke su `overlay` o `hd`.
- */
-export function trackOverlayDirtyPoints(stroke, points, { target = 'overlay', fromIdx = 0 } = {}) {
+export function trackOverlayDirtyPoints(stroke, points, { fromIdx = 0 } = {}) {
   if (!stroke || !Array.isArray(points) || points.length === 0) return null;
   const pad = computeOverlayStrokeDirtyPad(stroke);
-  const prop = target === 'hd' ? '_hdDirtyBBox' : '_overlayDirtyBBox';
-  const next = _expandDirtyBoxWithPoints(stroke[prop] || null, points, pad, fromIdx);
-  if (next && stroke[prop] !== next) {
-    setNonEnumerable(stroke, prop, next);
+  const next = _expandDirtyBoxWithPoints(stroke._overlayDirtyBBox || null, points, pad, fromIdx);
+  if (next && stroke._overlayDirtyBBox !== next) {
+    setNonEnumerable(stroke, '_overlayDirtyBBox', next);
   }
   return next;
 }
 
 export function clearOverlayBBox(pageData, bbox, { resetStyles = true } = {}) {
-  if (!pageData || !pageData.overlayCtx || !bbox) return;
-  const canvas = pageData.overlayCanvas;
-  const dpr = pageData.overlayDpr || pageData.dpr || 1;
-  const octx = pageData.overlayCtx;
-  const maxW = canvas ? canvas.width : Infinity;
-  const maxH = canvas ? canvas.height : Infinity;
-  const x = Math.max(0, Math.floor(bbox.minX * dpr));
-  const y = Math.max(0, Math.floor(bbox.minY * dpr));
-  const right = Math.min(maxW, Math.ceil(bbox.maxX * dpr));
-  const bottom = Math.min(maxH, Math.ceil(bbox.maxY * dpr));
+  const surface = getViewportLiveSurface({ createIfNeeded: false });
+  if (!surface || !surface.ctx || !surface.canvas || !bbox) return;
+
+  const { canvas, ctx, vpRect, backingDpr } = surface;
+  const pageRect = _resolvePageRect(pageData, surface);
+  if (!pageRect || !(pageRect.width > 0) || !(pageRect.height > 0)) {
+    clearOverlay(pageData);
+    return;
+  }
+
+  const sx = pageRect.width / PAGE_WIDTH;
+  const sy = pageRect.height / PAGE_HEIGHT;
+  const ox = pageRect.left - vpRect.left;
+  const oy = pageRect.top - vpRect.top;
+
+  const x = Math.max(0, Math.floor((ox + bbox.minX * sx) * backingDpr) - 2);
+  const y = Math.max(0, Math.floor((oy + bbox.minY * sy) * backingDpr) - 2);
+  const right = Math.min(canvas.width, Math.ceil((ox + bbox.maxX * sx) * backingDpr) + 2);
+  const bottom = Math.min(canvas.height, Math.ceil((oy + bbox.maxY * sy) * backingDpr) + 2);
   const w = Math.max(0, right - x);
   const h = Math.max(0, bottom - y);
+
   if (w > 0 && h > 0) {
-    octx.save();
-    octx.setTransform(1, 0, 0, 1, 0, 0);
-    octx.clearRect(x, y, w, h);
-    octx.restore();
+    ctx.save();
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.clearRect(x, y, w, h);
+    ctx.restore();
   }
-  if (resetStyles && canvas) {
+
+  if (resetStyles && canvas.style) {
     canvas.style.opacity = '';
     canvas.style.mixBlendMode = '';
   }
 }
 
-export function clearHdLiveBBox(pageData, bbox, { resetStyles = false } = {}) {
-  if (!pageData || !pageData._hdLiveCtx || !pageData._hdLiveCanvas || !pageData._hdRegion) return;
-  const c = pageData._hdLiveCanvas;
-  const ctx = pageData._hdLiveCtx;
-  const region = pageData._hdRegion;
-  const dpr = region.dpr || 1;
-
-  if (!bbox) {
-    ctx.save();
-    ctx.setTransform(1, 0, 0, 1, 0, 0);
-    ctx.clearRect(0, 0, c.width, c.height);
-    ctx.restore();
-  } else {
-    const x = Math.max(0, Math.floor((bbox.minX - region.x) * dpr));
-    const y = Math.max(0, Math.floor((bbox.minY - region.y) * dpr));
-    const right = Math.min(c.width, Math.ceil((bbox.maxX - region.x) * dpr));
-    const bottom = Math.min(c.height, Math.ceil((bbox.maxY - region.y) * dpr));
-    const w = Math.max(0, right - x);
-    const h = Math.max(0, bottom - y);
-    if (w > 0 && h > 0) {
-      ctx.save();
-      ctx.setTransform(1, 0, 0, 1, 0, 0);
-      ctx.clearRect(x, y, w, h);
-      ctx.restore();
-    }
-  }
-
-  if (resetStyles) {
-    c.style.opacity = '';
-    c.style.mixBlendMode = '';
-  }
-}
-
-/**
- * Pulisce il solo bounding box sporco durante un rebase live (o su aggiornamento
- * del punto iniziale) evitando il `clearRect` su tutta la pagina A4.
- */
-export function clearActiveOverlayDirtyRect(pageData, stroke, { target = 'overlay', resetStyles = false } = {}) {
+export function clearActiveOverlayDirtyRect(pageData, stroke, { resetStyles = false } = {}) {
   if (!pageData || !stroke) return;
-  if (target === 'hd') {
-    clearHdLiveBBox(pageData, stroke._hdDirtyBBox || null, { resetStyles });
-    setNonEnumerable(stroke, '_hdDirtyBBox', null);
-    return;
-  }
   const bbox = stroke._overlayDirtyBBox;
   if (bbox) {
     clearOverlayBBox(pageData, bbox, { resetStyles });
@@ -173,11 +293,6 @@ export function clearActiveOverlayDirtyRect(pageData, stroke, { target = 'overla
   }
 }
 
-/**
- * Pulisce al termine del tratto la sola area effettivamente sporcata sull'overlay
- * (includendo eventuale punto iniziale spostato e forme/tratti extra snappati)
- * e rilascia l'eventuale superficie HD live.
- */
 export function clearCommittedStrokeOverlay(pageData, stroke, extraStrokes = null) {
   if (!pageData) return;
 
@@ -198,7 +313,7 @@ export function clearCommittedStrokeOverlay(pageData, stroke, extraStrokes = nul
     );
   };
 
-  if (stroke && !stroke._useHdLive && dirtyBBox) {
+  if (stroke && dirtyBBox) {
     mergeStrokeRaw(stroke);
   }
   if (dirtyBBox && Array.isArray(extraStrokes)) {
@@ -209,61 +324,30 @@ export function clearCommittedStrokeOverlay(pageData, stroke, extraStrokes = nul
 
   if (dirtyBBox) {
     clearOverlayBBox(pageData, dirtyBBox, { resetStyles: true });
-  } else if (!stroke?._useHdLive) {
+  } else {
     clearOverlay(pageData);
-  } else if (pageData.overlayCanvas) {
-    pageData.overlayCanvas.style.opacity = '';
-    pageData.overlayCanvas.style.mixBlendMode = '';
-  }
-
-  let hdDirtyBBox = null;
-  if (stroke?._useHdLive && stroke._hdDirtyBBox) {
-    hdDirtyBBox = { ...stroke._hdDirtyBBox };
-    const mergeHdStrokeRaw = (s) => {
-      const raw = getRawStrokeBBox(s);
-      if (!raw) return;
-      const pad = computeOverlayStrokeDirtyPad(s);
-      hdDirtyBBox = mergeDirtyBBox(
-        hdDirtyBBox,
-        raw.minX - pad,
-        raw.maxX + pad,
-        raw.minY - pad,
-        raw.maxY + pad
-      );
-    };
-    mergeHdStrokeRaw(stroke);
-    if (Array.isArray(extraStrokes)) {
-      for (let i = 0; i < extraStrokes.length; i++) {
-        mergeHdStrokeRaw(extraStrokes[i]);
-      }
-    }
   }
 
   if (stroke) {
     setNonEnumerable(stroke, '_overlayDirtyBBox', null);
-    setNonEnumerable(stroke, '_hdDirtyBBox', null);
-  }
-
-  if (pageData._hdLiveActive || stroke?._useHdLive) {
-    releaseHdLiveSurface(pageData, { dirtyBBox: hdDirtyBBox });
   }
   pageData._overlayDirty = false;
 }
 
-/**
- * Svuota completamente l'overlay della pagina e resetta eventuale anteprima CSS.
- */
-export function clearOverlay(pageData) {
-  if (!pageData || !pageData.overlayCtx) return;
-  const octx = pageData.overlayCtx;
-  octx.save();
-  octx.setTransform(1, 0, 0, 1, 0, 0);
-  octx.clearRect(0, 0, pageData.overlayCanvas.width, pageData.overlayCanvas.height);
-  octx.restore();
-  if (pageData.overlayCanvas) {
-    pageData.overlayCanvas.style.opacity = '';
-    pageData.overlayCanvas.style.mixBlendMode = '';
+export function clearOverlay(pageData = null) {
+  const surface = getViewportLiveSurface({ createIfNeeded: false });
+  if (surface && surface.ctx && surface.canvas) {
+    const { ctx, canvas } = surface;
+    ctx.save();
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    ctx.restore();
+    if (canvas.style) {
+      canvas.style.opacity = '';
+      canvas.style.mixBlendMode = '';
+    }
   }
-  releaseHdLiveSurface(pageData);
-  pageData._overlayDirty = false;
+  if (pageData) {
+    pageData._overlayDirty = false;
+  }
 }

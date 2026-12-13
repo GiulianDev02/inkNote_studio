@@ -1,20 +1,20 @@
 /**
  * @module features/pages-sidebar/pages-sidebar
  *
- * SIDEBAR PAGINE — thumbnails, riordino via drag (hcg-sortable), eliminazione,
- * scroll nativo touch + drag-scroll con penna (stylus).
+ * SIDEBAR PAGINE — thumbnails persistenti WebP, riordino via drag (hcg-sortable),
+ * eliminazione, scroll nativo touch + drag-scroll con penna (stylus).
  *
  * Ottimizzazioni tablet:
  *   - Nessun `window.dispatchEvent(new Event('resize'))` su open/close
- *     (evita 10 redraw completi del pagePool ad ogni toggle).
- *   - Cache DOM + dirty tracking (`_thumbsNeedFullRebuild`, `_dirtyThumbKeys`):
- *     riaprire la sidebar senza modifiche è istantaneo.
- *   - Disegno progressivo prioritizzato attorno a `activePageIndex`.
- *   - Refresh thumbnail legato a `inknote:page-content-dirty` (niente pointerup globale).
+ *     (evita redraw inutili del compositor ad ogni toggle).
+ *   - Cache condivisa in memoria + IndexedDB (`thumbnails` WebP 0.84) con Libreria:
+ *     riaprire la sidebar o la libreria senza modifiche riusa la Pagina 1 già rasterizzata.
+ *   - Disegno progressivo off-thread prioritizzato attorno a `activePageIndex`.
+ *   - Rigenerazione con cooldown >= 1000 ms e rinvio automatico durante `state.isDrawing`.
  *
  * @see features/editor/pages.js — deletePage, movePage, scrollToPage
- * @see features/render/render.js — computeStrokeWidth, _buildLineDash
- * @see core/app-settings.js     — pagesSidebar settings
+ * @see shared/persistence/thumbnail-service.js
+ * @see shared/persistence/thumbnail-scheduler.js
  */
 
 import HcgSortable from 'hcg-sortable';
@@ -24,19 +24,32 @@ import './pages-sidebar.css';
 import sidebarHtml from './pages-sidebar.html?raw';
 
 import { state } from '../../shared/core/state.js';
-import {
-  PAGE_WIDTH, PAGE_HEIGHT, getEffectiveColor, isPaperDark, getStrokeBaseSize
-} from '../render/canvas-helpers.js';
 import { on } from '../../shared/core/events.js';
 import { showToast } from '../../shared/ui-components/toast.js';
 import { showConfirmDialog } from '../../shared/ui-components/confirm-dialog.js';
 import {
   getSettings, updateSettings, onSettingsChanged
 } from '../../shared/core/app-settings.js';
+import { getCurrentNotebook } from '../../shared/persistence/session.js';
+import {
+  createThumbnailScheduler,
+  MIN_THUMBNAIL_COOLDOWN_MS,
+  DEFAULT_THUMBNAIL_DRAW_DEFER_MS
+} from '../../shared/persistence/thumbnail-scheduler.js';
+import {
+  PAGE_THUMB_W,
+  PAGE_THUMB_H,
+  buildPageThumbnailKey,
+  registerThumbnailOffThreadRenderer,
+  getCachedThumbnailSurface,
+  resolvePersistedThumbnailsBatch,
+  renderAndPersistThumbnailBatch,
+  getOrRenderSinglePageThumbnail,
+  invalidateNotebookThumbnails,
+  bindThumbnailInvalidationListeners
+} from '../../shared/persistence/thumbnail-service.js';
+import { renderLibraryThumbnailsOffThread } from '../render/render-worker-client.js';
 import { onToolbarSettingsChanged } from '../toolbar/toolbar-settings.js';
-import { computeStrokeWidth, _buildLineDash } from '../render/stroke-renderer.js';
-import { buildPaperPatternPrimitives, resolvePaperColors } from '../render/paper-pattern-spec.js';
-import { drawTextBoxOnCanvas } from '../render/text-box-render.js';
 import { invalidateClampCache } from '../viewport/transform.js';
 import {
   deletePage, movePage, addNewPage, scrollToPage
@@ -47,17 +60,15 @@ import {
   resolveSidebarSwipeDecision
 } from './sidebar-layout.js';
 
-const THUMB_DPR = 2;
-const THUMB_CSS_W = 120;
-const THUMB_CSS_H = 170;
-const THUMB_W = THUMB_CSS_W * THUMB_DPR;
-const THUMB_H = THUMB_CSS_H * THUMB_DPR;
+const THUMB_W = PAGE_THUMB_W;
+const THUMB_H = PAGE_THUMB_H;
 
-const REFRESH_DEBOUNCE_MS = 900;
-const REFRESH_DRAW_DEFER_MS = 400;
 const PEN_SCROLL_THRESHOLD_PX = 6;
 const THUMB_SYNC_INITIAL_COUNT = 8;
 const THUMB_BATCH_SIZE = 6;
+
+registerThumbnailOffThreadRenderer(renderLibraryThumbnailsOffThread);
+bindThumbnailInvalidationListeners();
 
 let _mounted = false;
 let _isOpen = false;
@@ -72,8 +83,21 @@ let _suppressClickUntil = 0;
 let _thumbsNeedFullRebuild = true;
 let _thumbsNeedFullRedraw = false;
 const _dirtyThumbKeys = new Set();
-let _contentRefreshTimer = null;
-const _pendingContentKeys = new Set();
+
+const _contentRefreshScheduler = createThumbnailScheduler({
+  minCooldownMs: MIN_THUMBNAIL_COOLDOWN_MS,
+  debounceMs: MIN_THUMBNAIL_COOLDOWN_MS,
+  deferWhileDrawingMs: DEFAULT_THUMBNAIL_DRAW_DEFER_MS,
+  isDrawing: () => !!state.isDrawing,
+  onFlush: (_schedKey, meta) => {
+    const targetKey = meta?.pageKey ?? _schedKey;
+    if (!_isOpen) {
+      if (targetKey != null) _dirtyThumbKeys.add(targetKey);
+      return;
+    }
+    void _updateThumbnail(targetKey);
+  }
+});
 
 // Batch progressivo per disegno thumbnail
 let _drawQueue = [];
@@ -136,13 +160,16 @@ export function mountPagesSidebar() {
 
   // Colori foglio/pattern/margini o reset toolbar → ridisegna le thumbnail
   onToolbarSettingsChanged(({ changed }) => {
-    if (
+    const appearanceChanged =
       changed.includes('paperColor') ||
       changed.includes('patternColor') ||
       changed.includes('showMargins') ||
-      changed.includes('reset') ||
-      changed.includes('init')
-    ) {
+      changed.includes('reset');
+    if (appearanceChanged) {
+      const nbId = getCurrentNotebook()?.id;
+      if (nbId) invalidateNotebookThumbnails(nbId);
+    }
+    if (appearanceChanged || changed.includes('init')) {
       if (_isOpen) _scheduleRedrawAllThumbs();
       else _thumbsNeedFullRedraw = true;
     }
@@ -194,7 +221,7 @@ export function mountPagesSidebar() {
       }
       const targetKey = detail?.pageId || state.pages[state.activePageIndex]?.pageId || state.activePageIndex;
       if (targetKey == null) return;
-      if (_isOpen) _updateThumbnail(targetKey);
+      if (_isOpen) _contentRefreshScheduler.schedule(String(targetKey), { pageKey: targetKey });
       else _dirtyThumbKeys.add(targetKey);
     });
   });
@@ -208,25 +235,7 @@ export function mountPagesSidebar() {
       return;
     }
 
-    _pendingContentKeys.add(targetKey);
-    const flushContent = () => {
-      _contentRefreshTimer = null;
-      if (!_isOpen) {
-        for (const key of _pendingContentKeys) _dirtyThumbKeys.add(key);
-        _pendingContentKeys.clear();
-        return;
-      }
-      if (state.isDrawing) {
-        _contentRefreshTimer = setTimeout(flushContent, REFRESH_DRAW_DEFER_MS);
-        return;
-      }
-      for (const key of _pendingContentKeys) {
-        _updateThumbnail(key);
-      }
-      _pendingContentKeys.clear();
-    };
-    if (_contentRefreshTimer) clearTimeout(_contentRefreshTimer);
-    _contentRefreshTimer = setTimeout(flushContent, REFRESH_DEBOUNCE_MS);
+    _contentRefreshScheduler.schedule(String(targetKey), { pageKey: targetKey });
   });
 }
 
@@ -268,7 +277,7 @@ export function openPagesSidebar({ silent = false } = {}) {
     _highlightActivePage(true);
   } else if (_dirtyThumbKeys.size > 0) {
     for (const key of _dirtyThumbKeys) {
-      _updateThumbnail(key);
+      void _updateThumbnail(key);
     }
     _dirtyThumbKeys.clear();
     _highlightActivePage(true);
@@ -737,8 +746,57 @@ function _setupSortable() {
 }
 
 // ============================================================
-// RENDER THUMBNAILS (progressivo + prioritizzato)
+// RENDER THUMBNAILS (cache condivisa + IDB WebP + Worker batch)
 // ============================================================
+
+function _blitThumbSurface(sourceSurface, targetCanvas) {
+  if (!sourceSurface || !targetCanvas) return;
+  if (typeof sourceSurface.width === 'number' && sourceSurface.width === 0) return;
+  if (targetCanvas.isConnected === false) return;
+  const ctx = targetCanvas.getContext('2d');
+  if (!ctx) return;
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.clearRect(0, 0, targetCanvas.width, targetCanvas.height);
+  ctx.drawImage(sourceSurface, 0, 0, targetCanvas.width, targetCanvas.height);
+}
+
+function _buildPageThumbSpec(pageData, canvas) {
+  const nb = getCurrentNotebook();
+  const notebookId = nb?.id || '';
+  const pageId = pageData?.pageId || `idx_${pageData?.index ?? 0}`;
+  const isDarkMode = !!state.isDarkMode;
+  const pattern = state.bgPattern || 'ruled';
+  const paperColor = state.paperColor || null;
+  const patternColor = state.patternColor || null;
+  const showMargins = state.showMargins !== false;
+
+  const key = buildPageThumbnailKey({
+    notebookId,
+    pageId,
+    isDarkMode,
+    pattern,
+    paperColor,
+    patternColor,
+    showMargins
+  });
+
+  return {
+    key,
+    notebookId,
+    pageId: pageData?.pageId || null,
+    stamp: String(nb?.lastEditAt || nb?.updatedAt || ''),
+    nb: {
+      id: notebookId,
+      pattern,
+      toolbarSettings: { paperColor, patternColor, showMargins }
+    },
+    pageData,
+    isDarkMode,
+    canvas,
+    width: THUMB_W,
+    height: THUMB_H
+  };
+}
 
 function _cancelDrawBatch() {
   _drawBatchToken++;
@@ -770,44 +828,98 @@ function _startProgressiveDraw() {
     const key = page.pageId ?? i;
     const canvas = _thumbCanvases.get(key) || _thumbCanvases.get(i);
     return { page, canvas, key, dist: Math.abs(i - active), idx: i };
-  }).filter(item => !!item.canvas);
+  }).filter((item) => !!item.canvas);
 
   // Disegna prima le pagine visibili attorno alla pagina attiva
   items.sort((a, b) => (a.dist - b.dist) || (a.idx - b.idx));
 
-  const immediate = items.slice(0, THUMB_SYNC_INITIAL_COUNT);
-  for (const item of immediate) {
-    _drawThumbnail(item.page, item.canvas);
+  const missingSpecs = [];
+  for (let i = 0; i < items.length; i++) {
+    const item = items[i];
+    const spec = _buildPageThumbSpec(item.page, item.canvas);
+    const cached = getCachedThumbnailSurface(spec.key);
+    if (cached) {
+      _blitThumbSurface(cached, item.canvas);
+    } else {
+      missingSpecs.push({ ...spec, pageKey: item.key });
+    }
   }
 
-  if (items.length <= THUMB_SYNC_INITIAL_COUNT) return;
+  if (missingSpecs.length === 0) return;
 
   const myToken = ++_drawBatchToken;
-  _drawQueue = items.slice(THUMB_SYNC_INITIAL_COUNT);
-
-  const pump = () => {
-    _drawBatchRaf = null;
+  void (async () => {
+    const dbHits = await resolvePersistedThumbnailsBatch(
+      missingSpecs.map((s) => ({
+        key: s.key,
+        width: s.width,
+        height: s.height
+      }))
+    );
     if (!_isOpen || myToken !== _drawBatchToken) return;
 
-    const batch = _drawQueue.splice(0, THUMB_BATCH_SIZE);
-    for (const item of batch) {
-      _drawThumbnail(item.page, item.canvas);
+    const remaining = [];
+    for (let i = 0; i < missingSpecs.length; i++) {
+      const spec = missingSpecs[i];
+      const hit = dbHits.get(spec.key);
+      if (hit) {
+        _blitThumbSurface(hit, spec.canvas);
+      } else {
+        remaining.push(spec);
+      }
     }
-    if (_drawQueue.length > 0) {
-      _drawBatchRaf = requestAnimationFrame(pump);
-    }
-  };
 
-  _drawBatchRaf = requestAnimationFrame(pump);
+    if (remaining.length === 0) return;
+
+    const firstSlice = remaining.splice(0, THUMB_SYNC_INITIAL_COUNT);
+    const firstMap = await renderAndPersistThumbnailBatch(firstSlice, {
+      persist: firstSlice.every((s) => !!s.notebookId && !!s.pageId)
+    });
+    if (!_isOpen || myToken !== _drawBatchToken) return;
+
+    for (let i = 0; i < firstSlice.length; i++) {
+      const spec = firstSlice[i];
+      const surface = firstMap.get(spec.key);
+      if (surface) _blitThumbSurface(surface, spec.canvas);
+    }
+
+    if (remaining.length === 0) return;
+    _drawQueue = remaining.map((s) => ({ ...s, key: s.pageKey, thumbKey: s.key }));
+
+    const pump = async () => {
+      _drawBatchRaf = null;
+      if (!_isOpen || myToken !== _drawBatchToken || _drawQueue.length === 0) return;
+
+      const batch = _drawQueue.splice(0, THUMB_BATCH_SIZE).map((b) => ({
+        ...b,
+        key: b.thumbKey
+      }));
+      const renderedMap = await renderAndPersistThumbnailBatch(batch, {
+        persist: batch.every((s) => !!s.notebookId && !!s.pageId)
+      });
+      if (!_isOpen || myToken !== _drawBatchToken) return;
+
+      for (let i = 0; i < batch.length; i++) {
+        const spec = batch[i];
+        const surface = renderedMap.get(spec.key);
+        if (surface) _blitThumbSurface(surface, spec.canvas);
+      }
+      if (_drawQueue.length > 0) {
+        _drawBatchRaf = requestAnimationFrame(() => {
+          void pump();
+        });
+      }
+    };
+
+    _drawBatchRaf = requestAnimationFrame(() => {
+      void pump();
+    });
+  })();
 }
 
 function _clearThumbnailsDOM() {
   _cancelDrawBatch();
-  if (_contentRefreshTimer) {
-    clearTimeout(_contentRefreshTimer);
-    _contentRefreshTimer = null;
-  }
-  _pendingContentKeys.clear();
+  _contentRefreshScheduler.cancelAll();
   if (_sortableInstance) {
     try { _sortableInstance.destroy(); } catch {}
     _sortableInstance = null;
@@ -925,7 +1037,7 @@ function _buildThumbElement(pageData, index) {
   return div;
 }
 
-function _updateThumbnail(pageKey) {
+async function _updateThumbnail(pageKey) {
   let page = null;
   let canvas = null;
 
@@ -939,7 +1051,15 @@ function _updateThumbnail(pageKey) {
   }
 
   if (!page || !canvas) return;
-  _drawThumbnail(page, canvas);
+
+  const spec = _buildPageThumbSpec(page, canvas);
+  const token = _drawBatchToken;
+  const surface = await getOrRenderSinglePageThumbnail({
+    ...spec,
+    persist: Boolean(spec.notebookId && spec.pageId)
+  });
+  if (!_isOpen || token !== _drawBatchToken || !surface) return;
+  _blitThumbSurface(surface, canvas);
 }
 
 function _scheduleRedrawAllThumbs() {
@@ -954,157 +1074,6 @@ function _redrawAllThumbCanvases() {
   _thumbsNeedFullRedraw = false;
   _dirtyThumbKeys.clear();
   _startProgressiveDraw();
-}
-
-function _drawThumbnail(pageData, canvas) {
-  const ctx = canvas.getContext('2d');
-  if (!ctx) return;
-
-  const cssW = THUMB_W / THUMB_DPR;
-  const cssH = THUMB_H / THUMB_DPR;
-
-  const hasActiveMask = pageData.index === state.activePageIndex && (
-    state.scribbleMode ||
-    state.editingTextBoxId ||
-    state._draggingTextBoxId ||
-    (state.selectedStrokes && state.selectedStrokes.length > 0) ||
-    (Array.isArray(state.selectedTextBoxes) && state.selectedTextBoxes.length > 0)
-  );
-  if (pageData.canvas && pageData.canvas.width > 0 && pageData.canvas.height > 0 && !hasActiveMask) {
-    ctx.setTransform(THUMB_DPR, 0, 0, THUMB_DPR, 0, 0);
-    ctx.clearRect(0, 0, cssW, cssH);
-    ctx.drawImage(pageData.canvas, 0, 0, cssW, cssH);
-    return;
-  }
-
-  const isDark = !!state.isDarkMode;
-  const inkDark = isPaperDark(isDark, state.paperColor);
-  const scaleX = cssW / PAGE_WIDTH;
-  const scaleY = cssH / PAGE_HEIGHT;
-  const scale = scaleX;
-
-  ctx.setTransform(THUMB_DPR, 0, 0, THUMB_DPR, 0, 0);
-  ctx.clearRect(0, 0, cssW, cssH);
-
-  ctx.save();
-  ctx.scale(scaleX, scaleY);
-
-  // 1. Sfondo carta, pattern e margini interni (allineati a paper-background.js)
-  const { bgFill, lineColor, dotColor, marginColor } = resolvePaperColors({
-    isDark,
-    paperColor: state.paperColor,
-    patternColor: state.patternColor
-  });
-
-  ctx.fillStyle = bgFill;
-  ctx.fillRect(0, 0, PAGE_WIDTH, PAGE_HEIGHT);
-
-  const spec = buildPaperPatternPrimitives(state.bgPattern || 'ruled', PAGE_WIDTH, PAGE_HEIGHT, {
-    includePattern: true,
-    showMargins: state.showMargins !== false
-  });
-  if (spec.lines.length > 0) {
-    ctx.strokeStyle = lineColor;
-    ctx.lineWidth = Math.max(spec.lineWidth || 1, 0.55 / scale);
-    ctx.beginPath();
-    for (let i = 0; i < spec.lines.length; i++) {
-      const ln = spec.lines[i];
-      ctx.moveTo(ln.x1, ln.y1);
-      ctx.lineTo(ln.x2, ln.y2);
-    }
-    ctx.stroke();
-  }
-  if (spec.dots.length > 0) {
-    ctx.fillStyle = dotColor;
-    const r = Math.max(spec.dotRadius || 1.2, 0.48 / scale);
-    ctx.beginPath();
-    for (let i = 0; i < spec.dots.length; i++) {
-      const dt = spec.dots[i];
-      ctx.moveTo(dt.x + r, dt.y);
-      ctx.arc(dt.x, dt.y, r, 0, Math.PI * 2);
-    }
-    ctx.fill();
-  }
-  if (spec.marginLines.length > 0) {
-    ctx.strokeStyle = marginColor;
-    ctx.lineWidth = Math.max(spec.marginLineWidth || 0.9, 0.5 / scale);
-    ctx.beginPath();
-    for (let i = 0; i < spec.marginLines.length; i++) {
-      const ln = spec.marginLines[i];
-      ctx.moveTo(ln.x1, ln.y1);
-      ctx.lineTo(ln.x2, ln.y2);
-    }
-    ctx.stroke();
-  }
-
-  // 2. Tratti (strokes)
-  if (pageData.strokes && pageData.strokes.length > 0) {
-    ctx.lineCap = 'round';
-    ctx.lineJoin = 'round';
-
-    for (const stroke of pageData.strokes) {
-      if (!stroke || !stroke.points || stroke.points.length === 0) continue;
-
-      const tool = stroke.tool || 'pen';
-      const baseOpacity = stroke.opacity != null ? stroke.opacity : 1.0;
-      const baseSize = getStrokeBaseSize(stroke);
-
-      let color;
-      let alpha = baseOpacity;
-      let gco = 'source-over';
-      let lineWidth;
-
-      if (tool === 'highlighter') {
-        color = stroke.color || '#FFEB3B';
-        gco = inkDark ? 'screen' : 'multiply';
-        lineWidth = Math.max(1.2 / scale, baseSize * 4.0);
-      } else {
-        color = getEffectiveColor(stroke.color || '#000000', inkDark);
-        if (tool === 'pencil') alpha *= 0.55;
-        const realW = computeStrokeWidth(tool, stroke.size, 0.5, 0, 0, 1.0, baseSize);
-        lineWidth = Math.max(0.55 / scale, realW);
-      }
-
-      ctx.save();
-      ctx.globalCompositeOperation = gco;
-      ctx.globalAlpha = alpha;
-      ctx.strokeStyle = color;
-      ctx.fillStyle = color;
-      ctx.lineWidth = lineWidth;
-
-      if (tool !== 'highlighter') {
-        const lineDash = _buildLineDash(stroke.style, Math.max(baseSize, lineWidth * 0.8));
-        if (lineDash) {
-          ctx.setLineDash(lineDash);
-          ctx.lineDashOffset = 0;
-        }
-      }
-
-      const pts = stroke.points;
-      if (pts.length === 1) {
-        ctx.setLineDash([]);
-        ctx.beginPath();
-        ctx.arc(pts[0].x, pts[0].y, lineWidth / 2, 0, Math.PI * 2);
-        ctx.fill();
-      } else {
-        ctx.beginPath();
-        ctx.moveTo(pts[0].x, pts[0].y);
-        for (let i = 1; i < pts.length; i++) {
-          ctx.lineTo(pts[i].x, pts[i].y);
-        }
-        ctx.stroke();
-      }
-      ctx.restore();
-    }
-  }
-
-  if (Array.isArray(pageData.textBoxes) && pageData.textBoxes.length > 0) {
-    for (const tb of pageData.textBoxes) {
-      if (tb) drawTextBoxOnCanvas(ctx, tb, inkDark);
-    }
-  }
-
-  ctx.restore();
 }
 
 // ============================================================

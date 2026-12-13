@@ -33,8 +33,11 @@ import { state, viewport } from '../../../shared/core/state.js';
 import { PAGE_WIDTH, PAGE_HEIGHT, getStrokeBaseSize } from '../../render/canvas-helpers.js';
 import { showToast } from '../../../shared/ui-components/toast.js';
 import { createLassoDragController } from './lasso-drag.js';
-import { redrawPageCanvas } from '../../render/render.js';
-import { clearOverlay } from '../../render/canvas-overlay.js';
+import { viewportCompositor } from '../../editor/viewport-compositor.js';
+import {
+  clearOverlay,
+  registerLiveSurfaceRedrawCallback
+} from '../../render/canvas-overlay.js';
 import { layoutTextBox } from '../../render/text-box-render.js';
 import {
   redrawSelectionOverlay,
@@ -62,9 +65,14 @@ import { pushHistory, syncHistoryToPage } from '../../history/history.js';
 import { scheduleSave } from '../../../shared/persistence/autosave.js';
 import { markPageDirty } from '../../../shared/persistence/session.js';
 import { packStrokes, unpackStrokes } from '../../../shared/persistence/serialization.js';
-import { pagePool } from '../../editor/page-pool.js';
 import { emit } from '../../../shared/core/events.js';
-import { getCanvasCoords, getCanvasRect, isPenEraser, setCanvasCursor } from '../pointer-utils.js';
+import {
+  getCanvasCoords,
+  getCanvasRect,
+  getPageSurfaceElement,
+  isPenEraser,
+  setCanvasCursor
+} from '../pointer-utils.js';
 import { generateTextBoxId } from '../text-helpers.js';
 import { getDefaultCanvasCursorForTool } from '../pen-cursor-helpers.js';
 import {
@@ -116,6 +124,13 @@ function _resolveSelectionPage() {
   return state.pages[state.activePageIndex] || null;
 }
 
+registerLiveSurfaceRedrawCallback('lasso', () => {
+  if (state.isDraggingSelection || state.isDrawing) return;
+  if (!hasLassoSelectionItems()) return;
+  const p = _resolveSelectionPage();
+  if (p) redrawSelectionOverlay(p);
+});
+
 export function getSelectionPage() {
   return hasLassoSelection() ? _resolveSelectionPage() : null;
 }
@@ -142,10 +157,7 @@ function _notifySelectionChanged(activateLasso = false) {
 }
 
 let _sharedMeasureCtx = null;
-function _measureCtx(pageData) {
-  if (pageData && (pageData.ctx || pageData.overlayCtx)) {
-    return pageData.ctx || pageData.overlayCtx;
-  }
+function _measureCtx() {
   if (!_sharedMeasureCtx && typeof document !== 'undefined') {
     const c = document.createElement('canvas');
     c.width = 1;
@@ -327,10 +339,8 @@ export function selectStrokesInsideLasso(pageData) {
   if (hasLassoSelection()) {
     _selectionPageId = pageData.pageId || null;
     showSelectionMenu();
-    if (pageData.canvas) {
-      const dirtyRect = _getSelectionDirtyRect(state.selectedStrokes, state.selectedTextBoxes);
-      if (dirtyRect) invalidatePageTiles(pageData, dirtyRect);
-      redrawPageCanvas(pageData, state.isDarkMode, dirtyRect ? { dirtyRect } : {});
+    if (getPageSurfaceElement(pageData)) {
+      viewportCompositor.renderNow({ pageData, allowSyncTransient: true });
       redrawSelectionOverlay(pageData);
     }
     _notifySelectionChanged();
@@ -341,7 +351,7 @@ export function selectStrokesInsideLasso(pageData) {
     state.isDraggingSelection = false;
     _resetResizeStateFields();
     hideSelectionMenu();
-    if (pageData.canvas) redrawSelectionOverlay(pageData);
+    if (getPageSurfaceElement(pageData)) redrawSelectionOverlay(pageData);
     _notifySelectionChanged();
   }
 }
@@ -394,15 +404,15 @@ export function clearSelection({ dismissPinnedPaste = false } = {}) {
       penEraserActive: !!state._penEraserActive,
       showPenCursor: state.settings?.showPenCursor !== false
     });
-    if (targetPage && targetPage.canvas) {
+    if (getPageSurfaceElement(targetPage)) {
       setCanvasCursor(targetPage, fallbackCursor);
+      clearOverlay(targetPage);
       if (hadSelection) {
         if (dirtyRect) invalidatePageTiles(targetPage, dirtyRect);
-        redrawPageCanvas(targetPage, state.isDarkMode, dirtyRect ? { dirtyRect } : {});
+        viewportCompositor.renderNow({ pageData: targetPage, allowSyncTransient: true });
       }
-      redrawSelectionOverlay(targetPage);
     }
-    if (activePage && activePage !== targetPage && activePage.canvas) {
+    if (activePage && activePage !== targetPage && getPageSurfaceElement(activePage)) {
       setCanvasCursor(activePage, fallbackCursor);
       clearOverlay(activePage);
     }
@@ -585,7 +595,7 @@ export function startResizeSelection(handle, startPoint) {
 
   _setSelectionMenuInteracting(true);
   const current = _resolveSelectionPage();
-  if (current && current.canvas) {
+  if (getPageSurfaceElement(current)) {
     setCanvasCursor(current, _getSelectionCursorForHandle(handle, true));
     redrawSelectionOverlay(current);
   }
@@ -646,7 +656,7 @@ function _applyResizeNow(point, targetPage = null) {
     invalidateStrokeBBox(stroke);
     invalidateStrokeLiveWidths(stroke);
     state.selectionMoved = true;
-    if (current && current.canvas) redrawSelectionOverlay(current);
+    if (getPageSurfaceElement(current)) redrawSelectionOverlay(current);
     return;
   }
 
@@ -678,7 +688,7 @@ function _applyResizeNow(point, targetPage = null) {
       tb._layoutCache = null;
     }
     state.selectionMoved = true;
-    if (current && current.canvas) redrawSelectionOverlay(current);
+    if (getPageSurfaceElement(current)) redrawSelectionOverlay(current);
     return;
   }
 
@@ -733,7 +743,7 @@ function _applyResizeNow(point, targetPage = null) {
   }
 
   state.selectionMoved = true;
-  if (current && current.canvas) redrawSelectionOverlay(current);
+  if (getPageSurfaceElement(current)) redrawSelectionOverlay(current);
 }
 
 function _flushResizeFrame() {
@@ -772,7 +782,7 @@ export function endResizeSelection(pageData, wasMoved = false, { skipMenuReveal 
   _resetResizeStateFields();
   state.isDrawing = false;
 
-  if (targetPage && targetPage.canvas) {
+  if (getPageSurfaceElement(targetPage)) {
     setCanvasCursor(targetPage, getDefaultCanvasCursorForTool(state.activeTool, {
       penEraserActive: !!state._penEraserActive,
       showPenCursor: state.settings?.showPenCursor !== false
@@ -806,7 +816,7 @@ export function previewSelectionColor(newColor) {
       if (tb) tb.color = newColor;
     }
   }
-  if (current && current.canvas) {
+  if (getPageSurfaceElement(current)) {
     redrawSelectionOverlay(current);
   }
 }
@@ -834,7 +844,7 @@ export function previewSelectionWidth(newWidth) {
   }
   const label = document.getElementById('selectionWidthValue');
   if (label) label.innerText = w;
-  if (current && current.canvas) {
+  if (getPageSurfaceElement(current)) {
     redrawSelectionOverlay(current);
   }
 }
@@ -883,7 +893,7 @@ export function stepSelectionFontSize(delta) {
   }
 
   _syncSelectionFontSizeUI();
-  if (current && current.canvas) {
+  if (getPageSurfaceElement(current)) {
     redrawSelectionOverlay(current);
   }
   updateSelectionMenuPosition();
@@ -999,7 +1009,7 @@ export function changeSelectionStyle(newStyle) {
   if (result.updatedCount === 0) return false;
 
   _syncSelectionStyleUI();
-  if (current && current.canvas) {
+  if (getPageSurfaceElement(current)) {
     redrawSelectionOverlay(current);
   }
   if (result.changed) {
@@ -1034,10 +1044,14 @@ export function deleteSelection() {
   state.initialStrokesSnapshot = null;
   state.initialTextBoxesSnapshot = null;
   hideSelectionMenu();
-  invalidatePageTiles(current, dirtyRect || null);
-  if (current.canvas) {
-    redrawPageCanvas(current, state.isDarkMode, dirtyRect ? { dirtyRect } : {});
+  if (getPageSurfaceElement(current)) {
     clearOverlay(current);
+    viewportCompositor.invalidateAndRender(current, dirtyRect || null, {
+      allowSyncTransient: true,
+      delayWorkerMs: 550
+    });
+  } else {
+    invalidatePageTiles(current, dirtyRect || null);
   }
   markPageDirty(current.pageId);
   scheduleSave();
@@ -1100,10 +1114,14 @@ export function cutSelection() {
     }
     state.selectedStrokes = [];
     state.selectedTextBoxes = [];
-    invalidatePageTiles(current, dirtyRect || null);
-    if (current.canvas) {
-      redrawPageCanvas(current, state.isDarkMode, dirtyRect ? { dirtyRect } : {});
+    if (getPageSurfaceElement(current)) {
       clearOverlay(current);
+      viewportCompositor.invalidateAndRender(current, dirtyRect || null, {
+        allowSyncTransient: true,
+        delayWorkerMs: 550
+      });
+    } else {
+      invalidatePageTiles(current, dirtyRect || null);
     }
     markPageDirty(current.pageId);
     scheduleSave();
@@ -1132,7 +1150,7 @@ function _pasteItemsIntoPage(pageData, items, dx, dy, { atPoint = null } = {}) {
   if (hasLassoSelection()) {
     clearSelection();
   }
-  if (!pageData.canvas) pagePool.forceAssign(pageData.index);
+  const surfaceEl = getPageSurfaceElement(pageData);
   if (!Array.isArray(pageData.textBoxes)) pageData.textBoxes = [];
 
   _cancelResizeFrame();
@@ -1142,9 +1160,9 @@ function _pasteItemsIntoPage(pageData, items, dx, dy, { atPoint = null } = {}) {
   const clonedTexts = (items.textBoxes || []).map(tb => _cloneTextBoxData(tb, true));
   let effectiveAtPoint = atPoint;
   if (!effectiveAtPoint && items.sourcePageId && pageData.pageId && items.sourcePageId !== pageData.pageId &&
-      pageData.canvas) {
+      surfaceEl) {
     const rawBBox = getSelectionBBoxFromItems(clonedStrokes, clonedTexts, 0);
-    const canvasRect = getCanvasRect(pageData.canvas);
+    const canvasRect = getCanvasRect(surfaceEl);
     const vpRect = getVisualViewportRect();
     const minTop = getEditorTopObstructionBottom();
     if (rawBBox && canvasRect && canvasRect.width > 0) {
@@ -1164,7 +1182,7 @@ function _pasteItemsIntoPage(pageData, items, dx, dy, { atPoint = null } = {}) {
           effectiveAtPoint = getCanvasCoords({
             clientX: (visLeft + visRight) * 0.5,
             clientY: (visTop + visBottom) * 0.5
-          }, pageData.canvas);
+          }, surfaceEl);
         }
       }
     }
@@ -1234,9 +1252,8 @@ function _pasteItemsIntoPage(pageData, items, dx, dy, { atPoint = null } = {}) {
   for (let i = 0; i < clonedStrokes.length; i++) {
     invalidateTilesForStroke(pageData, clonedStrokes[i]);
   }
-  if (pageData.canvas) {
-    const pasteDirty = getSelectionBBoxFromItems(clonedStrokes, clonedTexts, 36);
-    redrawPageCanvas(pageData, state.isDarkMode, pasteDirty ? { dirtyRect: pasteDirty } : {});
+  if (surfaceEl) {
+    viewportCompositor.renderNow({ pageData, allowSyncTransient: true });
     redrawSelectionOverlay(pageData);
   }
   showSelectionMenu();
@@ -1523,7 +1540,7 @@ export function showPasteContextMenu({ clientX, clientY, pageData, canvasPoint =
 
   let pt = canvasPoint;
   if (!pt) {
-    const refEl = pageData.canvas || pageData.wrapper;
+    const refEl = pageData.wrapper;
     if (refEl) {
       pt = getCanvasCoords({ clientX, clientY }, refEl);
     }
@@ -1563,21 +1580,23 @@ export function showPasteContextMenu({ clientX, clientY, pageData, canvasPoint =
 export function canStartLassoDragOnTouch(e) {
   if (state.activeTool !== 'lasso' || !hasLassoSelection()) return false;
   const current = _resolveSelectionPage();
-  if (!current || !current.canvas) return false;
+  const surfaceEl = getPageSurfaceElement(current);
+  if (!surfaceEl) return false;
   const shapeGeo = getActiveEditableShapeGeometry();
   const visualBBox = getVisualBoundingBox(null, shapeGeo);
   if (!visualBBox && !shapeGeo) return false;
-  const rect = getCanvasRect(current.canvas);
+  const rect = getCanvasRect(surfaceEl);
   if (e.clientX < rect.left || e.clientX > rect.right || e.clientY < rect.top || e.clientY > rect.bottom) {
     return false;
   }
-  const pt = getCanvasCoords(e, current.canvas);
+  const pt = getCanvasCoords(e, surfaceEl);
   return !!hitTestHandle(pt, visualBBox, shapeGeo) ||
     isPointInActiveSelectionBody(pt, visualBBox, shapeGeo);
 }
 
 export function updateCursorForSelection(e, pageData) {
-  if (!pageData || !pageData.canvas) return;
+  const surfaceEl = getPageSurfaceElement(pageData);
+  if (!surfaceEl) return;
   if (state._penEraserActive || isPenEraser(e)) {
     setCanvasCursor(pageData, 'none');
     return;
@@ -1590,7 +1609,7 @@ export function updateCursorForSelection(e, pageData) {
     setCanvasCursor(pageData, fallbackCursor);
     return;
   }
-  const rect = getCanvasRect(pageData.canvas);
+  const rect = getCanvasRect(surfaceEl);
   const point = {
     x: (e.clientX - rect.left) * (PAGE_WIDTH / rect.width),
     y: (e.clientY - rect.top) * (PAGE_HEIGHT / rect.height)
@@ -1621,7 +1640,7 @@ export function flushLassoFrame(pageData = null) {
   _lassoRaf = null;
   const target = pageData || _lassoRafPage;
   _lassoRafPage = null;
-  if (target && target.canvas && state.lassoPath.length >= 2) {
+  if (getPageSurfaceElement(target) && state.lassoPath.length >= 2) {
     drawLassoIncrementalOnOverlay(target);
   }
 }
@@ -1648,8 +1667,9 @@ export function beginLasso(pageData, point) {
 }
 
 export function moveLasso(pageData, e) {
-  if (!pageData || !pageData.canvas) return;
-  const lp = getCanvasCoords(e, pageData.canvas);
+  const surfaceEl = getPageSurfaceElement(pageData);
+  if (!surfaceEl) return;
+  const lp = getCanvasCoords(e, surfaceEl);
   if (state.lassoMode === 'rect') {
     if (state.lassoPath.length >= 2) {
       state.lassoPath[1] = { x: lp.x, y: lp.y, pressure: lp.pressure };
@@ -1662,7 +1682,7 @@ export function moveLasso(pageData, e) {
         _lassoRaf = null;
         const target = _lassoRafPage;
         _lassoRafPage = null;
-        if (target && target.canvas) drawLassoIncrementalOnOverlay(target);
+        if (getPageSurfaceElement(target)) drawLassoIncrementalOnOverlay(target);
       });
     }
   } else {

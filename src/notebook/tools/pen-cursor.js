@@ -5,7 +5,7 @@
 import { state, viewport } from '../../shared/core/state.js';
 import { on } from '../../shared/core/events.js';
 import { PAGE_WIDTH } from '../render/canvas-helpers.js';
-import { getCanvasRect, isPenEraser } from './pointer-utils.js';
+import { getCanvasRect, getPageSurfaceElement, isPenEraser } from './pointer-utils.js';
 import {
   isInkCursorTool,
   shouldShowPenCursorForInput,
@@ -54,7 +54,8 @@ function _applyPenCursorFrame() {
   _penCursorRaf = null;
   const el = _penCursorEl;
   const pageData = _penCursorPageData;
-  if (!el || !pageData || !pageData.canvas) return;
+  const surfaceEl = getPageSurfaceElement(pageData);
+  if (!el || !surfaceEl) return;
   const now = typeof performance !== 'undefined' ? performance.now() : Date.now();
   const canShow = shouldShowPenCursorForInput({
     activeTool: state.activeTool,
@@ -75,7 +76,7 @@ function _applyPenCursorFrame() {
     return;
   }
 
-  const rect = getCanvasRect(pageData.canvas);
+  const rect = getCanvasRect(surfaceEl);
   if (!rect || rect.width <= 0) {
     el.classList.remove('visible');
     return;
@@ -107,7 +108,7 @@ function _applyPenCursorFrame() {
 }
 
 export function updatePenCursor(e, pageData) {
-  if (!e || !pageData || !pageData.canvas) return;
+  if (!e || !getPageSurfaceElement(pageData)) return;
   _lastPointerType = e?.pointerType || 'mouse';
   if (!shouldShowPenCursor(e)) {
     hidePenCursor();
@@ -163,7 +164,7 @@ function _refreshIfVisible() {
     hidePenCursor();
     return;
   }
-  if (_penCursorEl && _penCursorEl.classList.contains('visible') && _penCursorPageData?.canvas) {
+  if (_penCursorEl && _penCursorEl.classList.contains('visible') && getPageSurfaceElement(_penCursorPageData)) {
     if (_penCursorRaf === null) {
       _penCursorRaf = requestAnimationFrame(_applyPenCursorFrame);
     }

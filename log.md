@@ -1,5 +1,10 @@
 # InkNote Studio — Changelog
 
+## v0.7.0 — 2026-12-13
+- **Motore grafico unificato e molto più leggero in memoria**: sostituiti i vecchi strati multipli delle pagine con una vista unica a schermo intero, riducendo drasticamente il consumo di memoria grafica e migliorando fluidità e reattività durante scrittura, scorrimento e zoom sui tablet compatti come Surface Go.
+- **Rilascio automatico della memoria temporanea**: le superfici di appoggio e le grane grafite inutilizzate vengono ora liberate automaticamente dopo brevi pause di inattività o al cambio di quaderno, evitando accumuli durante le sessioni lunghe.
+- **Miniature dei quaderni salvate localmente e aggiornate in modo intelligente**: le anteprime delle pagine e delle copertine restano salvate sul dispositivo per riaperture istantanee della libreria e della barra laterale, condividono l'anteprima della prima pagina e si rigenerano solo a scrittura ferma senza mai rallentare i tratti.
+
 ## v0.6.29 — 2026-12-13
 - **Riparazione automatica sicura all'apertura dei quaderni**: all'apertura di un quaderno l'app controlla e risana automaticamente eventuali tratti, caselle di testo o riferimenti pagina danneggiati salvando subito la versione pulita, così i quaderni rimasti bloccati dopo un errore tornano apribili senza perdere gli appunti validi.
 

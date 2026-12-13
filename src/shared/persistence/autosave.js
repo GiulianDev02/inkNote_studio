@@ -39,7 +39,13 @@ export function scheduleSave(opts = {}) {
   if (opts.markDirty !== false) {
     const activePage = state.pages[state.activePageIndex];
     const pageId = opts.pageId || activePage?.pageId;
-    if (pageId) markPageDirty(pageId);
+    if (pageId) {
+      markPageDirty(pageId);
+      emit('thumbnail:page-dirty', {
+        notebookId: getCurrentNotebook()?.id || null,
+        pageId
+      });
+    }
     const thumbKey = pageId ?? activePage?.index;
     if (thumbKey != null) {
       window.dispatchEvent(new CustomEvent('inknote:page-content-dirty', {

@@ -7,7 +7,16 @@
 
 import { translateStrokeInPlace } from '../../render/stroke-geometry.js';
 import { state } from '../../../shared/core/state.js';
-import { PAGE_WIDTH, PAGE_HEIGHT, getStrokeBaseSize } from '../../render/canvas-helpers.js';
+import { PAGE_WIDTH, PAGE_HEIGHT, getStrokeBaseSize, isPaperDark } from '../../render/canvas-helpers.js';
+import {
+  clearOverlay,
+  markOverlayDirty,
+  beginViewportLivePageTransform,
+  endViewportLivePageTransform
+} from '../../render/canvas-overlay.js';
+import { renderFullStroke } from '../../render/stroke-renderer.js';
+import { drawTextBoxOnCanvas } from '../../render/text-box-render.js';
+import { getPageSurfaceElement } from '../pointer-utils.js';
 import {
   redrawSelectionOverlay,
   getSelectionBoundingBox,
@@ -79,9 +88,7 @@ export function createLassoDragController({
 
   function _buildDragSnapshot(pageData) {
     _freeDragSnapshot();
-    if (!pageData || !pageData.overlayCanvas || !_dragStartBBox) return;
-
-    redrawSelectionOverlay(pageData, { skipBBox: true });
+    if (!pageData || !getPageSurfaceElement(pageData) || !_dragStartBBox) return;
 
     let maxBaseSize = getStrokeBaseSize(4);
     for (let i = 0; i < state.selectedStrokes.length; i++) {
@@ -96,51 +103,63 @@ export function createLassoDragController({
     const minY = Math.max(0, Math.floor(_dragStartBBox.minY - pad));
     const maxX = Math.min(PAGE_WIDTH, Math.ceil(_dragStartBBox.maxX + pad));
     const maxY = Math.min(PAGE_HEIGHT, Math.ceil(_dragStartBBox.maxY + pad));
+    const cropW = maxX - minX;
+    const cropH = maxY - minY;
 
-    const oDpr = pageData.overlayDpr || pageData.dpr || 1;
-    const oCanvas = pageData.overlayCanvas;
-    const sx = Math.max(0, Math.floor(minX * oDpr));
-    const sy = Math.max(0, Math.floor(minY * oDpr));
-    const sw = Math.min(oCanvas.width - sx, Math.ceil((maxX - minX) * oDpr));
-    const sh = Math.min(oCanvas.height - sy, Math.ceil((maxY - minY) * oDpr));
+    const snapDpr = Math.min(2, (typeof window !== 'undefined' ? window.devicePixelRatio : 1) || 1);
+    const sw = Math.ceil(cropW * snapDpr);
+    const sh = Math.ceil(cropH * snapDpr);
 
-    if (sw > 0 && sh > 0) {
+    if (sw > 0 && sh > 0 && typeof document !== 'undefined') {
       const snap = document.createElement('canvas');
       snap.width = sw;
       snap.height = sh;
       const sctx = snap.getContext('2d');
       if (sctx) {
-        sctx.drawImage(oCanvas, sx, sy, sw, sh, 0, 0, sw, sh);
+        const inkDark = isPaperDark(state.isDarkMode, state.paperColor);
+        sctx.save();
+        sctx.setTransform(snapDpr, 0, 0, snapDpr, -minX * snapDpr, -minY * snapDpr);
+        for (let i = 0; i < state.selectedStrokes.length; i++) {
+          renderFullStroke(sctx, state.selectedStrokes[i], inkDark);
+        }
+        if (Array.isArray(state.selectedTextBoxes)) {
+          for (let i = 0; i < state.selectedTextBoxes.length; i++) {
+            const tb = state.selectedTextBoxes[i];
+            if (tb) drawTextBoxOnCanvas(sctx, tb, inkDark);
+          }
+        }
+        sctx.restore();
         _dragSnapshotCanvas = snap;
-        _dragCropX = sx / oDpr;
-        _dragCropY = sy / oDpr;
-        _dragCropW = sw / oDpr;
-        _dragCropH = sh / oDpr;
+        _dragCropX = minX;
+        _dragCropY = minY;
+        _dragCropW = cropW;
+        _dragCropH = cropH;
       }
     }
 
-    drawSelectionBBoxOnOverlay(pageData, _dragStartVisualBBox);
+    _renderDragPreview(pageData, 0, 0);
   }
 
   function _renderDragPreview(pageData, dx, dy) {
-    if (!pageData || !pageData.overlayCtx || !pageData.overlayCanvas) return;
-    const octx = pageData.overlayCtx;
-    const oCanvas = pageData.overlayCanvas;
-    const oDpr = pageData.overlayDpr || pageData.dpr || 1;
+    if (!pageData || !getPageSurfaceElement(pageData)) return;
 
     if (_dragSnapshotCanvas && _dragStartVisualBBox) {
-      octx.save();
-      octx.setTransform(1, 0, 0, 1, 0, 0);
-      octx.clearRect(0, 0, oCanvas.width, oCanvas.height);
-      octx.setTransform(oDpr, 0, 0, oDpr, 0, 0);
-      octx.drawImage(
-        _dragSnapshotCanvas,
-        _dragCropX + dx,
-        _dragCropY + dy,
-        _dragCropW,
-        _dragCropH
-      );
-      octx.restore();
+      clearOverlay(pageData);
+      const tx = beginViewportLivePageTransform(pageData);
+      if (tx && tx.ctx) {
+        try {
+          markOverlayDirty(pageData);
+          tx.ctx.drawImage(
+            _dragSnapshotCanvas,
+            _dragCropX + dx,
+            _dragCropY + dy,
+            _dragCropW,
+            _dragCropH
+          );
+        } finally {
+          endViewportLivePageTransform(tx);
+        }
+      }
 
       const v = _dragStartVisualBBox;
       drawSelectionBBoxOnOverlay(pageData, {
@@ -257,7 +276,7 @@ export function createLassoDragController({
 
     reset();
 
-    if (targetPage && targetPage.canvas) {
+    if (getPageSurfaceElement(targetPage)) {
       setCanvasCursor(targetPage, getDefaultCanvasCursorForTool(state.activeTool, {
         penEraserActive: !!state._penEraserActive,
         showPenCursor: state.settings?.showPenCursor !== false

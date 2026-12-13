@@ -362,6 +362,24 @@ ink-tool-dock,
   touch-action: manipulation;
 }
 
+.viewport-compositor-canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  z-index: 0;
+}
+
+.viewport-live-canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  z-index: 1;
+}
+
 #canvasContainer {
   transform-origin: 0 0;
   flex-direction: column;
@@ -372,6 +390,7 @@ ink-tool-dock,
   position: absolute;
   top: 0;
   left: 0;
+  z-index: 2;
   touch-action: none;
 }
 
@@ -384,55 +403,23 @@ ink-tool-dock,
 }
 
 .page-wrapper {
-  background-color: #fff;
+  background-color: transparent;
   border-radius: 3px;
   width: 794px;
   height: 1123px;
   position: relative;
-  border: 1px solid var(--ink-border);
-  box-shadow: var(--ink-elevation-paper);
+  border: 0;
+  box-shadow: 0 0 0 1px var(--ink-border), var(--ink-elevation-paper);
   contain: layout style;
 }
 
 body.dark .page-wrapper {
-  background-color: #131416;
-  border-color: var(--ink-border);
-  box-shadow: var(--ink-elevation-paper);
+  background-color: transparent;
+  box-shadow: 0 0 0 1px var(--ink-border), var(--ink-elevation-paper);
 }
 
-.page-canvas {
-  width: 100%;
-  height: 100%;
-  position: absolute;
-  top: 0;
-  left: 0;
-}
-
-.hd-page-canvas {
-  position: absolute;
-  pointer-events: none;
-  z-index: 0;
-}
-
-body.ink-cursor-active .page-wrapper,
-body.ink-cursor-active .page-canvas {
+body.ink-cursor-active .page-wrapper {
   cursor: none !important;
-}
-
-.overlay-canvas {
-  width: 100%;
-  height: 100%;
-  position: absolute;
-  top: 0;
-  left: 0;
-  pointer-events: none;
-  z-index: 1;
-}
-
-.hd-live-canvas {
-  position: absolute;
-  pointer-events: none;
-  z-index: 1;
 }
 
 .prediction-canvas {
@@ -442,28 +429,7 @@ body.ink-cursor-active .page-canvas {
   top: 0;
   left: 0;
   pointer-events: none;
-  z-index: 2;   /* sopra overlay */
-}
-
-.overview-canvas {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  pointer-events: none;
   z-index: 2;
-}
-
-#canvasContainer.overview-mode .page-wrapper {
-  background-color: transparent;
-}
-
-#canvasContainer.overview-mode .page-canvas,
-#canvasContainer.overview-mode .hd-page-canvas,
-#canvasContainer.overview-mode .overlay-canvas,
-#canvasContainer.overview-mode .hd-live-canvas,
-#canvasContainer.overview-mode .prediction-canvas {
-  opacity: 0;
 }
 
 @keyframes snapEffect {
@@ -521,6 +487,7 @@ body.compact-mode #viewport {
   #toastNotification, #zoomBadge,
   #selectionMenu, #textSelectionMenu, .text-box-editor-wrap,
   #pullPageIndicator, #libraryView,
+  #viewportCompositorCanvas, #viewportLiveCanvas,
   #newNotebookModal, #settingsModal, #shortcutsModal, #undoRedoContainer,
   #editorTopBar, #secondaryToolbar, .ui-dock, ink-tool-dock, .context-dock,
   .ui-menu, ink-menu, .ui-menu-backdrop, #colorPickerPopover, #pagePopover, #shapesPopover, #toolConfigPopover {

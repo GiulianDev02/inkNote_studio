@@ -45,7 +45,8 @@ import { createColorPopoverController } from './color-popover.js';
 import { changeBackgroundPattern } from '../editor/pages.js';
 import { pushHistory } from '../history/history.js';
 import { scheduleSave } from '../../shared/persistence/autosave.js';
-import { redrawPageCanvas } from '../render/render.js';
+import { viewportCompositor } from '../editor/viewport-compositor.js';
+import { setCanvasCursor } from '../tools/pointer-utils.js';
 import { getDefaultPaperColors } from '../render/paper-pattern-spec.js';
 import {
   clearSelection, hasLassoSelection, hasLassoClipboard,
@@ -547,7 +548,7 @@ function _syncPageCursorsForActiveTool() {
   });
   syncBodyInkCursorClass();
   state.pages.forEach(p => {
-    if (p && p.canvas) p.canvas.style.cursor = nextCursor;
+    if (p) setCanvasCursor(p, nextCursor);
   });
 }
 
@@ -2057,9 +2058,7 @@ function _redrawAllPagesThrottled() {
   if (_redrawRaf !== null) return;
   _redrawRaf = requestAnimationFrame(() => {
     _redrawRaf = null;
-    state.pages.forEach(p => {
-      if (p.canvas) redrawPageCanvas(p);
-    });
+    viewportCompositor.renderNow();
   });
 }
 

@@ -42,11 +42,8 @@ import { state } from './shared/core/state.js';
 import {
   centerViewport, scheduleResolutionRefresh
 } from './notebook/editor/pages.js';
-import { redrawPageCanvas } from './notebook/render/render.js';
-import { overviewCompositor } from './notebook/editor/overview-compositor.js';
-import { redrawSelectionOverlay } from './notebook/tools/selection/lasso-overlay.js';
+import { viewportCompositor } from './notebook/editor/viewport-compositor.js';
 import {
-  hasLassoSelection,
   hideSelectionStylePopover,
   isSelectionStylePopoverOpen,
   hidePasteContextMenu,
@@ -106,8 +103,17 @@ import {
 } from './library/library-auth.js';
 import { isUserMenuOpen } from './shared/ui-components/user-menu.js';
 import { terminateWorker } from './shared/persistence/serialization-cloud.js';
-import { terminateRenderWorker } from './notebook/render/render-worker-client.js';
+import {
+  renderLibraryThumbnailsOffThread,
+  terminateRenderWorker
+} from './notebook/render/render-worker-client.js';
 import { terminatePdfExportWorker } from './notebook/editor/pdf-export-client.js';
+import {
+  bindThumbnailInvalidationListeners,
+  registerThumbnailOffThreadRenderer,
+  invalidateNotebookThumbnails,
+  clearThumbnailMemoryCache
+} from './shared/persistence/thumbnail-service.js';
 import { handleRedirectResult, waitForInitialAuth } from './shared/auth/firebase.js';
 import { on } from './shared/core/events.js';
 import { showToast, showStatusBadge } from './shared/ui-components/toast.js';
@@ -166,6 +172,8 @@ window.addEventListener('load', async () => {
   });
 
   bindSyncDbTombstoneListeners();
+  registerThumbnailOffThreadRenderer(renderLibraryThumbnailsOffThread);
+  bindThumbnailInvalidationListeners();
   on('autosave:status', (detail) => {
     if (!detail) return;
     if (detail.label) showStatusBadge(detail.label);
@@ -225,20 +233,10 @@ window.addEventListener('load', async () => {
   initSettingsPressurePreview();
   bindLibraryUI();
 
-  // 5. Al cambio tema effettivo (manuale o da sistema) ridisegna le pagine e la vista overview.
+  // 5. Al cambio tema effettivo (manuale o da sistema) ridisegna il viewport unificato.
   onSettingsChanged(({ changed }) => {
     if (!changed.includes('theme') && !changed.includes('theme.effective')) return;
-    state.pages.forEach(p => {
-      if (p.canvas) {
-        redrawPageCanvas(p);
-        if (p.index === state.activePageIndex && hasLassoSelection()) {
-          redrawSelectionOverlay(p);
-        }
-      }
-    });
-    if (overviewCompositor.isActive()) {
-      overviewCompositor.scheduleRender();
-    }
+    viewportCompositor.renderNow();
   });
 
   // 6. All'init/reset toolbar-settings (openNotebook, resetToolbarSettings)
@@ -282,6 +280,13 @@ window.addEventListener('load', async () => {
   initTabSync({
     'library:mutated': (payload) => {
       if (!shouldAcceptTabEventForOwner(payload, getActiveLibraryOwnerUid())) return;
+      if (Array.isArray(payload?.overwrittenIds)) {
+        for (const id of payload.overwrittenIds) {
+          invalidateNotebookThumbnails(id);
+        }
+      } else if (payload?.notebookId) {
+        invalidateNotebookThumbnails(payload.notebookId, { persistDelete: false });
+      }
       const activeId = getActiveOrOpeningNotebookId();
       if (activeId && Array.isArray(payload?.overwrittenIds) && payload.overwrittenIds.includes(activeId)) {
         closeNotebookIfOpen(activeId);
@@ -294,6 +299,9 @@ window.addEventListener('load', async () => {
     'notebook:deleted': (payload) => {
       if (!shouldAcceptTabEventForOwner(payload, getActiveLibraryOwnerUid())) return;
       const deletedIds = Array.isArray(payload?.notebookIds) ? payload.notebookIds : [];
+      for (const id of deletedIds) {
+        invalidateNotebookThumbnails(id, { persistDelete: false });
+      }
       const activeId = getActiveOrOpeningNotebookId();
       if (activeId && deletedIds.includes(activeId)) {
         closeNotebookIfOpen(activeId);
@@ -305,6 +313,9 @@ window.addEventListener('load', async () => {
     },
     'notebook:saved': (payload) => {
       if (!shouldAcceptTabEventForOwner(payload, getActiveLibraryOwnerUid())) return;
+      if (payload?.notebookId) {
+        invalidateNotebookThumbnails(payload.notebookId);
+      }
       const current = getCurrentNotebook();
       if (current && payload?.notebookId === current.id) {
         showToast('Attenzione: questo quaderno è stato modificato anche in un’altra scheda.', '⚠️', 5000);
@@ -314,6 +325,7 @@ window.addEventListener('load', async () => {
     },
     'cloud:sync-completed': (payload) => {
       if (!shouldAcceptTabEventForOwner(payload, getActiveLibraryOwnerUid())) return;
+      clearThumbnailMemoryCache();
       const activeId = getActiveOrOpeningNotebookId();
       if (activeId && payload?.openNotebookId && payload.openNotebookId === activeId) {
         if (payload.deletedOpenNotebook) {

@@ -1,7 +1,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { isScribbleAllowedForTool, isScribbleShape } from './scribble.js';
+import { isScribbleAllowedForTool, isScribbleShape } from './scribble-recognition.js';
 
 function makeScribblePts(scaleFactor = 1.0) {
   const pts = [];

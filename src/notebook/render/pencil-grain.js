@@ -17,12 +17,12 @@ import { fastHypot } from '../../shared/core/helpers.js';
 import { computeTiltNorm } from '../tools/ink/pen-style.js';
 import { computeCumulativeOverlapPasses } from './overlap-passes.js';
 import { getPenCapabilities } from '../platform/profiles/index.js';
-import { createCanvasSurface } from './canvas-factory.js';
+import { createCanvasSurface, releaseCanvasSurface } from './canvas-factory.js';
 
 const _pencilPtB = { x: 0, y: 0 };
 const _pencilSegCurve = { linear: false, m1x: 0, m1y: 0, m2x: 0, m2y: 0 };
 const _graphiteTileCache = new Map();
-const _graphitePatternCache = new WeakMap();
+let _graphitePatternCache = new WeakMap();
 
 // Buffer SoA riutilizzabili per eliminare allocazioni JS per ogni segmento/tratto Matita
 let _pSpineCap = 512;
@@ -115,10 +115,24 @@ export function computeStrokeSeed(stroke) {
   return (((p0.x * 100) | 0) ^ ((p0.y * 100) | 0) ^ (((stroke.size || 0) * 97) | 0) ^ 0x5F3759DF) >>> 0;
 }
 
+export function releasePencilGrainCaches() {
+  for (const entry of _graphiteTileCache.values()) {
+    if (!entry) continue;
+    if (entry.bitmap) releaseCanvasSurface(entry.bitmap);
+    if (entry.canvas) releaseCanvasSurface(entry.canvas);
+    entry.bitmap = null;
+    entry.canvas = null;
+  }
+  _graphiteTileCache.clear();
+  _graphitePatternCache = new WeakMap();
+}
+
 function _getGraphiteTileEntry(hexColor) {
   const key = (hexColor || '#000000').toLowerCase();
   const cached = _graphiteTileCache.get(key);
   if (cached) {
+    _graphiteTileCache.delete(key);
+    _graphiteTileCache.set(key, cached);
     return cached;
   }
 
@@ -161,7 +175,14 @@ function _getGraphiteTileEntry(hexColor) {
 
   if (_graphiteTileCache.size >= 24) {
     const oldest = _graphiteTileCache.keys().next().value;
+    const evicted = _graphiteTileCache.get(oldest);
     _graphiteTileCache.delete(oldest);
+    if (evicted) {
+      if (evicted.bitmap) releaseCanvasSurface(evicted.bitmap);
+      if (evicted.canvas) releaseCanvasSurface(evicted.canvas);
+      evicted.bitmap = null;
+      evicted.canvas = null;
+    }
   }
 
   const entry = { canvas, bitmap: null };

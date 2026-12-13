@@ -14,7 +14,6 @@ import { PAGE_WIDTH, PAGE_HEIGHT } from '../render/canvas-helpers.js';
 import { emit, on } from '../../shared/core/events.js';
 import { generatePageId } from '../../shared/core/helpers.js';
 import { showConfirmDialog } from '../../shared/ui-components/confirm-dialog.js';
-import { redrawPageCanvas } from '../render/render.js';
 import { invalidatePageTiles } from '../ink-engine/tile-cache.js';
 import { clearOverlay } from '../render/canvas-overlay.js';
 import { attachPointerListeners } from '../tools/dispatcher.js';
@@ -22,7 +21,7 @@ import { pushHistory, syncHistoryToPage, dropPageHistory } from '../history/hist
 import { shouldClearSelectionOnRestore } from '../history/history-helpers.js';
 import { scheduleSave } from '../../shared/persistence/autosave.js';
 import {
-  markPageDirty, markPageDeleted, markOrderDirty
+  getCurrentNotebook, markPageDirty, markPageDeleted, markOrderDirty
 } from '../../shared/persistence/session.js';
 import {
   clearSelection,
@@ -41,8 +40,7 @@ import {
 } from '../viewport/transform.js';
 import { computeFitWidthScale, resolveStepZoomWithSnap } from '../viewport/zoom-snap.js';
 import { computeDockTopClearance } from './hud-layout.js';
-import { pagePool } from './page-pool.js';
-import { overviewCompositor } from './overview-compositor.js';
+import { viewportCompositor } from './viewport-compositor.js';
 import { getVisiblePageCenterSearchData, invalidatePageLayoutCache } from './page-layout-geometry.js';
 import { invalidateStrokeRect } from '../tools/pointer-utils.js';
 import { unpackStrokes } from '../../shared/persistence/serialization.js';
@@ -50,8 +48,6 @@ import { attachLazyStrokes } from '../../shared/persistence/lazy-strokes.js';
 
 let _resolutionRefreshTimer = null;
 let _resolutionRefreshRaf = null;
-let _visibleSlotEnsureTimer = null;
-let _lastVisibleSlotEnsureTs = 0;
 let _viewportResizeObserver = null;
 let _lastVpW = 0;
 let _lastVpH = 0;
@@ -84,13 +80,7 @@ export function createNewPageDOM(
     pageId: pid,
     index: pageIndex,
     wrapper: pageWrapper,
-    canvas: null,
-    ctx: null,
-    overlayCanvas: null,
-    overlayCtx: null,
-    textBoxes,
-    dpr: 0,
-    overlayDpr: 0
+    textBoxes
   };
 
   attachLazyStrokes(pageData, initialStrokes, unpackStrokes, {
@@ -392,7 +382,7 @@ function _syncActivePageFromViewport() {
   state.activePageIndex = page.index;
   emit('editor:page-count-changed');
   syncHistoryToPage();
-  pagePool.updateAround(state.activePageIndex);
+  viewportCompositor.scheduleRender();
   scheduleSave({ markDirty: false, silent: true });
 
   window.dispatchEvent(new CustomEvent('inknote:active-page-changed', {
@@ -418,7 +408,7 @@ export function updateActivePageFromViewport({ immediate = false } = {}) {
 }
 
 // ============================================================
-// POOL — delega
+// COMPOSITOR VIEWPORT — delega
 // ============================================================
 
 export function cancelPendingPageTimers() {
@@ -434,38 +424,7 @@ export function cancelPendingPageTimers() {
     cancelAnimationFrame(_resolutionRefreshRaf);
     _resolutionRefreshRaf = null;
   }
-  if (_visibleSlotEnsureTimer !== null) {
-    clearTimeout(_visibleSlotEnsureTimer);
-    _visibleSlotEnsureTimer = null;
-  }
   _programmaticScrollUntil = 0;
-}
-
-const VISIBLE_SLOT_ENSURE_THROTTLE_MS = 36;
-
-export function scheduleVisibleSlotEnsure() {
-  if (state.pages.length === 0) return;
-  const now = performance.now();
-  const elapsed = now - _lastVisibleSlotEnsureTs;
-  if (elapsed >= VISIBLE_SLOT_ENSURE_THROTTLE_MS) {
-    if (_visibleSlotEnsureTimer !== null) {
-      clearTimeout(_visibleSlotEnsureTimer);
-      _visibleSlotEnsureTimer = null;
-    }
-    _lastVisibleSlotEnsureTs = now;
-    pagePool.ensureVisibleSlots(state.activePageIndex);
-    return;
-  }
-  if (_visibleSlotEnsureTimer !== null) return;
-  _visibleSlotEnsureTimer = setTimeout(() => {
-    _visibleSlotEnsureTimer = null;
-    _lastVisibleSlotEnsureTs = performance.now();
-    pagePool.ensureVisibleSlots(state.activePageIndex);
-  }, VISIBLE_SLOT_ENSURE_THROTTLE_MS - elapsed);
-}
-
-export function refreshCanvasResolution(force = false) {
-  pagePool.updateAround(state.activePageIndex, force);
 }
 
 export function scheduleResolutionRefresh({ immediate = false } = {}) {
@@ -481,20 +440,20 @@ export function scheduleResolutionRefresh({ immediate = false } = {}) {
     if (typeof requestAnimationFrame === 'function') {
       _resolutionRefreshRaf = requestAnimationFrame(() => {
         _resolutionRefreshRaf = null;
-        refreshCanvasResolution(false);
+        viewportCompositor.renderNow();
       });
     } else {
       _resolutionRefreshTimer = setTimeout(() => {
         _resolutionRefreshTimer = null;
-        refreshCanvasResolution(false);
+        viewportCompositor.renderNow();
       }, 0);
     }
     return;
   }
-  const delay = (viewport.scale || 1) < 0.85 ? 40 : 48;
+  const delay = (viewport.scale || 1) < 0.85 ? 24 : 32;
   _resolutionRefreshTimer = setTimeout(() => {
     _resolutionRefreshTimer = null;
-    refreshCanvasResolution(false);
+    viewportCompositor.scheduleRender();
   }, delay);
 }
 
@@ -504,11 +463,12 @@ export function scheduleResolutionRefresh({ immediate = false } = {}) {
 
 export function changeBackgroundPattern(pattern) {
   state.bgPattern = pattern;
-  scheduleSave({ markDirty: false });
-  state.pages.forEach(p => {
-    if (p.canvas) redrawPageCanvas(p);
+  emit('thumbnail:notebook-dirty', {
+    notebookId: getCurrentNotebook()?.id || null,
+    reason: 'pattern'
   });
-  overviewCompositor.scheduleRender();
+  scheduleSave({ markDirty: false });
+  viewportCompositor.scheduleRender();
   pushHistory();
 
   window.dispatchEvent(new CustomEvent('inknote:pages-changed'));
@@ -543,13 +503,21 @@ export async function clearCurrentPage() {
   }
   page.strokes = [];
   page.textBoxes = [];
-  invalidatePageTiles(page, null);
-  if (page.canvas) redrawPageCanvas(page);
-  overviewCompositor.scheduleRender();
+  viewportCompositor.invalidateAndRender(page, null, {
+    allowSyncTransient: true,
+    scheduleWorkerRefetch: false
+  });
   markPageDirty(page.pageId);
+  emit('thumbnail:page-dirty', {
+    notebookId: getCurrentNotebook()?.id || null,
+    pageId: page.pageId
+  });
   scheduleSave({ markDirty: false });
   if (isActive) pushHistory();
 
+  window.dispatchEvent(new CustomEvent('inknote:page-content-dirty', {
+    detail: { key: page.pageId }
+  }));
   window.dispatchEvent(new CustomEvent('inknote:pages-changed'));
 }
 
@@ -572,7 +540,6 @@ export function deletePage(index) {
     commitActiveTextBox({ deselect: true });
   }
 
-  pagePool.reset();
   invalidatePageTiles(page, null);
 
   page.wrapper.remove();
@@ -601,7 +568,8 @@ export function deletePage(index) {
   }
 
   emit('editor:page-count-changed');
-  pagePool.updateAround(state.activePageIndex);
+  viewportCompositor.invalidateWorkerJobs();
+  viewportCompositor.scheduleRender();
   dropPageHistory(page.pageId);
   syncHistoryToPage();
   scheduleSave({ markDirty: false, immediate: true });
@@ -629,8 +597,6 @@ export function movePage(from, to) {
 
   const container = document.getElementById('canvasContainer');
 
-  pagePool.reset();
-
   const [moved] = state.pages.splice(from, 1);
   state.pages.splice(to, 0, moved);
 
@@ -651,8 +617,8 @@ export function movePage(from, to) {
   markOrderDirty();
 
   emit('editor:page-count-changed');
-  pagePool.updateAround(state.activePageIndex);
   invalidateClampCache();
+  viewportCompositor.scheduleRender();
   syncHistoryToPage();
   scheduleSave({ markDirty: false, immediate: true });
 
@@ -715,7 +681,7 @@ export function scrollToPage(index) {
   emit('editor:page-count-changed');
   if (pageChanged) syncHistoryToPage();
   applyTransform(true);
-  pagePool.updateAround(index);
+  viewportCompositor.startTransitionSync(420);
   scheduleSave({ markDirty: false, silent: true });
 
   window.dispatchEvent(new CustomEvent('inknote:active-page-changed', {
@@ -759,25 +725,25 @@ function restorePageFromSnapshot(snap) {
 
   page.strokes = unpackStrokes(snap.strokes || []);
   page.textBoxes = normalizeTextBoxes(snap.textBoxes || []);
-  invalidatePageTiles(page, null);
   markPageDirty(page.pageId);
+  clearOverlay(page);
 
   if (snap.patternChanged || snap.paperAppearanceChanged) {
-    state.pages.forEach(p => {
-      if (p.canvas) redrawPageCanvas(p);
+    emit('thumbnail:notebook-dirty', {
+      notebookId: getCurrentNotebook()?.id || null,
+      reason: 'appearance'
     });
     window.dispatchEvent(new CustomEvent('inknote:pages-changed'));
-  } else if (page.canvas) {
-    redrawPageCanvas(page);
-  }
-  if (page.overlayCanvas) {
-    clearOverlay(page);
+  } else {
+    emit('thumbnail:page-dirty', {
+      notebookId: getCurrentNotebook()?.id || null,
+      pageId: page.pageId
+    });
   }
 
   emit('editor:page-count-changed');
   invalidateClampCache();
-  refreshCanvasResolution(false);
-  overviewCompositor.scheduleRender();
+  viewportCompositor.invalidateAndRender(page, null, { allowSyncTransient: true });
 }
 
 on('history:restore', restorePageFromSnapshot);
@@ -788,12 +754,10 @@ on('settings:changed', ({ changed } = {}) => {
 
   if (changed.includes('inkPipeline')) {
     for (let i = 0; i < state.pages.length; i++) {
-      const p = state.pages[i];
-      invalidatePageTiles(p);
-      if (p.canvas && p.ctx) {
-        redrawPageCanvas(p, state.isDarkMode, { skipCacheBuild: false });
-      }
+      invalidatePageTiles(state.pages[i]);
     }
+    viewportCompositor.invalidateWorkerJobs();
+    viewportCompositor.renderNow({ syncUncached: true });
   }
 
   if (changed.includes('horizontalScrollLock')) {

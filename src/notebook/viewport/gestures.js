@@ -14,7 +14,6 @@ import {
   scheduleResolutionRefresh,
   updateActivePageFromViewport
 } from '../editor/pages.js';
-import { pagePool } from '../editor/page-pool.js';
 import {
   canStartTextDragOnTouch, handleTextTapAtClientPoint
 } from '../tools/text.js';
@@ -515,7 +514,6 @@ export function setupViewportGestures() {
             if (!hasLassoClipboard() || state.editingTextBoxId) return;
             _cancelCurrentGesture(false);
             _clearTouchPointers(viewportEl);
-            if (!targetPage.canvas) pagePool.forceAssign(targetPage.index);
             showPasteContextMenu({ clientX, clientY, pageData: targetPage });
           }, TOUCH_LONG_PRESS_PASTE_MS);
           _touchLongPress = { timer, pointerId, clientX, clientY };

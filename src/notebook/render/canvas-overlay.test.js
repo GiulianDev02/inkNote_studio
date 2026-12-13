@@ -1,37 +1,74 @@
-import { describe, it } from 'node:test';
+import { describe, it, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 
+import { state } from '../../shared/core/state.js';
+import { PAGE_WIDTH, PAGE_HEIGHT } from './canvas-helpers.js';
 import {
+  setTestViewportLiveSurface,
+  registerLiveSurfaceRedrawCallback,
+  unregisterLiveSurfaceRedrawCallback,
+  redrawActiveLiveOverlays,
+  applyLiveOverlayStrokeStyles,
+  resetLiveOverlayStrokeStyles,
+  beginViewportLivePageTransform,
+  endViewportLivePageTransform,
   markOverlayDirty,
   shouldRebaseAfterInitialDot,
   computeOverlayStrokeDirtyPad,
   trackOverlayDirtyPoints,
   clearOverlayBBox,
-  clearHdLiveBBox,
   clearActiveOverlayDirtyRect,
   clearCommittedStrokeOverlay,
   clearOverlay
 } from './canvas-overlay.js';
-import {
-  acquireHdLiveSurface,
-  releaseHdLiveSurface,
-  clearHdZoomRegion
-} from './hd-zoom.js';
 
-function createMockCtx() {
+function createMockLiveSurface({
+  vpRect = { left: 100, top: 50, right: 1100, bottom: 850, width: 1000, height: 800 },
+  backingDpr = 1.5
+} = {}) {
   const clearCalls = [];
-  return {
+  const transforms = [];
+  const clips = [];
+  const ctx = {
     clearCalls,
-    save() {},
-    restore() {},
-    setTransform() {},
+    transforms,
+    clips,
+    saveCount: 0,
+    restoreCount: 0,
+    save() { this.saveCount++; },
+    restore() { this.restoreCount++; },
+    setTransform(...args) { transforms.push(args); },
+    beginPath() {},
+    rect(...args) { clips.push(args); },
+    clip() {},
     clearRect(x, y, w, h) {
       clearCalls.push({ x, y, w, h });
     }
   };
+  const canvas = {
+    width: Math.round(vpRect.width * backingDpr),
+    height: Math.round(vpRect.height * backingDpr),
+    style: { opacity: '', mixBlendMode: '' }
+  };
+  return {
+    vpEl: {},
+    canvas,
+    ctx,
+    vpRect,
+    backingDpr,
+    cssW: vpRect.width,
+    cssH: vpRect.height
+  };
 }
 
-describe('canvas-overlay selective rebase & dirty bbox clearing', () => {
+describe('canvas-overlay unified #viewportLiveCanvas & dirty bbox clearing', () => {
+  afterEach(() => {
+    setTestViewportLiveSurface(null);
+    unregisterLiveSurfaceRedrawCallback('test-cb');
+    state.isDrawing = false;
+    state.currentStroke = null;
+  });
+
   it('skips frame-2 overlay rebase for solid marker/pen and highlighter, keeps it for pencil and dashed lines', () => {
     assert.equal(shouldRebaseAfterInitialDot({ tool: 'marker', style: 'solid' }), false);
     assert.equal(shouldRebaseAfterInitialDot({ tool: 'pen', style: 'solid' }), false);
@@ -52,7 +89,7 @@ describe('canvas-overlay selective rebase & dirty bbox clearing', () => {
       points: [{ x: 120, y: 180, pressure: 0.5 }]
     };
 
-    const bbox1 = trackOverlayDirtyPoints(stroke, stroke.points, { target: 'overlay', fromIdx: 0 });
+    const bbox1 = trackOverlayDirtyPoints(stroke, stroke.points, { fromIdx: 0 });
     const pad = computeOverlayStrokeDirtyPad(stroke);
     assert.ok(pad >= 28);
     assert.deepEqual(bbox1, {
@@ -64,162 +101,148 @@ describe('canvas-overlay selective rebase & dirty bbox clearing', () => {
     assert.equal(Object.keys(stroke).includes('_overlayDirtyBBox'), false);
 
     stroke.points.push({ x: 240, y: 210, pressure: 0.7 });
-    const bbox2 = trackOverlayDirtyPoints(stroke, stroke.points, { target: 'overlay', fromIdx: 0 });
+    const bbox2 = trackOverlayDirtyPoints(stroke, stroke.points, { fromIdx: 0 });
     assert.equal(bbox2.minX, 120 - pad);
     assert.equal(bbox2.maxX, 240 + pad);
     assert.equal(bbox2.minY, 180 - pad);
     assert.equal(bbox2.maxY, 210 + pad);
   });
 
-  it('clears only the clamped dirty rect on overlayCtx and optionally preserves CSS styles during rebase', () => {
-    const overlayCtx = createMockCtx();
-    const overlayCanvas = {
-      width: 1588,
-      height: 2246,
-      style: { opacity: '0.5', mixBlendMode: 'multiply' }
+  it('maps page logical coordinates to viewport live surface transform and clips to A4 page', () => {
+    const surface = createMockLiveSurface({
+      vpRect: { left: 100, top: 50, right: 1100, bottom: 850, width: 1000, height: 800 },
+      backingDpr: 2
+    });
+    setTestViewportLiveSurface(surface);
+
+    const pageData = {
+      _testPageRect: {
+        left: 200,
+        top: 90,
+        width: PAGE_WIDTH * 1.5,
+        height: PAGE_HEIGHT * 1.5
+      }
     };
-    const pageData = { overlayCtx, overlayCanvas, overlayDpr: 2 };
+
+    const tx = beginViewportLivePageTransform(pageData);
+    assert.ok(tx);
+    assert.equal(tx.backingDpr, 2);
+    assert.equal(tx.effectiveDpr, 3);
+    assert.deepEqual(surface.ctx.transforms[0], [3, 0, 0, 3, 200, 80]);
+    assert.deepEqual(surface.ctx.clips[0], [0, 0, PAGE_WIDTH, PAGE_HEIGHT]);
+    endViewportLivePageTransform(tx);
+    assert.equal(surface.ctx.saveCount, 1);
+    assert.equal(surface.ctx.restoreCount, 1);
+  });
+
+  it('clears only the clamped dirty rect on #viewportLiveCanvas and preserves CSS styles during rebase', () => {
+    const surface = createMockLiveSurface({
+      vpRect: { left: 0, top: 0, right: 1000, bottom: 800, width: 1000, height: 800 },
+      backingDpr: 2
+    });
+    surface.canvas.style.opacity = '0.5';
+    surface.canvas.style.mixBlendMode = 'multiply';
+    setTestViewportLiveSurface(surface);
+
+    const pageData = {
+      _testPageRect: {
+        left: 100,
+        top: 50,
+        width: PAGE_WIDTH,
+        height: PAGE_HEIGHT
+      }
+    };
     const stroke = {
       tool: 'pencil',
       size: 4,
       points: [{ x: 100, y: 120, pressure: 0.5 }]
     };
-    trackOverlayDirtyPoints(stroke, stroke.points, { target: 'overlay' });
+    trackOverlayDirtyPoints(stroke, stroke.points);
 
-    clearActiveOverlayDirtyRect(pageData, stroke, { target: 'overlay', resetStyles: false });
+    clearActiveOverlayDirtyRect(pageData, stroke, { resetStyles: false });
 
-    assert.equal(overlayCtx.clearCalls.length, 1);
-    const c = overlayCtx.clearCalls[0];
-    assert.ok(c.w < overlayCanvas.width && c.h < overlayCanvas.height);
-    assert.equal(overlayCanvas.style.opacity, '0.5');
-    assert.equal(overlayCanvas.style.mixBlendMode, 'multiply');
+    assert.equal(surface.ctx.clearCalls.length, 1);
+    const c = surface.ctx.clearCalls[0];
+    assert.ok(c.w < surface.canvas.width && c.h < surface.canvas.height);
+    assert.equal(surface.canvas.style.opacity, '0.5');
+    assert.equal(surface.canvas.style.mixBlendMode, 'multiply');
     assert.equal(stroke._overlayDirtyBBox, null);
 
-    // Clamp against canvas edges
-    overlayCtx.clearCalls.length = 0;
-    clearOverlayBBox(pageData, { minX: -20, maxX: 50, minY: 1100, maxY: 1200 }, { resetStyles: true });
-    assert.deepEqual(overlayCtx.clearCalls[0], {
+    // Clamp against viewport canvas edges and reset CSS styles when requested
+    surface.ctx.clearCalls.length = 0;
+    clearOverlayBBox(pageData, { minX: -200, maxX: 50, minY: 700, maxY: 900 }, { resetStyles: true });
+    assert.deepEqual(surface.ctx.clearCalls[0], {
       x: 0,
-      y: 2200,
-      w: 100,
-      h: 46
+      y: 1498,
+      w: 302,
+      h: 102
     });
-    assert.equal(overlayCanvas.style.opacity, '');
-    assert.equal(overlayCanvas.style.mixBlendMode, '');
+    assert.equal(surface.canvas.style.opacity, '');
+    assert.equal(surface.canvas.style.mixBlendMode, '');
   });
 
-  it('clears only the region-relative dirty rect on _hdLiveCanvas during HD rebase', () => {
-    const hdLiveCtx = createMockCtx();
+  it('clears dirty bbox, resets styles, and resets _overlayDirty on clearCommittedStrokeOverlay & clearOverlay', () => {
+    const surface = createMockLiveSurface({
+      vpRect: { left: 0, top: 0, right: 1000, bottom: 800, width: 1000, height: 800 },
+      backingDpr: 2
+    });
+    setTestViewportLiveSurface(surface);
+
     const pageData = {
-      _hdLiveActive: true,
-      _hdLiveCtx: hdLiveCtx,
-      _hdLiveCanvas: { width: 1200, height: 900, style: { opacity: '0.8', mixBlendMode: '' } },
-      _hdRegion: { x: 100, y: 200, w: 300, h: 225, dpr: 4 }
+      _testPageRect: {
+        left: 50,
+        top: 20,
+        width: PAGE_WIDTH,
+        height: PAGE_HEIGHT
+      }
     };
-
-    clearHdLiveBBox(pageData, { minX: 150, maxX: 190, minY: 220, maxY: 260 }, { resetStyles: false });
-    assert.deepEqual(hdLiveCtx.clearCalls, [
-      { x: 200, y: 80, w: 160, h: 160 }
-    ]);
-    assert.equal(pageData._hdLiveCanvas.style.opacity, '0.8');
-  });
-
-  it('clears only dirty bbox, resets styles, and resets _overlayDirty on clearCommittedStrokeOverlay & clearOverlay', () => {
-    const overlayCtx = createMockCtx();
-    const overlayCanvas = {
-      width: 1588,
-      height: 2246,
-      style: { opacity: '0.4', mixBlendMode: 'multiply' }
-    };
-    const pageData = { overlayCtx, overlayCanvas, overlayDpr: 2 };
     const stroke = {
       tool: 'marker',
       size: 3,
-      _useHdLive: false,
       points: [
-        { x: 300, y: 400, pressure: 0.5 },
-        { x: 360, y: 420, pressure: 0.6 }
+        { x: 200, y: 200, pressure: 0.5 },
+        { x: 260, y: 220, pressure: 0.6 }
       ]
     };
+
+    applyLiveOverlayStrokeStyles({ opacity: 0.4, blendMode: 'multiply' });
+    assert.equal(surface.canvas.style.opacity, '0.4');
+    assert.equal(surface.canvas.style.mixBlendMode, 'multiply');
+
     markOverlayDirty(pageData);
     assert.equal(pageData._overlayDirty, true);
-    trackOverlayDirtyPoints(stroke, stroke.points, { target: 'overlay' });
+    trackOverlayDirtyPoints(stroke, stroke.points);
 
     clearCommittedStrokeOverlay(pageData, stroke);
 
-    assert.equal(overlayCtx.clearCalls.length, 1);
-    const call = overlayCtx.clearCalls[0];
+    assert.equal(surface.ctx.clearCalls.length, 1);
+    const call = surface.ctx.clearCalls[0];
     assert.ok(call.w < 400 && call.h < 300, `expected tight dirty clear, got ${call.w}x${call.h}`);
-    assert.equal(overlayCanvas.style.opacity, '');
-    assert.equal(overlayCanvas.style.mixBlendMode, '');
+    assert.equal(surface.canvas.style.opacity, '');
+    assert.equal(surface.canvas.style.mixBlendMode, '');
     assert.equal(stroke._overlayDirtyBBox, null);
     assert.equal(pageData._overlayDirty, false);
+
+    applyLiveOverlayStrokeStyles({ opacity: 0.7, blendMode: 'screen' });
+    resetLiveOverlayStrokeStyles();
+    assert.equal(surface.canvas.style.opacity, '');
+    assert.equal(surface.canvas.style.mixBlendMode, '');
 
     markOverlayDirty(pageData);
     clearOverlay(pageData);
     assert.equal(pageData._overlayDirty, false);
   });
 
-  it('pools .hd-live-canvas across strokes, clears only dirtyBBox on release, and disposes only on clearHdZoomRegion', () => {
-    const hdLiveCtx = createMockCtx();
-    const hdLiveCanvas = {
-      width: 1200,
-      height: 900,
-      parentNode: null,
-      style: { opacity: '0.7', mixBlendMode: 'multiply', display: 'block', left: '', top: '', width: '', height: '' },
-      dataset: { hdLiveActive: 'true' },
-      getContext() { return hdLiveCtx; }
-    };
-    const wrapper = {
-      querySelector() { return null; },
-      appendChild(el) { el.parentNode = wrapper; }
-    };
-    hdLiveCanvas.parentNode = wrapper;
+  it('invokes live redraw callbacks only when not actively drawing', () => {
+    let count = 0;
+    registerLiveSurfaceRedrawCallback('test-cb', () => { count++; });
 
-    const region = { x: 100, y: 200, w: 300, h: 225, dpr: 4, pxW: 1200, pxH: 900 };
-    const pageData = {
-      wrapper,
-      overlayCtx: createMockCtx(),
-      overlayCanvas: { width: 1588, height: 2246, style: { opacity: '', mixBlendMode: '' } },
-      _hdLiveActive: true,
-      _hdLiveCanvas: hdLiveCanvas,
-      _hdLiveCtx: hdLiveCtx,
-      _hdRegion: region
-    };
+    state.isDrawing = true;
+    assert.equal(redrawActiveLiveOverlays(), false);
+    assert.equal(count, 0);
 
-    const stroke = {
-      tool: 'marker',
-      size: 3,
-      _useHdLive: true,
-      points: [
-        { x: 150, y: 220, pressure: 0.5 },
-        { x: 190, y: 260, pressure: 0.6 }
-      ]
-    };
-    trackOverlayDirtyPoints(stroke, stroke.points, { target: 'hd' });
-
-    clearCommittedStrokeOverlay(pageData, stroke);
-    assert.equal(hdLiveCanvas.width, 1200, 'backing width stays allocated between strokes');
-    assert.equal(hdLiveCanvas.height, 900, 'backing height stays allocated between strokes');
-    assert.equal(hdLiveCanvas.style.display, 'none');
-    assert.equal(pageData._hdLiveClean, true);
-    assert.equal(hdLiveCtx.clearCalls.length, 1);
-    assert.ok(hdLiveCtx.clearCalls[0].w < 1200 && hdLiveCtx.clearCalls[0].h < 900);
-
-    // Next stroke at same geometry reuses pooled canvas without full clearRect
-    hdLiveCtx.clearCalls.length = 0;
-    const acquired = acquireHdLiveSurface(pageData);
-    assert.equal(acquired.canvas, hdLiveCanvas);
-    assert.equal(hdLiveCanvas.style.display, 'block');
-    assert.equal(pageData._hdLiveClean, false);
-    assert.equal(hdLiveCtx.clearCalls.length, 0);
-
-    // Exiting HD zoom disposes backing store
-    const slot = { hdCanvas: null, hdCtx: null, hdRegion: region };
-    clearHdZoomRegion(slot, pageData);
-    assert.equal(hdLiveCanvas.width, 0);
-    assert.equal(hdLiveCanvas.height, 0);
-    assert.equal(pageData._hdRegion, null);
-    releaseHdLiveSurface(pageData, { dispose: true });
+    state.isDrawing = false;
+    assert.equal(redrawActiveLiveOverlays(), true);
+    assert.equal(count, 1);
   });
 });

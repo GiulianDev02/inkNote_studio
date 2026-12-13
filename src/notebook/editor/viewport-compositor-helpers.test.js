@@ -1,0 +1,111 @@
+import { describe, it } from 'node:test';
+import assert from 'node:assert/strict';
+
+import {
+  computeViewportBackingDpr,
+  computeVisiblePageSubRect,
+  shouldScheduleCompositorWorkerJob
+} from './viewport-compositor-helpers.js';
+
+describe('viewport-compositor-helpers', () => {
+  it('caps compositor backing DPR tightly per perfTier, platform, and pixel budget', () => {
+    const lowSurface = computeViewportBackingDpr({
+      deviceDpr: 2.0,
+      perfTier: 'low',
+      isIOS: false,
+      vpWidth: 1024,
+      vpHeight: 768,
+      maxPixels: 3_600_000
+    });
+    assert.equal(lowSurface, 1.5);
+
+    const lowLargeScreen = computeViewportBackingDpr({
+      deviceDpr: 2.0,
+      perfTier: 'low',
+      isIOS: false,
+      vpWidth: 2560,
+      vpHeight: 1600,
+      maxPixels: 3_600_000
+    });
+    assert.ok(lowLargeScreen < 1.0 && lowLargeScreen >= 0.75);
+    assert.ok(Math.round(2560 * lowLargeScreen) * Math.round(1600 * lowLargeScreen) <= 3_700_000);
+
+    const iosHigh = computeViewportBackingDpr({
+      deviceDpr: 3.0,
+      perfTier: 'high',
+      isIOS: true,
+      vpWidth: 1024,
+      vpHeight: 768,
+      maxPixels: 4_200_000
+    });
+    assert.equal(iosHigh, 2.0);
+
+    const clampedOverlay = computeViewportBackingDpr({
+      deviceDpr: 3.0,
+      perfTier: 'high',
+      isIOS: true,
+      vpWidth: 800,
+      vpHeight: 600,
+      maxPixels: 4_200_000,
+      maxDprOverride: 1.5
+    });
+    assert.equal(clampedOverlay, 1.5);
+  });
+
+  it('computes visible page sub-rect in logical A4 coordinates and skips offscreen pages', () => {
+    const vpRect = { left: 100, top: 80, right: 1100, bottom: 880, width: 1000, height: 800 };
+
+    const offscreen = computeVisiblePageSubRect(
+      { left: 100, top: 1000, right: 894, bottom: 2123, width: 794, height: 1123 },
+      vpRect
+    );
+    assert.equal(offscreen, null);
+
+    const partial = computeVisiblePageSubRect(
+      { left: 200, top: -200, right: 200 + 794 * 2, bottom: -200 + 1123 * 2, width: 794 * 2, height: 1123 * 2 },
+      vpRect
+    );
+    assert.ok(partial);
+    assert.equal(partial.sx, 2);
+    assert.equal(partial.sy, 2);
+    assert.equal(partial.ox, 100);
+    assert.equal(partial.oy, -280);
+    assert.equal(partial.minX, 0);
+    assert.equal(partial.maxX, 450);
+    assert.equal(partial.minY, 140);
+    assert.equal(partial.maxY, 540);
+  });
+
+  it('deduplicates repeated worker scheduling until pageRev, theme, DPR, or jobGen changes', () => {
+    const tracker = new WeakMap();
+    const page = { pageId: 'p1' };
+
+    assert.equal(
+      shouldScheduleCompositorWorkerJob(tracker, page, {
+        pageRev: 1,
+        inkDark: false,
+        tileTargetDpr: 1.5,
+        jobGen: '1:0:0:0'
+      }),
+      true
+    );
+    assert.equal(
+      shouldScheduleCompositorWorkerJob(tracker, page, {
+        pageRev: 1,
+        inkDark: false,
+        tileTargetDpr: 1.5,
+        jobGen: '1:0:0:0'
+      }),
+      false
+    );
+    assert.equal(
+      shouldScheduleCompositorWorkerJob(tracker, page, {
+        pageRev: 2,
+        inkDark: false,
+        tileTargetDpr: 1.5,
+        jobGen: '1:0:0:0'
+      }),
+      true
+    );
+  });
+});

@@ -9,10 +9,63 @@
  */
 
 import { state, viewport } from '../../shared/core/state.js';
-import {
-  computePageRectAtIndex,
-  computeVisiblePageIndicesFromLayout
-} from './page-pool-helpers.js';
+
+export function computePageRectAtIndex(index, {
+  originLeft = 0,
+  originTop = 0,
+  stepY = 0,
+  width = 0,
+  height = 0
+} = {}) {
+  const top = originTop + index * stepY;
+  return {
+    left: originLeft,
+    top,
+    right: originLeft + width,
+    bottom: top + height,
+    width,
+    height
+  };
+}
+
+export function computeVisiblePageIndicesFromLayout({
+  totalPages = 0,
+  vpRect = null,
+  originLeft = 0,
+  originTop = 0,
+  stepY = 0,
+  pageWidth = 0,
+  pageHeight = 0
+} = {}) {
+  if (!(totalPages > 0) || !vpRect || !(pageWidth > 0) || !(pageHeight > 0)) {
+    return { firstIndex: 0, lastIndex: -1, visibleIndices: [] };
+  }
+  if (originLeft + pageWidth < vpRect.left || originLeft > vpRect.right) {
+    return { firstIndex: 0, lastIndex: -1, visibleIndices: [] };
+  }
+  if (totalPages === 1 || !(stepY > 0)) {
+    const top0 = originTop;
+    const bot0 = originTop + pageHeight;
+    if (bot0 < vpRect.top || top0 > vpRect.bottom) {
+      return { firstIndex: 0, lastIndex: -1, visibleIndices: [] };
+    }
+    return { firstIndex: 0, lastIndex: 0, visibleIndices: [0] };
+  }
+
+  const rawFirst = Math.ceil((vpRect.top - originTop - pageHeight) / stepY);
+  const rawLast = Math.floor((vpRect.bottom - originTop) / stepY);
+  const firstIndex = Math.max(0, rawFirst);
+  const lastIndex = Math.min(totalPages - 1, rawLast);
+  if (lastIndex < firstIndex) {
+    return { firstIndex: 0, lastIndex: -1, visibleIndices: [] };
+  }
+
+  const visibleIndices = [];
+  for (let i = firstIndex; i <= lastIndex; i++) {
+    visibleIndices.push(i);
+  }
+  return { firstIndex, lastIndex, visibleIndices };
+}
 
 let _layoutCache = null;
 

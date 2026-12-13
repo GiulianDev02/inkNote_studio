@@ -85,3 +85,49 @@ export async function canvasSurfaceToPngBytes(canvas) {
   }
   throw new Error('Export PNG non supportato su questa superficie canvas');
 }
+
+export const THUMBNAIL_WEBP_QUALITY = 0.84;
+
+/**
+ * Codifica una superficie `OffscreenCanvas` o `HTMLCanvasElement` in Blob WebP
+ * (`quality = 0.84`), con fallback sicuro a PNG se WebP non è supportato.
+ *
+ * @param {OffscreenCanvas|HTMLCanvasElement} canvas
+ * @param {number} [quality=0.84]
+ * @returns {Promise<Blob|null>}
+ */
+export async function canvasSurfaceToWebpBlob(canvas, quality = THUMBNAIL_WEBP_QUALITY) {
+  if (!canvas) return null;
+  const q = Number.isFinite(quality) ? Math.max(0.1, Math.min(1, quality)) : THUMBNAIL_WEBP_QUALITY;
+
+  if (typeof canvas.convertToBlob === 'function') {
+    const tryConvert = async (type) => {
+      try {
+        const blob = await canvas.convertToBlob({ type, quality: q });
+        return blob && blob.size > 0 ? blob : null;
+      } catch {
+        return null;
+      }
+    };
+    const webp = await tryConvert('image/webp');
+    if (webp) return webp;
+    return await tryConvert('image/png');
+  }
+
+  if (typeof canvas.toBlob === 'function') {
+    const tryToBlob = (type) => new Promise((resolve) => {
+      try {
+        canvas.toBlob((blob) => {
+          resolve(blob && blob.size > 0 ? blob : null);
+        }, type, q);
+      } catch {
+        resolve(null);
+      }
+    });
+    const webp = await tryToBlob('image/webp');
+    if (webp) return webp;
+    return await tryToBlob('image/png');
+  }
+
+  return null;
+}

@@ -19,25 +19,25 @@ import { createOpenGuard } from './open-guard.js';
 import {
   countPageWorkUnits,
   shouldYieldPageBatch,
-  getPoolRenderOrder,
   formatNotebookOpeningTitle
 } from './open-loader-plan.js';
 import { packStrokes, unpackStrokes } from '../../shared/persistence/serialization.js';
 import { repairLoadedNotebook } from '../../shared/persistence/notebook-repair.js';
 import { showProgressDialog } from '../../shared/ui-components/progress-dialog.js';
 import {
-  createNewPageDOM, scheduleResolutionRefresh, scheduleVisibleSlotEnsure,
+  createNewPageDOM,
   updateActivePageFromViewport, installViewportResizeObserver,
-  refreshCanvasResolution, centerViewport, cancelPendingPageTimers,
+  centerViewport, cancelPendingPageTimers,
   getViewportDockClearance
 } from './pages.js';
 import { invalidateStrokeRect } from '../tools/pointer-utils.js';
-import { pagePool } from './page-pool.js';
-import { overviewCompositor } from './overview-compositor.js';
+import { viewportCompositor } from './viewport-compositor.js';
 import { invalidatePageLayoutCache } from './page-layout-geometry.js';
 import { clearTileCache } from '../ink-engine/tile-cache.js';
 import { releaseHighlighterLayerSurface } from '../render/highlighter-layer.js';
 import { releaseStrokeScratchSurface } from '../render/ink-ribbon.js';
+import { releasePencilGrainCaches } from '../render/pencil-grain.js';
+import { disposeViewportLiveCanvas } from '../render/canvas-overlay.js';
 import { disposeSharedPredictionCanvas } from '../render/prediction.js';
 import { releaseRenderWorkerMemory } from '../render/render-worker-client.js';
 import {
@@ -127,9 +127,7 @@ function _scheduleSelectionMenuReposition() {
 
 export function initEditorHandlers() {
   setViewportChangeHandler(() => {
-    scheduleVisibleSlotEnsure();
     if (!viewport.isPinching) {
-      scheduleResolutionRefresh();
       updateActivePageFromViewport();
     }
     if (hasLassoSelection() || isPinnedPasteMode() || (state.selectedTextBoxId && !state.editingTextBoxId)) {
@@ -155,12 +153,13 @@ function _resetEditorWorkspace({ keepNotebook = false } = {}) {
   cancelPendingPageTimers();
   abortCurrentDrawing();
   clearSelection({ dismissPinnedPaste: true });
-  overviewCompositor.reset();
-  pagePool.reset();
+  viewportCompositor.reset();
+  disposeViewportLiveCanvas();
   invalidatePageLayoutCache();
   clearTileCache();
   releaseHighlighterLayerSurface();
   releaseStrokeScratchSurface();
+  releasePencilGrainCaches();
   disposeSharedPredictionCanvas();
   releaseRenderWorkerMemory();
   const container = document.getElementById('canvasContainer');
@@ -348,7 +347,9 @@ export async function openNotebook(id) {
     state.bgPattern = nb.pattern || 'ruled';
     applyToolbarControlsToUI();
 
-    pagePool.reset();
+    viewportCompositor.reset();
+    disposeViewportLiveCanvas();
+    releasePencilGrainCaches();
     clearTileCache();
     releaseRenderWorkerMemory();
 
@@ -403,11 +404,10 @@ export async function openNotebook(id) {
     const targetIndex = Math.min(rawLastPage, state.pages.length - 1);
     state.activePageIndex = Math.max(0, targetIndex);
 
-    const renderOrder = getPoolRenderOrder(state.activePageIndex, state.pages.length, 2);
     if (_activeOpenDialog) {
       _activeOpenDialog.update({
         done: 0,
-        total: renderOrder.length,
+        total: 1,
         label: 'Rendering iniziale...'
       });
     }
@@ -418,7 +418,7 @@ export async function openNotebook(id) {
     }));
 
     // Cede un frame affinché il browser dipinga il loader sopra l'editor
-    // prima del rendering ad alta densità dei canvas delle pagine.
+    // prima della preparazione e composizione del viewport.
     await _yieldToPaint();
     if (!_openGuard.isCurrent(myToken)) return;
 
@@ -436,26 +436,18 @@ export async function openNotebook(id) {
       viewport.x = c.x;
       viewport.y = c.y;
       applyTransform(false);
-
-      for (let step = 0; step < renderOrder.length; step++) {
-        if (!_openGuard.isCurrent(myToken)) return;
-        pagePool.forceAssign(renderOrder[step], { forceRedraw: true });
-        if (_activeOpenDialog) {
-          _activeOpenDialog.update({
-            done: step + 1,
-            total: renderOrder.length,
-            label: 'Rendering pagine'
-          });
-        }
-        if (step < renderOrder.length - 1) {
-          await _yieldToUI();
-        }
-      }
-      if (!_openGuard.isCurrent(myToken)) return;
-      pagePool.updateAround(state.activePageIndex, false);
     } else {
       centerViewport();
-      refreshCanvasResolution(true);
+    }
+
+    await viewportCompositor.ensureVisiblePagesPrepared();
+    if (!_openGuard.isCurrent(myToken)) return;
+    if (_activeOpenDialog) {
+      _activeOpenDialog.update({
+        done: 1,
+        total: 1,
+        label: 'Rendering pagine'
+      });
     }
 
     if (!_openGuard.isCurrent(myToken)) return;

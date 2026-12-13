@@ -15,8 +15,6 @@ import { SHAPE_CAPABLE_TOOLS, isPaperDark, getStrokeBaseSize } from '../render/c
 import { emit } from '../../shared/core/events.js';
 import { showToast } from '../../shared/ui-components/toast.js';
 import {
-  drawDotOnly,
-  renderFullStroke,
   renderStrokeDot,
   getStrokeSmoothness,
   invalidateStrokeLiveWidths,
@@ -27,18 +25,16 @@ import {
   markOverlayDirty,
   shouldRebaseAfterInitialDot,
   trackOverlayDirtyPoints,
-  clearCommittedStrokeOverlay
+  clearCommittedStrokeOverlay,
+  beginViewportLivePageTransform,
+  endViewportLivePageTransform,
+  applyLiveOverlayStrokeStyles,
+  resetLiveOverlayStrokeStyles
 } from '../render/canvas-overlay.js';
-import {
-  redrawPageCanvas,
-  redrawSingleStrokeDirtyRect,
-  renderStrokeOntoHdRegion
-} from '../render/render.js';
+import { viewportCompositor } from '../editor/viewport-compositor.js';
 import {
   getStrokeBBox,
-  bboxesOverlap,
   mergeDirtyBBox,
-  getTextBoxAABB,
   invalidateStrokePacked,
   invalidateStrokeBBox,
   setNonEnumerable,
@@ -48,15 +44,11 @@ import {
 } from '../render/stroke-geometry.js';
 import { invalidatePageTiles, invalidateTilesForStroke } from '../ink-engine/tile-cache.js';
 import { stampStrokeOntoCachedTiles } from '../ink-engine/tile-renderer.js';
-import { doesDirtyRectOverlapOtherStrokes, invalidateSpatialIndex } from '../ink-engine/spatial-index.js';
+import { invalidateSpatialIndex } from '../ink-engine/spatial-index.js';
 import {
   isSmoothWorkerAvailable,
-  isTileWorkerAvailable,
-  schedulePostSmoothStrokeInWorker,
-  schedulePageTilesInWorker
+  schedulePostSmoothStrokeInWorker
 } from '../render/render-worker-client.js';
-import { acquireHdLiveSurface } from '../render/hd-zoom.js';
-import { isPointInsideHdRegion } from '../render/hd-zoom-helpers.js';
 import { renderPendingShapeOnOverlay } from './shapes/shape-preview.js';
 import {
   clearPredictions,
@@ -101,6 +93,7 @@ import { scheduleSave } from '../../shared/persistence/autosave.js';
 import {
   getCanvasCoords,
   getCanvasRect,
+  getPageSurfaceElement,
   screenPointToPage,
   pagePointToScreen,
   resetLastValidPenPressure,
@@ -141,35 +134,6 @@ function _ensureStrokePressureContext(stroke, preloadedParams = null, preloadedC
     setNonEnumerable(stroke, '_pressureNormCtx', resolved);
   }
   return resolved;
-}
-
-function _doesDirtyRectOverlapOtherContent(pageData, targetStroke, dirtyRect) {
-  if (!pageData || !dirtyRect) return false;
-  if (state.scribbleMode && Array.isArray(state.scribbleTargets) && state.scribbleTargets.length > 0) {
-    return true;
-  }
-  if (Array.isArray(state.selectedStrokes) && state.selectedStrokes.length > 0) {
-    return true;
-  }
-  if (doesDirtyRectOverlapOtherStrokes(pageData, targetStroke, dirtyRect)) {
-    return true;
-  }
-  const textBoxes = pageData.textBoxes;
-  if (Array.isArray(textBoxes) && textBoxes.length > 0) {
-    for (let i = 0; i < textBoxes.length; i++) {
-      const tb = textBoxes[i];
-      if (!tb) continue;
-      if (tb.id === state.editingTextBoxId || tb.id === state._draggingTextBoxId) continue;
-      const w = Math.max(80, tb.width || 240);
-      const hEst = Math.max(48, tb.height || (tb._layoutCache && tb._layoutCache.height) || 400);
-      const aabb = getTextBoxAABB({ ...tb, width: w, height: hEst });
-      const tbBox = aabb
-        ? { minX: aabb.minX - 8, maxX: aabb.maxX + 8, minY: aabb.minY - 8, maxY: aabb.maxY + 12 }
-        : { minX: tb.x - 8, maxX: tb.x + w + 8, minY: tb.y - 8, maxY: tb.y + hEst + 12 };
-      if (bboxesOverlap(tbBox, dirtyRect, 0)) return true;
-    }
-  }
-  return false;
 }
 
 function _didPostSmoothChangePoints(origPts, smoothedPts, eps = 0.02) {
@@ -219,7 +183,8 @@ export function beginInkStroke(point, pageData = null, rawEvent = null) {
   const startCaps = getPenCapabilities();
   const startPipelineCfg = getInkPipelineConfig();
   const coordSpace = startPipelineCfg.decoupleZoom !== false ? 'screen' : 'page';
-  const rect = pageData?.canvas ? getCanvasRect(pageData.canvas) : null;
+  const surfaceEl = getPageSurfaceElement(pageData);
+  const rect = surfaceEl ? getCanvasRect(surfaceEl) : null;
   const captureScale = viewport.scale || 1.0;
   const rawWidthScale = state.settings?.screenConstantWidth
     ? Math.round((1 / Math.max(0.25, captureScale)) * 10000) / 10000
@@ -334,7 +299,7 @@ export function beginInkStroke(point, pageData = null, rawEvent = null) {
   setNonEnumerable(state.currentStroke, '_rawPredRing', rawPredRing);
   const startPressureCtx = _ensureStrokePressureContext(state.currentStroke, startInkParams, startCaps);
 
-  const presentationArea = pageData ? (pageData.canvas || pageData.wrapper) : null;
+  const presentationArea = surfaceEl;
   const delegatedWanted = Boolean(
     pageData &&
     point.pointerType === 'pen' &&
@@ -372,7 +337,7 @@ export function beginInkStroke(point, pageData = null, rawEvent = null) {
     const seed = state.currentStroke._hoverPredSeed;
     if (seed && seed.length >= 2 &&
         !(state.lazyString && shouldSuspendPredictionForLazyString(state.stabilization, viewport.scale, state.platform?.family))) {
-      const predRect = rect || getCanvasRect(pageData.canvas);
+      const predRect = rect || (surfaceEl ? getCanvasRect(surfaceEl) : null);
       drawPredictions(pageData, [], predRect, [], {
         profile: startProfile,
         caps: startCaps,
@@ -384,52 +349,40 @@ export function beginInkStroke(point, pageData = null, rawEvent = null) {
     }
   }
 
-  if (pageData && pageData.overlayCtx) {
+  if (pageData && surfaceEl) {
     const stroke = state.currentStroke;
     const opacity = stroke.opacity != null ? stroke.opacity : 1.0;
     const isCumulHl = stroke.tool === 'highlighter' && !!stroke.cumulativeOverlap;
     const inkDark = isPaperDark(state.isDarkMode, state.paperColor);
-    const hdLive = (pageData._hdCtx && pageData._hdRegion && isPointInsideHdRegion(point, pageData._hdRegion, -2))
-      ? acquireHdLiveSurface(pageData)
-      : null;
-
-    if (hdLive && hdLive.ctx && hdLive.canvas) {
-      stroke._useHdLive = true;
-      hdLive.canvas.style.opacity = (!isCumulHl && opacity < 1.0) ? String(opacity) : '';
-      hdLive.canvas.style.mixBlendMode = stroke.tool === 'highlighter'
-        ? (state.isDarkMode ? 'screen' : 'multiply')
-        : '';
-      renderStrokeDot(hdLive.ctx, hdLive.region.dpr, stroke, inkDark, {
-        applyHighlighterComposite: isCumulHl,
-        applyOpacity: isCumulHl,
-        offsetX: hdLive.region.x,
-        offsetY: hdLive.region.y
-      });
-      trackOverlayDirtyPoints(stroke, stroke.points, { target: 'hd' });
-    } else {
-      stroke._useHdLive = false;
-      const oc = pageData.overlayCanvas;
-      if (oc) {
-        oc.style.opacity = (!isCumulHl && opacity < 1.0) ? String(opacity) : '';
-        oc.style.mixBlendMode = stroke.tool === 'highlighter'
-          ? (state.isDarkMode ? 'screen' : 'multiply')
-          : '';
+    const tx = beginViewportLivePageTransform(pageData);
+    if (tx && tx.ctx) {
+      try {
+        applyLiveOverlayStrokeStyles({
+          opacity: (!isCumulHl && opacity < 1.0) ? opacity : 1,
+          blendMode: stroke.tool === 'highlighter'
+            ? (inkDark ? 'screen' : 'multiply')
+            : ''
+        });
+        renderStrokeDot(tx.ctx, tx.effectiveDpr || 1, stroke, inkDark, {
+          applyHighlighterComposite: isCumulHl,
+          applyOpacity: isCumulHl,
+          preserveTransform: true
+        });
+        markOverlayDirty(pageData);
+        trackOverlayDirtyPoints(stroke, stroke.points);
+      } finally {
+        endViewportLivePageTransform(tx);
       }
-      const overlayDpr = pageData.overlayDpr || pageData.dpr || 1;
-      renderStrokeDot(pageData.overlayCtx, overlayDpr, stroke, inkDark, {
-        applyHighlighterComposite: isCumulHl,
-        applyOpacity: isCumulHl
-      });
-      markOverlayDirty(pageData);
-      trackOverlayDirtyPoints(stroke, stroke.points, { target: 'overlay' });
     }
     stroke._needsOverlayRebase = shouldRebaseAfterInitialDot(stroke);
   }
 }
 
 export function moveInkStroke(pageData, e) {
+  const surfaceEl = getPageSurfaceElement(pageData);
+  if (!surfaceEl) return;
   if (state.pendingShape) {
-    const rawPoint = getCanvasCoords(e, pageData.canvas);
+    const rawPoint = getCanvasCoords(e, surfaceEl);
     const ps = state.pendingShape;
     if (Array.isArray(ps.basePoints) && ps.center && ps.holdAnchor) {
       const dragDeadzone = 10 / Math.max(0.25, viewport.scale);
@@ -475,12 +428,12 @@ export function moveInkStroke(pageData, e) {
   const cachedPressureCtx = _ensureStrokePressureContext(stroke, null, cachedCaps);
 
   const coordSpace = stroke._coordSpace === 'screen' ? 'screen' : 'page';
-  const rect = getCanvasRect(pageData.canvas);
+  const rect = getCanvasRect(surfaceEl);
   const rawRing = stroke._rawPredRing || null;
   const isScreenSpace = coordSpace === 'screen';
 
   // STAGE 1: cattura coalesced puramente sincrona nel buffer rAF (zero dedup o filtri su pointermove)
-  const queuedCount = capturePointerEventBatchToBuffer(e, pageData.canvas, {
+  const queuedCount = capturePointerEventBatchToBuffer(e, surfaceEl, {
     fallbackPointerType: e.pointerType,
     pressureCtx: cachedPressureCtx,
     coordSpace,
@@ -500,7 +453,7 @@ export function moveInkStroke(pageData, e) {
 
   if (e.pointerType === 'pen' && !state.scribbleMode) {
     const pipelineCfg = getInkPipelineConfig();
-    const presentationArea = pageData.canvas || pageData.wrapper;
+    const presentationArea = surfaceEl;
     const delegatedWanted = state.settings?.delegatedInk === true && shouldUseDelegatedInk({
       enabled: true,
       tool: stroke.tool,
@@ -570,7 +523,8 @@ export function moveInkStroke(pageData, e) {
 export function endInkStroke(pageData) {
   clearLineHoldTimer();
 
-  if (!pageData || !pageData.canvas) {
+  const surfaceEl = getPageSurfaceElement(pageData);
+  if (!surfaceEl) {
     state.currentStroke = null;
     return 'aborted';
   }
@@ -615,7 +569,7 @@ export function endInkStroke(pageData) {
     });
     if (flushedPts.length > 0) {
       const rect = isScreenSpace
-        ? (pageData?.canvas ? getCanvasRect(pageData.canvas) : (stroke._coordRect || null))
+        ? (surfaceEl ? getCanvasRect(surfaceEl) : (stroke._coordRect || null))
         : null;
       for (let i = 0; i < flushedPts.length; i++) {
         pts.push(isScreenSpace ? screenPointToPage(flushedPts[i], rect, {}) : flushedPts[i]);
@@ -678,8 +632,9 @@ export function endInkStroke(pageData) {
     stroke.tool !== 'highlighter';
 
   pageData.strokes.push(stroke);
+  let stampRes = null;
   if (canStampDirectly) {
-    stampStrokeOntoCachedTiles(pageData, stroke, {
+    stampRes = stampStrokeOntoCachedTiles(pageData, stroke, {
       inkDark: prewarmInkDark,
       perfTier
     });
@@ -690,10 +645,14 @@ export function endInkStroke(pageData) {
     pageData.strokes.push(extraStrokes[i]);
     invalidateTilesForStroke(pageData, extraStrokes[i]);
   }
-  _renderFinalStroke(pageData, stroke, snapped);
-  for (let i = 0; i < extraStrokes.length; i++) {
-    _renderFinalStroke(pageData, extraStrokes[i], true);
-  }
+
+  resetLiveOverlayStrokeStyles();
+  viewportCompositor.renderNow({
+    pageData,
+    allowSyncTransient: true,
+    skipWorkerSchedule: true
+  });
+
   if (!state.pendingShape && !(state.selectedStrokes && state.selectedStrokes.length > 0)) {
     clearCommittedStrokeOverlay(pageData, stroke, extraStrokes);
   }
@@ -704,16 +663,6 @@ export function endInkStroke(pageData) {
   state.currentStroke = null;
 
   _flushDeferredSmoothRepaints(pageData);
-
-  const scheduleTileRebuild = (targetInkDark) => {
-    const hd = pageData._hdRegion;
-    schedulePageTilesInWorker(pageData, {
-      visibleRect: hd || null,
-      includePrefetchRing: true,
-      inkDark: targetInkDark,
-      delayMs: 550
-    });
-  };
 
   if (shouldOffloadSmooth) {
     const origLen = pts.length;
@@ -748,13 +697,14 @@ export function endInkStroke(pageData) {
         } else {
           invalidateTilesForStroke(pageData, stroke);
         }
-        if (dirtyRect && pageData.ctx && pageData.canvas) {
+        if (dirtyRect && getPageSurfaceElement(pageData)) {
           _applyOrDeferSmoothRepaint(pageData, stroke, dirtyRect);
         }
+      } else {
+        viewportCompositor.scheduleDeferredWorkerRefresh(pageData, 550);
       }
       scheduleSave({ pageId: pageData.pageId });
       coalescePostBakeHistory(pageData.pageId);
-      scheduleTileRebuild(isPaperDark(state.isDarkMode, state.paperColor));
     }).catch(() => {
       setNonEnumerable(stroke, '_postSmoothPending', false);
       if (pageData && Array.isArray(pageData.strokes) && pageData.strokes.includes(stroke)) {
@@ -776,23 +726,22 @@ export function endInkStroke(pageData) {
             coalescePostBakeHistory(pageData.pageId);
           }
         }
-        scheduleTileRebuild(isPaperDark(state.isDarkMode, state.paperColor));
+        viewportCompositor.scheduleDeferredWorkerRefresh(pageData, 550);
       }
     });
-  } else {
-    scheduleTileRebuild(prewarmInkDark);
+  } else if (!stampRes || stampRes.patched === 0 || stampRes.invalidated > 0) {
+    viewportCompositor.scheduleDeferredWorkerRefresh(pageData, 550);
   }
 
   return 'ink';
 }
 
-function _runSmoothRepaint(pageData, stroke, dirtyRect) {
-  if (!pageData || !pageData.ctx || !pageData.canvas) return;
-  if (_doesDirtyRectOverlapOtherContent(pageData, stroke, dirtyRect)) {
-    redrawPageCanvas(pageData, state.isDarkMode, { dirtyRect, skipCacheBuild: isTileWorkerAvailable() });
-  } else {
-    redrawSingleStrokeDirtyRect(pageData, stroke, dirtyRect, state.isDarkMode);
-  }
+function _runSmoothRepaint(pageData, _stroke, dirtyRect) {
+  if (!getPageSurfaceElement(pageData)) return;
+  viewportCompositor.invalidateAndRender(pageData, dirtyRect || null, {
+    allowSyncTransient: true,
+    delayWorkerMs: 550
+  });
 }
 
 function _flushDeferredSmoothRepaints(pageData) {
@@ -820,41 +769,4 @@ function _applyOrDeferSmoothRepaint(pageData, stroke, dirtyRect) {
     return;
   }
   _runSmoothRepaint(pageData, stroke, dirtyRect);
-}
-
-function _renderFinalStroke(pageData, stroke, _snapped) {
-  if (pageData.overlayCanvas) {
-    pageData.overlayCanvas.style.opacity = '';
-    pageData.overlayCanvas.style.mixBlendMode = '';
-  }
-
-  const inkDark = isPaperDark(state.isDarkMode, state.paperColor);
-
-  if (stroke.tool === 'highlighter' && pageData.ctx && pageData.canvas) {
-    const pad = Math.max(28, Math.ceil(getStrokeBaseSize(stroke) * 4 + 14));
-    const dirtyRect = getStrokeBBox(stroke, pad);
-    if (dirtyRect && _doesDirtyRectOverlapOtherContent(pageData, stroke, dirtyRect)) {
-      redrawPageCanvas(pageData, state.isDarkMode, { dirtyRect, skipCacheBuild: isTileWorkerAvailable() });
-      return;
-    }
-  }
-
-  // Disegno diretto sul canvas principale in un'unica passata immediata
-  // (popola anche _renderVectorsCache riusabile sul layer HD); la rasterizzazione
-  // asincrona delle tile avviene in background su render.worker.js dopo pointerup.
-  const pctx = pageData.ctx;
-  const dpr = pageData.dpr || 1;
-  if (pctx) {
-    pctx.save();
-    pctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    if (stroke.points.length === 1) {
-      drawDotOnly(pageData, stroke);
-    } else {
-      renderFullStroke(pctx, stroke, inkDark);
-    }
-    pctx.restore();
-  }
-  if (pageData._hdCtx && pageData._hdRegion) {
-    renderStrokeOntoHdRegion(pageData, stroke, state.isDarkMode);
-  }
 }

@@ -15,8 +15,11 @@
 
 import { state, viewport } from '../../shared/core/state.js';
 import { PAGE_WIDTH, PAGE_HEIGHT, getEffectiveColor, isPaperDark } from '../render/canvas-helpers.js';
-import { redrawPageCanvas } from '../render/render.js';
-import { clearOverlay } from '../render/canvas-overlay.js';
+import { viewportCompositor } from '../editor/viewport-compositor.js';
+import {
+  clearOverlay,
+  registerLiveSurfaceRedrawCallback
+} from '../render/canvas-overlay.js';
 import { getDefaultCanvasCursorForTool } from './pen-cursor-helpers.js';
 import {
   TEXT_FONTS, TEXT_LINE_HEIGHT_MULT, TEXT_PAD_X, TEXT_PAD_Y,
@@ -28,13 +31,18 @@ import {
   isPointInRotatedTextBox,
   getTextBoxAABB
 } from '../render/stroke-geometry.js';
-import { getCanvasCoords, getCanvasRect, isPenEraser, setCanvasCursor } from './pointer-utils.js';
+import {
+  getCanvasCoords,
+  getCanvasRect,
+  getPageSurfaceElement,
+  isPenEraser,
+  setCanvasCursor
+} from './pointer-utils.js';
 import { DEFAULT_BOX_WIDTH, MIN_BOX_WIDTH, generateTextBoxId } from './text-helpers.js';
 import { updateToolbarSettings } from '../toolbar/toolbar-settings.js';
 import { pushHistory } from '../history/history.js';
 import { scheduleSave } from '../../shared/persistence/autosave.js';
 import { markPageDirty } from '../../shared/persistence/session.js';
-import { pagePool } from '../editor/page-pool.js';
 import {
   computeAnchoredPosition,
   getVisualViewportRect,
@@ -91,11 +99,16 @@ function _findBoxById(boxId) {
   return null;
 }
 
-let _sharedTextMeasureCtx = null;
-function _measureCanvasCtx(pageData) {
-  if (pageData && (pageData.ctx || pageData.overlayCtx)) {
-    return pageData.ctx || pageData.overlayCtx;
+registerLiveSurfaceRedrawCallback('text', () => {
+  if (!state.selectedTextBoxId || state.editingTextBoxId || state._draggingTextBoxId) return;
+  const found = _findBoxById(state.selectedTextBoxId);
+  if (found?.pageData && found?.textBox) {
+    drawTextBoxSelectionOnOverlay(found.pageData, found.textBox);
   }
+});
+
+let _sharedTextMeasureCtx = null;
+function _measureCanvasCtx() {
   if (!_sharedTextMeasureCtx && typeof document !== 'undefined') {
     const c = document.createElement('canvas');
     c.width = 1;
@@ -174,7 +187,8 @@ export function hitTestTextBoxHandle(pageData, tb, point) {
 }
 
 export function updateCursorForText(e, pageData) {
-  if (!pageData || !pageData.canvas) return;
+  const surfaceEl = getPageSurfaceElement(pageData);
+  if (!surfaceEl) return;
   if (state._penEraserActive || isPenEraser(e)) {
     setCanvasCursor(pageData, 'none');
     return;
@@ -191,7 +205,7 @@ export function updateCursorForText(e, pageData) {
     return;
   }
 
-  const rect = getCanvasRect(pageData.canvas);
+  const rect = getCanvasRect(surfaceEl);
   const point = {
     x: (e.clientX - rect.left) * (PAGE_WIDTH / rect.width),
     y: (e.clientY - rect.top) * (PAGE_HEIGHT / rect.height)
@@ -226,9 +240,10 @@ export function canStartTextDragOnTouch(e) {
   if (!state.selectedTextBoxId || state.editingTextBoxId) return false;
 
   const found = _findBoxById(state.selectedTextBoxId);
-  if (!found || !found.pageData || !found.pageData.canvas) return false;
+  const surfaceEl = getPageSurfaceElement(found?.pageData);
+  if (!surfaceEl) return false;
 
-  const point = getCanvasCoords(e, found.pageData.canvas);
+  const point = getCanvasCoords(e, surfaceEl);
   if (hitTestTextBoxHandle(found.pageData, found.textBox, point)) return true;
 
   const ctx = _measureCanvasCtx(found.pageData);
@@ -295,12 +310,13 @@ function _hideSelectionMenu() {
 export function updateTextSelectionMenuPosition() {
   if (!_selectionMenuEl || !_textMenuActive || state.editingTextBoxId || !state.selectedTextBoxId) return;
   const found = _findBoxById(state.selectedTextBoxId);
-  if (!found || !found.pageData || !found.pageData.canvas) {
+  const surfaceEl = getPageSurfaceElement(found?.pageData);
+  if (!surfaceEl) {
     if (_selectionMenuEl) _selectionMenuEl.classList.add('hidden');
     return;
   }
   const tb = found.textBox;
-  const rect = getCanvasRect(found.pageData.canvas);
+  const rect = getCanvasRect(surfaceEl);
   if (!rect || rect.width <= 0) return;
   const scaleRatio = rect.width / PAGE_WIDTH;
   const w = Math.max(MIN_BOX_WIDTH, tb.width || DEFAULT_BOX_WIDTH);
@@ -517,7 +533,6 @@ function _captureInitialEditState(tb) {
 
 function _openEditorForBox(pageData, tb, { selectAll = false } = {}) {
   if (!pageData || !pageData.wrapper || !tb) return;
-  if (!pageData.canvas) pagePool.forceAssign(pageData.index);
 
   _ensureEditorDOM();
   _hideSelectionMenu();
@@ -527,7 +542,7 @@ function _openEditorForBox(pageData, tb, { selectAll = false } = {}) {
   state.editingTextBoxId = tb.id;
 
   clearOverlay(pageData);
-  if (pageData.canvas) redrawPageCanvas(pageData);
+  viewportCompositor.renderNow({ pageData });
 
   _editorTextarea.value = tb.text || '';
   if (_editorWrap.parentElement !== pageData.wrapper) {
@@ -594,9 +609,9 @@ export function commitActiveTextBox({ deselect = false } = {}) {
   if (isEmpty) {
     pageData.textBoxes = (pageData.textBoxes || []).filter(b => b && b.id !== textBox.id);
     if (state.selectedTextBoxId === textBox.id) state.selectedTextBoxId = null;
-    if (pageData.canvas) {
+    if (getPageSurfaceElement(pageData)) {
       clearOverlay(pageData);
-      redrawPageCanvas(pageData);
+      viewportCompositor.renderNow({ pageData });
     }
     _hideSelectionMenu();
     if (!textBox._isNewDraft) {
@@ -626,8 +641,8 @@ export function commitActiveTextBox({ deselect = false } = {}) {
     state.selectedTextBoxId = textBox.id;
   }
 
-  if (pageData.canvas) {
-    redrawPageCanvas(pageData);
+  if (getPageSurfaceElement(pageData)) {
+    viewportCompositor.renderNow({ pageData });
     if (!deselect && state.selectedTextBoxId === textBox.id) {
       drawTextBoxSelectionOnOverlay(pageData, textBox);
       _showSelectionMenu();
@@ -661,12 +676,12 @@ export function clearTextBoxSelection() {
 
   if (prevId) {
     const found = _findBoxById(prevId);
-    if (found && found.pageData && found.pageData.canvas) {
+    if (found && getPageSurfaceElement(found.pageData)) {
       clearOverlay(found.pageData);
-      found.pageData.canvas.style.cursor = getDefaultCanvasCursorForTool(state.activeTool, {
+      setCanvasCursor(found.pageData, getDefaultCanvasCursorForTool(state.activeTool, {
         penEraserActive: !!state._penEraserActive,
         showPenCursor: state.settings?.showPenCursor !== false
-      });
+      }));
     }
     _notifyTextSelectionChanged();
   }
@@ -717,9 +732,9 @@ export function deleteSelectedTextBox() {
   const { pageData, textBox } = found;
   pageData.textBoxes = (pageData.textBoxes || []).filter(b => b && b.id !== textBox.id);
 
-  if (pageData.canvas) {
+  if (getPageSurfaceElement(pageData)) {
     clearOverlay(pageData);
-    redrawPageCanvas(pageData);
+    viewportCompositor.renderNow({ pageData });
   }
 
   if (!textBox._isNewDraft) {
@@ -733,7 +748,6 @@ export function deleteSelectedTextBox() {
 
 export function createTextBoxAt(pageData, point) {
   if (!pageData) return null;
-  if (!pageData.canvas) pagePool.forceAssign(pageData.index);
   if (!Array.isArray(pageData.textBoxes)) pageData.textBoxes = [];
 
   if (state.editingTextBoxId) {
@@ -787,8 +801,8 @@ export function applyTextStylePatch(patch) {
       const ctx = _measureCanvasCtx(pageData);
       layoutTextBox(ctx, textBox);
       _clampBoxToPage(textBox);
-      if (pageData.canvas) {
-        redrawPageCanvas(pageData);
+      if (getPageSurfaceElement(pageData)) {
+        viewportCompositor.renderNow({ pageData });
         drawTextBoxSelectionOnOverlay(pageData, textBox);
         updateTextSelectionMenuPosition();
       }
@@ -827,7 +841,7 @@ function _selectBox(pageData, tb) {
   }
   state.activePageIndex = pageData.index;
   state.selectedTextBoxId = tb.id;
-  if (pageData.canvas) {
+  if (getPageSurfaceElement(pageData)) {
     drawTextBoxSelectionOnOverlay(pageData, tb);
   }
   _showSelectionMenu();
@@ -856,7 +870,7 @@ export function beginTextPointer(pageData, point) {
         };
         _hasMoved = false;
         state.isDrawing = true;
-        if (pageData.canvas) pageData.canvas.style.cursor = 'ew-resize';
+        setCanvasCursor(pageData, 'ew-resize');
         return;
       }
     }
@@ -923,9 +937,10 @@ export function beginTextPointer(pageData, point) {
 export function moveTextPointer(pageData, e) {
   if (!_interactionMode || !_interactionBox || !_startPoint || !_origBox) return;
   const targetPage = _interactionPage || pageData;
-  if (!targetPage || !targetPage.canvas) return;
+  const surfaceEl = getPageSurfaceElement(targetPage);
+  if (!surfaceEl) return;
 
-  const pt = getCanvasCoords(e, targetPage.canvas);
+  const pt = getCanvasCoords(e, surfaceEl);
   const dx = pt.x - _startPoint.x;
   const dy = pt.y - _startPoint.y;
 
@@ -935,20 +950,20 @@ export function moveTextPointer(pageData, e) {
     _hasMoved = true;
     state._draggingTextBoxId = _interactionBox.id;
     _hideSelectionMenu();
-    redrawPageCanvas(targetPage);
+    viewportCompositor.renderNow({ pageData: targetPage });
   }
 
   const tb = _interactionBox;
   const angle = _origBox.angle || 0;
   if (_interactionMode === 'drag') {
-    targetPage.canvas.style.cursor = 'grabbing';
+    setCanvasCursor(targetPage, 'grabbing');
     tb.x = Math.round(_origBox.x + dx);
     tb.y = Math.round(_origBox.y + dy);
     _clampBoxToPage(tb);
     tb.x = Math.round(tb.x);
     tb.y = Math.round(tb.y);
   } else if (_interactionMode === 'resize-e' || _interactionMode === 'resize-w') {
-    targetPage.canvas.style.cursor = 'ew-resize';
+    setCanvasCursor(targetPage, 'ew-resize');
     const cos = Math.cos(angle);
     const sin = Math.sin(angle);
     const localDx = angle === 0 ? dx : (dx * cos + dy * sin);
@@ -1021,13 +1036,13 @@ export function endTextPointer(pageData) {
 
   if (!mode || !targetPage || !tb) return;
 
-  if (targetPage.canvas) {
-    targetPage.canvas.style.cursor = (mode === 'resize-w' || mode === 'resize-e') ? 'ew-resize' : 'move';
+  if (getPageSurfaceElement(targetPage)) {
+    setCanvasCursor(targetPage, (mode === 'resize-w' || mode === 'resize-e') ? 'ew-resize' : 'move');
   }
 
   if (didMove) {
-    if (targetPage.canvas) {
-      redrawPageCanvas(targetPage);
+    if (getPageSurfaceElement(targetPage)) {
+      viewportCompositor.renderNow({ pageData: targetPage });
       drawTextBoxSelectionOnOverlay(targetPage, tb);
     }
     _showSelectionMenu();
@@ -1061,10 +1076,10 @@ export function handleTextTapAtClientPoint(clientX, clientY) {
     return false;
   }
 
-  if (!pageData.canvas) pagePool.forceAssign(pageData.index);
-  if (!pageData.canvas) return false;
+  const surfaceEl = getPageSurfaceElement(pageData);
+  if (!surfaceEl) return false;
 
-  const point = getCanvasCoords({ clientX, clientY }, pageData.canvas);
+  const point = getCanvasCoords({ clientX, clientY }, surfaceEl);
   beginTextPointer(pageData, point);
   endTextPointer(pageData);
   return true;

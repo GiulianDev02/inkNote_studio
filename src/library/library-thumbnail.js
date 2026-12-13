@@ -1,64 +1,51 @@
 /**
  * @module library/library-thumbnail
  *
- * Rendering progressivo e cached delle miniature reali della Pagina 1
- * per le card della libreria (griglia e vista lista), con rasterizzazione
- * off-thread via `render.worker.js` (`OffscreenCanvas` -> `ImageBitmap`)
- * e fallback trasparente su main thread.
+ * Rendering progressivo e persistente delle miniature reali della Pagina 1
+ * per le card della libreria (griglia e vista lista):
+ *   - Lookup veloce in memoria LRU e su IndexedDB (`thumbnails`, blob WebP)
+ *   - Caricamento dei dati Pagina 1 (`loadNotebookFirstPagesFromDB`) solo in caso di miss
+ *   - Rasterizzazione off-thread via `render.worker.js` (`OffscreenCanvas` -> WebP + `ImageBitmap`)
+ *   - Fallback trasparente su main thread e cancellazione rapida su cambi filtro/cartella
  */
 
+import {
+  loadNotebookFirstPageIdsFromDB,
+  loadNotebookFirstPagesFromDB
+} from '../shared/persistence/db.js';
+import {
+  PAGE_THUMB_W,
+  PAGE_THUMB_H,
+  buildPageThumbnailKeyForNotebook,
+  registerThumbnailOffThreadRenderer,
+  clearThumbnailMemoryCache,
+  invalidateNotebookThumbnails,
+  resolvePersistedThumbnailsBatch,
+  renderAndPersistThumbnailBatch,
+  bindThumbnailInvalidationListeners
+} from '../shared/persistence/thumbnail-service.js';
 import { resolvePaperColors } from '../notebook/render/paper-pattern-spec.js';
-import { releaseCanvasSurface } from '../notebook/render/canvas-factory.js';
 import { renderLibraryThumbnailsOffThread } from '../notebook/render/render-worker-client.js';
-import {
-  resolveNotebookThumbnailAppearance,
-  buildNotebookThumbnailCacheKey
-} from './library-helpers.js';
-import {
-  LIBRARY_THUMB_W,
-  LIBRARY_THUMB_H,
-  prepareThumbnailPagePayload
-} from './library-thumbnail-core.js';
+import { resolveNotebookThumbnailAppearance } from './library-helpers.js';
 
-export { LIBRARY_THUMB_W, LIBRARY_THUMB_H };
+export const LIBRARY_THUMB_W = PAGE_THUMB_W;
+export const LIBRARY_THUMB_H = PAGE_THUMB_H;
 
-const MAX_CACHE_ENTRIES = 120;
 const BATCH_SIZE = 4;
 
-/** @type {Map<string, ImageBitmap|HTMLCanvasElement|OffscreenCanvas>} */
-const _cache = new Map();
+registerThumbnailOffThreadRenderer(renderLibraryThumbnailsOffThread);
+bindThumbnailInvalidationListeners();
 
 let _queue = [];
 let _rafId = null;
 let _renderToken = 0;
 
-function _trimCacheIfNeeded() {
-  while (_cache.size > MAX_CACHE_ENTRIES) {
-    const oldestKey = _cache.keys().next().value;
-    if (oldestKey === undefined) break;
-    const evicted = _cache.get(oldestKey);
-    _cache.delete(oldestKey);
-    releaseCanvasSurface(evicted);
-  }
-}
-
 export function clearNotebookThumbnailCache() {
-  for (const val of _cache.values()) {
-    releaseCanvasSurface(val);
-  }
-  _cache.clear();
+  clearThumbnailMemoryCache();
 }
 
-export function invalidateNotebookThumbnailCache(notebookId) {
-  if (!notebookId) return;
-  const prefix = `${notebookId}|`;
-  for (const key of Array.from(_cache.keys())) {
-    if (key.startsWith(prefix)) {
-      const val = _cache.get(key);
-      _cache.delete(key);
-      releaseCanvasSurface(val);
-    }
-  }
+export function invalidateNotebookThumbnailCache(notebookId, opts = undefined) {
+  invalidateNotebookThumbnails(notebookId, opts);
 }
 
 export function cancelPendingLibraryThumbnails() {
@@ -81,35 +68,101 @@ function _blitCanvas(sourceSurface, targetCanvas) {
 }
 
 /**
- * Disegna in cache + su tutti i canvas target visibili in libreria le miniature
- * della pagina 1, sfruttando cache in memoria e batch off-thread in Worker.
+ * Disegna su tutti i canvas target visibili in libreria le miniature della Pagina 1:
+ *   1. Legge solo i `firstPageId` da `pageOrders` (zero lettura strokes)
+ *   2. Risolve hit da cache LRU in memoria o blob WebP persistiti in IndexedDB
+ *   3. Carica da IndexedDB e rasterizza nel Worker solo i quaderni mancanti/aggiornati
  */
-export function scheduleNotebookFirstPageThumbnails({
+export async function scheduleNotebookFirstPageThumbnails({
   items = [],
-  firstPagesMap = new Map(),
+  firstPagesMap = null,
   isDarkMode = false
 } = {}) {
   cancelPendingLibraryThumbnails();
   if (!Array.isArray(items) || items.length === 0) return;
 
-  const missing = [];
+  const myToken = ++_renderToken;
+  const targetIds = items.map((item) => item?.nb?.id).filter(Boolean);
 
-  for (const item of items) {
+  const pageIdMap = new Map();
+  if (firstPagesMap instanceof Map && firstPagesMap.size > 0) {
+    for (const [nbId, pData] of firstPagesMap.entries()) {
+      if (pData?.pageId) pageIdMap.set(nbId, pData.pageId);
+    }
+  }
+  const missingPageIdTargets = targetIds.filter((id) => !pageIdMap.has(id));
+  if (missingPageIdTargets.length > 0) {
+    const dbPageIds = await loadNotebookFirstPageIdsFromDB(missingPageIdTargets);
+    if (myToken !== _renderToken) return;
+    for (const [nbId, pid] of dbPageIds.entries()) {
+      if (pid) pageIdMap.set(nbId, pid);
+    }
+  }
+
+  const lookups = [];
+  const entries = [];
+
+  for (let i = 0; i < items.length; i++) {
+    const item = items[i];
     if (!item || !item.nb || !item.canvas) continue;
-    const key = buildNotebookThumbnailCacheKey(item.nb, isDarkMode);
-    const cached = _cache.get(key);
-    if (cached) {
-      _cache.delete(key);
-      _cache.set(key, cached);
-      _blitCanvas(cached, item.canvas);
+    const pageId = pageIdMap.get(item.nb.id) || '__first__';
+    const expectedStamp = String(item.nb.lastEditAt || item.nb.updatedAt || '');
+    const key = buildPageThumbnailKeyForNotebook(item.nb, pageId, isDarkMode);
+
+    entries.push({
+      nb: item.nb,
+      canvas: item.canvas,
+      pageId,
+      key,
+      expectedStamp
+    });
+    lookups.push({
+      key,
+      expectedStamp,
+      requireStampMatch: true,
+      width: LIBRARY_THUMB_W,
+      height: LIBRARY_THUMB_H
+    });
+  }
+
+  if (entries.length === 0) return;
+
+  const hits = await resolvePersistedThumbnailsBatch(lookups);
+  if (myToken !== _renderToken) return;
+
+  const missing = [];
+  for (let i = 0; i < entries.length; i++) {
+    const entry = entries[i];
+    const hit = hits.get(entry.key);
+    if (hit) {
+      if (entry.canvas && entry.canvas.isConnected !== false) {
+        _blitCanvas(hit, entry.canvas);
+      }
     } else {
-      missing.push({ nb: item.nb, canvas: item.canvas, key });
+      missing.push(entry);
     }
   }
 
   if (missing.length === 0) return;
 
-  const myToken = ++_renderToken;
+  const resolvedPagesMap = firstPagesMap instanceof Map ? new Map(firstPagesMap) : new Map();
+  const idsToLoad = Array.from(new Set(
+    missing
+      .map((entry) => entry.nb.id)
+      .filter((id) => id && !resolvedPagesMap.has(id))
+  ));
+  if (idsToLoad.length > 0) {
+    try {
+      const loaded = await loadNotebookFirstPagesFromDB(idsToLoad);
+      for (const [nbId, pData] of loaded.entries()) {
+        resolvedPagesMap.set(nbId, pData);
+      }
+    } catch {
+      // Fallback: rendering sfondo/pattern senza tratti
+    }
+  }
+
+  if (myToken !== _renderToken) return;
   _queue = missing;
 
   const processBatch = async () => {
@@ -121,26 +174,29 @@ export function scheduleNotebookFirstPageThumbnails({
 
     for (let i = 0; i < batch.length; i++) {
       const entry = batch[i];
-      const existing = _cache.get(entry.key);
-      if (existing) {
-        _blitCanvas(existing, entry.canvas);
-        continue;
-      }
-      if (!targetsByKey.has(entry.key)) {
-        targetsByKey.set(entry.key, []);
-      }
-      targetsByKey.get(entry.key).push(entry.canvas);
+      const pageData = resolvedPagesMap.get(entry.nb.id) || null;
+      const realPageId = pageData?.pageId || (entry.pageId !== '__first__' ? entry.pageId : null);
+      const finalKey = realPageId
+        ? buildPageThumbnailKeyForNotebook(entry.nb, realPageId, isDarkMode)
+        : entry.key;
 
-      if (!toRenderByKey.has(entry.key)) {
-        const pageData = firstPagesMap.get(entry.nb.id) || null;
-        toRenderByKey.set(entry.key, {
-          key: entry.key,
+      if (!targetsByKey.has(finalKey)) {
+        targetsByKey.set(finalKey, []);
+      }
+      targetsByKey.get(finalKey).push(entry.canvas);
+
+      if (!toRenderByKey.has(finalKey)) {
+        toRenderByKey.set(finalKey, {
+          key: finalKey,
+          notebookId: entry.nb.id,
+          pageId: realPageId,
+          stamp: entry.expectedStamp,
           nb: {
             id: entry.nb.id,
             pattern: entry.nb.pattern,
             toolbarSettings: entry.nb.toolbarSettings || null
           },
-          pageData: prepareThumbnailPagePayload(pageData),
+          pageData,
           isDarkMode: !!isDarkMode,
           width: LIBRARY_THUMB_W,
           height: LIBRARY_THUMB_H
@@ -148,34 +204,20 @@ export function scheduleNotebookFirstPageThumbnails({
       }
     }
 
-    const workerItems = Array.from(toRenderByKey.values());
-    if (workerItems.length > 0) {
-      const rendered = await renderLibraryThumbnailsOffThread(workerItems);
-      if (myToken !== _renderToken) {
-        for (let i = 0; i < rendered.length; i++) {
-          releaseCanvasSurface(rendered[i]?.bitmap);
-        }
-        return;
-      }
+    const renderItems = Array.from(toRenderByKey.values());
+    if (renderItems.length > 0) {
+      const canPersistAll = renderItems.every((r) => !!r.pageId);
+      const renderedMap = await renderAndPersistThumbnailBatch(renderItems, {
+        persist: canPersistAll
+      });
+      if (myToken !== _renderToken) return;
 
-      for (let i = 0; i < rendered.length; i++) {
-        const res = rendered[i];
-        if (!res || !res.key || !res.bitmap) continue;
-
-        let cachedSurface = _cache.get(res.key);
-        if (cachedSurface) {
-          releaseCanvasSurface(res.bitmap);
-        } else {
-          _cache.set(res.key, res.bitmap);
-          _trimCacheIfNeeded();
-          cachedSurface = res.bitmap;
-        }
-
-        const targets = targetsByKey.get(res.key) || [];
+      for (const [key, surface] of renderedMap.entries()) {
+        const targets = targetsByKey.get(key) || [];
         for (let t = 0; t < targets.length; t++) {
           const targetCanvas = targets[t];
           if (targetCanvas && targetCanvas.isConnected !== false) {
-            _blitCanvas(cachedSurface, targetCanvas);
+            _blitCanvas(surface, targetCanvas);
           }
         }
       }
@@ -184,11 +226,11 @@ export function scheduleNotebookFirstPageThumbnails({
     if (myToken !== _renderToken || _queue.length === 0) return;
     _rafId = requestAnimationFrame(() => {
       _rafId = null;
-      processBatch();
+      void processBatch();
     });
   };
 
-  processBatch();
+  void processBatch();
 }
 
 /**
