@@ -1,5 +1,8 @@
 # InkNote Studio — Changelog
 
+## v0.7.2 — 2026-12-13
+- **Eliminati i flash improvvisi durante scrittura e cancellazione**: scrivere, cancellare con la gomma o modificare selezioni sulle pagine ricche di appunti non fa più sparire e riapparire momentaneamente i tratti durante gli aggiornamenti in background.
+
 ## v0.7.1 — 2026-12-13
 - **Memoria ancora più snella nei quaderni lunghi e su iPad**: l'applicazione libera automaticamente i dati temporanei delle pagine lontane dalla vista mantenendo intatta la resa visiva già pronta e applica limiti di memoria grafica dedicati sui dispositivi iOS.
 - **Pulizia automatica anche dopo brevi pause**: i buffer grafici di appoggio e le miniature della barra laterale nascosta vengono rilasciati automaticamente durante le pause e alla chiusura del pannello, riducendo l'occupazione di RAM nelle sessioni prolungate.

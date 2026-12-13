@@ -4,7 +4,10 @@ import assert from 'node:assert/strict';
 import {
   computeViewportBackingDpr,
   computeVisiblePageSubRect,
-  shouldScheduleCompositorWorkerJob
+  shouldScheduleCompositorWorkerJob,
+  shouldRenderMissingTileTransiently,
+  shouldTriggerBatchRedraw,
+  shouldRetainSyncTransientPage
 } from './viewport-compositor-helpers.js';
 
 describe('viewport-compositor-helpers', () => {
@@ -108,4 +111,51 @@ describe('viewport-compositor-helpers', () => {
       true
     );
   });
+
+  it('never leaves uncached visible tiles blank at rest regardless of stroke count', () => {
+    assert.equal(
+      shouldRenderMissingTileTransiently({ allowSyncPage: false, isMoving: false, strokeCount: 500 }),
+      true
+    );
+    assert.equal(
+      shouldRenderMissingTileTransiently({ allowSyncPage: true, isMoving: true, strokeCount: 500 }),
+      true
+    );
+    assert.equal(
+      shouldRenderMissingTileTransiently({ allowSyncPage: false, isMoving: true, strokeCount: 18 }),
+      true
+    );
+    assert.equal(
+      shouldRenderMissingTileTransiently({ allowSyncPage: false, isMoving: true, strokeCount: 120 }),
+      false
+    );
+  });
+
+  it('retains sync-transient protection while visible tiles remain uncached and gates batch redraws cleanly', () => {
+    assert.equal(
+      shouldRetainSyncTransientPage({ hasUncachedVisibleTiles: true, isVisible: true, isMoving: false }),
+      true
+    );
+    assert.equal(
+      shouldRetainSyncTransientPage({ hasUncachedVisibleTiles: false, isVisible: true, isMoving: true }),
+      false
+    );
+    assert.equal(
+      shouldRetainSyncTransientPage({ hasUncachedVisibleTiles: false, isVisible: false, isMoving: false }),
+      false
+    );
+    assert.equal(
+      shouldTriggerBatchRedraw({ hadSkippedBlankTiles: false, hadBlurryFallback: false, hasPendingDownsamples: false }),
+      false
+    );
+    assert.equal(
+      shouldTriggerBatchRedraw({ hadSkippedBlankTiles: true, hadBlurryFallback: false, hasPendingDownsamples: false }),
+      true
+    );
+    assert.equal(
+      shouldTriggerBatchRedraw({ hadSkippedBlankTiles: false, hadBlurryFallback: true, hasPendingDownsamples: false }),
+      true
+    );
+  });
 });
+

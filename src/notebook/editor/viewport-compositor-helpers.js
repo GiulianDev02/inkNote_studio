@@ -98,3 +98,47 @@ export function shouldScheduleCompositorWorkerJob(trackerMap, page, { pageRev, i
   });
   return true;
 }
+
+/**
+ * Stabilisce se una tile mancante in cache debba essere disegnata subito in sincrono
+ * nel compositore invece di attendere il Worker.
+ * A viewport fermo (`!isMoving`) o su pagine protette (`allowSyncPage`) non lascia mai
+ * buchi bianchi indipendentemente dal numero di tratti.
+ */
+export function shouldRenderMissingTileTransiently({
+  allowSyncPage = false,
+  isMoving = false,
+  strokeCount = 0
+} = {}) {
+  if (allowSyncPage) return true;
+  if (!isMoving) return true;
+  return strokeCount <= 24;
+}
+
+/**
+ * Decide se il completamento di un micro-batch del Worker debba attivare un ridisegno
+ * intermedio del viewport: è utile solo quando il frame precedente aveva tile saltate
+ * durante pan/zoom o fallback a bassa risoluzione, evitando di azzerare inutilmente
+ * tile già disegnate in sincrono a nitidezza piena.
+ */
+export function shouldTriggerBatchRedraw({
+  hadSkippedBlankTiles = false,
+  hadBlurryFallback = false,
+  hasPendingDownsamples = false
+} = {}) {
+  return Boolean(hadSkippedBlankTiles || hadBlurryFallback || hasPendingDownsamples);
+}
+
+/**
+ * Mantiene protetta la pagina in `_pendingSyncTransientPages` finché tutte le sue tile
+ * visibili non sono presenti in `TileCache`, evitando flash bianchi su ridisegni intermedi.
+ */
+export function shouldRetainSyncTransientPage({
+  hasUncachedVisibleTiles = false,
+  isVisible = true,
+  isMoving = false
+} = {}) {
+  if (isVisible) return Boolean(hasUncachedVisibleTiles);
+  return Boolean(isMoving);
+}
+

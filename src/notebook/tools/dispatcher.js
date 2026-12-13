@@ -91,7 +91,7 @@ function _markPenActivity(e) {
 
 function _scheduleEraserTileRebuild(pageData) {
   if (!pageData || !Array.isArray(pageData.strokes) || pageData.strokes.length === 0) return;
-  viewportCompositor.scheduleRender();
+  viewportCompositor.scheduleDeferredWorkerRefresh(pageData, 560);
 }
 
 function _cancelLassoLongPress() {

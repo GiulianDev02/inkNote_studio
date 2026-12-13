@@ -2,16 +2,22 @@
 // NON modificare manualmente: viene rigenerato ad ogni `npm run build`.
 
 export const RELEASE_INFO = Object.freeze({
-  "version": "0.7.1",
-  "builtAt": "2026-12-13T13:34:21.932Z",
+  "version": "0.7.2",
+  "builtAt": "2026-12-13T14:04:45.313Z",
   "date": "2026-12-13",
   "currentNotes": [
-    "**Memoria ancora più snella nei quaderni lunghi e su iPad**: l'applicazione libera automaticamente i dati temporanei delle pagine lontane dalla vista mantenendo intatta la resa visiva già pronta e applica limiti di memoria grafica dedicati sui dispositivi iOS.",
-    "**Pulizia automatica anche dopo brevi pause**: i buffer grafici di appoggio e le miniature della barra laterale nascosta vengono rilasciati automaticamente durante le pause e alla chiusura del pannello, riducendo l'occupazione di RAM nelle sessioni prolungate."
+    "**Eliminati i flash improvvisi durante scrittura e cancellazione**: scrivere, cancellare con la gomma o modificare selezioni sulle pagine ricche di appunti non fa più sparire e riapparire momentaneamente i tratti durante gli aggiornamenti in background."
   ],
-  "notesSourceVersion": "0.7.1",
+  "notesSourceVersion": "0.7.2",
   "hasExactChangelog": true,
   "releases": [
+    {
+      "version": "0.7.2",
+      "date": "2026-12-13",
+      "items": [
+        "**Eliminati i flash improvvisi durante scrittura e cancellazione**: scrivere, cancellare con la gomma o modificare selezioni sulle pagine ricche di appunti non fa più sparire e riapparire momentaneamente i tratti durante gli aggiornamenti in background."
+      ]
+    },
     {
       "version": "0.7.1",
       "date": "2026-12-13",

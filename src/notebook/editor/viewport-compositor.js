@@ -54,7 +54,10 @@ import { snapshotVisiblePageGeometry } from './page-layout-geometry.js';
 import {
   computeViewportBackingDpr,
   computeVisiblePageSubRect,
-  shouldScheduleCompositorWorkerJob
+  shouldScheduleCompositorWorkerJob,
+  shouldRenderMissingTileTransiently,
+  shouldTriggerBatchRedraw,
+  shouldRetainSyncTransientPage
 } from './viewport-compositor-helpers.js';
 
 const COMPOSITOR_MAX_DOWNSAMPLES_PER_FRAME = 4;
@@ -69,6 +72,10 @@ class ViewportCompositor {
     this._jobGen = 1;
     this._scheduledJobs = new WeakMap();
     this._pendingSyncTransientPages = new Set();
+    this._pendingDeferredWorkerPages = new Set();
+    this._needsProgressiveBatchRedraw = false;
+    this._pendingSyncUncached = false;
+    this._pendingSkipWorkerSchedule = false;
     this._workerDebounceTimer = null;
     this._pruneTimer = null;
     this._lastPruneAt = 0;
@@ -127,6 +134,10 @@ class ViewportCompositor {
     this._jobGen++;
     this._scheduledJobs = new WeakMap();
     this._pendingSyncTransientPages.clear();
+    this._pendingDeferredWorkerPages.clear();
+    this._needsProgressiveBatchRedraw = false;
+    this._pendingSyncUncached = false;
+    this._pendingSkipWorkerSchedule = false;
     this._lastPruneAt = 0;
     if (typeof document !== 'undefined') {
       const canvas = document.getElementById('viewportCompositorCanvas');
@@ -147,6 +158,8 @@ class ViewportCompositor {
       cancelAnimationFrame(this._raf);
       this._raf = null;
     }
+    this._pendingSyncUncached = false;
+    this._pendingSkipWorkerSchedule = false;
     if (opts.pageData && opts.allowSyncTransient) {
       this._pendingSyncTransientPages.add(opts.pageData);
     }
@@ -160,10 +173,22 @@ class ViewportCompositor {
     if (typeof requestAnimationFrame !== 'function') {
       return this.renderVisiblePages(opts);
     }
+    if (opts.syncUncached) {
+      this._pendingSyncUncached = true;
+    }
+    if (opts.skipWorkerSchedule && this._raf === null) {
+      this._pendingSkipWorkerSchedule = true;
+    } else if (!opts.skipWorkerSchedule) {
+      this._pendingSkipWorkerSchedule = false;
+    }
     if (this._raf !== null) return true;
     this._raf = requestAnimationFrame(() => {
       this._raf = null;
-      this.renderVisiblePages();
+      const syncUncached = this._pendingSyncUncached;
+      const skipWorkerSchedule = this._pendingSkipWorkerSchedule;
+      this._pendingSyncUncached = false;
+      this._pendingSkipWorkerSchedule = false;
+      this.renderVisiblePages({ syncUncached, skipWorkerSchedule });
     });
     return true;
   }
@@ -176,17 +201,161 @@ class ViewportCompositor {
     }, delayMs);
   }
 
+  _scheduleWorkerForVisiblePage({
+    page,
+    pageIndex,
+    vis,
+    tileTargetDpr,
+    inkDark,
+    isMoving,
+    missingWorkerKeys
+  }) {
+    if (!page || !vis || !Array.isArray(missingWorkerKeys) || missingWorkerKeys.length === 0) return false;
+    if (!isTileWorkerAvailable() || state.isDrawing) return false;
+
+    const meta = ensurePageTileMeta(page);
+    const pageRev = meta ? meta.pageRev : 0;
+    const jobGen = `${this._jobGen}:${getPrewarmCancelGen()}:${missingWorkerKeys.join(',')}`;
+    if (!shouldScheduleCompositorWorkerJob(this._scheduledJobs, page, {
+      pageRev,
+      inkDark,
+      tileTargetDpr,
+      jobGen
+    })) {
+      return false;
+    }
+
+    schedulePageTilesInWorker(page, {
+      targetDpr: tileTargetDpr,
+      visibleRect: vis,
+      includePrefetchRing: !isMoving,
+      inkDark,
+      delayMs: isMoving ? 90 : 0,
+      priority: pageIndex === state.activePageIndex ? 'high' : 'normal',
+      onTileBatch: () => {
+        if (this._needsProgressiveBatchRedraw) {
+          this.scheduleBatchRender();
+        }
+      },
+      onComplete: (_donePage, applied = 0) => {
+        if (this._batchTimer !== null) {
+          clearTimeout(this._batchTimer);
+          this._batchTimer = null;
+        }
+        if (applied > 0 || this._needsProgressiveBatchRedraw || this._pendingSyncTransientPages.has(page)) {
+          this.scheduleRender();
+        }
+      }
+    });
+    return true;
+  }
+
+  _flushDeferredWorkerRefresh() {
+    const pendingPages = Array.from(this._pendingDeferredWorkerPages);
+    this._pendingDeferredWorkerPages.clear();
+    for (let i = 0; i < pendingPages.length; i++) {
+      this._scheduledJobs.delete(pendingPages[i]);
+    }
+
+    if (typeof document === 'undefined' || !isTileWorkerAvailable() || state.isDrawing) return false;
+    const vpEl = document.getElementById('viewport');
+    if (!vpEl) return false;
+
+    const { vpRect, visibleIndices, rectByIndex } = snapshotVisiblePageGeometry(vpEl);
+    if (!vpRect || visibleIndices.length === 0) return false;
+
+    const pages = Array.isArray(state.pages) ? state.pages : [];
+    if (pages.length === 0) return false;
+
+    const deviceDpr = state.platform?.dpr || (typeof window !== 'undefined' ? window.devicePixelRatio : 1) || 1;
+    const perfTier = getStartupDevicePerfTier();
+    const isIOS = state.platform?.family === 'ios';
+    const tierCfg = getTierPipelineConfig({ perfTier, deviceDpr, isIOS });
+    const isMoving = Boolean(viewport?.isPinching || viewport?.isPanning);
+    const scale = viewport?.scale || 1;
+    const inkDark = isPaperDark(state.isDarkMode, state.paperColor);
+    const tileTargetDpr = computeAdaptiveTileDpr({
+      scale,
+      deviceDpr,
+      perfTier,
+      maxRenderDpr: tierCfg.maxTileDpr,
+      maxZoomDpr: tierCfg.maxTileDpr
+    });
+
+    let scheduledAny = false;
+    for (let k = 0; k < visibleIndices.length; k++) {
+      const idx = visibleIndices[k];
+      const page = pages[idx];
+      if (!page || !page.wrapper) continue;
+      const strokes = Array.isArray(page.strokes) ? page.strokes : [];
+      if (strokes.length === 0) {
+        this._pendingSyncTransientPages.delete(page);
+        continue;
+      }
+      const pRect = rectByIndex.get(idx) || page.wrapper.getBoundingClientRect();
+      const vis = computeVisiblePageSubRect(pRect, vpRect, PAGE_WIDTH, PAGE_HEIGHT);
+      if (!vis) continue;
+
+      const tiles = getTilesIntersectingRect(vis, PAGE_WIDTH, PAGE_HEIGHT, TILE_SIZE);
+      const missingWorkerKeys = [];
+      let hasUncachedVisibleTiles = false;
+      for (let t = 0; t < tiles.length; t++) {
+        const tile = tiles[t];
+        const entry = getCachedTile(page, tile.tx, tile.ty, tileTargetDpr, inkDark, {
+          allowFallbackDpr: true,
+          allowHigherDpr: true,
+          allowCrossLodFallback: true
+        });
+        if (!entry) {
+          hasUncachedVisibleTiles = true;
+          missingWorkerKeys.push(tile.key);
+        } else {
+          const isSharp = !entry.isFallbackDpr || entry.dpr >= tileTargetDpr * 0.86;
+          if (!isSharp) {
+            missingWorkerKeys.push(tile.key);
+          }
+        }
+      }
+
+      if (!hasUncachedVisibleTiles) {
+        this._pendingSyncTransientPages.delete(page);
+      }
+      if (missingWorkerKeys.length > 0) {
+        this._scheduledJobs.delete(page);
+        if (this._scheduleWorkerForVisiblePage({
+          page,
+          pageIndex: idx,
+          vis,
+          tileTargetDpr,
+          inkDark,
+          isMoving,
+          missingWorkerKeys
+        })) {
+          scheduledAny = true;
+        }
+      }
+    }
+    return scheduledAny;
+  }
+
   scheduleDeferredWorkerRefresh(pageData = null, delayMs = 550) {
     if (!isTileWorkerAvailable()) return;
+    if (pageData) {
+      this._pendingDeferredWorkerPages.add(pageData);
+    }
     if (this._workerDebounceTimer !== null) {
       clearTimeout(this._workerDebounceTimer);
       this._workerDebounceTimer = null;
     }
     this._workerDebounceTimer = setTimeout(() => {
       this._workerDebounceTimer = null;
-      if (state.isDrawing) return;
-      if (pageData) this._scheduledJobs.delete(pageData);
-      this.scheduleRender();
+      if (state.isDrawing) {
+        if (this._pendingDeferredWorkerPages.size > 0) {
+          this.scheduleDeferredWorkerRefresh(null, 280);
+        }
+        return;
+      }
+      this._flushDeferredWorkerRefresh();
     }, Math.max(16, delayMs));
   }
 
@@ -216,7 +385,7 @@ class ViewportCompositor {
     if (immediate) {
       this.renderNow({ skipWorkerSchedule: deferWorker });
     } else {
-      this.scheduleRender();
+      this.scheduleRender({ skipWorkerSchedule: deferWorker });
     }
 
     if (scheduleWorkerRefetch && delayWorkerMs > 0 && pageData && isTileWorkerAvailable() && Array.isArray(pageData.strokes) && pageData.strokes.length > 0) {
@@ -361,7 +530,10 @@ class ViewportCompositor {
 
     let downsampleBudget = COMPOSITOR_MAX_DOWNSAMPLES_PER_FRAME;
     let hasPendingDownsamples = false;
+    let hadSkippedBlankTiles = false;
+    let hadBlurryFallback = false;
     let renderContext = null;
+    const visiblePageSet = new Set();
 
     for (let k = 0; k < visibleIndices.length; k++) {
       const i = visibleIndices[k];
@@ -370,6 +542,8 @@ class ViewportCompositor {
       const pRect = rectByIndex.get(i) || page.wrapper.getBoundingClientRect();
       const vis = computeVisiblePageSubRect(pRect, vpRect, PAGE_WIDTH, PAGE_HEIGHT);
       if (!vis) continue;
+
+      visiblePageSet.add(page);
 
       const allowSyncPage =
         syncUncached ||
@@ -391,6 +565,7 @@ class ViewportCompositor {
 
       drawPaperBackgroundVector(ctx, state.isDarkMode, vis, { bleed: 2 });
 
+      let hasUncachedVisibleTiles = false;
       const strokes = Array.isArray(page.strokes) ? page.strokes : [];
       if (strokes.length > 0) {
         const tiles = getTilesIntersectingRect(vis, PAGE_WIDTH, PAGE_HEIGHT, TILE_SIZE);
@@ -418,6 +593,7 @@ class ViewportCompositor {
             const isSharp = !entry.isFallbackDpr || entry.dpr >= tileTargetDpr * 0.86;
             if (!isSharp) {
               missingWorkerKeys.push(tile.key);
+              hadBlurryFallback = true;
             }
 
             if (tileTargetDpr <= 0.625 && entry.lodBand !== 'lod0') {
@@ -433,9 +609,16 @@ class ViewportCompositor {
               blitCachedTileOntoContext(ctx, entry, inkDark);
             }
           } else {
+            hasUncachedVisibleTiles = true;
             missingWorkerKeys.push(tile.key);
-            if (allowSyncPage || (!isMoving && strokes.length <= 24)) {
+            if (shouldRenderMissingTileTransiently({
+              allowSyncPage,
+              isMoving,
+              strokeCount: strokes.length
+            })) {
               transientTiles.push(tile);
+            } else {
+              hadSkippedBlankTiles = true;
             }
           }
         }
@@ -450,33 +633,24 @@ class ViewportCompositor {
         }
 
         if (!skipWorkerSchedule && missingWorkerKeys.length > 0 && workerOk && !state.isDrawing) {
-          const meta = ensurePageTileMeta(page);
-          const pageRev = meta ? meta.pageRev : 0;
-          const jobGen = `${this._jobGen}:${getPrewarmCancelGen()}:${missingWorkerKeys.join(',')}`;
-          if (shouldScheduleCompositorWorkerJob(this._scheduledJobs, page, {
-            pageRev,
-            inkDark,
+          this._scheduleWorkerForVisiblePage({
+            page,
+            pageIndex: i,
+            vis,
             tileTargetDpr,
-            jobGen
-          })) {
-            schedulePageTilesInWorker(page, {
-              targetDpr: tileTargetDpr,
-              visibleRect: vis,
-              includePrefetchRing: !isMoving,
-              inkDark,
-              delayMs: isMoving ? 90 : 0,
-              priority: i === state.activePageIndex ? 'high' : 'normal',
-              onTileBatch: () => this.scheduleBatchRender(),
-              onComplete: () => {
-                if (this._batchTimer !== null) {
-                  clearTimeout(this._batchTimer);
-                  this._batchTimer = null;
-                }
-                this.scheduleRender();
-              }
-            });
-          }
+            inkDark,
+            isMoving,
+            missingWorkerKeys
+          });
         }
+      }
+
+      if (workerOk && !shouldRetainSyncTransientPage({
+        hasUncachedVisibleTiles,
+        isVisible: true,
+        isMoving
+      })) {
+        this._pendingSyncTransientPages.delete(page);
       }
 
       if (Array.isArray(page.textBoxes) && page.textBoxes.length > 0) {
@@ -499,7 +673,26 @@ class ViewportCompositor {
       ctx.restore();
     }
 
-    this._pendingSyncTransientPages.clear();
+    if (this._pendingSyncTransientPages.size > 0) {
+      const pageSet = new Set(pages);
+      for (const p of this._pendingSyncTransientPages) {
+        if (!pageSet.has(p)) {
+          this._pendingSyncTransientPages.delete(p);
+        } else if (!visiblePageSet.has(p) && !shouldRetainSyncTransientPage({
+          hasUncachedVisibleTiles: false,
+          isVisible: false,
+          isMoving
+        })) {
+          this._pendingSyncTransientPages.delete(p);
+        }
+      }
+    }
+
+    this._needsProgressiveBatchRedraw = shouldTriggerBatchRedraw({
+      hadSkippedBlankTiles,
+      hadBlurryFallback,
+      hasPendingDownsamples
+    });
 
     if (hasPendingDownsamples) {
       this.scheduleBatchRender();
