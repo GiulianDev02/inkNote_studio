@@ -2,17 +2,24 @@
 // NON modificare manualmente: viene rigenerato ad ogni `npm run build`.
 
 export const RELEASE_INFO = Object.freeze({
-  "version": "0.7.9",
-  "builtAt": "2026-12-13T19:04:59.458Z",
+  "version": "0.7.10",
+  "builtAt": "2026-12-13T19:23:01.723Z",
   "date": "2026-12-13",
   "currentNotes": [
-    "**Arrotondamento post-tratto attivo di default al 35% su Penna, Matita e Stilografica**: nei nuovi quaderni i tratti vengono rifiniti automaticamente appena alzi la penna (lasciando a `0%` l'Evidenziatore) e il riconoscimento delle lettere greche è spento per impostazione predefinita (riattivabile dal menu forme).",
-    "**Riconoscimento di frecce e parentesi molto più preciso**: eliminati i falsi scatti che potevano trasformare la lettera `t` o la `α` a mano in frecce e la cifra `7` (o `1`, `2`, `3`) in parentesi quadre `[` / `]`.",
-    "**Riconoscimento forme e simboli eseguito in background**: il controllo di linee, frecce, parentesi e simboli al rilascio avviene ora in un processo separato per mantenere la penna sempre reattiva senza rallentamenti."
+    "**Pinch-to-zoom e scorrimento molto più fluidi e affidabili in ogni punto dello schermo**: il riconoscimento del palmo distingue ora con precisione un tocco largo o una nocca appoggiata da un normale pinch a due dita (incluso l'angolo in basso a destra) e sblocca subito scorrimento e zoom appena allontani la penna dallo schermo.",
+    "**Zoom agganciato ai bordi più dolce e prevedibile**: ridotta la fascia magnetica attorno alla larghezza schermo e reso continuo lo sgancio durante il pinch, eliminando salti e blocchi improvvisi."
   ],
-  "notesSourceVersion": "0.7.9",
+  "notesSourceVersion": "0.7.10",
   "hasExactChangelog": true,
   "releases": [
+    {
+      "version": "0.7.10",
+      "date": "2026-12-13",
+      "items": [
+        "**Pinch-to-zoom e scorrimento molto più fluidi e affidabili in ogni punto dello schermo**: il riconoscimento del palmo distingue ora con precisione un tocco largo o una nocca appoggiata da un normale pinch a due dita (incluso l'angolo in basso a destra) e sblocca subito scorrimento e zoom appena allontani la penna dallo schermo.",
+        "**Zoom agganciato ai bordi più dolce e prevedibile**: ridotta la fascia magnetica attorno alla larghezza schermo e reso continuo lo sgancio durante il pinch, eliminando salti e blocchi improvvisi."
+      ]
+    },
     {
       "version": "0.7.9",
       "date": "2026-12-13",

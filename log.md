@@ -1,5 +1,9 @@
 # InkNote Studio — Changelog
 
+## v0.7.10 — 2026-12-13
+- **Pinch-to-zoom e scorrimento molto più fluidi e affidabili in ogni punto dello schermo**: il riconoscimento del palmo distingue ora con precisione un tocco largo o una nocca appoggiata da un normale pinch a due dita (incluso l'angolo in basso a destra) e sblocca subito scorrimento e zoom appena allontani la penna dallo schermo.
+- **Zoom agganciato ai bordi più dolce e prevedibile**: ridotta la fascia magnetica attorno alla larghezza schermo e reso continuo lo sgancio durante il pinch, eliminando salti e blocchi improvvisi.
+
 ## v0.7.9 — 2026-12-13
 - **Arrotondamento post-tratto attivo di default al 35% su Penna, Matita e Stilografica**: nei nuovi quaderni i tratti vengono rifiniti automaticamente appena alzi la penna (lasciando a `0%` l'Evidenziatore) e il riconoscimento delle lettere greche è spento per impostazione predefinita (riattivabile dal menu forme).
 - **Riconoscimento di frecce e parentesi molto più preciso**: eliminati i falsi scatti che potevano trasformare la lettera `t` o la `α` a mano in frecce e la cifra `7` (o `1`, `2`, `3`) in parentesi quadre `[` / `]`.

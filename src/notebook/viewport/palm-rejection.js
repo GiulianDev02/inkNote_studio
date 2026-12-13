@@ -9,45 +9,45 @@
 export const PALM_REJECTION_LEVELS = Object.freeze(['standard', 'strict', 'pen-only']);
 export const DEFAULT_PALM_REJECTION_LEVEL = 'strict';
 
-export const PALM_CONTACT_SIZE_IOS = 56;
-export const PALM_CONTACT_SIZE_IOS_STANDARD = 84;
-export const PALM_CONTACT_SIZE_DEFAULT = 36;
-export const PALM_CONTACT_SIZE_DEFAULT_STANDARD = 54;
+export const PALM_CONTACT_SIZE_IOS = 78;
+export const PALM_CONTACT_SIZE_IOS_STANDARD = 96;
+export const PALM_CONTACT_SIZE_DEFAULT = 54;
+export const PALM_CONTACT_SIZE_DEFAULT_STANDARD = 66;
 
-export const PEN_CONTACT_GRACE_MS = 650;
-export const PEN_CONTACT_GRACE_STANDARD_MS = 320;
-export const PEN_LEAVE_GRACE_MS = 450;
-export const PEN_LEAVE_GRACE_STANDARD_MS = 260;
-export const PEN_HOVER_TIMEOUT_MS = 5500;
-export const PEN_HOVER_TIMEOUT_STANDARD_MS = 3000;
-export const PEN_POS_MEMORY_MS = 9500;
-export const PEN_POS_MEMORY_STANDARD_MS = 6000;
+export const PEN_CONTACT_GRACE_MS = 280;
+export const PEN_CONTACT_GRACE_STANDARD_MS = 160;
+export const PEN_LEAVE_GRACE_MS = 200;
+export const PEN_LEAVE_GRACE_STANDARD_MS = 120;
+export const PEN_HOVER_TIMEOUT_MS = 850;
+export const PEN_HOVER_TIMEOUT_STANDARD_MS = 500;
+export const PEN_POS_MEMORY_MS = 1800;
+export const PEN_POS_MEMORY_STANDARD_MS = 900;
 
-export const PAN_START_THRESHOLD_PX = 10;
-export const PAN_START_THRESHOLD_STANDARD_PX = 6;
-export const PAN_RECENT_PALM_ROLLBACK_MS = 320;
+export const PAN_START_THRESHOLD_PX = 6;
+export const PAN_START_THRESHOLD_STANDARD_PX = 5;
+export const PAN_RECENT_PALM_ROLLBACK_MS = 260;
 
-export const PINCH_MIN_INITIAL_DIST = 32;
-export const PINCH_MAX_INITIAL_DIST_IOS = 520;
-export const PINCH_MAX_INITIAL_DIST_IOS_STANDARD = 720;
-export const PINCH_MAX_INITIAL_DIST_DEFAULT = 440;
-export const PINCH_MAX_INITIAL_DIST_DEFAULT_STANDARD = 620;
-export const PINCH_START_DIST_DELTA_PX = 20;
-export const PINCH_START_DIST_DELTA_STANDARD_PX = 14;
-export const PINCH_START_MOVE_PX = 24;
-export const PINCH_START_MOVE_STANDARD_PX = 16;
+export const PINCH_MIN_INITIAL_DIST = 26;
+export const PINCH_MAX_INITIAL_DIST_IOS = 860;
+export const PINCH_MAX_INITIAL_DIST_IOS_STANDARD = 1000;
+export const PINCH_MAX_INITIAL_DIST_DEFAULT = 760;
+export const PINCH_MAX_INITIAL_DIST_DEFAULT_STANDARD = 900;
+export const PINCH_START_DIST_DELTA_PX = 7;
+export const PINCH_START_DIST_DELTA_STANDARD_PX = 5;
+export const PINCH_START_MOVE_PX = 9;
+export const PINCH_START_MOVE_STANDARD_PX = 7;
 
-export const GESTURE_BLOCK_COOLDOWN_MS = 520;
-export const GESTURE_BLOCK_COOLDOWN_STANDARD_MS = 320;
-export const PALM_CONTACT_COOLDOWN_MS = 420;
-export const PALM_CONTACT_COOLDOWN_STANDARD_MS = 220;
+export const GESTURE_BLOCK_COOLDOWN_MS = 260;
+export const GESTURE_BLOCK_COOLDOWN_STANDARD_MS = 160;
+export const PALM_CONTACT_COOLDOWN_MS = 220;
+export const PALM_CONTACT_COOLDOWN_STANDARD_MS = 120;
 
-export const PEN_CANCEL_GESTURE_WINDOW_MS = 1800;
-export const PEN_CANCEL_GESTURE_WINDOW_STANDARD_MS = 1000;
-export const PEN_CANCEL_MAX_PAN_PX = 240;
-export const PEN_CANCEL_MAX_PAN_STANDARD_PX = 150;
-export const PEN_CANCEL_MAX_ZOOM_DELTA = 0.38;
-export const PEN_CANCEL_MAX_ZOOM_DELTA_STANDARD = 0.22;
+export const PEN_CANCEL_GESTURE_WINDOW_MS = 1200;
+export const PEN_CANCEL_GESTURE_WINDOW_STANDARD_MS = 750;
+export const PEN_CANCEL_MAX_PAN_PX = 180;
+export const PEN_CANCEL_MAX_PAN_STANDARD_PX = 120;
+export const PEN_CANCEL_MAX_ZOOM_DELTA = 0.30;
+export const PEN_CANCEL_MAX_ZOOM_DELTA_STANDARD = 0.18;
 
 export function normalizePalmRejectionLevel(level) {
   if (level === 'standard' || level === 'strict' || level === 'pen-only') {
@@ -67,11 +67,11 @@ export function resolvePalmRejectionPolicy(level = DEFAULT_PALM_REJECTION_LEVEL,
       ? (isStandard ? PALM_CONTACT_SIZE_IOS_STANDARD : PALM_CONTACT_SIZE_IOS)
       : (isStandard ? PALM_CONTACT_SIZE_DEFAULT_STANDARD : PALM_CONTACT_SIZE_DEFAULT),
     palmArea: isIOS
-      ? (isStandard ? 5800 : 2500)
-      : (isStandard ? 2300 : 1020),
+      ? (isStandard ? 7600 : 4200)
+      : (isStandard ? 3600 : 2000),
     cornerPalmSize: isIOS
-      ? (isStandard ? 56 : 34)
-      : (isStandard ? 38 : 24),
+      ? (isStandard ? 60 : 44)
+      : (isStandard ? 44 : 34),
     penContactGraceMs: isStandard ? PEN_CONTACT_GRACE_STANDARD_MS : PEN_CONTACT_GRACE_MS,
     penLeaveGraceMs: isStandard ? PEN_LEAVE_GRACE_STANDARD_MS : PEN_LEAVE_GRACE_MS,
     penHoverTimeoutMs: isStandard ? PEN_HOVER_TIMEOUT_STANDARD_MS : PEN_HOVER_TIMEOUT_MS,
@@ -106,7 +106,7 @@ export function isPalmContact(contact, isIOS = false, level = DEFAULT_PALM_REJEC
   if (w > policy.palmSize || h > policy.palmSize) {
     return true;
   }
-  const minCornerSide = isIOS ? 38 : 26;
+  const minCornerSide = isIOS ? 48 : 38;
   if (w >= minCornerSide && h >= minCornerSide && (w * h) >= policy.palmArea) {
     return true;
   }
@@ -114,8 +114,9 @@ export function isPalmContact(contact, isIOS = false, level = DEFAULT_PALM_REJEC
 }
 
 /**
- * Verifica se un contatto touch cade nella zona di appoggio tipica della mano
- * dominante ('right' = basso-destra rispetto a punta/schermo; 'left' = basso-sinistra).
+ * Verifica se un contatto singolo touch cade nella zona di appoggio tipica della
+ * mano dominante ('right' = basso-destra rispetto a punta/schermo; 'left' = basso-sinistra).
+ * Un pinch volontario a 2 dita con contatti di dimensioni normali non viene mai bloccato qui.
  */
 export function isTouchInHandedPalmZone({
   clientX,
@@ -128,18 +129,24 @@ export function isTouchInHandedPalmZone({
   lastPenPos = null,
   lastPenPosTime = 0,
   now = 0,
-  hasSeenPen = false,
   viewportRect = null,
   pointerCount = 1
 } = {}) {
   if (!Number.isFinite(clientX) || !Number.isFinite(clientY)) {
     return { blocked: false, reason: null };
   }
+  // Un pinch a due dita con polpastrelli di dimensioni non palmari è sempre intenzionale,
+  // anche nella parte in basso a destra dello schermo.
+  if (pointerCount >= 2) {
+    return { blocked: false, reason: null };
+  }
 
   const policy = resolvePalmRejectionPolicy(level, isIOS);
   const isLeft = handedness === 'left';
+  const w = Number(width) || 0;
+  const h = Number(height) || 0;
 
-  // 1. Settore geometrico rispetto all'ultima posizione nota della penna
+  // 1. Settore geometrico subito dopo la scrittura rispetto all'ultima posizione nota della penna
   if (
     lastPenPos &&
     Number.isFinite(lastPenPos.x) &&
@@ -151,16 +158,17 @@ export function isTouchInHandedPalmZone({
     const dx = clientX - lastPenPos.x;
     const dy = clientY - lastPenPos.y;
     const inPenPalmCone = isLeft
-      ? ((dx <= 30 && dy >= -22) || (dx <= -18 && dy >= -75))
-      : ((dx >= -30 && dy >= -22) || (dx >= 18 && dy >= -75));
+      ? ((dx <= 20 && dy >= -14) || (dx <= -18 && dy >= -55))
+      : ((dx >= -20 && dy >= -14) || (dx >= 18 && dy >= -55));
     if (inPenPalmCone) {
       return { blocked: true, reason: 'palm-zone-pen' };
     }
   }
 
-  // 2. Fascia di appoggio bordo/angolo mano dominante prima ancora che la penna entri in hover
+  // 2. Fascia di appoggio bordo/angolo mano dominante solo per contatti medio-larghi da nocca/palmo
   if (
     policy.isStrict &&
+    (w >= policy.cornerPalmSize || h >= policy.cornerPalmSize) &&
     viewportRect &&
     Number.isFinite(viewportRect.left) &&
     Number.isFinite(viewportRect.top) &&
@@ -173,18 +181,11 @@ export function isTouchInHandedPalmZone({
     const relY = (clientY - viewportRect.top) / viewportRect.height;
 
     const inRestCorner = isLeft
-      ? ((relX <= 0.52 && relY >= 0.62) || (relX <= 0.26 && relY >= 0.42))
-      : ((relX >= 0.48 && relY >= 0.62) || (relX >= 0.74 && relY >= 0.42));
+      ? ((relX <= 0.44 && relY >= 0.68) || (relX <= 0.22 && relY >= 0.48))
+      : ((relX >= 0.56 && relY >= 0.68) || (relX >= 0.78 && relY >= 0.48));
 
     if (inRestCorner) {
-      if (hasSeenPen || pointerCount >= 2) {
-        return { blocked: true, reason: 'palm-zone-handed' };
-      }
-      const w = Number(width) || 0;
-      const h = Number(height) || 0;
-      if (w >= policy.cornerPalmSize || h >= policy.cornerPalmSize) {
-        return { blocked: true, reason: 'palm-zone-handed' };
-      }
+      return { blocked: true, reason: 'palm-zone-handed' };
     }
   }
 

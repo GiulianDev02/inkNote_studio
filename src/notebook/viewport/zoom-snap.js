@@ -9,12 +9,12 @@
 
 import { PAGE_WIDTH } from '../render/canvas-helpers.js';
 
-export const FIT_WIDTH_EDGE_TOLERANCE_PX = 28;
-export const FIT_WIDTH_SNAP_MIN_RATIO = 0.024;
-export const FIT_WIDTH_SNAP_MAX_RATIO = 0.042;
-export const FIT_WIDTH_BREAKOUT_RATIO = 0.045;
+export const FIT_WIDTH_EDGE_TOLERANCE_PX = 12;
+export const FIT_WIDTH_SNAP_MIN_RATIO = 0.012;
+export const FIT_WIDTH_SNAP_MAX_RATIO = 0.022;
+export const FIT_WIDTH_BREAKOUT_RATIO = 0.025;
 
-export const WHEEL_BREAKOUT_DELTA = 42;
+export const WHEEL_BREAKOUT_DELTA = 32;
 export const WHEEL_BREAKOUT_COOLDOWN_MS = 320;
 export const WHEEL_IDLE_RESET_MS = 260;
 
@@ -42,21 +42,22 @@ export function computeFitWidthScale({
 
 /**
  * Calcola la tolleranza relativa di snap attorno a `fitWidthScale` in modo che
- * corrisponda a un avvicinamento visivo dei bordi pagina ai bordi dello schermo (~28px per lato).
+ * corrisponda a un avvicinamento visivo dei bordi pagina ai bordi dello schermo (~12px per lato).
  */
 export function computePinchSnapTolerance({ viewportWidth } = {}) {
   if (!Number.isFinite(viewportWidth) || viewportWidth <= 0) {
-    return 0.045;
+    return 0.022;
   }
   const edgeRatio = (FIT_WIDTH_EDGE_TOLERANCE_PX * 2) / viewportWidth;
   return Math.min(FIT_WIDTH_SNAP_MAX_RATIO, Math.max(FIT_WIDTH_SNAP_MIN_RATIO, edgeRatio));
 }
 
 /**
- * Risolve la scala di un gesto pinch applicando snap magnetico e sgancio forzato.
+ * Risolve la scala di un gesto pinch applicando snap magnetico leggero ai bordi e sgancio fluido.
  */
 export function resolvePinchScaleWithSnap({
   rawScale,
+  startScale = null,
   fitWidthScale,
   viewportWidth,
   anchored = false,
@@ -87,8 +88,11 @@ export function resolvePinchScaleWithSnap({
         breakoutLocked
       };
     }
+    const sign = clampedRaw >= fitWidthScale ? 1 : -1;
+    const excessRatio = relDiff - FIT_WIDTH_BREAKOUT_RATIO;
+    const brokenScale = _clampScale(fitWidthScale * (1 + sign * excessRatio), minScale, maxScale);
     return {
-      scale: fitWidthScale,
+      scale: brokenScale,
       anchored: false,
       snappedNow: false,
       brokeOutNow: true,
@@ -98,7 +102,12 @@ export function resolvePinchScaleWithSnap({
 
   if (!breakoutLocked) {
     const snapTol = computePinchSnapTolerance({ viewportWidth });
-    if (relDiff <= snapTol) {
+    const hasStart = Number.isFinite(startScale) && startScale > 0;
+    const movingTowardOrCrossingFit = !hasStart ||
+      Math.abs(clampedRaw - fitWidthScale) <= Math.abs(startScale - fitWidthScale) + 1e-6 ||
+      (startScale < fitWidthScale && clampedRaw >= fitWidthScale) ||
+      (startScale > fitWidthScale && clampedRaw <= fitWidthScale);
+    if (movingTowardOrCrossingFit && relDiff <= snapTol) {
       return {
         scale: fitWidthScale,
         anchored: true,

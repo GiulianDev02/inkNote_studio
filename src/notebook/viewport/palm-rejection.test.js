@@ -28,33 +28,34 @@ test('normalizePalmRejectionLevel and resolvePalmRejectionPolicy handle levels c
   assert.ok(strictPolicy.pinchMaxInitialDist < standardPolicy.pinchMaxInitialDist);
 });
 
-test('isPalmContact enforces stricter default thresholds while standard retains wider tolerance', () => {
-  // Normal fingertips and drivers reporting 0/1 are allowed in both modes
-  assert.equal(isPalmContact({ width: 24, height: 26 }, false), false);
-  assert.equal(isPalmContact({ width: 32, height: 34 }, true), false);
+test('isPalmContact enforces calibrated palm thresholds while allowing normal fingertips and thumbs', () => {
+  // Normal fingertips, thumbs, and drivers reporting 0/1 are allowed in both modes
+  assert.equal(isPalmContact({ width: 28, height: 30 }, false), false);
+  assert.equal(isPalmContact({ width: 42, height: 44 }, false), false);
+  assert.equal(isPalmContact({ width: 48, height: 50 }, true), false);
   assert.equal(isPalmContact({ width: 0, height: 0 }, false), false);
   assert.equal(isPalmContact({ width: 1, height: 1 }, true), false);
 
-  // Medium/wide thumb contacts (42x46 non-iOS, 64x68 iOS) are blocked in 'strict' (default)
-  // and still allowed in 'standard'
-  assert.equal(isPalmContact({ width: 42, height: 46 }, false, 'strict'), true);
-  assert.equal(isPalmContact({ width: 42, height: 46 }, false, 'standard'), false);
-  assert.equal(isPalmContact({ width: 64, height: 68 }, true, 'strict'), true);
-  assert.equal(isPalmContact({ width: 64, height: 68 }, true, 'standard'), false);
+  // Flat palm / broad heel contacts (58x56 non-iOS, 82x80 iOS) are blocked in 'strict'
+  // while allowing up to standard tolerances
+  assert.equal(isPalmContact({ width: 58, height: 56 }, false, 'strict'), true);
+  assert.equal(isPalmContact({ width: 58, height: 56 }, false, 'standard'), false);
+  assert.equal(isPalmContact({ width: 82, height: 80 }, true, 'strict'), true);
+  assert.equal(isPalmContact({ width: 82, height: 80 }, true, 'standard'), false);
 
-  // Area-based flat knuckle detection (32x34 in strict >= 1020; 48x52 in standard >= 2300)
-  assert.equal(isPalmContact({ width: 32, height: 34 }, false, 'strict'), true);
-  assert.equal(isPalmContact({ width: 48, height: 52 }, false, 'standard'), true);
+  // Area-based flat knuckle/palm detection (44x46 in strict >= 2000; 62x60 in standard >= 3600)
+  assert.equal(isPalmContact({ width: 44, height: 46 }, false, 'strict'), true);
+  assert.equal(isPalmContact({ width: 62, height: 60 }, false, 'standard'), true);
 
   // Genuine large palm contacts blocked in both modes
-  assert.equal(isPalmContact({ width: 65, height: 40 }, false, 'standard'), true);
+  assert.equal(isPalmContact({ width: 72, height: 50 }, false, 'standard'), true);
   assert.equal(isPalmContact({ width: 105, height: 50 }, true, 'standard'), true);
 });
 
-test('isTouchInHandedPalmZone distinguishes right-handed vs left-handed resting palm sectors', () => {
+test('isTouchInHandedPalmZone blocks single knuckle near pen/corner while allowing 2-finger pinch and narrow scroll', () => {
   const viewportRect = { left: 0, top: 0, width: 1000, height: 800 };
 
-  // Right-handed writer: pen at (420, 360) -> palm rests to bottom-right; top-left is free
+  // Right-handed writer right after stroke: single contact in palm cone below pen is blocked; top-left is free
   assert.equal(
     isTouchInHandedPalmZone({
       clientX: 540,
@@ -62,7 +63,7 @@ test('isTouchInHandedPalmZone distinguishes right-handed vs left-handed resting 
       handedness: 'right',
       lastPenPos: { x: 420, y: 360 },
       lastPenPosTime: 1000,
-      now: 2500,
+      now: 1800,
       viewportRect
     }).blocked,
     true
@@ -74,13 +75,30 @@ test('isTouchInHandedPalmZone distinguishes right-handed vs left-handed resting 
       handedness: 'right',
       lastPenPos: { x: 420, y: 360 },
       lastPenPosTime: 1000,
-      now: 2500,
+      now: 1800,
       viewportRect
     }).blocked,
     false
   );
 
-  // Left-handed writer: pen at (580, 360) -> palm rests to bottom-left; right side is free
+  // Voluntary 2-finger pinch in bottom-right corner or near recent pen position is NEVER blocked
+  assert.equal(
+    isTouchInHandedPalmZone({
+      clientX: 780,
+      clientY: 640,
+      width: 28,
+      height: 28,
+      handedness: 'right',
+      lastPenPos: { x: 420, y: 360 },
+      lastPenPosTime: 1000,
+      now: 1600,
+      viewportRect,
+      pointerCount: 2
+    }).blocked,
+    false
+  );
+
+  // Left-handed writer right after stroke: palm cone to bottom-left blocked; right side free
   assert.equal(
     isTouchInHandedPalmZone({
       clientX: 430,
@@ -88,7 +106,7 @@ test('isTouchInHandedPalmZone distinguishes right-handed vs left-handed resting 
       handedness: 'left',
       lastPenPos: { x: 580, y: 360 },
       lastPenPosTime: 1000,
-      now: 2500,
+      now: 1800,
       viewportRect
     }).blocked,
     true
@@ -100,37 +118,54 @@ test('isTouchInHandedPalmZone distinguishes right-handed vs left-handed resting 
       handedness: 'left',
       lastPenPos: { x: 580, y: 360 },
       lastPenPosTime: 1000,
-      now: 2500,
+      now: 1800,
       viewportRect
     }).blocked,
     false
   );
 
-  // Before hover arrives, 'strict' mode blocks dominant corner if hasSeenPen/2 fingers/wide contact
+  // After pen memory expires (>1.8s), narrow fingertip scroll in bottom-right corner is allowed
   assert.equal(
     isTouchInHandedPalmZone({
       clientX: 820,
       clientY: 640,
-      width: 26,
-      height: 26,
+      width: 24,
+      height: 24,
       handedness: 'right',
       level: 'strict',
-      hasSeenPen: false,
+      lastPenPos: { x: 420, y: 360 },
+      lastPenPosTime: 1000,
+      now: 3000,
+      viewportRect,
+      pointerCount: 1
+    }).blocked,
+    false
+  );
+
+  // Wide knuckle/palm contact in bottom-right resting corner in 'strict' mode is still blocked
+  assert.equal(
+    isTouchInHandedPalmZone({
+      clientX: 820,
+      clientY: 640,
+      width: 36,
+      height: 36,
+      handedness: 'right',
+      level: 'strict',
       viewportRect,
       pointerCount: 1
     }).blocked,
     true
   );
-  // Same touch in opposite corner or in 'standard' mode without recent pen is allowed
+
+  // Same wide contact in opposite corner or in 'standard' mode without recent pen is allowed
   assert.equal(
     isTouchInHandedPalmZone({
       clientX: 180,
       clientY: 640,
-      width: 26,
-      height: 26,
+      width: 36,
+      height: 36,
       handedness: 'right',
       level: 'strict',
-      hasSeenPen: false,
       viewportRect,
       pointerCount: 1
     }).blocked,
@@ -140,11 +175,10 @@ test('isTouchInHandedPalmZone distinguishes right-handed vs left-handed resting 
     isTouchInHandedPalmZone({
       clientX: 820,
       clientY: 640,
-      width: 26,
-      height: 26,
+      width: 36,
+      height: 36,
       handedness: 'right',
       level: 'standard',
-      hasSeenPen: false,
       viewportRect,
       pointerCount: 1
     }).blocked,
@@ -225,22 +259,21 @@ test('palm contact on touch down triggers cooldown without cancelling active scr
   assert.equal(res2.reason, 'cooldown');
 });
 
-test('shouldCommitPinch ignores minor knuckle jitter and commits intentional pinch/pan', () => {
+test('shouldCommitPinch ignores tiny jitter and commits intentional pinch/pan quickly', () => {
   assert.equal(
-    shouldCommitPinch(120, { x: 400, y: 500 }, 128, { x: 406, y: 505 }, 'strict'),
+    shouldCommitPinch(120, { x: 400, y: 500 }, 124, { x: 403, y: 503 }, 'strict'),
     false
   );
   assert.equal(
-    shouldCommitPinch(120, { x: 400, y: 500 }, 142, { x: 400, y: 500 }, 'strict'),
+    shouldCommitPinch(120, { x: 400, y: 500 }, 128, { x: 400, y: 500 }, 'strict'),
     true
   );
   assert.equal(
-    shouldCommitPinch(120, { x: 400, y: 500 }, 121, { x: 426, y: 500 }, 'strict'),
+    shouldCommitPinch(120, { x: 400, y: 500 }, 121, { x: 410, y: 500 }, 'strict'),
     true
   );
-  // Standard threshold stays more responsive
   assert.equal(
-    shouldCommitPinch(120, { x: 400, y: 500 }, 135, { x: 400, y: 500 }, 'standard'),
+    shouldCommitPinch(120, { x: 400, y: 500 }, 126, { x: 400, y: 500 }, 'standard'),
     true
   );
 });

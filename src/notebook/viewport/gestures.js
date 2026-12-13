@@ -457,6 +457,7 @@ export function setupViewportGestures() {
     if (metrics) {
       const resolved = resolvePinchScaleWithSnap({
         rawScale,
+        startScale: _webkitGestureStartTransform.scale,
         fitWidthScale: metrics.fitWidthScale,
         viewportWidth: metrics.viewportWidth,
         anchored: Boolean(viewport.fitWidthAnchored),
@@ -581,6 +582,18 @@ export function setupViewportGestures() {
     }
   }, { passive: true });
 
+  window.addEventListener('pointerout', (e) => {
+    if (!e.relatedTarget && _isPenEvent(e)) {
+      _palmTracker.onPenLeave(performance.now());
+    }
+  }, { capture: true, passive: true });
+
+  window.addEventListener('pointercancel', (e) => {
+    if (_isPenEvent(e)) {
+      _palmTracker.onGlobalPenEnd(performance.now());
+    }
+  }, { capture: true, passive: true });
+
   window.addEventListener('pointerdown', (e) => {
     if (_isPenEvent(e)) _handlePenProximity(e, 'down');
   }, { capture: true, passive: true });
@@ -649,7 +662,7 @@ export function setupViewportGestures() {
     });
     if (!touchEval.allow) {
       if (viewport.activePointers.size === 1 && viewport.isPanning && !_panCommitted &&
-          (touchEval.reason === 'palm-contact' || touchEval.reason === 'palm-zone-pen' || touchEval.reason === 'palm-zone-handed')) {
+          touchEval.reason === 'palm-contact') {
         _cancelCurrentGesture(false);
         _clearTouchPointers(viewportEl);
       }
@@ -689,12 +702,11 @@ export function setupViewportGestures() {
         width: e.width || 0,
         height: e.height || 0,
         handedness,
-        level: 'strict',
+        level: policy.level,
         isIOS: state.platform.isIOS,
         lastPenPos: _palmTracker.getLastPenPos(),
         lastPenPosTime: _palmTracker.getLastPenPos()?.time || 0,
         now,
-        hasSeenPen: true,
         viewportRect: vpRect,
         pointerCount: 1
       }).blocked;
@@ -762,7 +774,7 @@ export function setupViewportGestures() {
       if (initDist < PINCH_MIN_INITIAL_DIST || initDist > policy.pinchMaxInitialDist) {
         viewport.activePointers.delete(e.pointerId);
         try { viewportEl.releasePointerCapture(e.pointerId); } catch {}
-        if (initDist > policy.pinchMaxInitialDist && policy.isStrict && !_panCommitted) {
+        if (initDist > policy.pinchMaxInitialDist && isPalmContact(e, state.platform.isIOS, policy.level) && !_panCommitted) {
           _palmTracker.blockGesturesUntil(now + policy.palmCooldownMs);
           _cancelCurrentGesture(false);
           _clearTouchPointers(viewportEl);
@@ -822,7 +834,7 @@ export function setupViewportGestures() {
         (now - _panStartTime) <= PAN_RECENT_PALM_ROLLBACK_MS;
       if ((!_panCommitted && !_pinchCommitted) || canRollbackRecentPan) {
         let rejectPalm = isPalmNow;
-        if (!rejectPalm && policy.isStrict) {
+        if (!rejectPalm && policy.isStrict && !_panCommitted && viewport.activePointers.size === 1) {
           const lastPen = _palmTracker.getLastPenPos();
           const zone = isTouchInHandedPalmZone({
             clientX: e.clientX,
@@ -835,7 +847,6 @@ export function setupViewportGestures() {
             lastPenPos: lastPen,
             lastPenPosTime: lastPen?.time || 0,
             now,
-            hasSeenPen: Boolean(state.platform?.hasSeenPen),
             viewportRect: viewportEl.getBoundingClientRect(),
             pointerCount: viewport.activePointers.size
           });
@@ -959,6 +970,7 @@ export function setupViewportGestures() {
         if (metrics) {
           const resolved = resolvePinchScaleWithSnap({
             rawScale,
+            startScale: viewport.pinchStartTransform.scale,
             fitWidthScale: metrics.fitWidthScale,
             viewportWidth: metrics.viewportWidth,
             anchored: Boolean(viewport.fitWidthAnchored),

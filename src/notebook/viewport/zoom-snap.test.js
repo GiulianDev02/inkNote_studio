@@ -40,13 +40,14 @@ describe('viewport/zoom-snap: fit-to-width magnetic snap & breakout', () => {
     assert.equal(snapRes.scale, fit);
   });
 
-  it('holds fitWidthScale during minor pinch fluctuations and breaks out smoothly when user forces zoom', () => {
+  it('holds fitWidthScale during tiny fluctuations and breaks out continuously without reverse snap', () => {
     const vw = 1200;
     const fit = computeFitWidthScale({ viewportWidth: vw, pageWidth: 794 });
 
-    // Piccola variazione involontaria durante lo scorrimento a 2 dita (< breakout threshold 4.5%)
+    // Piccola variazione involontaria durante lo scorrimento a 2 dita (< breakout threshold 2.5%)
     const held = resolvePinchScaleWithSnap({
-      rawScale: fit * 1.03,
+      rawScale: fit * 1.015,
+      startScale: fit,
       fitWidthScale: fit,
       viewportWidth: vw,
       anchored: true,
@@ -56,9 +57,10 @@ describe('viewport/zoom-snap: fit-to-width magnetic snap & breakout', () => {
     assert.equal(held.scale, fit);
     assert.equal(held.brokeOutNow, false);
 
-    // L'utente forza il pinch oltre la soglia di uscita
+    // L'utente forza il pinch oltre la soglia di uscita -> breakout continuo senza stallo a fitWidthScale
     const broken = resolvePinchScaleWithSnap({
       rawScale: fit * 1.15,
+      startScale: fit,
       fitWidthScale: fit,
       viewportWidth: vw,
       anchored: true,
@@ -67,11 +69,12 @@ describe('viewport/zoom-snap: fit-to-width magnetic snap & breakout', () => {
     assert.equal(broken.anchored, false);
     assert.equal(broken.brokeOutNow, true);
     assert.equal(broken.breakoutLocked, true);
-    assert.equal(broken.scale, fit);
+    assert.ok(broken.scale > fit * 1.10);
 
     // Nel gesto già sbloccato (breakoutLocked = true) non riaggancia subito
     const afterBreak = resolvePinchScaleWithSnap({
       rawScale: fit * 1.02,
+      startScale: fit,
       fitWidthScale: fit,
       viewportWidth: vw,
       anchored: false,
@@ -79,6 +82,20 @@ describe('viewport/zoom-snap: fit-to-width magnetic snap & breakout', () => {
     });
     assert.equal(afterBreak.anchored, false);
     assert.ok(Math.abs(afterBreak.scale - fit * 1.02) < 1e-6);
+
+    // Se parto leggermente sotto fitWidthScale (0.99*fit) e faccio pinch-out (0.985*fit),
+    // NON deve riagganciare in avanti verso fitWidthScale
+    const movingAway = resolvePinchScaleWithSnap({
+      rawScale: fit * 0.985,
+      startScale: fit * 0.99,
+      fitWidthScale: fit,
+      viewportWidth: vw,
+      anchored: false,
+      breakoutLocked: false
+    });
+    assert.equal(movingAway.anchored, false);
+    assert.equal(movingAway.snappedNow, false);
+    assert.ok(Math.abs(movingAway.scale - fit * 0.985) < 1e-6);
   });
 
   it('handles Ctrl+wheel magnetic snap, breakout accumulation, and cooldown', () => {
