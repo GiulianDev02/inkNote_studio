@@ -1,0 +1,276 @@
+/**
+ * @module notebook/viewport/gesture-state
+ *
+ * Macchina a stati deterministica (zero DOM) per le gesture touch del viewport:
+ *   - 'idle'
+ *   - 'pan-pending'    (1 dito prima della soglia / finestra palm-zone)
+ *   - 'panning'        (pan 1 dito attivo con eventuale scroll-axis breakout)
+ *   - 'pinch-pending'  (2 dita prima della soglia pinch)
+ *   - 'pinching'       (pinch 2 dita con centro focale ancorato sotto il punto medio)
+ *   - 'reanchoring'    (transizione 2 -> 1 dito con zona morta di ri-ancoraggio anti-scatto e anti-fling)
+ */
+
+export const PINCH_REANCHOR_DEADZONE_PX = 12;
+export const PINCH_REANCHOR_FLING_COOLDOWN_MS = 140;
+export const SCROLL_AXIS_BREAKOUT_PX = 24;
+
+function _clonePoint(pt) {
+  return {
+    x: Number.isFinite(pt?.x) ? pt.x : 0,
+    y: Number.isFinite(pt?.y) ? pt.y : 0
+  };
+}
+
+function _cloneTransform(tr) {
+  return {
+    x: Number.isFinite(tr?.x) ? tr.x : 0,
+    y: Number.isFinite(tr?.y) ? tr.y : 0,
+    scale: (Number.isFinite(tr?.scale) && tr.scale > 0) ? tr.scale : 1
+  };
+}
+
+export function computePinchMidpoint(p0, p1) {
+  const x0 = Number.isFinite(p0?.x) ? p0.x : 0;
+  const y0 = Number.isFinite(p0?.y) ? p0.y : 0;
+  const x1 = Number.isFinite(p1?.x) ? p1.x : x0;
+  const y1 = Number.isFinite(p1?.y) ? p1.y : y0;
+  return {
+    x: (x0 + x1) / 2,
+    y: (y0 + y1) / 2
+  };
+}
+
+export function createViewportGestureMachine() {
+  let mode = 'idle';
+  let gestureStartTime = 0;
+  let originTransform = { x: 0, y: 0, scale: 1 };
+  let originFitAnchored = false;
+  let startedInPalmZone = false;
+  let startedInRestCorner = false;
+
+  let panStart = { x: 0, y: 0 };
+  let panStartTransform = { x: 0, y: 0 };
+  let panStartTime = 0;
+  let startedAtBottom = false;
+
+  let reanchorOrigin = { x: 0, y: 0 };
+  let reanchorTime = 0;
+  let hadCommittedPinch = false;
+
+  let pinchStartDist = 0;
+  let pinchStartCenter = { x: 0, y: 0 };
+  let pinchStartTransform = { x: 0, y: 0, scale: 1 };
+
+  let scrollDecisionMade = false;
+  let scrollAxisLocked = false;
+  let scrollLockAnchorX = 0;
+
+  function reset() {
+    mode = 'idle';
+    gestureStartTime = 0;
+    originTransform = { x: 0, y: 0, scale: 1 };
+    originFitAnchored = false;
+    startedInPalmZone = false;
+    startedInRestCorner = false;
+
+    panStart = { x: 0, y: 0 };
+    panStartTransform = { x: 0, y: 0 };
+    panStartTime = 0;
+    startedAtBottom = false;
+
+    reanchorOrigin = { x: 0, y: 0 };
+    reanchorTime = 0;
+    hadCommittedPinch = false;
+
+    pinchStartDist = 0;
+    pinchStartCenter = { x: 0, y: 0 };
+    pinchStartTransform = { x: 0, y: 0, scale: 1 };
+
+    scrollDecisionMade = false;
+    scrollAxisLocked = false;
+    scrollLockAnchorX = 0;
+  }
+
+  function beginGestureRoot({ transform, fitAnchored = false, now = 0, inPalmZone = false, inRestCorner = false }) {
+    gestureStartTime = now;
+    originTransform = _cloneTransform(transform);
+    originFitAnchored = Boolean(fitAnchored);
+    startedInPalmZone = Boolean(inPalmZone);
+    startedInRestCorner = Boolean(inRestCorner);
+    hadCommittedPinch = false;
+  }
+
+  function beginSingleTouch({ x, y, transform, now = 0, isAtBottom = false }) {
+    mode = 'pan-pending';
+    panStart = { x, y };
+    panStartTransform = { x: Number(transform?.x) || 0, y: Number(transform?.y) || 0 };
+    panStartTime = now;
+    startedAtBottom = Boolean(isAtBottom);
+    scrollDecisionMade = false;
+    scrollAxisLocked = false;
+    scrollLockAnchorX = x;
+  }
+
+  function commitPan({ x, y, transform, fromReanchor = false }) {
+    mode = 'panning';
+    if (fromReanchor) {
+      // Ri-ancora panStart al punto in cui esce dalla deadzone per evitare uno scatto improvviso di 12px
+      panStart = { x, y };
+      panStartTransform = { x: Number(transform?.x) || 0, y: Number(transform?.y) || 0 };
+      scrollDecisionMade = false;
+      scrollAxisLocked = false;
+      scrollLockAnchorX = x;
+    }
+  }
+
+  function beginPinch({ p0, p1, dist, transform }) {
+    mode = 'pinch-pending';
+    startedAtBottom = false;
+    scrollDecisionMade = false;
+    scrollAxisLocked = false;
+    pinchStartDist = dist;
+    pinchStartCenter = computePinchMidpoint(p0, p1);
+    pinchStartTransform = _cloneTransform(transform);
+  }
+
+  function commitPinch({ dist, center, transform }) {
+    mode = 'pinching';
+    hadCommittedPinch = true;
+    pinchStartDist = dist;
+    pinchStartCenter = _clonePoint(center);
+    pinchStartTransform = _cloneTransform(transform);
+  }
+
+  function reanchorPinch({ dist, center, transform }) {
+    pinchStartDist = dist;
+    pinchStartCenter = _clonePoint(center);
+    pinchStartTransform = _cloneTransform(transform);
+  }
+
+  function transitionPinchToSingleFinger({ remaining, transform, now = 0 }) {
+    const wasCommitted = mode === 'pinching' || hadCommittedPinch;
+    scrollDecisionMade = false;
+    scrollAxisLocked = false;
+    startedAtBottom = false;
+    panStartTime = now;
+    scrollLockAnchorX = Number(remaining?.x) || 0;
+
+    if (wasCommitted) {
+      mode = 'reanchoring';
+      reanchorOrigin = _clonePoint(remaining);
+      reanchorTime = now;
+      panStart = _clonePoint(remaining);
+      panStartTransform = { x: Number(transform?.x) || 0, y: Number(transform?.y) || 0 };
+    } else {
+      mode = 'pan-pending';
+      panStart = _clonePoint(remaining);
+      panStartTransform = { x: Number(transform?.x) || 0, y: Number(transform?.y) || 0 };
+    }
+    return { enteredReanchor: wasCommitted };
+  }
+
+  function evaluateReanchorMove({ x, y, transform, deadzonePx = PINCH_REANCHOR_DEADZONE_PX }) {
+    if (mode !== 'reanchoring') {
+      return { committed: mode === 'panning', insideDeadzone: false };
+    }
+    const dist = Math.hypot(x - reanchorOrigin.x, y - reanchorOrigin.y);
+    if (dist < deadzonePx) {
+      return { committed: false, insideDeadzone: true };
+    }
+    commitPan({ x, y, transform, fromReanchor: true });
+    return { committed: true, insideDeadzone: false };
+  }
+
+  function lockScrollVerticalAxis({ x, currentTransformX }) {
+    scrollAxisLocked = true;
+    scrollDecisionMade = true;
+    scrollLockAnchorX = x;
+    panStartTransform.x = currentTransformX;
+    panStart.x = x;
+  }
+
+  function maybeBreakoutHorizontalScroll({ x, currentTransformX, canHorizontalPan, breakoutPx = SCROLL_AXIS_BREAKOUT_PX }) {
+    if (!scrollAxisLocked || !canHorizontalPan) return false;
+    if (Math.abs(x - scrollLockAnchorX) < breakoutPx) return false;
+    scrollAxisLocked = false;
+    panStartTransform.x = currentTransformX;
+    panStart.x = x;
+    return true;
+  }
+
+  function markScrollDecisionMade() {
+    scrollDecisionMade = true;
+  }
+
+  function shouldAllowMomentumOnRelease({ now = 0, flingCooldownMs = PINCH_REANCHOR_FLING_COOLDOWN_MS } = {}) {
+    if (mode !== 'panning') return false;
+    if (hadCommittedPinch && reanchorTime > 0 && (now - reanchorTime) < flingCooldownMs) {
+      return false;
+    }
+    return true;
+  }
+
+  function getSnapshot() {
+    return {
+      mode,
+      isPanning: mode === 'pan-pending' || mode === 'panning' || mode === 'reanchoring',
+      isPanCommitted: mode === 'panning',
+      isReanchoring: mode === 'reanchoring',
+      isPinching: mode === 'pinch-pending' || mode === 'pinching',
+      isPinchCommitted: mode === 'pinching',
+      hadCommittedPinch,
+      gestureStartTime,
+      originTransform: { ...originTransform },
+      originFitAnchored,
+      startedInPalmZone,
+      startedInRestCorner,
+      panStart: { ...panStart },
+      panStartTransform: { ...panStartTransform },
+      panStartTime,
+      reanchorTime,
+      startedAtBottom,
+      pinchStartDist,
+      pinchStartCenter: { ...pinchStartCenter },
+      pinchStartTransform: { ...pinchStartTransform },
+      scrollDecisionMade,
+      scrollAxisLocked
+    };
+  }
+
+  return {
+    reset,
+    beginGestureRoot,
+    beginSingleTouch,
+    commitPan,
+    beginPinch,
+    commitPinch,
+    reanchorPinch,
+    transitionPinchToSingleFinger,
+    evaluateReanchorMove,
+    lockScrollVerticalAxis,
+    maybeBreakoutHorizontalScroll,
+    markScrollDecisionMade,
+    shouldAllowMomentumOnRelease,
+    getSnapshot,
+    get mode() { return mode; },
+    get isPanCommitted() { return mode === 'panning'; },
+    get isPinchCommitted() { return mode === 'pinching'; },
+    get isReanchoring() { return mode === 'reanchoring'; },
+    get isPanningState() { return mode === 'pan-pending' || mode === 'panning' || mode === 'reanchoring'; },
+    get isPinchingState() { return mode === 'pinch-pending' || mode === 'pinching'; },
+    get panStart() { return panStart; },
+    get panStartTransform() { return panStartTransform; },
+    get panStartTime() { return panStartTime; },
+    get gestureStartTime() { return gestureStartTime; },
+    get originTransform() { return originTransform; },
+    get originFitAnchored() { return originFitAnchored; },
+    get startedInPalmZone() { return startedInPalmZone; },
+    get startedInRestCorner() { return startedInRestCorner; },
+    get startedAtBottom() { return startedAtBottom; },
+    get pinchStartDist() { return pinchStartDist; },
+    get pinchStartCenter() { return pinchStartCenter; },
+    get pinchStartTransform() { return pinchStartTransform; },
+    get scrollDecisionMade() { return scrollDecisionMade; },
+    get scrollAxisLocked() { return scrollAxisLocked; }
+  };
+}

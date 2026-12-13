@@ -32,6 +32,7 @@ import {
 } from './transform.js';
 import {
   resolvePinchScaleWithSnap,
+  resolvePinchReleaseSnap,
   resolveWheelScaleWithSnap,
   resolveWebkitGestureScale
 } from './zoom-snap.js';
@@ -41,10 +42,18 @@ import {
   isPenPointerType,
   isPalmContact,
   isTouchInHandedPalmZone,
+  isPointInDominantRestCorner,
+  evaluatePalmAreaGrowth,
+  shouldDelayPanCommitInPalmZone,
+  evaluateThirdTouchDuringPinch,
   shouldCommitPinch,
   PAN_RECENT_PALM_ROLLBACK_MS,
   PINCH_MIN_INITIAL_DIST
 } from './palm-rejection.js';
+import {
+  createViewportGestureMachine,
+  computePinchMidpoint
+} from './gesture-state.js';
 
 // ============================================================
 // COSTANTI — SCROLL AXIS LOCK
@@ -115,14 +124,8 @@ export function shouldBlockEdgeTouchForPalm(e, now = (typeof performance !== 'un
   return false;
 }
 
-let _panStartTime = 0;
-let _gestureStartTime = 0;
-let _gestureOriginTransform = { x: 0, y: 0, scale: 1 };
-let _gestureOriginFitAnchored = false;
-let _gestureStartedInPalmZone = false;
-let _panCommitted = false;
-let _pinchCommitted = false;
-let _pinchBreakoutLocked = false;
+const _gestureMachine = createViewportGestureMachine();
+
 let _webkitGestureActive = false;
 let _webkitGestureBreakoutLocked = false;
 let _webkitGestureAnchorRatio = 1;
@@ -134,9 +137,26 @@ let _lastCursorClientY = null;
 let _wheelBreakoutAccum = 0;
 let _wheelSnapCooldownUntil = 0;
 let _wheelLastZoomTs = 0;
-let _startedAtBottom = false;
-let _scrollDecisionMade = false;
-let _scrollAxisLocked = false;
+
+function _syncViewportGestureFields() {
+  viewport.isPanning = _gestureMachine.isPanningState;
+  viewport.isPinching = _gestureMachine.isPinchingState || _webkitGestureActive;
+  viewport.panStart = { x: _gestureMachine.panStart.x, y: _gestureMachine.panStart.y };
+  viewport.panStartTransform = {
+    x: _gestureMachine.panStartTransform.x,
+    y: _gestureMachine.panStartTransform.y
+  };
+  viewport.pinchStartDist = _gestureMachine.pinchStartDist;
+  viewport.pinchStartCenter = {
+    x: _gestureMachine.pinchStartCenter.x,
+    y: _gestureMachine.pinchStartCenter.y
+  };
+  viewport.pinchStartTransform = {
+    x: _gestureMachine.pinchStartTransform.x,
+    y: _gestureMachine.pinchStartTransform.y,
+    scale: _gestureMachine.pinchStartTransform.scale
+  };
+}
 
 let _momentumRaf = null;
 let _momentumVelX = 0;
@@ -252,7 +272,7 @@ function _computeSpeedBoost(speed) {
 
 function _startMomentum(vx, vy) {
   const probe = clampViewport(viewport.x, viewport.y);
-  if (_scrollAxisLocked || (probe.bounds && probe.bounds.isLockedCentered)) vx = 0;
+  if (_gestureMachine.scrollAxisLocked || (probe.bounds && probe.bounds.isLockedCentered)) vx = 0;
 
   const speed = Math.hypot(vx, vy);
   const speedBoost = _computeSpeedBoost(speed);
@@ -317,25 +337,19 @@ function _momentumStep(now) {
 
 function _cancelCurrentGesture(rollbackPosition) {
   if (rollbackPosition) {
-    if ((viewport.isPinching && _pinchCommitted) || (viewport.isPanning && _panCommitted)) {
-      viewport.x = _gestureOriginTransform.x;
-      viewport.y = _gestureOriginTransform.y;
-      viewport.scale = _gestureOriginTransform.scale;
-      viewport.fitWidthAnchored = _gestureOriginFitAnchored;
+    if (_gestureMachine.isPinchCommitted || _gestureMachine.isPanCommitted) {
+      const origin = _gestureMachine.originTransform;
+      viewport.x = origin.x;
+      viewport.y = origin.y;
+      viewport.scale = origin.scale;
+      viewport.fitWidthAnchored = _gestureMachine.originFitAnchored;
       applyTransform(false);
     }
   }
-  viewport.isPanning = false;
-  viewport.isPinching = false;
-  _panCommitted = false;
-  _pinchCommitted = false;
-  _gestureStartedInPalmZone = false;
-  _pinchBreakoutLocked = false;
+  _gestureMachine.reset();
   _webkitGestureActive = false;
   _webkitGestureBreakoutLocked = false;
-  _startedAtBottom = false;
-  _scrollDecisionMade = false;
-  _scrollAxisLocked = false;
+  _syncViewportGestureFields();
   state.pullOverscrollY = 0;
   hidePullIndicator();
 }
@@ -404,9 +418,11 @@ export function setupViewportGestures() {
     hidePasteContextMenu();
     _cancelMomentum();
     if (viewport.activePointers.size === 0) {
-      _gestureStartTime = now;
-      _gestureOriginTransform = { x: viewport.x, y: viewport.y, scale: viewport.scale };
-      _gestureOriginFitAnchored = Boolean(viewport.fitWidthAnchored);
+      _gestureMachine.beginGestureRoot({
+        transform: { x: viewport.x, y: viewport.y, scale: viewport.scale },
+        fitAnchored: Boolean(viewport.fitWidthAnchored),
+        now
+      });
     }
     _webkitGestureActive = true;
     _webkitGestureBreakoutLocked = false;
@@ -457,10 +473,7 @@ export function setupViewportGestures() {
     if (metrics) {
       const resolved = resolvePinchScaleWithSnap({
         rawScale,
-        startScale: _webkitGestureStartTransform.scale,
         fitWidthScale: metrics.fitWidthScale,
-        viewportWidth: metrics.viewportWidth,
-        anchored: Boolean(viewport.fitWidthAnchored),
         breakoutLocked: _webkitGestureBreakoutLocked,
         minScale: viewport.minScale,
         maxScale: viewport.maxScale
@@ -475,12 +488,6 @@ export function setupViewportGestures() {
         resolved.scale,
         { deferCompositor: true }
       );
-
-      if (resolved.snappedNow || resolved.brokeOutNow) {
-        _webkitGestureAnchorRatio = (Number.isFinite(e.scale) && e.scale > 0) ? e.scale : 1;
-        _webkitGestureStartTransform = { x: viewport.x, y: viewport.y, scale: viewport.scale };
-        _webkitGesturePivot = { x: currentPivot.x, y: currentPivot.y };
-      }
     } else {
       viewport.fitWidthAnchored = false;
       applyPinchTransform(
@@ -502,6 +509,26 @@ export function setupViewportGestures() {
     if (viewport.activePointers.size < 2) {
       viewport.isPinching = false;
     }
+    const metrics = getViewportFitWidthMetrics();
+    if (metrics && !state.zoomLocked) {
+      const relSnap = resolvePinchReleaseSnap({
+        currentScale: viewport.scale,
+        fitWidthScale: metrics.fitWidthScale,
+        viewportWidth: metrics.viewportWidth,
+        minScale: viewport.minScale,
+        maxScale: viewport.maxScale
+      });
+      viewport.fitWidthAnchored = relSnap.anchored;
+      if (relSnap.snapped) {
+        const pivot = resolveWebkitPivot(e);
+        applyPinchTransform(
+          pivot,
+          { x: viewport.x, y: viewport.y, scale: viewport.scale },
+          pivot,
+          relSnap.scale
+        );
+      }
+    }
     scheduleResolutionRefresh({ immediate: true });
     updateActivePageFromViewport({ immediate: true });
   };
@@ -520,16 +547,16 @@ export function setupViewportGestures() {
     _cancelTouchLongPress();
     if (!viewport.isPanning && !viewport.isPinching) return;
     const shouldRollback = _palmTracker.shouldRollbackGestureOnPenArrival({
-      isPanning: viewport.isPanning,
-      isPinching: viewport.isPinching,
-      panCommitted: _panCommitted,
-      pinchCommitted: _pinchCommitted,
-      gestureStartTime: _gestureStartTime,
+      isPanning: _gestureMachine.isPanningState,
+      isPinching: _gestureMachine.isPinchingState,
+      panCommitted: _gestureMachine.isPanCommitted,
+      pinchCommitted: _gestureMachine.isPinchCommitted,
+      gestureStartTime: _gestureMachine.gestureStartTime,
       now,
-      originTransform: _gestureOriginTransform,
+      originTransform: _gestureMachine.originTransform,
       currentTransform: { x: viewport.x, y: viewport.y, scale: viewport.scale },
       level: state.palmRejectionLevel,
-      startedInPalmZone: _gestureStartedInPalmZone
+      startedInPalmZone: _gestureMachine.startedInPalmZone
     });
     _clearTouchPointers(viewportEl);
     _cancelCurrentGesture(shouldRollback);
@@ -613,10 +640,6 @@ export function setupViewportGestures() {
       _cancelTouchLongPress();
       _cancelMomentum();
       _resetVelocitySamples();
-      _scrollAxisLocked = false;
-      _scrollDecisionMade = false;
-      _startedAtBottom = false;
-
       _rollbackOnPenArrival(performance.now());
       return;
     }
@@ -649,6 +672,36 @@ export function setupViewportGestures() {
     const hasSeenPen = Boolean(state.platform?.hasSeenPen);
     const nextPointerCount = viewport.activePointers.size + 1;
 
+    // Espulsione selettiva di un 3° contatto palmare durante pinch attivo a 2 dita
+    if (viewport.activePointers.size >= 2 && (_gestureMachine.isPinchingState || viewport.isPinching)) {
+      _readTwoPointers();
+      const pinchMid = (_tmpP0 && _tmpP1) ? computePinchMidpoint(_tmpP0, _tmpP1) : null;
+      const lastPen = _palmTracker.getLastPenPos();
+      const thirdEval = state.palmRejection && e.pointerType === 'touch'
+        ? evaluateThirdTouchDuringPinch({
+            thirdContact: e,
+            pinchMidpoint: pinchMid,
+            handedness,
+            level: policy.level,
+            isIOS: state.platform.isIOS,
+            lastPenPos: lastPen,
+            lastPenPosTime: lastPen?.time || 0,
+            now,
+            viewportRect: vpRect
+          })
+        : { action: 'cancel-gesture', reason: 'multi-finger-cancel' };
+
+      if (thirdEval.action === 'drop-third') {
+        _palmTracker.blockGesturesUntil(now + Math.min(120, policy.palmCooldownMs));
+        return;
+      }
+      _cancelTouchLongPress();
+      _palmTracker.blockGesturesUntil(now + policy.gestureBlockCooldownMs);
+      _cancelCurrentGesture(true);
+      _clearTouchPointers(viewportEl);
+      return;
+    }
+
     const touchEval = _palmTracker.evaluateTouchDown(e, {
       now,
       palmRejection: state.palmRejection,
@@ -661,7 +714,7 @@ export function setupViewportGestures() {
       pointerType: e.pointerType
     });
     if (!touchEval.allow) {
-      if (viewport.activePointers.size === 1 && viewport.isPanning && !_panCommitted &&
+      if (viewport.activePointers.size === 1 && _gestureMachine.isPanningState && !_gestureMachine.isPanCommitted &&
           touchEval.reason === 'palm-contact') {
         _cancelCurrentGesture(false);
         _clearTouchPointers(viewportEl);
@@ -671,8 +724,6 @@ export function setupViewportGestures() {
 
     _cancelMomentum();
     _resetVelocitySamples();
-    _scrollAxisLocked = false;
-    _scrollDecisionMade = false;
 
     if (!state.isDrawing && !viewport.isPanning && !viewport.isPinching && viewport.activePointers.size > 0) {
       for (const [id, ptr] of viewport.activePointers) {
@@ -686,17 +737,20 @@ export function setupViewportGestures() {
     viewport.activePointers.set(e.pointerId, {
       x: e.clientX,
       y: e.clientY,
-      pointerType: e.pointerType,
+      initX: e.clientX,
+      initY: e.clientY,
       width: e.width || 0,
       height: e.height || 0,
+      initWidth: e.width || 0,
+      initHeight: e.height || 0,
+      downTime: now,
+      pointerType: e.pointerType,
       fingerWriting: !!state.fingerWriting
     });
 
     if (!hadPointers) {
-      _gestureStartTime = now;
-      _gestureOriginTransform = { x: viewport.x, y: viewport.y, scale: viewport.scale };
-      _gestureOriginFitAnchored = Boolean(viewport.fitWidthAnchored);
-      _gestureStartedInPalmZone = e.pointerType === 'touch' && isTouchInHandedPalmZone({
+      const lastPen = _palmTracker.getLastPenPos();
+      const inPalmZone = e.pointerType === 'touch' && isTouchInHandedPalmZone({
         clientX: e.clientX,
         clientY: e.clientY,
         width: e.width || 0,
@@ -704,40 +758,45 @@ export function setupViewportGestures() {
         handedness,
         level: policy.level,
         isIOS: state.platform.isIOS,
-        lastPenPos: _palmTracker.getLastPenPos(),
-        lastPenPosTime: _palmTracker.getLastPenPos()?.time || 0,
+        lastPenPos: lastPen,
+        lastPenPosTime: lastPen?.time || 0,
         now,
         viewportRect: vpRect,
         pointerCount: 1
       }).blocked;
+      const inRestCorner = e.pointerType === 'touch' && isPointInDominantRestCorner({
+        clientX: e.clientX,
+        clientY: e.clientY,
+        handedness,
+        viewportRect: vpRect
+      });
+      _gestureMachine.beginGestureRoot({
+        transform: { x: viewport.x, y: viewport.y, scale: viewport.scale },
+        fitAnchored: Boolean(viewport.fitWidthAnchored),
+        now,
+        inPalmZone,
+        inRestCorner
+      });
     }
 
     const count = viewport.activePointers.size;
-
-    if (count >= 3) {
-      _cancelTouchLongPress();
-      _palmTracker.blockGesturesUntil(now + policy.gestureBlockCooldownMs);
-      _cancelCurrentGesture(true);
-      _clearTouchPointers(viewportEl);
-      return;
-    }
 
     if (count === 1) {
       if (state.fingerWriting) {
         return;
       }
 
-      viewport.isPanning = true;
-      _panCommitted = false;
-      _pinchCommitted = false;
-      viewport.panStart = { x: e.clientX, y: e.clientY };
-      viewport.panStartTransform = { x: viewport.x, y: viewport.y };
-      _panStartTime = now;
-      _pushVelocitySample(e.clientX, e.clientY);
-
       const c0 = clampViewport(viewport.x, viewport.y);
-      _startedAtBottom = !!(c0.bounds &&
-        Math.abs(viewport.y - c0.bounds.minY) < 2);
+      const isAtBottom = !!(c0.bounds && Math.abs(viewport.y - c0.bounds.minY) < 2);
+      _gestureMachine.beginSingleTouch({
+        x: e.clientX,
+        y: e.clientY,
+        transform: { x: viewport.x, y: viewport.y },
+        now,
+        isAtBottom
+      });
+      _syncViewportGestureFields();
+      _pushVelocitySample(e.clientX, e.clientY);
 
       if (e.pointerType === 'touch' && !state.editingTextBoxId && hasLassoClipboard()) {
         const targetPage = _findPageDataFromTarget(e.target);
@@ -750,7 +809,8 @@ export function setupViewportGestures() {
             const active = _touchLongPress;
             _touchLongPress = null;
             if (!active) return;
-            if (viewport.activePointers.size !== 1 || !viewport.isPanning || _panCommitted || viewport.isPinching || state.isDrawing) {
+            if (viewport.activePointers.size !== 1 || !_gestureMachine.isPanningState ||
+                _gestureMachine.isPanCommitted || _gestureMachine.isPinchingState || state.isDrawing) {
               return;
             }
             if (!hasLassoClipboard() || state.editingTextBoxId) return;
@@ -774,7 +834,7 @@ export function setupViewportGestures() {
       if (initDist < PINCH_MIN_INITIAL_DIST || initDist > policy.pinchMaxInitialDist) {
         viewport.activePointers.delete(e.pointerId);
         try { viewportEl.releasePointerCapture(e.pointerId); } catch {}
-        if (initDist > policy.pinchMaxInitialDist && isPalmContact(e, state.platform.isIOS, policy.level) && !_panCommitted) {
+        if (initDist > policy.pinchMaxInitialDist && isPalmContact(e, state.platform.isIOS, policy.level) && !_gestureMachine.isPanCommitted) {
           _palmTracker.blockGesturesUntil(now + policy.palmCooldownMs);
           _cancelCurrentGesture(false);
           _clearTouchPointers(viewportEl);
@@ -782,22 +842,17 @@ export function setupViewportGestures() {
         return;
       }
 
-      viewport.isPanning = false;
-      _panCommitted = false;
-      viewport.isPinching = true;
-      _pinchCommitted = false;
-      _pinchBreakoutLocked = false;
-      _startedAtBottom = false;
       hideSelectionStylePopover();
       hidePasteContextMenu();
       abortCurrentDrawing();
 
-      viewport.pinchStartDist = initDist;
-      viewport.pinchStartCenter = {
-        x: (_tmpP0.x + _tmpP1.x) / 2,
-        y: (_tmpP0.y + _tmpP1.y) / 2
-      };
-      viewport.pinchStartTransform = { x: viewport.x, y: viewport.y, scale: viewport.scale };
+      _gestureMachine.beginPinch({
+        p0: _tmpP0,
+        p1: _tmpP1,
+        dist: initDist,
+        transform: { x: viewport.x, y: viewport.y, scale: viewport.scale }
+      });
+      _syncViewportGestureFields();
 
       try { viewportEl.setPointerCapture(e.pointerId); } catch {}
       return;
@@ -822,6 +877,11 @@ export function setupViewportGestures() {
     const ptr = viewport.activePointers.get(e.pointerId);
     if (!ptr) return;
 
+    ptr.x = e.clientX;
+    ptr.y = e.clientY;
+    ptr.width = e.width || ptr.width;
+    ptr.height = e.height || ptr.height;
+
     if (state.palmRejection && e.pointerType === 'touch') {
       if (policy.isPenOnly) {
         _cancelTouchLongPress();
@@ -829,53 +889,97 @@ export function setupViewportGestures() {
         _clearTouchPointers(viewportEl);
         return;
       }
-      const isPalmNow = isPalmContact(e, state.platform.isIOS, policy.level);
-      const canRollbackRecentPan = _panCommitted && !viewport.isPinching &&
-        (now - _panStartTime) <= PAN_RECENT_PALM_ROLLBACK_MS;
-      if ((!_panCommitted && !_pinchCommitted) || canRollbackRecentPan) {
-        let rejectPalm = isPalmNow;
-        if (!rejectPalm && policy.isStrict && !_panCommitted && viewport.activePointers.size === 1) {
-          const lastPen = _palmTracker.getLastPenPos();
-          const zone = isTouchInHandedPalmZone({
-            clientX: e.clientX,
-            clientY: e.clientY,
-            width: e.width || 0,
-            height: e.height || 0,
-            handedness: state.settings?.handedness === 'left' ? 'left' : 'right',
-            level: policy.level,
+
+      // Rilassamento dinamico: i 2 puntatori di un pinch già confermato non vengono rigettati
+      // per allargamento dei polpastrelli durante lo zoom.
+      const protectPinchFingers = _gestureMachine.isPinchCommitted && viewport.activePointers.size === 2;
+      if (!protectPinchFingers) {
+        const isPalmNow = isPalmContact(e, state.platform.isIOS, policy.level);
+        const dispFromDown = Math.hypot(e.clientX - (ptr.initX ?? e.clientX), e.clientY - (ptr.initY ?? e.clientY));
+        const isAreaGrowthPalm = viewport.activePointers.size === 1 && !_gestureMachine.isPanCommitted &&
+          evaluatePalmAreaGrowth({
+            initWidth: ptr.initWidth || 0,
+            initHeight: ptr.initHeight || 0,
+            currWidth: ptr.width || 0,
+            currHeight: ptr.height || 0,
+            displacementPx: dispFromDown,
+            elapsedMs: Math.max(0, now - (ptr.downTime || now)),
             isIOS: state.platform.isIOS,
-            lastPenPos: lastPen,
-            lastPenPosTime: lastPen?.time || 0,
-            now,
-            viewportRect: viewportEl.getBoundingClientRect(),
-            pointerCount: viewport.activePointers.size
+            level: policy.level
           });
-          rejectPalm = zone.blocked;
-        }
-        if (rejectPalm) {
-          _cancelTouchLongPress();
-          _palmTracker.blockGesturesUntil(now + policy.palmCooldownMs);
-          _cancelCurrentGesture(canRollbackRecentPan);
-          _clearTouchPointers(viewportEl);
-          return;
+        const canRollbackRecentPan = _gestureMachine.isPanCommitted && !_gestureMachine.isPinchingState &&
+          (now - _gestureMachine.panStartTime) <= PAN_RECENT_PALM_ROLLBACK_MS;
+
+        if ((!_gestureMachine.isPanCommitted && !_gestureMachine.isPinchCommitted) || canRollbackRecentPan) {
+          let rejectPalm = isPalmNow || isAreaGrowthPalm;
+          if (!rejectPalm && policy.isStrict && !_gestureMachine.isPanCommitted && viewport.activePointers.size === 1) {
+            const lastPen = _palmTracker.getLastPenPos();
+            const zone = isTouchInHandedPalmZone({
+              clientX: e.clientX,
+              clientY: e.clientY,
+              width: e.width || 0,
+              height: e.height || 0,
+              handedness: state.settings?.handedness === 'left' ? 'left' : 'right',
+              level: policy.level,
+              isIOS: state.platform.isIOS,
+              lastPenPos: lastPen,
+              lastPenPosTime: lastPen?.time || 0,
+              now,
+              viewportRect: viewportEl.getBoundingClientRect(),
+              pointerCount: viewport.activePointers.size
+            });
+            rejectPalm = zone.blocked;
+          }
+          if (rejectPalm) {
+            _cancelTouchLongPress();
+            _palmTracker.blockGesturesUntil(now + policy.palmCooldownMs);
+            _cancelCurrentGesture(canRollbackRecentPan);
+            _clearTouchPointers(viewportEl);
+            return;
+          }
         }
       }
     }
 
-    ptr.x = e.clientX;
-    ptr.y = e.clientY;
-    ptr.width = e.width || ptr.width;
-    ptr.height = e.height || ptr.height;
-
-    if (viewport.isPanning && viewport.activePointers.size === 1) {
+    if (_gestureMachine.isPanningState && viewport.activePointers.size === 1) {
       e.preventDefault();
 
-      const dxRaw = e.clientX - viewport.panStart.x;
-      const dyRaw = e.clientY - viewport.panStart.y;
+      if (_gestureMachine.isReanchoring) {
+        const reanchorRes = _gestureMachine.evaluateReanchorMove({
+          x: e.clientX,
+          y: e.clientY,
+          transform: { x: viewport.x, y: viewport.y }
+        });
+        if (!reanchorRes.committed) {
+          return;
+        }
+        _syncViewportGestureFields();
+        _resetVelocitySamples();
+        _pushVelocitySample(e.clientX, e.clientY);
+        return;
+      }
 
-      if (!_panCommitted) {
-        if (Math.hypot(dxRaw, dyRaw) < policy.panStartThresholdPx) return;
-        _panCommitted = true;
+      const dxRaw = e.clientX - _gestureMachine.panStart.x;
+      const dyRaw = e.clientY - _gestureMachine.panStart.y;
+      const rawDist = Math.hypot(dxRaw, dyRaw);
+
+      if (!_gestureMachine.isPanCommitted) {
+        if (rawDist < policy.panStartThresholdPx) return;
+        if (state.palmRejection && e.pointerType === 'touch' && shouldDelayPanCommitInPalmZone({
+          startedInRestCorner: _gestureMachine.startedInRestCorner,
+          elapsedMs: Math.max(0, now - _gestureMachine.panStartTime),
+          displacementPx: rawDist,
+          level: policy.level,
+          isIOS: state.platform.isIOS
+        })) {
+          return;
+        }
+        _gestureMachine.commitPan({
+          x: e.clientX,
+          y: e.clientY,
+          transform: { x: viewport.x, y: viewport.y },
+          fromReanchor: false
+        });
         _cancelTouchLongPress();
         hideSelectionStylePopover();
         hidePasteContextMenu();
@@ -883,7 +987,10 @@ export function setupViewportGestures() {
 
       _pushVelocitySample(e.clientX, e.clientY);
 
-      if (!_scrollDecisionMade) {
+      const probe = clampViewport(viewport.x, viewport.y);
+      const canHorizontalPan = !(probe.bounds && probe.bounds.isLockedCentered);
+
+      if (!_gestureMachine.scrollDecisionMade) {
         const { vx, vy } = _computeFlingVelocity();
         const speed = Math.hypot(vx, vy);
         const absVx = Math.abs(vx);
@@ -892,37 +999,43 @@ export function setupViewportGestures() {
         if (speed >= SCROLL_ENTER_SPEED &&
             absVy > absVx * SCROLL_AXIS_DOMINANCE &&
             absVx < SCROLL_MAX_CROSS_SPEED) {
-          _scrollAxisLocked = true;
-          _scrollDecisionMade = true;
-          viewport.panStartTransform.x = viewport.x;
-          viewport.panStart.x = e.clientX;
+          _gestureMachine.lockScrollVerticalAxis({
+            x: e.clientX,
+            currentTransformX: viewport.x
+          });
         } else {
-          const elapsed = performance.now() - _panStartTime;
+          const elapsed = now - _gestureMachine.panStartTime;
           const dist = Math.hypot(
-            e.clientX - viewport.panStart.x,
-            e.clientY - viewport.panStart.y
+            e.clientX - _gestureMachine.panStart.x,
+            e.clientY - _gestureMachine.panStart.y
           );
           if (elapsed > SCROLL_DECISION_WINDOW_MS || dist > SCROLL_DECISION_WINDOW_PX) {
-            _scrollDecisionMade = true;
+            _gestureMachine.markScrollDecisionMade();
           }
         }
+      } else {
+        _gestureMachine.maybeBreakoutHorizontalScroll({
+          x: e.clientX,
+          currentTransformX: viewport.x,
+          canHorizontalPan
+        });
       }
 
-      const dx = e.clientX - viewport.panStart.x;
-      const dy = e.clientY - viewport.panStart.y;
-      const probe = clampViewport(viewport.x, viewport.y);
-      const lockX = _scrollAxisLocked || Boolean(probe.bounds && probe.bounds.isLockedCentered);
+      const dx = e.clientX - _gestureMachine.panStart.x;
+      const dy = e.clientY - _gestureMachine.panStart.y;
+      const lockX = _gestureMachine.scrollAxisLocked || !canHorizontalPan;
       const effectiveDx = lockX ? 0 : dx;
       const effectiveDy = dy;
 
-      const rawX = viewport.panStartTransform.x + effectiveDx;
-      const rawY = viewport.panStartTransform.y + effectiveDy;
+      const rawX = _gestureMachine.panStartTransform.x + effectiveDx;
+      const rawY = _gestureMachine.panStartTransform.y + effectiveDy;
       const c = clampViewport(rawX, rawY);
       viewport.x = c.x;
       viewport.y = c.y;
+      _syncViewportGestureFields();
       applyTransform();
 
-      if (_startedAtBottom && c.clampY < 0) {
+      if (_gestureMachine.startedAtBottom && c.clampY < 0) {
         const pullY = -c.clampY;
         state.pullOverscrollY = pullY;
         showPullIndicator(pullY >= PULL_THRESHOLD);
@@ -931,7 +1044,7 @@ export function setupViewportGestures() {
         hidePullIndicator();
       }
 
-    } else if (viewport.isPinching && viewport.activePointers.size === 2) {
+    } else if (_gestureMachine.isPinchingState && viewport.activePointers.size === 2) {
       e.preventDefault();
       if (!_readTwoPointers()) return;
 
@@ -939,69 +1052,62 @@ export function setupViewportGestures() {
       _pinchCenter.x = (_tmpP0.x + _tmpP1.x) / 2;
       _pinchCenter.y = (_tmpP0.y + _tmpP1.y) / 2;
 
-      if (!_pinchCommitted) {
-        if (!shouldCommitPinch(viewport.pinchStartDist, viewport.pinchStartCenter, currentDist, _pinchCenter, policy.level)) {
+      if (!_gestureMachine.isPinchCommitted) {
+        if (!shouldCommitPinch(
+          _gestureMachine.pinchStartDist,
+          _gestureMachine.pinchStartCenter,
+          currentDist,
+          _pinchCenter,
+          policy.level
+        )) {
           return;
         }
-        _pinchCommitted = true;
-        viewport.pinchStartDist = currentDist;
-        viewport.pinchStartCenter = { x: _pinchCenter.x, y: _pinchCenter.y };
-        viewport.pinchStartTransform = { x: viewport.x, y: viewport.y, scale: viewport.scale };
+        _gestureMachine.commitPinch({
+          dist: currentDist,
+          center: _pinchCenter,
+          transform: { x: viewport.x, y: viewport.y, scale: viewport.scale }
+        });
+        _syncViewportGestureFields();
         return;
       }
 
-      if (viewport.pinchStartDist > 0) {
+      if (_gestureMachine.pinchStartDist > 0) {
         if (state.zoomLocked) {
           applyPinchTransform(
-            viewport.pinchStartCenter,
-            viewport.pinchStartTransform,
+            _gestureMachine.pinchStartCenter,
+            _gestureMachine.pinchStartTransform,
             _pinchCenter,
-            viewport.pinchStartTransform.scale
+            _gestureMachine.pinchStartTransform.scale
           );
           return;
         }
 
-        const factor = currentDist / viewport.pinchStartDist;
+        const factor = currentDist / _gestureMachine.pinchStartDist;
         const rawScale = Math.min(
-          Math.max(viewport.pinchStartTransform.scale * factor, viewport.minScale),
+          Math.max(_gestureMachine.pinchStartTransform.scale * factor, viewport.minScale),
           viewport.maxScale
         );
         const metrics = getViewportFitWidthMetrics();
         if (metrics) {
           const resolved = resolvePinchScaleWithSnap({
             rawScale,
-            startScale: viewport.pinchStartTransform.scale,
             fitWidthScale: metrics.fitWidthScale,
-            viewportWidth: metrics.viewportWidth,
-            anchored: Boolean(viewport.fitWidthAnchored),
-            breakoutLocked: _pinchBreakoutLocked,
             minScale: viewport.minScale,
             maxScale: viewport.maxScale
           });
           viewport.fitWidthAnchored = resolved.anchored;
-          _pinchBreakoutLocked = resolved.breakoutLocked;
 
           applyPinchTransform(
-            viewport.pinchStartCenter,
-            viewport.pinchStartTransform,
+            _gestureMachine.pinchStartCenter,
+            _gestureMachine.pinchStartTransform,
             _pinchCenter,
             resolved.scale
           );
-
-          if (resolved.snappedNow || resolved.brokeOutNow) {
-            viewport.pinchStartDist = currentDist;
-            viewport.pinchStartCenter = { x: _pinchCenter.x, y: _pinchCenter.y };
-            viewport.pinchStartTransform = {
-              x: viewport.x,
-              y: viewport.y,
-              scale: viewport.scale
-            };
-          }
         } else {
           viewport.fitWidthAnchored = false;
           applyPinchTransform(
-            viewport.pinchStartCenter,
-            viewport.pinchStartTransform,
+            _gestureMachine.pinchStartCenter,
+            _gestureMachine.pinchStartTransform,
             _pinchCenter,
             rawScale
           );
@@ -1029,27 +1135,30 @@ export function setupViewportGestures() {
     viewport.activePointers.delete(e.pointerId);
     try { viewportEl.releasePointerCapture(e.pointerId); } catch {}
 
+    const now = performance.now();
+
     if (viewport.activePointers.size === 0) {
-      const shouldAddPage = _panCommitted && _startedAtBottom && state.pullOverscrollY >= PULL_THRESHOLD;
-      const wasQuickTap = viewport.isPanning && !_panCommitted &&
-        (performance.now() - _panStartTime) < 350 && e.type !== 'pointercancel';
+      const shouldAddPage = _gestureMachine.isPanCommitted &&
+        _gestureMachine.startedAtBottom &&
+        state.pullOverscrollY >= PULL_THRESHOLD;
+      const wasQuickTap = _gestureMachine.isPanningState &&
+        !_gestureMachine.isPanCommitted &&
+        !_gestureMachine.hadCommittedPinch &&
+        (now - _gestureMachine.panStartTime) < 350 &&
+        e.type !== 'pointercancel';
 
       state.pullOverscrollY = 0;
       hidePullIndicator();
 
-      const wasPanning = viewport.isPanning && _panCommitted;
-      const wasPinching = viewport.isPinching && _pinchCommitted;
-      viewport.isPanning = false;
-      viewport.isPinching = false;
-      _panCommitted = false;
-      _pinchCommitted = false;
+      const wasPanning = _gestureMachine.isPanCommitted;
+      const wasPinching = _gestureMachine.isPinchCommitted || _gestureMachine.hadCommittedPinch;
+      const allowMomentum = _gestureMachine.shouldAllowMomentumOnRelease({ now });
+      _gestureMachine.reset();
+      _syncViewportGestureFields();
 
       if (shouldAddPage) {
         addNewPage();
         _resetVelocitySamples();
-        _scrollAxisLocked = false;
-        _scrollDecisionMade = false;
-        _startedAtBottom = false;
         return;
       }
 
@@ -1058,7 +1167,29 @@ export function setupViewportGestures() {
         handleTextTapAtClientPoint(e.clientX, e.clientY);
       }
 
-      if (wasPanning) {
+      if (wasPinching) {
+        const metrics = getViewportFitWidthMetrics();
+        if (metrics && !state.zoomLocked) {
+          const relSnap = resolvePinchReleaseSnap({
+            currentScale: viewport.scale,
+            fitWidthScale: metrics.fitWidthScale,
+            viewportWidth: metrics.viewportWidth,
+            minScale: viewport.minScale,
+            maxScale: viewport.maxScale
+          });
+          viewport.fitWidthAnchored = relSnap.anchored;
+          if (relSnap.snapped) {
+            applyPinchTransform(
+              _pinchCenter,
+              { x: viewport.x, y: viewport.y, scale: viewport.scale },
+              _pinchCenter,
+              relSnap.scale
+            );
+          }
+        }
+      }
+
+      if (wasPanning && allowMomentum) {
         const { vx, vy } = _computeFlingVelocity();
         const speed = Math.hypot(vx, vy);
 
@@ -1074,39 +1205,44 @@ export function setupViewportGestures() {
           scheduleResolutionRefresh({ immediate: true });
           updateActivePageFromViewport({ immediate: true });
         }
-      } else if (wasPinching) {
-        scheduleResolutionRefresh({ immediate: true });
-        updateActivePageFromViewport({ immediate: true });
+      } else {
+        const c = clampViewport(viewport.x, viewport.y);
+        if (c.x !== viewport.x || c.y !== viewport.y) {
+          viewport.x = c.x;
+          viewport.y = c.y;
+          applyTransform(true);
+        }
+        if (wasPanning || wasPinching) {
+          scheduleResolutionRefresh({ immediate: true });
+          updateActivePageFromViewport({ immediate: true });
+        }
       }
 
       _resetVelocitySamples();
-      _scrollAxisLocked = false;
-      _scrollDecisionMade = false;
-      _startedAtBottom = false;
       return;
     }
 
-    if (viewport.activePointers.size === 1 && viewport.isPinching) {
-      const wasPinchCommitted = _pinchCommitted;
-      viewport.isPinching = false;
-      _pinchCommitted = false;
-
+    if (viewport.activePointers.size === 1 && _gestureMachine.isPinchingState) {
+      const wasPinchCommitted = _gestureMachine.isPinchCommitted;
       if (!state.fingerWriting) {
         const remaining = viewport.activePointers.values().next().value;
         if (remaining) {
-          viewport.isPanning = true;
-          _panCommitted = wasPinchCommitted;
-          viewport.panStart = { x: remaining.x, y: remaining.y };
-          viewport.panStartTransform = { x: viewport.x, y: viewport.y };
-          _panStartTime = performance.now();
+          _gestureMachine.transitionPinchToSingleFinger({
+            remaining,
+            transform: { x: viewport.x, y: viewport.y },
+            now
+          });
+          _syncViewportGestureFields();
           _resetVelocitySamples();
-          _pushVelocitySample(remaining.x, remaining.y);
         }
-      } else if (wasPinchCommitted) {
-        scheduleResolutionRefresh({ immediate: true });
-        updateActivePageFromViewport({ immediate: true });
+      } else {
+        _gestureMachine.reset();
+        _syncViewportGestureFields();
+        if (wasPinchCommitted) {
+          scheduleResolutionRefresh({ immediate: true });
+          updateActivePageFromViewport({ immediate: true });
+        }
       }
-      _startedAtBottom = false;
     }
   };
 

@@ -53,14 +53,12 @@ export function computePinchSnapTolerance({ viewportWidth } = {}) {
 }
 
 /**
- * Risolve la scala di un gesto pinch applicando snap magnetico leggero ai bordi e sgancio fluido.
+ * Risolve la scala durante un gesto pinch in modo fluido 1:1 senza zone morte rigide.
+ * L'aggancio esatto alla larghezza schermo avviene al rilascio tramite `resolvePinchReleaseSnap`.
  */
 export function resolvePinchScaleWithSnap({
   rawScale,
-  startScale = null,
   fitWidthScale,
-  viewportWidth,
-  anchored = false,
   breakoutLocked = false,
   minScale = 0.25,
   maxScale = 4.0
@@ -77,53 +75,43 @@ export function resolvePinchScaleWithSnap({
   }
 
   const relDiff = Math.abs(clampedRaw - fitWidthScale) / fitWidthScale;
-
-  if (anchored) {
-    if (relDiff < FIT_WIDTH_BREAKOUT_RATIO) {
-      return {
-        scale: fitWidthScale,
-        anchored: true,
-        snappedNow: false,
-        brokeOutNow: false,
-        breakoutLocked
-      };
-    }
-    const sign = clampedRaw >= fitWidthScale ? 1 : -1;
-    const excessRatio = relDiff - FIT_WIDTH_BREAKOUT_RATIO;
-    const brokenScale = _clampScale(fitWidthScale * (1 + sign * excessRatio), minScale, maxScale);
-    return {
-      scale: brokenScale,
-      anchored: false,
-      snappedNow: false,
-      brokeOutNow: true,
-      breakoutLocked: true
-    };
-  }
-
-  if (!breakoutLocked) {
-    const snapTol = computePinchSnapTolerance({ viewportWidth });
-    const hasStart = Number.isFinite(startScale) && startScale > 0;
-    const movingTowardOrCrossingFit = !hasStart ||
-      Math.abs(clampedRaw - fitWidthScale) <= Math.abs(startScale - fitWidthScale) + 1e-6 ||
-      (startScale < fitWidthScale && clampedRaw >= fitWidthScale) ||
-      (startScale > fitWidthScale && clampedRaw <= fitWidthScale);
-    if (movingTowardOrCrossingFit && relDiff <= snapTol) {
-      return {
-        scale: fitWidthScale,
-        anchored: true,
-        snappedNow: true,
-        brokeOutNow: false,
-        breakoutLocked: false
-      };
-    }
-  }
-
   return {
     scale: clampedRaw,
-    anchored: false,
+    anchored: relDiff <= 1e-4,
     snappedNow: false,
     brokeOutNow: false,
     breakoutLocked
+  };
+}
+
+/**
+ * Al termine del pinch (rilascio dita o gestureend trackpad), aggancia con precisione
+ * a `fitWidthScale` se lo zoom finale si è fermato entro la tolleranza ai bordi schermo.
+ */
+export function resolvePinchReleaseSnap({
+  currentScale,
+  fitWidthScale,
+  viewportWidth,
+  minScale = 0.25,
+  maxScale = 4.0
+} = {}) {
+  const clamped = _clampScale(currentScale, minScale, maxScale);
+  if (!Number.isFinite(fitWidthScale) || fitWidthScale <= 0) {
+    return { scale: clamped, anchored: false, snapped: false };
+  }
+  const snapTol = computePinchSnapTolerance({ viewportWidth });
+  const relDiff = Math.abs(clamped - fitWidthScale) / fitWidthScale;
+  if (relDiff <= snapTol) {
+    return {
+      scale: fitWidthScale,
+      anchored: true,
+      snapped: relDiff > 1e-5
+    };
+  }
+  return {
+    scale: clamped,
+    anchored: false,
+    snapped: false
   };
 }
 

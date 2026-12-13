@@ -1,5 +1,9 @@
 # InkNote Studio — Changelog
 
+## v0.7.11 — 2026-12-13
+- **Pinch-to-zoom fluido con centro sempre bloccato sotto le dita e rilascio senza scatti**: sollevando un dito prima dell'altro alla fine di uno zoom, il foglio resta fermo senza micro-spostamenti né slanci involontari, mentre lo zoom segue le dita in modo continuo e si aggancia con precisione ai bordi schermo solo al rilascio quando sei vicino alla larghezza pagina.
+- **Protezione dal palmo ancora più intelligente e scorrimento libero**: l'app riconosce anche i tocchi laterali allungati delle nocche e l'allargamento rapido del palmo nei primi istanti, scarta un eventuale contatto involontario della mano senza interrompere un pinch già avviato e permette di tornare a spostarsi lateralmente durante uno scorrimento verticale a foglio ingrandito.
+
 ## v0.7.10 — 2026-12-13
 - **Pinch-to-zoom e scorrimento molto più fluidi e affidabili in ogni punto dello schermo**: il riconoscimento del palmo distingue ora con precisione un tocco largo o una nocca appoggiata da un normale pinch a due dita (incluso l'angolo in basso a destra) e sblocca subito scorrimento e zoom appena allontani la penna dallo schermo.
 - **Zoom agganciato ai bordi più dolce e prevedibile**: ridotta la fascia magnetica attorno alla larghezza schermo e reso continuo lo sgancio durante il pinch, eliminando salti e blocchi improvvisi.

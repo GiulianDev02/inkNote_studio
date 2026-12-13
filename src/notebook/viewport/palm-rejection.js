@@ -49,6 +49,9 @@ export const PEN_CANCEL_MAX_PAN_STANDARD_PX = 120;
 export const PEN_CANCEL_MAX_ZOOM_DELTA = 0.30;
 export const PEN_CANCEL_MAX_ZOOM_DELTA_STANDARD = 0.18;
 
+export const PAN_REST_CORNER_DELAY_MS = 60;
+export const PAN_REST_CORNER_DELAY_STANDARD_MS = 35;
+
 export function normalizePalmRejectionLevel(level) {
   if (level === 'standard' || level === 'strict' || level === 'pen-only') {
     return level;
@@ -72,6 +75,10 @@ export function resolvePalmRejectionPolicy(level = DEFAULT_PALM_REJECTION_LEVEL,
     cornerPalmSize: isIOS
       ? (isStandard ? 60 : 44)
       : (isStandard ? 44 : 34),
+    elongatedMajorSize: isIOS
+      ? (isStandard ? 58 : 48)
+      : (isStandard ? 42 : 34),
+    panRestDelayMs: isStandard ? PAN_REST_CORNER_DELAY_STANDARD_MS : PAN_REST_CORNER_DELAY_MS,
     penContactGraceMs: isStandard ? PEN_CONTACT_GRACE_STANDARD_MS : PEN_CONTACT_GRACE_MS,
     penLeaveGraceMs: isStandard ? PEN_LEAVE_GRACE_STANDARD_MS : PEN_LEAVE_GRACE_MS,
     penHoverTimeoutMs: isStandard ? PEN_HOVER_TIMEOUT_STANDARD_MS : PEN_HOVER_TIMEOUT_MS,
@@ -95,7 +102,7 @@ export function isPenPointerType(pointerType) {
 }
 
 /**
- * Rileva contatti larghi/piatti tipici di nocca del mignolo o bordo del palmo.
+ * Rileva contatti larghi/piatti o ellittici allungati tipici di nocca del mignolo o bordo del palmo.
  * Driver che riportano width/height 0 o 1 non vengono bloccati da questo filtro.
  */
 export function isPalmContact(contact, isIOS = false, level = DEFAULT_PALM_REJECTION_LEVEL) {
@@ -110,7 +117,84 @@ export function isPalmContact(contact, isIOS = false, level = DEFAULT_PALM_REJEC
   if (w >= minCornerSide && h >= minCornerSide && (w * h) >= policy.palmArea) {
     return true;
   }
+  const minSide = Math.min(w, h);
+  const maxSide = Math.max(w, h);
+  if (minSide >= 6 && maxSide >= policy.elongatedMajorSize && (maxSide / minSide) >= 1.85) {
+    return true;
+  }
   return false;
+}
+
+/**
+ * Rileva la crescita rapida dell'area di contatto nei primi millisecondi (palmo che appoggia
+ * di taglio e si schiaccia sul vetro prima di generare uno spostamento reale).
+ */
+export function evaluatePalmAreaGrowth({
+  initWidth = 0,
+  initHeight = 0,
+  currWidth = 0,
+  currHeight = 0,
+  displacementPx = 0,
+  elapsedMs = 0,
+  isIOS = false,
+  level = DEFAULT_PALM_REJECTION_LEVEL
+} = {}) {
+  const iw = Number(initWidth) || 0;
+  const ih = Number(initHeight) || 0;
+  const cw = Number(currWidth) || 0;
+  const ch = Number(currHeight) || 0;
+  if (iw < 6 || ih < 6 || cw < 6 || ch < 6) return false;
+  if (elapsedMs > 160 || displacementPx >= 20) return false;
+
+  const isStandard = normalizePalmRejectionLevel(level) === 'standard';
+  const initArea = iw * ih;
+  const currArea = cw * ch;
+  const areaRatio = currArea / initArea;
+  const minGrowthArea = isIOS ? (isStandard ? 3200 : 2100) : (isStandard ? 1600 : 1050);
+  if (currArea < minGrowthArea) return false;
+
+  const widthGrow = Math.max(cw - iw, ch - ih);
+  const minWidthDelta = isIOS ? (isStandard ? 26 : 18) : (isStandard ? 18 : 13);
+  return areaRatio >= 2.1 || widthGrow >= minWidthDelta;
+}
+
+export function isPointInDominantRestCorner({
+  clientX,
+  clientY,
+  handedness = 'right',
+  viewportRect = null
+} = {}) {
+  if (
+    !Number.isFinite(clientX) ||
+    !Number.isFinite(clientY) ||
+    !viewportRect ||
+    !Number.isFinite(viewportRect.left) ||
+    !Number.isFinite(viewportRect.top) ||
+    !Number.isFinite(viewportRect.width) ||
+    !Number.isFinite(viewportRect.height) ||
+    viewportRect.width <= 0 ||
+    viewportRect.height <= 0
+  ) {
+    return false;
+  }
+  const isLeft = handedness === 'left';
+  const relX = (clientX - viewportRect.left) / viewportRect.width;
+  const relY = (clientY - viewportRect.top) / viewportRect.height;
+  return isLeft
+    ? ((relX <= 0.44 && relY >= 0.68) || (relX <= 0.22 && relY >= 0.48))
+    : ((relX >= 0.56 && relY >= 0.68) || (relX >= 0.78 && relY >= 0.48));
+}
+
+export function shouldDelayPanCommitInPalmZone({
+  startedInRestCorner = false,
+  elapsedMs = 0,
+  displacementPx = 0,
+  level = DEFAULT_PALM_REJECTION_LEVEL,
+  isIOS = false
+} = {}) {
+  if (!startedInRestCorner) return false;
+  const policy = resolvePalmRejectionPolicy(level, isIOS);
+  return elapsedMs < policy.panRestDelayMs && displacementPx < (policy.panStartThresholdPx + 6);
 }
 
 /**
@@ -169,27 +253,69 @@ export function isTouchInHandedPalmZone({
   if (
     policy.isStrict &&
     (w >= policy.cornerPalmSize || h >= policy.cornerPalmSize) &&
-    viewportRect &&
-    Number.isFinite(viewportRect.left) &&
-    Number.isFinite(viewportRect.top) &&
-    Number.isFinite(viewportRect.width) &&
-    Number.isFinite(viewportRect.height) &&
-    viewportRect.width > 0 &&
-    viewportRect.height > 0
+    isPointInDominantRestCorner({ clientX, clientY, handedness, viewportRect })
   ) {
-    const relX = (clientX - viewportRect.left) / viewportRect.width;
-    const relY = (clientY - viewportRect.top) / viewportRect.height;
-
-    const inRestCorner = isLeft
-      ? ((relX <= 0.44 && relY >= 0.68) || (relX <= 0.22 && relY >= 0.48))
-      : ((relX >= 0.56 && relY >= 0.68) || (relX >= 0.78 && relY >= 0.48));
-
-    if (inRestCorner) {
-      return { blocked: true, reason: 'palm-zone-handed' };
-    }
+    return { blocked: true, reason: 'palm-zone-handed' };
   }
 
   return { blocked: false, reason: null };
+}
+
+/**
+ * Valuta un 3° contatto arrivato durante un pinch attivo a 2 dita:
+ * se ha impronta larga/allungata, cade nell'angolo mano dominante o è distante dai polpastrelli
+ * del pinch, espelle solo il 3° contatto senza interrompere lo zoom in corso.
+ */
+export function evaluateThirdTouchDuringPinch({
+  thirdContact,
+  pinchMidpoint = null,
+  handedness = 'right',
+  level = DEFAULT_PALM_REJECTION_LEVEL,
+  isIOS = false,
+  lastPenPos = null,
+  lastPenPosTime = 0,
+  now = 0,
+  viewportRect = null
+} = {}) {
+  const policy = resolvePalmRejectionPolicy(level, isIOS);
+  if (!thirdContact) {
+    return { action: 'cancel-gesture', reason: 'multi-finger-cancel' };
+  }
+  if (isPalmContact(thirdContact, isIOS, policy.level)) {
+    return { action: 'drop-third', reason: 'palm-third-touch' };
+  }
+  const zone = isTouchInHandedPalmZone({
+    clientX: thirdContact.clientX,
+    clientY: thirdContact.clientY,
+    width: thirdContact.width || 0,
+    height: thirdContact.height || 0,
+    handedness,
+    level: policy.level,
+    isIOS,
+    lastPenPos,
+    lastPenPosTime,
+    now,
+    viewportRect,
+    pointerCount: 1
+  });
+  if (zone.blocked || isPointInDominantRestCorner({
+    clientX: thirdContact.clientX,
+    clientY: thirdContact.clientY,
+    handedness,
+    viewportRect
+  })) {
+    return { action: 'drop-third', reason: zone.reason || 'rest-corner-third-touch' };
+  }
+  if (pinchMidpoint && Number.isFinite(thirdContact.clientX) && Number.isFinite(thirdContact.clientY)) {
+    const distFromPinch = Math.hypot(
+      thirdContact.clientX - pinchMidpoint.x,
+      thirdContact.clientY - pinchMidpoint.y
+    );
+    if (distFromPinch > policy.pinchMaxInitialDist * 0.85) {
+      return { action: 'drop-third', reason: 'distant-third-touch' };
+    }
+  }
+  return { action: 'cancel-gesture', reason: 'multi-finger-cancel' };
 }
 
 function _normalizePos(pos) {

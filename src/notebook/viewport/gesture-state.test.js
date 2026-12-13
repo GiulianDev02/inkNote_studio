@@ -1,0 +1,139 @@
+import { describe, it } from 'node:test';
+import assert from 'node:assert/strict';
+
+import {
+  createViewportGestureMachine,
+  computePinchMidpoint,
+  PINCH_REANCHOR_DEADZONE_PX,
+  PINCH_REANCHOR_FLING_COOLDOWN_MS,
+  SCROLL_AXIS_BREAKOUT_PX
+} from './gesture-state.js';
+import { computePinchTranslation } from './zoom-snap.js';
+
+describe('viewport/gesture-state: pinch focal lock, 2->1 re-anchor deadzone & scroll breakout', () => {
+  it('computes focal midpoint and locks sheet point strictly under fingers', () => {
+    const p0 = { x: 200, y: 300 };
+    const p1 = { x: 400, y: 500 };
+    const startCenter = computePinchMidpoint(p0, p1);
+    assert.deepEqual(startCenter, { x: 300, y: 400 });
+
+    const startTransform = { x: 50, y: -100, scale: 1.0 };
+    const newCenter = { x: 330, y: 420 };
+    const next = computePinchTranslation({
+      startCenter,
+      startTransform,
+      newCenter,
+      targetScale: 1.8,
+      viewportOrigin: { left: 0, top: 0 }
+    });
+
+    const contentX = (startCenter.x - startTransform.x) / startTransform.scale;
+    const contentY = (startCenter.y - startTransform.y) / startTransform.scale;
+    assert.ok(Math.abs(next.x + contentX * 1.8 - newCenter.x) < 1e-9);
+    assert.ok(Math.abs(next.y + contentY * 1.8 - newCenter.y) < 1e-9);
+  });
+
+  it('handles 2 -> 1 finger lift with re-anchor deadzone and blocks accidental residual fling', () => {
+    const gm = createViewportGestureMachine();
+    gm.beginGestureRoot({
+      transform: { x: 0, y: 0, scale: 1 },
+      fitAnchored: false,
+      now: 1000
+    });
+    gm.beginPinch({
+      p0: { x: 200, y: 300 },
+      p1: { x: 400, y: 500 },
+      dist: 282.8,
+      transform: { x: 0, y: 0, scale: 1 }
+    });
+    gm.commitPinch({
+      dist: 320,
+      center: { x: 310, y: 410 },
+      transform: { x: -40, y: -80, scale: 1.5 }
+    });
+    assert.equal(gm.isPinchCommitted, true);
+
+    // Solleviamo un dito lasciando il dito rimanente a (400, 500) -> entra in reanchoring, NON panCommitted
+    const trRes = gm.transitionPinchToSingleFinger({
+      remaining: { x: 400, y: 500 },
+      transform: { x: -40, y: -80 },
+      now: 1200
+    });
+    assert.equal(trRes.enteredReanchor, true);
+    assert.equal(gm.mode, 'reanchoring');
+    assert.equal(gm.isPanCommitted, false);
+    assert.equal(gm.shouldAllowMomentumOnRelease({ now: 1250 }), false);
+
+    // Micro-scatto fisiologico (< 12 px) mentre si solleva il secondo dito -> ignorato completamente
+    const inside = gm.evaluateReanchorMove({
+      x: 406,
+      y: 505,
+      transform: { x: -40, y: -80 }
+    });
+    assert.equal(inside.insideDeadzone, true);
+    assert.equal(inside.committed, false);
+    assert.equal(gm.mode, 'reanchoring');
+
+    // Rilascio rapido dopo il primo dito: zero fling residuo
+    assert.equal(
+      gm.shouldAllowMomentumOnRelease({ now: 1200 + PINCH_REANCHOR_FLING_COOLDOWN_MS - 20 }),
+      false
+    );
+
+    // Se invece il dito rimanente trascina intenzionalmente oltre la deadzone (>= 12 px):
+    // passa a panning ri-ancorando senza salto improvviso di 12 px
+    const outside = gm.evaluateReanchorMove({
+      x: 400 + PINCH_REANCHOR_DEADZONE_PX + 2,
+      y: 500,
+      transform: { x: -40, y: -80 }
+    });
+    assert.equal(outside.committed, true);
+    assert.equal(gm.mode, 'panning');
+    assert.equal(gm.panStart.x, 400 + PINCH_REANCHOR_DEADZONE_PX + 2);
+    assert.equal(gm.panStartTransform.x, -40);
+
+    // Dopo la finestra anti-fling il momentum è consentito se si prosegue in pan intenzionale
+    assert.equal(
+      gm.shouldAllowMomentumOnRelease({ now: 1200 + PINCH_REANCHOR_FLING_COOLDOWN_MS + 40 }),
+      true
+    );
+  });
+
+  it('unlocks vertical scroll axis lock when dragging diagonally sideways on zoomed page', () => {
+    const gm = createViewportGestureMachine();
+    gm.beginSingleTouch({
+      x: 300,
+      y: 400,
+      transform: { x: -120, y: -200 },
+      now: 2000
+    });
+    gm.commitPan({ x: 300, y: 360, transform: { x: -120, y: -240 } });
+    gm.lockScrollVerticalAxis({ x: 300, currentTransformX: -120 });
+    assert.equal(gm.scrollAxisLocked, true);
+
+    // Se la pagina è centrata/non scorrevole in X non sblocca
+    assert.equal(gm.maybeBreakoutHorizontalScroll({
+      x: 300 + SCROLL_AXIS_BREAKOUT_PX + 10,
+      currentTransformX: -120,
+      canHorizontalPan: false
+    }), false);
+    assert.equal(gm.scrollAxisLocked, true);
+
+    // Piccolo spostamento laterale sotto soglia mantiene il blocco verticale
+    assert.equal(gm.maybeBreakoutHorizontalScroll({
+      x: 315,
+      currentTransformX: -120,
+      canHorizontalPan: true
+    }), false);
+    assert.equal(gm.scrollAxisLocked, true);
+
+    // Spostamento laterale netto (>= 24 px) a pagina zoomata sblocca lo scorrimento orizzontale senza salto
+    assert.equal(gm.maybeBreakoutHorizontalScroll({
+      x: 300 + SCROLL_AXIS_BREAKOUT_PX + 2,
+      currentTransformX: -120,
+      canHorizontalPan: true
+    }), true);
+    assert.equal(gm.scrollAxisLocked, false);
+    assert.equal(gm.panStart.x, 300 + SCROLL_AXIS_BREAKOUT_PX + 2);
+  });
+});

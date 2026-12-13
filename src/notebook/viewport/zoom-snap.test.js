@@ -6,13 +6,14 @@ import {
   computePinchSnapTolerance,
   computePinchTranslation,
   resolvePinchScaleWithSnap,
+  resolvePinchReleaseSnap,
   resolveWheelScaleWithSnap,
   resolveStepZoomWithSnap,
   resolveWebkitGestureScale,
   WHEEL_BREAKOUT_DELTA
 } from './zoom-snap.js';
 
-describe('viewport/zoom-snap: fit-to-width magnetic snap & breakout', () => {
+describe('viewport/zoom-snap: continuous 1:1 pinch & fit-to-width release snap', () => {
   it('computes exact fitWidthScale clamped to viewport limits', () => {
     const fitSurfaceGo = computeFitWidthScale({ viewportWidth: 1200, pageWidth: 794 });
     assert.ok(Math.abs(fitSurfaceGo - (1200 / 794)) < 1e-6);
@@ -23,79 +24,49 @@ describe('viewport/zoom-snap: fit-to-width magnetic snap & breakout', () => {
     assert.equal(computeFitWidthScale({ viewportWidth: 0 }), null);
   });
 
-  it('snaps pinch scale to fitWidthScale when page edges approach viewport edges', () => {
+  it('keeps active pinch scale strictly continuous 1:1 without deadzone freeze', () => {
     const vw = 1200;
     const fit = computeFitWidthScale({ viewportWidth: vw, pageWidth: 794 });
     const tol = computePinchSnapTolerance({ viewportWidth: vw });
 
-    const snapRes = resolvePinchScaleWithSnap({
+    const nearFit = resolvePinchScaleWithSnap({
       rawScale: fit * (1 - tol * 0.6),
-      fitWidthScale: fit,
-      viewportWidth: vw,
-      anchored: false,
-      breakoutLocked: false
+      fitWidthScale: fit
     });
-    assert.equal(snapRes.anchored, true);
-    assert.equal(snapRes.snappedNow, true);
-    assert.equal(snapRes.scale, fit);
+    assert.equal(nearFit.snappedNow, false);
+    assert.equal(nearFit.anchored, false);
+    assert.ok(Math.abs(nearFit.scale - fit * (1 - tol * 0.6)) < 1e-6);
+
+    const microZoom = resolvePinchScaleWithSnap({
+      rawScale: fit * 1.015,
+      fitWidthScale: fit
+    });
+    assert.equal(microZoom.snappedNow, false);
+    assert.ok(Math.abs(microZoom.scale - fit * 1.015) < 1e-6);
   });
 
-  it('holds fitWidthScale during tiny fluctuations and breaks out continuously without reverse snap', () => {
+  it('snaps cleanly to fitWidthScale on pinch release when ending within edge tolerance', () => {
     const vw = 1200;
     const fit = computeFitWidthScale({ viewportWidth: vw, pageWidth: 794 });
+    const tol = computePinchSnapTolerance({ viewportWidth: vw });
 
-    // Piccola variazione involontaria durante lo scorrimento a 2 dita (< breakout threshold 2.5%)
-    const held = resolvePinchScaleWithSnap({
-      rawScale: fit * 1.015,
-      startScale: fit,
+    const snapped = resolvePinchReleaseSnap({
+      currentScale: fit * (1 - tol * 0.65),
       fitWidthScale: fit,
-      viewportWidth: vw,
-      anchored: true,
-      breakoutLocked: false
+      viewportWidth: vw
     });
-    assert.equal(held.anchored, true);
-    assert.equal(held.scale, fit);
-    assert.equal(held.brokeOutNow, false);
+    assert.equal(snapped.anchored, true);
+    assert.equal(snapped.snapped, true);
+    assert.equal(snapped.scale, fit);
 
-    // L'utente forza il pinch oltre la soglia di uscita -> breakout continuo senza stallo a fitWidthScale
-    const broken = resolvePinchScaleWithSnap({
-      rawScale: fit * 1.15,
-      startScale: fit,
+    const freeZoom = resolvePinchReleaseSnap({
+      currentScale: fit * 1.12,
       fitWidthScale: fit,
-      viewportWidth: vw,
-      anchored: true,
-      breakoutLocked: false
+      viewportWidth: vw
     });
-    assert.equal(broken.anchored, false);
-    assert.equal(broken.brokeOutNow, true);
-    assert.equal(broken.breakoutLocked, true);
-    assert.ok(broken.scale > fit * 1.10);
-
-    // Nel gesto già sbloccato (breakoutLocked = true) non riaggancia subito
-    const afterBreak = resolvePinchScaleWithSnap({
-      rawScale: fit * 1.02,
-      startScale: fit,
-      fitWidthScale: fit,
-      viewportWidth: vw,
-      anchored: false,
-      breakoutLocked: true
-    });
-    assert.equal(afterBreak.anchored, false);
-    assert.ok(Math.abs(afterBreak.scale - fit * 1.02) < 1e-6);
-
-    // Se parto leggermente sotto fitWidthScale (0.99*fit) e faccio pinch-out (0.985*fit),
-    // NON deve riagganciare in avanti verso fitWidthScale
-    const movingAway = resolvePinchScaleWithSnap({
-      rawScale: fit * 0.985,
-      startScale: fit * 0.99,
-      fitWidthScale: fit,
-      viewportWidth: vw,
-      anchored: false,
-      breakoutLocked: false
-    });
-    assert.equal(movingAway.anchored, false);
-    assert.equal(movingAway.snappedNow, false);
-    assert.ok(Math.abs(movingAway.scale - fit * 0.985) < 1e-6);
+    assert.equal(freeZoom.anchored, false);
+    assert.equal(freeZoom.snapped, false);
+    assert.ok(Math.abs(freeZoom.scale - fit * 1.12) < 1e-6);
   });
 
   it('handles Ctrl+wheel magnetic snap, breakout accumulation, and cooldown', () => {

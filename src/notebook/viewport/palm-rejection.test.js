@@ -4,6 +4,9 @@ import {
   createPalmRejectionTracker,
   isPalmContact,
   isTouchInHandedPalmZone,
+  evaluatePalmAreaGrowth,
+  shouldDelayPanCommitInPalmZone,
+  evaluateThirdTouchDuringPinch,
   normalizePalmRejectionLevel,
   resolvePalmRejectionPolicy,
   shouldCommitPinch,
@@ -28,13 +31,14 @@ test('normalizePalmRejectionLevel and resolvePalmRejectionPolicy handle levels c
   assert.ok(strictPolicy.pinchMaxInitialDist < standardPolicy.pinchMaxInitialDist);
 });
 
-test('isPalmContact enforces calibrated palm thresholds while allowing normal fingertips and thumbs', () => {
+test('isPalmContact enforces calibrated palm thresholds, elliptical knuckle shape, while allowing normal fingertips and thumbs', () => {
   // Normal fingertips, thumbs, and drivers reporting 0/1 are allowed in both modes
   assert.equal(isPalmContact({ width: 28, height: 30 }, false), false);
   assert.equal(isPalmContact({ width: 42, height: 44 }, false), false);
   assert.equal(isPalmContact({ width: 48, height: 50 }, true), false);
   assert.equal(isPalmContact({ width: 0, height: 0 }, false), false);
   assert.equal(isPalmContact({ width: 1, height: 1 }, true), false);
+  assert.equal(isPalmContact({ width: 40, height: 1 }, false), false);
 
   // Flat palm / broad heel contacts (58x56 non-iOS, 82x80 iOS) are blocked in 'strict'
   // while allowing up to standard tolerances
@@ -46,6 +50,11 @@ test('isPalmContact enforces calibrated palm thresholds while allowing normal fi
   // Area-based flat knuckle/palm detection (44x46 in strict >= 2000; 62x60 in standard >= 3600)
   assert.equal(isPalmContact({ width: 44, height: 46 }, false, 'strict'), true);
   assert.equal(isPalmContact({ width: 62, height: 60 }, false, 'standard'), true);
+
+  // Elongated elliptical edge-of-palm / pinky knuckle contacts (aspect >= 1.85)
+  assert.equal(isPalmContact({ width: 42, height: 18 }, false, 'strict'), true);
+  assert.equal(isPalmContact({ width: 20, height: 46 }, false, 'standard'), true);
+  assert.equal(isPalmContact({ width: 54, height: 24 }, true, 'strict'), true);
 
   // Genuine large palm contacts blocked in both modes
   assert.equal(isPalmContact({ width: 72, height: 50 }, false, 'standard'), true);
@@ -376,3 +385,98 @@ test('pen hover locks pan and zoom immediately even when palmRejection setting i
     now: 4000 + PEN_HOVER_TIMEOUT_MS + 50, palmRejection: false, isDrawing: false
   }).allow, true);
 });
+
+test('evaluatePalmAreaGrowth catches edge-first palms flattening in place without blocking stable drags', () => {
+  // Small edge touch that rapidly expands into palm within 90ms with minimal displacement
+  assert.equal(evaluatePalmAreaGrowth({
+    initWidth: 20,
+    initHeight: 20,
+    currWidth: 38,
+    currHeight: 34,
+    displacementPx: 6,
+    elapsedMs: 90,
+    isIOS: false,
+    level: 'strict'
+  }), true);
+
+  // Narrow fingertip scrolling fast/far with steady contact size -> allowed
+  assert.equal(evaluatePalmAreaGrowth({
+    initWidth: 22,
+    initHeight: 22,
+    currWidth: 24,
+    currHeight: 25,
+    displacementPx: 32,
+    elapsedMs: 90,
+    isIOS: false,
+    level: 'strict'
+  }), false);
+
+  // Stub drivers reporting 1x1 -> never flagged
+  assert.equal(evaluatePalmAreaGrowth({
+    initWidth: 1,
+    initHeight: 1,
+    currWidth: 40,
+    currHeight: 40,
+    displacementPx: 2,
+    elapsedMs: 50
+  }), false);
+});
+
+test('shouldDelayPanCommitInPalmZone enforces posture delay in rest corner while allowing larger drags', () => {
+  assert.equal(shouldDelayPanCommitInPalmZone({
+    startedInRestCorner: false,
+    elapsedMs: 10,
+    displacementPx: 7
+  }), false);
+  assert.equal(shouldDelayPanCommitInPalmZone({
+    startedInRestCorner: true,
+    elapsedMs: 25,
+    displacementPx: 7,
+    level: 'strict'
+  }), true);
+  assert.equal(shouldDelayPanCommitInPalmZone({
+    startedInRestCorner: true,
+    elapsedMs: 70,
+    displacementPx: 7,
+    level: 'strict'
+  }), false);
+  assert.equal(shouldDelayPanCommitInPalmZone({
+    startedInRestCorner: true,
+    elapsedMs: 20,
+    displacementPx: 14,
+    level: 'strict'
+  }), false);
+});
+
+test('evaluateThirdTouchDuringPinch drops stray palm 3rd contact without cancelling active pinch', () => {
+  const viewportRect = { left: 0, top: 0, width: 1000, height: 800 };
+  const pinchMidpoint = { x: 420, y: 380 };
+
+  // Palm / knuckle touching bottom-right rest corner during active pinch -> drop only 3rd touch
+  assert.equal(evaluateThirdTouchDuringPinch({
+    thirdContact: { clientX: 840, clientY: 660, width: 32, height: 32 },
+    pinchMidpoint,
+    handedness: 'right',
+    level: 'strict',
+    viewportRect
+  }).action, 'drop-third');
+
+  // Elongated palm touch anywhere during pinch -> drop only 3rd touch
+  assert.equal(evaluateThirdTouchDuringPinch({
+    thirdContact: { clientX: 300, clientY: 300, width: 46, height: 20 },
+    pinchMidpoint,
+    handedness: 'right',
+    level: 'strict',
+    viewportRect
+  }).action, 'drop-third');
+
+  // Genuine 3rd narrow fingertip right next to active pinch fingers -> cancel gesture
+  assert.equal(evaluateThirdTouchDuringPinch({
+    thirdContact: { clientX: 460, clientY: 400, width: 22, height: 22 },
+    pinchMidpoint,
+    handedness: 'right',
+    level: 'strict',
+    viewportRect
+  }).action, 'cancel-gesture');
+});
+
