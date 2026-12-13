@@ -19,9 +19,10 @@ import {
   resolveRelativePhysicalDensity
 } from '../platform/profiles/index.js';
 import { emit } from '../../shared/core/events.js';
+import { isPaperDark } from '../render/canvas-helpers.js';
 import {
   getCanvasCoords, getScreenCanvasCoords, invalidateStrokeRect, resetPointPool,
-  isPenEraser, resetLastValidPenPressure
+  isPenEraser, resetLastValidPenPressure, setCanvasCursor
 } from './pointer-utils.js';
 import {
   pushPointsToBatch, forceFlushNow, cancelFlush, clearLineHoldTimer
@@ -31,6 +32,11 @@ import {
   shouldSuppressPasteContextMenu
 } from './pointer-cancel-helpers.js';
 import {
+  resolveHoverCursorMode,
+  resolvePointerMoveAction,
+  resolvePointerUpAction
+} from './dispatcher-helpers.js';
+import {
   updateEraserCursor, hideEraserCursor, shouldShowEraserCursor,
   beginEraserStroke, moveEraserStroke, flushEraserFrame,
   cancelEraserFrame, consumeEraserModified
@@ -38,6 +44,7 @@ import {
 import {
   updatePenCursor, hidePenCursor, shouldShowPenCursor, syncBodyInkCursorClass, notifyPenLift
 } from './pen-cursor.js';
+import { getDefaultCanvasCursorForTool } from './pen-cursor-helpers.js';
 import { overviewCompositor } from '../editor/overview-compositor.js';
 import { clearPredictions } from '../render/prediction.js';
 import { flushHistory, pushHistory, syncHistoryToPage } from '../history/history.js';
@@ -63,7 +70,10 @@ import {
 } from './text.js';
 import { pagePool } from '../editor/page-pool.js';
 import { releaseHdLiveSurface } from '../render/hd-zoom.js';
-import { setRenderWorkerDrawingPaused } from '../render/render-worker-client.js';
+import {
+  setRenderWorkerDrawingPaused,
+  schedulePageTilesInWorker
+} from '../render/render-worker-client.js';
 import { getInkPipelineConfig } from '../ink-engine/pipeline-config.js';
 import { recordPenHoverSample, clearHoverBuffer } from '../ink-engine/hover-buffer.js';
 
@@ -80,6 +90,16 @@ function _markPenActivity(e) {
   if (e.pointerType === 'pen' || e.pointerType === 'eraser' || isPenEraser(e)) {
     _lastPenActivityTs = Date.now();
   }
+}
+
+function _scheduleEraserTileRebuild(pageData) {
+  if (!pageData || !Array.isArray(pageData.strokes) || pageData.strokes.length === 0) return;
+  schedulePageTilesInWorker(pageData, {
+    visibleRect: pageData._hdRegion || null,
+    includePrefetchRing: true,
+    inkDark: isPaperDark(state.isDarkMode, state.paperColor),
+    delayMs: 550
+  });
 }
 
 function _cancelLassoLongPress() {
@@ -219,6 +239,7 @@ export function attachPointerListeners(pageData) {
     if (!pageData.canvas) return;
     if (shouldShowEraserCursor(e)) {
       hidePenCursor();
+      setCanvasCursor(pageData, 'none');
       updateEraserCursor(e, pageData);
     } else if (shouldShowPenCursor(e)) {
       hideEraserCursor();
@@ -266,6 +287,7 @@ export function handlePointerDown(e, pageData) {
 
   if (penEraser || state.activeTool === 'eraser') {
     hidePenCursor();
+    setCanvasCursor(pageData, 'none');
     updateEraserCursor(e, pageData);
   } else {
     hideEraserCursor();
@@ -299,14 +321,15 @@ export function handlePointerDown(e, pageData) {
       try { orphanPage.wrapper.releasePointerCapture(prevPointerId); } catch {}
     }
     if (orphanPage && orphanPage.canvas) {
-      if (state.activeTool === 'text' && !state._penEraserActive && state.isDrawing) {
+      if (state.activeTool === 'text' && !state._penEraserActive && !_gestureUsedEraser && state.isDrawing) {
         state.isDrawing = false;
         endTextPointer(orphanPage);
-      } else if (_gestureUsedEraser) {
+      } else if (_gestureUsedEraser || state._penEraserActive) {
         flushEraserFrame(orphanPage);
         if (consumeEraserModified()) {
           pushHistory();
           scheduleSave({ pageId: orphanPage.pageId });
+          _scheduleEraserTileRebuild(orphanPage);
         }
         _gestureUsedEraser = false;
         _lastGestureWasEraser = true;
@@ -399,6 +422,7 @@ export function handlePointerDown(e, pageData) {
 
   if (effectiveTool === 'eraser') {
     _gestureUsedEraser = true;
+    setCanvasCursor(pageData, 'none');
     return beginEraserStroke(point, pageData);
   }
 
@@ -416,6 +440,7 @@ export function handlePointerMove(e, pageData) {
 
   if (shouldShowEraserCursor(e)) {
     hidePenCursor();
+    setCanvasCursor(pageData, 'none');
     updateEraserCursor(e, pageData);
   } else {
     hideEraserCursor();
@@ -423,11 +448,20 @@ export function handlePointerMove(e, pageData) {
     else hidePenCursor();
   }
 
-  const isTextToolGesture = state.activeTool === 'text' && !state._penEraserActive;
-  const isLassoTouchGesture = state.activeTool === 'lasso' && !state._penEraserActive &&
+  const isPenEraserEvent = isPenEraser(e);
+  const eraserPriorityHover = Boolean(
+    state._penEraserActive || _gestureUsedEraser || isPenEraserEvent || state.activeTool === 'eraser'
+  );
+  const eraserPriorityDrag = Boolean(
+    state._penEraserActive || _gestureUsedEraser || state.activeTool === 'eraser'
+  );
+  const isTextToolGesture = state.activeTool === 'text' &&
+    !(state.isDrawing ? eraserPriorityDrag : eraserPriorityHover);
+  const isLassoTouchGesture = state.activeTool === 'lasso' &&
+    !(state.isDrawing ? eraserPriorityDrag : eraserPriorityHover) &&
     (state.isDraggingSelection || state.isResizingSelection) && e.pointerId === state.currentPointerId;
   const palmCheck = state.palmRejection;
-  const isPenLike = e.pointerType === 'pen' || e.pointerType === 'eraser' || state._penEraserActive;
+  const isPenLike = e.pointerType === 'pen' || e.pointerType === 'eraser' || state._penEraserActive || isPenEraserEvent;
   if (!isTextToolGesture && !isLassoTouchGesture && palmCheck && !isPenLike) return;
   if (viewport.isPanning || viewport.isPinching) return;
 
@@ -440,10 +474,22 @@ export function handlePointerMove(e, pageData) {
   if (state.isDrawing && profile.input.shouldIgnoreUnpressedPenMove(e, state)) return;
 
   if (!state.isDrawing && e.pointerType !== 'touch') {
-    if (state.activeTool === 'lasso') {
+    const hoverMode = resolveHoverCursorMode({
+      activeTool: state.activeTool,
+      scribbleMode: state.scribbleMode,
+      penEraserActive: state._penEraserActive,
+      isPenEraserEvent
+    });
+    if (hoverMode === 'eraser') {
+      setCanvasCursor(pageData, 'none');
+    } else if (hoverMode === 'lasso') {
       updateCursorForSelection(e, pageData);
-    } else if (state.activeTool === 'text') {
+    } else if (hoverMode === 'text') {
       updateCursorForText(e, pageData);
+    } else {
+      setCanvasCursor(pageData, getDefaultCanvasCursorForTool(state.activeTool, {
+        penEraserActive: false
+      }));
     }
   }
   if (!state.isDrawing &&
@@ -453,7 +499,7 @@ export function handlePointerMove(e, pageData) {
       !viewport.isPanning &&
       !viewport.isPinching &&
       (viewport.activePointers?.size || 0) <= 1) {
-    const penOrEraser = e.pointerType === 'pen' || e.pointerType === 'eraser' || isPenEraser(e);
+    const penOrEraser = e.pointerType === 'pen' || e.pointerType === 'eraser' || isPenEraserEvent;
     const isPressedPenMove = penOrEraser && (
       (typeof e.buttons === 'number' && (e.buttons & 1) !== 0) ||
       (Number.isFinite(e.pressure) && e.pressure > 0.004)
@@ -462,7 +508,7 @@ export function handlePointerMove(e, pageData) {
       return handlePointerDown(e, pageData);
     }
     if (e.pointerType === 'pen' &&
-        !isPenEraser(e) &&
+        !isPenEraserEvent &&
         !state.scribbleMode &&
         !state._penEraserActive &&
         !state.pendingShape &&
@@ -492,33 +538,55 @@ export function handlePointerMove(e, pageData) {
     }
   }
 
-  if (isTextToolGesture) {
-    moveTextPointer(pageData, e);
-    return;
-  }
+  const moveAction = resolvePointerMoveAction({
+    activeTool: state.activeTool,
+    penEraserActive: state._penEraserActive,
+    gestureUsedEraser: _gestureUsedEraser,
+    isTextToolGesture,
+    pendingShape: Boolean(state.pendingShape),
+    isResizingSelection: Boolean(state.isResizingSelection),
+    isDraggingSelection: Boolean(state.isDraggingSelection),
+    hasCurrentStroke: Boolean(state.currentStroke)
+  });
 
-  if (state.pendingShape) { moveInkStroke(pageData, e); return; }
-  if (state.isResizingSelection) { applyResizeSelection(getCanvasCoords(e, pageData.canvas)); return; }
-  if (state.isDraggingSelection) { moveSelectionDrag(pageData, getCanvasCoords(e, pageData.canvas)); return; }
-  if (state.activeTool === 'lasso') { moveLasso(pageData, e); return; }
-  if (state.activeTool === 'eraser' || state._penEraserActive) {
+  if (moveAction === 'eraser') {
     _gestureUsedEraser = true;
     moveEraserStroke(pageData, e);
     return;
   }
-  if (!state.currentStroke) return;
-  moveInkStroke(pageData, e);
+  if (moveAction === 'text') {
+    moveTextPointer(pageData, e);
+    return;
+  }
+  if (moveAction === 'pending-shape' || moveAction === 'ink') {
+    moveInkStroke(pageData, e);
+    return;
+  }
+  if (moveAction === 'lasso-resize') {
+    applyResizeSelection(getCanvasCoords(e, pageData.canvas));
+    return;
+  }
+  if (moveAction === 'lasso-drag') {
+    moveSelectionDrag(pageData, getCanvasCoords(e, pageData.canvas));
+    return;
+  }
+  if (moveAction === 'lasso') {
+    moveLasso(pageData, e);
+  }
 }
 
 export function handlePointerUp(e, pageData) {
   _cancelLassoLongPress();
   if (!pageData.canvas) return;
 
-  const isTextToolGesture = state.activeTool === 'text' && !state._penEraserActive;
-  const isLassoTouchGesture = state.activeTool === 'lasso' && !state._penEraserActive &&
+  const wasPenEraserActive = Boolean(state._penEraserActive);
+  const wasGestureUsedEraser = Boolean(_gestureUsedEraser);
+  const isPenEraserEvent = isPenEraser(e);
+  const isTextToolGesture = state.activeTool === 'text' && !wasPenEraserActive && !wasGestureUsedEraser;
+  const isLassoTouchGesture = state.activeTool === 'lasso' && !wasPenEraserActive && !wasGestureUsedEraser &&
     (state.isDraggingSelection || state.isResizingSelection) && e.pointerId === state.currentPointerId;
   const palmCheck = state.palmRejection;
-  const isPenLike = e.pointerType === 'pen' || e.pointerType === 'eraser' || state._penEraserActive;
+  const isPenLike = e.pointerType === 'pen' || e.pointerType === 'eraser' || wasPenEraserActive || isPenEraserEvent;
   if (!isTextToolGesture && !isLassoTouchGesture && palmCheck && !isPenLike) return;
   if (e.pointerId !== state.currentPointerId) return;
 
@@ -526,7 +594,19 @@ export function handlePointerUp(e, pageData) {
     recordPenCapabilityEvent(e);
   }
 
-  if (isTextToolGesture) {
+  const upAction = resolvePointerUpAction({
+    activeTool: state.activeTool,
+    penEraserActive: wasPenEraserActive,
+    gestureUsedEraser: wasGestureUsedEraser,
+    isTextToolGesture,
+    pendingShape: Boolean(state.pendingShape),
+    scribbleMode: Boolean(state.scribbleMode),
+    isResizingSelection: Boolean(state.isResizingSelection),
+    isDraggingSelection: Boolean(state.isDraggingSelection),
+    isDrawing: Boolean(state.isDrawing)
+  });
+
+  if (upAction === 'text') {
     try { pageData.wrapper.releasePointerCapture(e.pointerId); } catch {}
     const wasDraggingText = state.isDrawing;
     state.isDrawing = false;
@@ -539,65 +619,76 @@ export function handlePointerUp(e, pageData) {
 
   emit('editor:dock-drawing-hidden', { hidden: false });
 
-  if (!shouldShowEraserCursor(e)) hideEraserCursor();
-
-  const profile = getDeviceProfile(state.platform?.family);
-  if (profile.input.capturePointerUpEndpoint &&
-      state.isDrawing &&
-      state.currentStroke &&
-      !state.pendingShape &&
-      !state.scribbleMode &&
-      !_gestureUsedEraser &&
-      !state._penEraserActive &&
-      !state.isResizingSelection &&
-      !state.isDraggingSelection &&
-      state.activeTool !== 'lasso' &&
-      state.activeTool !== 'eraser' &&
-      Number.isFinite(e.clientX) &&
-      Number.isFinite(e.clientY)) {
-    const upPagePt = getCanvasCoords(e, pageData.canvas, e.pointerType);
-    const pts = state.currentStroke.points;
-    const lastPt = pts && pts.length > 0 ? pts[pts.length - 1] : null;
-    const prevPt = pts && pts.length > 1 ? pts[pts.length - 2] : null;
-    const captureScale = (Number.isFinite(state.currentStroke?.captureScale) && state.currentStroke.captureScale > 0)
-      ? state.currentStroke.captureScale
-      : (viewport.scale || 1.0);
-    const captureOpts = {
-      scale: captureScale,
-      platform: profile.family,
-      physicalDensityRatio: state.platform?.physicalDensityRatio ?? null
-    };
-    const shouldCapture = typeof profile.input.shouldCapturePointerUpEndpoint === 'function'
-      ? profile.input.shouldCapturePointerUpEndpoint(e, prevPt, lastPt, upPagePt, captureOpts)
-      : (!lastPt || Math.hypot(upPagePt.x - lastPt.x, upPagePt.y - lastPt.y) * resolveRecognitionPhysScale(captureOpts) > 0.5);
-    if (shouldCapture) {
-      const batchPt = state.currentStroke._coordSpace === 'screen'
-        ? getScreenCanvasCoords(e, pageData.canvas, e.pointerType)
-        : upPagePt;
-      pushPointsToBatch([batchPt]);
+  if (upAction !== 'eraser') {
+    const profile = getDeviceProfile(state.platform?.family);
+    if (profile.input.capturePointerUpEndpoint &&
+        state.isDrawing &&
+        state.currentStroke &&
+        !state.pendingShape &&
+        !state.scribbleMode &&
+        !state.isResizingSelection &&
+        !state.isDraggingSelection &&
+        state.activeTool !== 'lasso' &&
+        Number.isFinite(e.clientX) &&
+        Number.isFinite(e.clientY)) {
+      const upPagePt = getCanvasCoords(e, pageData.canvas, e.pointerType);
+      const pts = state.currentStroke.points;
+      const lastPt = pts && pts.length > 0 ? pts[pts.length - 1] : null;
+      const prevPt = pts && pts.length > 1 ? pts[pts.length - 2] : null;
+      const captureScale = (Number.isFinite(state.currentStroke?.captureScale) && state.currentStroke.captureScale > 0)
+        ? state.currentStroke.captureScale
+        : (viewport.scale || 1.0);
+      const captureOpts = {
+        scale: captureScale,
+        platform: profile.family,
+        physicalDensityRatio: state.platform?.physicalDensityRatio ?? null
+      };
+      const shouldCapture = typeof profile.input.shouldCapturePointerUpEndpoint === 'function'
+        ? profile.input.shouldCapturePointerUpEndpoint(e, prevPt, lastPt, upPagePt, captureOpts)
+        : (!lastPt || Math.hypot(upPagePt.x - lastPt.x, upPagePt.y - lastPt.y) * resolveRecognitionPhysScale(captureOpts) > 0.5);
+      if (shouldCapture) {
+        const batchPt = state.currentStroke._coordSpace === 'screen'
+          ? getScreenCanvasCoords(e, pageData.canvas, e.pointerType)
+          : upPagePt;
+        pushPointsToBatch([batchPt]);
+      }
     }
   }
 
   state._penEraserActive = false;
   syncBodyInkCursorClass();
   if (!isPenLike) hidePenCursor();
-  forceFlushNow(pageData);
+  const keepEraserCursor = state.activeTool === 'eraser' || e.pointerType === 'eraser';
+  if (!keepEraserCursor) hideEraserCursor();
+  if (upAction !== 'eraser') {
+    forceFlushNow(pageData);
+  }
   clearPredictions(pageData, true);
 
-  if (_gestureUsedEraser) {
-    flushEraserFrame(pageData);
-    if (consumeEraserModified()) {
-      pushHistory();
-      scheduleSave({ pageId: pageData.pageId });
-    }
-    _gestureUsedEraser = false;
-    _lastGestureWasEraser = true;
-  } else {
-    _lastGestureWasEraser = false;
-  }
-
   try {
-    if (state.pendingShape) {
+    if (upAction === 'eraser') {
+      flushEraserFrame(pageData);
+      if (consumeEraserModified()) {
+        pushHistory();
+        scheduleSave({ pageId: pageData.pageId });
+        _scheduleEraserTileRebuild(pageData);
+      }
+      _gestureUsedEraser = false;
+      _lastGestureWasEraser = true;
+      try { pageData.wrapper.releasePointerCapture(e.pointerId); } catch {}
+      state.isDrawing = false;
+      state.currentPointerId = null;
+      state.currentPageForPointer = null;
+      resetSelectionDragState();
+      resetPointPool();
+      invalidateStrokeRect();
+      return;
+    }
+
+    _gestureUsedEraser = false;
+    _lastGestureWasEraser = false;
+
+    if (upAction === 'pending-shape') {
       endInkStroke(pageData);
       try { pageData.wrapper.releasePointerCapture(e.pointerId); } catch {}
       state.isDrawing = false; state.currentPointerId = null; state.currentPageForPointer = null;
@@ -607,14 +698,14 @@ export function handlePointerUp(e, pageData) {
 
     try { pageData.wrapper.releasePointerCapture(e.pointerId); } catch {}
 
-    if (state.scribbleMode) {
+    if (upAction === 'scribble') {
       endInkStroke(pageData);
       state.isDrawing = false; state.currentPointerId = null; state.currentPageForPointer = null;
       resetSelectionDragState(); resetPointPool(); invalidateStrokeRect();
       return;
     }
 
-    if (state.isResizingSelection) {
+    if (upAction === 'lasso-resize') {
       const wasMoved = state.selectionMoved;
       endResizeSelection(pageData, wasMoved);
       state.isDrawing = false; state.currentPointerId = null; state.currentPageForPointer = null;
@@ -622,7 +713,7 @@ export function handlePointerUp(e, pageData) {
       return;
     }
 
-    if (state.isDraggingSelection) {
+    if (upAction === 'lasso-drag') {
       const wasMoved = state.selectionMoved;
       endSelectionDrag(pageData, wasMoved);
       state.isDrawing = false; state.currentPointerId = null; state.currentPageForPointer = null;
@@ -630,13 +721,13 @@ export function handlePointerUp(e, pageData) {
       return;
     }
 
-    if (!state.isDrawing) {
+    if (upAction === 'cleanup') {
       resetSelectionDragState(); resetPointPool(); invalidateStrokeRect();
       return;
     }
     state.isDrawing = false; state.currentPointerId = null; state.currentPageForPointer = null;
 
-    if (state.activeTool === 'lasso') {
+    if (upAction === 'lasso') {
       flushLassoFrame(pageData);
       endLasso(pageData);
       resetSelectionDragState(); resetPointPool(); invalidateStrokeRect();
@@ -647,8 +738,23 @@ export function handlePointerUp(e, pageData) {
     resetSelectionDragState(); resetPointPool(); invalidateStrokeRect();
   } finally {
     setRenderWorkerDrawingPaused(false);
-    if (e.type !== 'pointercancel' && e.pointerType === 'mouse' && !state.isDrawing && !shouldShowEraserCursor(e) && shouldShowPenCursor(e)) {
-      updatePenCursor(e, pageData);
+    if (e.type !== 'pointercancel' && !state.isDrawing) {
+      if (keepEraserCursor || shouldShowEraserCursor(e)) {
+        setCanvasCursor(pageData, 'none');
+      } else if (e.pointerType !== 'touch') {
+        if (state.activeTool === 'lasso') {
+          updateCursorForSelection(e, pageData);
+        } else if (state.activeTool === 'text') {
+          updateCursorForText(e, pageData);
+        } else {
+          setCanvasCursor(pageData, getDefaultCanvasCursorForTool(state.activeTool, {
+            penEraserActive: false
+          }));
+        }
+        if (e.pointerType === 'mouse' && shouldShowPenCursor(e)) {
+          updatePenCursor(e, pageData);
+        }
+      }
     }
   }
 }
@@ -710,6 +816,7 @@ export function handlePointerCancel(e, pageData) {
       if (consumeEraserModified()) {
         pushHistory();
         scheduleSave({ pageId: pageData.pageId });
+        _scheduleEraserTileRebuild(pageData);
       }
       _gestureUsedEraser = false;
       _lastGestureWasEraser = true;

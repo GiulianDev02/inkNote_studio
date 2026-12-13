@@ -47,7 +47,7 @@ export function classifyPointerCancelAction({
     return 'ignore';
   }
 
-  if (activeTool === 'text' && !penEraserActive) return 'text';
+  if (activeTool === 'text' && !penEraserActive && !gestureUsedEraser) return 'text';
   if (gestureUsedEraser || penEraserActive || activeTool === 'eraser') return 'eraser';
   if (isResizingSelection) return 'lasso-resize';
   if (isDraggingSelection) return 'lasso-drag';

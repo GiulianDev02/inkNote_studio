@@ -64,7 +64,7 @@ import { markPageDirty } from '../../../shared/persistence/session.js';
 import { packStrokes, unpackStrokes } from '../../../shared/persistence/serialization.js';
 import { pagePool } from '../../editor/page-pool.js';
 import { emit } from '../../../shared/core/events.js';
-import { getCanvasCoords, getCanvasRect, setCanvasCursor } from '../pointer-utils.js';
+import { getCanvasCoords, getCanvasRect, isPenEraser, setCanvasCursor } from '../pointer-utils.js';
 import { generateTextBoxId } from '../text-helpers.js';
 import { getDefaultCanvasCursorForTool } from '../pen-cursor-helpers.js';
 import {
@@ -1578,6 +1578,10 @@ export function canStartLassoDragOnTouch(e) {
 
 export function updateCursorForSelection(e, pageData) {
   if (!pageData || !pageData.canvas) return;
+  if (state._penEraserActive || isPenEraser(e)) {
+    setCanvasCursor(pageData, 'none');
+    return;
+  }
   const fallbackCursor = getDefaultCanvasCursorForTool(state.activeTool, {
     penEraserActive: !!state._penEraserActive,
     showPenCursor: state.settings?.showPenCursor !== false

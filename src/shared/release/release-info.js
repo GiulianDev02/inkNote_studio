@@ -2,15 +2,24 @@
 // NON modificare manualmente: viene rigenerato ad ogni `npm run build`.
 
 export const RELEASE_INFO = Object.freeze({
-  "version": "0.6.27",
-  "builtAt": "2026-12-13T10:20:34.125Z",
+  "version": "0.6.28",
+  "builtAt": "2026-12-13T10:49:08.300Z",
   "date": "2026-12-13",
   "currentNotes": [
-    "**Eliminate le sottili linee temporanee sui bordi della griglia durante zoom e scrittura**: risolto un problema sub-pixel negli aggiornamenti parziali ad alta definizione che poteva mostrare leggere righe orizzontali o verticali tra una porzione di foglio e l'altra fino al ridisegno successivo."
+    "**Priorità assoluta al retro della penna**: usando il retro della penna (o il tasto gomma sullo stilo) ora la cancellazione funziona e mostra il cursore gomma anche mentre è selezionato il Lazo o qualsiasi altro strumento, senza disegnare selezioni sovrapposte.",
+    "**Cancellazione continua più fluida e stabile**: eliminata la ricostruzione ripetuta delle porzioni di foglio in memoria grafica durante il trascinamento della gomma, evitando rallentamenti e blocchi della pagina dopo cancellazioni prolungate."
   ],
-  "notesSourceVersion": "0.6.27",
+  "notesSourceVersion": "0.6.28",
   "hasExactChangelog": true,
   "releases": [
+    {
+      "version": "0.6.28",
+      "date": "2026-12-13",
+      "items": [
+        "**Priorità assoluta al retro della penna**: usando il retro della penna (o il tasto gomma sullo stilo) ora la cancellazione funziona e mostra il cursore gomma anche mentre è selezionato il Lazo o qualsiasi altro strumento, senza disegnare selezioni sovrapposte.",
+        "**Cancellazione continua più fluida e stabile**: eliminata la ricostruzione ripetuta delle porzioni di foglio in memoria grafica durante il trascinamento della gomma, evitando rallentamenti e blocchi della pagina dopo cancellazioni prolungate."
+      ]
+    },
     {
       "version": "0.6.27",
       "date": "2026-12-13",

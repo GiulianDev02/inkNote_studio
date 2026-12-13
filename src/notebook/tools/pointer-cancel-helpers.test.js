@@ -101,6 +101,15 @@ describe('pointercancel & contextmenu guard helpers', () => {
     assert.equal(classifyPointerCancelAction({
       pointerId: 1,
       currentPointerId: 1,
+      pointerType: 'pen',
+      isDrawing: true,
+      activeTool: 'text',
+      gestureUsedEraser: true
+    }), 'eraser');
+
+    assert.equal(classifyPointerCancelAction({
+      pointerId: 1,
+      currentPointerId: 1,
       pointerType: 'touch',
       isDrawing: true,
       activeTool: 'lasso',

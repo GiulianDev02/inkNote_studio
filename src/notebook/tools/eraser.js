@@ -17,6 +17,7 @@ import { redrawPageCanvas } from '../render/render.js';
 import { markPageDirty } from '../../shared/persistence/session.js';
 import { getEraserRadius } from '../toolbar/toolbar-settings.js';
 import { getCanvasCoords, getCanvasRect, isPenEraser, resetPointPool } from './pointer-utils.js';
+import { buildEraserRedrawOptions, replaceArrayInPlace } from './eraser-helpers.js';
 import { cloneInkParams } from './ink/pen-style.js';
 import { distSqPointToSegment } from './shapes/arrow-recognition.js';
 
@@ -296,7 +297,7 @@ function performEraserBatch(pageData, points) {
       }
     }
     if (anyChanged) {
-      pageData.strokes = pageData.strokes.filter(s => !hitSet.has(s));
+      replaceArrayInPlace(pageData.strokes, pageData.strokes.filter(s => !hitSet.has(s)));
     }
   } else {
     const nextStrokes = [];
@@ -424,7 +425,7 @@ function performEraserBatch(pageData, points) {
     }
 
     if (anyChanged) {
-      pageData.strokes = nextStrokes;
+      replaceArrayInPlace(pageData.strokes, nextStrokes);
     }
   }
 
@@ -435,7 +436,7 @@ function performEraserBatch(pageData, points) {
     });
     invalidateSpatialIndex(pageData);
     invalidatePageTiles(pageData, dirtyRect || null);
-    redrawPageCanvas(pageData, state.isDarkMode, dirtyRect ? { dirtyRect } : {});
+    redrawPageCanvas(pageData, state.isDarkMode, buildEraserRedrawOptions(dirtyRect));
     if (pageData.pageId) markPageDirty(pageData.pageId);
   }
 }

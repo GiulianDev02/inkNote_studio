@@ -28,7 +28,7 @@ import {
   isPointInRotatedTextBox,
   getTextBoxAABB
 } from '../render/stroke-geometry.js';
-import { getCanvasCoords, getCanvasRect, setCanvasCursor } from './pointer-utils.js';
+import { getCanvasCoords, getCanvasRect, isPenEraser, setCanvasCursor } from './pointer-utils.js';
 import { DEFAULT_BOX_WIDTH, MIN_BOX_WIDTH, generateTextBoxId } from './text-helpers.js';
 import { updateToolbarSettings } from '../toolbar/toolbar-settings.js';
 import { pushHistory } from '../history/history.js';
@@ -175,6 +175,10 @@ export function hitTestTextBoxHandle(pageData, tb, point) {
 
 export function updateCursorForText(e, pageData) {
   if (!pageData || !pageData.canvas) return;
+  if (state._penEraserActive || isPenEraser(e)) {
+    setCanvasCursor(pageData, 'none');
+    return;
+  }
   if (state.activeTool !== 'text') {
     setCanvasCursor(pageData, getDefaultCanvasCursorForTool(state.activeTool, {
       penEraserActive: !!state._penEraserActive,

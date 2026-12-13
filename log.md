@@ -1,5 +1,9 @@
 # InkNote Studio — Changelog
 
+## v0.6.28 — 2026-12-13
+- **Priorità assoluta al retro della penna**: usando il retro della penna (o il tasto gomma sullo stilo) ora la cancellazione funziona e mostra il cursore gomma anche mentre è selezionato il Lazo o qualsiasi altro strumento, senza disegnare selezioni sovrapposte.
+- **Cancellazione continua più fluida e stabile**: eliminata la ricostruzione ripetuta delle porzioni di foglio in memoria grafica durante il trascinamento della gomma, evitando rallentamenti e blocchi della pagina dopo cancellazioni prolungate.
+
 ## v0.6.27 — 2026-12-13
 - **Eliminate le sottili linee temporanee sui bordi della griglia durante zoom e scrittura**: risolto un problema sub-pixel negli aggiornamenti parziali ad alta definizione che poteva mostrare leggere righe orizzontali o verticali tra una porzione di foglio e l'altra fino al ridisegno successivo.
 
