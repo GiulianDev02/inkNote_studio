@@ -1,5 +1,10 @@
 # InkNote Studio — Changelog
 
+## v0.7.9 — 2026-12-13
+- **Arrotondamento post-tratto attivo di default al 35% su Penna, Matita e Stilografica**: nei nuovi quaderni i tratti vengono rifiniti automaticamente appena alzi la penna (lasciando a `0%` l'Evidenziatore) e il riconoscimento delle lettere greche è spento per impostazione predefinita (riattivabile dal menu forme).
+- **Riconoscimento di frecce e parentesi molto più preciso**: eliminati i falsi scatti che potevano trasformare la lettera `t` o la `α` a mano in frecce e la cifra `7` (o `1`, `2`, `3`) in parentesi quadre `[` / `]`.
+- **Riconoscimento forme e simboli eseguito in background**: il controllo di linee, frecce, parentesi e simboli al rilascio avviene ora in un processo separato per mantenere la penna sempre reattiva senza rallentamenti.
+
 ## v0.7.8 — 2026-12-13
 - **Protezione dal palmo molto più rigorosa e su misura per Destro e Mancino**: avvicinando la mano al tablet o portando la penna vicino allo schermo, lo scorrimento e lo zoom a due dita vengono bloccati subito ed eventuali micro-spostamenti accidentali del palmo vengono annullati automaticamente.
 - **Nuovi livelli di protezione in Impostazioni → Input & Penna**: scegli tra **Standard**, **Rigorosa** (predefinita, tarata sull'area di appoggio destra o sinistra) e **Solo penna** per impedire completamente lo spostamento del foglio con le dita sui tablet; aggiunta anche una nota pratica su come disattivare i gesti ai bordi di Windows su Surface e tablet PC.

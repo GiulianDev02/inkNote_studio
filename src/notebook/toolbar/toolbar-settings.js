@@ -26,9 +26,9 @@ export const VALID_TOOLS = ['pen', 'pencil', 'marker', 'highlighter', 'eraser', 
 export const DEFAULT_TOOLBAR_SETTINGS = {
   activeTool: 'marker',
   tools: {
-    pen:         { color: '#000000', width: 3, opacity: 1.0, style: 'solid', stabilization: 30, lazyString: false, pressureSmoothing: 0, smoothing: 0, smoothingAlgorithm: DEFAULT_SMOOTHING_ALGORITHM },
-    pencil:      { color: '#000000', width: 3, opacity: 1.0, style: 'solid', cumulativeOverlap: true, stabilization: 30, lazyString: false, pressureSmoothing: 0, smoothing: 0, smoothingAlgorithm: DEFAULT_SMOOTHING_ALGORITHM },
-    marker:      { color: '#000000', width: 3, opacity: 1.0, style: 'solid', stabilization: 30, lazyString: false, pressureSmoothing: 0, smoothing: 0, smoothingAlgorithm: DEFAULT_SMOOTHING_ALGORITHM },
+    pen:         { color: '#000000', width: 3, opacity: 1.0, style: 'solid', stabilization: 30, lazyString: false, pressureSmoothing: 0, smoothing: 35, smoothingAlgorithm: DEFAULT_SMOOTHING_ALGORITHM },
+    pencil:      { color: '#000000', width: 3, opacity: 1.0, style: 'solid', cumulativeOverlap: true, stabilization: 30, lazyString: false, pressureSmoothing: 0, smoothing: 35, smoothingAlgorithm: DEFAULT_SMOOTHING_ALGORITHM },
+    marker:      { color: '#000000', width: 3, opacity: 1.0, style: 'solid', stabilization: 30, lazyString: false, pressureSmoothing: 0, smoothing: 35, smoothingAlgorithm: DEFAULT_SMOOTHING_ALGORITHM },
     highlighter: { color: HIGHLIGHTER_DEFAULT_COLOR, width: 3, opacity: 0.35, style: 'solid', cumulativeOverlap: false, stabilization: 30, lazyString: false, pressureSmoothing: 0, smoothing: 0, smoothingAlgorithm: DEFAULT_SMOOTHING_ALGORITHM }
   },
   eraserSize: 3,
@@ -44,11 +44,11 @@ export const DEFAULT_TOOLBAR_SETTINGS = {
   snapTriangles: true,
   snapArrows: true,
   snapMathSymbols: true,
-  snapGreekLetters: true,
+  snapGreekLetters: false,
   stabilization: 30,
   lazyString: false,
   pressureSmoothing: 0,
-  smoothing: 0,
+  smoothing: 35,
   smoothingAlgorithm: DEFAULT_SMOOTHING_ALGORITHM,
   compactMode: false,
   recentColors: [],
@@ -209,7 +209,9 @@ function _normalize(raw) {
     tools: { ...DEFAULT_TOOLBAR_SETTINGS.tools, ...((raw && raw.tools) || {}) }
   };
   merged.activeTool = _normalizeActiveTool(merged.activeTool);
-  const legacySmoothing = _clampSmoothing(raw?.smoothing, DEFAULT_TOOLBAR_SETTINGS.smoothing);
+  const hasRawTopSmoothing = typeof raw?.smoothing === 'number' && Number.isFinite(raw.smoothing);
+  const defaultTopSmoothing = merged.activeTool === 'highlighter' ? 0 : DEFAULT_TOOLBAR_SETTINGS.smoothing;
+  const legacySmoothing = _clampSmoothing(raw?.smoothing, defaultTopSmoothing);
   const legacyAlgo = normalizeSmoothingAlgorithm(raw?.smoothingAlgorithm);
   const legacyStabFallback = raw?.smoothing === 0 ? 0 : DEFAULT_TOOLBAR_SETTINGS.stabilization;
   const legacyStabilization = _clampSmoothing(raw?.stabilization, legacyStabFallback);
@@ -223,6 +225,9 @@ function _normalize(raw) {
     const rawTool = (raw && raw.tools && raw.tools[name]) || null;
     const t = merged.tools[name] || {};
     const toolStabFallback = (rawTool?.smoothing === 0 && raw?.stabilization === undefined) ? 0 : legacyStabilization;
+    const toolSmoothFallback = hasRawTopSmoothing
+      ? legacySmoothing
+      : DEFAULT_TOOLBAR_SETTINGS.tools[name].smoothing;
     merged.tools[name] = {
       color: typeof t.color === 'string' ? t.color : DEFAULT_TOOLBAR_SETTINGS.tools[name].color,
       width: typeof t.width === 'number' ? t.width : DEFAULT_TOOLBAR_SETTINGS.tools[name].width,
@@ -238,7 +243,7 @@ function _normalize(raw) {
       stabilization: _clampSmoothing(rawTool?.stabilization, toolStabFallback),
       lazyString: typeof rawTool?.lazyString === 'boolean' ? rawTool.lazyString : legacyLazyString,
       pressureSmoothing: _clampSmoothing(rawTool?.pressureSmoothing, legacyPressureSmoothing),
-      smoothing: _clampSmoothing(rawTool?.smoothing, legacySmoothing),
+      smoothing: _clampSmoothing(rawTool?.smoothing, toolSmoothFallback),
       smoothingAlgorithm: rawTool?.smoothingAlgorithm !== undefined
         ? normalizeSmoothingAlgorithm(rawTool.smoothingAlgorithm)
         : legacyAlgo
@@ -248,6 +253,9 @@ function _normalize(raw) {
   const hl = merged.tools.highlighter || {};
   const hlColor = isLegacyBlackColor(hl.color) ? HIGHLIGHTER_DEFAULT_COLOR : hl.color;
   const hlStabFallback = (rawHl?.smoothing === 0 && raw?.stabilization === undefined) ? 0 : legacyStabilization;
+  const hlSmoothFallback = hasRawTopSmoothing
+    ? legacySmoothing
+    : DEFAULT_TOOLBAR_SETTINGS.tools.highlighter.smoothing;
   merged.tools.highlighter = {
     color: typeof hlColor === 'string' ? hlColor : HIGHLIGHTER_DEFAULT_COLOR,
     width: typeof hl.width === 'number' ? hl.width : 3,
@@ -261,7 +269,7 @@ function _normalize(raw) {
     stabilization: _clampSmoothing(rawHl?.stabilization, hlStabFallback),
     lazyString: typeof rawHl?.lazyString === 'boolean' ? rawHl.lazyString : legacyLazyString,
     pressureSmoothing: _clampSmoothing(rawHl?.pressureSmoothing, legacyPressureSmoothing),
-    smoothing: _clampSmoothing(rawHl?.smoothing, legacySmoothing),
+    smoothing: _clampSmoothing(rawHl?.smoothing, hlSmoothFallback),
     smoothingAlgorithm: rawHl?.smoothingAlgorithm !== undefined
       ? normalizeSmoothingAlgorithm(rawHl.smoothingAlgorithm)
       : legacyAlgo
@@ -292,14 +300,14 @@ function _normalize(raw) {
     merged.snapTriangles    = raw.snapShapes;
     merged.snapArrows       = raw.snapShapes;
     merged.snapMathSymbols  = raw.snapShapes;
-    merged.snapGreekLetters = raw.snapShapes;
+    merged.snapGreekLetters = false;
   } else {
     merged.snapCircles      = merged.snapCircles      !== false;
     merged.snapRectangles   = merged.snapRectangles   !== false;
     merged.snapTriangles    = merged.snapTriangles    !== false;
     merged.snapArrows       = merged.snapArrows       !== false;
     merged.snapMathSymbols  = merged.snapMathSymbols  !== false;
-    merged.snapGreekLetters = merged.snapGreekLetters !== false;
+    merged.snapGreekLetters = merged.snapGreekLetters === true;
   }
   merged.snapShapes = !!(
     merged.snapCircles ||

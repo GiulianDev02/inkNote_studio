@@ -41,9 +41,15 @@ describe('toolbar-settings: activeTool & last-saved persistence', () => {
     assert.equal(s.tools.marker.opacity, 1.0);
     assert.equal(DEFAULT_TOOLBAR_SETTINGS.tools.highlighter.opacity, 0.35);
     assert.equal(s.tools.highlighter.opacity, 0.35);
-    assert.equal(DEFAULT_TOOLBAR_SETTINGS.smoothing, 0);
-    assert.equal(s.smoothing, 0);
-    assert.equal(s.tools.marker.smoothing, 0);
+    assert.equal(DEFAULT_TOOLBAR_SETTINGS.smoothing, 35);
+    assert.equal(s.smoothing, 35);
+    assert.equal(s.tools.pen.smoothing, 35);
+    assert.equal(s.tools.pencil.smoothing, 35);
+    assert.equal(s.tools.marker.smoothing, 35);
+    assert.equal(s.tools.highlighter.smoothing, 0);
+    assert.equal(DEFAULT_TOOLBAR_SETTINGS.snapGreekLetters, false);
+    assert.equal(s.snapGreekLetters, false);
+    assert.equal(state.snapGreekLetters, false);
   });
 
   it('persists activeTool and tool properties in getToolbarSettingsForSave and localStorage', () => {

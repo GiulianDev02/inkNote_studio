@@ -138,7 +138,7 @@ export const state = {
   /** @type {boolean} riconoscimento simboli matematici (parentesi, ∑, ⇒) */
   snapMathSymbols: true,
   /** @type {boolean} riconoscimento lettere greche */
-  snapGreekLetters: true,
+  snapGreekLetters: false,
   /** @type {boolean} riconoscimento forme/simboli (true se almeno una categoria è attiva) */
   snapShapes: true,
   /** @type {number} 0..1 (frazione dello slider 0..100 stabilizzazione live anti-tremolio) */
@@ -148,7 +148,7 @@ export const state = {
   /** @type {number} 0..1 (frazione dello slider 0..100 smorzamento temporale pressione) */
   pressureSmoothing: 0,
   /** @type {number} 0..1 (frazione dello slider 0..100 arrotondamento post-tratto) */
-  smoothing: 0,
+  smoothing: 0.35,
   /** @type {'auto'|'hybrid'|'polynomial'} algoritmo di arrotondamento post-tratto */
   smoothingAlgorithm: 'auto',
   /** @type {'ruled'|'grid'|'dots'|'blank'} */

@@ -1,0 +1,95 @@
+/**
+ * @module notebook/tools/shapes/recognition-worker-client
+ *
+ * Dispatcher asincrono verso `recognition.worker.js` (`?worker&inline`) per eseguire
+ * i filtri di riconoscimento forme/simboli al rilascio in un thread separato,
+ * mantenendo reattività istantanea su `pointerup` e fallback sicuro su main thread.
+ */
+
+import RecognitionWorker from './recognition.worker.js?worker&inline';
+
+const MAX_WORKER_CONSECUTIVE_FAILURES = 3;
+const WORKER_RETRY_BACKOFF_MS = 2500;
+
+let _worker = null;
+let _workerFailed = false;
+let _workerFailCount = 0;
+let _workerRetryAfterTs = 0;
+let _nextId = 1;
+const _pending = new Map();
+
+function _isInRetryBackoff() {
+  return _workerRetryAfterTs > 0 && Date.now() < _workerRetryAfterTs;
+}
+
+export function isRecognitionWorkerAvailable() {
+  return !_workerFailed && !_isInRetryBackoff() && typeof Worker !== 'undefined';
+}
+
+function _getWorker() {
+  if (!isRecognitionWorkerAvailable()) return null;
+  if (_worker) return _worker;
+  try {
+    const instance = new RecognitionWorker();
+    _worker = instance;
+    instance.onmessage = (e) => {
+      if (_worker !== instance) return;
+      const { id, ok, result, error } = e.data || {};
+      if (ok) {
+        _workerFailCount = 0;
+        _workerRetryAfterTs = 0;
+      }
+      const entry = _pending.get(id);
+      if (!entry) return;
+      _pending.delete(id);
+      if (ok) entry.resolve(result);
+      else entry.reject(new Error(error || 'recognition worker error'));
+    };
+    instance.onerror = (e) => {
+      console.warn('[recognition-worker] Worker error, fallback temporaneo main thread:', e.message || e);
+      try { instance.terminate(); } catch {}
+      if (_worker === instance) {
+        _worker = null;
+      }
+      const err = new Error(e.message || 'recognition worker fatal error');
+      for (const p of _pending.values()) p.reject(err);
+      _pending.clear();
+      _workerFailCount += 1;
+      if (_workerFailCount >= MAX_WORKER_CONSECUTIVE_FAILURES) {
+        _workerFailed = true;
+        _workerRetryAfterTs = 0;
+      } else {
+        _workerRetryAfterTs = Date.now() + WORKER_RETRY_BACKOFF_MS * _workerFailCount;
+      }
+    };
+    return instance;
+  } catch (err) {
+    console.warn('[recognition-worker] Worker non disponibile, fallback main thread:', err);
+    _workerFailed = true;
+    return null;
+  }
+}
+
+export function recognizeReleaseStrokeInWorker(payload) {
+  const worker = _getWorker();
+  if (!worker) return Promise.resolve(null);
+  return new Promise((resolve, reject) => {
+    const id = _nextId++;
+    _pending.set(id, { resolve, reject });
+    try {
+      worker.postMessage({ id, type: 'recognizeRelease', payload });
+    } catch (err) {
+      _pending.delete(id);
+      reject(err);
+    }
+  });
+}
+
+export function terminateRecognitionWorker() {
+  if (_worker) {
+    try { _worker.terminate(); } catch {}
+    _worker = null;
+    for (const p of _pending.values()) p.reject(new Error('recognition worker terminated'));
+    _pending.clear();
+  }
+}

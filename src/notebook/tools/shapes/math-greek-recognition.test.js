@@ -747,4 +747,58 @@ test('recognizes math & Greek symbols identically at 0.5x and 2.0x zoom in page 
   assert.ok(Math.abs(thetaHalf.points[0].y - 300) < 2);
 });
 
+test('recognizeMathSymbolSingleStroke rejects digits 7, 1, 2, 3 and slanted bars instead of snapping to brackets', () => {
+  // '7' stretto (prima scambiato per ']')
+  const sevenNarrow = samplePolyline([
+    { x: 100, y: 100 },
+    { x: 124, y: 100 },
+    { x: 102, y: 190 }
+  ], 10);
+  assert.equal(recognizeMathSymbolSingleStroke(sevenNarrow), null);
+
+  // '7' standard + con micro-ricciolo finale
+  const sevenStandard = samplePolyline([
+    { x: 100, y: 100 },
+    { x: 145, y: 100 },
+    { x: 110, y: 190 }
+  ], 10);
+  assert.equal(recognizeMathSymbolSingleStroke(sevenStandard), null);
+
+  const sevenBottomSerif = samplePolyline([
+    { x: 100, y: 100 },
+    { x: 132, y: 100 },
+    { x: 108, y: 186 },
+    { x: 102, y: 190 }
+  ], 10);
+  assert.equal(recognizeMathSymbolSingleStroke(sevenBottomSerif), null);
+
+  // '7' con diagonale leggermente curva verso destra
+  const sevenCurved = [
+    ...sampleLine(100, 100, 130, 100, 8),
+    ...cubicPts({ x: 130, y: 100 }, { x: 134, y: 140 }, { x: 122, y: 175 }, { x: 102, y: 190 }, 16).slice(1)
+  ];
+  assert.equal(recognizeMathSymbolSingleStroke(sevenCurved), null);
+
+  // '1' con piccolo baffo iniziale/finale
+  const digitOne = samplePolyline([
+    { x: 112, y: 118 },
+    { x: 120, y: 100 },
+    { x: 120, y: 190 }
+  ], 8);
+  assert.equal(recognizeMathSymbolSingleStroke(digitOne), null);
+
+  // '3' e '2'
+  const digitThree = [
+    ...cubicPts({ x: 110, y: 110 }, { x: 148, y: 98 }, { x: 150, y: 140 }, { x: 120, y: 145 }, 12),
+    ...cubicPts({ x: 120, y: 145 }, { x: 152, y: 150 }, { x: 150, y: 192 }, { x: 108, y: 184 }, 12).slice(1)
+  ];
+  assert.equal(recognizeMathSymbolSingleStroke(digitThree), null);
+
+  const digitTwo = [
+    ...cubicPts({ x: 110, y: 118 }, { x: 125, y: 96 }, { x: 162, y: 104 }, { x: 152, y: 136 }, 12),
+    ...samplePolyline([{ x: 152, y: 136 }, { x: 108, y: 190 }, { x: 162, y: 190 }], 6).slice(1)
+  ];
+  assert.equal(recognizeMathSymbolSingleStroke(digitTwo), null);
+});
+
 

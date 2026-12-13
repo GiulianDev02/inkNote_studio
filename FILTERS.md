@@ -13,7 +13,7 @@ I controlli della scrittura sono suddivisi in due aree complementari:
    - **Stabilizzazione live** *(cursore `0–100`, predefinito `30`)*
    - **Effetto cordino (Disegno)** *(casella di spunta, predefinita spenta)*
    - **Smorzamento pressione** *(cursore `0–100`, predefinito `0`)*
-   - **Arrotondamento post-tratto** *(cursore `0–100`, predefinito `0`)* — agisce in modo autonomo sui nuovi tratti appena alzi la penna.
+   - **Arrotondamento post-tratto** *(cursore `0–100`, predefinito `35` per Penna, Matita e Stilografica; `0` per Evidenziatore)* — agisce in modo autonomo sui nuovi tratti appena alzi la penna.
    - **Metodo post-tratto** *(menu a tendina: `Automatico (Ibrido)`, `Scrittura`, `Disegno (Fluido)`)*
 
 2. **Finestra Impostazioni** *(icona ingranaggio)*
@@ -92,10 +92,10 @@ Ogni tratto attraversa gli stadi seguenti **esattamente in quest'ordine**. I nom
 
 ### Fase D — Rifinitura permanente al rilascio (`2. Filtri post-scrittura e permanenti`)
 
-Appena alzi la penna, l'eventuale elaborazione asincrona in background consolida **definitivamente** il risultato nel tratto salvato, così tutti i nuovi tratti risultano già pronti e immuni da modifiche retroattive future:
+Appena alzi la penna, sia l'eventuale riconoscimento di forme/simboli al rilascio (linee dritte, frecce, simboli matematici e — se abilitate — lettere greche) sia l'eventuale arrotondamento post-tratto operano asincronicamente in thread separati e consolidano **definitivamente** il risultato nel tratto salvato, così tutti i nuovi tratti risultano già pronti e immuni da modifiche retroattive future:
 
 13. **Arrotondamento post-tratto (`0–100` nel Menu strumento)** + **Metodo post-tratto**
-    - Agisce **esclusivamente** sui nuovi tratti in base al valore scelto sul singolo strumento (`0` = nessun arrotondamento extra a zoom normale, salvo eventuale pulizia zoom-out o correzione diagonali attiva).
+    - Agisce **esclusivamente** sui nuovi tratti in base al valore scelto sul singolo strumento (predefinito `35%` per Penna/Matita/Stilografica; `0%` = nessun arrotondamento extra a zoom normale per Evidenziatore o quando impostato a zero, salvo eventuale pulizia zoom-out o correzione diagonali attiva).
     - **Automatico (Ibrido)** distingue scrittura da disegno geometrico; **Scrittura** protegge lettere piccole e cuspidi (`L`, `V`, occhielli); **Disegno (Fluido)** usa curve polinomiali continue.
 
 14. **Pulizia automatica in zoom-out (`< 90%`)** *(Impostazioni → 2. Filtri post-scrittura e permanenti)*

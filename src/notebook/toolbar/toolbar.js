@@ -1607,7 +1607,7 @@ export function applySnapTogglesToUI() {
   if (trianglesEl) trianglesEl.checked = s.snapTriangles !== false;
   if (arrowsEl)    arrowsEl.checked    = s.snapArrows !== false;
   if (mathEl)      mathEl.checked      = s.snapMathSymbols !== false;
-  if (greekEl)     greekEl.checked     = s.snapGreekLetters !== false;
+  if (greekEl)     greekEl.checked     = s.snapGreekLetters === true;
 
   const angleOrigin = s.lineAngleOrigin === 'y' ? 'y' : 'x';
   document.querySelectorAll('.line-angle-origin-btn').forEach(btn => {

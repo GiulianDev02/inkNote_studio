@@ -438,3 +438,79 @@ test('maintains arrow & implication recognition identically at 0.5x and 2.0x zoo
   assert.ok(resHalf, 'Expected 0.5x zoomed-out 1-stroke arrow to match');
   assert.ok(Math.hypot(resHalf.rawTip.x - 500, resHalf.rawTip.y - 300) < 10);
 });
+
+test('rejects handwritten "t" (1-stroke, 2-stroke bowed crossbar, 3-stroke) and handwritten "α" from arrow recognition', () => {
+  // 1) 2-tratti: stelo verticale + traversina leggermente arcuata su 't'
+  const tStem = { points: sampleLine(200, 100, 200, 172, 14) };
+  const tBowedCrossLow = [
+    { x: 180, y: 120 },
+    { x: 190, y: 117.5 },
+    { x: 200, y: 116 },
+    { x: 210, y: 117.5 },
+    { x: 220, y: 120 }
+  ];
+  assert.equal(findArrowTipTarget(tBowedCrossLow, [tStem]), null);
+
+  const tBowedCrossHigh = [
+    { x: 182, y: 114 },
+    { x: 191, y: 109 },
+    { x: 200, y: 107 },
+    { x: 209, y: 109 },
+    { x: 218, y: 114 }
+  ];
+  assert.equal(findArrowTipTarget(tBowedCrossHigh, [tStem]), null);
+
+  // 2) 1-tratto 't': asta verticale giù -> risale sul gambo -> traversa orizzontale
+  const singleT = [
+    ...sampleLine(200, 100, 200, 180, 12),
+    ...sampleLine(200, 180, 182, 130, 6).slice(1),
+    ...sampleLine(182, 130, 222, 130, 8).slice(1)
+  ];
+  assert.equal(analyzeSingleStrokeArrow(singleT), null);
+
+  // 1-tratto 't' con uncino in basso e traversa alta
+  const singleTHook = [
+    ...sampleLine(200, 100, 200, 170, 10),
+    ...sampleLine(200, 170, 212, 168, 3).slice(1),
+    ...sampleLine(212, 168, 184, 124, 6).slice(1),
+    ...sampleLine(184, 124, 220, 124, 8).slice(1)
+  ];
+  assert.equal(analyzeSingleStrokeArrow(singleTHook), null);
+
+  // 3) 3-tratti: 't' con due mezze traversine orizzontali vicine all'apice
+  const tHalf1 = { points: sampleLine(200, 112, 182, 114, 5) };
+  const tHalf2 = sampleLine(200, 112, 220, 114, 5);
+  assert.equal(findThreeStrokeArrowTarget(tHalf2, [tStem, tHalf1]), null);
+
+  // 4) 'α' scritta a mano (varie proporzioni) non deve mai attivare la freccia 1-tratto
+  const cubic = (p0, p1, p2, p3, count = 14) => {
+    const out = [];
+    for (let i = 0; i <= count; i++) {
+      const t = i / count;
+      const mt = 1 - t;
+      out.push({
+        x: mt ** 3 * p0.x + 3 * mt ** 2 * t * p1.x + 3 * mt * t ** 2 * p2.x + t ** 3 * p3.x,
+        y: mt ** 3 * p0.y + 3 * mt ** 2 * t * p1.y + 3 * mt * t ** 2 * p2.y + t ** 3 * p3.y
+      });
+    }
+    return out;
+  };
+  const alphaNormal = [
+    ...cubic({ x: 194, y: 116 }, { x: 172, y: 155 }, { x: 146, y: 198 }, { x: 118, y: 196 }),
+    ...cubic({ x: 118, y: 196 }, { x: 98, y: 192 }, { x: 98, y: 112 }, { x: 124, y: 104 }).slice(1),
+    ...cubic({ x: 124, y: 104 }, { x: 152, y: 96 }, { x: 172, y: 188 }, { x: 196, y: 194 }).slice(1)
+  ];
+  assert.equal(analyzeSingleStrokeArrow(alphaNormal), null);
+
+  const alphaCompact = [
+    ...cubic({ x: 178, y: 120 }, { x: 155, y: 185 }, { x: 115, y: 198 }, { x: 105, y: 152 }),
+    ...cubic({ x: 105, y: 152 }, { x: 105, y: 102 }, { x: 155, y: 105 }, { x: 185, y: 188 }).slice(1)
+  ];
+  assert.equal(analyzeSingleStrokeArrow(alphaCompact), null);
+
+  const alphaLongTail = [
+    ...cubic({ x: 210, y: 110 }, { x: 168, y: 170 }, { x: 132, y: 190 }, { x: 106, y: 154 }),
+    ...cubic({ x: 106, y: 154 }, { x: 100, y: 108 }, { x: 154, y: 104 }, { x: 194, y: 184 }).slice(1)
+  ];
+  assert.equal(analyzeSingleStrokeArrow(alphaLongTail), null);
+});

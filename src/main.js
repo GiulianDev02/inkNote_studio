@@ -107,6 +107,7 @@ import {
   renderLibraryThumbnailsOffThread,
   terminateRenderWorker
 } from './notebook/render/render-worker-client.js';
+import { terminateRecognitionWorker } from './notebook/tools/shapes/recognition-worker-client.js';
 import { terminatePdfExportWorker } from './notebook/editor/pdf-export-client.js';
 import {
   bindThumbnailInvalidationListeners,
@@ -446,6 +447,7 @@ window.addEventListener('pagehide', (e) => {
   if (!e.persisted) {
     terminateWorker();
     terminateRenderWorker();
+    terminateRecognitionWorker();
     terminatePdfExportWorker();
   }
 });

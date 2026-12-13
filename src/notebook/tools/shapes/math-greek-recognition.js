@@ -1569,7 +1569,52 @@ function fitSquareBracketScore(pts, metrics, side) {
   const verts = evalUnitCurve(unitVerts, minX, minY, w, h);
   const idealLen = h + 2 * w;
   const ratio = metrics.pathLen / Math.max(idealLen, 1);
-  if (ratio < 0.82 || ratio > 1.24) return Infinity;
+  if (ratio < 0.85 || ratio > 1.22) return Infinity;
+
+  const start = pts[0];
+  const end = pts[pts.length - 1];
+  const expectedOpenX = side === '[' ? metrics.maxX : metrics.minX;
+  const endNearOpen =
+    (Math.abs(start.x - expectedOpenX) <= Math.max(10, w * 0.32)) &&
+    (Math.abs(end.x - expectedOpenX) <= Math.max(10, w * 0.32));
+  if (!endNearOpen) return Infinity;
+
+  // Verifica strutturale normalizzata: barra superiore + dorso verticale + barra inferiore (esclude '7', 'L', ')', '>')
+  const rxSpine = side === '[' ? 0 : 1;
+  const rxOpen = side === '[' ? 1 : 0;
+  const res = resamplePath(pts, 28);
+  let hasTopOpen = false;
+  let hasTopSpine = false;
+  let hasBotOpen = false;
+  let hasBotSpine = false;
+  let midCount = 0;
+  let midSpineErrSum = 0;
+  let midSpineErrMax = 0;
+
+  for (let i = 0; i < res.length; i++) {
+    const rx = (res[i].x - minX) / Math.max(w, 1);
+    const ry = (res[i].y - minY) / Math.max(h, 1);
+    const dSpine = Math.abs(rx - rxSpine);
+    const dOpen = Math.abs(rx - rxOpen);
+
+    if (ry <= 0.22) {
+      if (dOpen <= 0.32) hasTopOpen = true;
+      if (dSpine <= 0.28) hasTopSpine = true;
+    }
+    if (ry >= 0.78) {
+      if (dOpen <= 0.32) hasBotOpen = true;
+      if (dSpine <= 0.28) hasBotSpine = true;
+    }
+    if (ry >= 0.28 && ry <= 0.72) {
+      midCount++;
+      midSpineErrSum += dSpine;
+      if (dSpine > midSpineErrMax) midSpineErrMax = dSpine;
+    }
+  }
+
+  if (!hasTopOpen || !hasTopSpine || !hasBotOpen || !hasBotSpine) return Infinity;
+  if (midCount < 3) return Infinity;
+  if ((midSpineErrSum / midCount) > 0.24 || midSpineErrMax > 0.38) return Infinity;
 
   let sumSq = 0;
   for (let i = 0; i < pts.length; i++) {
@@ -1580,13 +1625,6 @@ function fitSquareBracketScore(pts, metrics, side) {
     }
     sumSq += minD2;
   }
-  const start = pts[0];
-  const end = pts[pts.length - 1];
-  const expectedOpenX = side === '[' ? metrics.maxX : metrics.minX;
-  const endNearOpen =
-    (Math.abs(start.x - expectedOpenX) <= Math.max(10, w * 0.35)) &&
-    (Math.abs(end.x - expectedOpenX) <= Math.max(10, w * 0.35));
-  if (!endNearOpen) return Infinity;
 
   return Math.sqrt(sumSq / pts.length) / Math.max(metrics.diag, 1);
 }
@@ -1703,9 +1741,9 @@ function _recognizeMathSymbolSingleStrokeCore(pts) {
   if (sumMatch) return sumMatch;
 
   // 2. Parentesi (), [], {} — alte e sottili, verticali, aperte tra cima e fondo
-  if (m.h < 24 || m.h > 460 || m.w < 6) return null;
+  if (m.h < 24 || m.h > 460 || m.w < 8) return null;
   const aspectHW = m.h / Math.max(m.w, 1);
-  if (aspectHW < 1.32 || aspectHW > 12) return null;
+  if (aspectHW < 1.32 || aspectHW > 8.5) return null;
 
   const p0 = pts[0];
   const pLast = pts[pts.length - 1];
@@ -1775,7 +1813,8 @@ function _recognizeMathSymbolSingleStrokeCore(pts) {
     const arcOk = isLeft
       ? (mid.x <= m.minX + m.w * 0.25 && openX >= m.maxX - m.w * 0.30 && q1.x <= openX - m.w * 0.42 && q3.x <= openX - m.w * 0.42)
       : (mid.x >= m.maxX - m.w * 0.25 && openX <= m.minX + m.w * 0.30 && q1.x >= openX + m.w * 0.42 && q3.x >= openX + m.w * 0.42);
-    if (arcOk && err <= 0.080) {
+    const bowOk = Math.abs(mid.x - openX) >= Math.max(5, m.w * 0.45);
+    if (arcOk && bowOk && err <= 0.075) {
       const renderW = Math.min(Math.max(m.w, Math.min(12, m.h * 0.12)), Math.max(8, m.h * 0.175));
       const renderX = m.cx - renderW * 0.5;
       candidates.push({

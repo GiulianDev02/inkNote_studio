@@ -94,7 +94,13 @@ test('sanitizeToolbarSettingsForCloud strips undefined and preserves paperColor/
   assert.equal(sanitizeToolbarSettingsForCloud({ smoothingAlgorithm: 'invalid' }).smoothingAlgorithm, 'auto');
   assert.equal(sanitizeToolbarSettingsForCloud({ smoothingAlgorithm: 'auto' }).smoothingAlgorithm, 'auto');
   assert.equal(sanitizeToolbarSettingsForCloud({ lazyString: 1 }).tools.pencil.lazyString, true);
-  assert.equal(sanitizeToolbarSettingsForCloud({}).smoothing, 0);
+  assert.equal(sanitizeToolbarSettingsForCloud({}).smoothing, 35);
+  assert.equal(sanitizeToolbarSettingsForCloud({}).tools.pen.smoothing, 35);
+  assert.equal(sanitizeToolbarSettingsForCloud({}).tools.pencil.smoothing, 35);
+  assert.equal(sanitizeToolbarSettingsForCloud({}).tools.marker.smoothing, 35);
+  assert.equal(sanitizeToolbarSettingsForCloud({}).tools.highlighter.smoothing, 0);
+  assert.equal(sanitizeToolbarSettingsForCloud({ activeTool: 'highlighter' }).smoothing, 0);
+  assert.equal(sanitizeToolbarSettingsForCloud({}).snapGreekLetters, false);
   assert.equal(cleaned.showMargins, true);
   assert.equal(sanitizeToolbarSettingsForCloud({ showMargins: false }).showMargins, false);
 

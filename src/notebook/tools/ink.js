@@ -49,6 +49,10 @@ import {
   isSmoothWorkerAvailable,
   schedulePostSmoothStrokeInWorker
 } from '../render/render-worker-client.js';
+import {
+  isRecognitionWorkerAvailable,
+  recognizeReleaseStrokeInWorker
+} from './shapes/recognition-worker-client.js';
 import { renderPendingShapeOnOverlay } from './shapes/shape-preview.js';
 import {
   clearPredictions,
@@ -65,9 +69,11 @@ import {
 } from '../render/delegated-ink.js';
 import {
   finalizePendingShape, applyAngleSnap,
-  detectReleaseShapeOrSymbol, trySnapHighlighter,
+  detectReleaseShapeOrSymbol, collectReleaseRecognitionPayload,
+  applyReleaseRecognitionResult, trySnapHighlighter,
   scaleShapePointsFromCenter
 } from './shapes/shapes.js';
+import { runReleaseRecognitionCore } from './shapes/release-recognition-core.js';
 import {
   getPressureParams,
   cloneInkParams,
@@ -584,23 +590,33 @@ export function endInkStroke(pageData) {
 
   const extraStrokes = [];
   let snapped = false;
+  const isHighlighter = state.activeTool === 'highlighter';
+  const strokeSmoothness = getStrokeSmoothness(stroke);
+  const diagWobbleStrength = state.settings?.diagonalWobbleStrength;
+  const workerAvail = isSmoothWorkerAvailable();
+
+  let recogPlan = null;
+  let offloadRecognition = false;
   if (pts.length > 2) {
-    if (state.activeTool === 'highlighter') {
+    if (isHighlighter) {
       if (state.snapShapes && trySnapHighlighter(stroke)) {
         showToast('Evidenziatore raddrizzato', '🖍️');
         snapped = true;
       }
     } else if (SHAPE_CAPABLE_TOOLS.includes(state.activeTool)) {
-      if (detectReleaseShapeOrSymbol(stroke, pageData, extraStrokes)) {
-        snapped = true;
+      const prepared = collectReleaseRecognitionPayload(stroke, pageData);
+      if (prepared) {
+        if (isRecognitionWorkerAvailable()) {
+          recogPlan = prepared;
+          offloadRecognition = true;
+        } else if (detectReleaseShapeOrSymbol(stroke, pageData, extraStrokes)) {
+          snapped = true;
+        }
       }
     }
   }
 
-  const strokeSmoothness = getStrokeSmoothness(stroke);
-  const diagWobbleStrength = state.settings?.diagonalWobbleStrength;
-  const workerAvail = isSmoothWorkerAvailable();
-  const shouldOffloadSmooth = shouldOffloadPostSmoothing(stroke, {
+  const shouldOffloadSmooth = !offloadRecognition && shouldOffloadPostSmoothing(stroke, {
     snapped,
     smoothness: strokeSmoothness,
     isWorkerAvailable: workerAvail,
@@ -611,7 +627,7 @@ export function endInkStroke(pageData) {
     physicalDensityRatio: state.platform?.physicalDensityRatio ?? null
   });
 
-  if (!shouldOffloadSmooth) {
+  if (!offloadRecognition && !shouldOffloadSmooth) {
     const needsSyncStage4 = !workerAvail && shouldOffloadPostSmoothing(stroke, {
       snapped,
       smoothness: strokeSmoothness,
@@ -656,13 +672,14 @@ export function endInkStroke(pageData) {
     }
   }
 
-  if (shouldOffloadSmooth) {
+  if (shouldOffloadSmooth || offloadRecognition) {
     setNonEnumerable(stroke, '_postSmoothPending', true);
   }
 
   const prewarmInkDark = isPaperDark(state.isDarkMode, state.paperColor);
   const perfTier = getStartupDevicePerfTier();
   const canStampDirectly =
+    !offloadRecognition &&
     !shouldOffloadSmooth &&
     !snapped &&
     extraStrokes.length === 0 &&
@@ -702,77 +719,208 @@ export function endInkStroke(pageData) {
 
   _flushDeferredSmoothRepaints(pageData);
 
-  if (shouldOffloadSmooth) {
-    const origLen = pts.length;
-    const origX0 = pts[0].x;
-    const origY0 = pts[0].y;
-    schedulePostSmoothStrokeInWorker(stroke).then((res) => {
-      setNonEnumerable(stroke, '_postSmoothPending', false);
-      if (!pageData || !Array.isArray(pageData.strokes) || !pageData.strokes.includes(stroke)) return;
-      if (!stroke.points || stroke.points.length !== origLen) return;
-      if (stroke.points[0]?.x !== origX0 || stroke.points[0]?.y !== origY0) return;
+  const origLen = pts.length;
+  const origX0 = pts[0].x;
+  const origY0 = pts[0].y;
 
-      const origPts = stroke.points;
-      const hasValidSmoothed = Boolean(res && Array.isArray(res.points) && res.points.length > 0);
-      const smoothedCandidate = hasValidSmoothed ? res.points : origPts;
-      const geomChanged = hasValidSmoothed && _didPostSmoothChangePoints(origPts, smoothedCandidate);
-      const pad = Math.max(28, Math.ceil(getStrokeBaseSize(stroke) * 4 + 14));
-      const dirtyRect = geomChanged ? _computeCombinedStrokeDirtyRect(stroke, smoothedCandidate, pad) : null;
+  if (offloadRecognition && recogPlan) {
+    const isStrokeIntact = () => Boolean(
+      pageData &&
+      Array.isArray(pageData.strokes) &&
+      pageData.strokes.includes(stroke) &&
+      stroke.points &&
+      stroke.points.length === origLen &&
+      stroke.points[0]?.x === origX0 &&
+      stroke.points[0]?.y === origY0
+    );
 
-      const compactCfg = getInkPipelineConfig();
-      bakePostSmoothedPoints(stroke, smoothedCandidate, {
-        enablePostCompaction: compactCfg.enablePostCompaction
-      });
-      invalidateStrokeBBox(stroke);
-      invalidateStrokePacked(stroke);
-      invalidateStrokeLiveWidths(stroke);
-      invalidateStrokeRenderVectors(stroke);
-      invalidateSpatialIndex(pageData);
-
-      if (geomChanged) {
-        if (dirtyRect) {
-          invalidatePageTiles(pageData, dirtyRect);
-        } else {
-          invalidateTilesForStroke(pageData, stroke);
-        }
-        if (dirtyRect && getPageSurfaceElement(pageData)) {
-          _applyOrDeferSmoothRepaint(pageData, stroke, dirtyRect);
-        }
-      } else {
-        viewportCompositor.scheduleDeferredWorkerRefresh(pageData, 550);
+    const finishUnmatched = () => {
+      if (!isStrokeIntact()) {
+        setNonEnumerable(stroke, '_postSmoothPending', false);
+        return;
       }
-      scheduleSave({ pageId: pageData.pageId });
-      coalescePostBakeHistory(pageData.pageId);
-    }).catch(() => {
-      setNonEnumerable(stroke, '_postSmoothPending', false);
-      if (pageData && Array.isArray(pageData.strokes) && pageData.strokes.includes(stroke)) {
-        if (!stroke.postBaked && shouldCompactPostStroke(stroke, {
-          snapped,
-          enablePostCompaction: getInkPipelineConfig().enablePostCompaction
+      const curCfg = getInkPipelineConfig();
+      const curSmoothness = getStrokeSmoothness(stroke);
+      const curDiagStrength = state.settings?.diagonalWobbleStrength;
+      const curWorkerAvail = isSmoothWorkerAvailable();
+      const needOffloadSmooth = shouldOffloadPostSmoothing(stroke, {
+        snapped: false,
+        smoothness: curSmoothness,
+        isWorkerAvailable: curWorkerAvail,
+        enableZoomOutPostSmoothing: curCfg.enableZoomOutPostSmoothing,
+        enableDiagonalWobbleFilter: curCfg.enableDiagonalWobbleFilter,
+        diagonalWobbleStrength: curDiagStrength,
+        platformFamily: state.platform?.family,
+        physicalDensityRatio: state.platform?.physicalDensityRatio ?? null
+      });
+      if (needOffloadSmooth) {
+        _dispatchPostSmoothStrokeInWorker(stroke, pageData, origLen, origX0, origY0);
+        return;
+      }
+      const needSyncStage4 = !curWorkerAvail && shouldOffloadPostSmoothing(stroke, {
+        snapped: false,
+        smoothness: curSmoothness,
+        isWorkerAvailable: true,
+        enableZoomOutPostSmoothing: curCfg.enableZoomOutPostSmoothing,
+        enableDiagonalWobbleFilter: curCfg.enableDiagonalWobbleFilter,
+        diagonalWobbleStrength: curDiagStrength,
+        platformFamily: state.platform?.family,
+        physicalDensityRatio: state.platform?.physicalDensityRatio ?? null
+      });
+      let changed = false;
+      let dirtyRect = null;
+      if (needSyncStage4) {
+        const origSnapshot = stroke.points;
+        const pad = Math.max(28, Math.ceil(getStrokeBaseSize(stroke) * 4 + 14));
+        const syncPts = computePostSmoothedPoints(origSnapshot, {
+          smoothness: curSmoothness,
+          algorithm: stroke.smoothingAlgorithm || state.smoothingAlgorithm || 'auto',
+          platform: state.platform?.family || 'desktop',
+          captureScale: stroke.captureScale || 1.0,
+          enableDiagonalWobbleFilter: curCfg.enableDiagonalWobbleFilter !== false,
+          diagonalWobbleStrength: curDiagStrength,
+          enableZoomOutPostSmoothing: curCfg.enableZoomOutPostSmoothing !== false,
+          physicalDensityRatio: state.platform?.physicalDensityRatio ?? null
+        });
+        changed = _didPostSmoothChangePoints(origSnapshot, syncPts);
+        if (changed) dirtyRect = _computeCombinedStrokeDirtyRect(stroke, syncPts, pad);
+        bakePostSmoothedPoints(stroke, syncPts, { enablePostCompaction: curCfg.enablePostCompaction });
+      } else {
+        if (shouldCompactPostStroke(stroke, {
+          snapped: false,
+          enablePostCompaction: curCfg.enablePostCompaction
         })) {
-          const compacted = compactStrokePointsPostWrite(stroke.points, {
+          const compactedPts = compactStrokePointsPostWrite(stroke.points, {
             captureScale: stroke.captureScale || 1.0
           });
-          if (compacted !== stroke.points) {
-            stroke.points = compacted;
-            invalidateStrokeBBox(stroke);
-            invalidateStrokePacked(stroke);
-            invalidateStrokeLiveWidths(stroke);
-            invalidateStrokeRenderVectors(stroke);
-            invalidateSpatialIndex(pageData);
-            scheduleSave({ pageId: pageData.pageId });
-            coalescePostBakeHistory(pageData.pageId);
+          if (compactedPts !== stroke.points) {
+            stroke.points = compactedPts;
+            changed = true;
           }
         }
         stroke.postBaked = true;
+      }
+      setNonEnumerable(stroke, '_postSmoothPending', false);
+      if (changed) {
+        invalidateStrokeBBox(stroke);
+        invalidateStrokePacked(stroke);
+        invalidateStrokeLiveWidths(stroke);
+        invalidateStrokeRenderVectors(stroke);
+        invalidateSpatialIndex(pageData);
+        if (dirtyRect) invalidatePageTiles(pageData, dirtyRect);
+        else invalidateTilesForStroke(pageData, stroke);
+        if (dirtyRect && getPageSurfaceElement(pageData)) {
+          _applyOrDeferSmoothRepaint(pageData, stroke, dirtyRect);
+        } else {
+          viewportCompositor.scheduleDeferredWorkerRefresh(pageData, 550);
+        }
+        scheduleSave({ pageId: pageData.pageId });
+        coalescePostBakeHistory(pageData.pageId);
+      } else {
         viewportCompositor.scheduleDeferredWorkerRefresh(pageData, 550);
       }
+    };
+
+    recognizeReleaseStrokeInWorker(recogPlan.payload).then((workerRes) => {
+      if (!isStrokeIntact()) {
+        setNonEnumerable(stroke, '_postSmoothPending', false);
+        return;
+      }
+      const res = workerRes === null ? runReleaseRecognitionCore(recogPlan.payload) : workerRes;
+      if (res && res.matched) {
+        const applied = applyReleaseRecognitionResult(stroke, pageData, res, {
+          targetRefs: recogPlan.targetRefs,
+          renderUpdates: false
+        });
+        setNonEnumerable(stroke, '_postSmoothPending', false);
+        if (applied.applied) {
+          if (applied.dirtyRect) invalidatePageTiles(pageData, applied.dirtyRect);
+          if (applied.dirtyRect && getPageSurfaceElement(pageData)) {
+            _applyOrDeferSmoothRepaint(pageData, stroke, applied.dirtyRect);
+          } else {
+            viewportCompositor.scheduleDeferredWorkerRefresh(pageData, 550);
+          }
+          scheduleSave({ pageId: pageData.pageId });
+          coalescePostBakeHistory(pageData.pageId);
+          return;
+        }
+      }
+      finishUnmatched();
+    }).catch(() => {
+      finishUnmatched();
     });
+  } else if (shouldOffloadSmooth) {
+    _dispatchPostSmoothStrokeInWorker(stroke, pageData, origLen, origX0, origY0);
   } else if (!stampRes || stampRes.patched === 0 || stampRes.invalidated > 0) {
     viewportCompositor.scheduleDeferredWorkerRefresh(pageData, 550);
   }
 
   return 'ink';
+}
+
+function _dispatchPostSmoothStrokeInWorker(stroke, pageData, origLen, origX0, origY0) {
+  schedulePostSmoothStrokeInWorker(stroke).then((res) => {
+    setNonEnumerable(stroke, '_postSmoothPending', false);
+    if (!pageData || !Array.isArray(pageData.strokes) || !pageData.strokes.includes(stroke)) return;
+    if (!stroke.points || stroke.points.length !== origLen) return;
+    if (stroke.points[0]?.x !== origX0 || stroke.points[0]?.y !== origY0) return;
+
+    const origPts = stroke.points;
+    const hasValidSmoothed = Boolean(res && Array.isArray(res.points) && res.points.length > 0);
+    const smoothedCandidate = hasValidSmoothed ? res.points : origPts;
+    const geomChanged = hasValidSmoothed && _didPostSmoothChangePoints(origPts, smoothedCandidate);
+    const pad = Math.max(28, Math.ceil(getStrokeBaseSize(stroke) * 4 + 14));
+    const dirtyRect = geomChanged ? _computeCombinedStrokeDirtyRect(stroke, smoothedCandidate, pad) : null;
+
+    const compactCfg = getInkPipelineConfig();
+    bakePostSmoothedPoints(stroke, smoothedCandidate, {
+      enablePostCompaction: compactCfg.enablePostCompaction
+    });
+    invalidateStrokeBBox(stroke);
+    invalidateStrokePacked(stroke);
+    invalidateStrokeLiveWidths(stroke);
+    invalidateStrokeRenderVectors(stroke);
+    invalidateSpatialIndex(pageData);
+
+    if (geomChanged) {
+      if (dirtyRect) {
+        invalidatePageTiles(pageData, dirtyRect);
+      } else {
+        invalidateTilesForStroke(pageData, stroke);
+      }
+      if (dirtyRect && getPageSurfaceElement(pageData)) {
+        _applyOrDeferSmoothRepaint(pageData, stroke, dirtyRect);
+      }
+    } else {
+      viewportCompositor.scheduleDeferredWorkerRefresh(pageData, 550);
+    }
+    scheduleSave({ pageId: pageData.pageId });
+    coalescePostBakeHistory(pageData.pageId);
+  }).catch(() => {
+    setNonEnumerable(stroke, '_postSmoothPending', false);
+    if (pageData && Array.isArray(pageData.strokes) && pageData.strokes.includes(stroke)) {
+      if (!stroke.postBaked && shouldCompactPostStroke(stroke, {
+        snapped: false,
+        enablePostCompaction: getInkPipelineConfig().enablePostCompaction
+      })) {
+        const compacted = compactStrokePointsPostWrite(stroke.points, {
+          captureScale: stroke.captureScale || 1.0
+        });
+        if (compacted !== stroke.points) {
+          stroke.points = compacted;
+          invalidateStrokeBBox(stroke);
+          invalidateStrokePacked(stroke);
+          invalidateStrokeLiveWidths(stroke);
+          invalidateStrokeRenderVectors(stroke);
+          invalidateSpatialIndex(pageData);
+          scheduleSave({ pageId: pageData.pageId });
+          coalescePostBakeHistory(pageData.pageId);
+        }
+      }
+      stroke.postBaked = true;
+      viewportCompositor.scheduleDeferredWorkerRefresh(pageData, 550);
+    }
+  });
 }
 
 function _runSmoothRepaint(pageData, _stroke, dirtyRect) {

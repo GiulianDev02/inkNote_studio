@@ -158,7 +158,9 @@ export function sanitizeToolbarSettingsForCloud(raw) {
   const rawTools = (src.tools && typeof src.tools === 'object') ? src.tools : {};
   const rawText = (src.text && typeof src.text === 'object') ? src.text : {};
 
-  const topSmoothing = _clampInt(src.smoothing, 0, 100, 0);
+  const resolvedActiveTool = SYNC_VALID_TOOLS.includes(src.activeTool) ? src.activeTool : 'marker';
+  const hasTopSmoothing = typeof src.smoothing === 'number' && Number.isFinite(src.smoothing);
+  const topSmoothing = _clampInt(src.smoothing, 0, 100, resolvedActiveTool === 'highlighter' ? 0 : 35);
   const topSmoothingAlgorithm = SYNC_VALID_SMOOTHING_ALGORITHMS.includes(src.smoothingAlgorithm)
     ? src.smoothingAlgorithm
     : 'auto';
@@ -168,7 +170,10 @@ export function sanitizeToolbarSettingsForCloud(raw) {
 
   const sanitizeTool = (name, defaultColor, defaultOpacity) => {
     const t = (rawTools[name] && typeof rawTools[name] === 'object') ? rawTools[name] : {};
-    const toolSmoothing = _clampInt(t.smoothing, 0, 100, topSmoothing);
+    const toolFallbackSmoothing = hasTopSmoothing
+      ? topSmoothing
+      : (name === 'highlighter' ? 0 : 35);
+    const toolSmoothing = _clampInt(t.smoothing, 0, 100, toolFallbackSmoothing);
     const toolSmoothingAlgorithm = SYNC_VALID_SMOOTHING_ALGORITHMS.includes(t.smoothingAlgorithm)
       ? t.smoothingAlgorithm
       : topSmoothingAlgorithm;
@@ -204,10 +209,10 @@ export function sanitizeToolbarSettingsForCloud(raw) {
   const snapTriangles = src.snapTriangles !== false;
   const snapArrows = src.snapArrows !== false;
   const snapMathSymbols = src.snapMathSymbols !== false;
-  const snapGreekLetters = src.snapGreekLetters !== false;
+  const snapGreekLetters = src.snapGreekLetters === true;
 
   return {
-    activeTool: SYNC_VALID_TOOLS.includes(src.activeTool) ? src.activeTool : 'marker',
+    activeTool: resolvedActiveTool,
     tools: {
       pen: sanitizeTool('pen', '#000000', 1.0),
       pencil: sanitizeTool('pencil', '#000000', 1.0),

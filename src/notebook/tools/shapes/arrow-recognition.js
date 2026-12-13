@@ -33,6 +33,10 @@ function _getVisibleStrokePoints(stroke) {
   return { points: rawPts, isPreSmoothed: false };
 }
 
+export function getVisibleStrokePoints(stroke) {
+  return _getVisibleStrokePoints(stroke);
+}
+
 export function distSqPointToSegment(px, py, ax, ay, bx, by) {
   const dx = bx - ax;
   const dy = by - ay;
@@ -451,7 +455,8 @@ function _parseChevronTipCore(tipPoints) {
   const pEnd = tipPoints[n - 1];
   const chordLen = Math.hypot(pEnd.x - pStart.x, pEnd.y - pStart.y);
   const chordRatio = chordLen / Math.max(pathLen, 1);
-  if (chordRatio < 0.18 || chordRatio > 0.95) return null;
+  // Evita barre quasi dritte o leggermente arcuate (es. traversina di una "t") scambiate per ">"
+  if (chordRatio < 0.18 || chordRatio > 0.88) return null;
 
   // Vertice della V: punto più distante dalla corda pStart -> pEnd
   let tipIdx = -1;
@@ -472,8 +477,8 @@ function _parseChevronTipCore(tipPoints) {
   const w1 = Math.hypot(tip.x - pStart.x, tip.y - pStart.y);
   const w2 = Math.hypot(pEnd.x - tip.x, pEnd.y - tip.y);
   if (w1 < 3.5 || w2 < 3.5 || Math.max(w1, w2) > 74) return null;
-  if (Math.min(w1, w2) / Math.max(w1, w2) < 0.32) return null;
-  if (pathLen / (w1 + w2) > 1.34) return null;
+  if (Math.min(w1, w2) / Math.max(w1, w2) < 0.34) return null;
+  if (pathLen / (w1 + w2) > 1.32) return null;
 
   // Entrambe le alette devono essere ragionevolmente dritte (tollera lieve curvatura in velocità)
   for (let i = 1; i < tipIdx; i++) {
@@ -481,29 +486,29 @@ function _parseChevronTipCore(tipPoints) {
       tipPoints[i].x, tipPoints[i].y,
       pStart.x, pStart.y, tip.x, tip.y
     );
-    if (dSq > Math.max(42, (w1 * 0.30) ** 2)) return null;
+    if (dSq > Math.max(38, (w1 * 0.28) ** 2)) return null;
   }
   for (let i = tipIdx + 1; i < n - 1; i++) {
     const dSq = distSqPointToSegment(
       tipPoints[i].x, tipPoints[i].y,
       tip.x, tip.y, pEnd.x, pEnd.y
     );
-    if (dSq > Math.max(42, (w2 * 0.30) ** 2)) return null;
+    if (dSq > Math.max(38, (w2 * 0.28) ** 2)) return null;
   }
 
-  // Angolo di apertura della V (~21° .. 141°)
+  // Angolo di apertura della V (~21° .. 112°) — rifiuta traversine leggermente curve (> 112°)
   const vAx = (pStart.x - tip.x) / w1;
   const vAy = (pStart.y - tip.y) / w1;
   const vBx = (pEnd.x - tip.x) / w2;
   const vBy = (pEnd.y - tip.y) / w2;
   const cosOpen = vAx * vBx + vAy * vBy;
-  if (cosOpen < -0.78 || cosOpen > 0.93) return null;
+  if (cosOpen < -0.38 || cosOpen > 0.93) return null;
 
-  // Bisettrice dalla punta verso il centro delle alette
+  // Bisettrice dalla punta verso il centro delle alette (sporgenza netta della V)
   const midX = (pStart.x + pEnd.x) * 0.5 - tip.x;
   const midY = (pStart.y + pEnd.y) * 0.5 - tip.y;
   const midLen = Math.hypot(midX, midY);
-  if (midLen < 2.0) return null;
+  if (midLen < 2.5 || midLen < chordLen * 0.26) return null;
 
   return {
     pStart,
@@ -548,9 +553,9 @@ export function findArrowTipTarget(tipPoints, existingStrokes, opts = {}) {
   if (!chevron) return null;
 
   const { pStart, pEnd, tip, avgWing, bisX, bisY } = chevron;
-  const maxLateralOffset = Math.min(16, Math.max(8, avgWing * 0.55));
-  const minAlongOffset = -20;
-  const maxAlongOffset = 18;
+  const maxLateralOffset = Math.min(14, Math.max(7, avgWing * 0.50));
+  const minAlongOffset = -Math.min(12, Math.max(6, avgWing * 0.42));
+  const maxAlongOffset = 16;
 
   let bestMatch = null;
   let bestScore = Infinity;
@@ -688,7 +693,7 @@ export function findThreeStrokeArrowTarget(newWingPoints, existingStrokes, opts 
   const wingNew = _parseSingleWingBar(scaledNewWing);
   if (!wingNew) return null;
 
-  const startScan = Math.max(0, existingStrokes.length - 12);
+  const startScan = Math.max(0, existingStrokes.length - 6);
   let bestMatch = null;
   let bestScore = Infinity;
 
@@ -737,7 +742,7 @@ export function findThreeStrokeArrowTarget(newWingPoints, existingStrokes, opts 
       const bBackVx = (wB.outer.x - wB.tip.x) / Math.max(wB.len, 1);
       const bBackVy = (wB.outer.y - wB.tip.y) / Math.max(wB.len, 1);
       const dotBackB = bBackVx * info.dirX + bBackVy * info.dirY;
-      if (dotBackB > -0.22 || dotBackB < -0.96) continue;
+      if (dotBackB > -0.35 || dotBackB < -0.96) continue;
 
       const sideB = (wB.outer.x - info.end.x) * (-info.dirY) + (wB.outer.y - info.end.y) * info.dirX;
       if (Math.abs(sideB) < 3.5) continue;
@@ -757,11 +762,11 @@ export function findThreeStrokeArrowTarget(newWingPoints, existingStrokes, opts 
         const wA = orientWingToPoint(wingOld, info.end);
         if (wA.outerDist < wA.tipDist + 1.5) continue;
 
-        const maxTipEndDist = Math.min(20, Math.max(11, avgWing * 0.60));
+        const maxTipEndDist = Math.min(15, Math.max(8, avgWing * 0.48));
         if (wA.tipDist > maxTipEndDist || wB.tipDist > maxTipEndDist) continue;
-        if (Math.hypot(wA.tip.x - wB.tip.x, wA.tip.y - wB.tip.y) > Math.min(22, Math.max(12, avgWing * 0.65))) continue;
+        if (Math.hypot(wA.tip.x - wB.tip.x, wA.tip.y - wB.tip.y) > Math.min(18, Math.max(10, avgWing * 0.55))) continue;
 
-        const maxLatTip = Math.min(14, Math.max(7, avgWing * 0.45));
+        const maxLatTip = Math.min(12, Math.max(6, avgWing * 0.42));
         const latTipA = Math.abs((wA.tip.x - info.end.x) * (-info.dirY) + (wA.tip.y - info.end.y) * info.dirX);
         const latTipB = Math.abs((wB.tip.x - info.end.x) * (-info.dirY) + (wB.tip.y - info.end.y) * info.dirX);
         if (latTipA > maxLatTip || latTipB > maxLatTip) continue;
@@ -769,15 +774,15 @@ export function findThreeStrokeArrowTarget(newWingPoints, existingStrokes, opts 
         const aBackVx = (wA.outer.x - wA.tip.x) / Math.max(wA.len, 1);
         const aBackVy = (wA.outer.y - wA.tip.y) / Math.max(wA.len, 1);
         const dotBackA = aBackVx * info.dirX + aBackVy * info.dirY;
-        if (dotBackA > -0.22 || dotBackA < -0.96) continue;
+        if (dotBackA > -0.35 || dotBackA < -0.96) continue;
 
         const sideA = (wA.outer.x - info.end.x) * (-info.dirY) + (wA.outer.y - info.end.y) * info.dirX;
         if (sideA * sideB >= 0) continue;
         if (Math.abs(sideA) < 3.5) continue;
 
-        // Apertura angolare tra le due alette (~22° .. 145°)
+        // Apertura angolare tra le due alette (~22° .. 116°)
         const cosWings = aBackVx * bBackVx + aBackVy * bBackVy;
-        if (cosWings < -0.82 || cosWings > 0.93) continue;
+        if (cosWings < -0.45 || cosWings > 0.93) continue;
 
         const recencyPenalty = (existingStrokes.length - 1 - Math.min(sIdx, wIdx)) * 0.4;
         const score = wA.tipDist + wB.tipDist + recencyPenalty;
@@ -1063,6 +1068,23 @@ export function buildImplicationArrowGeometry(match, { snapAxis = true, ...opts 
   };
 }
 
+function _segmentsCrossPoint(a0, a1, b0, b1) {
+  const dx1 = a1.x - a0.x;
+  const dy1 = a1.y - a0.y;
+  const dx2 = b1.x - b0.x;
+  const dy2 = b1.y - b0.y;
+  const denom = dx1 * dy2 - dy1 * dx2;
+  if (Math.abs(denom) < 1e-6) return null;
+  const qx = b0.x - a0.x;
+  const qy = b0.y - a0.y;
+  const t = (qx * dy2 - qy * dx2) / denom;
+  const u = (qx * dy1 - qy * dx1) / denom;
+  if (t >= 0 && t <= 1 && u >= 0 && u <= 1) {
+    return { x: a0.x + t * dx1, y: a0.y + t * dy1 };
+  }
+  return null;
+}
+
 function _evaluateSingleStrokeTipIdx(pts, tipIdx) {
   const n = pts.length;
   if (tipIdx < 3 || tipIdx > n - 4) return null;
@@ -1089,10 +1111,19 @@ function _evaluateSingleStrokeTipIdx(pts, tipIdx) {
 
   let minPerp = 0;
   let maxPerp = 0;
+  let idxMinPerp = tipIdx;
+  let idxMaxPerp = tipIdx;
+  let alongAtMinPerp = 0;
+  let alongAtMaxPerp = 0;
   let minAlong = 0;
   let maxAlong = 0;
   let maxWingDist = 0;
   let headPathLen = 0;
+
+  const alongArr = new Array(n);
+  const distArr = new Array(n);
+  alongArr[tipIdx] = 0;
+  distArr[tipIdx] = 0;
 
   for (let i = tipIdx + 1; i < n; i++) {
     headPathLen += Math.hypot(pts[i].x - pts[i - 1].x, pts[i].y - pts[i - 1].y);
@@ -1101,21 +1132,63 @@ function _evaluateSingleStrokeTipIdx(pts, tipIdx) {
     const along = dx * ux + dy * uy;
     const perp = dx * px + dy * py;
     const d = Math.hypot(dx, dy);
-    if (perp < minPerp) minPerp = perp;
-    if (perp > maxPerp) maxPerp = perp;
+    alongArr[i] = along;
+    distArr[i] = d;
+    if (perp < minPerp) {
+      minPerp = perp;
+      idxMinPerp = i;
+      alongAtMinPerp = along;
+    }
+    if (perp > maxPerp) {
+      maxPerp = perp;
+      idxMaxPerp = i;
+      alongAtMaxPerp = along;
+    }
     if (along < minAlong) minAlong = along;
     if (along > maxAlong) maxAlong = along;
     if (d > maxWingDist) maxWingDist = d;
   }
 
-  if (maxAlong > Math.max(13, shaftPathLen * 0.11)) return null;
+  if (maxAlong > Math.max(11, shaftPathLen * 0.10)) return null;
   if (minAlong > -3.5) return null;
   if (maxPerp < 4.2 || minPerp > -4.2) return null;
   const wingSymmetry = Math.min(maxPerp, -minPerp) / Math.max(maxPerp, -minPerp);
   if (wingSymmetry < 0.30) return null;
   if (maxWingDist < 6.5 || maxWingDist > Math.min(64, shaftPathLen * 0.52)) return null;
   if (shaftPathLen < maxWingDist * 1.65 && shaftChordLen < maxWingDist * 1.65) return null;
-  if (headPathLen > maxWingDist * 5.6) return null;
+  if (headPathLen > maxWingDist * 4.4) return null;
+
+  // Entrambe le punte delle alette devono stare chiaramente dietro alla punta (scarta traversine a T/t)
+  if (alongAtMinPerp > -Math.max(2.5, Math.abs(minPerp) * 0.28)) return null;
+  if (alongAtMaxPerp > -Math.max(2.5, Math.abs(maxPerp) * 0.28)) return null;
+
+  // Tra le due alette laterali il tratto deve tornare verso la punta (non attraversare dritto a metà asta come 't' o girare ad occhiello come 'α')
+  const iLo = Math.min(idxMinPerp, idxMaxPerp);
+  const iHi = Math.max(idxMinPerp, idxMaxPerp);
+  if (iHi <= iLo + 1) return null;
+  let minTipDistBetween = Infinity;
+  let maxAlongBetween = -Infinity;
+  for (let i = iLo + 1; i < iHi; i++) {
+    if (distArr[i] < minTipDistBetween) minTipDistBetween = distArr[i];
+    if (alongArr[i] > maxAlongBetween) maxAlongBetween = alongArr[i];
+  }
+  const worstWingAlong = Math.min(alongAtMinPerp, alongAtMaxPerp);
+  if (minTipDistBetween > Math.max(9.5, maxWingDist * 0.45)) return null;
+  if (maxAlongBetween < worstWingAlong * 0.50 || maxAlongBetween < -Math.max(9, maxWingDist * 0.42)) {
+    return null;
+  }
+
+  // La testa non può terminare lontanissimo dalla punta né incrociare l'asta lontano dalla punta (es. lettera 'α' scritta a mano)
+  if (distArr[n - 1] > maxWingDist * 1.15) return null;
+  const crossTolFromTip = Math.max(10, maxWingDist * 0.45);
+  for (let a = 0; a < tipIdx - 1; a++) {
+    for (let b = tipIdx + 1; b < n - 1; b++) {
+      const hit = _segmentsCrossPoint(pts[a], pts[a + 1], pts[b], pts[b + 1]);
+      if (hit && Math.hypot(hit.x - rawTip.x, hit.y - rawTip.y) > crossTolFromTip) {
+        return null;
+      }
+    }
+  }
 
   return {
     tail: { x: tail.x, y: tail.y },
