@@ -118,6 +118,24 @@ class ViewportCompositor {
     return true;
   }
 
+  _clearPendingTileFillStrokes(pageData) {
+    if (!pageData) return false;
+    const list = this._pendingOverlayStrokes.get(pageData);
+    if (!Array.isArray(list) || list.length === 0) return false;
+    let removed = false;
+    for (let i = list.length - 1; i >= 0; i--) {
+      const ps = list[i];
+      if (ps && ps._pendingTileFill && !ps._postSmoothPending && !ps._awaitingCommit) {
+        list.splice(i, 1);
+        removed = true;
+      }
+    }
+    if (list.length === 0) {
+      this._pendingOverlayStrokes.delete(pageData);
+    }
+    return removed;
+  }
+
   getPendingOverlayStrokes(pageData) {
     if (!pageData) return null;
     const list = this._pendingOverlayStrokes.get(pageData);
@@ -311,7 +329,8 @@ class ViewportCompositor {
           clearTimeout(this._batchTimer);
           this._batchTimer = null;
         }
-        if (applied > 0 || this._needsProgressiveBatchRedraw || this._pendingSyncTransientPages.has(page)) {
+        const clearedTileFill = this._clearPendingTileFillStrokes(page);
+        if (applied > 0 || clearedTileFill || this._needsProgressiveBatchRedraw || this._pendingSyncTransientPages.has(page)) {
           this.scheduleRender();
         }
       }
@@ -750,6 +769,22 @@ class ViewportCompositor {
           ])
         : null;
 
+      const hasUnbakedPending = pendingStrokes.some(
+        (ps) => ps && (ps._postSmoothPending || ps._awaitingCommit)
+      );
+      let hasHeavyOrPencil = null;
+      const isHeavyOrPencilPage = () => {
+        if (hasHeavyOrPencil !== null) return hasHeavyOrPencil;
+        for (let s = 0; s < strokes.length; s++) {
+          if (strokes[s]?.tool === 'pencil') {
+            hasHeavyOrPencil = true;
+            return true;
+          }
+        }
+        hasHeavyOrPencil = false;
+        return false;
+      };
+
       if (strokes.length > 0) {
         const overviewEntry = getCachedPageOverview(page, inkDark, { allowStale: true });
 
@@ -758,7 +793,7 @@ class ViewportCompositor {
             blitCachedPageOverviewOntoContext(ctx, overviewEntry, inkDark);
             if (overviewEntry.isStale) {
               hadBlurryFallback = true;
-              if (!skipWorkerSchedule && !viewport?.isPinching && workerOk && !state.isDrawing) {
+              if (!skipWorkerSchedule && !viewport?.isPinching && workerOk && !state.isDrawing && !hasUnbakedPending) {
                 this._scheduleOverviewForVisiblePage({
                   page,
                   pageIndex: i,
@@ -780,7 +815,12 @@ class ViewportCompositor {
               });
               if (entry) {
                 blitCachedTileOntoContext(ctx, entry, inkDark);
-              } else if (!workerOk || (allowSyncPage && strokes.length <= 24) || (!isMoving && strokes.length <= 24)) {
+              } else if (
+                !workerOk ||
+                syncUncached ||
+                (!state.isDrawing && allowSyncPage && !isHeavyOrPencilPage() && strokes.length <= 24) ||
+                (!isMoving && !state.isDrawing && !isHeavyOrPencilPage() && strokes.length <= 24)
+              ) {
                 transientTiles.push(tile);
               } else {
                 hadSkippedBlankTiles = true;
@@ -794,7 +834,7 @@ class ViewportCompositor {
                 renderContext
               });
             }
-            if (!skipWorkerSchedule && !viewport?.isPinching && workerOk && !state.isDrawing) {
+            if (!skipWorkerSchedule && !viewport?.isPinching && workerOk && !state.isDrawing && !hasUnbakedPending) {
               this._scheduleOverviewForVisiblePage({
                 page,
                 pageIndex: i,
@@ -842,7 +882,11 @@ class ViewportCompositor {
               missingWorkerKeys.push(tile.key);
               if (shouldRenderMissingTileTransiently({
                 allowSyncPage,
+                syncUncached,
+                workerAvailable: workerOk,
                 isMoving,
+                isDrawing: Boolean(state.isDrawing),
+                hasHeavyOrPencil: isHeavyOrPencilPage(),
                 strokeCount: strokes.length
               })) {
                 transientTiles.push(tile);
@@ -876,7 +920,11 @@ class ViewportCompositor {
             });
           }
 
-          if (!skipWorkerSchedule && !viewport?.isPinching && workerOk && !state.isDrawing) {
+          if (missingWorkerKeys.length === 0) {
+            this._clearPendingTileFillStrokes(page);
+          }
+
+          if (!skipWorkerSchedule && !viewport?.isPinching && workerOk && !state.isDrawing && !hasUnbakedPending) {
             if (missingWorkerKeys.length > 0) {
               if (isMoving && !overviewEntry && strokes.length > 24) {
                 this._scheduleOverviewForVisiblePage({

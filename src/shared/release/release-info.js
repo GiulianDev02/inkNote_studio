@@ -2,15 +2,24 @@
 // NON modificare manualmente: viene rigenerato ad ogni `npm run build`.
 
 export const RELEASE_INFO = Object.freeze({
-  "version": "0.7.14",
-  "builtAt": "2026-12-14T09:46:58.230Z",
+  "version": "0.7.15",
+  "builtAt": "2026-12-14T10:50:16.206Z",
   "date": "2026-12-14",
   "currentNotes": [
-    "**Separazione più netta tra filtri di scrittura e resa grafica**: riorganizzati internamente i moduli di filtraggio della penna e quelli di gestione delle porzioni di pagina, isolando il processo dei tratti in background dal motore di disegno per mantenere la scrittura ancora più ordinata, snella e reattiva."
+    "**Scrittura a matita istantanea senza blocchi o ritardi di comparsa**: scrivere con la matita o su pagine ricche di schizzi a matita non rallenta più il tratto sullo schermo né ritarda la comparsa al rilascio della penna, perché gli aggiornamenti pesanti delle porzioni di pagina non interrompono più la scrittura in corso e restano confinati in background.",
+    "**Ottimizzazione dei tratti precedenti sempre attiva al livello atteso**: sui tratti salvati in precedenza senza una regolazione propria, la rifinitura non distruttiva applica sempre il livello predefinito previsto anche in assenza di una preferenza salvata."
   ],
-  "notesSourceVersion": "0.7.14",
+  "notesSourceVersion": "0.7.15",
   "hasExactChangelog": true,
   "releases": [
+    {
+      "version": "0.7.15",
+      "date": "2026-12-14",
+      "items": [
+        "**Scrittura a matita istantanea senza blocchi o ritardi di comparsa**: scrivere con la matita o su pagine ricche di schizzi a matita non rallenta più il tratto sullo schermo né ritarda la comparsa al rilascio della penna, perché gli aggiornamenti pesanti delle porzioni di pagina non interrompono più la scrittura in corso e restano confinati in background.",
+        "**Ottimizzazione dei tratti precedenti sempre attiva al livello atteso**: sui tratti salvati in precedenza senza una regolazione propria, la rifinitura non distruttiva applica sempre il livello predefinito previsto anche in assenza di una preferenza salvata."
+      ]
+    },
     {
       "version": "0.7.14",
       "date": "2026-12-14",

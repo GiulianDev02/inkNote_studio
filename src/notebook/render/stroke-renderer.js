@@ -18,7 +18,9 @@ import {
 import {
   getPostSmoothedStrokePoints,
   normalizeSmoothingAlgorithm,
-  DEFAULT_SMOOTHING_ALGORITHM
+  normalizeLegacySmoothingStrength,
+  DEFAULT_SMOOTHING_ALGORITHM,
+  DEFAULT_LEGACY_SMOOTHING_STRENGTH
 } from '../tools/filters/post-smoothing.js';
 import { normalizeDiagonalWobbleStrength } from '../tools/filters/diagonal-wobble-filter.js';
 import { buildLiveOverlayDisplayPoints } from '../tools/filters/live-overlay-filter.js';
@@ -527,9 +529,9 @@ export function computeFullStrokePointsAndWidths(
   const rawLegacyStrength = opts?.legacySmoothingStrength !== undefined
     ? opts.legacySmoothingStrength
     : state.settings?.legacySmoothingStrength;
-  const legacyStrengthPct = (typeof rawLegacyStrength === 'number' && Number.isFinite(rawLegacyStrength))
-    ? Math.max(0, Math.min(100, Math.round(rawLegacyStrength)))
-    : 0;
+  const legacyStrengthPct = rawLegacyStrength != null
+    ? normalizeLegacySmoothingStrength(rawLegacyStrength)
+    : (hasSavedSmoothing ? 0 : DEFAULT_LEGACY_SMOOTHING_STRENGTH);
   const isUnbakedLegacy = Boolean(stroke && stroke.postBaked !== true && !stroke.isShape);
   const applyLegacyOpt = Boolean(enablePostSmoothing && isUnbakedLegacy);
   const smoothness = applyLegacyOpt

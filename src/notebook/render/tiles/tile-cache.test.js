@@ -618,4 +618,86 @@ describe('tile-cache & tile-renderer', () => {
     assert.equal(metaSynced.overviewVersion, ovBefore);
     assert.ok(getCachedTile(protectedPage, 0, 0, 1.0, false));
   });
+
+  it('patches only the active LOD band when skipInactiveBands is enabled and drops stale pencil fallback bands cleanly', () => {
+    const pageData = {
+      pageId: 'active-band-page',
+      strokes: [makeStroke(20, 20, 90, 90, 'pencil')]
+    };
+    const tok = getTileRevisionTokens(pageData, 0, 0);
+    const lod1Ink = makeBitmap(256, 256);
+    const lod2Ink = makeBitmap(512, 512);
+
+    installCachedTile(pageData, {
+      tx: 0, ty: 0, x: 0, y: 0, w: 256, h: 256,
+      dpr: 1.0, inkDark: false,
+      pageRev: tok.pageRev, tileRev: tok.tileRev,
+      inkBitmap: lod1Ink
+    }, 'balanced');
+    installCachedTile(pageData, {
+      tx: 0, ty: 0, x: 0, y: 0, w: 256, h: 256,
+      dpr: 2.0, inkDark: false,
+      pageRev: tok.pageRev, tileRev: tok.tileRev,
+      inkBitmap: lod2Ink
+    }, 'balanced');
+
+    const makeMockSurface = (w, h) => ({
+      width: w,
+      height: h,
+      closed: false,
+      close() { this.closed = true; },
+      getContext() {
+        return {
+          globalCompositeOperation: 'source-over',
+          globalAlpha: 1,
+          fillStyle: '#000',
+          strokeStyle: '#000',
+          save() {},
+          restore() {},
+          setTransform() {},
+          clearRect() {},
+          beginPath() {},
+          moveTo() {},
+          lineTo() {},
+          arc() {},
+          rect() {},
+          closePath() {},
+          fill() {},
+          stroke() {},
+          drawImage() {},
+          getTransform() { return { a: w / 256, b: 0 }; }
+        };
+      }
+    });
+
+    // Stamp second pencil stroke targeting only lod1 (dpr=1.0)
+    const pencil2 = makeStroke(30, 30, 120, 120, 'pencil');
+    pageData.strokes.push(pencil2);
+    const activeOnlyRes = stampStrokeOntoCachedTiles(pageData, pencil2, {
+      inkDark: false,
+      perfTier: 'balanced',
+      targetDpr: 1.0,
+      skipInactiveBands: true,
+      createSurface: makeMockSurface
+    });
+    assert.equal(activeOnlyRes.patched, 1, 'must patch only active lod1 band');
+    assert.equal(activeOnlyRes.invalidated, 0, 'evicting inactive lod2 band must not count as invalidation');
+    assert.equal(lod2Ink.closed, true, 'inactive lod2 bitmap should be closed/evicted without re-rendering');
+    assert.ok(getCachedTile(pageData, 0, 0, 1.0, false, { allowFallbackDpr: false }));
+    assert.equal(getCachedTile(pageData, 0, 0, 2.0, false, { allowFallbackDpr: false }), null);
+
+    // Now target missing lod2 while only lod1 exists: heavy pencil skips fallback stamping on main thread
+    const pencil3 = makeStroke(40, 40, 130, 130, 'pencil');
+    pageData.strokes.push(pencil3);
+    const missTargetRes = stampStrokeOntoCachedTiles(pageData, pencil3, {
+      inkDark: false,
+      perfTier: 'balanced',
+      targetDpr: 2.0,
+      skipInactiveBands: true,
+      createSurface: makeMockSurface
+    });
+    assert.equal(missTargetRes.patched, 0);
+    assert.equal(missTargetRes.invalidated, 1, 'stale lower-band pencil tile must be dropped cleanly for worker rebuild');
+  });
 });
+

@@ -9,6 +9,7 @@ import {
   getDeviceProfile,
   getPenCapabilities,
   getStartupDevicePerfTier,
+  getTierPipelineConfig,
   resolveRelativePhysicalDensity
 } from '../platform/profiles/index.js';
 import { SHAPE_CAPABLE_TOOLS, isPaperDark, getStrokeBaseSize } from '../render/canvas-helpers.js';
@@ -32,6 +33,7 @@ import {
   resetLiveOverlayStrokeStyles
 } from '../render/canvas-overlay.js';
 import { viewportCompositor } from '../editor/viewport-compositor.js';
+import { isOverviewZoomMode } from '../editor/viewport-compositor-helpers.js';
 import {
   getStrokeBBox,
   mergeDirtyBBox,
@@ -49,6 +51,7 @@ import {
   syncPageTileMetaStrokesLength
 } from '../render/tiles/tile-cache.js';
 import { stampStrokeOntoCachedTiles } from '../render/tiles/tile-renderer.js';
+import { computeAdaptiveTileDpr } from '../render/tiles/tile-math.js';
 import { stampStrokeOntoCachedPageOverview } from '../render/tiles/page-overview-cache.js';
 import { buildTileRenderContext } from '../render/render.js';
 import { invalidateSpatialIndex } from '../ink-engine/spatial-index.js';
@@ -688,6 +691,8 @@ export function endInkStroke(pageData) {
   const prewarmInkDark = isPaperDark(state.isDarkMode, state.paperColor);
   const perfTier = getStartupDevicePerfTier();
   const isIOS = state.platform?.family === 'ios';
+  const workerAvailTiles = isTileWorkerAvailable();
+  const activeTileDpr = _resolveActiveTileTargetDpr(perfTier, isIOS);
   const canStampDirectly =
     !offloadRecognition &&
     !shouldOffloadSmooth &&
@@ -714,20 +719,37 @@ export function endInkStroke(pageData) {
       inkDark: prewarmInkDark,
       perfTier,
       isIOS,
-      renderContext: rc
-    });
-    stampStrokeOntoCachedPageOverview(pageData, stroke, {
-      inkDark: prewarmInkDark,
-      perfTier,
-      isIOS,
       renderContext: rc,
-      expectedOverviewVersion: prevOvVer
+      targetDpr: activeTileDpr,
+      skipInactiveBands: workerAvailTiles
     });
+    if (
+      stroke.tool !== 'pencil' ||
+      !workerAvailTiles ||
+      isOverviewZoomMode({ scale: viewport?.scale || 1, tileTargetDpr: activeTileDpr })
+    ) {
+      stampStrokeOntoCachedPageOverview(pageData, stroke, {
+        inkDark: prewarmInkDark,
+        perfTier,
+        isIOS,
+        renderContext: rc,
+        expectedOverviewVersion: prevOvVer
+      });
+    }
+    if ((!stampRes || stampRes.patched === 0 || stampRes.invalidated > 0) && workerAvailTiles) {
+      setNonEnumerable(stroke, '_pendingTileFill', true);
+      syncPageTileMetaStrokesLength(pageData);
+      viewportCompositor.addPendingOverlayStroke(pageData, stroke);
+    }
   } else if (isAsyncPendingCommit) {
     syncPageTileMetaStrokesLength(pageData);
     viewportCompositor.addPendingOverlayStroke(pageData, stroke);
   } else {
     invalidateTilesForStroke(pageData, stroke);
+    if (workerAvailTiles && stroke.tool === 'pencil') {
+      setNonEnumerable(stroke, '_pendingTileFill', true);
+      viewportCompositor.addPendingOverlayStroke(pageData, stroke);
+    }
   }
   for (let i = 0; i < extraStrokes.length; i++) {
     pageData.strokes.push(extraStrokes[i]);
@@ -737,7 +759,7 @@ export function endInkStroke(pageData) {
   resetLiveOverlayStrokeStyles();
   viewportCompositor.renderNow({
     pageData,
-    allowSyncTransient: !isAsyncPendingCommit,
+    allowSyncTransient: !isAsyncPendingCommit && (!workerAvailTiles || (!canStampDirectly && stroke.tool !== 'pencil')),
     skipWorkerSchedule: true
   });
 
@@ -750,6 +772,7 @@ export function endInkStroke(pageData) {
   emit('ink:color-used', { color: stroke.color, tool: stroke.tool });
   state.currentStroke = null;
 
+  _flushDeferredCommits(pageData);
   _flushDeferredSmoothRepaints(pageData);
 
   const origLen = pts.length;
@@ -908,12 +931,67 @@ export function endInkStroke(pageData) {
   return 'ink';
 }
 
+function _resolveActiveTileTargetDpr(perfTier, isIOS) {
+  const deviceDpr = state.platform?.dpr || (typeof window !== 'undefined' ? window.devicePixelRatio : 1) || 1;
+  const tierCfg = getTierPipelineConfig({ perfTier, deviceDpr, isIOS });
+  return computeAdaptiveTileDpr({
+    scale: viewport?.scale || 1,
+    deviceDpr,
+    perfTier,
+    maxRenderDpr: tierCfg.maxTileDpr,
+    maxZoomDpr: tierCfg.maxTileDpr
+  });
+}
+
+function _flushDeferredCommits(pageData) {
+  const queue = pageData?._pendingCommitQueue;
+  if (!Array.isArray(queue) || queue.length === 0) return;
+  if (state.isDrawing || state.currentStroke) {
+    setTimeout(() => _flushDeferredCommits(pageData), 180);
+    return;
+  }
+  const batch = queue.splice(0, queue.length);
+  const strokes = Array.isArray(pageData?.strokes) ? pageData.strokes : null;
+  for (let i = 0; i < batch.length; i++) {
+    const item = batch[i];
+    if (!item || !item.stroke) continue;
+    setNonEnumerable(item.stroke, '_awaitingCommit', false);
+    if (!strokes || !strokes.includes(item.stroke)) {
+      viewportCompositor.removePendingOverlayStroke(pageData, item.stroke);
+      continue;
+    }
+    _commitFinishedStrokeToCache(pageData, item.stroke, {
+      dirtyRect: item.dirtyRect || null,
+      hadGeomChange: Boolean(item.hadGeomChange)
+    });
+  }
+}
+
 function _commitFinishedStrokeToCache(pageData, stroke, { dirtyRect = null, hadGeomChange = false } = {}) {
+  if (!pageData || !stroke) return;
+  if (state.isDrawing || state.currentStroke) {
+    setNonEnumerable(stroke, '_awaitingCommit', true);
+    viewportCompositor.addPendingOverlayStroke(pageData, stroke);
+    let queue = pageData._pendingCommitQueue;
+    if (!Array.isArray(queue)) {
+      queue = [];
+      setNonEnumerable(pageData, '_pendingCommitQueue', queue);
+    }
+    if (!queue.some((q) => q && q.stroke === stroke)) {
+      queue.push({ stroke, dirtyRect, hadGeomChange });
+    }
+    setTimeout(() => _flushDeferredCommits(pageData), 180);
+    return;
+  }
+
+  setNonEnumerable(stroke, '_awaitingCommit', false);
   const preMeta = ensurePageTileMeta(pageData);
   const prevOvVer = preMeta ? (preMeta.overviewVersion || 1) : 1;
   const inkDark = isPaperDark(state.isDarkMode, state.paperColor);
   const perfTier = getStartupDevicePerfTier();
   const isIOS = state.platform?.family === 'ios';
+  const workerAvail = isTileWorkerAvailable();
+  const activeTileDpr = _resolveActiveTileTargetDpr(perfTier, isIOS);
   const rc = buildTileRenderContext();
 
   const stamp = stroke.tool !== 'highlighter'
@@ -921,18 +999,27 @@ function _commitFinishedStrokeToCache(pageData, stroke, { dirtyRect = null, hadG
         inkDark,
         perfTier,
         isIOS,
-        renderContext: rc
+        renderContext: rc,
+        targetDpr: activeTileDpr,
+        skipInactiveBands: workerAvail
       })
     : null;
 
   if (stamp && stamp.patched > 0 && stamp.invalidated === 0) {
-    stampStrokeOntoCachedPageOverview(pageData, stroke, {
-      inkDark,
-      perfTier,
-      isIOS,
-      renderContext: rc,
-      expectedOverviewVersion: prevOvVer
-    });
+    if (
+      stroke.tool !== 'pencil' ||
+      !workerAvail ||
+      isOverviewZoomMode({ scale: viewport?.scale || 1, tileTargetDpr: activeTileDpr })
+    ) {
+      stampStrokeOntoCachedPageOverview(pageData, stroke, {
+        inkDark,
+        perfTier,
+        isIOS,
+        renderContext: rc,
+        expectedOverviewVersion: prevOvVer
+      });
+    }
+    setNonEnumerable(stroke, '_pendingTileFill', false);
     viewportCompositor.removePendingOverlayStroke(pageData, stroke);
     viewportCompositor.scheduleRender({
       skipWorkerSchedule: Boolean(state.isDrawing || state.currentStroke)
@@ -940,7 +1027,19 @@ function _commitFinishedStrokeToCache(pageData, stroke, { dirtyRect = null, hadG
     return;
   }
 
-  viewportCompositor.removePendingOverlayStroke(pageData, stroke);
+  const keepFillUntilWorker = Boolean(
+    workerAvail &&
+    (!stamp || stamp.patched === 0 || stamp.invalidated > 0) &&
+    stroke.tool !== 'highlighter'
+  );
+  if (keepFillUntilWorker) {
+    setNonEnumerable(stroke, '_pendingTileFill', true);
+    viewportCompositor.addPendingOverlayStroke(pageData, stroke);
+  } else {
+    setNonEnumerable(stroke, '_pendingTileFill', false);
+    viewportCompositor.removePendingOverlayStroke(pageData, stroke);
+  }
+
   if (hadGeomChange) {
     if (dirtyRect) invalidatePageTiles(pageData, dirtyRect);
     else invalidateTilesForStroke(pageData, stroke);

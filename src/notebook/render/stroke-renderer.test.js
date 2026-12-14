@@ -869,6 +869,16 @@ describe('dynamic exit taper on fountain pen strokes', () => {
     });
     assert.equal(resDisabled.smoothness, 0);
     assert.equal(resDisabled.renderPts, noSmoothingStroke.points);
+
+    const resDefaultFallback = computeFullStrokePointsAndWidths(noSmoothingStroke, 'desktop', 0.85, {
+      enablePostSmoothing: true
+    });
+    assert.equal(resDefaultFallback.smoothness, 0.35);
+    assert.deepEqual(
+      resDefaultFallback.renderPts.map((p) => [p.x, p.y]),
+      resAt35.renderPts.map((p) => [p.x, p.y])
+    );
   });
 });
+
 

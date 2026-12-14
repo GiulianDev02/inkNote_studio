@@ -295,7 +295,8 @@ export function patchTileCacheEntriesInRect(
   inkDark,
   patchEntryFn,
   perfTier = 'balanced',
-  isIOS = false
+  isIOS = false,
+  { targetDpr = null, skipInactiveBands = false, skipFallbackForHeavy = false } = {}
 ) {
   if (!pageData || !rect || typeof patchEntryFn !== 'function') {
     return { touched: 0, patched: 0, invalidated: 0 };
@@ -304,10 +305,74 @@ export function patchTileCacheEntriesInRect(
   if (!meta) return { touched: 0, patched: 0, invalidated: 0 };
   meta.overviewVersion = (meta.overviewVersion || 1) + 1;
 
+  const targetBand = (skipInactiveBands && Number.isFinite(targetDpr) && targetDpr > 0)
+    ? resolveTileLodBand(targetDpr)
+    : null;
   const touched = getTilesIntersectingRect(rect, PAGE_WIDTH, PAGE_HEIGHT, TILE_SIZE);
   const normInkDark = !!inkDark;
   let patched = 0;
   let invalidated = 0;
+
+  const patchBandEntry = (tile, band, nextTileRev, prevTileRev) => {
+    const cacheKey = _buildEntryKey(meta.pageKey, tile.tx, tile.ty, band);
+    const entry = _cache.get(cacheKey);
+    if (!entry) return 'missing';
+
+    if (
+      entry.pageRev !== meta.pageRev ||
+      entry.tileRev !== prevTileRev ||
+      entry.inkDark !== normInkDark ||
+      !_isEntrySurfaceValid(entry)
+    ) {
+      _cache.delete(cacheKey);
+      _releaseEntrySurfaces(entry);
+      invalidated++;
+      return 'invalidated';
+    }
+
+    const patchRes = patchEntryFn(tile, entry);
+    if (!patchRes || !patchRes.ok || !patchRes.inkSurface) {
+      if (patchRes?.inkSurface && patchRes.inkSurface !== entry.inkBitmap) {
+        releaseCanvasSurface(patchRes.inkSurface);
+      }
+      _cache.delete(cacheKey);
+      _releaseEntrySurfaces(entry);
+      invalidated++;
+      return 'invalidated';
+    }
+
+    const newInkSurface = patchRes.inkSurface;
+    const newPixels = (entry.pxW * entry.pxH) + (entry.hlBitmap ? entry.pxW * entry.pxH : 0);
+    const oldPixels = entry.pixels || 0;
+    const deltaPixels = newPixels - oldPixels;
+
+    _cache.delete(cacheKey);
+    if (deltaPixels > 0) {
+      _evictToBudget(deltaPixels, perfTier, isIOS);
+    }
+
+    if (entry.inkBitmap && entry.inkBitmap !== newInkSurface) {
+      releaseCanvasSurface(entry.inkBitmap);
+    }
+    entry.inkBitmap = newInkSurface;
+    entry.empty = false;
+    entry.tileRev = nextTileRev;
+    entry.pixels = newPixels;
+    _totalPixels = Math.max(0, _totalPixels + deltaPixels);
+    _cache.set(cacheKey, entry);
+    patched++;
+    return 'patched';
+  };
+
+  const dropBandEntry = (tile, band, countAsInvalidated = false) => {
+    const cacheKey = _buildEntryKey(meta.pageKey, tile.tx, tile.ty, band);
+    const entry = _cache.get(cacheKey);
+    if (!entry) return false;
+    _cache.delete(cacheKey);
+    _releaseEntrySurfaces(entry);
+    if (countAsInvalidated) invalidated++;
+    return true;
+  };
 
   for (let i = 0; i < touched.length; i++) {
     const tile = touched[i];
@@ -315,53 +380,41 @@ export function patchTileCacheEntriesInRect(
     const nextTileRev = prevTileRev + 1;
     meta.tileRevs[tile.key] = nextTileRev;
 
-    for (let b = 0; b < TILE_LOD_BANDS.length; b++) {
-      const band = TILE_LOD_BANDS[b];
-      const cacheKey = _buildEntryKey(meta.pageKey, tile.tx, tile.ty, band);
-      const entry = _cache.get(cacheKey);
-      if (!entry) continue;
-
-      if (
-        entry.pageRev !== meta.pageRev ||
-        entry.tileRev !== prevTileRev ||
-        entry.inkDark !== normInkDark ||
-        !_isEntrySurfaceValid(entry)
-      ) {
-        _cache.delete(cacheKey);
-        _releaseEntrySurfaces(entry);
-        invalidated++;
-        continue;
+    if (!targetBand) {
+      for (let b = 0; b < TILE_LOD_BANDS.length; b++) {
+        patchBandEntry(tile, TILE_LOD_BANDS[b], nextTileRev, prevTileRev);
       }
+      continue;
+    }
 
-      const patchRes = patchEntryFn(tile, entry);
-      if (!patchRes || !patchRes.ok || !patchRes.inkSurface) {
-        if (patchRes?.inkSurface) releaseCanvasSurface(patchRes.inkSurface);
-        _cache.delete(cacheKey);
-        _releaseEntrySurfaces(entry);
-        invalidated++;
-        continue;
+    const primaryStatus = patchBandEntry(tile, targetBand, nextTileRev, prevTileRev);
+    if (primaryStatus === 'patched') {
+      for (let b = 0; b < TILE_LOD_BANDS.length; b++) {
+        const band = TILE_LOD_BANDS[b];
+        if (band !== targetBand) dropBandEntry(tile, band, false);
       }
+      continue;
+    }
 
-      const newInkSurface = patchRes.inkSurface;
-      const newPixels = (entry.pxW * entry.pxH) + (entry.hlBitmap ? entry.pxW * entry.pxH : 0);
-      const oldPixels = entry.pixels || 0;
-      const deltaPixels = newPixels - oldPixels;
-
-      _cache.delete(cacheKey);
-      if (deltaPixels > 0) {
-        _evictToBudget(deltaPixels, perfTier, isIOS);
+    if (skipFallbackForHeavy) {
+      for (let b = 0; b < TILE_LOD_BANDS.length; b++) {
+        const band = TILE_LOD_BANDS[b];
+        if (band !== targetBand) dropBandEntry(tile, band, true);
       }
+      continue;
+    }
 
-      if (entry.inkBitmap && entry.inkBitmap !== newInkSurface) {
-        releaseCanvasSurface(entry.inkBitmap);
+    let patchedFallback = false;
+    const fallbackOrder = getTileLodFallbackOrder(targetBand);
+    for (let f = 0; f < fallbackOrder.length; f++) {
+      const band = fallbackOrder[f];
+      if (band === targetBand) continue;
+      if (!patchedFallback) {
+        const st = patchBandEntry(tile, band, nextTileRev, prevTileRev);
+        if (st === 'patched') patchedFallback = true;
+      } else {
+        dropBandEntry(tile, band, false);
       }
-      entry.inkBitmap = newInkSurface;
-      entry.empty = false;
-      entry.tileRev = nextTileRev;
-      entry.pixels = newPixels;
-      _totalPixels = Math.max(0, _totalPixels + deltaPixels);
-      _cache.set(cacheKey, entry);
-      patched++;
     }
   }
 

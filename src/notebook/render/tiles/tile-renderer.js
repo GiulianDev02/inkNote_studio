@@ -756,6 +756,8 @@ export function stampStrokeOntoCachedTiles(
     perfTier = 'balanced',
     isIOS = null,
     renderContext = null,
+    targetDpr = null,
+    skipInactiveBands = false,
     createSurface = createCanvasSurface
   } = {}
 ) {
@@ -808,19 +810,28 @@ export function stampStrokeOntoCachedTiles(
     rect,
     inkDark,
     (tile, entry) => {
-      const surface = createSurface(entry.pxW, entry.pxH);
+      const canMutateInPlace =
+        createSurface === createCanvasSurface &&
+        !entry.empty &&
+        entry.inkBitmap &&
+        typeof entry.inkBitmap.getContext === 'function' &&
+        entry.inkBitmap.width === entry.pxW &&
+        entry.inkBitmap.height === entry.pxH;
+      const surface = canMutateInPlace ? entry.inkBitmap : createSurface(entry.pxW, entry.pxH);
       if (!surface) return { ok: false };
       const sctx = surface.getContext?.('2d');
       if (!sctx) {
-        releaseCanvasSurface(surface);
+        if (!canMutateInPlace) releaseCanvasSurface(surface);
         return { ok: false };
       }
       try {
         sctx.save();
-        sctx.setTransform(1, 0, 0, 1, 0, 0);
-        sctx.clearRect(0, 0, entry.pxW, entry.pxH);
-        if (!entry.empty && entry.inkBitmap) {
-          sctx.drawImage(entry.inkBitmap, 0, 0, entry.pxW, entry.pxH);
+        if (!canMutateInPlace) {
+          sctx.setTransform(1, 0, 0, 1, 0, 0);
+          sctx.clearRect(0, 0, entry.pxW, entry.pxH);
+          if (!entry.empty && entry.inkBitmap) {
+            sctx.drawImage(entry.inkBitmap, 0, 0, entry.pxW, entry.pxH);
+          }
         }
         sctx.setTransform(entry.dpr, 0, 0, entry.dpr, -entry.x * entry.dpr, -entry.y * entry.dpr);
         renderFullStroke(sctx, stroke, inkDark, null, {
@@ -832,11 +843,16 @@ export function stampStrokeOntoCachedTiles(
         return { ok: true, inkSurface: surface };
       } catch {
         try { sctx.restore(); } catch {}
-        releaseCanvasSurface(surface);
+        if (!canMutateInPlace) releaseCanvasSurface(surface);
         return { ok: false };
       }
     },
     perfTier,
-    resolvedIOS
+    resolvedIOS,
+    {
+      targetDpr,
+      skipInactiveBands,
+      skipFallbackForHeavy: stroke.tool === 'pencil'
+    }
   );
 }

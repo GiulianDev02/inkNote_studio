@@ -114,22 +114,79 @@ describe('viewport-compositor-helpers', () => {
     );
   });
 
-  it('never leaves uncached visible tiles blank at rest regardless of stroke count', () => {
+  it('never blocks active drawing or heavy/pencil pages when a background Worker is available', () => {
+    // Active drawing never renders missing tiles synchronously when Worker is available
     assert.equal(
-      shouldRenderMissingTileTransiently({ allowSyncPage: false, isMoving: false, strokeCount: 500 }),
-      true
-    );
-    assert.equal(
-      shouldRenderMissingTileTransiently({ allowSyncPage: true, isMoving: true, strokeCount: 500 }),
-      true
-    );
-    assert.equal(
-      shouldRenderMissingTileTransiently({ allowSyncPage: false, isMoving: true, strokeCount: 18 }),
-      true
-    );
-    assert.equal(
-      shouldRenderMissingTileTransiently({ allowSyncPage: false, isMoving: true, strokeCount: 120 }),
+      shouldRenderMissingTileTransiently({
+        allowSyncPage: true,
+        workerAvailable: true,
+        isDrawing: true,
+        hasHeavyOrPencil: false,
+        strokeCount: 4
+      }),
       false
+    );
+    // Heavy or pencil pages wait for Worker / overview fallback unless explicitly requested
+    assert.equal(
+      shouldRenderMissingTileTransiently({
+        allowSyncPage: false,
+        workerAvailable: true,
+        isDrawing: false,
+        hasHeavyOrPencil: true,
+        strokeCount: 12
+      }),
+      false
+    );
+    assert.equal(
+      shouldRenderMissingTileTransiently({
+        allowSyncPage: false,
+        workerAvailable: true,
+        isDrawing: false,
+        hasHeavyOrPencil: false,
+        strokeCount: 500
+      }),
+      false
+    );
+    // Protected sync edits, lightweight non-pencil pages, syncUncached, and no-worker fallback render immediately
+    assert.equal(
+      shouldRenderMissingTileTransiently({
+        allowSyncPage: true,
+        workerAvailable: true,
+        isDrawing: false,
+        hasHeavyOrPencil: false,
+        strokeCount: 500
+      }),
+      true
+    );
+    assert.equal(
+      shouldRenderMissingTileTransiently({
+        allowSyncPage: false,
+        workerAvailable: true,
+        isDrawing: false,
+        hasHeavyOrPencil: false,
+        strokeCount: 18
+      }),
+      true
+    );
+    assert.equal(
+      shouldRenderMissingTileTransiently({
+        syncUncached: true,
+        workerAvailable: true,
+        isDrawing: true,
+        hasHeavyOrPencil: true,
+        strokeCount: 500
+      }),
+      true
+    );
+    assert.equal(
+      shouldRenderMissingTileTransiently({
+        allowSyncPage: false,
+        workerAvailable: false,
+        isDrawing: true,
+        hasHeavyOrPencil: true,
+        strokeCount: 500
+      }),
+      true
     );
   });
 

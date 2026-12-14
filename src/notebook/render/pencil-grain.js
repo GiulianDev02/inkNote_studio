@@ -20,7 +20,7 @@ import { getPenCapabilities } from '../platform/profiles/index.js';
 import { createCanvasSurface, releaseCanvasSurface } from './canvas-factory.js';
 
 const IS_BROWSER_MAIN = typeof window !== 'undefined' && typeof document !== 'undefined';
-const MAIN_SCRATCH_IDLE_MS = 10000;
+const MAIN_SCRATCH_IDLE_MS = 45000;
 
 const _pencilPtB = { x: 0, y: 0 };
 const _pencilSegCurve = { linear: false, m1x: 0, m1y: 0, m2x: 0, m2y: 0 };

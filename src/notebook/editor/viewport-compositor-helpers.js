@@ -107,11 +107,16 @@ export function shouldScheduleCompositorWorkerJob(trackerMap, page, { pageRev, i
  */
 export function shouldRenderMissingTileTransiently({
   allowSyncPage = false,
-  isMoving = false,
+  syncUncached = false,
+  workerAvailable = true,
+  isDrawing = false,
+  hasHeavyOrPencil = false,
   strokeCount = 0
 } = {}) {
+  if (syncUncached || !workerAvailable) return true;
+  if (isDrawing) return false;
   if (allowSyncPage) return true;
-  if (!isMoving) return true;
+  if (hasHeavyOrPencil) return false;
   return strokeCount <= 24;
 }
 

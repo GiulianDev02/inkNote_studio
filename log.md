@@ -1,5 +1,9 @@
 # InkNote Studio — Changelog
 
+## v0.7.15 — 2026-12-14
+- **Scrittura a matita istantanea senza blocchi o ritardi di comparsa**: scrivere con la matita o su pagine ricche di schizzi a matita non rallenta più il tratto sullo schermo né ritarda la comparsa al rilascio della penna, perché gli aggiornamenti pesanti delle porzioni di pagina non interrompono più la scrittura in corso e restano confinati in background.
+- **Ottimizzazione dei tratti precedenti sempre attiva al livello atteso**: sui tratti salvati in precedenza senza una regolazione propria, la rifinitura non distruttiva applica sempre il livello predefinito previsto anche in assenza di una preferenza salvata.
+
 ## v0.7.14 — 2026-12-14
 - **Separazione più netta tra filtri di scrittura e resa grafica**: riorganizzati internamente i moduli di filtraggio della penna e quelli di gestione delle porzioni di pagina, isolando il processo dei tratti in background dal motore di disegno per mantenere la scrittura ancora più ordinata, snella e reattiva.
 

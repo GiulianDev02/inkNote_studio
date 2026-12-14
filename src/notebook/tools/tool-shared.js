@@ -400,7 +400,8 @@ function _renderBatchTarget(pageData, drawnIdx) {
       fromIdx: Math.max(0, drawnIdx - 1)
     });
     drawIncrementalBatch(tx.ctx, stroke, drawnIdx, tx.effectiveDpr || 1, 0, 0, {
-      preserveTransform: true
+      preserveTransform: true,
+      liveSegment: true
     });
     stroke._drawnIdx = stroke.points.length;
   } finally {
