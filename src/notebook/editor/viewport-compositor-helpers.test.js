@@ -190,6 +190,29 @@ describe('viewport-compositor-helpers', () => {
       }),
       true
     );
+    // Explicit allowDuringDrawing (e.g. eraser edits) allows crisp protected transient render
+    assert.equal(
+      shouldRenderMissingTileTransiently({
+        allowSyncPage: true,
+        workerAvailable: true,
+        isDrawing: true,
+        allowDuringDrawing: true,
+        hasHeavyOrPencil: true,
+        strokeCount: 500
+      }),
+      true
+    );
+    assert.equal(
+      shouldRenderMissingTileTransiently({
+        allowSyncPage: false,
+        workerAvailable: true,
+        isDrawing: true,
+        allowDuringDrawing: true,
+        hasHeavyOrPencil: true,
+        strokeCount: 500
+      }),
+      false
+    );
   });
 
   it('retains sync-transient protection while visible tiles remain uncached and gates batch redraws cleanly', () => {

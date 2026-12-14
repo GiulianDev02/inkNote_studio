@@ -110,11 +110,12 @@ export function shouldRenderMissingTileTransiently({
   syncUncached = false,
   workerAvailable = true,
   isDrawing = false,
+  allowDuringDrawing = false,
   hasHeavyOrPencil = false,
   strokeCount = 0
 } = {}) {
   if (syncUncached || !workerAvailable) return true;
-  if (isDrawing) return false;
+  if (isDrawing && !allowDuringDrawing) return false;
   if (allowSyncPage) return true;
   if (hasHeavyOrPencil) return false;
   return strokeCount <= 24;

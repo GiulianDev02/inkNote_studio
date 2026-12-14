@@ -43,6 +43,7 @@ import {
   getCachedPageOverview,
   shouldRenderPageOverviewInWorker,
   blitCachedPageOverviewOntoContext,
+  invalidatePageOverview,
   clearPageOverviewCache
 } from '../render/tiles/page-overview-cache.js';
 import { blitCachedTileOntoContext, SCRIBBLE_TARGET_COLOR } from '../render/tiles/tile-renderer.js';
@@ -89,6 +90,7 @@ class ViewportCompositor {
     this._needsProgressiveBatchRedraw = false;
     this._pendingSyncUncached = false;
     this._pendingSkipWorkerSchedule = false;
+    this._pendingAllowDuringDrawing = false;
     this._workerDebounceTimer = null;
     this._pruneTimer = null;
     this._lastPruneAt = 0;
@@ -230,6 +232,7 @@ class ViewportCompositor {
     this._needsProgressiveBatchRedraw = false;
     this._pendingSyncUncached = false;
     this._pendingSkipWorkerSchedule = false;
+    this._pendingAllowDuringDrawing = false;
     this._lastPruneAt = 0;
     this._lastComposedFrame = null;
     this._pendingDirtyPage = null;
@@ -257,6 +260,7 @@ class ViewportCompositor {
     }
     this._pendingSyncUncached = false;
     this._pendingSkipWorkerSchedule = false;
+    this._pendingAllowDuringDrawing = false;
     this._pendingDirtyPage = null;
     this._pendingDirtyRect = null;
     this._pendingDirtyForceFull = false;
@@ -275,6 +279,9 @@ class ViewportCompositor {
     }
     if (opts.syncUncached) {
       this._pendingSyncUncached = true;
+    }
+    if (opts.allowDuringDrawing) {
+      this._pendingAllowDuringDrawing = true;
     }
     if (opts.skipWorkerSchedule && this._raf === null) {
       this._pendingSkipWorkerSchedule = true;
@@ -309,16 +316,19 @@ class ViewportCompositor {
       this._raf = null;
       const syncUncached = this._pendingSyncUncached;
       const skipWorkerSchedule = this._pendingSkipWorkerSchedule;
+      const allowDuringDrawing = this._pendingAllowDuringDrawing;
       const nextDirtyPage = this._pendingDirtyForceFull ? null : this._pendingDirtyPage;
       const nextDirtyRect = this._pendingDirtyForceFull ? null : this._pendingDirtyRect;
       this._pendingSyncUncached = false;
       this._pendingSkipWorkerSchedule = false;
+      this._pendingAllowDuringDrawing = false;
       this._pendingDirtyPage = null;
       this._pendingDirtyRect = null;
       this._pendingDirtyForceFull = false;
       this.renderVisiblePages({
         syncUncached,
         skipWorkerSchedule,
+        allowDuringDrawing,
         dirtyPage: nextDirtyPage,
         dirtyRect: nextDirtyRect
       });
@@ -576,6 +586,8 @@ class ViewportCompositor {
     dirtyRect = null,
     {
       allowSyncTransient = true,
+      allowDuringDrawing = false,
+      invalidateOverview = true,
       scheduleWorkerRefetch = true,
       delayWorkerMs = 0,
       immediate = true
@@ -583,6 +595,9 @@ class ViewportCompositor {
   ) {
     if (pageData) {
       invalidatePageTiles(pageData, dirtyRect);
+      if (invalidateOverview) {
+        invalidatePageOverview(pageData);
+      }
       this._scheduledJobs.delete(pageData);
       this._scheduledOverviewJobs.delete(pageData);
       if (allowSyncTransient) {
@@ -593,9 +608,9 @@ class ViewportCompositor {
     const deferWorker = !scheduleWorkerRefetch || delayWorkerMs > 0;
     const dirtyArgs = (pageData && dirtyRect) ? { dirtyPage: pageData, dirtyRect } : {};
     if (immediate) {
-      this.renderNow({ skipWorkerSchedule: deferWorker, ...dirtyArgs });
+      this.renderNow({ skipWorkerSchedule: deferWorker, allowDuringDrawing, ...dirtyArgs });
     } else {
-      this.scheduleRender({ skipWorkerSchedule: deferWorker, ...dirtyArgs });
+      this.scheduleRender({ skipWorkerSchedule: deferWorker, allowDuringDrawing, ...dirtyArgs });
     }
 
     if (scheduleWorkerRefetch && delayWorkerMs > 0 && pageData && isTileWorkerAvailable() && Array.isArray(pageData.strokes) && pageData.strokes.length > 0) {
@@ -689,6 +704,7 @@ class ViewportCompositor {
   renderVisiblePages({
     syncUncached = false,
     skipWorkerSchedule = false,
+    allowDuringDrawing = false,
     dirtyPage = null,
     pageData = null,
     dirtyRect = null
@@ -851,7 +867,13 @@ class ViewportCompositor {
             inkDark,
             workerOk,
             skipWorkerSchedule,
-            isMoving
+            allowDuringDrawing,
+            isMoving,
+            selectedList,
+            targetList,
+            selectedSet,
+            targetSet,
+            selectedTextSet
           });
           if (partialResult) {
             if (partialResult.hadSkippedBlankTiles || partialResult.hadBlurryFallback) {
@@ -956,7 +978,8 @@ class ViewportCompositor {
               } else if (
                 !workerOk ||
                 syncUncached ||
-                (!state.isDrawing && allowSyncPage && !isHeavyOrPencilPage() && strokes.length <= 24) ||
+                (allowDuringDrawing && allowSyncPage) ||
+                (!state.isDrawing && allowSyncPage) ||
                 (!isMoving && !state.isDrawing && !isHeavyOrPencilPage() && strokes.length <= 24)
               ) {
                 transientTiles.push(tile);
@@ -1024,6 +1047,7 @@ class ViewportCompositor {
                 workerAvailable: workerOk,
                 isMoving,
                 isDrawing: Boolean(state.isDrawing),
+                allowDuringDrawing,
                 hasHeavyOrPencil: isHeavyOrPencilPage(),
                 strokeCount: strokes.length
               })) {
@@ -1195,13 +1219,25 @@ class ViewportCompositor {
       inkDark,
       workerOk,
       skipWorkerSchedule,
-      isMoving
+      allowDuringDrawing = false,
+      isMoving,
+      selectedList = null,
+      targetList = null,
+      selectedSet = null,
+      targetSet = null,
+      selectedTextSet = null
     }
   ) {
     const { idx: i, page, vis } = entry;
     const subRect = dirtyBox.pageDirtyRect;
     const strokes = Array.isArray(page.strokes) ? page.strokes : [];
     const pendingStrokes = this._getValidPendingOverlayStrokes(page, strokes);
+    const excludedSetForTransient = (selectedSet || pendingStrokes.length > 0)
+      ? new Set([
+          ...(selectedSet || []),
+          ...pendingStrokes
+        ])
+      : null;
     const hasUnbakedPending = pendingStrokes.some(
       (ps) => ps && (ps._postSmoothPending || ps._awaitingCommit)
     );
@@ -1260,7 +1296,7 @@ class ViewportCompositor {
     if (strokes.length > 0) {
       const overviewEntry = getCachedPageOverview(page, inkDark, { allowStale: true });
 
-      if (isOverviewZoom) {
+      if (isOverviewZoom && !selectedList && !targetList) {
         if (overviewEntry) {
           blitCachedPageOverviewOntoContext(ctx, overviewEntry, inkDark);
           if (overviewEntry.isStale) {
@@ -1289,7 +1325,8 @@ class ViewportCompositor {
               blitCachedTileOntoContext(ctx, tileEntry, inkDark);
             } else if (
               !workerOk ||
-              (!state.isDrawing && allowSyncPage && !isHeavyOrPencilPage() && strokes.length <= 24) ||
+              (allowDuringDrawing && allowSyncPage) ||
+              (!state.isDrawing && allowSyncPage) ||
               (!isMoving && !state.isDrawing && !isHeavyOrPencilPage() && strokes.length <= 24)
             ) {
               transientTiles.push(tile);
@@ -1299,9 +1336,9 @@ class ViewportCompositor {
           }
           if (transientTiles.length > 0) {
             renderContext = buildTileRenderContext();
-            const excluded = pendingStrokes.length > 0 ? new Set(pendingStrokes) : null;
             renderTilesTransientOntoContext(ctx, page, transientTiles, tileTargetDpr, inkDark, {
-              selectedSet: excluded,
+              selectedSet: excludedSetForTransient,
+              targetSet,
               renderContext
             });
           }
@@ -1323,6 +1360,13 @@ class ViewportCompositor {
 
         for (let t = 0; t < tiles.length; t++) {
           const tile = tiles[t];
+          const hasOverlayTouch =
+            tileIntersectsOverlaySet(tile, selectedList) ||
+            tileIntersectsOverlaySet(tile, targetList);
+          if (hasOverlayTouch) {
+            transientTiles.push(tile);
+            continue;
+          }
           const tileEntry = getCachedTile(page, tile.tx, tile.ty, tileTargetDpr, inkDark, {
             allowFallbackDpr: true,
             allowHigherDpr: true,
@@ -1343,6 +1387,7 @@ class ViewportCompositor {
               workerAvailable: workerOk,
               isMoving,
               isDrawing: Boolean(state.isDrawing),
+              allowDuringDrawing,
               hasHeavyOrPencil: isHeavyOrPencilPage(),
               strokeCount: strokes.length
             })) {
@@ -1370,9 +1415,9 @@ class ViewportCompositor {
 
         if (transientTiles.length > 0) {
           if (!renderContext) renderContext = buildTileRenderContext();
-          const excluded = pendingStrokes.length > 0 ? new Set(pendingStrokes) : null;
           renderTilesTransientOntoContext(ctx, page, transientTiles, tileTargetDpr, inkDark, {
-            selectedSet: excluded,
+            selectedSet: excludedSetForTransient,
+            targetSet,
             renderContext
           });
         }
@@ -1409,8 +1454,9 @@ class ViewportCompositor {
       };
       for (let p = 0; p < pendingStrokes.length; p++) {
         const ps = pendingStrokes[p];
-        if (!ps || !tileIntersectsOverlaySet(subRect, [ps])) continue;
-        renderFullStroke(ctx, ps, inkDark, null, pendingBaseOpts);
+        if (!ps || (selectedSet && selectedSet.has(ps)) || !tileIntersectsOverlaySet(subRect, [ps])) continue;
+        const isTarget = Boolean(targetSet && targetSet.has(ps));
+        renderFullStroke(ctx, ps, inkDark, isTarget ? SCRIBBLE_TARGET_COLOR : null, pendingBaseOpts);
       }
     }
 
@@ -1418,6 +1464,7 @@ class ViewportCompositor {
       for (let j = 0; j < page.textBoxes.length; j++) {
         const tb = page.textBoxes[j];
         if (!tb) continue;
+        if (selectedTextSet && selectedTextSet.has(tb)) continue;
         if (tb.id === state.editingTextBoxId || tb.id === state._draggingTextBoxId) continue;
         const w = Math.max(80, tb.width || 240);
         const hEst = Math.max(48, tb.height || (tb._layoutCache && tb._layoutCache.height) || 400);

@@ -7,7 +7,7 @@
  */
 
 import { state, viewport } from '../../../shared/core/state.js';
-import { PAGE_WIDTH, PAGE_HEIGHT, isPaperDark, roundRect } from '../../render/canvas-helpers.js';
+import { PAGE_WIDTH, PAGE_HEIGHT, getStrokeBaseSize, isPaperDark, roundRect } from '../../render/canvas-helpers.js';
 import { getSelectionBBoxFromItems } from '../../render/stroke-geometry.js';
 import {
   clearOverlay,
@@ -32,6 +32,23 @@ import {
 export function getSelectionBoundingBox(includePad = true) {
   const pad = includePad ? 12 / viewport.scale : 0;
   return getSelectionBBoxFromItems(state.selectedStrokes, state.selectedTextBoxes, pad);
+}
+
+export function getSelectionDirtyRect(strokes, textBoxes) {
+  let maxBase = getStrokeBaseSize(4);
+  if (Array.isArray(strokes)) {
+    for (let i = 0; i < strokes.length; i++) {
+      const s = strokes[i];
+      if (s) {
+        const b = getStrokeBaseSize(s);
+        if (b > maxBase) maxBase = b;
+      }
+    }
+  }
+  const pad = Math.max(28, Math.ceil(maxBase * 4.5 + 16));
+  const box = getSelectionBBoxFromItems(strokes, textBoxes, pad);
+  if (!box) return null;
+  return { minX: box.minX, maxX: box.maxX, minY: box.minY, maxY: box.maxY };
 }
 
 export function hasLassoSelectionItems() {

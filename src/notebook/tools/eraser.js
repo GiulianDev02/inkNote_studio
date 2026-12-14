@@ -251,8 +251,8 @@ function performEraserBatch(pageData, points) {
   const _strokePad = (stroke) => {
     const baseSize = getStrokeBaseSize(stroke);
     return stroke.tool === 'highlighter'
-      ? Math.max(24, baseSize * 2.5 + 12)
-      : Math.max(20, baseSize * 2.5 + 14);
+      ? Math.max(28, baseSize * 3 + 12)
+      : Math.max(28, baseSize * 4.5 + 16);
   };
 
   const candidateIndices = querySpatialIndicesForRect(
@@ -445,6 +445,8 @@ function performEraserBatch(pageData, points) {
     invalidateSpatialIndex(pageData);
     viewportCompositor.invalidateAndRender(pageData, dirtyRect || null, {
       allowSyncTransient: true,
+      allowDuringDrawing: true,
+      invalidateOverview: true,
       scheduleWorkerRefetch: false
     });
     if (pageData.pageId) markPageDirty(pageData.pageId);

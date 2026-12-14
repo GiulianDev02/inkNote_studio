@@ -175,8 +175,8 @@ export function tileIntersectsOverlaySet(tile, strokesList) {
     if (!raw) continue;
     const baseSize = getStrokeBaseSize(stroke);
     const pad = stroke.tool === 'highlighter'
-      ? Math.max(24, baseSize * 2.5 + 10)
-      : Math.max(20, baseSize * 2 + 12);
+      ? Math.max(28, baseSize * 3 + 12)
+      : Math.max(28, baseSize * 4.5 + 16);
     if (bboxesOverlap(raw, tile, pad)) return true;
   }
   return false;

@@ -4,7 +4,8 @@ import {
   getVisualBoundingBoxFromReal,
   getHandlePositions,
   getEdgeHandlePositions,
-  hitTestHandleAtScale
+  hitTestHandleAtScale,
+  getSelectionDirtyRect
 } from './lasso-overlay.js';
 
 test('getVisualBoundingBoxFromReal enforces minimum scaled box centered around small selection', () => {
@@ -65,4 +66,18 @@ test('hitTestHandleAtScale and handle positions respect boundaries and zoom scal
   assert.equal(hitTestHandleAtScale({ x: 100, y: 188 }, bbox, 1), 'rotate');
   // At 2x zoom corner hit radius is 7.5px, so distance 10 misses
   assert.equal(hitTestHandleAtScale({ x: 60, y: 60 }, bbox, 2), null);
+});
+
+test('getSelectionDirtyRect pads wide strokes and textBoxes cleanly and returns null when empty', () => {
+  assert.equal(getSelectionDirtyRect([], []), null);
+
+  const dirty = getSelectionDirtyRect(
+    [{ tool: 'pen', size: 16, widthScale: 1.5, points: [{ x: 100, y: 120 }, { x: 180, y: 160 }] }],
+    [{ x: 200, y: 180, width: 80, height: 32, angle: 0 }]
+  );
+  assert.ok(dirty);
+  assert.ok(dirty.minX <= 100 - 28);
+  assert.ok(dirty.minY <= 120 - 28);
+  assert.ok(dirty.maxX >= 280 + 28);
+  assert.ok(dirty.maxY >= 212 + 28);
 });

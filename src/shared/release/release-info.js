@@ -2,16 +2,24 @@
 // NON modificare manualmente: viene rigenerato ad ogni `npm run build`.
 
 export const RELEASE_INFO = Object.freeze({
-  "version": "0.7.16",
-  "builtAt": "2026-12-14T11:26:46.578Z",
+  "version": "0.7.17",
+  "builtAt": "2026-12-14T13:24:40.906Z",
   "date": "2026-12-14",
   "currentNotes": [
-    "**Eliminate le sgranature improvvise e i flash di messa a fuoco durante la scrittura**: scrivere con qualsiasi strumento, inclusa la matita, mantiene ora sempre nitidi e stabili tutti i tratti già presenti sullo schermo senza cali temporanei di risoluzione né ricostruzioni inutili in background.",
-    "**Chiusura dei tratti molto più rapida e leggera su tutto lo schermo**: completando un tratto o una riga normale, l'app consolida subito l'inchiostro sul posto e ridisegna esclusivamente la piccola area toccata dal nuovo tratto invece dell'intera pagina, migliorando fluidità e consumo su dispositivi compatti come Surface Go."
+    "**Cancellazione immediata e sempre nitida con la gomma**: cancellando tratti completi o parziali su pagine dense, a matita o in vista panoramica, l'inchiostro sparisce subito in modo netto senza lasciare aloni temporaneamente sfocati o sgranati.",
+    "**Spostamenti e modifiche con il Lazo senza copie fantasma durante lo scorrimento**: selezionando, spostando, ridimensionando, ruotando o incollando tratti sul foglio e scorrendo o spostando subito la pagina, non compaiono più duplicati temporanei nella posizione precedente."
   ],
-  "notesSourceVersion": "0.7.16",
+  "notesSourceVersion": "0.7.17",
   "hasExactChangelog": true,
   "releases": [
+    {
+      "version": "0.7.17",
+      "date": "2026-12-14",
+      "items": [
+        "**Cancellazione immediata e sempre nitida con la gomma**: cancellando tratti completi o parziali su pagine dense, a matita o in vista panoramica, l'inchiostro sparisce subito in modo netto senza lasciare aloni temporaneamente sfocati o sgranati.",
+        "**Spostamenti e modifiche con il Lazo senza copie fantasma durante lo scorrimento**: selezionando, spostando, ridimensionando, ruotando o incollando tratti sul foglio e scorrendo o spostando subito la pagina, non compaiono più duplicati temporanei nella posizione precedente."
+      ]
+    },
     {
       "version": "0.7.16",
       "date": "2026-12-14",

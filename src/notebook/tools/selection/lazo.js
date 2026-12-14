@@ -13,6 +13,7 @@
 
 import './selection-text.css';
 import { invalidatePageTiles, invalidateTilesForStroke } from '../../render/tiles/tile-cache.js';
+import { invalidatePageOverview } from '../../render/tiles/page-overview-cache.js';
 import { querySpatialIndicesForRect, invalidateSpatialIndex } from '../../ink-engine/spatial-index.js';
 import { invalidateStrokeLiveWidths, invalidateStrokeRenderVectors } from '../../render/stroke-renderer.js';
 import {
@@ -30,7 +31,7 @@ import {
   isPointInRotatedTextBox
 } from '../../render/stroke-geometry.js';
 import { state, viewport } from '../../../shared/core/state.js';
-import { PAGE_WIDTH, PAGE_HEIGHT, getStrokeBaseSize } from '../../render/canvas-helpers.js';
+import { PAGE_WIDTH, PAGE_HEIGHT } from '../../render/canvas-helpers.js';
 import { showToast } from '../../../shared/ui-components/toast.js';
 import { createLassoDragController } from './lasso-drag.js';
 import { viewportCompositor } from '../../editor/viewport-compositor.js';
@@ -43,6 +44,7 @@ import {
   redrawSelectionOverlay,
   hasLassoSelectionItems,
   getSelectionBoundingBox,
+  getSelectionDirtyRect,
   getVisualBoundingBox, getHandlePositions, getEdgeHandlePositions,
   hitTestHandle,
   isPointInActiveSelectionBody,
@@ -167,22 +169,7 @@ function _measureCtx() {
   return _sharedMeasureCtx;
 }
 
-function _getSelectionDirtyRect(strokes, textBoxes) {
-  let maxBase = getStrokeBaseSize(4);
-  if (Array.isArray(strokes)) {
-    for (let i = 0; i < strokes.length; i++) {
-      const s = strokes[i];
-      if (s) {
-        const b = getStrokeBaseSize(s);
-        if (b > maxBase) maxBase = b;
-      }
-    }
-  }
-  const pad = Math.max(28, Math.ceil(maxBase * 4 + 16));
-  const box = getSelectionBBoxFromItems(strokes, textBoxes, pad);
-  if (!box) return null;
-  return { minX: box.minX, maxX: box.maxX, minY: box.minY, maxY: box.maxY };
-}
+const _getSelectionDirtyRect = getSelectionDirtyRect;
 
 function _cloneTextBoxData(tb, freshId = false) {
   return {
@@ -409,6 +396,7 @@ export function clearSelection({ dismissPinnedPaste = false } = {}) {
       clearOverlay(targetPage);
       if (hadSelection) {
         if (dirtyRect) invalidatePageTiles(targetPage, dirtyRect);
+        invalidatePageOverview(targetPage);
         viewportCompositor.renderNow({ pageData: targetPage, allowSyncTransient: true });
       }
     }
@@ -448,6 +436,7 @@ function snapshotSelectedTextBoxes() {
 let _resizeRaf = null;
 let _resizePendingPoint = null;
 let _resizePage = null;
+let _resizeInitialDirtyRect = null;
 
 function _cancelResizeFrame() {
   if (_resizeRaf !== null) {
@@ -593,6 +582,7 @@ export function startResizeSelection(handle, startPoint) {
     state.selectionMoved = false;
   }
 
+  _resizeInitialDirtyRect = getSelectionDirtyRect(state.selectedStrokes, state.selectedTextBoxes);
   _setSelectionMenuInteracting(true);
   const current = _resolveSelectionPage();
   if (getPageSurfaceElement(current)) {
@@ -767,6 +757,7 @@ export function applyResizeSelection(point) {
 export function endResizeSelection(pageData, wasMoved = false, { skipMenuReveal = false } = {}) {
   const pendingPt = _resizePendingPoint;
   const targetPage = pageData || _resizePage || _resolveSelectionPage();
+  const initialDirtyRect = _resizeInitialDirtyRect;
   if (_resizeRaf !== null) {
     cancelAnimationFrame(_resizeRaf);
     _resizeRaf = null;
@@ -779,8 +770,25 @@ export function endResizeSelection(pageData, wasMoved = false, { skipMenuReveal 
   }
   const finalMoved = !!(wasMoved || state.selectionMoved);
 
+  _resizeInitialDirtyRect = null;
   _resetResizeStateFields();
   state.isDrawing = false;
+
+  if (finalMoved && targetPage) {
+    invalidateSpatialIndex(targetPage);
+    const finalDirtyRect = getSelectionDirtyRect(state.selectedStrokes, state.selectedTextBoxes);
+    if (initialDirtyRect) invalidatePageTiles(targetPage, initialDirtyRect);
+    if (finalDirtyRect) invalidatePageTiles(targetPage, finalDirtyRect);
+    if (!initialDirtyRect && !finalDirtyRect) invalidatePageTiles(targetPage, null);
+    invalidatePageOverview(targetPage);
+    if (getPageSurfaceElement(targetPage)) {
+      viewportCompositor.renderNow({
+        pageData: targetPage,
+        allowSyncTransient: true,
+        allowDuringDrawing: true
+      });
+    }
+  }
 
   if (getPageSurfaceElement(targetPage)) {
     setCanvasCursor(targetPage, getDefaultCanvasCursorForTool(state.activeTool, {
@@ -792,7 +800,6 @@ export function endResizeSelection(pageData, wasMoved = false, { skipMenuReveal 
   }
   _setSelectionMenuInteracting(false, { skipMenuReveal });
   if (finalMoved) {
-    invalidateSpatialIndex(targetPage);
     if (targetPage?.pageId) markPageDirty(targetPage.pageId);
     pushHistory();
     scheduleSave();
@@ -809,6 +816,9 @@ export function previewSelectionColor(newColor) {
     setNonEnumerable(s, '_styleCache', null);
     invalidateStrokePacked(s);
     if (current) invalidateTilesForStroke(current, s);
+  }
+  if (current && state.selectedStrokes.length > 0) {
+    invalidatePageOverview(current);
   }
   if (Array.isArray(state.selectedTextBoxes)) {
     for (let i = 0; i < state.selectedTextBoxes.length; i++) {
@@ -842,6 +852,7 @@ export function previewSelectionWidth(newWidth) {
     invalidateStrokeLiveWidths(s);
     if (current) invalidateTilesForStroke(current, s);
   }
+  if (current) invalidatePageOverview(current);
   const label = document.getElementById('selectionWidthValue');
   if (label) label.innerText = w;
   if (getPageSurfaceElement(current)) {
@@ -1007,6 +1018,7 @@ export function changeSelectionStyle(newStyle) {
     }
   });
   if (result.updatedCount === 0) return false;
+  if (current) invalidatePageOverview(current);
 
   _syncSelectionStyleUI();
   if (getPageSurfaceElement(current)) {
@@ -1032,6 +1044,7 @@ export function deleteSelection() {
   if (state.selectedStrokes.length > 0) {
     const strokeSet = new Set(state.selectedStrokes);
     current.strokes = current.strokes.filter(s => !strokeSet.has(s));
+    invalidateSpatialIndex(current);
   }
   if (state.selectedTextBoxes.length > 0 && Array.isArray(current.textBoxes)) {
     const textSet = new Set(state.selectedTextBoxes);
@@ -1052,6 +1065,7 @@ export function deleteSelection() {
     });
   } else {
     invalidatePageTiles(current, dirtyRect || null);
+    invalidatePageOverview(current);
   }
   markPageDirty(current.pageId);
   scheduleSave();
@@ -1107,6 +1121,7 @@ export function cutSelection() {
     if (state.selectedStrokes.length > 0) {
       const strokeSet = new Set(state.selectedStrokes);
       current.strokes = current.strokes.filter(s => !strokeSet.has(s));
+      invalidateSpatialIndex(current);
     }
     if (state.selectedTextBoxes.length > 0 && Array.isArray(current.textBoxes)) {
       const textSet = new Set(state.selectedTextBoxes);
@@ -1122,6 +1137,7 @@ export function cutSelection() {
       });
     } else {
       invalidatePageTiles(current, dirtyRect || null);
+      invalidatePageOverview(current);
     }
     markPageDirty(current.pageId);
     scheduleSave();
@@ -1251,6 +1267,10 @@ function _pasteItemsIntoPage(pageData, items, dx, dy, { atPoint = null } = {}) {
 
   for (let i = 0; i < clonedStrokes.length; i++) {
     invalidateTilesForStroke(pageData, clonedStrokes[i]);
+  }
+  if (clonedStrokes.length > 0) {
+    invalidateSpatialIndex(pageData);
+    invalidatePageOverview(pageData);
   }
   if (surfaceEl) {
     viewportCompositor.renderNow({ pageData, allowSyncTransient: true });

@@ -17,9 +17,14 @@ import {
 import { renderFullStroke } from '../../render/stroke-renderer.js';
 import { drawTextBoxOnCanvas } from '../../render/text-box-render.js';
 import { getPageSurfaceElement } from '../pointer-utils.js';
+import { invalidatePageTiles } from '../../render/tiles/tile-cache.js';
+import { invalidatePageOverview } from '../../render/tiles/page-overview-cache.js';
+import { invalidateSpatialIndex } from '../../ink-engine/spatial-index.js';
+import { viewportCompositor } from '../../editor/viewport-compositor.js';
 import {
   redrawSelectionOverlay,
   getSelectionBoundingBox,
+  getSelectionDirtyRect,
   getVisualBoundingBox,
   drawSelectionBBoxOnOverlay
 } from './lasso-overlay.js';
@@ -47,6 +52,7 @@ export function createLassoDragController({
   let _dragStartPoint = null;
   let _dragStartBBox = null;
   let _dragStartVisualBBox = null;
+  let _dragInitialDirtyRect = null;
   let _dragAccX = 0;
   let _dragAccY = 0;
   let _dragRaf = null;
@@ -81,6 +87,7 @@ export function createLassoDragController({
     _dragStartPoint = null;
     _dragStartBBox = null;
     _dragStartVisualBBox = null;
+    _dragInitialDirtyRect = null;
     _dragAccX = 0;
     _dragAccY = 0;
     _freeDragSnapshot();
@@ -211,6 +218,7 @@ export function createLassoDragController({
     _dragStartPoint = { x: point.x, y: point.y };
     _dragStartBBox = getSelectionBoundingBox(false);
     _dragStartVisualBBox = getVisualBoundingBox(_dragStartBBox);
+    _dragInitialDirtyRect = getSelectionDirtyRect(state.selectedStrokes, state.selectedTextBoxes);
     _dragAccX = 0;
     _dragAccY = 0;
     _dragPage = pageData;
@@ -234,6 +242,7 @@ export function createLassoDragController({
   function end(pageData, wasMoved, { skipMenuReveal = false } = {}) {
     const targetPage = pageData || _dragPage || state.pages[state.activePageIndex];
     const hadSnapshot = !!_dragSnapshotCanvas;
+    const initialDirtyRect = _dragInitialDirtyRect;
 
     if (_dragRaf !== null) {
       cancelAnimationFrame(_dragRaf);
@@ -275,6 +284,22 @@ export function createLassoDragController({
     state.selectionMoved = false;
 
     reset();
+
+    if (wasMoved && targetPage) {
+      invalidateSpatialIndex(targetPage);
+      const finalDirtyRect = getSelectionDirtyRect(state.selectedStrokes, state.selectedTextBoxes);
+      if (initialDirtyRect) invalidatePageTiles(targetPage, initialDirtyRect);
+      if (finalDirtyRect) invalidatePageTiles(targetPage, finalDirtyRect);
+      if (!initialDirtyRect && !finalDirtyRect) invalidatePageTiles(targetPage, null);
+      invalidatePageOverview(targetPage);
+      if (getPageSurfaceElement(targetPage)) {
+        viewportCompositor.renderNow({
+          pageData: targetPage,
+          allowSyncTransient: true,
+          allowDuringDrawing: true
+        });
+      }
+    }
 
     if (getPageSurfaceElement(targetPage)) {
       setCanvasCursor(targetPage, getDefaultCanvasCursorForTool(state.activeTool, {
