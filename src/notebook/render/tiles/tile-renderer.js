@@ -1,5 +1,5 @@
 /**
- * @module notebook/ink-engine/tile-renderer
+ * @module notebook/render/tiles/tile-renderer
  *
  * Rasterizzatore puro (zero DOM) per tile logiche 256×256 condiviso tra
  * `render.worker.js` (`OffscreenCanvas` -> `ImageBitmap`) e main thread
@@ -11,12 +11,12 @@
  * mantenendo le tile 100% indipendenti da pattern carta, tema sfondo e caselle di testo.
  */
 
-import { getRawStrokeBBox, bboxesOverlap, setNonEnumerable } from '../render/stroke-geometry.js';
-import { getStrokeBaseSize } from '../render/canvas-helpers.js';
-import { renderFullStroke } from '../render/stroke-renderer.js';
-import { computeHighlighterLayerParams, acquireClearedHighlighterLayer } from '../render/highlighter-layer.js';
-import { DEFAULT_SMOOTHING_ALGORITHM } from '../tools/filters/post-smoothing.js';
-import { createCanvasSurface, releaseCanvasSurface } from '../render/canvas-factory.js';
+import { getRawStrokeBBox, bboxesOverlap, setNonEnumerable } from '../stroke-geometry.js';
+import { getStrokeBaseSize } from '../canvas-helpers.js';
+import { renderFullStroke } from '../stroke-renderer.js';
+import { computeHighlighterLayerParams, acquireClearedHighlighterLayer } from '../highlighter-layer.js';
+import { DEFAULT_SMOOTHING_ALGORITHM } from '../../tools/filters/post-smoothing.js';
+import { createCanvasSurface, releaseCanvasSurface } from '../canvas-factory.js';
 import {
   getTileRevisionTokens,
   installCachedTile,
@@ -24,7 +24,7 @@ import {
   invalidateTilesForStroke,
   patchTileCacheEntriesInRect
 } from './tile-cache.js';
-import { querySpatialIndicesForRect } from './spatial-index.js';
+import { querySpatialIndicesForRect } from '../../ink-engine/spatial-index.js';
 
 export const SCRIBBLE_TARGET_COLOR = 'rgba(239, 68, 68, 0.75)';
 

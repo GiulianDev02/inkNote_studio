@@ -1,5 +1,8 @@
 # InkNote Studio — Changelog
 
+## v0.7.14 — 2026-12-14
+- **Separazione più netta tra filtri di scrittura e resa grafica**: riorganizzati internamente i moduli di filtraggio della penna e quelli di gestione delle porzioni di pagina, isolando il processo dei tratti in background dal motore di disegno per mantenere la scrittura ancora più ordinata, snella e reattiva.
+
 ## v0.7.13 — 2026-12-14
 - **Scrittura a matita sempre reattiva senza rallentamenti progressivi**: disegnare con la matita anche su pagine già piene di tratti mantiene ora la stessa fluidità dal primo all'ultimo tratto, senza blocchi al sollevamento della penna né ricalcoli pesanti durante lo scorrimento del tratto sullo schermo.
 - **Anteprime rapide allo zoom ridotto e nello scorrimento veloce**: riducendo lo zoom sotto il 70% o scorrendo rapidamente un quaderno con molte pagine, le pagine mostrano subito un'anteprima completa in memoria evitando schermate bianche o fogli temporaneamente vuoti.

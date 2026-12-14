@@ -32,20 +32,20 @@ import {
   TILE_SIZE,
   computeAdaptiveTileDpr,
   getTilesIntersectingRect
-} from '../ink-engine/tile-math.js';
+} from '../render/tiles/tile-math.js';
 import {
   ensurePageTileMeta,
   getCachedTile,
   invalidatePageTiles,
   setProtectedTilePageKey
-} from '../ink-engine/tile-cache.js';
+} from '../render/tiles/tile-cache.js';
 import {
   getCachedPageOverview,
   shouldRenderPageOverviewInWorker,
   blitCachedPageOverviewOntoContext,
   clearPageOverviewCache
-} from '../ink-engine/page-overview-cache.js';
-import { blitCachedTileOntoContext, SCRIBBLE_TARGET_COLOR } from '../ink-engine/tile-renderer.js';
+} from '../render/tiles/page-overview-cache.js';
+import { blitCachedTileOntoContext, SCRIBBLE_TARGET_COLOR } from '../render/tiles/tile-renderer.js';
 import { renderFullStroke } from '../render/stroke-renderer.js';
 import {
   isTileWorkerAvailable,

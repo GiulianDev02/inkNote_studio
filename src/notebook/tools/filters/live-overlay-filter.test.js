@@ -22,7 +22,7 @@ function makeStraightZigzag(count = 12, stepX = 4, jitterY = 0.7) {
   return pts;
 }
 
-describe('live-overlay-filter', () => {
+describe('tools/filters/live-overlay-filter', () => {
   it('returns input array untouched in O(1) when Stage 4 will not run or outside rebase', () => {
     const pts = makeStraightZigzag(10);
 

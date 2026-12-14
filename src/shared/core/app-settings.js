@@ -22,15 +22,15 @@ import { emit, on } from './events.js';
 import {
   DEFAULT_INK_PIPELINE_CONFIG,
   normalizeInkPipelineConfig
-} from '../../notebook/ink-engine/pipeline-config.js';
+} from '../../notebook/tools/filters/pipeline-config.js';
 import {
   DEFAULT_BASE_JITTER_STRENGTH,
   normalizeBaseJitterStrength
-} from '../../notebook/ink-engine/base-jitter-filter.js';
+} from '../../notebook/tools/filters/base-jitter-filter.js';
 import {
   DEFAULT_DIAGONAL_WOBBLE_STRENGTH,
   normalizeDiagonalWobbleStrength
-} from '../../notebook/ink-engine/diagonal-wobble-filter.js';
+} from '../../notebook/tools/filters/diagonal-wobble-filter.js';
 import {
   DEFAULT_LEGACY_SMOOTHING_STRENGTH,
   normalizeLegacySmoothingStrength

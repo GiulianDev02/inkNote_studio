@@ -1,5 +1,5 @@
 /**
- * @module notebook/ink-engine/live-filter
+ * @module notebook/tools/filters/live-filter
  *
  * STAGE 2.5 + STAGE 3 — Filtraggio Live Puro (zero decimazione, zero lookahead):
  *   - Stage 2.5 (`enableBaseMicroJitterFilter`): filtro base anti-jitter pre-live in px fisici
@@ -21,8 +21,8 @@ import {
   DEFAULT_DIAGONAL_WOBBLE_STRENGTH,
   normalizeDiagonalWobbleStrength
 } from './diagonal-wobble-filter.js';
-import { createStrokeStabilizer } from '../tools/filters/live-stabilizer.js';
-import { createPressureSmoother, createTiltSmoother } from '../tools/ink/pen-style.js';
+import { createStrokeStabilizer } from './live-stabilizer.js';
+import { createPressureSmoother, createTiltSmoother } from '../ink/pen-style.js';
 import { getInkPipelineConfig } from './pipeline-config.js';
 
 export function createLiveFilter({

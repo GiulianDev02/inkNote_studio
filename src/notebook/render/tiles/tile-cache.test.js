@@ -1,7 +1,7 @@
 import { describe, it, beforeEach, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { PAGE_WIDTH, PAGE_HEIGHT } from '../render/canvas-helpers.js';
+import { PAGE_WIDTH, PAGE_HEIGHT } from '../canvas-helpers.js';
 import {
   TILE_SIZE,
   TILE_LOD_OVERVIEW_DPR,

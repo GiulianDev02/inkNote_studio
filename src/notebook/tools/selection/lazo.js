@@ -12,7 +12,7 @@
  */
 
 import './selection-text.css';
-import { invalidatePageTiles, invalidateTilesForStroke } from '../../ink-engine/tile-cache.js';
+import { invalidatePageTiles, invalidateTilesForStroke } from '../../render/tiles/tile-cache.js';
 import { querySpatialIndicesForRect, invalidateSpatialIndex } from '../../ink-engine/spatial-index.js';
 import { invalidateStrokeLiveWidths, invalidateStrokeRenderVectors } from '../../render/stroke-renderer.js';
 import {

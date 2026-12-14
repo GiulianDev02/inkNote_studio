@@ -20,9 +20,9 @@ import {
   normalizeSmoothingAlgorithm,
   DEFAULT_SMOOTHING_ALGORITHM
 } from '../tools/filters/post-smoothing.js';
-import { normalizeDiagonalWobbleStrength } from '../ink-engine/diagonal-wobble-filter.js';
-import { buildLiveOverlayDisplayPoints } from './live-overlay-filter.js';
-import { getInkPipelineConfig } from '../ink-engine/pipeline-config.js';
+import { normalizeDiagonalWobbleStrength } from '../tools/filters/diagonal-wobble-filter.js';
+import { buildLiveOverlayDisplayPoints } from '../tools/filters/live-overlay-filter.js';
+import { getInkPipelineConfig } from '../tools/filters/pipeline-config.js';
 import { state } from '../../shared/core/state.js';
 import {
   hexToRgbA,

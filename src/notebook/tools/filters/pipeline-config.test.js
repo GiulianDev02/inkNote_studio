@@ -7,9 +7,9 @@ import {
   normalizeInkPipelineConfig,
   getInkPipelineConfig
 } from './pipeline-config.js';
-import { state } from '../../shared/core/state.js';
+import { state } from '../../../shared/core/state.js';
 
-describe('ink-engine/pipeline-config: flags & normalization', () => {
+describe('tools/filters/pipeline-config: flags & normalization', () => {
   it('enables core pipeline stages by default while keeping prediction off by default', () => {
     assert.equal(INK_PIPELINE_KEYS.length, 15);
     assert.equal(INK_PIPELINE_KEYS.includes('enableBaseMicroJitterFilter'), true);

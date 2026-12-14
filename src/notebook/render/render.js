@@ -26,17 +26,17 @@ import { drawPaperBackground } from './paper-background.js';
 import { drawTextBoxOnCanvas } from './text-box-render.js';
 import { renderFullStroke } from './stroke-renderer.js';
 import { computeHighlighterLayerParams, acquireClearedHighlighterLayer } from './highlighter-layer.js';
-import { TILE_SIZE, quantizeTileDpr, getTilesIntersectingRect } from '../ink-engine/tile-math.js';
-import { getCachedTile, invalidatePageTiles } from '../ink-engine/tile-cache.js';
+import { TILE_SIZE, quantizeTileDpr, getTilesIntersectingRect } from './tiles/tile-math.js';
+import { getCachedTile, invalidatePageTiles } from './tiles/tile-cache.js';
 import { querySpatialIndicesForRect } from '../ink-engine/spatial-index.js';
 import {
   SCRIBBLE_TARGET_COLOR,
   blitCachedTileOntoContext,
   buildTileCacheEntrySync
-} from '../ink-engine/tile-renderer.js';
-import { getInkPipelineConfig } from '../ink-engine/pipeline-config.js';
+} from './tiles/tile-renderer.js';
+import { getInkPipelineConfig } from '../tools/filters/pipeline-config.js';
 import { DEFAULT_LEGACY_SMOOTHING_STRENGTH } from '../tools/filters/post-smoothing.js';
-import { DEFAULT_DIAGONAL_WOBBLE_STRENGTH } from '../ink-engine/diagonal-wobble-filter.js';
+import { DEFAULT_DIAGONAL_WOBBLE_STRENGTH } from '../tools/filters/diagonal-wobble-filter.js';
 
 export function buildTileRenderContext() {
   const caps = getPenCapabilities();

@@ -2,16 +2,22 @@
 // NON modificare manualmente: viene rigenerato ad ogni `npm run build`.
 
 export const RELEASE_INFO = Object.freeze({
-  "version": "0.7.13",
-  "builtAt": "2026-12-14T09:17:49.716Z",
+  "version": "0.7.14",
+  "builtAt": "2026-12-14T09:46:58.230Z",
   "date": "2026-12-14",
   "currentNotes": [
-    "**Scrittura a matita sempre reattiva senza rallentamenti progressivi**: disegnare con la matita anche su pagine già piene di tratti mantiene ora la stessa fluidità dal primo all'ultimo tratto, senza blocchi al sollevamento della penna né ricalcoli pesanti durante lo scorrimento del tratto sullo schermo.",
-    "**Anteprime rapide allo zoom ridotto e nello scorrimento veloce**: riducendo lo zoom sotto il 70% o scorrendo rapidamente un quaderno con molte pagine, le pagine mostrano subito un'anteprima completa in memoria evitando schermate bianche o fogli temporaneamente vuoti."
+    "**Separazione più netta tra filtri di scrittura e resa grafica**: riorganizzati internamente i moduli di filtraggio della penna e quelli di gestione delle porzioni di pagina, isolando il processo dei tratti in background dal motore di disegno per mantenere la scrittura ancora più ordinata, snella e reattiva."
   ],
-  "notesSourceVersion": "0.7.13",
+  "notesSourceVersion": "0.7.14",
   "hasExactChangelog": true,
   "releases": [
+    {
+      "version": "0.7.14",
+      "date": "2026-12-14",
+      "items": [
+        "**Separazione più netta tra filtri di scrittura e resa grafica**: riorganizzati internamente i moduli di filtraggio della penna e quelli di gestione delle porzioni di pagina, isolando il processo dei tratti in background dal motore di disegno per mantenere la scrittura ancora più ordinata, snella e reattiva."
+      ]
+    },
     {
       "version": "0.7.13",
       "date": "2026-12-14",

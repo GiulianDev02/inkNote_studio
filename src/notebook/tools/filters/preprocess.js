@@ -1,5 +1,5 @@
 /**
- * @module notebook/ink-engine/preprocess
+ * @module notebook/tools/filters/preprocess
  *
  * STAGE 2 — Pre-processing puro su punti grezzi (`rAF` flush):
  *   - Deduplica spaziale adattiva al refresh del digitalizzatore e slegata dallo zoom
@@ -8,13 +8,13 @@
  *   - Correzione opzionale del micro-uncino iniziale d'atterraggio (`enableLandingFix`)
  */
 
-import { getAdaptiveDedupMinDistPx } from '../platform/profiles/capabilities.js';
+import { getAdaptiveDedupMinDistPx } from '../../platform/profiles/capabilities.js';
 import {
   getZoomAwareDedupMinDistPx,
   getHardOverlapDistPx,
   dedupOrMergeSample
-} from '../tools/filters/dedup.js';
-import { fastHypot } from '../../shared/core/helpers.js';
+} from './dedup.js';
+import { fastHypot } from '../../../shared/core/helpers.js';
 
 /**
  * Copia i campi geometrici/dinamici essenziali in un oggetto slot riusabile

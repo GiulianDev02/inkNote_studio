@@ -13,7 +13,7 @@ import {
   getAdaptivePredictionDpr
 } from '../platform/profiles/index.js';
 import { getPressureParams, computePredictionWidth } from '../tools/ink/pen-style.js';
-import { getInkPipelineConfig } from '../ink-engine/pipeline-config.js';
+import { getInkPipelineConfig } from '../tools/filters/pipeline-config.js';
 
 export const PREDICTION_ALPHA = 0.80;
 export const PREDICTION_SUBPIXEL_SKIP_PX = 0.25;

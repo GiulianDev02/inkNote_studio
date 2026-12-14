@@ -10,7 +10,7 @@ import {
   getCachedTile,
   syncPageTileMetaStrokesRef,
   clearTileCache
-} from '../ink-engine/tile-cache.js';
+} from '../render/tiles/tile-cache.js';
 import {
   attachLazyStrokes,
   isPageStrokesUnpacked,

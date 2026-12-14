@@ -1,5 +1,5 @@
 /**
- * @module notebook/ink-engine/post-compaction
+ * @module notebook/tools/filters/post-compaction
  *
  * Compattazione collineare leggera post-`pointerup` (zero lag in scrittura):
  *   - Rimuove punti intermedi ridondanti lungo segmenti quasi rettilinei

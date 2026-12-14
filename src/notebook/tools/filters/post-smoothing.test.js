@@ -15,7 +15,7 @@ import {
 import {
   serializeStrokeForRenderWorker,
   renderTileLayersToSurfaces
-} from '../../ink-engine/tile-renderer.js';
+} from '../../render/tiles/tile-renderer.js';
 
 function makeZigzagCurve(count = 24, amp = 2.0) {
   const pts = [];

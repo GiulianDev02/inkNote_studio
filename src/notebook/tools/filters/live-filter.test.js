@@ -4,10 +4,10 @@ import assert from 'node:assert/strict';
 import { createLiveFilter } from './live-filter.js';
 import { shouldOffloadPostSmoothing, bakePostSmoothedPoints } from './post-filter.js';
 import { normalizeInkPipelineConfig } from './pipeline-config.js';
-import { screenPointToPage, pagePointToScreen } from '../tools/pointer-utils.js';
-import { PAGE_WIDTH, PAGE_HEIGHT } from '../render/canvas-helpers.js';
+import { screenPointToPage, pagePointToScreen } from '../pointer-utils.js';
+import { PAGE_WIDTH, PAGE_HEIGHT } from '../../render/canvas-helpers.js';
 
-describe('ink-engine: Stage 3 pure live filter (zero lookahead) & Stage 4 post-filter gate', () => {
+describe('tools/filters: Stage 3 pure live filter (zero lookahead) & Stage 4 post-filter gate', () => {
   it('commits every accepted point immediately with zero lookahead and zero decimation', () => {
     const p0 = { x: 20, y: 20, pressure: 0.45, tiltX: 0, tiltY: 0, pointerType: 'pen', timeStamp: 1000 };
 

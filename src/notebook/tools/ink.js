@@ -47,17 +47,17 @@ import {
   invalidatePageTiles,
   invalidateTilesForStroke,
   syncPageTileMetaStrokesLength
-} from '../ink-engine/tile-cache.js';
-import { stampStrokeOntoCachedTiles } from '../ink-engine/tile-renderer.js';
-import { stampStrokeOntoCachedPageOverview } from '../ink-engine/page-overview-cache.js';
+} from '../render/tiles/tile-cache.js';
+import { stampStrokeOntoCachedTiles } from '../render/tiles/tile-renderer.js';
+import { stampStrokeOntoCachedPageOverview } from '../render/tiles/page-overview-cache.js';
 import { buildTileRenderContext } from '../render/render.js';
 import { invalidateSpatialIndex } from '../ink-engine/spatial-index.js';
+import { isTileWorkerAvailable } from '../render/render-worker-client.js';
 import {
   isSmoothWorkerAvailable,
-  isTileWorkerAvailable,
   buildPostSmoothWorkerPayload,
   schedulePostSmoothStrokeInWorker
-} from '../render/render-worker-client.js';
+} from './filters/post-filter-worker.js';
 import {
   isRecognitionWorkerAvailable,
   recognizeAndSmoothInWorker
@@ -91,10 +91,10 @@ import {
 import {
   shouldSuspendPredictionForLazyString
 } from './filters/live-stabilizer.js';
-import { getInkPipelineConfig } from '../ink-engine/pipeline-config.js';
+import { getInkPipelineConfig } from './filters/pipeline-config.js';
 import { capturePointerEventBatchToBuffer } from '../ink-engine/input-buffer.js';
-import { copyRawAnchorPoint } from '../ink-engine/preprocess.js';
-import { createLiveFilter } from '../ink-engine/live-filter.js';
+import { copyRawAnchorPoint } from './filters/preprocess.js';
+import { createLiveFilter } from './filters/live-filter.js';
 import { consumeHoverPreContactTrail, clearHoverBuffer } from '../ink-engine/hover-buffer.js';
 import {
   shouldOffloadPostSmoothing,
@@ -102,7 +102,7 @@ import {
   compactStrokePointsPostWrite,
   computePostSmoothedPoints,
   bakePostSmoothedPoints
-} from '../ink-engine/post-filter.js';
+} from './filters/post-filter.js';
 import { finalizeScribble } from './scribble.js';
 import { pushHistory, coalescePostBakeHistory } from '../history/history.js';
 import { scheduleSave } from '../../shared/persistence/autosave.js';

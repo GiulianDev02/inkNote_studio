@@ -42,7 +42,7 @@ import {
 } from '../platform/profiles/index.js';
 import { checkForScribble, drawScribbleSegment } from './scribble.js';
 import { trySnapLineDuringDraw, trySnapGeometricShapeDuringDraw } from './shapes/shapes.js';
-import { getInkPipelineConfig } from '../ink-engine/pipeline-config.js';
+import { getInkPipelineConfig } from './filters/pipeline-config.js';
 import {
   pushPointsToBatch,
   getPendingBatchPoints,
@@ -55,8 +55,8 @@ import {
   resolvePreprocessDedupThreshold,
   preprocessInputBatch,
   applyLandingHookFix
-} from '../ink-engine/preprocess.js';
-import { createLiveFilter } from '../ink-engine/live-filter.js';
+} from './filters/preprocess.js';
+import { createLiveFilter } from './filters/live-filter.js';
 import { getHoldMoveTolerancePx } from './shapes/line-snap.js';
 import { shouldSuspendPredictionForLazyString } from './filters/live-stabilizer.js';
 import {

@@ -12,7 +12,7 @@ import {
   beginViewportLivePageTransform,
   endViewportLivePageTransform
 } from '../render/canvas-overlay.js';
-import { invalidateTilesForStroke } from '../ink-engine/tile-cache.js';
+import { invalidateTilesForStroke } from '../render/tiles/tile-cache.js';
 import { querySpatialIndicesForRect, invalidateSpatialIndex } from '../ink-engine/spatial-index.js';
 import { getRawStrokeBBox, invalidateStrokeBBox, mergeDirtyBBox } from '../render/stroke-geometry.js';
 import { pushHistory } from '../history/history.js';

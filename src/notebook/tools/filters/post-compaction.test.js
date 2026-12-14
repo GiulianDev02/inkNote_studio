@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { compactStrokePointsPostWrite } from './post-compaction.js';
 import { shouldCompactPostStroke } from './post-filter.js';
 
-describe('ink-engine/post-compaction: collinear & attribute-aware reduction', () => {
+describe('tools/filters/post-compaction: collinear & attribute-aware reduction', () => {
   it('compacts long high-frequency collinear straight segments while bounding max chord span', () => {
     const pts = [];
     for (let i = 0; i <= 60; i++) {

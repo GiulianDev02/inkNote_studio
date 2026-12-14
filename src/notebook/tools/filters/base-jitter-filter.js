@@ -1,5 +1,5 @@
 /**
- * @module notebook/ink-engine/base-jitter-filter
+ * @module notebook/tools/filters/base-jitter-filter
  *
  * STAGE 2.5 — Filtro base anti-jitter sub-pixel (pre-live, zero lookahead):
  *   - Si applica tra Stage 2 (`preprocess` / dedup / centroide) e Stage 3 (`live-stabilizer`
@@ -12,8 +12,8 @@
  *     protezione geometrica per gli spigoli netti (`L`, `V`, `4`, `7`).
  */
 
-import { clamp, clamp01 } from '../../shared/core/helpers.js';
-import { getDeviceProfile, resolveRelativePhysicalDensity } from '../platform/profiles/index.js';
+import { clamp, clamp01 } from '../../../shared/core/helpers.js';
+import { getDeviceProfile, resolveRelativePhysicalDensity } from '../../platform/profiles/index.js';
 
 export const DEFAULT_BASE_JITTER_STRENGTH = 50;
 

@@ -29,7 +29,7 @@ function makeSlowDiagSawtooth(count = 28, step = 1.15, amp = 1.05, pointerType =
   return pts;
 }
 
-describe('ink-engine/diagonal-wobble-filter: independent hybrid MPP anti-wobble', () => {
+describe('tools/filters/diagonal-wobble-filter: independent hybrid MPP anti-wobble', () => {
   it('normalizes strength defaults and bounds cleanly', () => {
     assert.equal(DEFAULT_DIAGONAL_WOBBLE_STRENGTH, 65);
     assert.equal(normalizeDiagonalWobbleStrength(undefined), 65);
@@ -149,4 +149,3 @@ describe('ink-engine/diagonal-wobble-filter: independent hybrid MPP anti-wobble'
     assert.equal(followUp.length, 25);
   });
 });
-

@@ -16,7 +16,7 @@ import {
 } from '../render/stroke-renderer.js';
 import { buildContinuousInkRibbonGeometry } from '../render/ink-ribbon.js';
 import { computeCumulativeOverlapPasses } from '../render/overlap-passes.js';
-import { getInkPipelineConfig } from '../ink-engine/pipeline-config.js';
+import { getInkPipelineConfig } from '../tools/filters/pipeline-config.js';
 import { resolveStrokeCurveOpts } from '../render/stroke-geometry.js';
 
 function _fmt(n) {

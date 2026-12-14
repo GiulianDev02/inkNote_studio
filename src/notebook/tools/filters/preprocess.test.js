@@ -7,10 +7,10 @@ import {
   applyLandingHookFix,
   copyRawAnchorPoint
 } from './preprocess.js';
-import { desktopProfile } from '../platform/profiles/desktop.js';
-import { iosProfile } from '../platform/profiles/ios.js';
+import { desktopProfile } from '../../platform/profiles/desktop.js';
+import { iosProfile } from '../../platform/profiles/ios.js';
 
-describe('ink-engine/preprocess: Stage 2 dedup, zoom decoupling, centroid merge & landing fix', () => {
+describe('tools/filters/preprocess: Stage 2 dedup, zoom decoupling, centroid merge & landing fix', () => {
   it('keeps dedup threshold screen-uniform across zoom by default (decoupleZoom=true) while supporting sheet-locked mode', () => {
     const baseAt1 = resolvePreprocessDedupThreshold(desktopProfile, null, { scale: 1.0, decoupleZoom: true, enableDedup: true });
     const uniformZoomIn = resolvePreprocessDedupThreshold(desktopProfile, null, { scale: 3.0, decoupleZoom: true, enableDedup: true });

@@ -1,5 +1,5 @@
 /**
- * @module features/render/live-overlay-filter
+ * @module notebook/tools/filters/live-overlay-filter
  *
  * Micro-filtro visivo non distruttivo (zero lookahead, zero allocazioni live)
  * applicato SOLO sulla vista temporanea passata al rebase dell'overlay durante
@@ -11,8 +11,8 @@
  * sull'estremità sotto la punta né alterare spigoli netti o forme.
  */
 
-import { clamp, clamp01 } from '../../shared/core/helpers.js';
-import { resolveRelativePhysicalDensity, resolveProfileFamily } from '../platform/profiles/index.js';
+import { clamp, clamp01 } from '../../../shared/core/helpers.js';
+import { resolveRelativePhysicalDensity, resolveProfileFamily } from '../../platform/profiles/index.js';
 
 const _overlayPool = [];
 const _overlayView = [];

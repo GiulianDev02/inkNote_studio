@@ -1,12 +1,12 @@
 /**
- * @module notebook/ink-engine/tile-math
+ * @module notebook/render/tiles/tile-math
  *
  * Logica pura (zero DOM) per la griglia di tile logiche 256×256 in coordinate
  * pagina A4 (794×1123), calcolo DPR adattivo a zoom e performance tier,
  * ordinamento dal centro del viewport e prefetch 1-tile di adiacenza.
  */
 
-import { PAGE_WIDTH, PAGE_HEIGHT } from '../render/canvas-helpers.js';
+import { PAGE_WIDTH, PAGE_HEIGHT } from '../canvas-helpers.js';
 
 export const TILE_SIZE = 256;
 

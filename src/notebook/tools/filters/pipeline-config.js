@@ -1,12 +1,12 @@
 /**
- * @module notebook/ink-engine/pipeline-config
+ * @module notebook/tools/filters/pipeline-config
  *
  * Configurazione centralizzata a 4 stadi della pipeline di scrittura, con flag
  * booleani indipendenti per abilitare/disabilitare manualmente ogni singolo modulo
  * durante test A/B o diagnostica.
  */
 
-import { state } from '../../shared/core/state.js';
+import { state } from '../../../shared/core/state.js';
 
 export const DEFAULT_INK_PIPELINE_CONFIG = Object.freeze({
   // Stage 2: Pre-processing

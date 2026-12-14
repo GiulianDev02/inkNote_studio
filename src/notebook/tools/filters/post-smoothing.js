@@ -21,7 +21,7 @@ import {
   applyDiagonalWobblePostFilter,
   DEFAULT_DIAGONAL_WOBBLE_STRENGTH,
   normalizeDiagonalWobbleStrength
-} from '../../ink-engine/diagonal-wobble-filter.js';
+} from './diagonal-wobble-filter.js';
 
 export const SMOOTHING_ALGORITHMS = Object.freeze(['auto', 'hybrid', 'polynomial']);
 export const DEFAULT_SMOOTHING_ALGORITHM = 'auto';

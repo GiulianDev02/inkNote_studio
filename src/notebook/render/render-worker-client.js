@@ -14,8 +14,7 @@ import {
   getDeviceProfile,
   getPenCapabilities,
   getStartupDevicePerfTier,
-  getTierPipelineConfig,
-  resolveRelativePhysicalDensity
+  getTierPipelineConfig
 } from '../platform/profiles/index.js';
 import { isPaperDark, PAGE_WIDTH, PAGE_HEIGHT } from './canvas-helpers.js';
 import {
@@ -25,34 +24,25 @@ import {
   canvasSurfaceToWebpBlob,
   THUMBNAIL_WEBP_QUALITY
 } from './canvas-factory.js';
-import { planVisibleTiles, resolveTileLodBand } from '../ink-engine/tile-math.js';
+import { planVisibleTiles, resolveTileLodBand } from './tiles/tile-math.js';
 import {
   ensurePageTileMeta,
   getTileRevisionTokens,
   installCachedTile,
   shouldRenderTileInWorker
-} from '../ink-engine/tile-cache.js';
+} from './tiles/tile-cache.js';
 import {
   getPageOverviewTargetDpr,
   shouldRenderPageOverviewInWorker,
   installCachedPageOverview
-} from '../ink-engine/page-overview-cache.js';
-import { collectTileStrokes, encodeTileBatchStrokes } from '../ink-engine/tile-renderer.js';
+} from './tiles/page-overview-cache.js';
+import { collectTileStrokes, encodeTileBatchStrokes } from './tiles/tile-renderer.js';
 import {
-  normalizeSmoothingAlgorithm,
   DEFAULT_SMOOTHING_ALGORITHM,
-  DEFAULT_LEGACY_SMOOTHING_STRENGTH,
-  hasSlowDesktopPenDiagonal
+  DEFAULT_LEGACY_SMOOTHING_STRENGTH
 } from '../tools/filters/post-smoothing.js';
-import {
-  isRecognitionWorkerAvailable,
-  smoothStrokeInFastWorker
-} from '../tools/shapes/recognition-worker-client.js';
-import {
-  DEFAULT_DIAGONAL_WOBBLE_STRENGTH,
-  normalizeDiagonalWobbleStrength
-} from '../ink-engine/diagonal-wobble-filter.js';
-import { getInkPipelineConfig } from '../ink-engine/pipeline-config.js';
+import { DEFAULT_DIAGONAL_WOBBLE_STRENGTH } from '../tools/filters/diagonal-wobble-filter.js';
+import { getInkPipelineConfig } from '../tools/filters/pipeline-config.js';
 import { paintLibraryThumbnailOntoSurface } from '../../library/library-thumbnail-core.js';
 import {
   getTilePrewarmBatchSize,
@@ -66,10 +56,6 @@ import {
 } from './render-worker-queue.js';
 
 export { getTilePrewarmBatchSize };
-
-function _getStrokeSmoothness(stroke, fallback = 0) {
-  return (stroke && Number.isFinite(stroke.smoothing)) ? stroke.smoothing : fallback;
-}
 
 // Micro-batch adattivi al tier hardware: pausa di scrittura snella (220ms) per
 // riprendere rapidamente appena l'utente solleva la stilo.
@@ -183,10 +169,6 @@ function _getWorker(requireOffscreen = true) {
   }
 }
 
-export function isSmoothWorkerAvailable() {
-  return isRecognitionWorkerAvailable() || (!_workerFailed && !_isWorkerInRetryBackoff() && typeof Worker !== 'undefined');
-}
-
 export function isTileWorkerAvailable() {
   return isWorkerOffscreenSupported() && !_workerFailed && !_isWorkerInRetryBackoff() && typeof Worker !== 'undefined';
 }
@@ -239,116 +221,6 @@ function _getRenderContextSnapshot() {
     caps,
     perfTier: caps?.perfTier || 'balanced'
   };
-}
-
-/**
- * Prepara il payload serializzabile (con eventuale `cacheKey`) per lo smoothing post-tratto
- * off-thread, o ritorna `null` se lo smoothing/diag-wobble non è applicabile.
- */
-export function buildPostSmoothWorkerPayload(stroke, renderContext = null) {
-  const pts = stroke?.points;
-  if (!Array.isArray(pts) || pts.length < 4 || stroke?.postBaked === true) return null;
-  const smoothness = _getStrokeSmoothness(stroke, state.smoothing);
-  const captureScale = (Number.isFinite(stroke.captureScale) && stroke.captureScale > 0)
-    ? stroke.captureScale
-    : 1.0;
-
-  const ctxSnap = renderContext || _getRenderContextSnapshot();
-  const enableZoomOutPostSmoothing = ctxSnap.inkPipeline
-    ? ctxSnap.inkPipeline.enableZoomOutPostSmoothing !== false
-    : true;
-  const hasZoomOutCapture = enableZoomOutPostSmoothing && !stroke.isShape && captureScale < 0.90;
-  const platform = ctxSnap.platformFamily || 'desktop';
-  const algo = normalizeSmoothingAlgorithm(
-    stroke.smoothingAlgorithm || ctxSnap.defaultSmoothingAlgorithm || DEFAULT_SMOOTHING_ALGORITHM
-  );
-  const enableDiagonalWobbleFilter = ctxSnap.inkPipeline
-    ? ctxSnap.inkPipeline.enableDiagonalWobbleFilter !== false
-    : true;
-  const diagonalWobbleStrength = normalizeDiagonalWobbleStrength(
-    ctxSnap.diagonalWobbleStrength !== undefined
-      ? ctxSnap.diagonalWobbleStrength
-      : state.settings?.diagonalWobbleStrength
-  );
-  const physicalDensityRatio = ctxSnap.physicalDensityRatio ?? null;
-  const needsZeroDiagWobble = !(smoothness > 0.005) &&
-    !hasZoomOutCapture &&
-    !stroke.isShape &&
-    stroke.tool !== 'highlighter' &&
-    (!stroke.style || stroke.style === 'solid') &&
-    enableDiagonalWobbleFilter &&
-    diagonalWobbleStrength > 0 &&
-    hasSlowDesktopPenDiagonal(pts, platform, {
-      enableDiagonalWobbleFilter: true,
-      diagonalWobbleStrength,
-      physicalDensityRatio,
-      captureScale
-    });
-
-  if (!(smoothness > 0.005) && !hasZoomOutCapture && !needsZeroDiagWobble) return null;
-
-  const relPhys = resolveRelativePhysicalDensity(platform, physicalDensityRatio);
-  const dwTag = !enableDiagonalWobbleFilter
-    ? '|dw0'
-    : (diagonalWobbleStrength !== DEFAULT_DIAGONAL_WOBBLE_STRENGTH ? `|dws${diagonalWobbleStrength}` : '');
-  const zoTag = enableZoomOutPostSmoothing ? '' : '|zo0';
-  const prPct = Math.round(relPhys * 100);
-  const prTag = prPct !== 100 ? `|pr${prPct}` : '';
-  const cacheKey = `${pts.length}|${Math.round(smoothness * 100)}|${algo}|${platform}|${Math.round(captureScale * 100)}${dwTag}${zoTag}${prTag}`;
-
-  const serializedPts = new Array(pts.length);
-  for (let i = 0; i < pts.length; i++) {
-    const p = pts[i];
-    serializedPts[i] = {
-      x: p.x,
-      y: p.y,
-      pressure: p.pressure != null ? p.pressure : 0.5,
-      tiltX: p.tiltX || 0,
-      tiltY: p.tiltY || 0,
-      speed: p.speed || 0,
-      pointerType: p.pointerType || 'pen',
-      timeStamp: p.timeStamp || 0
-    };
-  }
-
-  return {
-    cacheKey,
-    smoothPayload: {
-      points: serializedPts,
-      smoothness,
-      algorithm: algo,
-      platform,
-      captureScale,
-      enableDiagonalWobbleFilter,
-      diagonalWobbleStrength,
-      enableZoomOutPostSmoothing,
-      physicalDensityRatio
-    }
-  };
-}
-
-/**
- * Calcola in background nel Web Worker i punti smussati post-tratto
- * (Ibrido Bézier, Gaussiana OneNote o Polinomio di Chebyshev) senza bloccare il main thread.
- */
-export async function schedulePostSmoothStrokeInWorker(stroke, renderContext = null) {
-  const built = buildPostSmoothWorkerPayload(stroke, renderContext);
-  if (!built) return null;
-  const { cacheKey, smoothPayload } = built;
-
-  try {
-    let points = null;
-    if (isRecognitionWorkerAvailable()) {
-      points = await smoothStrokeInFastWorker(smoothPayload);
-    }
-    if (!Array.isArray(points)) {
-      points = await _callWorker('smoothStroke', smoothPayload, false);
-    }
-    if (!Array.isArray(points)) return null;
-    return { cacheKey, points };
-  } catch {
-    return null;
-  }
 }
 
 /**

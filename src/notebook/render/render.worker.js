@@ -7,13 +7,9 @@
  *   - Miniature Pagina 1 per la libreria
  */
 
-import { renderTileLayersToSurfaces, decodeTileBatchStrokes } from '../ink-engine/tile-renderer.js';
-import {
-  computePostSmoothedPoints,
-  normalizeSmoothingAlgorithm,
-  releasePostSmoothingScratch
-} from '../tools/filters/post-smoothing.js';
-import { releaseDiagonalWobbleScratch } from '../ink-engine/diagonal-wobble-filter.js';
+import { renderTileLayersToSurfaces, decodeTileBatchStrokes } from './tiles/tile-renderer.js';
+import { releasePostSmoothingScratch } from '../tools/filters/post-smoothing.js';
+import { releaseDiagonalWobbleScratch } from '../tools/filters/diagonal-wobble-filter.js';
 import {
   releaseCanvasSurface,
   canvasSurfaceToWebpBlob,
@@ -100,33 +96,6 @@ self.onmessage = async (e) => {
     if (type === 'releaseScratch') {
       _releaseWorkerScratchSurfaces();
       if (id != null) self.postMessage({ id, ok: true, result: true });
-      return;
-    }
-
-    if (type === 'smoothStroke') {
-      const {
-        points = [],
-        smoothness = 0,
-        algorithm = 'auto',
-        platform = 'desktop',
-        captureScale = 1.0,
-        enableDiagonalWobbleFilter = true,
-        diagonalWobbleStrength = 65,
-        enableZoomOutPostSmoothing = true,
-        physicalDensityRatio = null
-      } = e.data;
-      const algo = normalizeSmoothingAlgorithm(algorithm);
-      const result = computePostSmoothedPoints(points, {
-        smoothness,
-        algorithm: algo,
-        platform,
-        captureScale,
-        enableDiagonalWobbleFilter,
-        diagonalWobbleStrength,
-        enableZoomOutPostSmoothing,
-        physicalDensityRatio
-      });
-      self.postMessage({ id, ok: true, result });
       return;
     }
 

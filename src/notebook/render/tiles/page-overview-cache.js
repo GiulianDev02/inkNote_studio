@@ -1,5 +1,5 @@
 /**
- * @module notebook/ink-engine/page-overview-cache
+ * @module notebook/render/tiles/page-overview-cache
  *
  * Cache LRU a singolo bitmap per pagina (~0.42×–0.55× DPR) in stile OneNote:
  *   - Fornisce un'anteprima immediata a zoom ridotti (< 70%) e durante scrolling/momentum
@@ -9,10 +9,10 @@
  *   - Supporta lo stamp incrementale in O(1) di un singolo tratto sopra `inkBitmap`.
  */
 
-import { PAGE_WIDTH, PAGE_HEIGHT } from '../render/canvas-helpers.js';
-import { createCanvasSurface, releaseCanvasSurface } from '../render/canvas-factory.js';
-import { renderFullStroke } from '../render/stroke-renderer.js';
-import { DEFAULT_SMOOTHING_ALGORITHM } from '../tools/filters/post-smoothing.js';
+import { PAGE_WIDTH, PAGE_HEIGHT } from '../canvas-helpers.js';
+import { createCanvasSurface, releaseCanvasSurface } from '../canvas-factory.js';
+import { renderFullStroke } from '../stroke-renderer.js';
+import { DEFAULT_SMOOTHING_ALGORITHM } from '../../tools/filters/post-smoothing.js';
 import { ensurePageTileMeta } from './tile-cache.js';
 
 const OVERVIEW_BUDGETS = Object.freeze({

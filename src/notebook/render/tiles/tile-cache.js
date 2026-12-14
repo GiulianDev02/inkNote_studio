@@ -1,15 +1,15 @@
 /**
- * @module notebook/ink-engine/tile-cache
+ * @module notebook/render/tiles/tile-cache
  *
  * Cache LRU a tile logiche 256×256 con budget VRAM adattivo al `perfTier`,
  * tracciamento chirurgico delle revisioni per singola tile e smaltimento sicuro
  * di `ImageBitmap` / `<canvas>` alla rimozione o evacuazione.
  */
 
-import { getRawStrokeBBox, setNonEnumerable } from '../render/stroke-geometry.js';
-import { PAGE_WIDTH, PAGE_HEIGHT, getStrokeBaseSize } from '../render/canvas-helpers.js';
-import { createCanvasSurface, releaseCanvasSurface } from '../render/canvas-factory.js';
-import { getTierPipelineConfig } from '../platform/profiles/capabilities.js';
+import { getRawStrokeBBox, setNonEnumerable } from '../stroke-geometry.js';
+import { PAGE_WIDTH, PAGE_HEIGHT, getStrokeBaseSize } from '../canvas-helpers.js';
+import { createCanvasSurface, releaseCanvasSurface } from '../canvas-factory.js';
+import { getTierPipelineConfig } from '../../platform/profiles/capabilities.js';
 import {
   TILE_SIZE,
   TILE_LOD_BANDS,

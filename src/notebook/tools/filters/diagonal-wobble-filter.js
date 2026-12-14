@@ -1,5 +1,5 @@
 /**
- * @module notebook/ink-engine/diagonal-wobble-filter
+ * @module notebook/tools/filters/diagonal-wobble-filter
  *
  * Filtro ibrido indipendente anti-ondulazione diagonale (Surface / MPP / N-trig):
  *   - Completamente disaccoppiato dallo slider di stabilizzazione live (One Euro)
@@ -14,8 +14,8 @@
  *     eseguita PRIMA della classificazione e del fitting Bézier/Chebyshev dello Stage 4.
  */
 
-import { clamp, clamp01 } from '../../shared/core/helpers.js';
-import { getDeviceProfile, resolveRelativePhysicalDensity } from '../platform/profiles/index.js';
+import { clamp, clamp01 } from '../../../shared/core/helpers.js';
+import { getDeviceProfile, resolveRelativePhysicalDensity } from '../../platform/profiles/index.js';
 
 export const DEFAULT_DIAGONAL_WOBBLE_STRENGTH = 65;
 

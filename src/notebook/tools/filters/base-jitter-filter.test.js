@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 
 import { createBaseJitterFilter } from './base-jitter-filter.js';
 
-describe('ink-engine/base-jitter-filter: Stage 2.5 pre-live micro-jitter attenuation', () => {
+describe('tools/filters/base-jitter-filter: Stage 2.5 pre-live micro-jitter attenuation', () => {
   it('suppresses sub-pixel digitizer tremor while capping displacement <= 0.45 screen px', () => {
     const p0 = { x: 100, y: 100, pressure: 0.5, tiltX: 0, tiltY: 0, pointerType: 'pen', timeStamp: 1000 };
     const filter = createBaseJitterFilter(p0, { platform: 'desktop', physicalDensityRatio: 1.16 });

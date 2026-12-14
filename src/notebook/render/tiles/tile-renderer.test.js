@@ -8,9 +8,9 @@ import {
   decodeTileBatchStrokes,
   renderTileTransientOntoContext
 } from './tile-renderer.js';
-import { releaseHighlighterLayerSurface } from '../render/highlighter-layer.js';
-import { packStroke } from '../../shared/persistence/serialization.js';
-import { setNonEnumerable } from '../render/stroke-geometry.js';
+import { releaseHighlighterLayerSurface } from '../highlighter-layer.js';
+import { packStroke } from '../../../shared/persistence/serialization.js';
+import { setNonEnumerable } from '../stroke-geometry.js';
 
 describe('tile-renderer transferable Float32Array batch encoding', () => {
   it('round-trips strokes, pointer types, epoch timestamps, metadata, and _postSmoothCache identically to serializeStrokeForRenderWorker', () => {

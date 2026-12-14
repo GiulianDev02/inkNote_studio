@@ -8,8 +8,8 @@ import {
   installCachedTile,
   getCachedTile,
   clearTileCache
-} from '../ink-engine/tile-cache.js';
-import { getTileBounds } from '../ink-engine/tile-math.js';
+} from './tiles/tile-cache.js';
+import { getTileBounds } from './tiles/tile-math.js';
 import {
   redrawPageCanvas,
   renderTilesTransientOntoContext,

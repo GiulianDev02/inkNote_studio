@@ -20,7 +20,7 @@ import { viewportCompositor } from '../../editor/viewport-compositor.js';
 import { clearOverlay } from '../../render/canvas-overlay.js';
 import { getPageSurfaceElement } from '../pointer-utils.js';
 import { renderPendingShapeOnOverlay, syncShapePreviewLiveCallback } from './shape-preview.js';
-import { invalidateTilesForStroke } from '../../ink-engine/tile-cache.js';
+import { invalidateTilesForStroke } from '../../render/tiles/tile-cache.js';
 import { invalidateSpatialIndex } from '../../ink-engine/spatial-index.js';
 import {
   getRawStrokeBBox,

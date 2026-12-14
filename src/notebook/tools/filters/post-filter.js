@@ -1,9 +1,9 @@
 /**
- * @module notebook/ink-engine/post-filter
+ * @module notebook/tools/filters/post-filter
  *
  * STAGE 4 — Post-Writing Smoothing (post-`pointerup` non distruttivo):
- *   - Orchestrazione dell'ammissibilità e del calcolo asincrono di `_postSmoothCache`
- *   - Separato dallo Stage 3 live: i punti grezzi in `stroke.points` restano intatti 1:1
+ *   - Orchestrazione dell'ammissibilità e consolidamento (`postBaked`)
+ *   - Separato dallo Stage 3 live: i punti grezzi restano intatti 1:1 fino al commit finale
  */
 
 import {
@@ -17,7 +17,7 @@ import {
   fitPolynomialStroke,
   computePostSmoothedPoints,
   getPostSmoothedStrokePoints
-} from '../tools/filters/post-smoothing.js';
+} from './post-smoothing.js';
 import {
   DEFAULT_DIAGONAL_WOBBLE_STRENGTH,
   normalizeDiagonalWobbleStrength

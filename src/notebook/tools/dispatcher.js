@@ -71,7 +71,7 @@ import {
 import {
   setRenderWorkerDrawingPaused
 } from '../render/render-worker-client.js';
-import { getInkPipelineConfig } from '../ink-engine/pipeline-config.js';
+import { getInkPipelineConfig } from './filters/pipeline-config.js';
 import { recordPenHoverSample, clearHoverBuffer } from '../ink-engine/hover-buffer.js';
 
 const LASSO_LONG_PRESS_PASTE_MS = 480;
