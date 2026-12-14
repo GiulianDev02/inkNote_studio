@@ -1,14 +1,15 @@
 /**
  * @module features/render/pencil-grain
  *
- * Motore di resa grafite realistica stile Apple Notes / matita HB su carta ruvida:
+ * Motore di resa grafite / pastello su carta ruvida:
  *   - Tile di grana carta secca toroidale (seamless 192×192 scalata 0.5× in pagina)
- *     con ~35-40% di valli a trasparenza reale (alpha = 0) per spezzare naturalmente i bordi.
+ *     con micro-pori calibrati per restare ben leggibile anche a pressione leggera,
+ *     aumentando la compattezza al crescere della pressione.
  *   - Profilo esterno micro-irregolare deterministico lungo la spina (senza particelle
  *     staccate né auto-intersezioni) combinato a 3 fasce concentriche zero-GC:
- *     1. Velo poroso esterno (1.16×) che cattura solo le creste della carta sui bordi;
- *     2. Corpo granuloso principale (0.84×) con valli e micro-pori a vista;
- *     3. Nucleo centrale (0.48×) per nitidezza a penna dritta, sfumato sul tilt per ombreggiare.
+ *     1. Velo poroso esterno (1.10×) che ammorbidisce i bordi lungo la trama della carta;
+ *     2. Corpo granuloso principale (0.94×) pieno e leggibile effetto pastello;
+ *     3. Nucleo centrale (0.58×) per nitidezza a penna dritta, sfumato sul tilt per ombreggiare.
  */
 
 import {
@@ -30,19 +31,19 @@ const MAIN_SCRATCH_IDLE_MS = 45000;
 export const GRAPHITE_TILE_SIZE = 192;
 export const GRAPHITE_DENSITY_TIERS = 4;
 const GRAPHITE_TILE_CACHE_MAX = 24;
-const GRAPHITE_SKIRT_OUTSET = 1.16;
-const GRAPHITE_BODY_INSET = 0.84;
-const GRAPHITE_CORE_INSET = 0.48;
-const GRAPHITE_HEART_INSET = 0.32;
+const GRAPHITE_SKIRT_OUTSET = 1.10;
+const GRAPHITE_BODY_INSET = 0.94;
+const GRAPHITE_CORE_INSET = 0.58;
+const GRAPHITE_HEART_INSET = 0.36;
 
 // Soglie progressive dry-media sulla stessa altezza carta (monotonicamente decrescenti):
-// a pressione leggera tocca solo le creste più alte (~37% pori aperti),
-// premendo forte la grafite riempie le valli del foglio fino alla quasi totale saturazione.
+// a pressione leggera mantiene un velo pastello anche nelle valli (zero buchi vuoti lungo il tratto)
+// con forte contrasto di grana tra creste e avvallamenti, saturando progressivamente con la pressione.
 const GRAPHITE_TIER_CURVES = [
-  { cutLow: 0.455, span: 0.25 }, // Tier 0: sfiorato / leggero (creste rade)
-  { cutLow: 0.385, span: 0.30 }, // Tier 1: medio-leggero (grana HB equilibrata)
-  { cutLow: 0.305, span: 0.34 }, // Tier 2: medio-forte (riempimento fianchi)
-  { cutLow: 0.200, span: 0.34 }  // Tier 3: forte / calcato (valli compatte)
+  { cutLow: 0.32, span: 0.34, valleyFloor: 0.20, ceiling: 0.94 }, // Tier 0: sfiorato / leggero (grana pastello evidente ma continua)
+  { cutLow: 0.25, span: 0.35, valleyFloor: 0.34, ceiling: 0.97 }, // Tier 1: medio-leggero (grana equilibrata)
+  { cutLow: 0.18, span: 0.36, valleyFloor: 0.52, ceiling: 1.00 }, // Tier 2: medio-forte (riempimento pastello)
+  { cutLow: 0.10, span: 0.36, valleyFloor: 0.74, ceiling: 1.00 }  // Tier 3: forte / calcato (pastello intenso con micro-grana)
 ];
 
 const _pencilPtB = { x: 0, y: 0 };
@@ -193,16 +194,16 @@ function _getPaperHeightField() {
 
   for (let y = 0; y < size; y++) {
     for (let x = 0; x < size; x++) {
-      // Grana carta secca toroidale (100% seamless su 192×192, scalata 0.5× in pagina)
-      const macro = _periodicValueNoise(x, y, size, 16, 0x243F6A88);
-      const tooth = _periodicValueNoise(x, y, size, 6, 0x85A308D3);
-      const fiber = _periodicValueNoise(x, y, size, 3, 0x13198A2E);
+      // Grana carta pastello toroidale (100% seamless su 192×192, scalata 0.32× in pagina)
+      const macro = _periodicValueNoise(x, y, size, 12, 0x243F6A88);
+      const tooth = _periodicValueNoise(x, y, size, 4, 0x85A308D3);
+      const fiber = _periodicValueNoise(x, y, size, 2, 0x13198A2E);
       const grit  = _periodicHash(x, y, size, 0x5BF03635);
       const weave = 0.5
         + 0.25 * Math.sin(twoPiOverSize * (32 * x + 16 * y))
         + 0.25 * Math.cos(twoPiOverSize * (16 * x - 32 * y));
 
-      field[y * size + x] = macro * 0.07 + tooth * 0.37 + fiber * 0.32 + grit * 0.16 + weave * 0.08;
+      field[y * size + x] = macro * 0.12 + tooth * 0.44 + fiber * 0.30 + grit * 0.08 + weave * 0.06;
     }
   }
   _paperHeightField = field;
@@ -232,6 +233,8 @@ function _getGraphiteTileEntry(hexColor, tier = 1) {
   const curve = GRAPHITE_TIER_CURVES[safeTier];
   const cutLow = curve.cutLow;
   const invSpan = 1 / curve.span;
+  const valleyFloor = curve.valleyFloor;
+  const ceilingSpan = curve.ceiling - valleyFloor;
   const img = gctx.createImageData(size, size);
   const data = img.data;
   const totalPx = size * size;
@@ -240,7 +243,8 @@ function _getGraphiteTileEntry(hexColor, tier = 1) {
     let t = (field[p] - cutLow) * invSpan;
     if (t < 0) t = 0;
     else if (t > 1) t = 1;
-    const peak = t * t * (3 - 2 * t);
+    const s = t * t * (3 - 2 * t);
+    const peak = valleyFloor + ceilingSpan * s;
 
     const idx = p * 4;
     data[idx] = rgb.r;
@@ -303,7 +307,7 @@ function _graphitePatternFor(ctx, resolvedColor, tier = 1) {
     if (pattern) {
       const MatrixCtor = typeof globalThis !== 'undefined' ? globalThis.DOMMatrix : null;
       if (typeof pattern.setTransform === 'function' && typeof MatrixCtor === 'function') {
-        pattern.setTransform(new MatrixCtor().scale(0.5, 0.5));
+        pattern.setTransform(new MatrixCtor().scale(0.38, 0.38));
       }
       if (!perCtx) {
         perCtx = new Map();
@@ -327,17 +331,17 @@ export function computePencilLayerAlphas(pressure, tilt = 0, hasPattern = true) 
   const rawT = Number.isFinite(tilt) ? tilt : 0;
   const t = rawT < 0 ? 0 : (rawT > 1 ? 1 : rawT);
 
-  const tone = Math.pow(p, 0.78);
-  const skirt = hasPattern ? (0.17 + tone * 0.31) : (0.10 + tone * 0.28);
-  const outer = hasPattern ? (0.30 + tone * 0.58) : (0.26 + tone * 0.64);
+  const tone = Math.pow(p, 0.72);
+  const skirt = hasPattern ? (0.25 + tone * 0.19) : (0.14 + tone * 0.24);
+  const outer = hasPattern ? (0.54 + tone * 0.40) : (0.38 + tone * 0.56);
 
   const tiltFade = Math.max(0, 1 - t * 1.25);
-  const coreTone = Math.pow(p, 0.72);
-  const core = (hasPattern ? (0.20 + coreTone * 0.58) : (0.16 + coreTone * 0.54)) * tiltFade;
+  const coreTone = Math.pow(p, 0.68);
+  const core = (hasPattern ? (0.36 + coreTone * 0.48) : (0.24 + coreTone * 0.52)) * tiltFade;
 
   const heartPressure = p > 0.72 ? (p - 0.72) / 0.28 : 0;
   const heartTilt = t < 0.45 ? (1 - t / 0.45) : 0;
-  const heart = hasPattern ? (heartPressure * heartTilt * 0.16) : 0;
+  const heart = hasPattern ? (heartPressure * heartTilt * 0.18) : 0;
 
   return { skirt, outer, core, heart };
 }
@@ -440,7 +444,7 @@ function _computePContour(m, minWidthFloor = 0.8, joinDirX = 0, joinDirY = 0, ou
 
     // Micro-irregolarità organica asimmetrica sui due bordi (deterministica su (sx, sy)):
     // spezza la rettilineità vettoriale sull'inviluppo più esterno prima di collassare eventuali anelli.
-    const toothAmp = Math.min(0.22, 0.14 + Math.min(0.08, _pSpineT[i] * 0.08));
+    const toothAmp = Math.min(0.14, 0.08 + Math.min(0.06, _pSpineT[i] * 0.06));
     const hwL = hw * (1 + _paperEdgeTooth(sx, sy, 0.7) * toothAmp);
     const hwR = hw * (1 + _paperEdgeTooth(sx, sy, 4.1) * toothAmp);
 
@@ -1003,7 +1007,7 @@ export function renderPencilDot(ctx, pt, w, resolvedColor, opacity, _seed, width
   const hasPattern = Boolean(pattern);
   const tilt = (!pt.tiltX && !pt.tiltY) ? 0 : computeTiltNorm(pt);
   const alphas = computePencilLayerAlphas(p, tilt, hasPattern);
-  const r = Math.max(w * 0.5, 0.75 * ws);
+  const r = Math.max(w * 0.5, 0.85 * ws);
 
   ctx.fillStyle = pattern || resolvedColor;
   ctx.globalAlpha = opacity * alphas.skirt;
@@ -1126,7 +1130,7 @@ export function renderPencilIncrementalSegment(ctx, stroke, pts, batchWidths, fi
   _fillPressureModulatedPencilRibbon(
     ctx,
     m,
-    0.8 * ws,
+    1.15 * ws,
     hasPattern,
     resolvedColor,
     opacity,
@@ -1161,7 +1165,7 @@ export function renderPencilGraphiteStroke(ctx, stroke, pts, widths, smoothness,
   _fillPressureModulatedPencilRibbon(
     ctx,
     m,
-    0.8 * ws,
+    1.15 * ws,
     hasPattern,
     resolvedColor,
     opacity,
@@ -1197,6 +1201,6 @@ export function renderPencilPreviewStroke(ctx, pts, widths, resolvedColor, opaci
   ctx.globalCompositeOperation = 'source-over';
   const probeP = pts[0]?.pressure != null ? pts[0].pressure : 0.5;
   const hasPattern = Boolean(ctx && typeof ctx.createPattern === 'function' && _graphitePatternFor(ctx, resolvedColor, resolvePencilGrainTier(probeP)));
-  _fillPressureModulatedPencilRibbon(ctx, n, 0.8, hasPattern, resolvedColor, opacity, true, Boolean(opts && opts.cumulativeOverlap));
+  _fillPressureModulatedPencilRibbon(ctx, n, 1.15, hasPattern, resolvedColor, opacity, true, Boolean(opts && opts.cumulativeOverlap));
   ctx.restore();
 }

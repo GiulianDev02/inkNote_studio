@@ -6,6 +6,7 @@ import {
   renderPencilGraphiteStroke,
   releasePencilGrainCaches,
   resolvePencilGrainTier,
+  computePencilLayerAlphas,
   GRAPHITE_TILE_SIZE
 } from './pencil-grain.js';
 
@@ -135,22 +136,39 @@ describe('pencil-grain bounded LRU cache & explicit cache release', () => {
     const stats = tiles.map((data) => {
       let covered = 0;
       let sumAlpha = 0;
+      let sumSq = 0;
       const total = GRAPHITE_TILE_SIZE * GRAPHITE_TILE_SIZE;
       for (let i = 3; i < data.length; i += 4) {
         const a = data[i];
         if (a > 0) covered++;
         sumAlpha += a;
+        const norm = a / 255;
+        sumSq += norm * norm;
       }
-      return { ratio: covered / total, meanAlpha: sumAlpha / (total * 255) };
+      const meanAlpha = sumAlpha / (total * 255);
+      const stdAlpha = Math.sqrt(Math.max(0, sumSq / total - meanAlpha * meanAlpha));
+      return { ratio: covered / total, meanAlpha, stdAlpha };
     });
 
-    // Light pressure leaves noticeable open paper valleys (~25%+ empty), heavy fills them (~95%+)
-    assert.ok(stats[0].ratio < 0.72, `expected airy light-pressure coverage < 0.72, got ${stats[0].ratio}`);
-    assert.ok(stats[3].ratio > 0.95, `expected dense heavy-pressure coverage > 0.95, got ${stats[3].ratio}`);
+    // Light pressure stays continuous without empty gaps while keeping strong pastel grain contrast
+    assert.ok(stats[0].ratio >= 0.98, `expected continuous light-pressure pastel coverage >= 0.98, got ${stats[0].ratio}`);
+    assert.ok(
+      stats[0].meanAlpha >= 0.54 && stats[0].meanAlpha <= 0.68,
+      `expected light-pressure meanAlpha in [0.54, 0.68], got ${stats[0].meanAlpha}`
+    );
+    assert.ok(stats[0].stdAlpha >= 0.20, `expected tactile pastel grain contrast stdAlpha >= 0.20, got ${stats[0].stdAlpha}`);
+    assert.ok(stats[3].meanAlpha >= 0.95, `expected dense heavy-pressure meanAlpha >= 0.95, got ${stats[3].meanAlpha}`);
     for (let t = 1; t < stats.length; t++) {
-      assert.ok(stats[t].ratio > stats[t - 1].ratio, `tier ${t} coverage must exceed tier ${t - 1}`);
+      assert.ok(stats[t].ratio >= stats[t - 1].ratio, `tier ${t} coverage must not drop below tier ${t - 1}`);
       assert.ok(stats[t].meanAlpha > stats[t - 1].meanAlpha, `tier ${t} meanAlpha must exceed tier ${t - 1}`);
     }
+
+    // Light-pressure pastel strokes stay clearly legible while growing richer with firm pressure
+    const lightAlphas = computePencilLayerAlphas(0.15, 0, true);
+    const heavyAlphas = computePencilLayerAlphas(0.95, 0, true);
+    assert.ok(lightAlphas.outer >= 0.60, `expected light-pressure outer alpha >= 0.60, got ${lightAlphas.outer}`);
+    assert.ok(lightAlphas.core >= 0.45, `expected light-pressure core alpha >= 0.45, got ${lightAlphas.core}`);
+    assert.ok(heavyAlphas.outer > lightAlphas.outer && heavyAlphas.core > lightAlphas.core);
 
     // Pixel-wise monotonic alignment across tiers on identical paper coordinates
     const totalBytes = GRAPHITE_TILE_SIZE * GRAPHITE_TILE_SIZE * 4;

@@ -1,5 +1,8 @@
 # InkNote Studio — Changelog
 
+## v0.7.25 — 2026-12-14
+- **Tratto Matita più pieno effetto pastello e leggibile anche a pressione leggera**: eliminati i vuoti eccessivi nella trama della matita, rendendo il tratto più morbido, continuo e subito visibile anche sfiorando il foglio, mentre aumentando la pressione la grana diventa progressivamente più compatta e intensa.
+
 ## v0.7.24 — 2026-12-14
 - **Densità della grana della Matita sensibile alla pressione**: sfiorando il foglio la grafite segna in modo rado e arioso solo le creste della carta, mentre premendo con forza riempie progressivamente le cavità del foglio diventando più fitta e compatta come una vera matita su carta.
 

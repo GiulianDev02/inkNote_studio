@@ -559,8 +559,8 @@ export function resolveInkWidthContext(tool, baseSize, inkParams = null, out = n
     ctx.curve = curve;
     ctx.effectiveSpeedW = speedWeight > 0 ? Math.min(0.48, speedWeight * 1.45 + 0.08) : 0;
   } else if (tool === 'pencil') {
-    const pencilLight = Math.max(0.28, lightMul * 0.85);
-    const pencilHeavy = Math.max(pencilLight + 0.15, Math.min(2.6, heavyMul * 0.72));
+    const pencilLight = Math.max(0.68, lightMul * 1.05);
+    const pencilHeavy = Math.max(pencilLight + 0.25, Math.min(2.9, heavyMul * 0.82));
     ctx.lightMul = pencilLight;
     ctx.range = pencilHeavy - pencilLight;
     ctx.curve = Math.max(0.65, curve * 0.85);

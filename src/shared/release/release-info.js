@@ -2,15 +2,22 @@
 // NON modificare manualmente: viene rigenerato ad ogni `npm run build`.
 
 export const RELEASE_INFO = Object.freeze({
-  "version": "0.7.24",
-  "builtAt": "2026-12-14T20:38:22.623Z",
+  "version": "0.7.25",
+  "builtAt": "2026-12-14T21:05:09.424Z",
   "date": "2026-12-14",
   "currentNotes": [
-    "**Densità della grana della Matita sensibile alla pressione**: sfiorando il foglio la grafite segna in modo rado e arioso solo le creste della carta, mentre premendo con forza riempie progressivamente le cavità del foglio diventando più fitta e compatta come una vera matita su carta."
+    "**Tratto Matita più pieno effetto pastello e leggibile anche a pressione leggera**: eliminati i vuoti eccessivi nella trama della matita, rendendo il tratto più morbido, continuo e subito visibile anche sfiorando il foglio, mentre aumentando la pressione la grana diventa progressivamente più compatta e intensa."
   ],
-  "notesSourceVersion": "0.7.24",
+  "notesSourceVersion": "0.7.25",
   "hasExactChangelog": true,
   "releases": [
+    {
+      "version": "0.7.25",
+      "date": "2026-12-14",
+      "items": [
+        "**Tratto Matita più pieno effetto pastello e leggibile anche a pressione leggera**: eliminati i vuoti eccessivi nella trama della matita, rendendo il tratto più morbido, continuo e subito visibile anche sfiorando il foglio, mentre aumentando la pressione la grana diventa progressivamente più compatta e intensa."
+      ]
+    },
     {
       "version": "0.7.24",
       "date": "2026-12-14",
