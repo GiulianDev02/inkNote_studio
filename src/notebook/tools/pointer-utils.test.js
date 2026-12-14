@@ -1,6 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { isPenEraser, resetPointPool, invalidateStrokeRect } from './pointer-utils.js';
+import {
+  isPenEraser,
+  resetPointPool,
+  invalidateStrokeRect,
+  getPageSurfaceElement
+} from './pointer-utils.js';
 
 test('isPenEraser detects eraser pointerType, button 5, and buttons bitmask 32', () => {
   assert.equal(isPenEraser(null), false);
@@ -9,6 +14,16 @@ test('isPenEraser detects eraser pointerType, button 5, and buttons bitmask 32',
   assert.equal(isPenEraser({ pointerType: 'pen', button: 5 }), true);
   assert.equal(isPenEraser({ pointerType: 'pen', buttons: 32 }), true);
   assert.equal(isPenEraser({ pointerType: 'pen', buttons: 33 }), true);
+});
+
+test('getPageSurfaceElement resolves page wrapper under unified compositor and legacy canvas fallback', () => {
+  const wrapperEl = { tagName: 'DIV' };
+  const canvasEl = { tagName: 'CANVAS' };
+  assert.equal(getPageSurfaceElement({ wrapper: wrapperEl }), wrapperEl);
+  assert.equal(getPageSurfaceElement({ wrapper: wrapperEl, canvas: canvasEl }), wrapperEl);
+  assert.equal(getPageSurfaceElement({ canvas: canvasEl }), canvasEl);
+  assert.equal(getPageSurfaceElement(null), null);
+  assert.equal(getPageSurfaceElement({}), null);
 });
 
 test('resetPointPool and invalidateStrokeRect run cleanly', () => {

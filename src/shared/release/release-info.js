@@ -2,16 +2,22 @@
 // NON modificare manualmente: viene rigenerato ad ogni `npm run build`.
 
 export const RELEASE_INFO = Object.freeze({
-  "version": "0.7.11",
-  "builtAt": "2026-12-13T19:52:38.849Z",
-  "date": "2026-12-13",
+  "version": "0.7.12",
+  "builtAt": "2026-12-14T08:09:54.632Z",
+  "date": "2026-12-14",
   "currentNotes": [
-    "**Pinch-to-zoom fluido con centro sempre bloccato sotto le dita e rilascio senza scatti**: sollevando un dito prima dell'altro alla fine di uno zoom, il foglio resta fermo senza micro-spostamenti né slanci involontari, mentre lo zoom segue le dita in modo continuo e si aggancia con precisione ai bordi schermo solo al rilascio quando sei vicino alla larghezza pagina.",
-    "**Protezione dal palmo ancora più intelligente e scorrimento libero**: l'app riconosce anche i tocchi laterali allungati delle nocche e l'allargamento rapido del palmo nei primi istanti, scarta un eventuale contatto involontario della mano senza interrompere un pinch già avviato e permette di tornare a spostarsi lateralmente durante uno scorrimento verticale a foglio ingrandito."
+    "**Ripristinata la barra flottante del Lazo**: selezionando tratti o caselle di testo sul quaderno torna ora a comparire regolarmente il menu rapido sopra o sotto la selezione con tutti i controlli di modifica, copia, taglia, duplica ed eliminazione."
   ],
-  "notesSourceVersion": "0.7.11",
+  "notesSourceVersion": "0.7.12",
   "hasExactChangelog": true,
   "releases": [
+    {
+      "version": "0.7.12",
+      "date": "2026-12-14",
+      "items": [
+        "**Ripristinata la barra flottante del Lazo**: selezionando tratti o caselle di testo sul quaderno torna ora a comparire regolarmente il menu rapido sopra o sotto la selezione con tutti i controlli di modifica, copia, taglia, duplica ed eliminazione."
+      ]
+    },
     {
       "version": "0.7.11",
       "date": "2026-12-13",

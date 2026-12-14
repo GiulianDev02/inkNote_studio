@@ -1456,13 +1456,18 @@ export function updateSelectionMenuPosition() {
 
   const bbox = getVisualBoundingBox();
   const current = _resolveSelectionPage();
-  if (!bbox || !current || !current.canvas) {
+  const surfaceEl = getPageSurfaceElement(current);
+  if (!bbox || !surfaceEl) {
     hideSelectionStylePopover();
     menu.classList.add('hidden');
     return;
   }
-  const rect = getCanvasRect(current.canvas);
-  if (!rect || rect.width <= 0) return;
+  const rect = getCanvasRect(surfaceEl);
+  if (!rect || rect.width <= 0) {
+    hideSelectionStylePopover();
+    menu.classList.add('hidden');
+    return;
+  }
   const scaleRatio = rect.width / PAGE_WIDTH;
   const selectionRect = {
     left: rect.left + bbox.minX * scaleRatio,
