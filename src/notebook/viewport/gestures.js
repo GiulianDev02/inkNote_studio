@@ -163,6 +163,28 @@ let _momentumVelX = 0;
 let _momentumVelY = 0;
 let _momentumLastTime = 0;
 const _velocitySamples = [];
+let _wheelScrollEndTimer = null;
+
+function _clearWheelScrollTimer() {
+  if (_wheelScrollEndTimer !== null) {
+    clearTimeout(_wheelScrollEndTimer);
+    _wheelScrollEndTimer = null;
+  }
+  viewport.isWheelScrolling = false;
+}
+
+function _scheduleWheelScrollEnd() {
+  viewport.isWheelScrolling = true;
+  if (_wheelScrollEndTimer !== null) {
+    clearTimeout(_wheelScrollEndTimer);
+  }
+  _wheelScrollEndTimer = setTimeout(() => {
+    _wheelScrollEndTimer = null;
+    viewport.isWheelScrolling = false;
+    scheduleResolutionRefresh({ immediate: true });
+    updateActivePageFromViewport({ immediate: true });
+  }, 140);
+}
 
 // Oggetti riusati nel hot path per evitare allocazioni GC ad ogni pointermove
 const _pinchCenter = { x: 0, y: 0 };
@@ -233,6 +255,7 @@ function _cancelMomentum() {
   _momentumVelX = 0;
   _momentumVelY = 0;
   _momentumLastTime = 0;
+  viewport.isMomentum = false;
 }
 
 function _pushVelocitySample(x, y) {
@@ -288,6 +311,7 @@ function _startMomentum(vx, vy) {
     return;
   }
 
+  viewport.isMomentum = true;
   if (_momentumRaf === null) {
     _momentumRaf = requestAnimationFrame(_momentumStep);
   }
@@ -326,7 +350,7 @@ function _momentumStep(now) {
   if (c.y !== viewport.y) _momentumVelY = 0;
   viewport.x = c.x;
   viewport.y = c.y;
-  applyTransform();
+  applyTransform(false, { deferCompositor: true });
 
   _momentumRaf = requestAnimationFrame(_momentumStep);
 }
@@ -336,6 +360,8 @@ function _momentumStep(now) {
 // ============================================================
 
 function _cancelCurrentGesture(rollbackPosition) {
+  _cancelMomentum();
+  _clearWheelScrollTimer();
   if (rollbackPosition) {
     if (_gestureMachine.isPinchCommitted || _gestureMachine.isPanCommitted) {
       const origin = _gestureMachine.originTransform;
@@ -1305,6 +1331,7 @@ export function setupViewportGestures() {
         viewport.fitWidthAnchored = false;
       }
       if (newScale === viewport.scale) return;
+      _scheduleWheelScrollEnd();
       const pivot = { x: e.clientX, y: e.clientY };
       applyPinchTransform(
         pivot,
@@ -1314,6 +1341,7 @@ export function setupViewportGestures() {
         { deferCompositor: true }
       );
     } else {
+      _scheduleWheelScrollEnd();
       const c0 = clampViewport(viewport.x, viewport.y);
       if (!(c0.bounds && c0.bounds.isLockedCentered)) {
         viewport.x -= e.deltaX;

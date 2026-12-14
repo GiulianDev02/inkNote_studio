@@ -6,6 +6,8 @@ import {
   getTilePrewarmBatchSize,
   mergeTileJobCompletions,
   supersedeTileJobsForBand,
+  supersedeJobsForKind,
+  pruneTileJobs,
   insertTileJobByPriority,
   requeueTileJobFront,
   drainTileQueueCallbacks
@@ -117,5 +119,46 @@ describe('render/render-worker-queue: priority ordering and race-free active job
     assert.equal(getTilePrewarmBatchSize('balanced'), 2);
     assert.equal(getTilePrewarmBatchSize('high'), 4);
     assert.equal(getTilePrewarmBatchSize(), 2);
+  });
+
+  it('supersedes overview/kind jobs per page and prunes off-screen queued/active jobs without losing callbacks', () => {
+    const pageA = { pageId: 'A' };
+    const pageB = { pageId: 'B' };
+    const events = [];
+
+    const activeOverview = {
+      id: 'activeA-ov',
+      kind: 'overview',
+      page: pageA,
+      superseded: false,
+      _applied: 0,
+      onComplete: (p) => events.push(`ov-active:${p.pageId}`)
+    };
+    const queue = [
+      { id: 'qA-ov', kind: 'overview', page: pageA, onComplete: (p) => events.push(`ov-q:${p.pageId}`) },
+      { id: 'qB-ov', kind: 'overview', page: pageB, onComplete: (p) => events.push(`ov-B:${p.pageId}`) },
+      { id: 'qA-tile', kind: 'tile', page: pageA, onComplete: (p, n) => events.push(`tile-A:${p.pageId}:${n}`) }
+    ];
+
+    const chainedOv = supersedeJobsForKind(queue, activeOverview, pageA, 'overview');
+    assert.equal(activeOverview.superseded, true);
+    assert.deepEqual(queue.map((j) => j.id), ['qB-ov', 'qA-tile']);
+    mergeTileJobCompletions(chainedOv, null)(pageA, 1);
+    assert.deepEqual(events, ['ov-active:A', 'ov-q:A']);
+
+    const activeTileB = {
+      id: 'activeB-tile',
+      kind: 'tile',
+      page: pageB,
+      superseded: false,
+      _applied: 2,
+      onComplete: (p, n) => events.push(`prune-activeB:${p.pageId}:${n}`)
+    };
+    const pruned = pruneTileJobs(queue, activeTileB, (job) => job.page === pageA);
+    assert.equal(activeTileB.superseded, true);
+    assert.deepEqual(queue.map((j) => j.id), ['qA-tile']);
+    assert.equal(pruned.length, 2);
+    for (const cb of pruned) cb.fn(cb.page, cb.applied);
+    assert.deepEqual(events, ['ov-active:A', 'ov-q:A', 'prune-activeB:B:2', 'ov-B:B']);
   });
 });

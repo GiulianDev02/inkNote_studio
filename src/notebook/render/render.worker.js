@@ -33,6 +33,8 @@ const WORKER_SCRATCH_IDLE_MS = 10000;
 let _scratch = null;
 let _tileInkScratch = null;
 let _tileHlScratch = null;
+let _overviewInkScratch = null;
+let _overviewHlScratch = null;
 let _idleReleaseTimer = null;
 
 function _clearWorkerIdleTimer() {
@@ -55,9 +57,13 @@ function _releaseWorkerScratchSurfaces() {
   releaseCanvasSurface(_scratch);
   releaseCanvasSurface(_tileInkScratch);
   releaseCanvasSurface(_tileHlScratch);
+  releaseCanvasSurface(_overviewInkScratch);
+  releaseCanvasSurface(_overviewHlScratch);
   _scratch = null;
   _tileInkScratch = null;
   _tileHlScratch = null;
+  _overviewInkScratch = null;
+  _overviewHlScratch = null;
   releaseHighlighterLayerSurface();
   releaseStrokeScratchSurface();
   releasePencilGrainCaches();
@@ -227,6 +233,103 @@ self.onmessage = async (e) => {
         }
 
         self.postMessage({ id, ok: true, result: results }, transfer);
+      } finally {
+        _scheduleWorkerIdleRelease();
+      }
+      return;
+    }
+
+    if (type === 'renderPageOverview') {
+      _clearWorkerIdleTimer();
+      try {
+        const { task = null, renderContext = null } = e.data;
+        if (!task || !(task.dpr > 0)) {
+          self.postMessage({ id, ok: true, result: null });
+          return;
+        }
+        const strokes = Array.isArray(e.data?.strokeMetas)
+          ? decodeTileBatchStrokes({ strokeMetas: e.data.strokeMetas, packedPoints: e.data.packedPoints })
+          : (e.data?.strokes || []);
+
+        const hlStrokes = [];
+        if (Array.isArray(task.hlIndices)) {
+          for (let j = 0; j < task.hlIndices.length; j++) {
+            const s = strokes[task.hlIndices[j]];
+            if (s) hlStrokes.push(s);
+          }
+        }
+        const inkStrokes = [];
+        if (Array.isArray(task.inkIndices)) {
+          for (let j = 0; j < task.inkIndices.length; j++) {
+            const s = strokes[task.inkIndices[j]];
+            if (s) inkStrokes.push(s);
+          }
+        }
+
+        if (hlStrokes.length === 0 && inkStrokes.length === 0) {
+          self.postMessage({
+            id,
+            ok: true,
+            result: {
+              dpr: task.dpr,
+              inkDark: !!task.inkDark,
+              pageRev: task.pageRev,
+              overviewVersion: task.overviewVersion || 1,
+              empty: true,
+              inkBitmap: null,
+              hlBitmap: null,
+              hlLayerAlpha: 0
+            }
+          });
+          return;
+        }
+
+        const pxW = Math.max(1, Math.round(task.w * task.dpr));
+        const pxH = Math.max(1, Math.round(task.h * task.dpr));
+        const hlSurface = hlStrokes.length > 0
+          ? (_overviewHlScratch = _ensureOffscreenSurface(_overviewHlScratch, pxW, pxH))
+          : null;
+        const inkSurface = inkStrokes.length > 0
+          ? (_overviewInkScratch = _ensureOffscreenSurface(_overviewInkScratch, pxW, pxH))
+          : null;
+
+        const rendered = renderTileLayersToSurfaces({
+          hlSurface,
+          inkSurface,
+          tile: task,
+          dpr: task.dpr,
+          inkDark: !!task.inkDark,
+          hlStrokes,
+          inkStrokes,
+          renderContext
+        });
+
+        const transfer = [];
+        let hlBitmap = null;
+        let inkBitmap = null;
+        if (rendered.hasHl && hlSurface) {
+          hlBitmap = await _exportBitmap(hlSurface);
+          transfer.push(hlBitmap);
+        }
+        if (rendered.hasInk && inkSurface) {
+          inkBitmap = await _exportBitmap(inkSurface);
+          transfer.push(inkBitmap);
+        }
+
+        self.postMessage({
+          id,
+          ok: true,
+          result: {
+            dpr: task.dpr,
+            inkDark: !!task.inkDark,
+            pageRev: task.pageRev,
+            overviewVersion: task.overviewVersion || 1,
+            empty: !inkBitmap && !hlBitmap,
+            inkBitmap,
+            hlBitmap,
+            hlLayerAlpha: rendered.hlLayerAlpha || 0
+          }
+        }, transfer);
       } finally {
         _scheduleWorkerIdleRelease();
       }

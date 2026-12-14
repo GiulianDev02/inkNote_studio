@@ -1,0 +1,242 @@
+import { describe, it, beforeEach, afterEach } from 'node:test';
+import assert from 'node:assert/strict';
+
+import { PAGE_WIDTH, PAGE_HEIGHT } from '../render/canvas-helpers.js';
+import {
+  ensurePageTileMeta,
+  invalidatePageTiles,
+  clearTileCache
+} from './tile-cache.js';
+import {
+  getPageOverviewBudget,
+  getPageOverviewTargetDpr,
+  getCachedPageOverview,
+  shouldRenderPageOverviewInWorker,
+  installCachedPageOverview,
+  stampStrokeOntoCachedPageOverview,
+  blitCachedPageOverviewOntoContext,
+  invalidatePageOverview,
+  clearPageOverviewCache,
+  getPageOverviewCacheStats
+} from './page-overview-cache.js';
+
+function makeBitmap(w = 333, h = 472) {
+  let closed = false;
+  return {
+    get width() { return closed ? 0 : w; },
+    get height() { return closed ? 0 : h; },
+    get closed() { return closed; },
+    close() { closed = true; }
+  };
+}
+
+function makeStroke(x0, y0, x1, y1, tool = 'pen') {
+  return {
+    tool,
+    color: tool === 'highlighter' ? '#fde047' : '#000000',
+    size: 4,
+    opacity: tool === 'highlighter' ? 0.35 : 1,
+    smoothing: 0,
+    points: [
+      { x: x0, y: y0, pressure: 0.5 },
+      { x: x1, y: y1, pressure: 0.5 }
+    ]
+  };
+}
+
+describe('page-overview-cache', () => {
+  beforeEach(() => {
+    clearTileCache();
+    clearPageOverviewCache();
+  });
+  afterEach(() => {
+    clearPageOverviewCache();
+    clearTileCache();
+  });
+
+  it('exposes tier and iOS budgets with compact 1-bitmap-per-page target DPRs', () => {
+    assert.deepEqual(getPageOverviewBudget('low', false), { maxEntries: 48, maxPixels: 8_000_000, dpr: 0.42 });
+    assert.deepEqual(getPageOverviewBudget('low', true), { maxEntries: 36, maxPixels: 6_000_000, dpr: 0.36 });
+    assert.equal(getPageOverviewTargetDpr('balanced', false), 0.48);
+    assert.equal(getPageOverviewTargetDpr('high', true), 0.48);
+  });
+
+  it('installs, supports stale fallback, rejects stale worker bitmaps, and invalidates cleanly', () => {
+    const pageData = { pageId: 'ov-p1', strokes: [makeStroke(10, 10, 100, 100)] };
+    const meta0 = ensurePageTileMeta(pageData);
+    const revBefore = meta0.pageRev;
+    const ovBefore = meta0.overviewVersion;
+    const dpr = 0.42;
+    const pxW = Math.round(PAGE_WIDTH * dpr);
+    const pxH = Math.round(PAGE_HEIGHT * dpr);
+    const bmp1 = makeBitmap(pxW, pxH);
+
+    assert.equal(shouldRenderPageOverviewInWorker(pageData, false), true);
+    const entry = installCachedPageOverview(pageData, {
+      dpr,
+      inkDark: false,
+      pageRev: revBefore,
+      overviewVersion: ovBefore,
+      inkBitmap: bmp1
+    }, 'low');
+    assert.ok(entry);
+    assert.equal(shouldRenderPageOverviewInWorker(pageData, false), false);
+    assert.equal(getCachedPageOverview(pageData, false, { allowStale: false }).inkBitmap, bmp1);
+
+    // Tile invalidation bumps overviewVersion without dropping previous overview immediately:
+    // allowStale: true still returns the old bitmap as stale fallback, while allowStale: false forces re-schedule.
+    invalidatePageTiles(pageData, { minX: 10, minY: 10, maxX: 60, maxY: 60 });
+    assert.equal(getCachedPageOverview(pageData, false, { allowStale: false }), null);
+    const staleHit = getCachedPageOverview(pageData, false, { allowStale: true });
+    assert.ok(staleHit && staleHit.isStale === true && staleHit.inkBitmap === bmp1);
+    assert.equal(shouldRenderPageOverviewInWorker(pageData, false), true);
+
+    // Worker response built for obsolete overviewVersion must be rejected and disposed immediately
+    const outdatedBmp = makeBitmap(pxW, pxH);
+    const rejected = installCachedPageOverview(pageData, {
+      dpr,
+      inkDark: false,
+      pageRev: revBefore,
+      overviewVersion: ovBefore,
+      inkBitmap: outdatedBmp
+    }, 'low');
+    assert.equal(rejected, null);
+    assert.equal(outdatedBmp.closed, true);
+
+    assert.equal(invalidatePageOverview(pageData), true);
+    assert.equal(bmp1.closed, true);
+    assert.equal(getPageOverviewCacheStats().entries, 0);
+  });
+
+  it('stamps a newly finished stroke onto cached overview in O(1) and guards mismatched versions', () => {
+    const pageData = { pageId: 'ov-stamp-p1', strokes: [makeStroke(20, 20, 90, 90)] };
+    const meta0 = ensurePageTileMeta(pageData);
+    const dpr = 0.48;
+    const pxW = Math.round(PAGE_WIDTH * dpr);
+    const pxH = Math.round(PAGE_HEIGHT * dpr);
+    const bmp0 = makeBitmap(pxW, pxH);
+    const hl0 = makeBitmap(pxW, pxH);
+
+    installCachedPageOverview(pageData, {
+      dpr,
+      inkDark: false,
+      pageRev: meta0.pageRev,
+      overviewVersion: meta0.overviewVersion,
+      inkBitmap: bmp0,
+      hlBitmap: hl0,
+      hlLayerAlpha: 0.35
+    }, 'balanced');
+
+    const createdSurfaces = [];
+    const makeMockSurface = (w, h) => {
+      let closed = false;
+      const drawOps = [];
+      const s = {
+        width: w,
+        height: h,
+        drawOps,
+        get closed() { return closed; },
+        close() { closed = true; },
+        getContext() {
+          return {
+            globalCompositeOperation: 'source-over',
+            globalAlpha: 1,
+            fillStyle: '#000',
+            strokeStyle: '#000',
+            lineCap: 'round',
+            lineJoin: 'round',
+            lineWidth: 1,
+            save() {},
+            restore() {},
+            setTransform() {},
+            clearRect() {},
+            beginPath() {},
+            moveTo() {},
+            lineTo() {},
+            arc() {},
+            rect() {},
+            closePath() {},
+            fill() { drawOps.push('fill'); },
+            stroke() { drawOps.push('stroke'); },
+            drawImage(img) { drawOps.push(['drawImage', img]); },
+            getTransform() { return { a: dpr, b: 0 }; }
+          };
+        }
+      };
+      createdSurfaces.push(s);
+      return s;
+    };
+
+    const s2 = makeStroke(140, 140, 220, 220, 'pen');
+    pageData.strokes.push(s2);
+    // Simulate ink.js syncing strokesLen or invalidating tiles before stamp: pass expectedOverviewVersion explicitly
+    const prevOv = meta0.overviewVersion;
+    invalidatePageTiles(pageData, { minX: 130, minY: 130, maxX: 230, maxY: 230 });
+    const stamped = stampStrokeOntoCachedPageOverview(pageData, s2, {
+      inkDark: false,
+      perfTier: 'balanced',
+      expectedOverviewVersion: prevOv,
+      createSurface: makeMockSurface
+    });
+    assert.equal(stamped, true);
+    assert.equal(bmp0.closed, true, 'previous overview inkBitmap must be released on stamp');
+    assert.equal(hl0.closed, false, 'hlBitmap must be preserved across ink stamp');
+    assert.equal(createdSurfaces.length, 1);
+    assert.ok(createdSurfaces[0].drawOps.some((o) => Array.isArray(o) && o[0] === 'drawImage' && o[1] === bmp0));
+    assert.ok(createdSurfaces[0].drawOps.includes('fill'));
+
+    // Exact match is now up to date at new overviewVersion
+    const fresh = getCachedPageOverview(pageData, false, { allowStale: false });
+    assert.ok(fresh && fresh.inkBitmap === createdSurfaces[0]);
+
+    // Highlighter strokes must skip O(1) overview stamping and return false
+    const hlStroke = makeStroke(40, 40, 100, 100, 'highlighter');
+    assert.equal(stampStrokeOntoCachedPageOverview(pageData, hlStroke, { inkDark: false }), false);
+  });
+
+  it('evicts oldest overview entries on LRU overflow and blits highlighters + ink cleanly', () => {
+    const { maxEntries } = getPageOverviewBudget('low', true);
+    const bitmaps = [];
+    for (let i = 0; i <= maxEntries; i++) {
+      const p = { pageId: `ov-lru-${i}`, strokes: [makeStroke(10, 10, 30, 30)] };
+      const m = ensurePageTileMeta(p);
+      const b = makeBitmap(120, 170);
+      bitmaps.push(b);
+      installCachedPageOverview(p, {
+        dpr: 0.36,
+        inkDark: false,
+        pageRev: m.pageRev,
+        overviewVersion: m.overviewVersion,
+        inkBitmap: b
+      }, 'low', true);
+    }
+    assert.equal(getPageOverviewCacheStats().entries, maxEntries);
+    assert.equal(bitmaps[0].closed, true);
+    assert.equal(bitmaps[bitmaps.length - 1].closed, false);
+
+    const ops = [];
+    const stack = [];
+    const mockCtx = {
+      globalCompositeOperation: 'source-over',
+      globalAlpha: 1,
+      save() { stack.push({ comp: this.globalCompositeOperation, alpha: this.globalAlpha }); },
+      restore() {
+        const prev = stack.pop();
+        if (prev) {
+          this.globalCompositeOperation = prev.comp;
+          this.globalAlpha = prev.alpha;
+        }
+      },
+      drawImage(img, x, y, w, h) {
+        ops.push({ img, w, h, comp: this.globalCompositeOperation, alpha: this.globalAlpha });
+      }
+    };
+    const hl = makeBitmap(120, 170);
+    const ink = makeBitmap(120, 170);
+    blitCachedPageOverviewOntoContext(mockCtx, { empty: false, hlBitmap: hl, hlLayerAlpha: 0.35, inkBitmap: ink }, true);
+    assert.equal(ops.length, 2);
+    assert.equal(ops[0].comp, 'screen');
+    assert.equal(ops[0].w, PAGE_WIDTH);
+    assert.equal(ops[1].comp, 'source-over');
+  });
+});

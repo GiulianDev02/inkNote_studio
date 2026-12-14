@@ -61,7 +61,7 @@ export function evictStrokeRenderCaches(stroke) {
     setNonEnumerable(stroke, '_jitterOffsets', null);
     cleared = true;
   }
-  if (stroke._postSmoothCache !== undefined && stroke._postSmoothCache !== null) {
+  if (stroke.postBaked === true && stroke._postSmoothCache !== undefined && stroke._postSmoothCache !== null) {
     setNonEnumerable(stroke, '_postSmoothCache', null);
     cleared = true;
   }

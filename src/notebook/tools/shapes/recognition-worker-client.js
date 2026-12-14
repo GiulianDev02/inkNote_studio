@@ -85,6 +85,36 @@ export function recognizeReleaseStrokeInWorker(payload) {
   });
 }
 
+export function smoothStrokeInFastWorker(payload) {
+  const worker = _getWorker();
+  if (!worker) return Promise.resolve(null);
+  return new Promise((resolve, reject) => {
+    const id = _nextId++;
+    _pending.set(id, { resolve, reject });
+    try {
+      worker.postMessage({ id, type: 'smoothStroke', payload });
+    } catch (err) {
+      _pending.delete(id);
+      reject(err);
+    }
+  });
+}
+
+export function recognizeAndSmoothInWorker(payload, smoothPayload = null) {
+  const worker = _getWorker();
+  if (!worker) return Promise.resolve(null);
+  return new Promise((resolve, reject) => {
+    const id = _nextId++;
+    _pending.set(id, { resolve, reject });
+    try {
+      worker.postMessage({ id, type: 'recognizeAndSmooth', payload, smoothPayload });
+    } catch (err) {
+      _pending.delete(id);
+      reject(err);
+    }
+  });
+}
+
 export function terminateRecognitionWorker() {
   if (_worker) {
     try { _worker.terminate(); } catch {}

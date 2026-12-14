@@ -348,16 +348,19 @@ export function collectReleaseRecognitionPayload(stroke, pageData) {
 export function applyReleaseRecognitionResult(stroke, pageData, res, {
   targetRefs = null,
   extraStrokes = null,
-  renderUpdates = false
+  renderUpdates = false,
+  invalidateSelfTiles = true
 } = {}) {
   if (!res || !res.matched || !stroke || !Array.isArray(res.strokePoints)) {
-    return { applied: false, dirtyRect: null };
+    return { applied: false, dirtyRect: null, hasMultiStrokeUpdates: false };
   }
 
   let dirtyRect = null;
   let updatesDirty = null;
+  const hasUpdates = Boolean(pageData && Array.isArray(pageData.strokes) && Array.isArray(res.updates) && res.updates.length > 0);
+  const hasExtraHeads = Boolean(Array.isArray(res.extraHeads) && res.extraHeads.length > 0);
 
-  if (pageData && Array.isArray(pageData.strokes) && Array.isArray(res.updates) && res.updates.length > 0) {
+  if (hasUpdates) {
     for (let i = 0; i < res.updates.length; i++) {
       const upd = res.updates[i];
       if (!upd || !Array.isArray(upd.points)) continue;
@@ -391,18 +394,18 @@ export function applyReleaseRecognitionResult(stroke, pageData, res, {
 
   if (pageData && pageData.strokes?.includes(stroke)) {
     dirtyRect = _mergeStrokeIntoDirty(dirtyRect, stroke);
-    invalidateTilesForStroke(pageData, stroke);
+    if (invalidateSelfTiles) invalidateTilesForStroke(pageData, stroke);
   }
   stroke.points = res.strokePoints;
   stroke.smoothing = 0;
   stroke.isShape = true;
   stroke.postBaked = true;
-  _invalidateStrokeCaches(stroke, pageData);
+  _invalidateStrokeCaches(stroke, invalidateSelfTiles ? pageData : null);
   if (pageData && pageData.strokes?.includes(stroke)) {
     dirtyRect = _mergeStrokeIntoDirty(dirtyRect, stroke);
   }
 
-  if (Array.isArray(res.extraHeads) && res.extraHeads.length > 0) {
+  if (hasExtraHeads) {
     for (let i = 0; i < res.extraHeads.length; i++) {
       const head = res.extraHeads[i];
       if (!head || !Array.isArray(head.points) || head.points.length < 2) continue;
@@ -425,7 +428,11 @@ export function applyReleaseRecognitionResult(stroke, pageData, res, {
     showToast(res.toast[0], res.toast[1] || '✨');
   }
 
-  return { applied: true, dirtyRect };
+  return {
+    applied: true,
+    dirtyRect,
+    hasMultiStrokeUpdates: hasUpdates || hasExtraHeads
+  };
 }
 
 // ------------------------------------------------------------

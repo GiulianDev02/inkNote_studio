@@ -414,7 +414,7 @@ function _flushOverlayForActiveStroke(pageData, drawnIdx) {
   const isCumulHl = stroke.tool === 'highlighter' && !!stroke.cumulativeOverlap;
   if (stroke.points.length >= 2) {
     const curveCfg = resolveStrokeCurveOpts(stroke, getInkPipelineConfig());
-    const maxRebasePts = (stroke.tool === 'pencil' || isCumulHl) ? 400 : 180;
+    const maxRebasePts = isCumulHl ? 120 : (stroke.tool === 'pencil' ? 4 : 12);
     const canLiveSplineRebase = drawnIdx > 0 &&
       stroke.points.length <= maxRebasePts &&
       (stroke.tool !== 'highlighter' || isCumulHl) &&

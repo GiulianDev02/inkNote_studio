@@ -317,6 +317,10 @@ export const viewport = {
   isPanning: false,
   /** @type {boolean} */
   isPinching: false,
+  /** @type {boolean} */
+  isMomentum: false,
+  /** @type {boolean} */
+  isWheelScrolling: false,
   /** @type {{x:number, y:number}} */
   panStart: { x: 0, y: 0 },
   /** @type {{x:number, y:number}} */

@@ -215,13 +215,19 @@ export function applyTransform(animate = false, opts = {}) {
       zoomText.innerText = `${zoomPct}%`;
     }
   }
+  const isMoving = Boolean(
+    viewport.isPinching ||
+    viewport.isPanning ||
+    viewport.isMomentum ||
+    viewport.isWheelScrolling
+  );
   const deferCompositor = Boolean(
     opts?.deferCompositor ||
-    (!animate && (viewport.isPinching || viewport.isPanning))
+    (!animate && isMoving)
   );
   if (deferCompositor) {
     viewportCompositor.scheduleRender({
-      skipWorkerSchedule: Boolean(viewport.isPinching)
+      skipWorkerSchedule: isMoving
     });
   } else {
     viewportCompositor.renderNow();

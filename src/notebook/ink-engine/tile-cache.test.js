@@ -18,6 +18,8 @@ import {
   getTileCacheBudget,
   ensurePageTileMeta,
   syncPageTileMetaStrokesRef,
+  syncPageTileMetaStrokesLength,
+  setProtectedTilePageKey,
   getTileRevisionTokens,
   invalidatePageTiles,
   invalidateTilesForStroke,
@@ -572,5 +574,48 @@ describe('tile-cache & tile-renderer', () => {
     syncPageTileMetaStrokesRef(pageData, reUnpacked);
     const metaAfter = ensurePageTileMeta(pageData);
     assert.equal(metaAfter.pageRev, 1);
+  });
+
+  it('protects active page tiles during LRU eviction and preserves warm tiles via syncPageTileMetaStrokesLength', () => {
+    const protectedPage = { pageId: 'protected-active-p', strokes: [makeStroke(20, 20, 60, 60)] };
+    const tokP = getTileRevisionTokens(protectedPage, 0, 0);
+    const protectedBmp = makeBitmap(256, 256);
+    installCachedTile(protectedPage, {
+      tx: 0, ty: 0, x: 0, y: 0, w: 256, h: 256,
+      dpr: 1.0, inkDark: false,
+      pageRev: tokP.pageRev, tileRev: tokP.tileRev,
+      inkBitmap: protectedBmp
+    }, 'low');
+
+    setProtectedTilePageKey(protectedPage);
+    try {
+      const { maxEntries } = getTileCacheBudget('low');
+      const fillerBitmaps = [];
+      for (let i = 0; i < maxEntries + 2; i++) {
+        const p = { pageId: `evict-other-${i}`, strokes: [makeStroke(10, 10, 30, 30)] };
+        const t = getTileRevisionTokens(p, 0, 0);
+        const b = makeBitmap(256, 256);
+        fillerBitmaps.push(b);
+        installCachedTile(p, {
+          tx: 0, ty: 0, x: 0, y: 0, w: 256, h: 256,
+          dpr: 1.0, inkDark: false,
+          pageRev: t.pageRev, tileRev: t.tileRev,
+          inkBitmap: b
+        }, 'low');
+      }
+      assert.equal(protectedBmp.closed, false, 'protected active page tile must survive LRU pressure from other pages');
+      assert.equal(fillerBitmaps[0].closed, true, 'unprotected pages must be evicted before protected page');
+    } finally {
+      setProtectedTilePageKey(null);
+    }
+
+    // Pending-overlay non-destructive stroke push keeps pageRev and overviewVersion intact
+    const ovBefore = ensurePageTileMeta(protectedPage).overviewVersion;
+    protectedPage.strokes.push(makeStroke(80, 80, 140, 140));
+    syncPageTileMetaStrokesLength(protectedPage);
+    const metaSynced = ensurePageTileMeta(protectedPage);
+    assert.equal(metaSynced.pageRev, tokP.pageRev);
+    assert.equal(metaSynced.overviewVersion, ovBefore);
+    assert.ok(getCachedTile(protectedPage, 0, 0, 1.0, false));
   });
 });

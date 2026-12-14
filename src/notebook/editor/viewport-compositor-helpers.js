@@ -142,3 +142,29 @@ export function shouldRetainSyncTransientPage({
   return Boolean(isMoving);
 }
 
+/**
+ * Determina se lo zoom corrente è in fascia panoramica (< 70% o `tileTargetDpr <= 0.625`),
+ * dove conviene comporre una singola anteprima raster per pagina (`PageOverviewCache`)
+ * anziché 20 tessere `lod0` per ogni pagina visibile.
+ */
+export function isOverviewZoomMode({ scale = 1, tileTargetDpr = 1 } = {}) {
+  return Boolean(
+    (Number.isFinite(scale) && scale < 0.70) ||
+    (Number.isFinite(tileTargetDpr) && tileTargetDpr <= 0.625)
+  );
+}
+
+/**
+ * Stabilisce se usare il layer `PageOverviewCache` come rendering principale in panoramica
+ * oppure come fallback visivo anti-schermata-bianca su tile mancanti durante lo scrolling.
+ */
+export function shouldUseOverviewFallback({
+  isOverviewZoom = false,
+  isMoving = false,
+  hasOverviewEntry = false,
+  hasUncachedTiles = false
+} = {}) {
+  if (!hasOverviewEntry) return false;
+  if (isOverviewZoom) return true;
+  return Boolean(isMoving && hasUncachedTiles);
+}

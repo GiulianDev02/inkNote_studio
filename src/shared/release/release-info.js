@@ -2,15 +2,24 @@
 // NON modificare manualmente: viene rigenerato ad ogni `npm run build`.
 
 export const RELEASE_INFO = Object.freeze({
-  "version": "0.7.12",
-  "builtAt": "2026-12-14T08:09:54.632Z",
+  "version": "0.7.13",
+  "builtAt": "2026-12-14T09:17:49.716Z",
   "date": "2026-12-14",
   "currentNotes": [
-    "**Ripristinata la barra flottante del Lazo**: selezionando tratti o caselle di testo sul quaderno torna ora a comparire regolarmente il menu rapido sopra o sotto la selezione con tutti i controlli di modifica, copia, taglia, duplica ed eliminazione."
+    "**Scrittura a matita sempre reattiva senza rallentamenti progressivi**: disegnare con la matita anche su pagine già piene di tratti mantiene ora la stessa fluidità dal primo all'ultimo tratto, senza blocchi al sollevamento della penna né ricalcoli pesanti durante lo scorrimento del tratto sullo schermo.",
+    "**Anteprime rapide allo zoom ridotto e nello scorrimento veloce**: riducendo lo zoom sotto il 70% o scorrendo rapidamente un quaderno con molte pagine, le pagine mostrano subito un'anteprima completa in memoria evitando schermate bianche o fogli temporaneamente vuoti."
   ],
-  "notesSourceVersion": "0.7.12",
+  "notesSourceVersion": "0.7.13",
   "hasExactChangelog": true,
   "releases": [
+    {
+      "version": "0.7.13",
+      "date": "2026-12-14",
+      "items": [
+        "**Scrittura a matita sempre reattiva senza rallentamenti progressivi**: disegnare con la matita anche su pagine già piene di tratti mantiene ora la stessa fluidità dal primo all'ultimo tratto, senza blocchi al sollevamento della penna né ricalcoli pesanti durante lo scorrimento del tratto sullo schermo.",
+        "**Anteprime rapide allo zoom ridotto e nello scorrimento veloce**: riducendo lo zoom sotto il 70% o scorrendo rapidamente un quaderno con molte pagine, le pagine mostrano subito un'anteprima completa in memoria evitando schermate bianche o fogli temporaneamente vuoti."
+      ]
+    },
     {
       "version": "0.7.12",
       "date": "2026-12-14",

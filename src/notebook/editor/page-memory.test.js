@@ -22,13 +22,14 @@ import {
   collectProtectedEditorPages
 } from './page-memory.js';
 
-function makeStroke(x = 40, y = 60, pending = false) {
+function makeStroke(x = 40, y = 60, pending = false, postBaked = false) {
   const stroke = {
     tool: 'pen',
     color: '#0f172a',
     size: 3,
     opacity: 1,
     smoothing: 0,
+    postBaked,
     points: [
       { x, y, pressure: 0.5, tiltX: 0, tiltY: 0, speed: 0, pointerType: 'pen', timeStamp: 100 },
       { x: x + 20, y: y + 12, pressure: 0.6, tiltX: 0, tiltY: 0, speed: 5, pointerType: 'pen', timeStamp: 116 }
@@ -78,6 +79,7 @@ describe('page-memory offscreen pruning & lossless re-compaction', () => {
     for (let i = 0; i < 16; i++) {
       pages.push(makeLazyPage(i));
     }
+    pages[6].strokes.push(makeStroke(60, 80, false, true));
     // Page 15 stays lazy-unpacked so we verify pruning never triggers lazy getter
     const lazyTail = makeLazyPage(16, { packedOnly: true });
     pages.push(lazyTail);
@@ -121,7 +123,7 @@ describe('page-memory offscreen pruning & lossless re-compaction', () => {
     assert.ok(near.strokes[0]._renderVectorsCache);
     assert.ok(near.strokes[0]._postSmoothCache);
 
-    // Mid-distance page 5 (dist = 6, between keep=4 and compact=8) evicted JS caches but remained unpacked
+    // Mid-distance page 5 (dist = 6, between keep=4 and compact=8) evicted JS caches while keeping unbaked _postSmoothCache
     const mid = pages[5];
     assert.equal(isPageStrokesUnpacked(mid), true);
     assert.equal(mid._spatialIndex, null);
@@ -130,7 +132,8 @@ describe('page-memory offscreen pruning & lossless re-compaction', () => {
     assert.equal(mid.strokes[0]._styleCache, null);
     assert.equal(mid.strokes[0]._hlPts, null);
     assert.equal(mid.strokes[0]._jitterOffsets, null);
-    assert.equal(mid.strokes[0]._postSmoothCache, null);
+    assert.ok(mid.strokes[0]._postSmoothCache, 'unbaked stroke retains _postSmoothCache to avoid Stage 4 recompute on scroll back');
+    assert.equal(pages[6].strokes[1]._postSmoothCache, null, 'postBaked stroke evicts redundant _postSmoothCache');
     assert.ok(mid.strokes[0]._bbox, '_bbox remains available');
 
     // Dirty / worker-busy distant pages evicted render caches but stayed unpacked

@@ -421,6 +421,7 @@ export function renderTileLayersToSurfaces({
     diagonalWobbleStrength: renderContext?.diagonalWobbleStrength,
     legacySmoothingStrength: renderContext?.legacySmoothingStrength,
     caps: renderContext?.caps || null,
+    renderDpr: dpr,
     clipRect: tile,
     ...(renderContext?.inkPipeline
       ? {
@@ -595,6 +596,7 @@ export function renderTileTransientOntoContext(
     diagonalWobbleStrength: renderContext?.diagonalWobbleStrength,
     legacySmoothingStrength: renderContext?.legacySmoothingStrength,
     caps: renderContext?.caps || null,
+    renderDpr: dpr,
     clipRect: tile,
     ...(renderContext?.inkPipeline
       ? {
@@ -823,6 +825,7 @@ export function stampStrokeOntoCachedTiles(
         sctx.setTransform(entry.dpr, 0, 0, entry.dpr, -entry.x * entry.dpr, -entry.y * entry.dpr);
         renderFullStroke(sctx, stroke, inkDark, null, {
           ...baseOpts,
+          renderDpr: entry.dpr,
           clipRect: tile
         });
         sctx.restore();

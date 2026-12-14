@@ -38,6 +38,20 @@ let _nextPageSeq = 1;
 // LRU globale in ordine di inserimento/touch su Map (`keys().next()` = più vecchio)
 const _cache = new Map();
 let _totalPixels = 0;
+let _protectedPageKey = null;
+
+export function setProtectedTilePageKey(pageDataOrKey = null) {
+  if (!pageDataOrKey) {
+    _protectedPageKey = null;
+    return null;
+  }
+  if (typeof pageDataOrKey === 'string') {
+    _protectedPageKey = pageDataOrKey;
+    return _protectedPageKey;
+  }
+  _protectedPageKey = _resolvePageKey(pageDataOrKey);
+  return _protectedPageKey;
+}
 
 function _resolvePageKey(pageData) {
   if (!pageData || typeof pageData !== 'object') return null;
@@ -78,7 +92,14 @@ export function getTileCacheBudget(perfTier = 'balanced', isIOS = false) {
 }
 
 function _pickEvictionKey() {
-  return _cache.keys().next().value || null;
+  let firstKey = null;
+  for (const [k, entry] of _cache.entries()) {
+    if (firstKey === null) firstKey = k;
+    if (!_protectedPageKey || !entry || entry.pageKey !== _protectedPageKey) {
+      return k;
+    }
+  }
+  return firstKey;
 }
 
 function _evictToBudget(incomingPixels, perfTier = 'balanced', isIOS = false) {
@@ -111,6 +132,7 @@ export function ensurePageTileMeta(pageData) {
     meta = {
       pageKey,
       pageRev: 1,
+      overviewVersion: 1,
       tileRevs: Object.create(null),
       strokesRef: strokes,
       strokesLen
@@ -121,6 +143,7 @@ export function ensurePageTileMeta(pageData) {
 
   if (meta.strokesRef !== strokes || strokesLen !== meta.strokesLen) {
     meta.pageRev++;
+    meta.overviewVersion = (meta.overviewVersion || 1) + 1;
     meta.tileRevs = Object.create(null);
     meta.strokesRef = strokes;
     meta.strokesLen = strokesLen;
@@ -139,6 +162,7 @@ function _ensurePageTileMetaForExplicitSync(pageData) {
     meta = {
       pageKey,
       pageRev: 1,
+      overviewVersion: 1,
       tileRevs: Object.create(null),
       strokesRef: strokes,
       strokesLen
@@ -149,6 +173,7 @@ function _ensurePageTileMetaForExplicitSync(pageData) {
 
   if (meta.strokesRef !== strokes) {
     meta.pageRev++;
+    meta.overviewVersion = (meta.overviewVersion || 1) + 1;
     meta.tileRevs = Object.create(null);
     meta.strokesRef = strokes;
     meta.strokesLen = strokesLen;
@@ -157,6 +182,14 @@ function _ensurePageTileMetaForExplicitSync(pageData) {
 
   meta.strokesLen = strokesLen;
   return meta;
+}
+
+/**
+ * Riallinea `meta.strokesLen` dopo l'aggiunta incrementale di un nuovo tratto
+ * senza invalidare le tile già presenti in cache (es. tratto pendente in overlay).
+ */
+export function syncPageTileMetaStrokesLength(pageData) {
+  return _ensurePageTileMetaForExplicitSync(pageData);
 }
 
 /**
@@ -193,6 +226,7 @@ export function invalidatePageTiles(pageData, rect = null) {
     const meta = ensurePageTileMeta(pageData);
     if (!meta) return 0;
     meta.pageRev++;
+    meta.overviewVersion = (meta.overviewVersion || 1) + 1;
     meta.tileRevs = Object.create(null);
     meta.strokesRef = Array.isArray(pageData.strokes) ? pageData.strokes : null;
     meta.strokesLen = meta.strokesRef ? meta.strokesRef.length : 0;
@@ -210,6 +244,7 @@ export function invalidatePageTiles(pageData, rect = null) {
 
   const meta = _ensurePageTileMetaForExplicitSync(pageData);
   if (!meta) return 0;
+  meta.overviewVersion = (meta.overviewVersion || 1) + 1;
 
   const touched = getTilesIntersectingRect(rect, PAGE_WIDTH, PAGE_HEIGHT, TILE_SIZE);
   for (let i = 0; i < touched.length; i++) {
@@ -267,6 +302,7 @@ export function patchTileCacheEntriesInRect(
   }
   const meta = _ensurePageTileMetaForExplicitSync(pageData);
   if (!meta) return { touched: 0, patched: 0, invalidated: 0 };
+  meta.overviewVersion = (meta.overviewVersion || 1) + 1;
 
   const touched = getTilesIntersectingRect(rect, PAGE_WIDTH, PAGE_HEIGHT, TILE_SIZE);
   const normInkDark = !!inkDark;

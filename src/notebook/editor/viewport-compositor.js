@@ -36,14 +36,23 @@ import {
 import {
   ensurePageTileMeta,
   getCachedTile,
-  buildLod0EntryFromSource,
-  invalidatePageTiles
+  invalidatePageTiles,
+  setProtectedTilePageKey
 } from '../ink-engine/tile-cache.js';
-import { blitCachedTileOntoContext } from '../ink-engine/tile-renderer.js';
+import {
+  getCachedPageOverview,
+  shouldRenderPageOverviewInWorker,
+  blitCachedPageOverviewOntoContext,
+  clearPageOverviewCache
+} from '../ink-engine/page-overview-cache.js';
+import { blitCachedTileOntoContext, SCRIBBLE_TARGET_COLOR } from '../ink-engine/tile-renderer.js';
+import { renderFullStroke } from '../render/stroke-renderer.js';
 import {
   isTileWorkerAvailable,
   getPrewarmCancelGen,
   schedulePageTilesInWorker,
+  schedulePageOverviewInWorker,
+  pruneRenderWorkerJobs,
   cancelBackgroundPagePrewarm,
   hasPendingTileJobsForPage
 } from '../render/render-worker-client.js';
@@ -57,10 +66,10 @@ import {
   shouldScheduleCompositorWorkerJob,
   shouldRenderMissingTileTransiently,
   shouldTriggerBatchRedraw,
-  shouldRetainSyncTransientPage
+  shouldRetainSyncTransientPage,
+  isOverviewZoomMode
 } from './viewport-compositor-helpers.js';
 
-const COMPOSITOR_MAX_DOWNSAMPLES_PER_FRAME = 4;
 const COMPOSITOR_BATCH_DEBOUNCE_MS = 16;
 
 class ViewportCompositor {
@@ -71,6 +80,8 @@ class ViewportCompositor {
     this._transitionEndAt = 0;
     this._jobGen = 1;
     this._scheduledJobs = new WeakMap();
+    this._scheduledOverviewJobs = new WeakMap();
+    this._pendingOverlayStrokes = new WeakMap();
     this._pendingSyncTransientPages = new Set();
     this._pendingDeferredWorkerPages = new Set();
     this._needsProgressiveBatchRedraw = false;
@@ -79,6 +90,59 @@ class ViewportCompositor {
     this._workerDebounceTimer = null;
     this._pruneTimer = null;
     this._lastPruneAt = 0;
+  }
+
+  addPendingOverlayStroke(pageData, stroke) {
+    if (!pageData || !stroke) return false;
+    let list = this._pendingOverlayStrokes.get(pageData);
+    if (!Array.isArray(list)) {
+      list = [];
+      this._pendingOverlayStrokes.set(pageData, list);
+    }
+    if (!list.includes(stroke)) {
+      list.push(stroke);
+    }
+    return true;
+  }
+
+  removePendingOverlayStroke(pageData, stroke) {
+    if (!pageData || !stroke) return false;
+    const list = this._pendingOverlayStrokes.get(pageData);
+    if (!Array.isArray(list) || list.length === 0) return false;
+    const idx = list.indexOf(stroke);
+    if (idx < 0) return false;
+    list.splice(idx, 1);
+    if (list.length === 0) {
+      this._pendingOverlayStrokes.delete(pageData);
+    }
+    return true;
+  }
+
+  getPendingOverlayStrokes(pageData) {
+    if (!pageData) return null;
+    const list = this._pendingOverlayStrokes.get(pageData);
+    return Array.isArray(list) && list.length > 0 ? list : null;
+  }
+
+  _getValidPendingOverlayStrokes(pageData, pageStrokes) {
+    const list = this._pendingOverlayStrokes.get(pageData);
+    if (!Array.isArray(list) || list.length === 0) return [];
+    if (!Array.isArray(pageStrokes) || pageStrokes.length === 0) {
+      this._pendingOverlayStrokes.delete(pageData);
+      return [];
+    }
+    let dirty = false;
+    for (let i = list.length - 1; i >= 0; i--) {
+      if (!pageStrokes.includes(list[i])) {
+        list.splice(i, 1);
+        dirty = true;
+      }
+    }
+    if (dirty && list.length === 0) {
+      this._pendingOverlayStrokes.delete(pageData);
+      return [];
+    }
+    return list;
   }
 
   _clearPendingTimers() {
@@ -131,8 +195,12 @@ class ViewportCompositor {
     this._clearPendingTimers();
     this.stopTransitionSync();
     cancelBackgroundPagePrewarm();
+    clearPageOverviewCache();
+    setProtectedTilePageKey(null);
     this._jobGen++;
     this._scheduledJobs = new WeakMap();
+    this._scheduledOverviewJobs = new WeakMap();
+    this._pendingOverlayStrokes = new WeakMap();
     this._pendingSyncTransientPages.clear();
     this._pendingDeferredWorkerPages.clear();
     this._needsProgressiveBatchRedraw = false;
@@ -151,6 +219,7 @@ class ViewportCompositor {
   invalidateWorkerJobs() {
     this._jobGen++;
     this._scheduledJobs = new WeakMap();
+    this._scheduledOverviewJobs = new WeakMap();
   }
 
   renderNow(opts = {}) {
@@ -250,11 +319,58 @@ class ViewportCompositor {
     return true;
   }
 
+  _scheduleOverviewForVisiblePage({
+    page,
+    pageIndex,
+    inkDark,
+    priority = null,
+    delayMs = 0
+  }) {
+    if (!page || !isTileWorkerAvailable() || state.isDrawing) return false;
+    if (!shouldRenderPageOverviewInWorker(page, inkDark)) return false;
+
+    const meta = ensurePageTileMeta(page);
+    const pageRev = meta ? meta.pageRev : 0;
+    const overviewVersion = meta ? (meta.overviewVersion || 1) : 1;
+    const prev = this._scheduledOverviewJobs.get(page);
+    if (
+      prev &&
+      prev.pageRev === pageRev &&
+      prev.overviewVersion === overviewVersion &&
+      prev.inkDark === !!inkDark &&
+      prev.jobGen === this._jobGen &&
+      prev.cancelGen === getPrewarmCancelGen()
+    ) {
+      return false;
+    }
+    this._scheduledOverviewJobs.set(page, {
+      pageRev,
+      overviewVersion,
+      inkDark: !!inkDark,
+      jobGen: this._jobGen,
+      cancelGen: getPrewarmCancelGen()
+    });
+
+    const effPriority = priority || (pageIndex === state.activePageIndex ? 'high' : 'normal');
+    schedulePageOverviewInWorker(page, {
+      inkDark,
+      delayMs,
+      priority: effPriority,
+      onComplete: (_donePage, applied = 0) => {
+        if (applied > 0) {
+          this.scheduleRender();
+        }
+      }
+    });
+    return true;
+  }
+
   _flushDeferredWorkerRefresh() {
     const pendingPages = Array.from(this._pendingDeferredWorkerPages);
     this._pendingDeferredWorkerPages.clear();
     for (let i = 0; i < pendingPages.length; i++) {
       this._scheduledJobs.delete(pendingPages[i]);
+      this._scheduledOverviewJobs.delete(pendingPages[i]);
     }
 
     if (typeof document === 'undefined' || !isTileWorkerAvailable() || state.isDrawing) return false;
@@ -271,7 +387,12 @@ class ViewportCompositor {
     const perfTier = getStartupDevicePerfTier();
     const isIOS = state.platform?.family === 'ios';
     const tierCfg = getTierPipelineConfig({ perfTier, deviceDpr, isIOS });
-    const isMoving = Boolean(viewport?.isPinching || viewport?.isPanning);
+    const isMoving = Boolean(
+      viewport?.isPinching ||
+      viewport?.isPanning ||
+      viewport?.isMomentum ||
+      viewport?.isWheelScrolling
+    );
     const scale = viewport?.scale || 1;
     const inkDark = isPaperDark(state.isDarkMode, state.paperColor);
     const tileTargetDpr = computeAdaptiveTileDpr({
@@ -281,6 +402,7 @@ class ViewportCompositor {
       maxRenderDpr: tierCfg.maxTileDpr,
       maxZoomDpr: tierCfg.maxTileDpr
     });
+    const isOverviewZoom = isOverviewZoomMode({ scale, tileTargetDpr });
 
     let scheduledAny = false;
     for (let k = 0; k < visibleIndices.length; k++) {
@@ -292,6 +414,19 @@ class ViewportCompositor {
         this._pendingSyncTransientPages.delete(page);
         continue;
       }
+      if (isOverviewZoom) {
+        if (this._scheduleOverviewForVisiblePage({
+          page,
+          pageIndex: idx,
+          inkDark,
+          priority: idx === state.activePageIndex ? 'high' : 'normal',
+          delayMs: isMoving ? 60 : 0
+        })) {
+          scheduledAny = true;
+        }
+        continue;
+      }
+
       const pRect = rectByIndex.get(idx) || page.wrapper.getBoundingClientRect();
       const vis = computeVisiblePageSubRect(pRect, vpRect, PAGE_WIDTH, PAGE_HEIGHT);
       if (!vis) continue;
@@ -333,12 +468,20 @@ class ViewportCompositor {
         })) {
           scheduledAny = true;
         }
+      } else if (!isMoving && shouldRenderPageOverviewInWorker(page, inkDark)) {
+        this._scheduleOverviewForVisiblePage({
+          page,
+          pageIndex: idx,
+          inkDark,
+          priority: 'low',
+          delayMs: 250
+        });
       }
     }
     return scheduledAny;
   }
 
-  scheduleDeferredWorkerRefresh(pageData = null, delayMs = 550) {
+  scheduleDeferredWorkerRefresh(pageData = null, delayMs = 220) {
     if (!isTileWorkerAvailable()) return;
     if (pageData) {
       this._pendingDeferredWorkerPages.add(pageData);
@@ -376,6 +519,7 @@ class ViewportCompositor {
     if (pageData) {
       invalidatePageTiles(pageData, dirtyRect);
       this._scheduledJobs.delete(pageData);
+      this._scheduledOverviewJobs.delete(pageData);
       if (allowSyncTransient) {
         this._pendingSyncTransientPages.add(pageData);
       }
@@ -422,19 +566,32 @@ class ViewportCompositor {
     const isIOS = state.platform?.family === 'ios';
     const tierCfg = getTierPipelineConfig({ perfTier, deviceDpr, isIOS });
     const inkDark = isPaperDark(state.isDarkMode, state.paperColor);
+    const scale = viewport?.scale || 1;
     const tileTargetDpr = computeAdaptiveTileDpr({
-      scale: viewport?.scale || 1,
+      scale,
       deviceDpr,
       perfTier,
       maxRenderDpr: tierCfg.maxTileDpr,
       maxZoomDpr: tierCfg.maxTileDpr
     });
+    const isOverviewZoom = isOverviewZoomMode({ scale, tileTargetDpr });
 
     const jobPromises = [];
     for (let k = 0; k < visibleIndices.length; k++) {
       const idx = visibleIndices[k];
       const page = pages[idx];
       if (!page || !Array.isArray(page.strokes) || page.strokes.length === 0) continue;
+      if (isOverviewZoom) {
+        jobPromises.push(new Promise((resolve) => {
+          schedulePageOverviewInWorker(page, {
+            inkDark,
+            priority: idx === state.activePageIndex ? 'high' : 'normal',
+            delayMs: 0,
+            onComplete: () => resolve(true)
+          });
+        }));
+        continue;
+      }
       const pRect = rectByIndex.get(idx) || page.wrapper?.getBoundingClientRect?.();
       const vis = computeVisiblePageSubRect(pRect, vpRect, PAGE_WIDTH, PAGE_HEIGHT);
       if (!vis) continue;
@@ -476,7 +633,12 @@ class ViewportCompositor {
     const perfTier = getStartupDevicePerfTier();
     const isIOS = state.platform?.family === 'ios';
     const tierCfg = getTierPipelineConfig({ perfTier, deviceDpr, isIOS });
-    const isMoving = Boolean(viewport?.isPinching || viewport?.isPanning);
+    const isMoving = Boolean(
+      viewport?.isPinching ||
+      viewport?.isPanning ||
+      viewport?.isMomentum ||
+      viewport?.isWheelScrolling
+    );
     const backingDpr = computeViewportBackingDpr({
       deviceDpr,
       perfTier,
@@ -506,6 +668,22 @@ class ViewportCompositor {
       return true;
     }
 
+    const activePage = pages[state.activePageIndex] || null;
+    setProtectedTilePageKey(activePage);
+
+    const visiblePageSet = new Set();
+    for (let k = 0; k < visibleIndices.length; k++) {
+      const p = pages[visibleIndices[k]];
+      if (p) visiblePageSet.add(p);
+    }
+    if (isMoving && visiblePageSet.size > 0) {
+      pruneRenderWorkerJobs((job) => (
+        !job.page ||
+        visiblePageSet.has(job.page) ||
+        job.page === activePage
+      ));
+    }
+
     const workerOk = isTileWorkerAvailable();
     const scale = viewport?.scale || 1;
     const inkDark = isPaperDark(state.isDarkMode, state.paperColor);
@@ -516,6 +694,7 @@ class ViewportCompositor {
       maxRenderDpr: tierCfg.maxTileDpr,
       maxZoomDpr: tierCfg.maxTileDpr
     });
+    const isOverviewZoom = isOverviewZoomMode({ scale, tileTargetDpr });
 
     const selectedList = (state.selectedStrokes && state.selectedStrokes.length > 0)
       ? state.selectedStrokes
@@ -529,12 +708,9 @@ class ViewportCompositor {
       ? new Set(state.selectedTextBoxes)
       : null;
 
-    let downsampleBudget = COMPOSITOR_MAX_DOWNSAMPLES_PER_FRAME;
-    let hasPendingDownsamples = false;
     let hadSkippedBlankTiles = false;
     let hadBlurryFallback = false;
     let renderContext = null;
-    const visiblePageSet = new Set();
 
     for (let k = 0; k < visibleIndices.length; k++) {
       const i = visibleIndices[k];
@@ -543,8 +719,6 @@ class ViewportCompositor {
       const pRect = rectByIndex.get(i) || page.wrapper.getBoundingClientRect();
       const vis = computeVisiblePageSubRect(pRect, vpRect, PAGE_WIDTH, PAGE_HEIGHT);
       if (!vis) continue;
-
-      visiblePageSet.add(page);
 
       const allowSyncPage =
         syncUncached ||
@@ -568,90 +742,211 @@ class ViewportCompositor {
 
       let hasUncachedVisibleTiles = false;
       const strokes = Array.isArray(page.strokes) ? page.strokes : [];
+      const pendingStrokes = this._getValidPendingOverlayStrokes(page, strokes);
+      const excludedSetForTransient = (selectedSet || pendingStrokes.length > 0)
+        ? new Set([
+            ...(selectedSet || []),
+            ...pendingStrokes
+          ])
+        : null;
+
       if (strokes.length > 0) {
-        const tiles = getTilesIntersectingRect(vis, PAGE_WIDTH, PAGE_HEIGHT, TILE_SIZE);
-        const transientTiles = [];
-        const missingWorkerKeys = [];
+        const overviewEntry = getCachedPageOverview(page, inkDark, { allowStale: true });
 
-        for (let t = 0; t < tiles.length; t++) {
-          const tile = tiles[t];
-          const hasOverlayTouch =
-            tileIntersectsOverlaySet(tile, selectedList) ||
-            tileIntersectsOverlaySet(tile, targetList);
-
-          if (hasOverlayTouch) {
-            transientTiles.push(tile);
-            continue;
-          }
-
-          const entry = getCachedTile(page, tile.tx, tile.ty, tileTargetDpr, inkDark, {
-            allowFallbackDpr: true,
-            allowHigherDpr: true,
-            allowCrossLodFallback: true
-          });
-
-          if (entry) {
-            const isSharp = !entry.isFallbackDpr || entry.dpr >= tileTargetDpr * 0.86;
-            if (!isSharp) {
-              missingWorkerKeys.push(tile.key);
+        if (isOverviewZoom && !selectedList && !targetList) {
+          if (overviewEntry) {
+            blitCachedPageOverviewOntoContext(ctx, overviewEntry, inkDark);
+            if (overviewEntry.isStale) {
               hadBlurryFallback = true;
-            }
-
-            if (!isMoving && tileTargetDpr <= 0.625 && entry.lodBand !== 'lod0') {
-              if (downsampleBudget > 0) {
-                downsampleBudget--;
-                const down = buildLod0EntryFromSource(page, entry, perfTier, isIOS);
-                blitCachedTileOntoContext(ctx, down || entry, inkDark);
-              } else {
-                hasPendingDownsamples = true;
-                blitCachedTileOntoContext(ctx, entry, inkDark);
+              if (!skipWorkerSchedule && !viewport?.isPinching && workerOk && !state.isDrawing) {
+                this._scheduleOverviewForVisiblePage({
+                  page,
+                  pageIndex: i,
+                  inkDark,
+                  priority: i === state.activePageIndex ? 'high' : 'normal',
+                  delayMs: isMoving ? 60 : 0
+                });
               }
-            } else {
-              blitCachedTileOntoContext(ctx, entry, inkDark);
             }
           } else {
-            hasUncachedVisibleTiles = true;
-            missingWorkerKeys.push(tile.key);
-            if (shouldRenderMissingTileTransiently({
-              allowSyncPage,
-              isMoving,
-              strokeCount: strokes.length
-            })) {
-              transientTiles.push(tile);
-            } else {
-              hadSkippedBlankTiles = true;
+            const tiles = getTilesIntersectingRect(vis, PAGE_WIDTH, PAGE_HEIGHT, TILE_SIZE);
+            const transientTiles = [];
+            for (let t = 0; t < tiles.length; t++) {
+              const tile = tiles[t];
+              const entry = getCachedTile(page, tile.tx, tile.ty, tileTargetDpr, inkDark, {
+                allowFallbackDpr: true,
+                allowHigherDpr: true,
+                allowCrossLodFallback: true
+              });
+              if (entry) {
+                blitCachedTileOntoContext(ctx, entry, inkDark);
+              } else if (!workerOk || (allowSyncPage && strokes.length <= 24) || (!isMoving && strokes.length <= 24)) {
+                transientTiles.push(tile);
+              } else {
+                hadSkippedBlankTiles = true;
+              }
+            }
+            if (transientTiles.length > 0) {
+              if (!renderContext) renderContext = buildTileRenderContext();
+              renderTilesTransientOntoContext(ctx, page, transientTiles, tileTargetDpr, inkDark, {
+                selectedSet: excludedSetForTransient,
+                targetSet,
+                renderContext
+              });
+            }
+            if (!skipWorkerSchedule && !viewport?.isPinching && workerOk && !state.isDrawing) {
+              this._scheduleOverviewForVisiblePage({
+                page,
+                pageIndex: i,
+                inkDark,
+                priority: 'high',
+                delayMs: isMoving ? 40 : 0
+              });
             }
           }
-        }
+          if (workerOk) {
+            this._pendingSyncTransientPages.delete(page);
+          }
+        } else {
+          const tiles = getTilesIntersectingRect(vis, PAGE_WIDTH, PAGE_HEIGHT, TILE_SIZE);
+          const transientTiles = [];
+          const overviewFallbackTiles = [];
+          const missingWorkerKeys = [];
 
-        if (transientTiles.length > 0) {
-          if (!renderContext) renderContext = buildTileRenderContext();
-          renderTilesTransientOntoContext(ctx, page, transientTiles, tileTargetDpr, inkDark, {
-            selectedSet,
-            targetSet,
-            renderContext
-          });
-        }
+          for (let t = 0; t < tiles.length; t++) {
+            const tile = tiles[t];
+            const hasOverlayTouch =
+              tileIntersectsOverlaySet(tile, selectedList) ||
+              tileIntersectsOverlaySet(tile, targetList);
 
-        if (!skipWorkerSchedule && !viewport?.isPinching && missingWorkerKeys.length > 0 && workerOk && !state.isDrawing) {
-          this._scheduleWorkerForVisiblePage({
-            page,
-            pageIndex: i,
-            vis,
-            tileTargetDpr,
-            inkDark,
-            isMoving,
-            missingWorkerKeys
-          });
+            if (hasOverlayTouch) {
+              transientTiles.push(tile);
+              continue;
+            }
+
+            const entry = getCachedTile(page, tile.tx, tile.ty, tileTargetDpr, inkDark, {
+              allowFallbackDpr: true,
+              allowHigherDpr: true,
+              allowCrossLodFallback: true
+            });
+
+            if (entry) {
+              const isSharp = !entry.isFallbackDpr || entry.dpr >= tileTargetDpr * 0.86;
+              if (!isSharp) {
+                missingWorkerKeys.push(tile.key);
+                hadBlurryFallback = true;
+              }
+              blitCachedTileOntoContext(ctx, entry, inkDark);
+            } else {
+              hasUncachedVisibleTiles = true;
+              missingWorkerKeys.push(tile.key);
+              if (shouldRenderMissingTileTransiently({
+                allowSyncPage,
+                isMoving,
+                strokeCount: strokes.length
+              })) {
+                transientTiles.push(tile);
+              } else if (overviewEntry) {
+                overviewFallbackTiles.push(tile);
+                hadBlurryFallback = true;
+              } else {
+                hadSkippedBlankTiles = true;
+              }
+            }
+          }
+
+          if (overviewFallbackTiles.length > 0 && overviewEntry) {
+            ctx.save();
+            ctx.beginPath();
+            for (let t = 0; t < overviewFallbackTiles.length; t++) {
+              const ft = overviewFallbackTiles[t];
+              ctx.rect(ft.x, ft.y, ft.w, ft.h);
+            }
+            ctx.clip();
+            blitCachedPageOverviewOntoContext(ctx, overviewEntry, inkDark);
+            ctx.restore();
+          }
+
+          if (transientTiles.length > 0) {
+            if (!renderContext) renderContext = buildTileRenderContext();
+            renderTilesTransientOntoContext(ctx, page, transientTiles, tileTargetDpr, inkDark, {
+              selectedSet: excludedSetForTransient,
+              targetSet,
+              renderContext
+            });
+          }
+
+          if (!skipWorkerSchedule && !viewport?.isPinching && workerOk && !state.isDrawing) {
+            if (missingWorkerKeys.length > 0) {
+              if (isMoving && !overviewEntry && strokes.length > 24) {
+                this._scheduleOverviewForVisiblePage({
+                  page,
+                  pageIndex: i,
+                  inkDark,
+                  priority: 'high',
+                  delayMs: 20
+                });
+              }
+              this._scheduleWorkerForVisiblePage({
+                page,
+                pageIndex: i,
+                vis,
+                tileTargetDpr,
+                inkDark,
+                isMoving,
+                missingWorkerKeys
+              });
+            } else if (!isMoving && shouldRenderPageOverviewInWorker(page, inkDark)) {
+              this._scheduleOverviewForVisiblePage({
+                page,
+                pageIndex: i,
+                inkDark,
+                priority: 'low',
+                delayMs: 250
+              });
+            }
+          }
+
+          if (workerOk && !shouldRetainSyncTransientPage({
+            hasUncachedVisibleTiles,
+            isVisible: true,
+            isMoving
+          })) {
+            this._pendingSyncTransientPages.delete(page);
+          }
         }
+      } else if (workerOk) {
+        this._pendingSyncTransientPages.delete(page);
       }
 
-      if (workerOk && !shouldRetainSyncTransientPage({
-        hasUncachedVisibleTiles,
-        isVisible: true,
-        isMoving
-      })) {
-        this._pendingSyncTransientPages.delete(page);
+      if (pendingStrokes.length > 0) {
+        if (!renderContext) renderContext = buildTileRenderContext();
+        const pendingBaseOpts = {
+          platformFamily: renderContext.platformFamily || 'desktop',
+          defaultSmoothing: renderContext.defaultSmoothing != null ? renderContext.defaultSmoothing : 0,
+          defaultSmoothingAlgorithm: renderContext.defaultSmoothingAlgorithm,
+          physicalDensityRatio: renderContext.physicalDensityRatio ?? null,
+          diagonalWobbleStrength: renderContext.diagonalWobbleStrength,
+          legacySmoothingStrength: renderContext.legacySmoothingStrength,
+          caps: renderContext.caps || null,
+          renderDpr: tileTargetDpr,
+          skipPostSmooth: true,
+          enableSplineCurves: renderContext.inkPipeline.enableSplineCurves !== false,
+          enableZoomOutPostSmoothing: renderContext.inkPipeline.enableZoomOutPostSmoothing !== false,
+          enableDiagonalWobbleFilter: renderContext.inkPipeline.enableDiagonalWobbleFilter !== false
+        };
+        for (let p = 0; p < pendingStrokes.length; p++) {
+          const ps = pendingStrokes[p];
+          if (!ps || (selectedSet && selectedSet.has(ps))) continue;
+          const isTarget = Boolean(targetSet && targetSet.has(ps));
+          renderFullStroke(
+            ctx,
+            ps,
+            inkDark,
+            isTarget ? SCRIBBLE_TARGET_COLOR : null,
+            pendingBaseOpts
+          );
+        }
       }
 
       if (Array.isArray(page.textBoxes) && page.textBoxes.length > 0) {
@@ -692,12 +987,8 @@ class ViewportCompositor {
     this._needsProgressiveBatchRedraw = shouldTriggerBatchRedraw({
       hadSkippedBlankTiles,
       hadBlurryFallback,
-      hasPendingDownsamples
+      hasPendingDownsamples: false
     });
-
-    if (hasPendingDownsamples) {
-      this.scheduleBatchRender();
-    }
 
     redrawActiveLiveOverlays();
     if (!isMoving && !state.isDrawing && pages.length > 4) {
@@ -713,7 +1004,15 @@ class ViewportCompositor {
     const visCopy = Array.isArray(visibleIndices) ? visibleIndices.slice() : [];
     this._pruneTimer = setTimeout(() => {
       this._pruneTimer = null;
-      if (state.isDrawing || viewport?.isPinching || viewport?.isPanning) return;
+      if (
+        state.isDrawing ||
+        viewport?.isPinching ||
+        viewport?.isPanning ||
+        viewport?.isMomentum ||
+        viewport?.isWheelScrolling
+      ) {
+        return;
+      }
       const pages = Array.isArray(state.pages) ? state.pages : [];
       if (pages.length <= 4) return;
       this._lastPruneAt = Date.now();
@@ -728,7 +1027,8 @@ class ViewportCompositor {
         canRecompactPage: (page) => (
           !isPageDirty(page.pageId) &&
           !hasPendingTileJobsForPage(page) &&
-          !this._pendingSyncTransientPages.has(page)
+          !this._pendingSyncTransientPages.has(page) &&
+          !this.getPendingOverlayStrokes(page)
         )
       });
     }, waitMs);

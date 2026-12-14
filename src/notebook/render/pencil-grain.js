@@ -267,14 +267,21 @@ function _pencilAlphaForPressure(p, hasPattern) {
   return hasPattern ? (0.34 + tone * 0.65) : (0.30 + tone * 0.64);
 }
 
-function _computePContour(m, minWidthFloor = 0.8) {
+function _computePContour(m, minWidthFloor = 0.8, joinDirX = 0, joinDirY = 0) {
   _ensurePContourCap(m);
   let lastNx = 0, lastNy = 1;
+  const hasJoinDir = fastHypot(joinDirX, joinDirY) > 0.01;
   for (let i = 0; i < m; i++) {
-    const iPrev = i > 0 ? i - 1 : 0;
-    const iNext = i < m - 1 ? i + 1 : m - 1;
-    const tx = _pSpineX[iNext] - _pSpineX[iPrev];
-    const ty = _pSpineY[iNext] - _pSpineY[iPrev];
+    let tx, ty;
+    if (i === 0 && hasJoinDir) {
+      tx = joinDirX;
+      ty = joinDirY;
+    } else {
+      const iPrev = i > 0 ? i - 1 : 0;
+      const iNext = i < m - 1 ? i + 1 : m - 1;
+      tx = _pSpineX[iNext] - _pSpineX[iPrev];
+      ty = _pSpineY[iNext] - _pSpineY[iPrev];
+    }
     const tLen = fastHypot(tx, ty);
     let nx = lastNx, ny = lastNy;
     if (tLen > 0.01) {
@@ -414,7 +421,8 @@ function _fillPressureModulatedPencilRibbonRange(
   pattern,
   resolvedColor,
   opacity,
-  normClip = null
+  normClip = null,
+  maxLevels = 6
 ) {
   const count = endIdx - startIdx + 1;
   if (count <= 0) return;
@@ -461,7 +469,7 @@ function _fillPressureModulatedPencilRibbonRange(
     return;
   }
 
-  const LEVELS = 6;
+  const LEVELS = Math.max(1, maxLevels | 0 || 6);
   let prevTargetEff = opacity * _pencilAlphaForPressure(minP, hasPattern);
   ctx.beginPath();
   if (_appendClippedContourSubpaths(ctx, startIdx, endIdx, minWidthFloor, roundStart, roundEnd, normClip)) {
@@ -547,7 +555,11 @@ function _fillPressureModulatedPencilRibbon(
   opacity,
   capStart = true,
   cumulativeOverlap = false,
-  normClip = null
+  normClip = null,
+  roundEnd = true,
+  maxLevels = 6,
+  joinDirX = 0,
+  joinDirY = 0
 ) {
   if (m === 0) return;
   ctx.fillStyle = pattern || resolvedColor;
@@ -571,10 +583,22 @@ function _fillPressureModulatedPencilRibbon(
     return;
   }
 
-  _computePContour(m, minWidthFloor);
+  _computePContour(m, minWidthFloor, joinDirX, joinDirY);
 
   if (!cumulativeOverlap) {
-    _fillPressureModulatedPencilRibbonRange(ctx, 0, m - 1, capStart, true, minWidthFloor, pattern, resolvedColor, opacity, normClip);
+    _fillPressureModulatedPencilRibbonRange(
+      ctx,
+      0,
+      m - 1,
+      capStart,
+      roundEnd,
+      minWidthFloor,
+      pattern,
+      resolvedColor,
+      opacity,
+      normClip,
+      maxLevels
+    );
     return;
   }
 
@@ -586,23 +610,35 @@ function _fillPressureModulatedPencilRibbon(
   );
   for (let pIdx = 0; pIdx < passes.length; pIdx++) {
     const pass = passes[pIdx];
-    const roundStart = pIdx === 0 ? capStart : pass.roundStart;
+    const rStart = pIdx === 0 ? capStart : pass.roundStart;
+    const rEnd = pIdx === passes.length - 1 ? roundEnd : pass.roundEnd;
     _fillPressureModulatedPencilRibbonRange(
       ctx,
       pass.start,
       pass.end,
-      roundStart,
-      pass.roundEnd,
+      rStart,
+      rEnd,
       minWidthFloor,
       pattern,
       resolvedColor,
       opacity,
-      normClip
+      normClip,
+      maxLevels
     );
   }
 }
 
-function _drawPencilFlakesFromSoASpine(ctx, m, resolvedColor, opacity, baseSeed, stepStartIdx = 0, widthScale = 1, normClip = null) {
+function _drawPencilFlakesFromSoASpine(
+  ctx,
+  m,
+  resolvedColor,
+  opacity,
+  baseSeed,
+  stepStartIdx = 0,
+  widthScale = 1,
+  normClip = null,
+  skipInitialBurst = false
+) {
   if (m === 0) return;
   const ws = (Number.isFinite(widthScale) && widthScale > 0 && widthScale < 1) ? widthScale : 1;
 
@@ -616,6 +652,10 @@ function _drawPencilFlakesFromSoASpine(ctx, m, resolvedColor, opacity, baseSeed,
   for (let i = 0; i < m; i++) {
     const sx = _pSpineX[i];
     const sy = _pSpineY[i];
+    if (i === 0 && skipInitialBurst) {
+      burstIdx++;
+      continue;
+    }
     if (i > 0) {
       accumDist += fastHypot(sx - _pSpineX[i - 1], sy - _pSpineY[i - 1]);
       if (accumDist < 4.5 && i < m - 1) continue;
@@ -818,10 +858,45 @@ export function renderPencilIncrementalSegment(ctx, stroke, pts, batchWidths, fi
   const pattern = _graphitePatternFor(ctx, resolvedColor);
   ctx.globalCompositeOperation = 'source-over';
   const capStart = firstSegEnd <= 1;
+  const liveSegment = Boolean(opts?.liveSegment);
   const opacity = (opts && Number.isFinite(opts.opacity)) ? opts.opacity : 1.0;
   const cumulativeOverlap = Boolean((opts && opts.cumulativeOverlap !== undefined) ? opts.cumulativeOverlap : stroke?.cumulativeOverlap);
-  _fillPressureModulatedPencilRibbon(ctx, m, 0.8 * ws, pattern, resolvedColor, opacity, capStart, cumulativeOverlap);
-  _drawPencilFlakesFromSoASpine(ctx, m, resolvedColor, opacity, computeStrokeSeed(stroke), firstSegEnd <= 1 ? 0 : firstSegEnd * 4, ws);
+  let joinDirX = 0;
+  let joinDirY = 0;
+  if (!capStart && firstSegEnd >= 2 && firstSegEnd - 1 < pts.length) {
+    const j0 = pts[firstSegEnd - 2];
+    const j1 = pts[firstSegEnd - 1];
+    if (j0 && j1) {
+      joinDirX = j1.x - j0.x;
+      joinDirY = j1.y - j0.y;
+    }
+  }
+  _fillPressureModulatedPencilRibbon(
+    ctx,
+    m,
+    0.8 * ws,
+    pattern,
+    resolvedColor,
+    opacity,
+    capStart,
+    liveSegment ? false : cumulativeOverlap,
+    null,
+    !liveSegment,
+    liveSegment ? 3 : 6,
+    joinDirX,
+    joinDirY
+  );
+  _drawPencilFlakesFromSoASpine(
+    ctx,
+    m,
+    resolvedColor,
+    opacity,
+    computeStrokeSeed(stroke),
+    capStart ? 0 : firstSegEnd * 4,
+    ws,
+    null,
+    !capStart
+  );
 }
 
 export function renderPencilGraphiteStroke(ctx, stroke, pts, widths, smoothness, resolvedColor, opacity, opts = null) {
@@ -832,12 +907,31 @@ export function renderPencilGraphiteStroke(ctx, stroke, pts, widths, smoothness,
   const ws = (stroke && Number.isFinite(stroke.widthScale) && stroke.widthScale > 0 && stroke.widthScale < 1)
     ? stroke.widthScale
     : 1.0;
+  const renderDpr = opts?.renderDpr;
+  const isLowDprLod = Number.isFinite(renderDpr) && renderDpr > 0 && renderDpr <= 0.75;
+  const liveSegment = Boolean(opts?.liveSegment);
   ctx.save();
   ctx.globalCompositeOperation = 'source-over';
   const pattern = _graphitePatternFor(ctx, resolvedColor);
   const cumulativeOverlap = Boolean((opts && opts.cumulativeOverlap !== undefined) ? opts.cumulativeOverlap : stroke?.cumulativeOverlap);
-  _fillPressureModulatedPencilRibbon(ctx, m, 0.8 * ws, pattern, resolvedColor, opacity, true, cumulativeOverlap, normClip);
-  _drawPencilFlakesFromSoASpine(ctx, m, resolvedColor, opacity, computeStrokeSeed(stroke), 0, ws, normClip);
+  const effectiveCumul = (isLowDprLod || liveSegment) ? false : cumulativeOverlap;
+  const maxLevels = isLowDprLod ? 2 : (liveSegment ? 3 : 6);
+  _fillPressureModulatedPencilRibbon(
+    ctx,
+    m,
+    0.8 * ws,
+    pattern,
+    resolvedColor,
+    opacity,
+    true,
+    effectiveCumul,
+    normClip,
+    !liveSegment,
+    maxLevels
+  );
+  if (!isLowDprLod) {
+    _drawPencilFlakesFromSoASpine(ctx, m, resolvedColor, opacity, computeStrokeSeed(stroke), 0, ws, normClip, false);
+  }
   ctx.restore();
 }
 

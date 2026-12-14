@@ -15,6 +15,7 @@ import { emit, on } from '../../shared/core/events.js';
 import { generatePageId } from '../../shared/core/helpers.js';
 import { showConfirmDialog } from '../../shared/ui-components/confirm-dialog.js';
 import { invalidatePageTiles, syncPageTileMetaStrokesRef } from '../ink-engine/tile-cache.js';
+import { invalidatePageOverview } from '../ink-engine/page-overview-cache.js';
 import { clearOverlay } from '../render/canvas-overlay.js';
 import { releasePredictionCanvasForPage } from '../render/prediction.js';
 import { attachPointerListeners } from '../tools/dispatcher.js';
@@ -545,6 +546,7 @@ export function deletePage(index) {
   }
 
   invalidatePageTiles(page, null);
+  invalidatePageOverview(page);
   releasePredictionCanvasForPage(page);
 
   page.wrapper.remove();
@@ -765,6 +767,7 @@ on('settings:changed', ({ changed } = {}) => {
     const legacyOptOff = !getInkPipelineConfig().enablePostSmoothing;
     for (let i = 0; i < state.pages.length; i++) {
       invalidatePageTiles(state.pages[i]);
+      invalidatePageOverview(state.pages[i]);
       if (legacyOptOff) {
         evictPageRenderCaches(state.pages[i]);
       }

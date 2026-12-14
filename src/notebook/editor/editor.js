@@ -34,6 +34,7 @@ import { invalidateStrokeRect } from '../tools/pointer-utils.js';
 import { viewportCompositor } from './viewport-compositor.js';
 import { invalidatePageLayoutCache } from './page-layout-geometry.js';
 import { clearTileCache } from '../ink-engine/tile-cache.js';
+import { clearPageOverviewCache } from '../ink-engine/page-overview-cache.js';
 import { releaseHighlighterLayerSurface } from '../render/highlighter-layer.js';
 import { releaseStrokeScratchSurface } from '../render/ink-ribbon.js';
 import { releasePencilGrainCaches } from '../render/pencil-grain.js';
@@ -162,6 +163,7 @@ function _resetEditorWorkspace({ keepNotebook = false } = {}) {
   disposeViewportLiveCanvas();
   invalidatePageLayoutCache();
   clearTileCache();
+  clearPageOverviewCache();
   releaseHighlighterLayerSurface();
   releaseStrokeScratchSurface();
   releasePencilGrainCaches();
@@ -363,6 +365,7 @@ export async function openNotebook(id) {
     disposeViewportLiveCanvas();
     releasePencilGrainCaches();
     clearTileCache();
+    clearPageOverviewCache();
     releaseRenderWorkerMemory();
 
     const container = document.getElementById('canvasContainer');

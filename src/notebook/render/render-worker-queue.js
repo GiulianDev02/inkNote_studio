@@ -78,6 +78,65 @@ export function supersedeTileJobsForBand(queue, activeJob, page, lodBand) {
 }
 
 /**
+ * Rimuove o invalida job pendenti/in-flight per la stessa coppia `(page, kind)`
+ * (es. job `'overview'` multipli sulla stessa pagina).
+ */
+export function supersedeJobsForKind(queue, activeJob, page, kind) {
+  const chained = [];
+  if (
+    activeJob &&
+    !activeJob.superseded &&
+    activeJob.page === page &&
+    activeJob.kind === kind
+  ) {
+    activeJob.superseded = true;
+    if (typeof activeJob.onComplete === 'function') {
+      chained.push(activeJob.onComplete);
+      activeJob.onComplete = null;
+    }
+  }
+  for (let i = 0; i < queue.length; i++) {
+    const oldJob = queue[i];
+    if (oldJob && oldJob.page === page && oldJob.kind === kind) {
+      if (typeof oldJob.onComplete === 'function') {
+        chained.push(oldJob.onComplete);
+      }
+      queue.splice(i, 1);
+      i--;
+    }
+  }
+  return chained;
+}
+
+/**
+ * Rimuove dalla coda (e marca superseded se attivo) tutti i job per cui `predicate(job)` è false,
+ * drenando eventuali callback pendenti così nessun caller resta sospeso.
+ */
+export function pruneTileJobs(queue, activeJob, predicate) {
+  const callbacks = [];
+  if (typeof predicate !== 'function') return callbacks;
+  if (activeJob && !activeJob.superseded && !predicate(activeJob)) {
+    activeJob.superseded = true;
+    if (typeof activeJob.onComplete === 'function') {
+      callbacks.push({ fn: activeJob.onComplete, page: activeJob.page, applied: activeJob._applied || 0 });
+      activeJob.onComplete = null;
+    }
+  }
+  for (let i = 0; i < queue.length; i++) {
+    const job = queue[i];
+    if (!job || !predicate(job)) {
+      if (job && !job.superseded && typeof job.onComplete === 'function') {
+        callbacks.push({ fn: job.onComplete, page: job.page, applied: job._applied || 0 });
+        job.onComplete = null;
+      }
+      queue.splice(i, 1);
+      i--;
+    }
+  }
+  return callbacks;
+}
+
+/**
  * Inserisce `jobEntry` in fondo alla propria fascia di priorità (`high` < `normal` < `low`).
  */
 export function insertTileJobByPriority(queue, jobEntry) {

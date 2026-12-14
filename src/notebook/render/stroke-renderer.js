@@ -803,6 +803,7 @@ export function renderFullStroke(ctx, stroke, forceTargetDark, overrideColor = n
       platformFamily,
       caps: renderCaps,
       cumulativeOverlap: Boolean(stroke.cumulativeOverlap),
+      ...(Number.isFinite(opts?.renderDpr) ? { renderDpr: opts.renderDpr } : {}),
       ...(hasValidClip ? { clipRect: normClip } : {}),
       ...curveOpts
     };
@@ -1136,16 +1137,22 @@ export function drawIncrementalBatch(ctx, stroke, fromIdx, dpr = 1, offsetX = 0,
       clampedWidths[i] = wVal > minRenderWidth ? wVal : minRenderWidth;
     }
     const resolved = getEffectiveColor(stroke.color, inkDark);
-    const pencilOpts = {
+    const basePencilOpts = {
       platformFamily: profile.family,
       caps: opts?.caps || getPenCapabilities(),
       cumulativeOverlap: Boolean(stroke.cumulativeOverlap),
       ...baseCurveOpts
     };
     if (firstSegEnd === 1) {
-      _renderPencilGraphiteStroke(ctx, stroke, displayPts, clampedWidths, smoothness, resolved, 1.0, pencilOpts);
+      _renderPencilGraphiteStroke(ctx, stroke, displayPts, clampedWidths, smoothness, resolved, 1.0, {
+        ...basePencilOpts,
+        liveSegment: Boolean(opts?.liveSegment)
+      });
     } else {
-      _renderPencilIncrementalSegment(ctx, stroke, displayPts, clampedWidths, firstSegEnd, n, smoothness, resolved, pencilOpts);
+      _renderPencilIncrementalSegment(ctx, stroke, displayPts, clampedWidths, firstSegEnd, n, smoothness, resolved, {
+        ...basePencilOpts,
+        liveSegment: opts?.liveSegment !== false
+      });
     }
     ctx.restore();
     return;

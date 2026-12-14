@@ -7,7 +7,9 @@ import {
   shouldScheduleCompositorWorkerJob,
   shouldRenderMissingTileTransiently,
   shouldTriggerBatchRedraw,
-  shouldRetainSyncTransientPage
+  shouldRetainSyncTransientPage,
+  isOverviewZoomMode,
+  shouldUseOverviewFallback
 } from './viewport-compositor-helpers.js';
 
 describe('viewport-compositor-helpers', () => {
@@ -155,6 +157,29 @@ describe('viewport-compositor-helpers', () => {
     assert.equal(
       shouldTriggerBatchRedraw({ hadSkippedBlankTiles: false, hadBlurryFallback: true, hasPendingDownsamples: false }),
       true
+    );
+  });
+
+  it('detects overview zoom thresholds (< 70% or low tileTargetDpr) and enables overview fallback on scroll', () => {
+    assert.equal(isOverviewZoomMode({ scale: 0.69, tileTargetDpr: 1.0 }), true);
+    assert.equal(isOverviewZoomMode({ scale: 0.70, tileTargetDpr: 1.0 }), false);
+    assert.equal(isOverviewZoomMode({ scale: 0.85, tileTargetDpr: 0.625 }), true);
+
+    assert.equal(
+      shouldUseOverviewFallback({ isOverviewZoom: true, isMoving: false, hasOverviewEntry: true, hasUncachedTiles: false }),
+      true
+    );
+    assert.equal(
+      shouldUseOverviewFallback({ isOverviewZoom: true, isMoving: false, hasOverviewEntry: false, hasUncachedTiles: true }),
+      false
+    );
+    assert.equal(
+      shouldUseOverviewFallback({ isOverviewZoom: false, isMoving: true, hasOverviewEntry: true, hasUncachedTiles: true }),
+      true
+    );
+    assert.equal(
+      shouldUseOverviewFallback({ isOverviewZoom: false, isMoving: true, hasOverviewEntry: true, hasUncachedTiles: false }),
+      false
     );
   });
 });

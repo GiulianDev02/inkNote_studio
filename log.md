@@ -1,5 +1,9 @@
 # InkNote Studio — Changelog
 
+## v0.7.13 — 2026-12-14
+- **Scrittura a matita sempre reattiva senza rallentamenti progressivi**: disegnare con la matita anche su pagine già piene di tratti mantiene ora la stessa fluidità dal primo all'ultimo tratto, senza blocchi al sollevamento della penna né ricalcoli pesanti durante lo scorrimento del tratto sullo schermo.
+- **Anteprime rapide allo zoom ridotto e nello scorrimento veloce**: riducendo lo zoom sotto il 70% o scorrendo rapidamente un quaderno con molte pagine, le pagine mostrano subito un'anteprima completa in memoria evitando schermate bianche o fogli temporaneamente vuoti.
+
 ## v0.7.12 — 2026-12-14
 - **Ripristinata la barra flottante del Lazo**: selezionando tratti o caselle di testo sul quaderno torna ora a comparire regolarmente il menu rapido sopra o sotto la selezione con tutti i controlli di modifica, copia, taglia, duplica ed eliminazione.
 
