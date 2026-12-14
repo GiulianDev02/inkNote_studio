@@ -625,6 +625,27 @@ describe('prediction context & polyline bridging', () => {
         // Chord (200,200) -> (205.6,199.9) is nearly horizontal even though last 1.4px sample dipped downward
         assert.ok(Math.abs(jTip.y - 200) < 2.0, `chord-stabilized tangent suppresses 240Hz vertical jitter swing (got y=${jTip.y})`);
       }
+      // 4. Micro-timestamp dt=2ms quantization spikes must remain damped without runaway overshoot
+      clearPredictions(pageData);
+      ops.length = 0;
+      const quantRing = createPredictionRawRing(6);
+      recordPredictionRawPoint(quantRing, { x: 100, y: 100, timeStamp: 4000 });
+      recordPredictionRawPoint(quantRing, { x: 105, y: 100, timeStamp: 4010 }); // 0.5 px/ms
+      recordPredictionRawPoint(quantRing, { x: 109, y: 100, timeStamp: 4012 }); // quantized dt=2ms -> 2.0 px/ms!
+      state.currentStroke = {
+        tool: 'marker',
+        size: 4,
+        color: '#000000',
+        opacity: 1.0,
+        stabilization: 0.25,
+        points: [{ x: 109, y: 100, pressure: 0.5, timeStamp: 4012 }]
+      };
+      drawPredictions(pageData, [], rect, [], { scale: 1, rawRing: quantRing });
+      const quantQuads = ops.filter((o) => o.op === 'quad');
+      assert.ok(quantQuads.length >= 1, 'predicts smoothly even with dt=2ms quantization');
+      const quantTip = quantQuads[quantQuads.length - 1];
+      const quantAdv = quantTip.x - 109;
+      assert.ok(quantAdv > 6 && quantAdv < 20, `expected damped micro-dt advance without 24px overshoot (got ${quantAdv})`);
     } finally {
       state.currentStroke = prevStroke;
     }

@@ -134,7 +134,7 @@ function _fillPointerCoords(e, canvas, fallbackPointerType, pressureCtx, coordSp
     p = _pointPool[_pointPoolIdx++];
   } else {
     p = {
-      x: 0, y: 0, pressure: 0.5, tiltX: 0, tiltY: 0, speed: 0,
+      x: 0, y: 0, pressure: 0.5, tiltX: 0, tiltY: 0, twist: 0, speed: 0,
       pointerType: 'pen', timeStamp: 0, _pressureFallback: false, _clusterCount: 1
     };
     _pointPool.push(p);
@@ -184,6 +184,9 @@ function _fillPointerCoords(e, canvas, fallbackPointerType, pressureCtx, coordSp
     p.tiltX = 0;
     p.tiltY = 0;
   }
+  p.twist = (ptrType === 'pen' && Number.isFinite(e.twist) && e.twist !== 0)
+    ? ((e.twist % 360) + 360) % 360
+    : 0;
   p.speed = 0;
   p.pointerType = ptrType;
   p.timeStamp = e.timeStamp || 0;
@@ -211,6 +214,8 @@ export function screenPointToPage(pt, rect = null, dst = null) {
   out.speed = (pt.speed || 0) * scaleX;
   out.pointerType = pt.pointerType || 'pen';
   out.timeStamp = pt.timeStamp || 0;
+  if (pt.twist) out.twist = pt.twist;
+  else if ('twist' in out) delete out.twist;
   return out;
 }
 
@@ -227,6 +232,8 @@ export function pagePointToScreen(pt, rect = null, dst = null) {
   out.speed = (pt.speed || 0) / scaleX;
   out.pointerType = pt.pointerType || 'pen';
   out.timeStamp = pt.timeStamp || 0;
+  if (pt.twist) out.twist = pt.twist;
+  else if ('twist' in out) delete out.twist;
   if (pt._pressureFallback !== undefined) out._pressureFallback = Boolean(pt._pressureFallback);
   if (pt._clusterCount !== undefined) out._clusterCount = pt._clusterCount;
   return out;

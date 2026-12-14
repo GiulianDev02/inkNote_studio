@@ -350,9 +350,12 @@ function _computeKinematicAdvance(
       if (hasTs0 && speed0 > 1e-4 && speed1 < speed0 * 0.92) {
         accelScale = Math.max(0.20, Math.min(1.0, (speed1 / speed0) * 0.95));
       } else if (!useHoverSeed) {
-        vx = vx * 0.65 + v0x * 0.35;
-        vy = vy * 0.65 + v0y * 0.35;
-        if (dot >= 0.88 && speed1 > speed0) {
+        const microDtDamp = (hasTs1 && dt1 < 4 && hasTs0 && dt0 >= 4)
+          ? 0.30
+          : (hasTs1 && dt1 < 4 ? 0.45 : 0.65);
+        vx = vx * microDtDamp + v0x * (1 - microDtDamp);
+        vy = vy * microDtDamp + v0y * (1 - microDtDamp);
+        if (dot >= 0.88 && speed1 > speed0 && (!hasTs1 || dt1 >= 4)) {
           vx += (v1xSafe(dx, dt1) - v0x) * 0.14;
           vy += (v1xSafe(dy, dt1) - v0y) * 0.14;
         }
@@ -1059,7 +1062,7 @@ export function drawPredictions(pageData, events, rect, bridgePoints = null, opt
   ctx.globalAlpha = PREDICTION_ALPHA * strokeOpacity;
   ctx.strokeStyle = getEffectiveColor(stroke.color || state.currentColor, inkDark);
 
-  const tipRatio = tool === 'highlighter' ? 1.0 : (tool === 'pen' ? 0.52 : 0.78);
+  const tipRatio = tool === 'highlighter' ? 1.0 : (tool === 'pen' ? 0.50 : 0.84);
   const wsFloorScale = Math.min(1, resolveStrokeWidthScale(stroke));
   const minPredW = 0.4 * wsFloorScale;
   const minTipW = 0.35 * wsFloorScale;

@@ -571,7 +571,7 @@ export function resolveInkWidthContext(tool, baseSize, inkParams = null, out = n
     ctx.lightMul = markerLight;
     ctx.range = markerHeavy - markerLight;
     ctx.curve = clamp(0.75 + curve * 0.25, 0.82, 1.45);
-    ctx.effectiveSpeedW = speedWeight > 0 ? Math.min(0.10, speedWeight * 0.36 + 0.03) : 0;
+    ctx.effectiveSpeedW = speedWeight > 0 ? Math.min(0.08, speedWeight * 0.28 + 0.02) : 0;
   } else if (tool === 'highlighter') {
     ctx.lightMul = baseSize * 4.0;
     ctx.range = 0;
@@ -601,9 +601,8 @@ export function computeInkStrokeWidthFast(ctx, pressure, tiltNorm = 0, speedNorm
 
   if (tool === 'marker') {
     const mNorm = Math.pow(p, ctx.curve);
-    const knee = (3.6 * mNorm) / (1 + 2.6 * mNorm);
+    const knee = (4.1 * mNorm) / (1 + 3.1 * mNorm);
     w = baseSize * (ctx.lightMul + knee * ctx.range);
-    if (tNorm > 0) w *= (1 + tNorm * 0.04);
     if (sNorm > 0 && ctx.effectiveSpeedW > 0) w *= (1 - sNorm * ctx.effectiveSpeedW);
   } else if (tool === 'pen') {
     w = baseSize * (ctx.lightMul + Math.pow(p, ctx.curve) * ctx.range);
@@ -648,13 +647,24 @@ export function computeInkStrokeWidth(
  * Modulazione direzionale bilanciata del pennino della stilografica (`'pen'`):
  * centrata attorno a ~1.0x, snellendo leggermente i traversali e arricchendo le aste discendenti.
  */
-export function computeDirectionalNibFactor(dx, dy, tool = 'pen') {
+export function computeDirectionalNibFactor(dx, dy, tool = 'pen', twistDeg = 0) {
   if (tool !== 'pen') return 1.0;
   const len = Math.hypot(dx || 0, dy || 0);
   if (len < 0.05) return 1.0;
   const ux = dx / len;
   const uy = dy / len;
-  const nibAxis = Math.abs(uy * 0.88 - ux * 0.47);
+  let nx = -0.47;
+  let ny = 0.88;
+  if (Number.isFinite(twistDeg) && twistDeg !== 0) {
+    const rad = (twistDeg * Math.PI) / 180;
+    const c = Math.cos(rad);
+    const s = Math.sin(rad);
+    const rnx = nx * c - ny * s;
+    const rny = nx * s + ny * c;
+    nx = rnx;
+    ny = rny;
+  }
+  const nibAxis = Math.abs(ux * nx + uy * ny);
   const downBias = Math.max(-0.15, uy);
   return clamp(0.82 + nibAxis * 0.28 + downBias * 0.10, 0.80, 1.14);
 }

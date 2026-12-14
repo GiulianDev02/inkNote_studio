@@ -10,7 +10,7 @@ import {
 import { state } from '../../../shared/core/state.js';
 
 describe('tools/filters/pipeline-config: flags & normalization', () => {
-  it('enables core pipeline stages by default while keeping prediction off by default', () => {
+  it('enables core pipeline stages and low-latency prediction by default', () => {
     assert.equal(INK_PIPELINE_KEYS.length, 15);
     assert.equal(INK_PIPELINE_KEYS.includes('enableBaseMicroJitterFilter'), true);
     assert.equal(INK_PIPELINE_KEYS.includes('enableDiagonalWobbleFilter'), true);
@@ -20,9 +20,7 @@ describe('tools/filters/pipeline-config: flags & normalization', () => {
       INK_PIPELINE_KEYS.indexOf('enableBaseMicroJitterFilter') < INK_PIPELINE_KEYS.indexOf('enableLandingFix'),
       'enableBaseMicroJitterFilter sits between CentroidMerge and LandingFix'
     );
-    assert.equal(DEFAULT_INK_PIPELINE_CONFIG.enablePrediction, false, 'enablePrediction must default to false');
     for (const key of INK_PIPELINE_KEYS) {
-      if (key === 'enablePrediction') continue;
       assert.equal(DEFAULT_INK_PIPELINE_CONFIG[key], true, `expected ${key} default true`);
     }
   });
@@ -31,20 +29,21 @@ describe('tools/filters/pipeline-config: flags & normalization', () => {
     const normalized = normalizeInkPipelineConfig({
       enableDedup: false,
       decoupleZoom: false,
+      enablePrediction: false,
       enableHoverPrediction: false,
       enablePostCompaction: false,
       enablePostSmoothing: 0,
-      enablePrediction: undefined,
       unknownKey: true
     });
 
     assert.equal(normalized.enableDedup, false);
     assert.equal(normalized.decoupleZoom, false);
+    assert.equal(normalized.enablePrediction, false);
     assert.equal(normalized.enableHoverPrediction, false);
     assert.equal(normalized.enablePostCompaction, false);
-    // Strict !== false coercion keeps non-false values enabled except opt-in enablePrediction
+    // Strict !== false coercion keeps undefined/non-false values enabled
     assert.equal(normalized.enablePostSmoothing, true);
-    assert.equal(normalized.enablePrediction, false);
+    assert.equal(normalizeInkPipelineConfig({ enablePrediction: undefined }).enablePrediction, true);
     assert.equal(normalizeInkPipelineConfig({ enablePrediction: true }).enablePrediction, true);
     assert.equal(normalized.enableCentroidMerge, true);
     assert.equal('unknownKey' in normalized, false);

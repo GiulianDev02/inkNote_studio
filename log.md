@@ -1,5 +1,10 @@
 # InkNote Studio — Changelog
 
+## v0.7.19 — 2026-12-14
+- **Predizione del tratto attiva di default e punta ancora più reattiva**: la scia a bassa latenza è ora abilitata automaticamente (sempre disattivabile dalle Impostazioni) con una stima più stabile ad alta frequenza e terminazioni più equilibrate tra Stilografica e Penna.
+- **Attacco più morbido, distinzione netta tra Penna e Stilografica e supporto alla rotazione stilo**: migliorata la gradualità nei primi istanti di appoggio, resa la Penna più uniforme e costante rispetto alla Stilografica e aggiunto il supporto alla rotazione sul proprio asse (*barrel roll*) per gli stili compatibili.
+- **Resa e compattezza ottimizzate in base allo spessore**: i tratti più spessi risultano ancora più puliti, leggeri e regolari mantenendo intatta la massima nitidezza sulle punte sottili.
+
 ## v0.7.18 — 2026-12-14
 - **Tratti sempre puliti e privi di nodi o richiusure su iPad Pro e ad alta frequenza**: eliminati i piccoli intrecci e gli occhielli lungo linee dritte, curve e spigoli disegnati anche senza filtri attivi, rendendo il bordo dell'inchiostro e della matita sempre pieno, regolare e continuo.
 

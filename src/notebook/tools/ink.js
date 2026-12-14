@@ -232,7 +232,8 @@ export function beginInkStroke(point, pageData = null, rawEvent = null) {
   const initialPt = {
     x: point.x, y: point.y, pressure: point.pressure,
     tiltX: point.tiltX, tiltY: point.tiltY, speed: 0, pointerType: point.pointerType,
-    timeStamp: point.timeStamp || 0
+    timeStamp: point.timeStamp || 0,
+    ...(point.twist ? { twist: point.twist } : {})
   };
   let initialScreenPt = null;
   if (coordSpace === 'screen') {
@@ -245,7 +246,8 @@ export function beginInkStroke(point, pageData = null, rawEvent = null) {
         tiltY: point.tiltY || 0,
         speed: 0,
         pointerType: point.pointerType,
-        timeStamp: point.timeStamp || 0
+        timeStamp: point.timeStamp || 0,
+        ...(point.twist ? { twist: point.twist } : {})
       };
     } else {
       initialScreenPt = pagePointToScreen(initialPt, rect, {});
@@ -716,7 +718,8 @@ export function endInkStroke(pageData) {
         enablePostCompaction: pipelineCfg.enablePostCompaction
       })) {
         const compactedPts = compactStrokePointsPostWrite(pts, {
-          captureScale: stroke.captureScale || 1.0
+          captureScale: stroke.captureScale || 1.0,
+          strokeSize: getStrokeBaseSize(stroke)
         });
         if (compactedPts !== pts) {
           stroke.points = compactedPts;
@@ -893,7 +896,8 @@ export function endInkStroke(pageData) {
           enablePostCompaction: curCfg.enablePostCompaction
         })) {
           const compactedPts = compactStrokePointsPostWrite(stroke.points, {
-            captureScale: stroke.captureScale || 1.0
+            captureScale: stroke.captureScale || 1.0,
+            strokeSize: getStrokeBaseSize(stroke)
           });
           if (compactedPts !== stroke.points) {
             stroke.points = compactedPts;
@@ -1163,7 +1167,8 @@ function _dispatchPostSmoothStrokeInWorker(stroke, pageData, origLen, origX0, or
         enablePostCompaction: getInkPipelineConfig().enablePostCompaction
       })) {
         const compacted = compactStrokePointsPostWrite(stroke.points, {
-          captureScale: stroke.captureScale || 1.0
+          captureScale: stroke.captureScale || 1.0,
+          strokeSize: getStrokeBaseSize(stroke)
         });
         if (compacted !== stroke.points) {
           stroke.points = compacted;

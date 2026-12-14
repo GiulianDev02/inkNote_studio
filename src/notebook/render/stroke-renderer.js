@@ -163,7 +163,8 @@ function getPointNibFactor(pts, idx, tool, minSpanPx = 0) {
       steps++;
     }
   }
-  return computeDirectionalNibFactor(pts[i1].x - pts[i0].x, pts[i1].y - pts[i0].y, tool);
+  const twistDeg = Number.isFinite(pts[idx]?.twist) ? pts[idx].twist : 0;
+  return computeDirectionalNibFactor(pts[i1].x - pts[i0].x, pts[i1].y - pts[i0].y, tool, twistDeg);
 }
 
 function _jitterAt(seed, i) {

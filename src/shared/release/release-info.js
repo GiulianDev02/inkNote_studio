@@ -2,15 +2,26 @@
 // NON modificare manualmente: viene rigenerato ad ogni `npm run build`.
 
 export const RELEASE_INFO = Object.freeze({
-  "version": "0.7.18",
-  "builtAt": "2026-12-14T15:23:30.112Z",
+  "version": "0.7.19",
+  "builtAt": "2026-12-14T16:59:35.498Z",
   "date": "2026-12-14",
   "currentNotes": [
-    "**Tratti sempre puliti e privi di nodi o richiusure su iPad Pro e ad alta frequenza**: eliminati i piccoli intrecci e gli occhielli lungo linee dritte, curve e spigoli disegnati anche senza filtri attivi, rendendo il bordo dell'inchiostro e della matita sempre pieno, regolare e continuo."
+    "**Predizione del tratto attiva di default e punta ancora più reattiva**: la scia a bassa latenza è ora abilitata automaticamente (sempre disattivabile dalle Impostazioni) con una stima più stabile ad alta frequenza e terminazioni più equilibrate tra Stilografica e Penna.",
+    "**Attacco più morbido, distinzione netta tra Penna e Stilografica e supporto alla rotazione stilo**: migliorata la gradualità nei primi istanti di appoggio, resa la Penna più uniforme e costante rispetto alla Stilografica e aggiunto il supporto alla rotazione sul proprio asse (*barrel roll*) per gli stili compatibili.",
+    "**Resa e compattezza ottimizzate in base allo spessore**: i tratti più spessi risultano ancora più puliti, leggeri e regolari mantenendo intatta la massima nitidezza sulle punte sottili."
   ],
-  "notesSourceVersion": "0.7.18",
+  "notesSourceVersion": "0.7.19",
   "hasExactChangelog": true,
   "releases": [
+    {
+      "version": "0.7.19",
+      "date": "2026-12-14",
+      "items": [
+        "**Predizione del tratto attiva di default e punta ancora più reattiva**: la scia a bassa latenza è ora abilitata automaticamente (sempre disattivabile dalle Impostazioni) con una stima più stabile ad alta frequenza e terminazioni più equilibrate tra Stilografica e Penna.",
+        "**Attacco più morbido, distinzione netta tra Penna e Stilografica e supporto alla rotazione stilo**: migliorata la gradualità nei primi istanti di appoggio, resa la Penna più uniforme e costante rispetto alla Stilografica e aggiunto il supporto alla rotazione sul proprio asse (*barrel roll*) per gli stili compatibili.",
+        "**Resa e compattezza ottimizzate in base allo spessore**: i tratti più spessi risultano ancora più puliti, leggeri e regolari mantenendo intatta la massima nitidezza sulle punte sottili."
+      ]
+    },
     {
       "version": "0.7.18",
       "date": "2026-12-14",

@@ -24,6 +24,7 @@ import {
 } from './diagonal-wobble-filter.js';
 import { compactStrokePointsPostWrite } from './post-compaction.js';
 import { getInkPipelineConfig } from './pipeline-config.js';
+import { getStrokeBaseSize } from '../../render/canvas-helpers.js';
 
 export function shouldCompactPostStroke(stroke, {
   snapped = false,
@@ -129,6 +130,7 @@ export function bakePostSmoothedPoints(stroke, smoothedPoints, {
   if (compactEnabled && !stroke.isShape && nextPts.length >= 6) {
     nextPts = compactStrokePointsPostWrite(nextPts, {
       captureScale: stroke.captureScale || 1.0,
+      strokeSize: getStrokeBaseSize(stroke),
       ...(postCompactionOpts || {})
     });
   }

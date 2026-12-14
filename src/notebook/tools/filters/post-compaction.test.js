@@ -125,4 +125,23 @@ describe('tools/filters/post-compaction: collinear & attribute-aware reduction',
       `zoom-in captureScale=4.0 retains finer arc points (${compactAt4x.length} vs ${compactAt1x.length})`
     );
   });
+
+  it('scales sub-pixel collinear tolerance gently for thick strokes without sacrificing thin nib precision', () => {
+    const subtleWobble = [];
+    for (let i = 0; i <= 24; i++) {
+      subtleWobble.push({
+        x: 20 + i * 2.0,
+        y: 40 + (i % 2 === 0 ? 0.11 : -0.11),
+        pressure: 0.5,
+        tiltX: 0,
+        tiltY: 0
+      });
+    }
+    const hairlineOut = compactStrokePointsPostWrite(subtleWobble, { strokeSize: 1.5 });
+    const thickOut = compactStrokePointsPostWrite(subtleWobble, { strokeSize: 10 });
+    assert.equal(hairlineOut.length, subtleWobble.length, 'thin nib keeps ±0.22px peak-to-peak detail');
+    assert.ok(thickOut.length < 10, `thick 10px stroke compacts sub-pixel wobble cleanly (got ${thickOut.length})`);
+    assert.equal(thickOut[0], subtleWobble[0]);
+    assert.equal(thickOut[thickOut.length - 1], subtleWobble[subtleWobble.length - 1]);
+  });
 });

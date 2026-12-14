@@ -579,6 +579,22 @@ describe('stroke-geometry: broad-phase polygon & selection bbox', () => {
     const microCurve = {};
     prepareSegmentCurve(microCurve, { x: 0, y: 0 }, { x: 2.2, y: 0 }, { x: 2.2, y: 2.2 }, { x: 0, y: 2.2 }, 2.2, 0);
     assert.equal(microCurve.linear, true, 'sharp 90-deg micro-kink >2px at smoothing=0 must stay linear');
+
+    // 5. Thick stroke (width=16) uses coarser spine sampling cleanly with 0 knots and exact tip alignment
+    const thickWidths = denseWidths.map(() => 16);
+    const thickGeom = buildContinuousInkRibbonGeometry(denseStraight, thickWidths, 0, 'ios', 0.22, null, {
+      curveInterpolation: 'catmull-rom',
+      enableSplineCurves: true
+    });
+    assert.equal(countOutlineSelfIntersections(thickGeom.outline), 0, 'thick dense ribbon must produce 0 knots');
+    const thinGeom = buildContinuousInkRibbonGeometry(denseStraight, denseWidths, 0, 'ios', 0.22, null, {
+      curveInterpolation: 'catmull-rom',
+      enableSplineCurves: true
+    });
+    assert.ok(
+      thickGeom.outline.length <= thinGeom.outline.length,
+      `thickness-aware ribbon spine avoids excess vertices (${thickGeom.outline.length} vs ${thinGeom.outline.length})`
+    );
   });
 });
 

@@ -289,19 +289,23 @@ function _processPointerPoint(rawPoint, pageData, preloadedProfile = null, prelo
 
   // iPadOS Apple Pencil a volte emette pressure=0 sul pointerdown iniziale prima
   // del primo valore reale su pointermove: sostituisce retroattivamente il fallback 0.28
-  // per evitare il pallino spesso in testa ai tratti leggeri.
+  // con una rampa progressiva morbida (0.72 -> 1.0) se presenti più campioni sintetici.
   if (stroke._pendingInitialPressure && rawPoint.pointerType === 'pen' && !rawPoint._pressureFallback) {
     const synCount = Math.min(stroke.points.length, stroke._syntheticPointCount || 1);
+    const targetP = rawPoint.pressure;
     for (let i = 0; i < synCount; i++) {
-      stroke.points[i].pressure = rawPoint.pressure;
+      const p = synCount > 1
+        ? targetP * (0.72 + 0.28 * (i / synCount))
+        : targetP;
+      stroke.points[i].pressure = p;
       if (Array.isArray(stroke._screenPoints) && i < stroke._screenPoints.length) {
-        stroke._screenPoints[i].pressure = rawPoint.pressure;
+        stroke._screenPoints[i].pressure = p;
       }
     }
     stroke._pendingInitialPressure = false;
     stroke._syntheticPointCount = 0;
-    filter.seedInitialPressure(rawPoint.pressure, synCount);
-    seedLastValidPenPressure(rawPoint.pressure);
+    filter.seedInitialPressure(targetP, synCount);
+    seedLastValidPenPressure(targetP);
     invalidateStrokeLiveWidths(stroke);
     if ((stroke._drawnIdx || 0) > 0) {
       stroke._needsOverlayRebase = true;

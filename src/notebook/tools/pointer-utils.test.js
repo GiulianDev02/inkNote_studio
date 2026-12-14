@@ -4,7 +4,9 @@ import {
   isPenEraser,
   resetPointPool,
   invalidateStrokeRect,
-  getPageSurfaceElement
+  getPageSurfaceElement,
+  screenPointToPage,
+  pagePointToScreen
 } from './pointer-utils.js';
 
 test('isPenEraser detects eraser pointerType, button 5, and buttons bitmask 32', () => {
@@ -31,4 +33,20 @@ test('resetPointPool and invalidateStrokeRect run cleanly', () => {
     resetPointPool();
     invalidateStrokeRect();
   });
+});
+
+test('screenPointToPage and pagePointToScreen propagate non-zero barrel-roll twist and omit zero twist', () => {
+  const rect = { scaleX: 2, scaleY: 2 };
+  const withTwist = screenPointToPage({ x: 50, y: 60, pressure: 0.5, twist: 90, pointerType: 'pen', timeStamp: 10 }, rect);
+  assert.equal(withTwist.x, 100);
+  assert.equal(withTwist.y, 120);
+  assert.equal(withTwist.twist, 90);
+
+  const backToScreen = pagePointToScreen(withTwist, rect);
+  assert.equal(backToScreen.x, 50);
+  assert.equal(backToScreen.twist, 90);
+
+  // Zero-twist writes onto reused target clean out stale twist field
+  screenPointToPage({ x: 10, y: 20, pressure: 0.5, twist: 0, pointerType: 'pen', timeStamp: 20 }, rect, withTwist);
+  assert.equal('twist' in withTwist, false);
 });

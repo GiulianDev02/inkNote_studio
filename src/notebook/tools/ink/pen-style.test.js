@@ -201,6 +201,17 @@ describe('pen-style: cross-device pressure normalization, curve, tilt & nib cont
     assert.ok(downNib > 1.05 && crossNib < 0.95 && downNib > crossNib * 1.18, `expected fountain downstroke > crossbar (${downNib} vs ${crossNib}, up=${upNib})`);
     assert.equal(computeDirectionalNibFactor(2, 12, 'marker'), 1.0);
     assert.equal(computeDirectionalNibFactor(12, 1, 'pencil'), 1.0);
+
+    // Barrel roll (twist = 90 deg) rotates fountain nib anisotropy smoothly onto crossbars
+    const rotatedCrossNib = computeDirectionalNibFactor(12, 1, 'pen', 90);
+    assert.ok(rotatedCrossNib > crossNib + 0.12, `90-deg barrel roll rotates broad nib axis toward cross-stroke (${rotatedCrossNib} vs ${crossNib})`);
+
+    // Marker (ballpoint) ignores stylus tilt and stays markedly steadier across speed bursts than Stilografica
+    const mNoTilt = computeInkStrokeWidth('marker', baseSize, 0.5, 0, 0, 1.0, params);
+    const mTilted = computeInkStrokeWidth('marker', baseSize, 0.5, 0.9, 0, 1.0, params);
+    const mFast = computeInkStrokeWidth('marker', baseSize, 0.5, 0, 0.9, 1.0, params);
+    assert.equal(mTilted, mNoTilt, 'ballpoint marker width must remain tilt-invariant');
+    assert.ok(mFast > mNoTilt * 0.91, `ballpoint marker resists excessive fast-stroke thinning (${mFast} vs ${mNoTilt})`);
   });
 
   it('reads and updates cached getPressureParams dynamically from state.settings', () => {

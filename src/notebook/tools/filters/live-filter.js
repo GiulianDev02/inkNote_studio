@@ -325,6 +325,9 @@ export function createLiveFilter({
         pointerType: effPointer,
         timeStamp: rawPoint.timeStamp || 0
       };
+      if (effPointer === 'pen' && Number.isFinite(rawPoint.twist) && rawPoint.twist !== 0) {
+        pt.twist = ((rawPoint.twist % 360) + 360) % 360;
+      }
       _recordStandaloneCommit(pt);
       return pt;
     },

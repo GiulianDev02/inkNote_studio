@@ -568,12 +568,24 @@ function _computeContinuousRibbonBuffers(renderPts, widths, smoothness, platform
   const n = renderPts ? renderPts.length : 0;
   if (n === 0) return null;
 
-  const cs = (opts && Number.isFinite(opts.captureScale) && opts.captureScale > 0) ? opts.captureScale : 1.0;
-  const spineMinDist = 0.40 / (cs > 1.0 ? cs : 1.0);
-  const spineMinDistSq = spineMinDist * spineMinDist;
-  const tangentSmoothMaxPx = Math.min(6.0, 4.2 / Math.max(0.7, cs));
-
   const minR = Math.max(0.10, minRenderWidth * 0.5);
+  const cs = (opts && Number.isFinite(opts.captureScale) && opts.captureScale > 0) ? opts.captureScale : 1.0;
+  let wSum = 0;
+  const wSamples = widths ? Math.min(n, 16) : 0;
+  if (wSamples > 0) {
+    for (let k = 0; k < wSamples; k++) {
+      const idx = wSamples === n ? k : Math.floor((k * (n - 1)) / Math.max(1, wSamples - 1));
+      const wv = widths[idx];
+      wSum += Number.isFinite(wv) ? wv : minRenderWidth;
+    }
+  }
+  const avgR = Math.max(minR, wSamples > 0 ? (wSum / wSamples) * 0.5 : minR);
+  const baseSpineDist = avgR > 2.0 ? Math.min(0.85, 0.40 + (avgR - 2.0) * 0.08) : 0.40;
+  const spineMinDist = baseSpineDist / (cs > 1.0 ? cs : 1.0);
+  const spineMinDistSq = spineMinDist * spineMinDist;
+  const baseTangentMax = 4.2 + Math.max(0, avgR - 2.0) * 0.25;
+  const tangentSmoothMaxPx = Math.min(8.5, baseTangentMax / Math.max(0.7, cs));
+
   _spineLen = 0;
 
   const caps = capsOverride || getPenCapabilities();
@@ -780,10 +792,21 @@ export function fillContinuousBatchRibbon(targetCtx, pts, firstSegEnd, n, widthS
   const isFn = typeof widthSource === 'function';
   _spineLen = 0;
 
+  const batchLen = n - startIdx;
+  const wSamples = Math.min(8, batchLen);
+  let wSum = 0;
+  for (let k = 0; k < wSamples; k++) {
+    const idx = wSamples <= 1 ? startIdx : startIdx + Math.floor((k * (batchLen - 1)) / (wSamples - 1));
+    const wv = isFn ? widthSource(idx) : widthSource[idx];
+    wSum += Number.isFinite(wv) ? wv : minRenderWidth;
+  }
+  const avgR = Math.max(minR, (wSum / Math.max(1, wSamples)) * 0.5);
   const cs = (opts && Number.isFinite(opts.captureScale) && opts.captureScale > 0) ? opts.captureScale : 1.0;
-  const spineMinDist = 0.40 / (cs > 1.0 ? cs : 1.0);
+  const baseSpineDist = avgR > 2.0 ? Math.min(0.85, 0.40 + (avgR - 2.0) * 0.08) : 0.40;
+  const spineMinDist = baseSpineDist / (cs > 1.0 ? cs : 1.0);
   const spineMinDistSq = spineMinDist * spineMinDist;
-  const tangentSmoothMaxPx = Math.min(6.0, 4.2 / Math.max(0.7, cs));
+  const baseTangentMax = 4.2 + Math.max(0, avgR - 2.0) * 0.25;
+  const tangentSmoothMaxPx = Math.min(8.5, baseTangentMax / Math.max(0.7, cs));
 
   const useSpline = !(opts && opts.enableSplineCurves === false) && !(opts && opts.disableZeroSparseCurve);
   if (useSpline) {
