@@ -17,10 +17,23 @@ import {
   markOverlayDirty,
   beginViewportLivePageTransform,
   endViewportLivePageTransform,
-  registerLiveSurfaceRedrawCallback
+  registerLiveSurfaceRedrawCallback,
+  getLastLiveScaleHint
 } from '../../render/canvas-overlay.js';
 
-export function drawPendingShape(ctx, forceTargetDark) {
+export function computePendingLineHandleMetrics(scale = 1) {
+  const safeScale = Number.isFinite(scale) && scale > 0
+    ? Math.max(0.5, Math.min(8, scale))
+    : 1;
+  return {
+    radius: 4.0 / safeScale,
+    strokeWidth: 1.5 / safeScale,
+    haloWidth: 2.6 / safeScale,
+    scale: safeScale
+  };
+}
+
+export function drawPendingShape(ctx, forceTargetDark, options = null) {
   const ps = state.pendingShape;
   if (!ps) return;
 
@@ -101,14 +114,25 @@ export function drawPendingShape(ctx, forceTargetDark) {
   ctx.stroke();
   ctx.globalAlpha = 1;
 
-  const handleRadius = 8;
+  ctx.setLineDash([]);
+  ctx.lineDashOffset = 0;
+  const viewScale = (options && Number.isFinite(options.scale) && options.scale > 0)
+    ? options.scale
+    : getLastLiveScaleHint();
+  const handleMetrics = computePendingLineHandleMetrics(viewScale);
+  const isSnapped = ps._snapAxis != null;
+  const handleColor = isSnapped ? '#10b981' : '#4f46e5';
+
   [startPt, endPt].forEach(pt => {
     ctx.beginPath();
-    ctx.fillStyle = '#FFFFFF';
-    ctx.strokeStyle = '#4f46e5';
-    ctx.lineWidth = 2.5;
-    ctx.arc(pt.x, pt.y, handleRadius, 0, Math.PI * 2);
-    ctx.fill(); ctx.stroke();
+    ctx.arc(pt.x, pt.y, handleMetrics.radius, 0, Math.PI * 2);
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.92)';
+    ctx.lineWidth = handleMetrics.haloWidth;
+    ctx.stroke();
+
+    ctx.strokeStyle = handleColor;
+    ctx.lineWidth = handleMetrics.strokeWidth;
+    ctx.stroke();
   });
 
   const midX = (startPt.x + endPt.x) / 2;
@@ -120,7 +144,6 @@ export function drawPendingShape(ctx, forceTargetDark) {
   const textW = ctx.measureText(label).width;
   const padX = 8, badgeW = textW + padX * 2, badgeH = 22;
   const bx = midX - badgeW / 2, by = midY - 36;
-  const isSnapped = ps._snapAxis != null;
 
   ctx.save();
   ctx.fillStyle = isSnapped ? 'rgba(16, 185, 129, 0.95)' : 'rgba(79, 70, 229, 0.95)';
@@ -162,7 +185,9 @@ export function renderPendingShapeOnOverlay(pageData) {
   if (!tx || !tx.ctx) return;
   markOverlayDirty(pageData);
   try {
-    drawPendingShape(tx.ctx, isPaperDark(state.isDarkMode, state.paperColor));
+    drawPendingShape(tx.ctx, isPaperDark(state.isDarkMode, state.paperColor), {
+      scale: tx.sx
+    });
   } finally {
     endViewportLivePageTransform(tx);
   }

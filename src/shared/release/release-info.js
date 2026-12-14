@@ -2,16 +2,22 @@
 // NON modificare manualmente: viene rigenerato ad ogni `npm run build`.
 
 export const RELEASE_INFO = Object.freeze({
-  "version": "0.7.20",
-  "builtAt": "2026-12-14T19:40:35.756Z",
+  "version": "0.7.21",
+  "builtAt": "2026-12-14T20:12:53.820Z",
   "date": "2026-12-14",
   "currentNotes": [
-    "**Forme e linee sempre stabili al rilascio senza sparizioni momentanee**: disegnando linee dritte, frecce, simboli o forme geometriche con la penna tenuta ferma, il tratto resta subito visibile sul foglio al sollevamento senza più scomparire per un attimo né mostrare brevemente maniglie o etichette residue.",
-    "**Passaggio continuo e fluido anche con zoom ridotto e su tratti lunghi**: le forme riconosciute in background o mentre la pagina è rimpicciolita si consolidano ora direttamente sull'area interessata evitando lampeggiamenti o ricostruzioni grafiche superflue."
+    "**Punti di aggancio più compatti e precisi sulle linee dritte**: quando una linea viene riconosciuta tenendo ferma la punta, gli estremi mostrano ora anelli sottili e trasparenti al centro che restano sempre piccoli a qualsiasi livello di zoom, lasciando ben visibile la punta e il punto esatto in cui vuoi far terminare la linea."
   ],
-  "notesSourceVersion": "0.7.20",
+  "notesSourceVersion": "0.7.21",
   "hasExactChangelog": true,
   "releases": [
+    {
+      "version": "0.7.21",
+      "date": "2026-12-14",
+      "items": [
+        "**Punti di aggancio più compatti e precisi sulle linee dritte**: quando una linea viene riconosciuta tenendo ferma la punta, gli estremi mostrano ora anelli sottili e trasparenti al centro che restano sempre piccoli a qualsiasi livello di zoom, lasciando ben visibile la punta e il punto esatto in cui vuoi far terminare la linea."
+      ]
+    },
     {
       "version": "0.7.20",
       "date": "2026-12-14",

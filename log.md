@@ -1,5 +1,8 @@
 # InkNote Studio — Changelog
 
+## v0.7.21 — 2026-12-14
+- **Punti di aggancio più compatti e precisi sulle linee dritte**: quando una linea viene riconosciuta tenendo ferma la punta, gli estremi mostrano ora anelli sottili e trasparenti al centro che restano sempre piccoli a qualsiasi livello di zoom, lasciando ben visibile la punta e il punto esatto in cui vuoi far terminare la linea.
+
 ## v0.7.20 — 2026-12-14
 - **Forme e linee sempre stabili al rilascio senza sparizioni momentanee**: disegnando linee dritte, frecce, simboli o forme geometriche con la penna tenuta ferma, il tratto resta subito visibile sul foglio al sollevamento senza più scomparire per un attimo né mostrare brevemente maniglie o etichette residue.
 - **Passaggio continuo e fluido anche con zoom ridotto e su tratti lunghi**: le forme riconosciute in background o mentre la pagina è rimpicciolita si consolidano ora direttamente sull'area interessata evitando lampeggiamenti o ricostruzioni grafiche superflue.
