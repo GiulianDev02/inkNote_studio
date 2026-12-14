@@ -2,16 +2,22 @@
 // NON modificare manualmente: viene rigenerato ad ogni `npm run build`.
 
 export const RELEASE_INFO = Object.freeze({
-  "version": "0.7.17",
-  "builtAt": "2026-12-14T13:24:40.906Z",
+  "version": "0.7.18",
+  "builtAt": "2026-12-14T15:23:30.112Z",
   "date": "2026-12-14",
   "currentNotes": [
-    "**Cancellazione immediata e sempre nitida con la gomma**: cancellando tratti completi o parziali su pagine dense, a matita o in vista panoramica, l'inchiostro sparisce subito in modo netto senza lasciare aloni temporaneamente sfocati o sgranati.",
-    "**Spostamenti e modifiche con il Lazo senza copie fantasma durante lo scorrimento**: selezionando, spostando, ridimensionando, ruotando o incollando tratti sul foglio e scorrendo o spostando subito la pagina, non compaiono più duplicati temporanei nella posizione precedente."
+    "**Tratti sempre puliti e privi di nodi o richiusure su iPad Pro e ad alta frequenza**: eliminati i piccoli intrecci e gli occhielli lungo linee dritte, curve e spigoli disegnati anche senza filtri attivi, rendendo il bordo dell'inchiostro e della matita sempre pieno, regolare e continuo."
   ],
-  "notesSourceVersion": "0.7.17",
+  "notesSourceVersion": "0.7.18",
   "hasExactChangelog": true,
   "releases": [
+    {
+      "version": "0.7.18",
+      "date": "2026-12-14",
+      "items": [
+        "**Tratti sempre puliti e privi di nodi o richiusure su iPad Pro e ad alta frequenza**: eliminati i piccoli intrecci e gli occhielli lungo linee dritte, curve e spigoli disegnati anche senza filtri attivi, rendendo il bordo dell'inchiostro e della matita sempre pieno, regolare e continuo."
+      ]
+    },
     {
       "version": "0.7.17",
       "date": "2026-12-14",

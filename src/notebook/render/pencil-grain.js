@@ -267,9 +267,70 @@ function _pencilAlphaForPressure(p, hasPattern) {
   return hasPattern ? (0.34 + tone * 0.65) : (0.30 + tone * 0.64);
 }
 
+function _collapseLocalPContourLoops(xs, ys, m, maxLoopSpan) {
+  if (m < 4) return;
+  for (let k = 2; k < m; k++) {
+    const cx = xs[k - 1];
+    const cy = ys[k - 1];
+    const px = xs[k];
+    const py = ys[k];
+    const cdx = px - cx;
+    const cdy = py - cy;
+    if (cdx * cdx + cdy * cdy < 1e-6) continue;
+
+    const minJ = Math.max(0, k - 12);
+    const minSegX = cx < px ? cx : px;
+    const maxSegX = cx > px ? cx : px;
+    const minSegY = cy < py ? cy : py;
+    const maxSegY = cy > py ? cy : py;
+
+    for (let j = minJ; j <= k - 3; j++) {
+      const ax = xs[j];
+      const ay = ys[j];
+      const bx = xs[j + 1];
+      const by = ys[j + 1];
+
+      if ((ax > bx ? ax : bx) < minSegX || (ax < bx ? ax : bx) > maxSegX) continue;
+      if ((ay > by ? ay : by) < minSegY || (ay < by ? ay : by) > maxSegY) continue;
+
+      const abx = bx - ax;
+      const aby = by - ay;
+      const denom = abx * cdy - aby * cdx;
+      if (Math.abs(denom) <= 1e-9) continue;
+
+      const acx = cx - ax;
+      const acy = cy - ay;
+      const u = (acx * cdy - acy * cdx) / denom;
+      const v = (acx * aby - acy * abx) / denom;
+      if (u < 0 || u > 1 || v < 0 || v > 1) continue;
+      if (k - 1 - j === 2 && u > 0.9999 && v < 0.0001) continue;
+
+      const ix = ax + u * abx;
+      const iy = ay + u * aby;
+      let bMinX = ix, bMaxX = ix, bMinY = iy, bMaxY = iy;
+      for (let p = j + 1; p < k; p++) {
+        const vx = xs[p];
+        const vy = ys[p];
+        if (vx < bMinX) bMinX = vx;
+        if (vx > bMaxX) bMaxX = vx;
+        if (vy < bMinY) bMinY = vy;
+        if (vy > bMaxY) bMaxY = vy;
+      }
+      if (bMaxX - bMinX <= maxLoopSpan && bMaxY - bMinY <= maxLoopSpan) {
+        for (let p = j + 1; p < k; p++) {
+          xs[p] = ix;
+          ys[p] = iy;
+        }
+        break;
+      }
+    }
+  }
+}
+
 function _computePContour(m, minWidthFloor = 0.8, joinDirX = 0, joinDirY = 0) {
   _ensurePContourCap(m);
   let lastNx = 0, lastNy = 1;
+  let maxHw = 0;
   const hasJoinDir = fastHypot(joinDirX, joinDirY) > 0.01;
   for (let i = 0; i < m; i++) {
     let tx, ty;
@@ -293,10 +354,17 @@ function _computePContour(m, minWidthFloor = 0.8, joinDirX = 0, joinDirY = 0) {
     const sx = _pSpineX[i];
     const sy = _pSpineY[i];
     const hw = Math.max(_pSpineW[i], minWidthFloor) * 0.5;
+    if (hw > maxHw) maxHw = hw;
     _pLeftX[i] = sx + nx * hw;
     _pLeftY[i] = sy + ny * hw;
     _pRightX[i] = sx - nx * hw;
     _pRightY[i] = sy - ny * hw;
+  }
+
+  if (m >= 4) {
+    const maxLoopSpan = Math.max(6.0, maxHw * 4.5);
+    _collapseLocalPContourLoops(_pLeftX, _pLeftY, m, maxLoopSpan);
+    _collapseLocalPContourLoops(_pRightX, _pRightY, m, maxLoopSpan);
   }
 }
 

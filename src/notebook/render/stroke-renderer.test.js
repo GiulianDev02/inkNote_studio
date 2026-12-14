@@ -879,6 +879,68 @@ describe('dynamic exit taper on fountain pen strokes', () => {
       resAt35.renderPts.map((p) => [p.x, p.y])
     );
   });
+
+  it('prevents self-intersecting ribbon knots on dense jittery iOS pencil strokes with smoothing=0', () => {
+    const polys = [];
+    let current = null;
+    const ctx = {
+      globalCompositeOperation: 'source-over',
+      globalAlpha: 1,
+      fillStyle: '#000',
+      strokeStyle: '#000',
+      save() {},
+      restore() {},
+      setTransform() {},
+      beginPath() { current = { pts: [], rects: 0 }; },
+      moveTo(x, y) { current?.pts.push({ x, y }); },
+      lineTo(x, y) { current?.pts.push({ x, y }); },
+      arc() {},
+      rect() { if (current) current.rects++; },
+      closePath() {},
+      fill() { if (current && current.rects === 0 && current.pts.length >= 4) polys.push(current.pts); }
+    };
+
+    const pts = [];
+    for (let i = 0; i <= 80; i++) {
+      const wobble = (i % 3 === 0 ? 0.35 : (i % 2 === 0 ? -0.35 : 0.05));
+      pts.push({ x: 20 + i * 0.7, y: 60 + wobble, pressure: 0.65, tiltX: 0, tiltY: 0 });
+    }
+    pts.push({ x: 76, y: 95, pressure: 0.65, tiltX: 0, tiltY: 0 });
+
+    renderFullStroke(ctx, {
+      tool: 'pencil',
+      color: '#1e293b',
+      size: 10,
+      opacity: 1,
+      style: 'solid',
+      smoothing: 0,
+      points: pts
+    }, false, null, { platformFamily: 'ios', defaultSmoothing: 0, enablePostSmoothing: false });
+
+    assert.ok(polys.length >= 1, 'expected at least one pencil ribbon contour');
+    const poly = polys[0];
+    let selfIntersections = 0;
+    for (let i = 0; i < poly.length - 1; i++) {
+      const a = poly[i], b = poly[i + 1];
+      const abx = b.x - a.x, aby = b.y - a.y;
+      if (abx * abx + aby * aby < 1e-6) continue;
+      for (let j = i + 2; j < poly.length - 1; j++) {
+        const c = poly[j], d = poly[j + 1];
+        const cdx = d.x - c.x, cdy = d.y - c.y;
+        if (cdx * cdx + cdy * cdy < 1e-6) continue;
+        const denom = abx * cdy - aby * cdx;
+        if (Math.abs(denom) <= 1e-9) continue;
+        const acx = c.x - a.x, acy = c.y - a.y;
+        const u = (acx * cdy - acy * cdx) / denom;
+        const v = (acx * aby - acy * abx) / denom;
+        if (u > 1e-3 && u < 1 - 1e-3 && v > 1e-3 && v < 1 - 1e-3) {
+          selfIntersections++;
+        }
+      }
+    }
+    assert.equal(selfIntersections, 0, `expected 0 self-intersections in pencil ribbon, got ${selfIntersections}`);
+  });
 });
+
 
 

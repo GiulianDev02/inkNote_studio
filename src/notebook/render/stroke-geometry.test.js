@@ -508,7 +508,80 @@ describe('stroke-geometry: broad-phase polygon & selection bbox', () => {
     assert.equal(qMid2.y, 5);
     assert.deepEqual(qEnd2, { x: 40, y: 20 });
   });
+
+  it('places corner arcs on the outer side and eliminates self-intersecting knots on corners and dense 240Hz jittery lines', () => {
+    const countOutlineSelfIntersections = (poly) => {
+      if (!poly || poly.length < 4) return 0;
+      const n = poly.length;
+      let hits = 0;
+      for (let i = 0; i < n; i++) {
+        const a = poly[i];
+        const b = poly[(i + 1) % n];
+        const abx = b.x - a.x;
+        const aby = b.y - a.y;
+        if (abx * abx + aby * aby < 1e-8) continue;
+        for (let j = i + 2; j < n; j++) {
+          if (i === 0 && j === n - 1) continue;
+          const c = poly[j];
+          const d = poly[(j + 1) % n];
+          const cdx = d.x - c.x;
+          const cdy = d.y - c.y;
+          if (cdx * cdx + cdy * cdy < 1e-8) continue;
+          const denom = abx * cdy - aby * cdx;
+          if (Math.abs(denom) <= 1e-9) continue;
+          const acx = c.x - a.x;
+          const acy = c.y - a.y;
+          const u = (acx * cdy - acy * cdx) / denom;
+          const v = (acx * aby - acy * abx) / denom;
+          if (u > 1e-4 && u < 1 - 1e-4 && v > 1e-4 && v < 1 - 1e-4) {
+            hits++;
+          }
+        }
+      }
+      return hits;
+    };
+
+    // 1. Right/CW 90-deg corner (cross > 0 in Y-down): outer arc must sit in (+x, -y) quadrant around (60, 40)
+    const cwPts = [{ x: 20, y: 40 }, { x: 60, y: 40 }, { x: 60, y: 80 }];
+    const cwGeom = buildContinuousInkRibbonGeometry(cwPts, [8, 8, 8], 0, 'ios', 0.22, null, { enableSplineCurves: false });
+    assert.equal(countOutlineSelfIntersections(cwGeom.outline), 0, 'CW 90-deg corner must have 0 self-intersections');
+    const cwOuterArcPts = cwGeom.outline.filter((p) => p.x > 60.5 && p.y < 39.5);
+    assert.ok(cwOuterArcPts.length >= 3, `expected outer arc points in (+x, -y) quadrant, got ${cwOuterArcPts.length}`);
+
+    // 2. Left/CCW 90-deg corner (cross < 0 in Y-down): outer arc must sit in (+x, +y) quadrant around (60, 80)
+    const ccwPts = [{ x: 20, y: 80 }, { x: 60, y: 80 }, { x: 60, y: 40 }];
+    const ccwGeom = buildContinuousInkRibbonGeometry(ccwPts, [8, 8, 8], 0, 'ios', 0.22, null, { enableSplineCurves: false });
+    assert.equal(countOutlineSelfIntersections(ccwGeom.outline), 0, 'CCW 90-deg corner must have 0 self-intersections');
+    const ccwOuterArcPts = ccwGeom.outline.filter((p) => p.x > 60.5 && p.y > 80.5);
+    assert.ok(ccwOuterArcPts.length >= 3, `expected outer arc points in (+x, +y) quadrant, got ${ccwOuterArcPts.length}`);
+
+    // 3. Simulated dense 240Hz Apple Pencil raw straight line with sub-pixel jitter and zero filters
+    const denseStraight = [];
+    const denseWidths = [];
+    for (let i = 0; i <= 140; i++) {
+      const jitter = (i % 3 === 0 ? 0.34 : (i % 2 === 0 ? -0.32 : 0.08));
+      denseStraight.push({ x: 20 + i * 0.65, y: 100 + i * 0.22 + jitter });
+      denseWidths.push(4.6);
+    }
+    for (const mode of ['linear', 'catmull-rom', 'cardinal']) {
+      const geom = buildContinuousInkRibbonGeometry(denseStraight, denseWidths, 0, 'ios', 0.22, null, {
+        curveInterpolation: mode,
+        enableSplineCurves: mode !== 'linear'
+      });
+      assert.equal(
+        countOutlineSelfIntersections(geom.outline),
+        0,
+        `dense 240Hz jittery straight line (${mode}) must produce 0 ribbon knots`
+      );
+    }
+
+    // 4. Short <=4.5px sharp 90-deg micro-kink at smoothing=0 must be guarded from spline overshoot
+    const microCurve = {};
+    prepareSegmentCurve(microCurve, { x: 0, y: 0 }, { x: 2.2, y: 0 }, { x: 2.2, y: 2.2 }, { x: 0, y: 2.2 }, 2.2, 0);
+    assert.equal(microCurve.linear, true, 'sharp 90-deg micro-kink >2px at smoothing=0 must stay linear');
+  });
 });
+
 
 
 

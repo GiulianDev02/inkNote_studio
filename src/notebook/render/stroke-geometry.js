@@ -559,11 +559,14 @@ export function prepareSegmentCurve(out, p0, p1, p2, p3, segLen, smoothness, opt
 
   let w1 = w;
   let w2 = w;
-  if (s <= 0.005) {
-    if (l01 > 1e-3) {
-      const legScale1 = Math.min(1, Math.max(0, (Math.min(l01, segLen) * csLeg - 4.5) / 4.0));
+  if (l01 > 1e-3) {
+    const cos1 = ((p1.x - p0.x) * dx + (p1.y - p0.y) * dy) / (l01 * segLen);
+    if (s <= 0.005) {
+      const minLeg1 = (l01 < segLen ? l01 : segLen) * csLeg;
+      const smoothLegScale1 = Math.min(1, Math.max(0, (minLeg1 - 4.5) / 4.0));
+      const sharpLegScale1 = cos1 <= 0.20 ? Math.min(1, Math.max(0, (minLeg1 - 0.8) / 1.4)) : 0;
+      const legScale1 = smoothLegScale1 > sharpLegScale1 ? smoothLegScale1 : sharpLegScale1;
       if (legScale1 > 1e-4) {
-        const cos1 = ((p1.x - p0.x) * dx + (p1.y - p0.y) * dy) / (l01 * segLen);
         let cornerFactor1 = 1;
         if (cos1 <= 0.35) {
           cornerFactor1 = 0;
@@ -573,11 +576,18 @@ export function prepareSegmentCurve(out, p0, p1, p2, p3, segLen, smoothness, opt
         }
         w1 *= 1 - legScale1 * (1 - cornerFactor1);
       }
+    } else if (cos1 < -0.25) {
+      w1 *= Math.max(0.15, (cos1 + 0.85) / 0.60);
     }
-    if (l23 > 1e-3) {
-      const legScale2 = Math.min(1, Math.max(0, (Math.min(segLen, l23) * csLeg - 4.5) / 4.0));
+  }
+  if (l23 > 1e-3) {
+    const cos2 = (dx * (p3.x - p2.x) + dy * (p3.y - p2.y)) / (segLen * l23);
+    if (s <= 0.005) {
+      const minLeg2 = (segLen < l23 ? segLen : l23) * csLeg;
+      const smoothLegScale2 = Math.min(1, Math.max(0, (minLeg2 - 4.5) / 4.0));
+      const sharpLegScale2 = cos2 <= 0.20 ? Math.min(1, Math.max(0, (minLeg2 - 0.8) / 1.4)) : 0;
+      const legScale2 = smoothLegScale2 > sharpLegScale2 ? smoothLegScale2 : sharpLegScale2;
       if (legScale2 > 1e-4) {
-        const cos2 = (dx * (p3.x - p2.x) + dy * (p3.y - p2.y)) / (segLen * l23);
         let cornerFactor2 = 1;
         if (cos2 <= 0.35) {
           cornerFactor2 = 0;
@@ -587,15 +597,17 @@ export function prepareSegmentCurve(out, p0, p1, p2, p3, segLen, smoothness, opt
         }
         w2 *= 1 - legScale2 * (1 - cornerFactor2);
       }
+    } else if (cos2 < -0.25) {
+      w2 *= Math.max(0.15, (cos2 + 0.85) / 0.60);
     }
-    if (w1 <= 1e-6 && w2 <= 1e-6) {
-      out.linear = true;
-      out.m1x = dx;
-      out.m1y = dy;
-      out.m2x = dx;
-      out.m2y = dy;
-      return out;
-    }
+  }
+  if (w1 <= 1e-6 && w2 <= 1e-6) {
+    out.linear = true;
+    out.m1x = dx;
+    out.m1y = dy;
+    out.m2x = dx;
+    out.m2y = dy;
+    return out;
   }
 
   out.linear = false;

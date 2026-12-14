@@ -1,5 +1,8 @@
 # InkNote Studio — Changelog
 
+## v0.7.18 — 2026-12-14
+- **Tratti sempre puliti e privi di nodi o richiusure su iPad Pro e ad alta frequenza**: eliminati i piccoli intrecci e gli occhielli lungo linee dritte, curve e spigoli disegnati anche senza filtri attivi, rendendo il bordo dell'inchiostro e della matita sempre pieno, regolare e continuo.
+
 ## v0.7.17 — 2026-12-14
 - **Cancellazione immediata e sempre nitida con la gomma**: cancellando tratti completi o parziali su pagine dense, a matita o in vista panoramica, l'inchiostro sparisce subito in modo netto senza lasciare aloni temporaneamente sfocati o sgranati.
 - **Spostamenti e modifiche con il Lazo senza copie fantasma durante lo scorrimento**: selezionando, spostando, ridimensionando, ruotando o incollando tratti sul foglio e scorrendo o spostando subito la pagina, non compaiono più duplicati temporanei nella posizione precedente.

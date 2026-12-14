@@ -227,6 +227,89 @@ function _pushSpineNode(x, y, r, minDistSq = 0.16) {
   _spineLen++;
 }
 
+function _trimLocalContourLoops(xs, ys, len, maxLoopSpan) {
+  if (len < 4) return len;
+  let outLen = 2;
+  for (let k = 2; k < len; k++) {
+    const px = xs[k];
+    const py = ys[k];
+    const isLast = k === len - 1;
+    const cx = xs[outLen - 1];
+    const cy = ys[outLen - 1];
+    const ddx = px - cx;
+    const ddy = py - cy;
+    if (!isLast && ddx * ddx + ddy * ddy < 1e-6) continue;
+
+    if (outLen >= 3) {
+      const minJ = Math.max(0, outLen - 16);
+      const maxSegX = cx > px ? cx : px;
+      const minSegX = cx < px ? cx : px;
+      const maxSegY = cy > py ? cy : py;
+      const minSegY = cy < py ? cy : py;
+      const cdx = px - cx;
+      const cdy = py - cy;
+
+      for (let j = minJ; j <= outLen - 3; j++) {
+        const ax = xs[j];
+        const ay = ys[j];
+        const bx = xs[j + 1];
+        const by = ys[j + 1];
+
+        const aMinX = ax < bx ? ax : bx;
+        const aMaxX = ax > bx ? ax : bx;
+        if (aMaxX < minSegX || aMinX > maxSegX) continue;
+        const aMinY = ay < by ? ay : by;
+        const aMaxY = ay > by ? ay : by;
+        if (aMaxY < minSegY || aMinY > maxSegY) continue;
+
+        const abx = bx - ax;
+        const aby = by - ay;
+        const denom = abx * cdy - aby * cdx;
+        if (Math.abs(denom) <= 1e-9) continue;
+
+        const acx = cx - ax;
+        const acy = cy - ay;
+        const u = (acx * cdy - acy * cdx) / denom;
+        const v = (acx * aby - acy * abx) / denom;
+        if (u < 0 || u > 1 || v < 0 || v > 1) continue;
+        if (outLen - 1 - j === 2 && u > 0.9999 && v < 0.0001) continue;
+
+        const ix = ax + u * abx;
+        const iy = ay + u * aby;
+        let bMinX = ix, bMaxX = ix, bMinY = iy, bMaxY = iy;
+        for (let p = j + 1; p < outLen; p++) {
+          const vx = xs[p];
+          const vy = ys[p];
+          if (vx < bMinX) bMinX = vx;
+          if (vx > bMaxX) bMaxX = vx;
+          if (vy < bMinY) bMinY = vy;
+          if (vy > bMaxY) bMaxY = vy;
+        }
+        if (bMaxX - bMinX <= maxLoopSpan && bMaxY - bMinY <= maxLoopSpan) {
+          xs[j + 1] = ix;
+          ys[j + 1] = iy;
+          outLen = j + 2;
+          break;
+        }
+      }
+    }
+
+    if (isLast && outLen > 1) {
+      const lx = xs[outLen - 1];
+      const ly = ys[outLen - 1];
+      if ((px - lx) * (px - lx) + (py - ly) * (py - ly) < 1e-6) {
+        xs[outLen - 1] = px;
+        ys[outLen - 1] = py;
+        continue;
+      }
+    }
+    xs[outLen] = px;
+    ys[outLen] = py;
+    outLen++;
+  }
+  return outLen;
+}
+
 function _buildOutlineFromSpine(m, tangentSmoothMaxPx = 3.5) {
   const segCount = m - 1;
   _ensureSegCap(segCount);
@@ -239,22 +322,38 @@ function _buildOutlineFromSpine(m, tangentSmoothMaxPx = 3.5) {
     _segTy[i] = dy / len;
   }
 
-  // Passaggio leggero sulle tangenti dei micro-segmenti quasi collineari
-  // per annullare le increspature del bordo ad alto zoom senza smussare angoli veri.
+  let maxR = _spineR[0];
+  for (let i = 1; i < m; i++) {
+    if (_spineR[i] > maxR) maxR = _spineR[i];
+  }
+
+  // Passaggio leggero sulle tangenti dei micro-segmenti quasi collineari o micro-oscillazioni
+  // a singolo campione per annullare le increspature del bordo senza smussare angoli veri.
   if (segCount >= 3) {
     _segSmTx[0] = _segTx[0];
     _segSmTy[0] = _segTy[0];
     _segSmTx[segCount - 1] = _segTx[segCount - 1];
     _segSmTy[segCount - 1] = _segTy[segCount - 1];
+    const microZigzagMaxPx = Math.min(2.0, tangentSmoothMaxPx * 0.55);
     for (let i = 1; i < segCount - 1; i++) {
       const tx = _segTx[i];
       const ty = _segTy[i];
-      if (_segLen[i] < tangentSmoothMaxPx && _segLen[i - 1] < tangentSmoothMaxPx) {
-        const prevDot = _segTx[i - 1] * tx + _segTy[i - 1] * ty;
-        const nextDot = tx * _segTx[i + 1] + ty * _segTy[i + 1];
-        if (prevDot > 0.78 && nextDot > 0.78) {
-          const sx = _segTx[i - 1] * 0.20 + tx * 0.60 + _segTx[i + 1] * 0.20;
-          const sy = _segTy[i - 1] * 0.20 + ty * 0.60 + _segTy[i + 1] * 0.20;
+      const prevDot = _segTx[i - 1] * tx + _segTy[i - 1] * ty;
+      const nextDot = tx * _segTx[i + 1] + ty * _segTy[i + 1];
+      if (_segLen[i] < tangentSmoothMaxPx && _segLen[i - 1] < tangentSmoothMaxPx && prevDot > 0.78 && nextDot > 0.78) {
+        const sx = _segTx[i - 1] * 0.20 + tx * 0.60 + _segTx[i + 1] * 0.20;
+        const sy = _segTy[i - 1] * 0.20 + ty * 0.60 + _segTy[i + 1] * 0.20;
+        const sl = fastHypot(sx, sy);
+        if (sl > 1e-4) {
+          _segSmTx[i] = sx / sl;
+          _segSmTy[i] = sy / sl;
+          continue;
+        }
+      } else if (_segLen[i] < microZigzagMaxPx && prevDot > 0.0 && nextDot > 0.0) {
+        const skipDot = _segTx[i - 1] * _segTx[i + 1] + _segTy[i - 1] * _segTy[i + 1];
+        if (skipDot > 0.72) {
+          const sx = _segTx[i - 1] * 0.30 + tx * 0.40 + _segTx[i + 1] * 0.30;
+          const sy = _segTy[i - 1] * 0.30 + ty * 0.40 + _segTy[i + 1] * 0.30;
           const sl = fastHypot(sx, sy);
           if (sl > 1e-4) {
             _segSmTx[i] = sx / sl;
@@ -302,56 +401,47 @@ function _buildOutlineFromSpine(m, tangentSmoothMaxPx = 3.5) {
     const nBx = -ty1, nBy = tx1;
     const dot = tx0 * tx1 + ty0 * ty1;
 
-    if (dot > 0.55) {
-      let mx = nAx + nBx;
-      let my = nAy + nBy;
-      const ml = fastHypot(mx, my);
-      if (ml > 1e-4) {
-        mx /= ml;
-        my /= ml;
-        const cosHalf = Math.max(0.78, mx * nAx + my * nAy);
-        const miterR = r / cosHalf;
-        _leftX[lLen] = px + mx * miterR;
-        _leftY[lLen] = py + my * miterR;
-        lLen++;
-        _rightX[rLen] = px - mx * miterR;
-        _rightY[rLen] = py - my * miterR;
-        rLen++;
-        continue;
-      }
+    let bmx = nAx + nBx;
+    let bmy = nAy + nBy;
+    const bml = fastHypot(bmx, bmy);
+
+    if (dot > 0.55 && bml > 1e-4) {
+      bmx /= bml;
+      bmy /= bml;
+      const cosHalf = Math.max(0.78, bmx * nAx + bmy * nAy);
+      const miterR = r / cosHalf;
+      _leftX[lLen] = px + bmx * miterR;
+      _leftY[lLen] = py + bmy * miterR;
+      lLen++;
+      _rightX[rLen] = px - bmx * miterR;
+      _rightY[rLen] = py - bmy * miterR;
+      rLen++;
+      continue;
     }
 
+    // In coordinate Y-down (n = (-ty, tx), _left = P + n*r, _right = P - n*r):
+    // cross > 0 (curva oraria verso destra): _right e il lato ESTERNO (raccordo ad arco) e _left e INTERNO.
+    // cross < 0 (curva antioraria verso sinistra): _left e il lato ESTERNO (raccordo ad arco) e _right e INTERNO.
     const cross = tx0 * ty1 - ty0 * tx1;
+    const minAdjLen = _segLen[i - 1] < _segLen[i] ? _segLen[i - 1] : _segLen[i];
 
-    _leftX[lLen] = px + nAx * r;
-    _leftY[lLen] = py + nAy * r;
-    lLen++;
     if (cross > 0) {
-      for (let step = 1; step <= 3; step++) {
-        const u = step * 0.25;
-        let wx = nAx * (1 - u) + nBx * u;
-        let wy = nAy * (1 - u) + nBy * u;
-        const wl = fastHypot(wx, wy);
-        if (wl > 1e-4) {
-          wx /= wl;
-          wy /= wl;
-        } else {
-          wx = tx0;
-          wy = ty0;
-        }
-        _leftX[lLen] = px + wx * r;
-        _leftY[lLen] = py + wy * r;
-        lLen++;
+      if (bml > 1e-4) {
+        const umx = bmx / bml;
+        const umy = bmy / bml;
+        const cosHalf = Math.max(0.45, umx * nAx + umy * nAy);
+        const innerR = Math.min(r / cosHalf, r + minAdjLen * 0.85);
+        _leftX[lLen] = px + umx * innerR;
+        _leftY[lLen] = py + umy * innerR;
+      } else {
+        _leftX[lLen] = px;
+        _leftY[lLen] = py;
       }
-    }
-    _leftX[lLen] = px + nBx * r;
-    _leftY[lLen] = py + nBy * r;
-    lLen++;
+      lLen++;
 
-    _rightX[rLen] = px - nAx * r;
-    _rightY[rLen] = py - nAy * r;
-    rLen++;
-    if (cross <= 0) {
+      _rightX[rLen] = px - nAx * r;
+      _rightY[rLen] = py - nAy * r;
+      rLen++;
       for (let step = 1; step <= 3; step++) {
         const u = step * 0.25;
         let wx = -nAx * (1 - u) - nBx * u;
@@ -368,10 +458,66 @@ function _buildOutlineFromSpine(m, tangentSmoothMaxPx = 3.5) {
         _rightY[rLen] = py + wy * r;
         rLen++;
       }
+      _rightX[rLen] = px - nBx * r;
+      _rightY[rLen] = py - nBy * r;
+      rLen++;
+    } else if (cross < 0) {
+      _leftX[lLen] = px + nAx * r;
+      _leftY[lLen] = py + nAy * r;
+      lLen++;
+      for (let step = 1; step <= 3; step++) {
+        const u = step * 0.25;
+        let wx = nAx * (1 - u) + nBx * u;
+        let wy = nAy * (1 - u) + nBy * u;
+        const wl = fastHypot(wx, wy);
+        if (wl > 1e-4) {
+          wx /= wl;
+          wy /= wl;
+        } else {
+          wx = tx0;
+          wy = ty0;
+        }
+        _leftX[lLen] = px + wx * r;
+        _leftY[lLen] = py + wy * r;
+        lLen++;
+      }
+      _leftX[lLen] = px + nBx * r;
+      _leftY[lLen] = py + nBy * r;
+      lLen++;
+
+      if (bml > 1e-4) {
+        const umx = bmx / bml;
+        const umy = bmy / bml;
+        const cosHalf = Math.max(0.45, umx * nAx + umy * nAy);
+        const innerR = Math.min(r / cosHalf, r + minAdjLen * 0.85);
+        _rightX[rLen] = px - umx * innerR;
+        _rightY[rLen] = py - umy * innerR;
+      } else {
+        _rightX[rLen] = px;
+        _rightY[rLen] = py;
+      }
+      rLen++;
+    } else {
+      // Inversione esatta a 180° (cross === 0)
+      _leftX[lLen] = px;
+      _leftY[lLen] = py;
+      lLen++;
+
+      _rightX[rLen] = px - nAx * r;
+      _rightY[rLen] = py - nAy * r;
+      rLen++;
+      for (let step = 1; step <= 3; step++) {
+        const u = step * 0.25;
+        const ca = Math.cos(u * Math.PI);
+        const sa = Math.sin(u * Math.PI);
+        _rightX[rLen] = px + (-nAx * ca + tx0 * sa) * r;
+        _rightY[rLen] = py + (-nAy * ca + ty0 * sa) * r;
+        rLen++;
+      }
+      _rightX[rLen] = px - nBx * r;
+      _rightY[rLen] = py - nBy * r;
+      rLen++;
     }
-    _rightX[rLen] = px - nBx * r;
-    _rightY[rLen] = py - nBy * r;
-    rLen++;
 
     if (dot <= 0.15 && r >= 1.5) {
       _sharpX[sLen] = px;
@@ -396,6 +542,10 @@ function _buildOutlineFromSpine(m, tangentSmoothMaxPx = 3.5) {
   _rightX[rLen] = endX - nLx * endR;
   _rightY[rLen] = endY - nLy * endR;
   rLen++;
+
+  const maxLoopSpan = Math.max(6.0, maxR * 4.5);
+  lLen = _trimLocalContourLoops(_leftX, _leftY, lLen, maxLoopSpan);
+  rLen = _trimLocalContourLoops(_rightX, _rightY, rLen, maxLoopSpan);
 
   _ribbonRes.isDot = false;
   _ribbonRes.leftLen = lLen;
