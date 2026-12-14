@@ -1,5 +1,14 @@
 # InkNote Studio — Changelog
 
+## v0.7.24 — 2026-12-14
+- **Densità della grana della Matita sensibile alla pressione**: sfiorando il foglio la grafite segna in modo rado e arioso solo le creste della carta, mentre premendo con forza riempie progressivamente le cavità del foglio diventando più fitta e compatta come una vera matita su carta.
+
+## v0.7.23 — 2026-12-14
+- **Bordi della Matita più naturali e ruvidi sulla carta**: eliminato l'effetto contorno liscio lungo i margini del tratto, lasciando affiorare piccoli pori bianchi della grana del foglio e un bordo leggermente irregolare e poroso sia sui tratti sottili sia nelle ombreggiature inclinate.
+
+## v0.7.22 — 2026-12-14
+- **Tratto Matita ridisegnato con vera grana di grafite su carta**: eliminata la dispersione di puntini attorno al tratto e sostituita con una trama naturale tutta interna alla traccia, con un nucleo più leggibile nella scrittura dritta, bordi morbidi e porosi e ombreggiatura vellutata quando inclini la penna.
+
 ## v0.7.21 — 2026-12-14
 - **Punti di aggancio più compatti e precisi sulle linee dritte**: quando una linea viene riconosciuta tenendo ferma la punta, gli estremi mostrano ora anelli sottili e trasparenti al centro che restano sempre piccoli a qualsiasi livello di zoom, lasciando ben visibile la punta e il punto esatto in cui vuoi far terminare la linea.
 

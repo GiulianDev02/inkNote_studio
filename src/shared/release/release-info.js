@@ -2,15 +2,36 @@
 // NON modificare manualmente: viene rigenerato ad ogni `npm run build`.
 
 export const RELEASE_INFO = Object.freeze({
-  "version": "0.7.21",
-  "builtAt": "2026-12-14T20:12:53.820Z",
+  "version": "0.7.24",
+  "builtAt": "2026-12-14T20:38:22.623Z",
   "date": "2026-12-14",
   "currentNotes": [
-    "**Punti di aggancio più compatti e precisi sulle linee dritte**: quando una linea viene riconosciuta tenendo ferma la punta, gli estremi mostrano ora anelli sottili e trasparenti al centro che restano sempre piccoli a qualsiasi livello di zoom, lasciando ben visibile la punta e il punto esatto in cui vuoi far terminare la linea."
+    "**Densità della grana della Matita sensibile alla pressione**: sfiorando il foglio la grafite segna in modo rado e arioso solo le creste della carta, mentre premendo con forza riempie progressivamente le cavità del foglio diventando più fitta e compatta come una vera matita su carta."
   ],
-  "notesSourceVersion": "0.7.21",
+  "notesSourceVersion": "0.7.24",
   "hasExactChangelog": true,
   "releases": [
+    {
+      "version": "0.7.24",
+      "date": "2026-12-14",
+      "items": [
+        "**Densità della grana della Matita sensibile alla pressione**: sfiorando il foglio la grafite segna in modo rado e arioso solo le creste della carta, mentre premendo con forza riempie progressivamente le cavità del foglio diventando più fitta e compatta come una vera matita su carta."
+      ]
+    },
+    {
+      "version": "0.7.23",
+      "date": "2026-12-14",
+      "items": [
+        "**Bordi della Matita più naturali e ruvidi sulla carta**: eliminato l'effetto contorno liscio lungo i margini del tratto, lasciando affiorare piccoli pori bianchi della grana del foglio e un bordo leggermente irregolare e poroso sia sui tratti sottili sia nelle ombreggiature inclinate."
+      ]
+    },
+    {
+      "version": "0.7.22",
+      "date": "2026-12-14",
+      "items": [
+        "**Tratto Matita ridisegnato con vera grana di grafite su carta**: eliminata la dispersione di puntini attorno al tratto e sostituita con una trama naturale tutta interna alla traccia, con un nucleo più leggibile nella scrittura dritta, bordi morbidi e porosi e ombreggiatura vellutata quando inclini la penna."
+      ]
+    },
     {
       "version": "0.7.21",
       "date": "2026-12-14",

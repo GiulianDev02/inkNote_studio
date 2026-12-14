@@ -554,20 +554,30 @@ describe('dynamic exit taper on fountain pen strokes', () => {
     // Live (firstSegEnd=1) and pointerup renderFullStroke emit identical fills, alphas, and geometry
     assert.deepEqual(liveCtx.fills, finalCtx.fills, 'live pencil batch must match final renderFullStroke bit-for-bit');
 
-    // Pressure-varying stroke emits base ribbon pass + multiple higher-pressure intensity passes before flake rects
+    // Pressure-varying stroke emits porous skirt + multi-band body + inner core passes with ZERO scattered glitter rects
     const ribbonPasses = finalCtx.fills.filter((f) => f.opsLen > 0 && f.rects === 0);
-    assert.ok(ribbonPasses.length >= 4, `expected multi-band pressure intensity passes, got ${ribbonPasses.length}`);
-    assert.ok(ribbonPasses[0].alpha < 0.50, `light-pressure base pass should stay subtle (got ${ribbonPasses[0].alpha})`);
+    assert.equal(finalCtx.fills.every((f) => f.rects === 0), true, 'pencil must not emit scattered rect confetti');
+    assert.ok(ribbonPasses.length >= 5, `expected multi-band pressure intensity passes, got ${ribbonPasses.length}`);
+    assert.ok(ribbonPasses[0].alpha < 0.45, `light-pressure skirt pass should stay subtle (got ${ribbonPasses[0].alpha})`);
 
-    // Uniform firm stroke at 100% opacity uses rich alpha (>= 0.85 without pattern, ~0.92 with pattern)
+    // Uniform firm upright stroke emits porous skirt + graphite body + inner core (3 passes)
     const firmCtx = createRecorderCtx();
     renderFullStroke(firmCtx, {
       ...variedPencilStroke,
       points: variedPencilStroke.points.map((p) => ({ ...p, pressure: 0.95 }))
     }, false, null, { platformFamily: 'desktop', defaultSmoothing: 0, enablePostSmoothing: false });
     const firmRibbonPasses = firmCtx.fills.filter((f) => f.opsLen > 0 && f.rects === 0);
-    assert.equal(firmRibbonPasses.length, 1);
-    assert.ok(firmRibbonPasses[0].alpha >= 0.85, `expected rich 100% pencil alpha >= 0.85, got ${firmRibbonPasses[0].alpha}`);
+    assert.equal(firmRibbonPasses.length, 3, 'upright firm pencil emits skirt + body + inner core');
+    assert.ok(firmRibbonPasses[1].alpha >= 0.85, `expected rich 100% pencil body alpha >= 0.85, got ${firmRibbonPasses[1].alpha}`);
+
+    // Heavily tilted shading fades out the inner core so tilted strokes stay soft and even across full width
+    const tiltedCtx = createRecorderCtx();
+    renderFullStroke(tiltedCtx, {
+      ...variedPencilStroke,
+      points: variedPencilStroke.points.map((p) => ({ ...p, pressure: 0.75, tiltX: 55, tiltY: 15 }))
+    }, false, null, { platformFamily: 'desktop', defaultSmoothing: 0, enablePostSmoothing: false });
+    const tiltedRibbons = tiltedCtx.fills.filter((f) => f.opsLen > 0 && f.rects === 0);
+    assert.equal(tiltedRibbons.length, 2, 'tilted pencil shading fades inner core leaving porous skirt + body');
   });
 
   it('splits cumulativeOverlap strokes on back-and-forth passes for both pencil and highlighter', () => {
@@ -639,20 +649,20 @@ describe('dynamic exit taper on fountain pen strokes', () => {
     assert.equal(cFinal.draws[0].gco, 'multiply');
     assert.equal(cFinal.draws[0].alpha, 0.35);
 
-    // Pencil with cumulativeOverlap=true emits 2 ribbon fills (plus flake rects), whereas cumulativeOverlap=false emits 1
+    // Pencil with cumulativeOverlap=true emits 2x the ribbon passes of cumulativeOverlap=false
     const basePencil = { tool: 'pencil', color: '#1e293b', size: 5, opacity: 1.0, style: 'solid', smoothing: 0, points: backAndForthPts };
     const pUniformCtx = createCtx();
     renderFullStroke(pUniformCtx, basePencil, false, null, { platformFamily: 'desktop', defaultSmoothing: 0, enablePostSmoothing: false });
     const pUniformRibbons = pUniformCtx.draws.filter(d => d.kind === 'fill' && d.rects === 0);
-    assert.equal(pUniformRibbons.length, 1);
+    assert.equal(pUniformRibbons.length, 3);
 
     const pCumulCtx = createCtx();
     renderFullStroke(pCumulCtx, { ...basePencil, cumulativeOverlap: true }, false, null, { platformFamily: 'desktop', defaultSmoothing: 0, enablePostSmoothing: false });
     const pCumulRibbons = pCumulCtx.draws.filter(d => d.kind === 'fill' && d.rects === 0);
-    assert.equal(pCumulRibbons.length, 2);
+    assert.equal(pCumulRibbons.length, pUniformRibbons.length * 2);
   });
 
-  it('culls off-tile pencil ribbon segments and flake rects when clipRect is passed', () => {
+  it('culls off-tile pencil ribbon segments cleanly when clipRect is passed and emits zero glitter rects', () => {
     const pts = [];
     for (let i = 0; i <= 20; i++) {
       pts.push({ x: 20 + i * 30, y: 80, pressure: 0.55, tiltX: 20, tiltY: 0 });
@@ -715,9 +725,9 @@ describe('dynamic exit taper on fountain pen strokes', () => {
       clipRect: { x: 512, y: 512, w: 256, h: 256 }
     });
 
+    assert.equal(fullCtx.rectOps, 0, 'pencil must not emit external flake/glitter rects');
     assert.ok(clippedCtx.pathOps > 0 && clippedCtx.pathOps < fullCtx.pathOps * 0.65, `expected clipped contour ops (${clippedCtx.pathOps}) << full (${fullCtx.pathOps})`);
-    assert.ok(clippedCtx.rectOps < fullCtx.rectOps * 0.65, `expected clipped flake rects (${clippedCtx.rectOps}) << full (${fullCtx.rectOps})`);
-    assert.equal(farEmptyCtx.fillCalls, 0, 'far disjoint tile clip must skip all pencil ribbon and flake draws');
+    assert.equal(farEmptyCtx.fillCalls, 0, 'far disjoint tile clip must skip all pencil ribbon draws');
   });
 
   it('applies extra internal width smoothing pass on pen/marker strokes captured in zoom-out without altering 1x behavior', () => {
