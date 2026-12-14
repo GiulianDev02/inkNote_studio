@@ -11,7 +11,9 @@ import {
   isOverviewZoomMode,
   shouldUseOverviewFallback,
   isCompositorFrameReusable,
-  computeCompositorDirtyPixelBox
+  computeCompositorDirtyPixelBox,
+  resolveDirectStampCommitPlan,
+  shouldDrawPendingTileFillInPass
 } from './viewport-compositor-helpers.js';
 
 describe('viewport-compositor-helpers', () => {
@@ -313,5 +315,114 @@ describe('viewport-compositor-helpers', () => {
     });
     assert.equal(offscreenBox.visible, false);
   });
+
+  it('plans O(1) shape/stroke commits cleanly across cached tiles, missing tiles, pencil, and overview zoom', () => {
+    // 1. All tiles cached & stamped at normal zoom: zero pending overlay, zero worker refresh
+    assert.deepEqual(
+      resolveDirectStampCommitPlan({
+        stampRes: { touched: 4, patched: 4, invalidated: 0 },
+        ovStamped: false,
+        isOverviewZoom: false,
+        hasAnyOverviewEntry: false,
+        workerAvailable: true,
+        tool: 'pen'
+      }),
+      {
+        hasMissingTiles: false,
+        hasStaleOverview: false,
+        keepTileFill: false,
+        needsWorkerRefresh: false,
+        allowSyncTransient: false
+      }
+    );
+
+    // 2. Partial cache hit on pen shape: sync-transient fills uncached tiles without pending overlay double-draw
+    assert.deepEqual(
+      resolveDirectStampCommitPlan({
+        stampRes: { touched: 4, patched: 2, invalidated: 0 },
+        ovStamped: false,
+        isOverviewZoom: false,
+        workerAvailable: true,
+        tool: 'pen'
+      }),
+      {
+        hasMissingTiles: true,
+        hasStaleOverview: false,
+        keepTileFill: false,
+        needsWorkerRefresh: true,
+        allowSyncTransient: true
+      }
+    );
+
+    // 3. Partial cache hit on pencil shape: keeps _pendingTileFill overlay (no heavy sync transient)
+    assert.deepEqual(
+      resolveDirectStampCommitPlan({
+        stampRes: { touched: 4, patched: 2, invalidated: 0 },
+        ovStamped: false,
+        isOverviewZoom: false,
+        workerAvailable: true,
+        tool: 'pencil'
+      }),
+      {
+        hasMissingTiles: true,
+        hasStaleOverview: false,
+        keepTileFill: true,
+        needsWorkerRefresh: true,
+        allowSyncTransient: false
+      }
+    );
+
+    // 4. Zero tiles cached on brand new page: keeps _pendingTileFill until worker builds tiles
+    const brandNew = resolveDirectStampCommitPlan({
+      stampRes: { touched: 4, patched: 0, invalidated: 0 },
+      ovStamped: false,
+      isOverviewZoom: false,
+      workerAvailable: true,
+      tool: 'pen'
+    });
+    assert.equal(brandNew.keepTileFill, true);
+    assert.equal(brandNew.allowSyncTransient, true);
+    assert.equal(brandNew.needsWorkerRefresh, true);
+
+    // 5. Overview zoom (<70%) with fresh overview stamped O(1): no pending fill, no redundant worker wakeup
+    assert.deepEqual(
+      resolveDirectStampCommitPlan({
+        stampRes: { touched: 4, patched: 0, invalidated: 0 },
+        ovStamped: true,
+        isOverviewZoom: true,
+        hasAnyOverviewEntry: true,
+        workerAvailable: true,
+        tool: 'pen'
+      }),
+      {
+        hasMissingTiles: true,
+        hasStaleOverview: false,
+        keepTileFill: false,
+        needsWorkerRefresh: false,
+        allowSyncTransient: false
+      }
+    );
+
+    // 6. Overview zoom (<70%) with stale overview: keeps _pendingTileFill + schedules overview worker refresh
+    const staleOv = resolveDirectStampCommitPlan({
+      stampRes: { touched: 4, patched: 0, invalidated: 0 },
+      ovStamped: false,
+      isOverviewZoom: true,
+      hasAnyOverviewEntry: true,
+      workerAvailable: true,
+      tool: 'pen'
+    });
+    assert.equal(staleOv.hasStaleOverview, true);
+    assert.equal(staleOv.keepTileFill, true);
+    assert.equal(staleOv.needsWorkerRefresh, true);
+  });
+
+  it('gates _pendingTileFill rendering in compositor passes so cached tiles never double-draw', () => {
+    assert.equal(shouldDrawPendingTileFillInPass({ pendingTileFill: false, isOverviewZoom: false, clipTilesCount: 0 }), true);
+    assert.equal(shouldDrawPendingTileFillInPass({ pendingTileFill: true, isOverviewZoom: false, clipTilesCount: 0 }), false);
+    assert.equal(shouldDrawPendingTileFillInPass({ pendingTileFill: true, isOverviewZoom: false, clipTilesCount: 2 }), true);
+    assert.equal(shouldDrawPendingTileFillInPass({ pendingTileFill: true, isOverviewZoom: true, clipTilesCount: 0 }), true);
+  });
 });
+
 

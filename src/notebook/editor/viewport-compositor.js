@@ -70,7 +70,8 @@ import {
   shouldRetainSyncTransientPage,
   isOverviewZoomMode,
   isCompositorFrameReusable,
-  computeCompositorDirtyPixelBox
+  computeCompositorDirtyPixelBox,
+  shouldDrawPendingTileFillInPass
 } from './viewport-compositor-helpers.js';
 
 const COMPOSITOR_BATCH_DEBOUNCE_MS = 16;
@@ -134,6 +135,7 @@ class ViewportCompositor {
     for (let i = list.length - 1; i >= 0; i--) {
       const ps = list[i];
       if (ps && ps._pendingTileFill && !ps._postSmoothPending && !ps._awaitingCommit) {
+        ps._pendingTileFill = false;
         list.splice(i, 1);
         removed = true;
       }
@@ -432,7 +434,8 @@ class ViewportCompositor {
       delayMs,
       priority: effPriority,
       onComplete: (_donePage, applied = 0) => {
-        if (applied > 0) {
+        const clearedTileFill = this._clearPendingTileFillStrokes(page);
+        if (applied > 0 || clearedTileFill) {
           this.scheduleRender();
         }
       }
@@ -950,6 +953,9 @@ class ViewportCompositor {
 
         if (isOverviewZoom && !selectedList && !targetList) {
           if (overviewEntry) {
+            if (!overviewEntry.isStale) {
+              this._clearPendingTileFillStrokes(page);
+            }
             blitCachedPageOverviewOntoContext(ctx, overviewEntry, inkDark);
             if (overviewEntry.isStale) {
               hadBlurryFallback = true;
@@ -1013,6 +1019,7 @@ class ViewportCompositor {
           const transientTiles = [];
           const overviewFallbackTiles = [];
           const missingWorkerKeys = [];
+          const pendingFillClipTiles = [];
 
           for (let t = 0; t < tiles.length; t++) {
             const tile = tiles[t];
@@ -1022,6 +1029,7 @@ class ViewportCompositor {
 
             if (hasOverlayTouch) {
               transientTiles.push(tile);
+              pendingFillClipTiles.push(tile);
               continue;
             }
 
@@ -1041,6 +1049,7 @@ class ViewportCompositor {
             } else {
               hasUncachedVisibleTiles = true;
               missingWorkerKeys.push(tile.key);
+              pendingFillClipTiles.push(tile);
               if (shouldRenderMissingTileTransiently({
                 allowSyncPage,
                 syncUncached,
@@ -1086,6 +1095,14 @@ class ViewportCompositor {
             this._clearPendingTileFillStrokes(page);
           }
 
+          if (pendingStrokes.length > 0) {
+            page._activePendingFillClipTiles = pendingFillClipTiles;
+            page._activePendingFillTotalTiles = tiles.length;
+          } else {
+            page._activePendingFillClipTiles = null;
+            page._activePendingFillTotalTiles = 0;
+          }
+
           if (!skipWorkerSchedule && !viewport?.isPinching && workerOk && !state.isDrawing && !hasUnbakedPending) {
             if (missingWorkerKeys.length > 0) {
               if (isMoving && !overviewEntry && strokes.length > 24) {
@@ -1129,6 +1146,10 @@ class ViewportCompositor {
         this._pendingSyncTransientPages.delete(page);
       }
 
+      const activeClipTiles = page._activePendingFillClipTiles || null;
+      const activeClipTotal = page._activePendingFillTotalTiles || 0;
+      page._activePendingFillClipTiles = null;
+      page._activePendingFillTotalTiles = 0;
       if (pendingStrokes.length > 0) {
         if (!renderContext) renderContext = buildTileRenderContext();
         const pendingBaseOpts = {
@@ -1148,7 +1169,30 @@ class ViewportCompositor {
         for (let p = 0; p < pendingStrokes.length; p++) {
           const ps = pendingStrokes[p];
           if (!ps || (selectedSet && selectedSet.has(ps))) continue;
+          if (!shouldDrawPendingTileFillInPass({
+            pendingTileFill: Boolean(ps._pendingTileFill),
+            isOverviewZoom,
+            clipTilesCount: activeClipTiles ? activeClipTiles.length : 0
+          })) {
+            continue;
+          }
           const isTarget = Boolean(targetSet && targetSet.has(ps));
+          const shouldClipToUncached = Boolean(
+            ps._pendingTileFill &&
+            !isOverviewZoom &&
+            activeClipTiles &&
+            activeClipTiles.length > 0 &&
+            activeClipTiles.length < activeClipTotal
+          );
+          if (shouldClipToUncached) {
+            ctx.save();
+            ctx.beginPath();
+            for (let c = 0; c < activeClipTiles.length; c++) {
+              const ct = activeClipTiles[c];
+              ctx.rect(ct.x, ct.y, ct.w, ct.h);
+            }
+            ctx.clip();
+          }
           renderFullStroke(
             ctx,
             ps,
@@ -1156,6 +1200,9 @@ class ViewportCompositor {
             isTarget ? SCRIBBLE_TARGET_COLOR : null,
             pendingBaseOpts
           );
+          if (shouldClipToUncached) {
+            ctx.restore();
+          }
         }
       }
 
@@ -1298,6 +1345,9 @@ class ViewportCompositor {
 
       if (isOverviewZoom && !selectedList && !targetList) {
         if (overviewEntry) {
+          if (!overviewEntry.isStale) {
+            this._clearPendingTileFillStrokes(page);
+          }
           blitCachedPageOverviewOntoContext(ctx, overviewEntry, inkDark);
           if (overviewEntry.isStale) {
             hadBlurryFallback = true;
@@ -1357,6 +1407,7 @@ class ViewportCompositor {
         const transientTiles = [];
         const overviewFallbackTiles = [];
         const missingWorkerKeys = [];
+        const pendingFillClipTiles = [];
 
         for (let t = 0; t < tiles.length; t++) {
           const tile = tiles[t];
@@ -1365,6 +1416,7 @@ class ViewportCompositor {
             tileIntersectsOverlaySet(tile, targetList);
           if (hasOverlayTouch) {
             transientTiles.push(tile);
+            pendingFillClipTiles.push(tile);
             continue;
           }
           const tileEntry = getCachedTile(page, tile.tx, tile.ty, tileTargetDpr, inkDark, {
@@ -1381,6 +1433,7 @@ class ViewportCompositor {
             blitCachedTileOntoContext(ctx, tileEntry, inkDark);
           } else {
             missingWorkerKeys.push(tile.key);
+            pendingFillClipTiles.push(tile);
             if (shouldRenderMissingTileTransiently({
               allowSyncPage,
               syncUncached: false,
@@ -1422,6 +1475,18 @@ class ViewportCompositor {
           });
         }
 
+        if (missingWorkerKeys.length === 0 && !pendingStrokes.some((ps) => ps && ps._pendingTileFill && !tileIntersectsOverlaySet(subRect, [ps]))) {
+          this._clearPendingTileFillStrokes(page);
+        }
+
+        if (pendingStrokes.length > 0) {
+          page._activePendingFillClipTiles = pendingFillClipTiles;
+          page._activePendingFillTotalTiles = tiles.length;
+        } else {
+          page._activePendingFillClipTiles = null;
+          page._activePendingFillTotalTiles = 0;
+        }
+
         if (!skipWorkerSchedule && !viewport?.isPinching && workerOk && !state.isDrawing && !hasUnbakedPending && missingWorkerKeys.length > 0) {
           this._scheduleWorkerForVisiblePage({
             page,
@@ -1436,6 +1501,10 @@ class ViewportCompositor {
       }
     }
 
+    const dirtyClipTiles = page._activePendingFillClipTiles || null;
+    const dirtyClipTotal = page._activePendingFillTotalTiles || 0;
+    page._activePendingFillClipTiles = null;
+    page._activePendingFillTotalTiles = 0;
     if (pendingStrokes.length > 0) {
       if (!renderContext) renderContext = buildTileRenderContext();
       const pendingBaseOpts = {
@@ -1455,8 +1524,34 @@ class ViewportCompositor {
       for (let p = 0; p < pendingStrokes.length; p++) {
         const ps = pendingStrokes[p];
         if (!ps || (selectedSet && selectedSet.has(ps)) || !tileIntersectsOverlaySet(subRect, [ps])) continue;
+        if (!shouldDrawPendingTileFillInPass({
+          pendingTileFill: Boolean(ps._pendingTileFill),
+          isOverviewZoom,
+          clipTilesCount: dirtyClipTiles ? dirtyClipTiles.length : 0
+        })) {
+          continue;
+        }
         const isTarget = Boolean(targetSet && targetSet.has(ps));
+        const shouldClipToUncached = Boolean(
+          ps._pendingTileFill &&
+          !isOverviewZoom &&
+          dirtyClipTiles &&
+          dirtyClipTiles.length > 0 &&
+          dirtyClipTiles.length < dirtyClipTotal
+        );
+        if (shouldClipToUncached) {
+          ctx.save();
+          ctx.beginPath();
+          for (let c = 0; c < dirtyClipTiles.length; c++) {
+            const ct = dirtyClipTiles[c];
+            ctx.rect(ct.x, ct.y, ct.w, ct.h);
+          }
+          ctx.clip();
+        }
         renderFullStroke(ctx, ps, inkDark, isTarget ? SCRIBBLE_TARGET_COLOR : null, pendingBaseOpts);
+        if (shouldClipToUncached) {
+          ctx.restore();
+        }
       }
     }
 

@@ -1,5 +1,9 @@
 # InkNote Studio — Changelog
 
+## v0.7.20 — 2026-12-14
+- **Forme e linee sempre stabili al rilascio senza sparizioni momentanee**: disegnando linee dritte, frecce, simboli o forme geometriche con la penna tenuta ferma, il tratto resta subito visibile sul foglio al sollevamento senza più scomparire per un attimo né mostrare brevemente maniglie o etichette residue.
+- **Passaggio continuo e fluido anche con zoom ridotto e su tratti lunghi**: le forme riconosciute in background o mentre la pagina è rimpicciolita si consolidano ora direttamente sull'area interessata evitando lampeggiamenti o ricostruzioni grafiche superflue.
+
 ## v0.7.19 — 2026-12-14
 - **Predizione del tratto attiva di default e punta ancora più reattiva**: la scia a bassa latenza è ora abilitata automaticamente (sempre disattivabile dalle Impostazioni) con una stima più stabile ad alta frequenza e terminazioni più equilibrate tra Stilografica e Penna.
 - **Attacco più morbido, distinzione netta tra Penna e Stilografica e supporto alla rotazione stilo**: migliorata la gradualità nei primi istanti di appoggio, resa la Penna più uniforme e costante rispetto alla Stilografica e aggiunto il supporto alla rotazione sul proprio asse (*barrel roll*) per gli stili compatibili.

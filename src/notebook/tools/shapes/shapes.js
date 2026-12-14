@@ -11,23 +11,44 @@
 import { state, viewport } from '../../../shared/core/state.js';
 import { resolveRecognitionPhysScale } from './recognition-scale.js';
 import { showToast } from '../../../shared/ui-components/toast.js';
-import { getStrokeBaseSize } from '../../render/canvas-helpers.js';
+import { getStrokeBaseSize, isPaperDark } from '../../render/canvas-helpers.js';
+import {
+  getStartupDevicePerfTier,
+  getTierPipelineConfig
+} from '../../platform/profiles/index.js';
 import {
   invalidateStrokeLiveWidths,
   invalidateStrokeRenderVectors
 } from '../../render/stroke-renderer.js';
+import { buildTileRenderContext } from '../../render/render.js';
+import { isTileWorkerAvailable } from '../../render/render-worker-client.js';
 import { viewportCompositor } from '../../editor/viewport-compositor.js';
+import {
+  isOverviewZoomMode,
+  resolveDirectStampCommitPlan
+} from '../../editor/viewport-compositor-helpers.js';
 import { clearOverlay } from '../../render/canvas-overlay.js';
 import { getPageSurfaceElement } from '../pointer-utils.js';
 import { renderPendingShapeOnOverlay, syncShapePreviewLiveCallback } from './shape-preview.js';
-import { invalidateTilesForStroke } from '../../render/tiles/tile-cache.js';
+import { computeAdaptiveTileDpr } from '../../render/tiles/tile-math.js';
+import {
+  ensurePageTileMeta,
+  invalidateTilesForStroke,
+  syncPageTileMetaStrokesLength
+} from '../../render/tiles/tile-cache.js';
+import { stampStrokeOntoCachedTiles } from '../../render/tiles/tile-renderer.js';
+import {
+  getCachedPageOverview,
+  stampStrokeOntoCachedPageOverview
+} from '../../render/tiles/page-overview-cache.js';
 import { invalidateSpatialIndex } from '../../ink-engine/spatial-index.js';
 import {
   getRawStrokeBBox,
   getStrokeBBox,
   invalidateStrokeBBox,
   invalidateStrokePacked,
-  mergeDirtyBBox
+  mergeDirtyBBox,
+  setNonEnumerable
 } from '../../render/stroke-geometry.js';
 import { pushHistory } from '../../history/history.js';
 import { scheduleSave } from '../../../shared/persistence/autosave.js';
@@ -243,19 +264,99 @@ export function finalizePendingShape() {
         style: ps.style || 'solid',
         smoothing: 0,
         isShape: true,
+        postBaked: true,
         points: finalPts
       };
       if (ps.inkParams) newStroke.inkParams = ps.inkParams;
+
+      const preMeta = ensurePageTileMeta(curr);
+      const prevOvVer = preMeta ? (preMeta.overviewVersion || 1) : 1;
       curr.strokes.push(newStroke);
+      syncPageTileMetaStrokesLength(curr);
       invalidateSpatialIndex(curr);
+
+      state.pendingShape = null;
+      syncShapePreviewLiveCallback();
 
       const pad = Math.max(28, Math.ceil(getStrokeBaseSize(newStroke) * 4 + 14));
       const dirtyRect = getStrokeBBox(newStroke, pad);
-      clearOverlay(curr);
-      viewportCompositor.invalidateAndRender(curr, dirtyRect || null, {
-        allowSyncTransient: true,
-        delayWorkerMs: 550
+      const inkDark = isPaperDark(state.isDarkMode, state.paperColor);
+      const perfTier = getStartupDevicePerfTier();
+      const isIOS = state.platform?.family === 'ios';
+      const workerAvailTiles = isTileWorkerAvailable();
+      const deviceDpr = state.platform?.dpr || (typeof window !== 'undefined' ? window.devicePixelRatio : 1) || 1;
+      const tierCfg = getTierPipelineConfig({ perfTier, deviceDpr, isIOS });
+      const scale = viewport?.scale || 1;
+      const activeTileDpr = computeAdaptiveTileDpr({
+        scale,
+        deviceDpr,
+        perfTier,
+        maxRenderDpr: tierCfg.maxTileDpr,
+        maxZoomDpr: tierCfg.maxTileDpr
       });
+      const isOverviewZoom = isOverviewZoomMode({ scale, tileTargetDpr: activeTileDpr });
+
+      if (newStroke.tool !== 'highlighter') {
+        const rc = buildTileRenderContext();
+        const stampRes = stampStrokeOntoCachedTiles(curr, newStroke, {
+          inkDark,
+          perfTier,
+          isIOS,
+          renderContext: rc,
+          targetDpr: activeTileDpr,
+          skipInactiveBands: workerAvailTiles
+        });
+        const ovStamped = stampStrokeOntoCachedPageOverview(curr, newStroke, {
+          inkDark,
+          perfTier,
+          isIOS,
+          renderContext: rc,
+          expectedOverviewVersion: prevOvVer
+        });
+        const plan = resolveDirectStampCommitPlan({
+          stampRes,
+          ovStamped,
+          isOverviewZoom,
+          hasAnyOverviewEntry: Boolean(getCachedPageOverview(curr, inkDark, { allowStale: true })),
+          workerAvailable: workerAvailTiles,
+          tool: newStroke.tool
+        });
+        if (plan.keepTileFill) {
+          setNonEnumerable(newStroke, '_pendingTileFill', true);
+          viewportCompositor.addPendingOverlayStroke(curr, newStroke);
+        }
+        clearOverlay(curr);
+        viewportCompositor.renderNow({
+          pageData: curr,
+          dirtyPage: curr,
+          dirtyRect: dirtyRect || null,
+          allowSyncTransient: plan.allowSyncTransient,
+          allowDuringDrawing: true,
+          skipWorkerSchedule: true
+        });
+        if (workerAvailTiles && plan.needsWorkerRefresh) {
+          viewportCompositor.scheduleDeferredWorkerRefresh(curr, 220);
+        }
+      } else {
+        invalidateTilesForStroke(curr, newStroke);
+        const hasStaleOverview = isOverviewZoom && Boolean(getCachedPageOverview(curr, inkDark, { allowStale: true }));
+        if (workerAvailTiles && hasStaleOverview) {
+          setNonEnumerable(newStroke, '_pendingTileFill', true);
+          viewportCompositor.addPendingOverlayStroke(curr, newStroke);
+        }
+        clearOverlay(curr);
+        viewportCompositor.renderNow({
+          pageData: curr,
+          dirtyPage: curr,
+          dirtyRect: dirtyRect || null,
+          allowSyncTransient: true,
+          allowDuringDrawing: true,
+          skipWorkerSchedule: true
+        });
+        if (workerAvailTiles) {
+          viewportCompositor.scheduleDeferredWorkerRefresh(curr, 220);
+        }
+      }
       triggerSnapAnimation(curr);
 
       scheduleSave({ pageId: curr.pageId });
@@ -387,6 +488,7 @@ export function applyReleaseRecognitionResult(stroke, pageData, res, {
     if (renderUpdates && updatesDirty && getPageSurfaceElement(pageData)) {
       viewportCompositor.invalidateAndRender(pageData, updatesDirty, {
         allowSyncTransient: true,
+        allowDuringDrawing: true,
         scheduleWorkerRefetch: false
       });
     }
@@ -413,7 +515,9 @@ export function applyReleaseRecognitionResult(stroke, pageData, res, {
       if (Array.isArray(extraStrokes)) {
         extraStrokes.push(headStroke);
       } else if (pageData && Array.isArray(pageData.strokes)) {
+        ensurePageTileMeta(pageData);
         pageData.strokes.push(headStroke);
+        syncPageTileMetaStrokesLength(pageData);
         invalidateTilesForStroke(pageData, headStroke);
         dirtyRect = _mergeStrokeIntoDirty(dirtyRect, headStroke);
       }

@@ -660,9 +660,11 @@ export function handlePointerUp(e, pageData) {
     _lastGestureWasEraser = false;
 
     if (upAction === 'pending-shape') {
-      endInkStroke(pageData);
       try { pageData.wrapper.releasePointerCapture(e.pointerId); } catch {}
-      state.isDrawing = false; state.currentPointerId = null; state.currentPageForPointer = null;
+      state.isDrawing = false;
+      state.currentPointerId = null;
+      state.currentPageForPointer = null;
+      endInkStroke(pageData);
       resetSelectionDragState(); resetPointPool(); invalidateStrokeRect();
       return;
     }

@@ -269,3 +269,63 @@ export function computeCompositorDirtyPixelBox({
     }
   };
 }
+
+/**
+ * Pianifica la strategia di commit dopo lo stamp O(1) di uno stroke (o forma)
+ * su `TileCache` e `PageOverviewCache`, garantendo zero flash/sparizioni senza
+ * lavoro Worker superfluo in panoramica già aggiornata.
+ */
+export function resolveDirectStampCommitPlan({
+  stampRes = null,
+  ovStamped = false,
+  isOverviewZoom = false,
+  hasAnyOverviewEntry = false,
+  workerAvailable = true,
+  tool = 'pen',
+  recognitionHadUpdates = false
+} = {}) {
+  const hasMissingTiles = !stampRes || stampRes.patched < stampRes.touched || stampRes.invalidated > 0;
+  const hasStaleOverview = Boolean(isOverviewZoom && !ovStamped && hasAnyOverviewEntry);
+  const overviewHandledDirect = Boolean(isOverviewZoom && ovStamped);
+  const needsUncachedTileFill = !overviewHandledDirect && (
+    !stampRes ||
+    stampRes.patched === 0 ||
+    stampRes.invalidated > 0 ||
+    (hasMissingTiles && tool === 'pencil')
+  );
+  const keepTileFill = Boolean(
+    workerAvailable && (needsUncachedTileFill || hasStaleOverview)
+  );
+  const needsWorkerRefresh = Boolean(
+    recognitionHadUpdates ||
+    hasStaleOverview ||
+    (!overviewHandledDirect && hasMissingTiles)
+  );
+  const allowSyncTransient = Boolean(
+    !workerAvailable ||
+    recognitionHadUpdates ||
+    (!overviewHandledDirect && hasMissingTiles && tool !== 'pencil')
+  );
+  return {
+    hasMissingTiles,
+    hasStaleOverview,
+    keepTileFill,
+    needsWorkerRefresh,
+    allowSyncTransient
+  };
+}
+
+/**
+ * Decide se uno stroke con `_pendingTileFill` debba essere disegnato nel pass
+ * corrente del compositore (evitando doppio disegno sopra tile già in cache).
+ */
+export function shouldDrawPendingTileFillInPass({
+  pendingTileFill = false,
+  isOverviewZoom = false,
+  clipTilesCount = 0
+} = {}) {
+  if (!pendingTileFill) return true;
+  if (isOverviewZoom) return true;
+  return clipTilesCount > 0;
+}
+

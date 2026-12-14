@@ -34,6 +34,10 @@ import {
 } from '../render/canvas-overlay.js';
 import { viewportCompositor } from '../editor/viewport-compositor.js';
 import {
+  isOverviewZoomMode,
+  resolveDirectStampCommitPlan
+} from '../editor/viewport-compositor-helpers.js';
+import {
   getStrokeBBox,
   mergeDirtyBBox,
   invalidateStrokePacked,
@@ -51,7 +55,10 @@ import {
 } from '../render/tiles/tile-cache.js';
 import { stampStrokeOntoCachedTiles } from '../render/tiles/tile-renderer.js';
 import { computeAdaptiveTileDpr } from '../render/tiles/tile-math.js';
-import { stampStrokeOntoCachedPageOverview } from '../render/tiles/page-overview-cache.js';
+import {
+  getCachedPageOverview,
+  stampStrokeOntoCachedPageOverview
+} from '../render/tiles/page-overview-cache.js';
 import { buildTileRenderContext } from '../render/render.js';
 import { invalidateSpatialIndex } from '../ink-engine/spatial-index.js';
 import { isTileWorkerAvailable } from '../render/render-worker-client.js';
@@ -631,6 +638,7 @@ export function endInkStroke(pageData) {
   let recogPlan = null;
   let offloadRecognition = false;
   let recognitionDirtyRect = null;
+  let recognitionHadUpdates = false;
   if (pts.length > 2) {
     if (isHighlighter) {
       if (state.snapShapes && trySnapHighlighter(stroke)) {
@@ -664,6 +672,7 @@ export function endInkStroke(pageData) {
             if (applied.applied) {
               snapped = true;
               recognitionDirtyRect = applied.dirtyRect || null;
+              recognitionHadUpdates = Boolean(applied.hasMultiStrokeUpdates);
             }
           }
         } else if (isRecognitionWorkerAvailable()) {
@@ -671,6 +680,7 @@ export function endInkStroke(pageData) {
           offloadRecognition = true;
         } else if (detectReleaseShapeOrSymbol(stroke, pageData, extraStrokes)) {
           snapped = true;
+          recognitionHadUpdates = true;
         }
       }
     }
@@ -743,11 +753,13 @@ export function endInkStroke(pageData) {
   const isIOS = state.platform?.family === 'ios';
   const workerAvailTiles = isTileWorkerAvailable();
   const activeTileDpr = _resolveActiveTileTargetDpr(perfTier, isIOS);
+  const isOverviewZoom = isOverviewZoomMode({
+    scale: viewport?.scale || 1,
+    tileTargetDpr: activeTileDpr
+  });
   const canStampDirectly =
     !offloadRecognition &&
     !shouldOffloadSmooth &&
-    !snapped &&
-    extraStrokes.length === 0 &&
     stroke.tool !== 'highlighter';
   const isAsyncPendingCommit =
     (offloadRecognition || shouldOffloadSmooth) &&
@@ -765,6 +777,9 @@ export function endInkStroke(pageData) {
   syncPageTileMetaStrokesLength(pageData);
 
   let stampRes = null;
+  let commitNeedsWorker = !canStampDirectly;
+  let commitNeedsSyncTransient = !canStampDirectly && stroke.tool !== 'pencil';
+
   if (canStampDirectly) {
     const rc = buildTileRenderContext();
     stampRes = stampStrokeOntoCachedTiles(pageData, stroke, {
@@ -775,30 +790,93 @@ export function endInkStroke(pageData) {
       targetDpr: activeTileDpr,
       skipInactiveBands: workerAvailTiles
     });
-    stampStrokeOntoCachedPageOverview(pageData, stroke, {
+    const ovStamped = stampStrokeOntoCachedPageOverview(pageData, stroke, {
       inkDark: prewarmInkDark,
       perfTier,
       isIOS,
       renderContext: rc,
       expectedOverviewVersion: prevOvVer
     });
-    if (workerAvailTiles && (!stampRes || stampRes.patched === 0)) {
+    const plan = resolveDirectStampCommitPlan({
+      stampRes,
+      ovStamped,
+      isOverviewZoom,
+      hasAnyOverviewEntry: Boolean(getCachedPageOverview(pageData, prewarmInkDark, { allowStale: true })),
+      workerAvailable: workerAvailTiles,
+      tool: stroke.tool,
+      recognitionHadUpdates
+    });
+    commitNeedsWorker = plan.needsWorkerRefresh;
+    commitNeedsSyncTransient = plan.allowSyncTransient;
+
+    if (plan.keepTileFill) {
       setNonEnumerable(stroke, '_pendingTileFill', true);
       viewportCompositor.addPendingOverlayStroke(pageData, stroke);
+    }
+
+    for (let i = 0; i < extraStrokes.length; i++) {
+      const ex = extraStrokes[i];
+      const exMeta = ensurePageTileMeta(pageData);
+      const exPrevOvVer = exMeta ? (exMeta.overviewVersion || 1) : 1;
+      pageData.strokes.push(ex);
+      syncPageTileMetaStrokesLength(pageData);
+      const exStamp = stampStrokeOntoCachedTiles(pageData, ex, {
+        inkDark: prewarmInkDark,
+        perfTier,
+        isIOS,
+        renderContext: rc,
+        targetDpr: activeTileDpr,
+        skipInactiveBands: workerAvailTiles
+      });
+      const exOvStamped = stampStrokeOntoCachedPageOverview(pageData, ex, {
+        inkDark: prewarmInkDark,
+        perfTier,
+        isIOS,
+        renderContext: rc,
+        expectedOverviewVersion: exPrevOvVer
+      });
+      const exPlan = resolveDirectStampCommitPlan({
+        stampRes: exStamp,
+        ovStamped: exOvStamped,
+        isOverviewZoom,
+        hasAnyOverviewEntry: Boolean(getCachedPageOverview(pageData, prewarmInkDark, { allowStale: true })),
+        workerAvailable: workerAvailTiles,
+        tool: ex.tool
+      });
+      if (exPlan.needsWorkerRefresh) {
+        commitNeedsWorker = true;
+      }
+      if (exPlan.allowSyncTransient) {
+        commitNeedsSyncTransient = true;
+      }
+      if (exPlan.keepTileFill) {
+        setNonEnumerable(ex, '_pendingTileFill', true);
+        viewportCompositor.addPendingOverlayStroke(pageData, ex);
+      }
     }
   } else if (isAsyncPendingCommit) {
     viewportCompositor.addPendingOverlayStroke(pageData, stroke);
   } else {
     invalidateTilesForStroke(pageData, stroke);
-    if (workerAvailTiles && stroke.tool === 'pencil') {
+    const hasStaleOv = isOverviewZoom && Boolean(getCachedPageOverview(pageData, prewarmInkDark, { allowStale: true }));
+    if (workerAvailTiles && (stroke.tool === 'pencil' || hasStaleOv)) {
       setNonEnumerable(stroke, '_pendingTileFill', true);
       viewportCompositor.addPendingOverlayStroke(pageData, stroke);
     }
-  }
-  for (let i = 0; i < extraStrokes.length; i++) {
-    pageData.strokes.push(extraStrokes[i]);
-    syncPageTileMetaStrokesLength(pageData);
-    invalidateTilesForStroke(pageData, extraStrokes[i]);
+    if (stroke.tool === 'highlighter' || recognitionHadUpdates) {
+      commitNeedsSyncTransient = true;
+    }
+    for (let i = 0; i < extraStrokes.length; i++) {
+      const ex = extraStrokes[i];
+      ensurePageTileMeta(pageData);
+      pageData.strokes.push(ex);
+      syncPageTileMetaStrokesLength(pageData);
+      invalidateTilesForStroke(pageData, ex);
+      if (workerAvailTiles && (ex.tool === 'pencil' || hasStaleOv)) {
+        setNonEnumerable(ex, '_pendingTileFill', true);
+        viewportCompositor.addPendingOverlayStroke(pageData, ex);
+      }
+    }
   }
 
   const commitDirtyRect = recognitionDirtyRect || _computeStrokeCommitDirtyRect(stroke, extraStrokes);
@@ -807,7 +885,7 @@ export function endInkStroke(pageData) {
     pageData,
     dirtyPage: pageData,
     dirtyRect: commitDirtyRect,
-    allowSyncTransient: !isAsyncPendingCommit && (!workerAvailTiles || (!canStampDirectly && stroke.tool !== 'pencil')),
+    allowSyncTransient: !isAsyncPendingCommit && (!workerAvailTiles || commitNeedsSyncTransient),
     skipWorkerSchedule: true
   });
 
@@ -946,14 +1024,19 @@ export function endInkStroke(pageData) {
               hadGeomChange: true
             });
           } else {
-            viewportCompositor.removePendingOverlayStroke(pageData, stroke);
             if (applied.dirtyRect) invalidatePageTiles(pageData, applied.dirtyRect);
             else invalidateTilesForStroke(pageData, stroke);
             if (applied.dirtyRect && getPageSurfaceElement(pageData)) {
-              _applyOrDeferSmoothRepaint(pageData, stroke, applied.dirtyRect);
+              _applyOrDeferSmoothRepaint(pageData, stroke, applied.dirtyRect, {
+                removePendingOnFlush: true,
+                immediate: true
+              });
             } else {
+              viewportCompositor.removePendingOverlayStroke(pageData, stroke);
               viewportCompositor.scheduleDeferredWorkerRefresh(pageData, 220);
               viewportCompositor.scheduleRender({
+                pageData,
+                allowSyncTransient: true,
                 skipWorkerSchedule: Boolean(state.isDrawing || state.currentStroke)
               });
             }
@@ -973,7 +1056,7 @@ export function endInkStroke(pageData) {
     });
   } else if (shouldOffloadSmooth) {
     _dispatchPostSmoothStrokeInWorker(stroke, pageData, origLen, origX0, origY0);
-  } else if (!stampRes || stampRes.patched < stampRes.touched || stampRes.invalidated > 0) {
+  } else if (commitNeedsWorker) {
     viewportCompositor.scheduleDeferredWorkerRefresh(pageData, 220);
   }
 
@@ -995,6 +1078,10 @@ function _resolveActiveTileTargetDpr(perfTier, isIOS) {
 function _flushDeferredCommits(pageData) {
   const queue = pageData?._pendingCommitQueue;
   if (!Array.isArray(queue) || queue.length === 0) return;
+  if (!Array.isArray(state.pages) || !state.pages.includes(pageData)) {
+    queue.length = 0;
+    return;
+  }
   if (state.isDrawing || state.currentStroke) {
     setTimeout(() => _flushDeferredCommits(pageData), 180);
     return;
@@ -1055,15 +1142,29 @@ function _commitFinishedStrokeToCache(pageData, stroke, { dirtyRect = null, hadG
     : null;
 
   const commitDirtyRect = dirtyRect || _computeStrokeCommitDirtyRect(stroke);
+  const isOverviewZoom = isOverviewZoomMode({
+    scale: viewport?.scale || 1,
+    tileTargetDpr: activeTileDpr
+  });
+
   if (stamp && stamp.patched > 0 && stamp.invalidated === 0) {
-    stampStrokeOntoCachedPageOverview(pageData, stroke, {
+    const ovStamped = stampStrokeOntoCachedPageOverview(pageData, stroke, {
       inkDark,
       perfTier,
       isIOS,
       renderContext: rc,
       expectedOverviewVersion: prevOvVer
     });
-    if (stamp.patched >= stamp.touched) {
+    const plan = resolveDirectStampCommitPlan({
+      stampRes: stamp,
+      ovStamped,
+      isOverviewZoom,
+      hasAnyOverviewEntry: Boolean(getCachedPageOverview(pageData, inkDark, { allowStale: true })),
+      workerAvailable: workerAvail,
+      tool: stroke.tool
+    });
+
+    if (!plan.needsWorkerRefresh && !plan.keepTileFill) {
       setNonEnumerable(stroke, '_pendingTileFill', false);
       viewportCompositor.removePendingOverlayStroke(pageData, stroke);
       viewportCompositor.scheduleRender({
@@ -1073,12 +1174,23 @@ function _commitFinishedStrokeToCache(pageData, stroke, { dirtyRect = null, hadG
       });
       return;
     }
-    setNonEnumerable(stroke, '_pendingTileFill', false);
-    viewportCompositor.removePendingOverlayStroke(pageData, stroke);
-    viewportCompositor.scheduleDeferredWorkerRefresh(pageData, 220);
+
+    if (plan.keepTileFill) {
+      setNonEnumerable(stroke, '_pendingTileFill', true);
+      viewportCompositor.addPendingOverlayStroke(pageData, stroke);
+    } else {
+      setNonEnumerable(stroke, '_pendingTileFill', false);
+      viewportCompositor.removePendingOverlayStroke(pageData, stroke);
+    }
+
+    if (plan.needsWorkerRefresh) {
+      viewportCompositor.scheduleDeferredWorkerRefresh(pageData, 220);
+    }
     viewportCompositor.scheduleRender({
+      pageData,
       dirtyPage: pageData,
       dirtyRect: commitDirtyRect,
+      allowSyncTransient: plan.allowSyncTransient,
       skipWorkerSchedule: Boolean(state.isDrawing || state.currentStroke)
     });
     return;
@@ -1097,18 +1209,23 @@ function _commitFinishedStrokeToCache(pageData, stroke, { dirtyRect = null, hadG
     viewportCompositor.removePendingOverlayStroke(pageData, stroke);
   }
 
-  if (hadGeomChange) {
+  const hadTileInvalidation = Boolean(stamp && stamp.invalidated > 0);
+  if (hadGeomChange && (hadTileInvalidation || stroke.tool === 'highlighter' || !keepFillUntilWorker)) {
     if (dirtyRect) invalidatePageTiles(pageData, dirtyRect);
     else invalidateTilesForStroke(pageData, stroke);
     if (dirtyRect && getPageSurfaceElement(pageData)) {
-      _applyOrDeferSmoothRepaint(pageData, stroke, dirtyRect);
+      _applyOrDeferSmoothRepaint(pageData, stroke, dirtyRect, {
+        allowSyncTransient: !keepFillUntilWorker || stroke.tool !== 'pencil'
+      });
       return;
     }
   }
   viewportCompositor.scheduleDeferredWorkerRefresh(pageData, 220);
   viewportCompositor.scheduleRender({
+    pageData,
     dirtyPage: pageData,
     dirtyRect: commitDirtyRect,
+    allowSyncTransient: !workerAvail || stroke.tool !== 'pencil',
     skipWorkerSchedule: Boolean(state.isDrawing || state.currentStroke)
   });
 }
@@ -1189,38 +1306,74 @@ function _dispatchPostSmoothStrokeInWorker(stroke, pageData, origLen, origX0, or
   });
 }
 
-function _runSmoothRepaint(pageData, _stroke, dirtyRect) {
+function _runSmoothRepaint(pageData, _stroke, dirtyRect, {
+  removePendingOnFlush = false,
+  allowSyncTransient = true,
+  immediate = false
+} = {}) {
+  if (removePendingOnFlush && _stroke) {
+    viewportCompositor.removePendingOverlayStroke(pageData, _stroke);
+  }
   if (!getPageSurfaceElement(pageData)) return;
   viewportCompositor.invalidateAndRender(pageData, dirtyRect || null, {
-    allowSyncTransient: !isTileWorkerAvailable(),
+    allowSyncTransient,
     delayWorkerMs: 220,
-    immediate: false
+    immediate
   });
 }
 
 function _flushDeferredSmoothRepaints(pageData) {
   const pending = pageData?._pendingSmoothRepaints;
   if (!Array.isArray(pending) || pending.length === 0) return;
-  if (state.isDrawing || state.currentStroke) return;
+  if (!Array.isArray(state.pages) || !state.pages.includes(pageData)) {
+    pending.length = 0;
+    return;
+  }
+  if (state.isDrawing || state.currentStroke) {
+    setTimeout(() => _flushDeferredSmoothRepaints(pageData), 220);
+    return;
+  }
   const batch = pending.splice(0, pending.length);
+  const strokes = Array.isArray(pageData?.strokes) ? pageData.strokes : null;
   for (let i = 0; i < batch.length; i++) {
     const item = batch[i];
-    if (item && item.stroke && item.dirtyRect) {
-      _runSmoothRepaint(pageData, item.stroke, item.dirtyRect);
+    if (!item || !item.stroke || !item.dirtyRect) continue;
+    if (!strokes || !strokes.includes(item.stroke)) {
+      viewportCompositor.removePendingOverlayStroke(pageData, item.stroke);
+      continue;
     }
+    _runSmoothRepaint(pageData, item.stroke, item.dirtyRect, {
+      removePendingOnFlush: item.removePendingOnFlush,
+      allowSyncTransient: item.allowSyncTransient,
+      immediate: item.immediate
+    });
   }
 }
 
-function _applyOrDeferSmoothRepaint(pageData, stroke, dirtyRect) {
+function _applyOrDeferSmoothRepaint(pageData, stroke, dirtyRect, {
+  removePendingOnFlush = false,
+  allowSyncTransient = true,
+  immediate = false
+} = {}) {
   if (state.isDrawing || state.currentStroke) {
     let pending = pageData._pendingSmoothRepaints;
     if (!Array.isArray(pending)) {
       pending = [];
       setNonEnumerable(pageData, '_pendingSmoothRepaints', pending);
     }
-    pending.push({ stroke, dirtyRect });
+    pending.push({
+      stroke,
+      dirtyRect,
+      removePendingOnFlush,
+      allowSyncTransient,
+      immediate
+    });
     setTimeout(() => _flushDeferredSmoothRepaints(pageData), 220);
     return;
   }
-  _runSmoothRepaint(pageData, stroke, dirtyRect);
+  _runSmoothRepaint(pageData, stroke, dirtyRect, {
+    removePendingOnFlush,
+    allowSyncTransient,
+    immediate
+  });
 }

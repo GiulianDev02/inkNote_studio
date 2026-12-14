@@ -2,17 +2,24 @@
 // NON modificare manualmente: viene rigenerato ad ogni `npm run build`.
 
 export const RELEASE_INFO = Object.freeze({
-  "version": "0.7.19",
-  "builtAt": "2026-12-14T16:59:35.498Z",
+  "version": "0.7.20",
+  "builtAt": "2026-12-14T19:40:35.756Z",
   "date": "2026-12-14",
   "currentNotes": [
-    "**Predizione del tratto attiva di default e punta ancora più reattiva**: la scia a bassa latenza è ora abilitata automaticamente (sempre disattivabile dalle Impostazioni) con una stima più stabile ad alta frequenza e terminazioni più equilibrate tra Stilografica e Penna.",
-    "**Attacco più morbido, distinzione netta tra Penna e Stilografica e supporto alla rotazione stilo**: migliorata la gradualità nei primi istanti di appoggio, resa la Penna più uniforme e costante rispetto alla Stilografica e aggiunto il supporto alla rotazione sul proprio asse (*barrel roll*) per gli stili compatibili.",
-    "**Resa e compattezza ottimizzate in base allo spessore**: i tratti più spessi risultano ancora più puliti, leggeri e regolari mantenendo intatta la massima nitidezza sulle punte sottili."
+    "**Forme e linee sempre stabili al rilascio senza sparizioni momentanee**: disegnando linee dritte, frecce, simboli o forme geometriche con la penna tenuta ferma, il tratto resta subito visibile sul foglio al sollevamento senza più scomparire per un attimo né mostrare brevemente maniglie o etichette residue.",
+    "**Passaggio continuo e fluido anche con zoom ridotto e su tratti lunghi**: le forme riconosciute in background o mentre la pagina è rimpicciolita si consolidano ora direttamente sull'area interessata evitando lampeggiamenti o ricostruzioni grafiche superflue."
   ],
-  "notesSourceVersion": "0.7.19",
+  "notesSourceVersion": "0.7.20",
   "hasExactChangelog": true,
   "releases": [
+    {
+      "version": "0.7.20",
+      "date": "2026-12-14",
+      "items": [
+        "**Forme e linee sempre stabili al rilascio senza sparizioni momentanee**: disegnando linee dritte, frecce, simboli o forme geometriche con la penna tenuta ferma, il tratto resta subito visibile sul foglio al sollevamento senza più scomparire per un attimo né mostrare brevemente maniglie o etichette residue.",
+        "**Passaggio continuo e fluido anche con zoom ridotto e su tratti lunghi**: le forme riconosciute in background o mentre la pagina è rimpicciolita si consolidano ora direttamente sull'area interessata evitando lampeggiamenti o ricostruzioni grafiche superflue."
+      ]
+    },
     {
       "version": "0.7.19",
       "date": "2026-12-14",
