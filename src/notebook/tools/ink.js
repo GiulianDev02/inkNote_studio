@@ -33,7 +33,6 @@ import {
   resetLiveOverlayStrokeStyles
 } from '../render/canvas-overlay.js';
 import { viewportCompositor } from '../editor/viewport-compositor.js';
-import { isOverviewZoomMode } from '../editor/viewport-compositor-helpers.js';
 import {
   getStrokeBBox,
   mergeDirtyBBox,
@@ -101,6 +100,7 @@ import { createLiveFilter } from './filters/live-filter.js';
 import { consumeHoverPreContactTrail, clearHoverBuffer } from '../ink-engine/hover-buffer.js';
 import {
   shouldOffloadPostSmoothing,
+  shouldRunSyncFastCommit,
   shouldCompactPostStroke,
   compactStrokePointsPostWrite,
   computePostSmoothedPoints,
@@ -184,6 +184,25 @@ function _computeCombinedStrokeDirtyRect(stroke, extraPoints, pad) {
     }
     if (Number.isFinite(minX)) {
       dirty = mergeDirtyBBox(dirty, minX - pad, maxX + pad, minY - pad, maxY + pad);
+    }
+  }
+  return dirty;
+}
+
+function _computeStrokeCommitDirtyRect(stroke, extraStrokes = null) {
+  const basePad = stroke
+    ? Math.max(20, Math.ceil(getStrokeBaseSize(stroke) * (stroke.tool === 'highlighter' ? 2.8 : 2.5) + 14))
+    : 24;
+  let dirty = stroke ? getStrokeBBox(stroke, basePad) : null;
+  if (Array.isArray(extraStrokes) && extraStrokes.length > 0) {
+    for (let i = 0; i < extraStrokes.length; i++) {
+      const ex = extraStrokes[i];
+      if (!ex) continue;
+      const exPad = Math.max(20, Math.ceil(getStrokeBaseSize(ex) * 2.5 + 14));
+      const exBox = getStrokeBBox(ex, exPad);
+      if (exBox) {
+        dirty = mergeDirtyBBox(dirty, exBox.minX, exBox.maxX, exBox.minY, exBox.maxY);
+      }
     }
   }
   return dirty;
@@ -609,6 +628,7 @@ export function endInkStroke(pageData) {
 
   let recogPlan = null;
   let offloadRecognition = false;
+  let recognitionDirtyRect = null;
   if (pts.length > 2) {
     if (isHighlighter) {
       if (state.snapShapes && trySnapHighlighter(stroke)) {
@@ -618,7 +638,33 @@ export function endInkStroke(pageData) {
     } else if (SHAPE_CAPABLE_TOOLS.includes(state.activeTool)) {
       const prepared = collectReleaseRecognitionPayload(stroke, pageData);
       if (prepared) {
-        if (isRecognitionWorkerAvailable()) {
+        const cands = prepared.payload?.candidates;
+        const candCount = Array.isArray(cands) ? cands.length : 0;
+        let candPts = 0;
+        if (candCount > 0) {
+          for (let c = 0; c < candCount; c++) {
+            candPts += cands[c]?.points?.length || 0;
+          }
+        }
+        const canRunFastSyncRecog = shouldRunSyncFastCommit({
+          pointCount: pts.length,
+          candidateCount: candCount,
+          candidatePointCount: candPts
+        });
+        if (canRunFastSyncRecog) {
+          const syncRes = runReleaseRecognitionCore(prepared.payload);
+          if (syncRes && syncRes.matched) {
+            const applied = applyReleaseRecognitionResult(stroke, pageData, syncRes, {
+              targetRefs: prepared.targetRefs,
+              extraStrokes,
+              renderUpdates: true
+            });
+            if (applied.applied) {
+              snapped = true;
+              recognitionDirtyRect = applied.dirtyRect || null;
+            }
+          }
+        } else if (isRecognitionWorkerAvailable()) {
           recogPlan = prepared;
           offloadRecognition = true;
         } else if (detectReleaseShapeOrSymbol(stroke, pageData, extraStrokes)) {
@@ -628,29 +674,24 @@ export function endInkStroke(pageData) {
     }
   }
 
-  const shouldOffloadSmooth = !offloadRecognition && shouldOffloadPostSmoothing(stroke, {
+  const needsStage4 = !offloadRecognition && shouldOffloadPostSmoothing(stroke, {
     snapped,
     smoothness: strokeSmoothness,
-    isWorkerAvailable: workerAvail,
+    isWorkerAvailable: true,
     enableZoomOutPostSmoothing: pipelineCfg.enableZoomOutPostSmoothing,
     enableDiagonalWobbleFilter: pipelineCfg.enableDiagonalWobbleFilter,
     diagonalWobbleStrength: diagWobbleStrength,
     platformFamily: state.platform?.family,
     physicalDensityRatio: state.platform?.physicalDensityRatio ?? null
   });
+  const runSyncStage4 = needsStage4 && (
+    !workerAvail ||
+    shouldRunSyncFastCommit({ pointCount: pts.length })
+  );
+  const shouldOffloadSmooth = needsStage4 && !runSyncStage4;
 
   if (!offloadRecognition && !shouldOffloadSmooth) {
-    const needsSyncStage4 = !workerAvail && shouldOffloadPostSmoothing(stroke, {
-      snapped,
-      smoothness: strokeSmoothness,
-      isWorkerAvailable: true,
-      enableZoomOutPostSmoothing: pipelineCfg.enableZoomOutPostSmoothing,
-      enableDiagonalWobbleFilter: pipelineCfg.enableDiagonalWobbleFilter,
-      diagonalWobbleStrength: diagWobbleStrength,
-      platformFamily: state.platform?.family,
-      physicalDensityRatio: state.platform?.physicalDensityRatio ?? null
-    });
-    if (needsSyncStage4) {
+    if (runSyncStage4) {
       const syncPts = computePostSmoothedPoints(pts, {
         smoothness: strokeSmoothness,
         algorithm: stroke.smoothingAlgorithm || state.smoothingAlgorithm || 'auto',
@@ -666,6 +707,9 @@ export function endInkStroke(pageData) {
       });
       pts = stroke.points;
       invalidateStrokeBBox(stroke);
+      invalidateStrokePacked(stroke);
+      invalidateStrokeLiveWidths(stroke);
+      invalidateStrokeRenderVectors(stroke);
     } else {
       if (shouldCompactPostStroke(stroke, {
         snapped,
@@ -678,6 +722,9 @@ export function endInkStroke(pageData) {
           stroke.points = compactedPts;
           pts = compactedPts;
           invalidateStrokeBBox(stroke);
+          invalidateStrokePacked(stroke);
+          invalidateStrokeLiveWidths(stroke);
+          invalidateStrokeRenderVectors(stroke);
         }
       }
       stroke.postBaked = true;
@@ -708,9 +755,11 @@ export function endInkStroke(pageData) {
     ? buildPostSmoothWorkerPayload(stroke)
     : null;
 
-  pageData.strokes.push(stroke);
+  // CRITICAL: sincronizzare i metadati PRIMA del push per preservare pageRev e tutte le tile in cache.
   const preMeta = ensurePageTileMeta(pageData);
   const prevOvVer = preMeta ? (preMeta.overviewVersion || 1) : 1;
+  pageData.strokes.push(stroke);
+  syncPageTileMetaStrokesLength(pageData);
 
   let stampRes = null;
   if (canStampDirectly) {
@@ -723,26 +772,18 @@ export function endInkStroke(pageData) {
       targetDpr: activeTileDpr,
       skipInactiveBands: workerAvailTiles
     });
-    if (
-      stroke.tool !== 'pencil' ||
-      !workerAvailTiles ||
-      isOverviewZoomMode({ scale: viewport?.scale || 1, tileTargetDpr: activeTileDpr })
-    ) {
-      stampStrokeOntoCachedPageOverview(pageData, stroke, {
-        inkDark: prewarmInkDark,
-        perfTier,
-        isIOS,
-        renderContext: rc,
-        expectedOverviewVersion: prevOvVer
-      });
-    }
-    if ((!stampRes || stampRes.patched === 0 || stampRes.invalidated > 0) && workerAvailTiles) {
+    stampStrokeOntoCachedPageOverview(pageData, stroke, {
+      inkDark: prewarmInkDark,
+      perfTier,
+      isIOS,
+      renderContext: rc,
+      expectedOverviewVersion: prevOvVer
+    });
+    if (workerAvailTiles && (!stampRes || stampRes.patched === 0)) {
       setNonEnumerable(stroke, '_pendingTileFill', true);
-      syncPageTileMetaStrokesLength(pageData);
       viewportCompositor.addPendingOverlayStroke(pageData, stroke);
     }
   } else if (isAsyncPendingCommit) {
-    syncPageTileMetaStrokesLength(pageData);
     viewportCompositor.addPendingOverlayStroke(pageData, stroke);
   } else {
     invalidateTilesForStroke(pageData, stroke);
@@ -753,12 +794,16 @@ export function endInkStroke(pageData) {
   }
   for (let i = 0; i < extraStrokes.length; i++) {
     pageData.strokes.push(extraStrokes[i]);
+    syncPageTileMetaStrokesLength(pageData);
     invalidateTilesForStroke(pageData, extraStrokes[i]);
   }
 
+  const commitDirtyRect = recognitionDirtyRect || _computeStrokeCommitDirtyRect(stroke, extraStrokes);
   resetLiveOverlayStrokeStyles();
   viewportCompositor.renderNow({
     pageData,
+    dirtyPage: pageData,
+    dirtyRect: commitDirtyRect,
     allowSyncTransient: !isAsyncPendingCommit && (!workerAvailTiles || (!canStampDirectly && stroke.tool !== 'pencil')),
     skipWorkerSchedule: true
   });
@@ -924,7 +969,7 @@ export function endInkStroke(pageData) {
     });
   } else if (shouldOffloadSmooth) {
     _dispatchPostSmoothStrokeInWorker(stroke, pageData, origLen, origX0, origY0);
-  } else if (!stampRes || stampRes.patched === 0 || stampRes.invalidated > 0) {
+  } else if (!stampRes || stampRes.patched < stampRes.touched || stampRes.invalidated > 0) {
     viewportCompositor.scheduleDeferredWorkerRefresh(pageData, 220);
   }
 
@@ -1005,23 +1050,31 @@ function _commitFinishedStrokeToCache(pageData, stroke, { dirtyRect = null, hadG
       })
     : null;
 
+  const commitDirtyRect = dirtyRect || _computeStrokeCommitDirtyRect(stroke);
   if (stamp && stamp.patched > 0 && stamp.invalidated === 0) {
-    if (
-      stroke.tool !== 'pencil' ||
-      !workerAvail ||
-      isOverviewZoomMode({ scale: viewport?.scale || 1, tileTargetDpr: activeTileDpr })
-    ) {
-      stampStrokeOntoCachedPageOverview(pageData, stroke, {
-        inkDark,
-        perfTier,
-        isIOS,
-        renderContext: rc,
-        expectedOverviewVersion: prevOvVer
+    stampStrokeOntoCachedPageOverview(pageData, stroke, {
+      inkDark,
+      perfTier,
+      isIOS,
+      renderContext: rc,
+      expectedOverviewVersion: prevOvVer
+    });
+    if (stamp.patched >= stamp.touched) {
+      setNonEnumerable(stroke, '_pendingTileFill', false);
+      viewportCompositor.removePendingOverlayStroke(pageData, stroke);
+      viewportCompositor.scheduleRender({
+        dirtyPage: pageData,
+        dirtyRect: commitDirtyRect,
+        skipWorkerSchedule: Boolean(state.isDrawing || state.currentStroke)
       });
+      return;
     }
     setNonEnumerable(stroke, '_pendingTileFill', false);
     viewportCompositor.removePendingOverlayStroke(pageData, stroke);
+    viewportCompositor.scheduleDeferredWorkerRefresh(pageData, 220);
     viewportCompositor.scheduleRender({
+      dirtyPage: pageData,
+      dirtyRect: commitDirtyRect,
       skipWorkerSchedule: Boolean(state.isDrawing || state.currentStroke)
     });
     return;
@@ -1050,6 +1103,8 @@ function _commitFinishedStrokeToCache(pageData, stroke, { dirtyRect = null, hadG
   }
   viewportCompositor.scheduleDeferredWorkerRefresh(pageData, 220);
   viewportCompositor.scheduleRender({
+    dirtyPage: pageData,
+    dirtyRect: commitDirtyRect,
     skipWorkerSchedule: Boolean(state.isDrawing || state.currentStroke)
   });
 }

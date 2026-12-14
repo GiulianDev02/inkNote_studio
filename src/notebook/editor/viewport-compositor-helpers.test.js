@@ -9,7 +9,9 @@ import {
   shouldTriggerBatchRedraw,
   shouldRetainSyncTransientPage,
   isOverviewZoomMode,
-  shouldUseOverviewFallback
+  shouldUseOverviewFallback,
+  isCompositorFrameReusable,
+  computeCompositorDirtyPixelBox
 } from './viewport-compositor-helpers.js';
 
 describe('viewport-compositor-helpers', () => {
@@ -238,6 +240,55 @@ describe('viewport-compositor-helpers', () => {
       shouldUseOverviewFallback({ isOverviewZoom: false, isMoving: true, hasOverviewEntry: true, hasUncachedTiles: false }),
       false
     );
+  });
+
+  it('validates steady frame reuse and computes integer backing-pixel dirty rects cleanly', () => {
+    const baseFrame = {
+      pxW: 1200,
+      pxH: 900,
+      backingDpr: 1.5,
+      inkDark: false,
+      bgPatternKey: 'ruled|||true',
+      visibleKey: '0:p1:100.00,20.00,1.0000,1.0000;te:|td:',
+      hasActiveOverlay: false,
+      isMoving: false
+    };
+
+    assert.equal(isCompositorFrameReusable(baseFrame, { ...baseFrame }), true);
+    assert.equal(isCompositorFrameReusable(baseFrame, { ...baseFrame, isMoving: true }), false);
+    assert.equal(isCompositorFrameReusable(baseFrame, { ...baseFrame, hasActiveOverlay: true }), false);
+    assert.equal(isCompositorFrameReusable(baseFrame, { ...baseFrame, inkDark: true }), false);
+    assert.equal(isCompositorFrameReusable(baseFrame, { ...baseFrame, pxW: 1280 }), false);
+    assert.equal(isCompositorFrameReusable(baseFrame, { ...baseFrame, bgPatternKey: 'grid|||true' }), false);
+
+    const vis = { minX: 0, minY: 50, maxX: 794, maxY: 650, sx: 1.25, sy: 1.25, ox: 40, oy: -62.5 };
+    const box = computeCompositorDirtyPixelBox({
+      dirtyRect: { minX: 100, minY: 120, maxX: 220, maxY: 260 },
+      vis,
+      backingDpr: 2,
+      canvasW: 1600,
+      canvasH: 1200,
+      pageWidth: 794,
+      pageHeight: 1123,
+      padPx: 2
+    });
+    assert.equal(box.visible, true);
+    assert.equal(Number.isInteger(box.px0), true);
+    assert.equal(Number.isInteger(box.py0), true);
+    assert.equal(Number.isInteger(box.pw), true);
+    assert.equal(Number.isInteger(box.ph), true);
+    assert.ok(box.pw > 0 && box.ph > 0);
+    assert.ok(box.pageDirtyRect.minX <= 100 && box.pageDirtyRect.maxX >= 220);
+    assert.ok(box.pageDirtyRect.minY <= 120 && box.pageDirtyRect.maxY >= 260);
+
+    const offscreenBox = computeCompositorDirtyPixelBox({
+      dirtyRect: { minX: 100, minY: 700, maxX: 220, maxY: 900 },
+      vis,
+      backingDpr: 2,
+      canvasW: 1600,
+      canvasH: 1200
+    });
+    assert.equal(offscreenBox.visible, false);
   });
 });
 

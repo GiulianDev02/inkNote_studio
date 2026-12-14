@@ -2,16 +2,24 @@
 // NON modificare manualmente: viene rigenerato ad ogni `npm run build`.
 
 export const RELEASE_INFO = Object.freeze({
-  "version": "0.7.15",
-  "builtAt": "2026-12-14T10:50:16.206Z",
+  "version": "0.7.16",
+  "builtAt": "2026-12-14T11:26:46.578Z",
   "date": "2026-12-14",
   "currentNotes": [
-    "**Scrittura a matita istantanea senza blocchi o ritardi di comparsa**: scrivere con la matita o su pagine ricche di schizzi a matita non rallenta più il tratto sullo schermo né ritarda la comparsa al rilascio della penna, perché gli aggiornamenti pesanti delle porzioni di pagina non interrompono più la scrittura in corso e restano confinati in background.",
-    "**Ottimizzazione dei tratti precedenti sempre attiva al livello atteso**: sui tratti salvati in precedenza senza una regolazione propria, la rifinitura non distruttiva applica sempre il livello predefinito previsto anche in assenza di una preferenza salvata."
+    "**Eliminate le sgranature improvvise e i flash di messa a fuoco durante la scrittura**: scrivere con qualsiasi strumento, inclusa la matita, mantiene ora sempre nitidi e stabili tutti i tratti già presenti sullo schermo senza cali temporanei di risoluzione né ricostruzioni inutili in background.",
+    "**Chiusura dei tratti molto più rapida e leggera su tutto lo schermo**: completando un tratto o una riga normale, l'app consolida subito l'inchiostro sul posto e ridisegna esclusivamente la piccola area toccata dal nuovo tratto invece dell'intera pagina, migliorando fluidità e consumo su dispositivi compatti come Surface Go."
   ],
-  "notesSourceVersion": "0.7.15",
+  "notesSourceVersion": "0.7.16",
   "hasExactChangelog": true,
   "releases": [
+    {
+      "version": "0.7.16",
+      "date": "2026-12-14",
+      "items": [
+        "**Eliminate le sgranature improvvise e i flash di messa a fuoco durante la scrittura**: scrivere con qualsiasi strumento, inclusa la matita, mantiene ora sempre nitidi e stabili tutti i tratti già presenti sullo schermo senza cali temporanei di risoluzione né ricostruzioni inutili in background.",
+        "**Chiusura dei tratti molto più rapida e leggera su tutto lo schermo**: completando un tratto o una riga normale, l'app consolida subito l'inchiostro sul posto e ridisegna esclusivamente la piccola area toccata dal nuovo tratto invece dell'intera pagina, migliorando fluidità e consumo su dispositivi compatti come Surface Go."
+      ]
+    },
     {
       "version": "0.7.15",
       "date": "2026-12-14",

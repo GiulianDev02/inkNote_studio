@@ -173,3 +173,98 @@ export function shouldUseOverviewFallback({
   if (isOverviewZoom) return true;
   return Boolean(isMoving && hasUncachedTiles);
 }
+
+/**
+ * Verifica se il contenuto già composto su `#viewportCompositorCanvas` può essere
+ * riutilizzato per un ridisegno parziale dirty-rect (viewport fermo, stesse dimensioni,
+ * stesso tema/pattern e nessuna selezione o stato di editing modificato).
+ */
+export function isCompositorFrameReusable(prevFrame, nextFrame) {
+  if (!prevFrame || !nextFrame) return false;
+  if (nextFrame.hasActiveOverlay || prevFrame.hasActiveOverlay) return false;
+  if (nextFrame.isMoving) return false;
+  return (
+    prevFrame.pxW === nextFrame.pxW &&
+    prevFrame.pxH === nextFrame.pxH &&
+    prevFrame.backingDpr === nextFrame.backingDpr &&
+    prevFrame.inkDark === nextFrame.inkDark &&
+    prevFrame.bgPatternKey === nextFrame.bgPatternKey &&
+    prevFrame.visibleKey === nextFrame.visibleKey
+  );
+}
+
+/**
+ * Mappa un `dirtyRect` in coordinate logiche pagina A4 nel rettangolo intero di pixel
+ * del backing store di `#viewportCompositorCanvas` e nel relativo sub-rettangolo pagina
+ * da ridisegnare, evitando clearRect sull'intero schermo ad ogni tratto.
+ */
+export function computeCompositorDirtyPixelBox({
+  dirtyRect,
+  vis,
+  backingDpr = 1,
+  canvasW = 0,
+  canvasH = 0,
+  pageWidth = 794,
+  pageHeight = 1123,
+  padPx = 2
+} = {}) {
+  if (!dirtyRect || !vis || !(backingDpr > 0) || !(canvasW > 0) || !(canvasH > 0)) {
+    return { visible: false };
+  }
+  if (!(vis.sx > 0) || !(vis.sy > 0)) return { visible: false };
+  const rawMinX = dirtyRect.minX;
+  const rawMinY = dirtyRect.minY;
+  const rawMaxX = dirtyRect.maxX;
+  const rawMaxY = dirtyRect.maxY;
+  if (
+    !Number.isFinite(rawMinX) ||
+    !Number.isFinite(rawMinY) ||
+    !Number.isFinite(rawMaxX) ||
+    !Number.isFinite(rawMaxY)
+  ) {
+    return { visible: false };
+  }
+
+  const cMinX = Math.max(0, vis.minX, rawMinX);
+  const cMaxX = Math.min(pageWidth, vis.maxX, rawMaxX);
+  const cMinY = Math.max(0, vis.minY, rawMinY);
+  const cMaxY = Math.min(pageHeight, vis.maxY, rawMaxY);
+  if (cMaxX <= cMinX || cMaxY <= cMinY) {
+    return { visible: false };
+  }
+
+  const safePad = Math.max(0, Math.ceil(padPx));
+  const px0 = Math.max(0, Math.floor((vis.ox + cMinX * vis.sx) * backingDpr) - safePad);
+  const py0 = Math.max(0, Math.floor((vis.oy + cMinY * vis.sy) * backingDpr) - safePad);
+  const px1 = Math.min(canvasW, Math.ceil((vis.ox + cMaxX * vis.sx) * backingDpr) + safePad);
+  const py1 = Math.min(canvasH, Math.ceil((vis.oy + cMaxY * vis.sy) * backingDpr) + safePad);
+  const pw = px1 - px0;
+  const ph = py1 - py0;
+  if (pw <= 0 || ph <= 0) {
+    return { visible: false };
+  }
+
+  const pMinX = Math.max(0, (px0 / backingDpr - vis.ox) / vis.sx);
+  const pMaxX = Math.min(pageWidth, (px1 / backingDpr - vis.ox) / vis.sx);
+  const pMinY = Math.max(0, (py0 / backingDpr - vis.oy) / vis.sy);
+  const pMaxY = Math.min(pageHeight, (py1 / backingDpr - vis.oy) / vis.sy);
+  if (pMaxX <= pMinX || pMaxY <= pMinY) {
+    return { visible: false };
+  }
+
+  return {
+    visible: true,
+    px0,
+    py0,
+    px1,
+    py1,
+    pw,
+    ph,
+    pageDirtyRect: {
+      minX: pMinX,
+      minY: pMinY,
+      maxX: pMaxX,
+      maxY: pMaxY
+    }
+  };
+}

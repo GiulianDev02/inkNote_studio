@@ -81,6 +81,31 @@ export function shouldOffloadPostSmoothing(stroke, {
   return Boolean(isWorkerAvailable);
 }
 
+export const SYNC_FAST_COMMIT_MAX_POINTS = 120;
+export const SYNC_FAST_COMMIT_MAX_CANDIDATES = 32;
+export const SYNC_FAST_COMMIT_MAX_CANDIDATE_POINTS = 1200;
+
+/**
+ * Stabilisce se un tratto normale rientra nel budget sub-millisecondo per il
+ * commit sincrono a passaggio singolo su main thread (riconoscimento/smoothing
+ * + stamp immediato sulle tile), riservando i Worker ai soli tratti complessi/pesanti.
+ */
+export function shouldRunSyncFastCommit({
+  pointCount = 0,
+  candidateCount = 0,
+  candidatePointCount = 0
+} = {}) {
+  if (!Number.isFinite(pointCount) || pointCount < 0) return false;
+  if (pointCount > SYNC_FAST_COMMIT_MAX_POINTS) return false;
+  if (Number.isFinite(candidateCount) && candidateCount > SYNC_FAST_COMMIT_MAX_CANDIDATES) {
+    return false;
+  }
+  if (Number.isFinite(candidatePointCount) && candidatePointCount > SYNC_FAST_COMMIT_MAX_CANDIDATE_POINTS) {
+    return false;
+  }
+  return true;
+}
+
 /**
  * Consolida in modo definitivo i punti smussati dello Stage 4 dentro `stroke.points`,
  * applicando subito dopo la compattazione collineare leggera per evitare gonfiamento

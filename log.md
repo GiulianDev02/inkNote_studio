@@ -1,5 +1,9 @@
 # InkNote Studio — Changelog
 
+## v0.7.16 — 2026-12-14
+- **Eliminate le sgranature improvvise e i flash di messa a fuoco durante la scrittura**: scrivere con qualsiasi strumento, inclusa la matita, mantiene ora sempre nitidi e stabili tutti i tratti già presenti sullo schermo senza cali temporanei di risoluzione né ricostruzioni inutili in background.
+- **Chiusura dei tratti molto più rapida e leggera su tutto lo schermo**: completando un tratto o una riga normale, l'app consolida subito l'inchiostro sul posto e ridisegna esclusivamente la piccola area toccata dal nuovo tratto invece dell'intera pagina, migliorando fluidità e consumo su dispositivi compatti come Surface Go.
+
 ## v0.7.15 — 2026-12-14
 - **Scrittura a matita istantanea senza blocchi o ritardi di comparsa**: scrivere con la matita o su pagine ricche di schizzi a matita non rallenta più il tratto sullo schermo né ritarda la comparsa al rilascio della penna, perché gli aggiornamenti pesanti delle porzioni di pagina non interrompono più la scrittura in corso e restano confinati in background.
 - **Ottimizzazione dei tratti precedenti sempre attiva al livello atteso**: sui tratti salvati in precedenza senza una regolazione propria, la rifinitura non distruttiva applica sempre il livello predefinito previsto anche in assenza di una preferenza salvata.

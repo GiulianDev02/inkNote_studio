@@ -239,4 +239,72 @@ describe('page-overview-cache', () => {
     assert.equal(ops[0].w, PAGE_WIDTH);
     assert.equal(ops[1].comp, 'source-over');
   });
+
+  it('mutates an existing mutable overview canvas in-place without reallocating or copying the full page', () => {
+    const pageData = { pageId: 'ov-inplace-p1', strokes: [makeStroke(15, 15, 60, 60, 'pencil')] };
+    const meta0 = ensurePageTileMeta(pageData);
+    const dpr = 0.42;
+    const pxW = Math.round(PAGE_WIDTH * dpr);
+    const pxH = Math.round(PAGE_HEIGHT * dpr);
+    const drawOps = [];
+    let closed = false;
+    const mutableCanvas = {
+      width: pxW,
+      height: pxH,
+      get closed() { return closed; },
+      close() { closed = true; },
+      getContext() {
+        return {
+          globalCompositeOperation: 'source-over',
+          globalAlpha: 1,
+          fillStyle: '#000',
+          strokeStyle: '#000',
+          lineCap: 'round',
+          lineJoin: 'round',
+          lineWidth: 1,
+          save() {},
+          restore() {},
+          setTransform() {},
+          clearRect() { drawOps.push('clearRect'); },
+          beginPath() {},
+          moveTo() {},
+          lineTo() {},
+          arc() {},
+          rect() {},
+          closePath() {},
+          fill() { drawOps.push('fill'); },
+          stroke() { drawOps.push('stroke'); },
+          drawImage() { drawOps.push('drawImage'); },
+          getTransform() { return { a: dpr, b: 0 }; }
+        };
+      }
+    };
+
+    installCachedPageOverview(pageData, {
+      dpr,
+      inkDark: false,
+      pageRev: meta0.pageRev,
+      overviewVersion: meta0.overviewVersion,
+      inkBitmap: mutableCanvas
+    }, 'low');
+
+    const pencil2 = makeStroke(80, 80, 150, 150, 'pencil');
+    pageData.strokes.push(pencil2);
+    const prevOv = meta0.overviewVersion;
+    invalidatePageTiles(pageData, { minX: 70, minY: 70, maxX: 160, maxY: 160 });
+
+    const ok = stampStrokeOntoCachedPageOverview(pageData, pencil2, {
+      inkDark: false,
+      perfTier: 'low',
+      expectedOverviewVersion: prevOv
+    });
+    assert.equal(ok, true);
+    assert.equal(closed, false, 'in-place mutable overview canvas must remain open and reused');
+    assert.equal(drawOps.includes('clearRect'), false, 'in-place stamp must not clear full overview canvas');
+    assert.equal(drawOps.includes('drawImage'), false, 'in-place stamp must not re-blit full previous overview');
+    assert.ok(drawOps.includes('fill') || drawOps.includes('stroke'));
+
+    const hit = getCachedPageOverview(pageData, false, { allowStale: false });
+    assert.ok(hit && hit.inkBitmap === mutableCanvas);
+  });
 });

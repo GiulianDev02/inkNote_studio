@@ -2,7 +2,11 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 
 import { createLiveFilter } from './live-filter.js';
-import { shouldOffloadPostSmoothing, bakePostSmoothedPoints } from './post-filter.js';
+import {
+  shouldOffloadPostSmoothing,
+  shouldRunSyncFastCommit,
+  bakePostSmoothedPoints
+} from './post-filter.js';
 import { normalizeInkPipelineConfig } from './pipeline-config.js';
 import { screenPointToPage, pagePointToScreen } from '../pointer-utils.js';
 import { PAGE_WIDTH, PAGE_HEIGHT } from '../../render/canvas-helpers.js';
@@ -213,6 +217,12 @@ describe('tools/filters: Stage 3 pure live filter (zero lookahead) & Stage 4 pos
     assert.equal(shouldOffloadPostSmoothing(diagPenStroke, { snapped: false, smoothness: 0, isWorkerAvailable: true, enableDiagonalWobbleFilter: false, diagonalWobbleStrength: 65, platformFamily: 'desktop' }), false);
     assert.equal(shouldOffloadPostSmoothing({ ...stroke, postBaked: true }, { snapped: false, smoothness: 0.75, isWorkerAvailable: true }), false);
     assert.equal(shouldOffloadPostSmoothing({ ...diagPenStroke, postBaked: true }, { snapped: false, smoothness: 0, isWorkerAvailable: true, enableDiagonalWobbleFilter: true, platformFamily: 'desktop' }), false);
+
+    assert.equal(shouldRunSyncFastCommit({ pointCount: 45, candidateCount: 12, candidatePointCount: 420 }), true);
+    assert.equal(shouldRunSyncFastCommit({ pointCount: 120, candidateCount: 32, candidatePointCount: 1200 }), true);
+    assert.equal(shouldRunSyncFastCommit({ pointCount: 121, candidateCount: 0, candidatePointCount: 0 }), false);
+    assert.equal(shouldRunSyncFastCommit({ pointCount: 40, candidateCount: 33, candidatePointCount: 300 }), false);
+    assert.equal(shouldRunSyncFastCommit({ pointCount: 40, candidateCount: 10, candidatePointCount: 1201 }), false);
   });
 
   it('bakes Stage 4 smoothed points permanently into stroke.points with collinear post-compaction and marks postBaked=true', () => {

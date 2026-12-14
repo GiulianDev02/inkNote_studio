@@ -686,7 +686,7 @@ describe('tile-cache & tile-renderer', () => {
     assert.ok(getCachedTile(pageData, 0, 0, 1.0, false, { allowFallbackDpr: false }));
     assert.equal(getCachedTile(pageData, 0, 0, 2.0, false, { allowFallbackDpr: false }), null);
 
-    // Now target missing lod2 while only lod1 exists: heavy pencil skips fallback stamping on main thread
+    // Now target missing lod2 while only lod1 exists: fallback band lod1 is patched non-destructively instead of being dropped
     const pencil3 = makeStroke(40, 40, 130, 130, 'pencil');
     pageData.strokes.push(pencil3);
     const missTargetRes = stampStrokeOntoCachedTiles(pageData, pencil3, {
@@ -696,8 +696,9 @@ describe('tile-cache & tile-renderer', () => {
       skipInactiveBands: true,
       createSurface: makeMockSurface
     });
-    assert.equal(missTargetRes.patched, 0);
-    assert.equal(missTargetRes.invalidated, 1, 'stale lower-band pencil tile must be dropped cleanly for worker rebuild');
+    assert.equal(missTargetRes.patched, 1, 'fallback lod1 band must be patched cleanly instead of invalidated');
+    assert.equal(missTargetRes.invalidated, 0);
+    assert.ok(getCachedTile(pageData, 0, 0, 1.0, false, { allowFallbackDpr: false }), 'patched fallback lod1 tile must stay warm in cache');
   });
 });
 

@@ -851,8 +851,7 @@ export function stampStrokeOntoCachedTiles(
     resolvedIOS,
     {
       targetDpr,
-      skipInactiveBands,
-      skipFallbackForHeavy: stroke.tool === 'pencil'
+      skipInactiveBands
     }
   );
 }
