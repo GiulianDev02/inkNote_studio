@@ -170,3 +170,115 @@ test('runReleaseRecognitionCore respects flags and prevents t / alpha / 7 false 
   });
   assert.equal(resAlpha.matched, false);
 });
+
+test('runReleaseRecognitionCore preserves iPad 120Hz [ ] serifs and ∫ curves instead of clipping to straight lines', () => {
+  // Parentesi quadra alta su iPad con campioni fitti e serifs corti (~11px) che prima venivano tagliati come micro-ganci
+  const denseBracket = [
+    ...sampleLine(111, 100, 100, 100, 8),
+    ...sampleLine(100, 100, 100, 210, 48).slice(1),
+    ...sampleLine(100, 210, 111, 210, 8).slice(1)
+  ].map((p, idx) => ({ ...p, pressure: 0.35, timeStamp: idx * 4 }));
+
+  const resSq = runReleaseRecognitionCore({
+    rawPoints: denseBracket,
+    recogOpts: { platform: 'ios', scale: 1.0 },
+    flags: { allowLines: true, allowArrow: true, allowMath: true, allowGreek: false },
+    candidates: []
+  });
+  assert.equal(resSq.matched, true);
+  assert.equal(resSq.kind, 'bracket_left');
+
+  // Integrale alto su iPad (~100px) non deve essere convertito in linea dritta
+  const integralPts = [];
+  for (let i = 0; i <= 48; i++) {
+    const t = i / 48;
+    const x = 220 + (0.5 - t) * 14 - Math.sin(Math.PI * 2 * t) * 5.2;
+    const y = 100 + t * 100;
+    integralPts.push({ x, y, pressure: 0.35, timeStamp: i * 4 });
+  }
+  const resInt = runReleaseRecognitionCore({
+    rawPoints: integralPts,
+    recogOpts: { platform: 'ios', scale: 1.0 },
+    flags: { allowLines: true, allowArrow: true, allowMath: true, allowGreek: false },
+    candidates: []
+  });
+  assert.equal(resInt.matched, true);
+  assert.equal(resInt.kind, 'integral');
+});
+
+test('runReleaseRecognitionCore handles =, then > upgrading to ⇒ AND =, then / upgrading to ≠ + ≈ + zoom parity', () => {
+  const bar1 = { points: sampleLine(100, 120, 142, 120, 10), postBaked: false };
+  const bar2Raw = sampleLine(100, 132, 142, 132, 10);
+
+  // Passo 1: seconda barra forma `=`
+  const { candidates: eqCands } = buildReleaseCandidateSnapshots(bar2Raw, [bar1], {
+    platform: 'ios',
+    scale: 1.0
+  });
+  const resEq = runReleaseRecognitionCore({
+    rawPoints: bar2Raw,
+    recogOpts: { platform: 'ios', scale: 1.0 },
+    flags: { allowLines: true, allowArrow: true, allowMath: true, allowGreek: false },
+    candidates: eqCands
+  });
+  assert.equal(resEq.matched, true);
+  assert.equal(resEq.kind, 'equals_2stroke');
+  assert.equal(resEq.updates.length, 1);
+
+  const snappedStrokes = [
+    { points: resEq.updates[0].points, postBaked: true, isShape: true },
+    { points: resEq.strokePoints, postBaked: true, isShape: true }
+  ];
+
+  // Passo 2A: `>` dopo `=` si trasforma in `⇒`
+  const chevronPts = sampleVShape({ x: 136, y: 114 }, { x: 154, y: 126 }, { x: 136, y: 138 });
+  const { candidates: impCands } = buildReleaseCandidateSnapshots(chevronPts, snappedStrokes, {
+    platform: 'ios',
+    scale: 1.0
+  });
+  const resImp = runReleaseRecognitionCore({
+    rawPoints: chevronPts,
+    recogOpts: { platform: 'ios', scale: 1.0 },
+    flags: { allowLines: true, allowArrow: true, allowMath: true, allowGreek: false },
+    candidates: impCands
+  });
+  assert.equal(resImp.matched, true);
+  assert.equal(resImp.kind, 'implication_arrow');
+
+  // Passo 2B: `/` dopo `=` si trasforma in `≠`
+  const slashPts = sampleLine(110, 144, 132, 108, 10);
+  const { candidates: neqCands } = buildReleaseCandidateSnapshots(slashPts, snappedStrokes, {
+    platform: 'ios',
+    scale: 1.0
+  });
+  const resNeq = runReleaseRecognitionCore({
+    rawPoints: slashPts,
+    recogOpts: { platform: 'ios', scale: 1.0 },
+    flags: { allowLines: true, allowArrow: true, allowMath: true, allowGreek: false },
+    candidates: neqCands
+  });
+  assert.equal(resNeq.matched, true);
+  assert.equal(resNeq.kind, 'not_equal_3stroke');
+  assert.equal(resNeq.updates.length, 2);
+
+  // Passo 3: `≈` a zoom 2.5x
+  const wave = (y0) => Array.from({ length: 25 }, (_, i) => {
+    const t = i / 24;
+    return { x: 200 + t * 18, y: y0 - Math.sin(Math.PI * 2 * t) * 1.6, pressure: 0.4, timeStamp: i * 8 };
+  });
+  const w1 = { points: wave(150), postBaked: false };
+  const w2 = wave(156);
+  const { candidates: approxCands } = buildReleaseCandidateSnapshots(w2, [w1], {
+    platform: 'ios',
+    scale: 2.5
+  });
+  const resApprox = runReleaseRecognitionCore({
+    rawPoints: w2,
+    recogOpts: { platform: 'ios', scale: 2.5 },
+    flags: { allowLines: true, allowArrow: true, allowMath: true, allowGreek: false },
+    candidates: approxCands
+  });
+  assert.equal(resApprox.matched, true);
+  assert.equal(resApprox.kind, 'approx_2stroke');
+});
+

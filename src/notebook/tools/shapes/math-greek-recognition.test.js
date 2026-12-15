@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   recognizeMathSymbolSingleStroke,
+  recognizeMathMultiStroke,
   recognizeGreekSingleStroke,
   recognizeGreekMultiStroke
 } from './math-greek-recognition.js';
@@ -800,5 +801,200 @@ test('recognizeMathSymbolSingleStroke rejects digits 7, 1, 2, 3 and slanted bars
   ];
   assert.equal(recognizeMathSymbolSingleStroke(digitTwo), null);
 });
+
+test('recognizeMathSymbolSingleStroke handles slanted, small, slender, asymmetric, and bottom-up brackets + ∑', () => {
+  const rotateAbout = (pts, cx, cy, deg) => {
+    const rad = (deg * Math.PI) / 180;
+    const c = Math.cos(rad);
+    const s = Math.sin(rad);
+    return pts.map(p => ({
+      x: cx + (p.x - cx) * c - (p.y - cy) * s,
+      y: cy + (p.x - cx) * s + (p.y - cy) * c
+    }));
+  };
+
+  // Parentesi tonde piccole/snelle (h=20, w=5.5), inclinate (+16 deg) e disegnate dal basso verso l'alto
+  const smallSlenderParenL = [];
+  for (let i = 0; i <= 20; i++) {
+    const t = i / 20;
+    smallSlenderParenL.push({ x: 120 - Math.sin(Math.PI * t) * 5.5, y: 100 + t * 20 });
+  }
+  assert.equal(recognizeMathSymbolSingleStroke(smallSlenderParenL)?.symbol, '(');
+  assert.equal(recognizeMathSymbolSingleStroke([...smallSlenderParenL].reverse())?.symbol, '(');
+
+  const slantedParenR = [];
+  for (let i = 0; i <= 24; i++) {
+    const t = i / 24;
+    // Leggermente asimmetrica (picco al 40%)
+    const asym = Math.sin(Math.PI * Math.pow(t, 0.85));
+    slantedParenR.push({ x: 200 + asym * 14, y: 100 + t * 68 });
+  }
+  assert.equal(recognizeMathSymbolSingleStroke(rotateAbout(slantedParenR, 207, 134, 15))?.symbol, ')');
+  assert.equal(recognizeMathSymbolSingleStroke([...rotateAbout(slantedParenR, 207, 134, -15)].reverse())?.symbol, ')');
+
+  // Parentesi quadre inclinate, con angoli morbidi e serifs compatti, anche dal basso
+  const slantedLeftSq = rotateAbout(samplePolyline([
+    { x: 132, y: 100 },
+    { x: 120, y: 102 },
+    { x: 120, y: 170 },
+    { x: 132, y: 169 }
+  ], 10), 125, 135, 14);
+  assert.equal(recognizeMathSymbolSingleStroke(slantedLeftSq)?.symbol, '[');
+  assert.equal(recognizeMathSymbolSingleStroke([...slantedLeftSq].reverse())?.symbol, '[');
+
+  const compactRightSq = samplePolyline([
+    { x: 100, y: 100 },
+    { x: 107, y: 100 },
+    { x: 107, y: 122 },
+    { x: 100, y: 122 }
+  ], 6);
+  assert.equal(recognizeMathSymbolSingleStroke(compactRightSq)?.symbol, ']');
+
+  // Parentesi graffe inclinate, cuspide asimmetrica (40% o 60%), anche dal basso
+  const asymCurlyL = [
+    ...cubicPts({ x: 146, y: 100 }, { x: 124, y: 102 }, { x: 128, y: 132 }, { x: 112, y: 138 }, 16),
+    ...cubicPts({ x: 112, y: 138 }, { x: 128, y: 146 }, { x: 124, y: 188 }, { x: 146, y: 190 }, 16).slice(1)
+  ];
+  assert.equal(recognizeMathSymbolSingleStroke(rotateAbout(asymCurlyL, 128, 145, -14))?.symbol, '{');
+  assert.equal(recognizeMathSymbolSingleStroke([...asymCurlyL].reverse())?.symbol, '{');
+
+  const asymCurlyR = [
+    ...cubicPts({ x: 200, y: 100 }, { x: 222, y: 102 }, { x: 218, y: 148 }, { x: 234, y: 156 }, 16),
+    ...cubicPts({ x: 234, y: 156 }, { x: 218, y: 164 }, { x: 222, y: 188 }, { x: 200, y: 190 }, 16).slice(1)
+  ];
+  assert.equal(recognizeMathSymbolSingleStroke(rotateAbout(asymCurlyR, 217, 145, 14))?.symbol, '}');
+
+  // Sommatoria ∑ compatta (h=20) e disegnata dal basso verso l'alto o leggermente inclinata
+  const compactSum = samplePolyline([
+    { x: 122, y: 100 },
+    { x: 104, y: 100 },
+    { x: 115, y: 110 },
+    { x: 104, y: 120 },
+    { x: 122, y: 120 }
+  ], 8);
+  assert.equal(recognizeMathSymbolSingleStroke(compactSum)?.symbol, '∑');
+  assert.equal(recognizeMathSymbolSingleStroke([...compactSum].reverse())?.symbol, '∑');
+  assert.equal(recognizeMathSymbolSingleStroke(rotateAbout(compactSum, 113, 110, -12))?.symbol, '∑');
+});
+
+test('recognizeMathSymbolSingleStroke detects integral (∫) in both directions, slanted and zoomed, while rejecting S/5/1/(/)', () => {
+  const buildIntegral = (x, y, w, h, topDown = true) => {
+    const top = cubicPts(
+      { x: x + w * 0.92, y: y + h * 0.04 },
+      { x: x + w * 0.56, y: y - h * 0.03 },
+      { x: x + w * 0.48, y: y + h * 0.16 },
+      { x: x + w * 0.50, y: y + h * 0.50 },
+      16
+    );
+    const bot = cubicPts(
+      { x: x + w * 0.50, y: y + h * 0.50 },
+      { x: x + w * 0.52, y: y + h * 0.84 },
+      { x: x + w * 0.44, y: y + h * 1.03 },
+      { x: x + w * 0.08, y: y + h * 0.96 },
+      16
+    ).slice(1);
+    const pts = [...top, ...bot];
+    return topDown ? pts : pts.reverse();
+  };
+
+  assert.equal(recognizeMathSymbolSingleStroke(addJitter(buildIntegral(100, 100, 18, 74, true), 0.4))?.symbol, '∫');
+  assert.equal(recognizeMathSymbolSingleStroke(addJitter(buildIntegral(100, 100, 18, 74, false), 0.4))?.symbol, '∫');
+
+  // Integrale inclinato (~15 deg) e a zoom 2.5x / 0.5x
+  const slantedInt = buildIntegral(120, 120, 20, 80, true).map(p => {
+    const rad = (15 * Math.PI) / 180;
+    const cx = 130, cy = 160;
+    return {
+      x: cx + (p.x - cx) * Math.cos(rad) - (p.y - cy) * Math.sin(rad),
+      y: cy + (p.x - cx) * Math.sin(rad) + (p.y - cy) * Math.cos(rad)
+    };
+  });
+  assert.equal(recognizeMathSymbolSingleStroke(slantedInt)?.symbol, '∫');
+  assert.equal(recognizeMathSymbolSingleStroke(buildIntegral(100, 100, 10, 32, true), { scale: 2.5 })?.symbol, '∫');
+  assert.equal(recognizeMathSymbolSingleStroke(buildIntegral(100, 100, 36, 140, true), { scale: 0.5 })?.symbol, '∫');
+
+  // Rifiuta 'S', '5', '1' e diagonale '/'
+  const letterS = [
+    ...cubicPts({ x: 142, y: 108 }, { x: 110, y: 98 }, { x: 102, y: 132 }, { x: 126, y: 145 }, 16),
+    ...cubicPts({ x: 126, y: 145 }, { x: 150, y: 158 }, { x: 142, y: 192 }, { x: 106, y: 182 }, 16).slice(1)
+  ];
+  assert.equal(recognizeMathSymbolSingleStroke(letterS), null);
+
+  const digitFive = [
+    ...samplePolyline([{ x: 144, y: 102 }, { x: 112, y: 102 }, { x: 110, y: 138 }], 8),
+    ...cubicPts({ x: 110, y: 138 }, { x: 150, y: 132 }, { x: 152, y: 188 }, { x: 106, y: 182 }, 16).slice(1)
+  ];
+  assert.equal(recognizeMathSymbolSingleStroke(digitFive), null);
+
+  const slash = sampleLine(132, 100, 106, 180, 18);
+  assert.equal(recognizeMathSymbolSingleStroke(slash), null);
+});
+
+test('recognizeMathMultiStroke detects =, ≠ (any draw order), and ≈ with zoom invariance and rejects F/E', () => {
+  // 1. Uguale (=) anche con tratti in direzione opposta
+  const barTop = sampleLine(100, 120, 134, 121, 10);
+  const barBotRev = sampleLine(135, 132, 99, 131, 10);
+  const eqMatch = recognizeMathMultiStroke(barBotRev, [{ points: barTop }]);
+  assert.equal(eqMatch?.symbol, '=');
+  assert.equal(eqMatch?.id, 'equals_2stroke');
+  assert.equal(eqMatch?.updates?.length, 1);
+
+  // 2. Diverso (≠) in ordine standard (= poi /)
+  const eqBar1 = { points: sampleLine(100, 120, 134, 120, 8) };
+  const eqBar2 = { points: sampleLine(100, 132, 134, 132, 8) };
+  const slashFwd = sampleLine(106, 144, 128, 108, 10);
+  const neqStd = recognizeMathMultiStroke(slashFwd, [eqBar1, eqBar2]);
+  assert.equal(neqStd?.symbol, '≠');
+  assert.equal(neqStd?.id, 'not_equal_3stroke');
+  assert.equal(neqStd?.updates?.length, 2);
+
+  // Diverso (≠) con backslash `\` e con ordine misto (prima slash e prima barra, poi seconda barra)
+  const slashBack = sampleLine(106, 108, 128, 144, 10);
+  const neqBack = recognizeMathMultiStroke(slashBack, [eqBar1, eqBar2]);
+  assert.equal(neqBack?.symbol, '≠');
+
+  const neqReordered = recognizeMathMultiStroke(eqBar2.points, [eqBar1, { points: slashFwd }]);
+  assert.equal(neqReordered?.symbol, '≠');
+  assert.equal(neqReordered?.updates?.length, 2);
+
+  // 3. Circa uguale (≈)
+  const makeWave = (cx, yCenter, w = 36, amp = 3.2) => {
+    const out = [];
+    for (let i = 0; i <= 24; i++) {
+      const t = i / 24;
+      out.push({ x: cx - w * 0.5 + w * t, y: yCenter - Math.sin(Math.PI * 2 * t) * amp });
+    }
+    return out;
+  };
+  const wave1 = { points: makeWave(200, 120, 38, 3.2) };
+  const wave2 = makeWave(201, 132, 36, 3.0);
+  const approxMatch = recognizeMathMultiStroke(wave2, [wave1]);
+  assert.equal(approxMatch?.symbol, '≈');
+  assert.equal(approxMatch?.id, 'approx_2stroke');
+  assert.equal(approxMatch?.updates?.length, 1);
+
+  // 4. Invarianza allo zoom (0.5x e 2.5x)
+  const eqSmallTop = { points: sampleLine(100, 100, 114, 100, 8) };
+  const eqSmallBot = sampleLine(100, 105, 114, 105, 8);
+  assert.equal(recognizeMathMultiStroke(eqSmallBot, [eqSmallTop], { scale: 2.5 })?.symbol, '=');
+
+  const eqBigTop = { points: sampleLine(100, 100, 180, 100, 8) };
+  const eqBigBot = sampleLine(100, 126, 180, 126, 8);
+  assert.equal(recognizeMathMultiStroke(eqBigBot, [eqBigTop], { scale: 0.5 })?.symbol, '=');
+
+  // 5. Rifiuti (falsi positivi): lettera 'F' o 'E' (stelo verticale adiacente alle 2 barre) e linee lontane
+  const stemF = { points: sampleLine(100, 115, 100, 158, 12) };
+  const topArmF = { points: sampleLine(100, 116, 128, 116, 8) };
+  const midArmF = sampleLine(100, 132, 124, 132, 8);
+  assert.equal(recognizeMathMultiStroke(midArmF, [stemF, topArmF]), null);
+
+  // Due linee parallele troppo distanti non fanno '='
+  const farBar = sampleLine(100, 168, 134, 168, 10);
+  assert.equal(recognizeMathMultiStroke(farBar, [eqBar1]), null);
+
+  // Una barra dritta non fa '≈' con un'onda
+  assert.equal(recognizeMathMultiStroke(sampleLine(182, 132, 220, 132, 10), [wave1]), null);
+});
+
 
 

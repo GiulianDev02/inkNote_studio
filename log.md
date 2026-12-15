@@ -1,5 +1,9 @@
 # InkNote Studio — Changelog
 
+## v0.7.30 — 2026-12-15
+- **Riconoscimento simboli matematici potenziato con integrale, uguale, diverso e circa uguale**: aggiunti al riconoscimento automatico i nuovi simboli `∫`, `=`, `≠` (tracciabili in qualsiasi ordine) e `≈`, mantenendo l'aggiornamento immediato di `=` seguito da `>` nel simbolo di conseguenza `⇒`.
+- **Parentesi `( )`, `[ ]`, `{ }` e `∑` più affidabili su iPad, ad alto zoom e in scrittura naturale**: migliorata la precisione su tratti inclinati, compatti, asimmetrici o disegnati dal basso verso l'alto, evitando che i trattini terminali delle parentesi quadre o le curve degli integrali vengano accorciati o convertiti in linee dritte su tablet.
+
 ## v0.7.29 — 2026-12-15
 - **Occhielli di lettere piccole sempre aperti e curve più fedeli su Surface**: la pulizia dei micro-nodi distingue ora gli intrecci accidentali dagli occhielli reali delle lettere come `e`, `o` e `p` (sia con Penna/Stilografica sia con Matita) evitando che vengano chiusi o riempiti, e sui dispositivi compatti come Surface Go i diversi stili di curvatura risultano più fluidi e ben riconoscibili tra loro.
 - **Modalità test per vedere i punti grezzi in Impostazioni**: aggiunta nelle Impostazioni Input & Penna un'opzione dedicata ai test che disattiva tutti i filtri grafici e mostra i punti reali salvati collegati punto-a-punto con piccoli marcatori visibili sui vertici.

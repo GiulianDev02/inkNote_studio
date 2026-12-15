@@ -2,7 +2,8 @@
  * @module features/tools/math-greek-recognition
  *
  * Logica geometrica pura (zero DOM/state) per riconoscimento di:
- *   1. Simboli matematici: `( )`, `[ ]`, `{ }`, `∑` (e `=> / ⇒` in arrow-recognition.js)
+ *   1. Simboli matematici: `( )`, `[ ]`, `{ }`, `∑`, `∫` (1 tratto), `=`, `≠`, `≈` (multi-tratto)
+ *      (e `=> / ⇒` in arrow-recognition.js)
  *   2. Lettere greche: `α β γ δ ε ζ θ λ μ π σ φ ψ ω Δ Σ Ω`
  *      (1 tratto + varianti naturali a 2/3 tratti per `θ`, `φ`, `ψ`, `π`, `λ`).
  */
@@ -285,7 +286,7 @@ function buildRoundParenUnit(side) {
   return pts;
 }
 
-function buildRoundParenRenderUnit(side) {
+function buildRoundParenRenderUnit(side, power = 0.72) {
   // Parentesi tonda tipografica più snella e meno panciuta rispetto a sin(πt)
   const pts = [];
   const steps = 36;
@@ -293,7 +294,7 @@ function buildRoundParenRenderUnit(side) {
   const xMid = side === '(' ? 0.0 : 1.0;
   for (let i = 0; i <= steps; i++) {
     const t = i / steps;
-    const s = Math.pow(Math.sin(Math.PI * t), 0.72);
+    const s = Math.pow(Math.sin(Math.PI * t), power);
     pts.push({
       x: xEnd + (xMid - xEnd) * s,
       y: t
@@ -302,50 +303,55 @@ function buildRoundParenRenderUnit(side) {
   return pts;
 }
 
-function buildCurlyBraceUnit(side) {
+function buildCurlyBraceUnit(side, cuspFrac = 0.5) {
   // `{` stile Word / LaTeX (\left\{): terminali eleganti, steli verticali snelli, cuspide centrale netta
   const isLeft = side === '{';
   const xOpen = isLeft ? 1.0 : 0.0;
   const xStem = isLeft ? 0.48 : 0.52;
   const xCusp = isLeft ? 0.0 : 1.0;
+  const yc = Math.max(0.28, Math.min(0.72, cuspFrac));
+  const upperCurlY = Math.min(0.14, yc * 0.30);
+  const upperStemEndY = Math.max(upperCurlY + 0.05, yc - 0.13);
+  const lowerStemStartY = Math.min(0.86, yc + 0.13);
+  const lowerCurlY = Math.max(lowerStemStartY + 0.05, 1.0 - (1.0 - yc) * 0.30);
 
   const upperCurl = sampleCubicBezier(
     { x: xOpen, y: 0.0 },
     { x: xOpen + (xStem - xOpen) * 0.68, y: 0.0 },
-    { x: xStem, y: 0.04 },
-    { x: xStem, y: 0.14 },
+    { x: xStem, y: upperCurlY * 0.28 },
+    { x: xStem, y: upperCurlY },
     10
   );
   const upperStem = [];
   for (let i = 1; i <= 5; i++) {
-    upperStem.push({ x: xStem, y: 0.14 + (0.37 - 0.14) * (i / 5) });
+    upperStem.push({ x: xStem, y: upperCurlY + (upperStemEndY - upperCurlY) * (i / 5) });
   }
   // Passo finale ampio attorno a t=1.0 per mantenere la cuspide netta anche dopo lo smoothing gaussiano
   const upperBeakRaw = sampleCubicBezier(
-    { x: xStem, y: 0.37 },
-    { x: xStem, y: 0.45 },
-    { x: xStem + (xCusp - xStem) * 0.54, y: 0.492 },
-    { x: xCusp, y: 0.5 },
+    { x: xStem, y: upperStemEndY },
+    { x: xStem, y: yc - (yc - upperStemEndY) * 0.38 },
+    { x: xStem + (xCusp - xStem) * 0.54, y: yc - 0.008 },
+    { x: xCusp, y: yc },
     8
   );
   const upperBeak = [upperBeakRaw[2], upperBeakRaw[4], upperBeakRaw[6], upperBeakRaw[8]];
 
   const lowerBeakRaw = sampleCubicBezier(
-    { x: xCusp, y: 0.5 },
-    { x: xStem + (xCusp - xStem) * 0.54, y: 0.508 },
-    { x: xStem, y: 0.55 },
-    { x: xStem, y: 0.63 },
+    { x: xCusp, y: yc },
+    { x: xStem + (xCusp - xStem) * 0.54, y: yc + 0.008 },
+    { x: xStem, y: yc + (lowerStemStartY - yc) * 0.38 },
+    { x: xStem, y: lowerStemStartY },
     8
   );
   const lowerBeak = [lowerBeakRaw[2], lowerBeakRaw[4], lowerBeakRaw[6], lowerBeakRaw[8]];
 
   const lowerStem = [];
   for (let i = 1; i <= 5; i++) {
-    lowerStem.push({ x: xStem, y: 0.63 + (0.86 - 0.63) * (i / 5) });
+    lowerStem.push({ x: xStem, y: lowerStemStartY + (lowerCurlY - lowerStemStartY) * (i / 5) });
   }
   const lowerCurl = sampleCubicBezier(
-    { x: xStem, y: 0.86 },
-    { x: xStem, y: 0.96 },
+    { x: xStem, y: lowerCurlY },
+    { x: xStem, y: lowerCurlY + (1.0 - lowerCurlY) * 0.72 },
     { x: xOpen + (xStem - xOpen) * 0.68, y: 1.0 },
     { x: xOpen, y: 1.0 },
     10
@@ -361,6 +367,31 @@ function buildCurlyBraceUnit(side) {
   ];
 }
 
+function buildHandwrittenCurlyBraceUnit(side, cuspFrac = 0.5) {
+  // Variante manoscritta a doppio arco fluido con cuspide centrale marcata
+  const isLeft = side === '{';
+  const xOpen = isLeft ? 1.0 : 0.0;
+  const xWaist = isLeft ? 0.54 : 0.46;
+  const xCusp = isLeft ? 0.0 : 1.0;
+  const yc = Math.max(0.28, Math.min(0.72, cuspFrac));
+
+  const upper = sampleCubicBezier(
+    { x: xOpen, y: 0.0 },
+    { x: xWaist, y: 0.04 },
+    { x: xWaist + (xCusp - xWaist) * 0.28, y: yc * 0.78 },
+    { x: xCusp, y: yc },
+    18
+  );
+  const lower = sampleCubicBezier(
+    { x: xCusp, y: yc },
+    { x: xWaist + (xCusp - xWaist) * 0.28, y: yc + (1.0 - yc) * 0.22 },
+    { x: xWaist, y: 0.96 },
+    { x: xOpen, y: 1.0 },
+    18
+  ).slice(1);
+  return [...upper, ...lower];
+}
+
 function buildSquareBracketUnit(side) {
   const xOpen = side === '[' ? 1.0 : 0.0;
   const xSpine = side === '[' ? 0.0 : 1.0;
@@ -370,6 +401,56 @@ function buildSquareBracketUnit(side) {
     { x: xSpine, y: 1.0 },
     { x: xOpen, y: 1.0 }
   ];
+}
+
+function buildSquareBracketRoundedUnit(side) {
+  const xOpen = side === '[' ? 1.0 : 0.0;
+  const xSpine = side === '[' ? 0.0 : 1.0;
+  const nearSpine = xSpine + (xOpen - xSpine) * 0.14;
+  return [
+    { x: xOpen, y: 0.0 },
+    { x: nearSpine, y: 0.02 },
+    { x: xSpine, y: 0.09 },
+    { x: xSpine, y: 0.91 },
+    { x: nearSpine, y: 0.98 },
+    { x: xOpen, y: 1.0 }
+  ];
+}
+
+function buildIntegralRenderUnit() {
+  // Integrale calligrafico ∫: ricciolo alto a destra, stelo slanciato, ricciolo basso a sinistra
+  const topCurl = sampleCubicBezier(
+    { x: 0.96, y: 0.07 },
+    { x: 0.86, y: -0.01 },
+    { x: 0.62, y: 0.00 },
+    { x: 0.56, y: 0.18 },
+    12
+  );
+  const midStem = sampleCubicBezier(
+    { x: 0.56, y: 0.18 },
+    { x: 0.50, y: 0.40 },
+    { x: 0.50, y: 0.60 },
+    { x: 0.44, y: 0.82 },
+    14
+  ).slice(1);
+  const botCurl = sampleCubicBezier(
+    { x: 0.44, y: 0.82 },
+    { x: 0.38, y: 1.00 },
+    { x: 0.14, y: 1.01 },
+    { x: 0.04, y: 0.93 },
+    12
+  ).slice(1);
+  return [...topCurl, ...midStem, ...botCurl];
+}
+
+function buildIntegralTemplateVariants() {
+  const classic = buildIntegralRenderUnit();
+  const compactHooks = [
+    ...sampleCubicBezier({ x: 0.94, y: 0.03 }, { x: 0.72, y: 0.00 }, { x: 0.54, y: 0.04 }, { x: 0.53, y: 0.22 }, 12),
+    ...sampleCubicBezier({ x: 0.53, y: 0.22 }, { x: 0.51, y: 0.42 }, { x: 0.49, y: 0.58 }, { x: 0.47, y: 0.78 }, 12).slice(1),
+    ...sampleCubicBezier({ x: 0.47, y: 0.78 }, { x: 0.46, y: 0.96 }, { x: 0.28, y: 1.00 }, { x: 0.06, y: 0.97 }, 12).slice(1)
+  ];
+  return [classic, compactHooks];
 }
 
 function buildAlphaUnit() {
@@ -1530,12 +1611,10 @@ const REFERENCE_DISTRACTOR_CLOUDS = [
 ];
 
 // ------------------------------------------------------------
-// Riconoscitori simboli matematici a 1 tratto: (), [], {}, ∑
+// Riconoscitori simboli matematici a 1 tratto: (), [], {}, ∑, ∫
 // ------------------------------------------------------------
 
-function fitParenScore(pts, metrics, side) {
-  const { minX, minY, w, h } = metrics;
-  const tpl = evalUnitCurve(buildRoundParenUnit(side), minX, minY, w, h);
+function _polylineFitRmsRel(pts, tpl, diag) {
   let sumSq = 0;
   for (let i = 0; i < pts.length; i++) {
     let minD2 = Infinity;
@@ -1545,67 +1624,113 @@ function fitParenScore(pts, metrics, side) {
     }
     sumSq += minD2;
   }
-  return Math.sqrt(sumSq / pts.length) / Math.max(metrics.diag, 1);
+  return Math.sqrt(sumSq / pts.length) / Math.max(diag, 1);
 }
 
-function fitCurlyBraceScore(pts, metrics, side) {
-  const { minX, minY, w, h } = metrics;
-  const tpl = evalUnitCurve(buildCurlyBraceUnit(side), minX, minY, w, h);
-  let sumSq = 0;
-  for (let i = 0; i < pts.length; i++) {
-    let minD2 = Infinity;
-    for (let j = 0; j < tpl.length - 1; j++) {
-      const d2 = distSqPointToSegment(pts[i].x, pts[i].y, tpl[j].x, tpl[j].y, tpl[j + 1].x, tpl[j + 1].y);
-      if (d2 < minD2) minD2 = d2;
-    }
-    sumSq += minD2;
+function _buildVerticalDeskewFrame(pts, anchorA, anchorB, cx, cy, maxTiltDeg = 26) {
+  const dx = anchorB.x - anchorA.x;
+  const dy = anchorB.y - anchorA.y;
+  const len = Math.hypot(dx, dy);
+  if (len < 1e-3 || dy <= 1e-3) {
+    return { pts, tiltRad: 0 };
   }
-  return Math.sqrt(sumSq / pts.length) / Math.max(metrics.diag, 1);
+  const maxRad = (maxTiltDeg * Math.PI) / 180;
+  const rawRad = Math.atan2(dx, dy);
+  const tiltRad = Math.max(-maxRad, Math.min(maxRad, rawRad));
+  if (Math.abs(tiltRad) < 0.025) {
+    return { pts, tiltRad: 0 };
+  }
+  const sinT = Math.sin(tiltRad);
+  const cosT = Math.cos(tiltRad);
+  // Asse verticale locale = (sinT, cosT), asse orizzontale locale = (cosT, -sinT)
+  const rotated = pts.map(p => {
+    const px = p.x - cx;
+    const py = p.y - cy;
+    return {
+      x: cx + px * cosT - py * sinT,
+      y: cy + px * sinT + py * cosT,
+      pressure: p.pressure != null ? p.pressure : 0.5
+    };
+  });
+  return { pts: rotated, tiltRad };
+}
+
+function fitParenScore(pts, metrics, side) {
+  const { minX, minY, w, h, diag } = metrics;
+  const variants = [
+    buildRoundParenUnit(side),
+    buildRoundParenRenderUnit(side, 0.72),
+    buildRoundParenRenderUnit(side, 0.56)
+  ];
+  let best = Infinity;
+  for (let v = 0; v < variants.length; v++) {
+    const tpl = evalUnitCurve(variants[v], minX, minY, w, h);
+    const err = _polylineFitRmsRel(pts, tpl, diag);
+    if (err < best) best = err;
+  }
+  return best;
+}
+
+function fitCurlyBraceScore(pts, metrics, side, cuspFrac = 0.5) {
+  const { minX, minY, w, h, diag } = metrics;
+  const tplClassic = evalUnitCurve(buildCurlyBraceUnit(side, cuspFrac), minX, minY, w, h);
+  const tplHand = evalUnitCurve(buildHandwrittenCurlyBraceUnit(side, cuspFrac), minX, minY, w, h);
+  return Math.min(
+    _polylineFitRmsRel(pts, tplClassic, diag),
+    _polylineFitRmsRel(pts, tplHand, diag)
+  );
 }
 
 function fitSquareBracketScore(pts, metrics, side) {
-  const { minX, minY, w, h } = metrics;
-  const unitVerts = buildSquareBracketUnit(side);
-  const verts = evalUnitCurve(unitVerts, minX, minY, w, h);
+  const { minX, minY, w, h, diag } = metrics;
   const idealLen = h + 2 * w;
   const ratio = metrics.pathLen / Math.max(idealLen, 1);
-  if (ratio < 0.85 || ratio > 1.22) return Infinity;
+  if (ratio < 0.78 || ratio > 1.30) return Infinity;
 
   const start = pts[0];
   const end = pts[pts.length - 1];
+  const topPt = start.y <= end.y ? start : end;
+  const botPt = start.y <= end.y ? end : start;
+  if ((topPt.y - minY) > h * 0.22 || (metrics.maxY - botPt.y) > h * 0.22) return Infinity;
+
   const expectedOpenX = side === '[' ? metrics.maxX : metrics.minX;
   const endNearOpen =
-    (Math.abs(start.x - expectedOpenX) <= Math.max(10, w * 0.32)) &&
-    (Math.abs(end.x - expectedOpenX) <= Math.max(10, w * 0.32));
+    (Math.abs(start.x - expectedOpenX) <= Math.max(8, w * 0.40)) &&
+    (Math.abs(end.x - expectedOpenX) <= Math.max(8, w * 0.40));
   if (!endNearOpen) return Infinity;
 
   // Verifica strutturale normalizzata: barra superiore + dorso verticale + barra inferiore (esclude '7', 'L', ')', '>')
   const rxSpine = side === '[' ? 0 : 1;
   const rxOpen = side === '[' ? 1 : 0;
-  const res = resamplePath(pts, 28);
   let hasTopOpen = false;
   let hasTopSpine = false;
   let hasBotOpen = false;
   let hasBotSpine = false;
+  let topMinRx = Infinity, topMaxRx = -Infinity;
+  let botMinRx = Infinity, botMaxRx = -Infinity;
   let midCount = 0;
   let midSpineErrSum = 0;
   let midSpineErrMax = 0;
 
-  for (let i = 0; i < res.length; i++) {
-    const rx = (res[i].x - minX) / Math.max(w, 1);
-    const ry = (res[i].y - minY) / Math.max(h, 1);
+  for (let i = 0; i < pts.length; i++) {
+    const rx = (pts[i].x - minX) / Math.max(w, 1);
+    const ry = (pts[i].y - minY) / Math.max(h, 1);
     const dSpine = Math.abs(rx - rxSpine);
     const dOpen = Math.abs(rx - rxOpen);
 
     if (ry <= 0.22) {
-      if (dOpen <= 0.32) hasTopOpen = true;
-      if (dSpine <= 0.28) hasTopSpine = true;
+      if (dOpen <= 0.36) hasTopOpen = true;
+      if (dSpine <= 0.34) hasTopSpine = true;
+      if (rx < topMinRx) topMinRx = rx;
+      if (rx > topMaxRx) topMaxRx = rx;
     }
     if (ry >= 0.78) {
-      if (dOpen <= 0.32) hasBotOpen = true;
-      if (dSpine <= 0.28) hasBotSpine = true;
+      if (dOpen <= 0.36) hasBotOpen = true;
+      if (dSpine <= 0.34) hasBotSpine = true;
+      if (rx < botMinRx) botMinRx = rx;
+      if (rx > botMaxRx) botMaxRx = rx;
     }
-    if (ry >= 0.28 && ry <= 0.72) {
+    if (ry >= 0.26 && ry <= 0.74) {
       midCount++;
       midSpineErrSum += dSpine;
       if (dSpine > midSpineErrMax) midSpineErrMax = dSpine;
@@ -1613,47 +1738,44 @@ function fitSquareBracketScore(pts, metrics, side) {
   }
 
   if (!hasTopOpen || !hasTopSpine || !hasBotOpen || !hasBotSpine) return Infinity;
+  if ((topMaxRx - topMinRx) < 0.48 || (botMaxRx - botMinRx) < 0.48) return Infinity;
   if (midCount < 3) return Infinity;
-  if ((midSpineErrSum / midCount) > 0.24 || midSpineErrMax > 0.38) return Infinity;
+  if ((midSpineErrSum / midCount) > 0.25 || midSpineErrMax > 0.42) return Infinity;
 
-  let sumSq = 0;
-  for (let i = 0; i < pts.length; i++) {
-    let minD2 = Infinity;
-    for (let j = 0; j < verts.length - 1; j++) {
-      const d2 = distSqPointToSegment(pts[i].x, pts[i].y, verts[j].x, verts[j].y, verts[j + 1].x, verts[j + 1].y);
-      if (d2 < minD2) minD2 = d2;
-    }
-    sumSq += minD2;
-  }
-
-  return Math.sqrt(sumSq / pts.length) / Math.max(metrics.diag, 1);
+  const tplSharp = evalUnitCurve(buildSquareBracketUnit(side), minX, minY, w, h);
+  const tplRound = evalUnitCurve(buildSquareBracketRoundedUnit(side), minX, minY, w, h);
+  return Math.min(
+    _polylineFitRmsRel(pts, tplSharp, diag),
+    _polylineFitRmsRel(pts, tplRound, diag)
+  );
 }
 
-function _matchSummationOrUpperSigmaCore(pts) {
-  const m = computeMetrics(pts);
-  if (m.h < 22 || m.w < 12) return null;
+function _matchSummationInFrame(framePts, origMetrics) {
+  const m = computeMetrics(framePts);
+  if (m.h < 15 || m.h > 520 || m.w < 9) return null;
   const aspect = m.w / Math.max(m.h, 1);
-  if (aspect < 0.42 || aspect > 1.75) return null;
+  if (aspect < 0.38 || aspect > 1.95) return null;
 
   // Trova il vertice centrale (punta della V centrale della ∑)
   let midBest = null;
   let maxMidX = -Infinity;
-  for (let i = 0; i < pts.length; i++) {
-    const p = pts[i];
+  for (let i = 0; i < framePts.length; i++) {
+    const p = framePts[i];
     const relY = (p.y - m.minY) / m.h;
-    if (relY >= 0.30 && relY <= 0.70 && p.x > maxMidX) {
+    if (relY >= 0.26 && relY <= 0.74 && p.x > maxMidX) {
       maxMidX = p.x;
       midBest = p;
     }
   }
   if (!midBest) return null;
   const notchFrac = (midBest.x - m.minX) / m.w;
-  if (notchFrac < 0.30 || notchFrac > 0.92) return null;
+  if (notchFrac < 0.28 || notchFrac > 0.94) return null;
 
+  const clampedNotch = Math.max(0.42, Math.min(0.70, notchFrac));
   const verts = [
     { x: m.maxX, y: m.minY },
     { x: m.minX, y: m.minY },
-    { x: m.minX + Math.max(0.45, Math.min(0.68, notchFrac)) * m.w, y: m.cy },
+    { x: m.minX + clampedNotch * m.w, y: m.cy },
     { x: m.minX, y: m.maxY },
     { x: m.maxX, y: m.maxY }
   ];
@@ -1663,19 +1785,19 @@ function _matchSummationOrUpperSigmaCore(pts) {
     idealLen += Math.hypot(verts[i].x - verts[i - 1].x, verts[i].y - verts[i - 1].y);
   }
   const pathRatio = m.pathLen / Math.max(idealLen, 1);
-  if (pathRatio < 0.82 || pathRatio > 1.26) return null;
+  if (pathRatio < 0.78 || pathRatio > 1.30) return null;
 
   // Verifica che tutti e 5 i vertici chiave siano toccati in ordine (V0->V1->V2->V3->V4 oppure inverso)
-  const tol = Math.max(14, m.diag * 0.22);
+  const tol = Math.max(12, m.diag * 0.24);
   const findFirstWithin = (v, fromIdx) => {
     let bestIdx = -1;
     let bestD = tol;
-    for (let i = fromIdx; i < pts.length; i++) {
-      const d = Math.hypot(pts[i].x - v.x, pts[i].y - v.y);
+    for (let i = fromIdx; i < framePts.length; i++) {
+      const d = Math.hypot(framePts[i].x - v.x, framePts[i].y - v.y);
       if (d <= bestD) {
         bestD = d;
         bestIdx = i;
-      } else if (bestIdx !== -1 && d > tol * 1.35) {
+      } else if (bestIdx !== -1 && d > tol * 1.40) {
         break;
       }
     }
@@ -1696,27 +1818,58 @@ function _matchSummationOrUpperSigmaCore(pts) {
 
   let sumSq = 0;
   let maxD2 = 0;
-  for (let i = 0; i < pts.length; i++) {
+  for (let i = 0; i < framePts.length; i++) {
     let minD2 = Infinity;
     for (let j = 0; j < verts.length - 1; j++) {
-      const d2 = distSqPointToSegment(pts[i].x, pts[i].y, verts[j].x, verts[j].y, verts[j + 1].x, verts[j + 1].y);
+      const d2 = distSqPointToSegment(framePts[i].x, framePts[i].y, verts[j].x, verts[j].y, verts[j + 1].x, verts[j + 1].y);
       if (d2 < minD2) minD2 = d2;
     }
     sumSq += minD2;
     if (minD2 > maxD2) maxD2 = minD2;
   }
 
-  const rmsRel = Math.sqrt(sumSq / pts.length) / Math.max(m.diag, 1);
+  const rmsRel = Math.sqrt(sumSq / framePts.length) / Math.max(m.diag, 1);
   const maxRel = Math.sqrt(maxD2) / Math.max(m.diag, 1);
-  if (rmsRel > 0.085 || maxRel > 0.18) return null;
+  if (rmsRel > 0.095 || maxRel > 0.20) return null;
+
+  const outW = Math.min(origMetrics.w, Math.max(m.w, origMetrics.h * 0.55));
+  const outMinX = origMetrics.cx - outW * 0.5;
+  const outMaxX = origMetrics.cx + outW * 0.5;
+  const outVerts = [
+    { x: outMaxX, y: origMetrics.minY },
+    { x: outMinX, y: origMetrics.minY },
+    { x: outMinX + clampedNotch * outW, y: origMetrics.cy },
+    { x: outMinX, y: origMetrics.maxY },
+    { x: outMaxX, y: origMetrics.maxY }
+  ];
 
   return {
     id: 'summation',
     symbol: '∑',
     label: 'Sommatoria (∑)',
     icon: '∑',
-    points: buildCornerPolyline(verts, 5)
+    score: rmsRel,
+    points: buildCornerPolyline(outVerts, 5)
   };
+}
+
+function _matchSummationOrUpperSigmaCore(pts) {
+  const res = resamplePath(pts, TEMPLATE_SAMPLES);
+  const origM = computeMetrics(res);
+  if (origM.h < 15 || origM.h > 520 || origM.w < 9) return null;
+
+  let best = _matchSummationInFrame(res, origM);
+  const p0 = res[0];
+  const pEnd = res[res.length - 1];
+  const ordered = pEnd.y >= p0.y ? [p0, pEnd] : [pEnd, p0];
+  const deskew = _buildVerticalDeskewFrame(res, ordered[0], ordered[1], origM.cx, origM.cy, 20);
+  if (deskew.tiltRad !== 0) {
+    const cand = _matchSummationInFrame(deskew.pts, origM);
+    if (cand && (!best || cand.score < best.score)) {
+      best = cand;
+    }
+  }
+  return best;
 }
 
 export function matchSummationOrUpperSigma(rawPts, opts = {}) {
@@ -1732,100 +1885,294 @@ export function matchSummationOrUpperSigma(rawPts, opts = {}) {
   };
 }
 
+function _matchIntegralInFrame(orderedPts, origM) {
+  const m = computeMetrics(orderedPts);
+  if (m.h < 22 || m.h > 520 || m.w < 5) return null;
+  const aspectHW = m.h / Math.max(m.w, 1);
+  if (aspectHW < 1.72 || aspectHW > 14.0) return null;
+
+  const topPt = orderedPts[0];
+  const botPt = orderedPts[orderedPts.length - 1];
+  const ySpan = Math.abs(botPt.y - topPt.y);
+  if (ySpan < m.h * 0.72) return null;
+
+  let wrongDirLen = 0;
+  for (let i = 1; i < orderedPts.length; i++) {
+    const dy = orderedPts[i].y - orderedPts[i - 1].y;
+    if (dy < -2.5) wrongDirLen += -dy;
+  }
+  if (wrongDirLen > m.h * 0.22) return null;
+
+  const topRx = (topPt.x - m.minX) / m.w;
+  const botRx = (botPt.x - m.minX) / m.w;
+  // ∫ parte in alto a destra e termina in basso a sinistra
+  if (topRx < 0.56 || botRx > 0.44) return null;
+  if ((topPt.x - botPt.x) < Math.max(4.5, m.w * 0.42)) return null;
+
+  // Il corpo centrale deve restare snello vicino all'asse verticale (esclude 'S' e '5')
+  let midMinRx = Infinity;
+  let midMaxRx = -Infinity;
+  let midCount = 0;
+  for (let i = 0; i < orderedPts.length; i++) {
+    const ry = (orderedPts[i].y - m.minY) / m.h;
+    if (ry >= 0.26 && ry <= 0.74) {
+      const rx = (orderedPts[i].x - m.minX) / m.w;
+      if (rx < midMinRx) midMinRx = rx;
+      if (rx > midMaxRx) midMaxRx = rx;
+      midCount++;
+    }
+  }
+  if (midCount < 6 || (midMaxRx - midMinRx) > 0.46) return null;
+
+  // Verifica della curvatura ad S rispetto alla corda topPt -> botPt:
+  // parte alta piega a sinistra della corda, parte bassa piega a destra della corda (esclude '/' e '1')
+  const cdx = botPt.x - topPt.x;
+  const cdy = botPt.y - topPt.y;
+  const cLen = Math.hypot(cdx, cdy);
+  if (cLen < 18) return null;
+  const nx = cdy / cLen;
+  const ny = -cdx / cLen;
+  let minUpperPerp = 0;
+  let maxLowerPerp = 0;
+  let lineSumSq = 0;
+  for (let i = 0; i < orderedPts.length; i++) {
+    const p = orderedPts[i];
+    const ry = (p.y - m.minY) / m.h;
+    const perp = (p.x - topPt.x) * nx + (p.y - topPt.y) * ny;
+    if (ry >= 0.08 && ry <= 0.44 && perp < minUpperPerp) minUpperPerp = perp;
+    if (ry >= 0.56 && ry <= 0.92 && perp > maxLowerPerp) maxLowerPerp = perp;
+    lineSumSq += distSqPointToSegment(p.x, p.y, topPt.x, topPt.y, botPt.x, botPt.y);
+  }
+  const lineRmsRel = Math.sqrt(lineSumSq / orderedPts.length) / Math.max(m.diag, 1);
+  const reqHook = Math.max(2.0, m.w * 0.20);
+  if (-minUpperPerp < reqHook || maxLowerPerp < reqHook || lineRmsRel < 0.025) return null;
+
+  const variants = buildIntegralTemplateVariants();
+  let bestErr = Infinity;
+  for (const v of variants) {
+    const tpl = evalUnitCurve(v, m.minX, m.minY, m.w, m.h);
+    const err = _polylineFitRmsRel(orderedPts, tpl, m.diag);
+    if (err < bestErr) bestErr = err;
+  }
+  if (bestErr > 0.088 || bestErr > lineRmsRel * 0.65) return null;
+
+  const renderW = Math.min(Math.max(m.w, Math.min(13, origM.h * 0.16)), Math.max(12, origM.h * 0.26));
+  const renderX = origM.cx - renderW * 0.5;
+  return {
+    id: 'integral',
+    symbol: '∫',
+    label: 'Integrale (∫)',
+    icon: '∫',
+    score: bestErr,
+    points: evalUnitCurve(buildIntegralRenderUnit(), renderX, origM.minY, renderW, origM.h)
+  };
+}
+
+function _matchIntegralCore(pts) {
+  const res = resamplePath(pts, TEMPLATE_SAMPLES);
+  const origM = computeMetrics(res);
+  if (origM.h < 22 || origM.h > 520 || origM.w < 5) return null;
+  const goingDown = res[res.length - 1].y >= res[0].y;
+  const ordered = goingDown ? res : [...res].reverse();
+
+  let best = _matchIntegralInFrame(ordered, origM);
+  const spineStart = ordered[Math.floor(ordered.length * 0.25)];
+  const spineEnd = ordered[Math.floor(ordered.length * 0.75)];
+  const deskew = _buildVerticalDeskewFrame(ordered, spineStart, spineEnd, origM.cx, origM.cy, 24);
+  if (deskew.tiltRad !== 0) {
+    const cand = _matchIntegralInFrame(deskew.pts, origM);
+    if (cand && (!best || cand.score < best.score)) {
+      best = cand;
+    }
+  }
+  return best;
+}
+
+function _collectBracketCandidatesInFrame(orderedPts, origM, candidates) {
+  const m = computeMetrics(orderedPts);
+  if (m.h < 16 || m.h > 520 || m.w < 4) return;
+  const aspectHW = m.h / Math.max(m.w, 1);
+  if (aspectHW < 1.15 || aspectHW > 13.5) return;
+
+  const p0 = orderedPts[0];
+  const pLast = orderedPts[orderedPts.length - 1];
+  const ySpan = Math.abs(pLast.y - p0.y);
+  if (ySpan < m.h * 0.70) return;
+  if (Math.hypot(pLast.x - p0.x, pLast.y - p0.y) / Math.max(m.pathLen, 1) < 0.36) return;
+
+  let wrongDirLen = 0;
+  for (let i = 1; i < orderedPts.length; i++) {
+    const dy = orderedPts[i].y - orderedPts[i - 1].y;
+    if (dy < -2.5) wrongDirLen += -dy;
+  }
+  if (wrongDirLen > m.h * 0.24) return;
+
+  const openX = (p0.x + pLast.x) * 0.5;
+
+  // 1. Parentesi quadre [ e ]
+  if (m.w >= 5 && aspectHW <= 13.5 && wrongDirLen <= m.h * 0.16) {
+    for (const side of ['[', ']']) {
+      const err = fitSquareBracketScore(orderedPts, m, side);
+      if (err <= 0.088) {
+        const renderW = Math.min(Math.max(m.w, 6), Math.max(10, origM.h * 0.28));
+        const renderX = origM.cx - renderW * 0.5;
+        const verts = evalUnitCurve(buildSquareBracketUnit(side), renderX, origM.minY, renderW, origM.h);
+        candidates.push({
+          id: side === '[' ? 'bracket_left' : 'bracket_right',
+          symbol: side,
+          label: `Parentesi quadra ${side}`,
+          icon: side,
+          score: err,
+          points: buildCornerPolyline(verts, 5)
+        });
+      }
+    }
+  }
+
+  // 2. Parentesi graffe { e } (cuspide cercata dinamicamente in ry 0.24..0.76)
+  if (m.w >= 6 && aspectHW <= 9.5) {
+    for (const side of ['{', '}']) {
+      const isLeft = side === '{';
+      let cuspIdx = -1;
+      let cuspExt = isLeft ? Infinity : -Infinity;
+      for (let i = 0; i < orderedPts.length; i++) {
+        const ry = (orderedPts[i].y - m.minY) / m.h;
+        if (ry >= 0.24 && ry <= 0.76) {
+          if (isLeft ? orderedPts[i].x < cuspExt : orderedPts[i].x > cuspExt) {
+            cuspExt = orderedPts[i].x;
+            cuspIdx = i;
+          }
+        }
+      }
+      if (cuspIdx < 3 || cuspIdx > orderedPts.length - 4) continue;
+      const cuspPt = orderedPts[cuspIdx];
+      const cuspFrac = (cuspPt.y - m.minY) / m.h;
+      const cuspRx = (cuspPt.x - m.minX) / m.w;
+      const openRx = (openX - m.minX) / m.w;
+
+      // Cuspide sul lato spina e punte sul lato aperto
+      const cuspPosOk = isLeft
+        ? (cuspRx <= 0.28 && openRx >= 0.60)
+        : (cuspRx >= 0.72 && openRx <= 0.40);
+      if (!cuspPosOk) continue;
+
+      // Verifica rientranza delle due spalle (sopra e sotto la cuspide) verso il lato aperto
+      let upperMaxInward = 0;
+      let lowerMaxInward = 0;
+      for (let i = 2; i < cuspIdx - 1; i++) {
+        const ry = (orderedPts[i].y - m.minY) / m.h;
+        if (ry >= 0.14) {
+          const d = isLeft ? (orderedPts[i].x - cuspPt.x) : (cuspPt.x - orderedPts[i].x);
+          if (d > upperMaxInward) upperMaxInward = d;
+        }
+      }
+      for (let i = cuspIdx + 2; i < orderedPts.length - 2; i++) {
+        const ry = (orderedPts[i].y - m.minY) / m.h;
+        if (ry <= 0.86) {
+          const d = isLeft ? (orderedPts[i].x - cuspPt.x) : (cuspPt.x - orderedPts[i].x);
+          if (d > lowerMaxInward) lowerMaxInward = d;
+        }
+      }
+      if (upperMaxInward < m.w * 0.14 || lowerMaxInward < m.w * 0.14) continue;
+
+      const err = fitCurlyBraceScore(orderedPts, m, side, cuspFrac);
+      if (err <= 0.098) {
+        const renderW = Math.min(Math.max(m.w, Math.min(18, origM.h * 0.18)), Math.max(12, origM.h * 0.26));
+        const renderX = origM.cx - renderW * 0.5;
+        candidates.push({
+          id: isLeft ? 'brace_left' : 'brace_right',
+          symbol: side,
+          label: `Parentesi graffa ${side}`,
+          icon: side,
+          score: err * 0.90,
+          points: evalUnitCurve(buildCurlyBraceUnit(side), renderX, origM.minY, renderW, origM.h)
+        });
+      }
+    }
+  }
+
+  // 3. Parentesi tonde ( e ) (tollerante ad asimmetria, snellezza e piccoli formati)
+  if (wrongDirLen <= m.h * 0.16) {
+    const cdx = pLast.x - p0.x;
+    const cdy = pLast.y - p0.y;
+    const cLen = Math.hypot(cdx, cdy);
+    if (cLen >= 14) {
+      const nx = cdy / cLen;
+      const ny = -cdx / cLen;
+      for (const side of ['(', ')']) {
+        const isLeft = side === '(';
+        let maxBow = 0;
+        let maxOpp = 0;
+        let peakRy = 0.5;
+        let lineSumSq = 0;
+        let upperArcBow = 0;
+        let lowerArcBow = 0;
+
+        for (let i = 0; i < orderedPts.length; i++) {
+          const p = orderedPts[i];
+          const ry = (p.y - m.minY) / m.h;
+          const perp = (p.x - p0.x) * nx + (p.y - p0.y) * ny;
+          // In coordinate screen (y verso il basso), nx = cdy/cLen > 0, quindi sinistra ha perp < 0, destra ha perp > 0
+          const signedTowardBow = isLeft ? -perp : perp;
+          if (signedTowardBow > maxBow) {
+            maxBow = signedTowardBow;
+            peakRy = ry;
+          }
+          if (-signedTowardBow > maxOpp) {
+            maxOpp = -signedTowardBow;
+          }
+          if (ry >= 0.16 && ry <= 0.36 && signedTowardBow > upperArcBow) upperArcBow = signedTowardBow;
+          if (ry >= 0.64 && ry <= 0.84 && signedTowardBow > lowerArcBow) lowerArcBow = signedTowardBow;
+          lineSumSq += distSqPointToSegment(p.x, p.y, p0.x, p0.y, pLast.x, pLast.y);
+        }
+
+        const minBow = Math.max(2.6, Math.min(8.5, m.h * 0.036));
+        if (maxBow < minBow) continue;
+        if (maxOpp > Math.max(1.8, maxBow * 0.24)) continue;
+        if (peakRy < 0.22 || peakRy > 0.78) continue;
+        if (upperArcBow < maxBow * 0.25 || lowerArcBow < maxBow * 0.25) continue;
+
+        const lineRmsRel = Math.sqrt(lineSumSq / orderedPts.length) / Math.max(m.diag, 1);
+        const err = fitParenScore(orderedPts, m, side);
+        if (err <= 0.080 && err <= lineRmsRel * 0.88) {
+          const renderW = Math.min(Math.max(m.w, Math.min(12, origM.h * 0.12)), Math.max(8, origM.h * 0.175));
+          const renderX = origM.cx - renderW * 0.5;
+          candidates.push({
+            id: isLeft ? 'paren_left' : 'paren_right',
+            symbol: side,
+            label: `Parentesi tonda ${side}`,
+            icon: side,
+            score: err,
+            points: evalUnitCurve(buildRoundParenRenderUnit(side), renderX, origM.minY, renderW, origM.h)
+          });
+        }
+      }
+    }
+  }
+}
+
 function _recognizeMathSymbolSingleStrokeCore(pts) {
   if (!Array.isArray(pts) || pts.length < 6) return null;
-  const m = computeMetrics(pts);
+  const res = resamplePath(pts, TEMPLATE_SAMPLES);
+  const origM = computeMetrics(res);
 
   // 1. Sommatoria ∑ (controlla prima delle parentesi)
-  const sumMatch = _matchSummationOrUpperSigmaCore(pts);
+  const sumMatch = _matchSummationOrUpperSigmaCore(res);
   if (sumMatch) return sumMatch;
 
-  // 2. Parentesi (), [], {} — alte e sottili, verticali, aperte tra cima e fondo
-  if (m.h < 24 || m.h > 460 || m.w < 8) return null;
-  const aspectHW = m.h / Math.max(m.w, 1);
-  if (aspectHW < 1.32 || aspectHW > 8.5) return null;
-
-  const p0 = pts[0];
-  const pLast = pts[pts.length - 1];
-  const ySpan = Math.abs(pLast.y - p0.y);
-  if (ySpan < m.h * 0.70) return null;
-  if (Math.hypot(pLast.x - p0.x, pLast.y - p0.y) / Math.max(m.pathLen, 1) < 0.38) return null;
-
-  // Assicuriamoci che non abbia backtracking verticale pesante
-  const goingDown = pLast.y >= p0.y;
-  let wrongDirLen = 0;
-  for (let i = 1; i < pts.length; i++) {
-    const dy = pts[i].y - pts[i - 1].y;
-    if (goingDown ? dy < -3 : dy > 3) wrongDirLen += Math.abs(dy);
-  }
-  if (wrongDirLen > m.h * 0.14) return null;
-
-  // Confronta i 6 candidati: [, ], {, }, (, )
+  // 2. Parentesi (), [], {} e Integrale ∫
   const candidates = [];
+  const intMatch = _matchIntegralCore(res);
+  if (intMatch) candidates.push(intMatch);
 
-  for (const side of ['[', ']']) {
-    const err = fitSquareBracketScore(pts, m, side);
-    if (err <= 0.075) {
-      const verts = evalUnitCurve(buildSquareBracketUnit(side), m.minX, m.minY, m.w, m.h);
-      candidates.push({
-        id: side === '[' ? 'bracket_left' : 'bracket_right',
-        symbol: side,
-        label: `Parentesi quadra ${side}`,
-        icon: side,
-        score: err,
-        points: buildCornerPolyline(verts, 5)
-      });
-    }
-  }
-
-  // Per distinguere `{}` da `()` calcoliamo anche la curvatura ai quarti vs centro
-  const res = resamplePath(pts, 32);
+  const goingDown = res[res.length - 1].y >= res[0].y;
   const ordered = goingDown ? res : [...res].reverse();
-  const q1 = ordered[Math.floor(ordered.length * 0.20)];
-  const mid = ordered[Math.floor(ordered.length * 0.50)];
-  const q3 = ordered[Math.floor(ordered.length * 0.80)];
-  const openX = (ordered[0].x + ordered[ordered.length - 1].x) * 0.5;
 
-  for (const side of ['{', '}']) {
-    const isLeft = side === '{';
-    const err = fitCurlyBraceScore(pts, m, side);
-    // Verifica la cuspide centrale verso spine e i quarti più vicini al centro/lato aperto
-    const cuspOk = isLeft
-      ? (mid.x <= m.minX + m.w * 0.30 && openX >= m.maxX - m.w * 0.36 && q1.x > mid.x + m.w * 0.16 && q3.x > mid.x + m.w * 0.16)
-      : (mid.x >= m.maxX - m.w * 0.30 && openX <= m.minX + m.w * 0.36 && q1.x < mid.x - m.w * 0.16 && q3.x < mid.x - m.w * 0.16);
-    if (cuspOk && err <= 0.095) {
-      const renderW = Math.min(Math.max(m.w, Math.min(18, m.h * 0.18)), Math.max(12, m.h * 0.26));
-      const renderX = m.cx - renderW * 0.5;
-      candidates.push({
-        id: isLeft ? 'brace_left' : 'brace_right',
-        symbol: side,
-        label: `Parentesi graffa ${side}`,
-        icon: side,
-        score: err * 0.90,
-        points: evalUnitCurve(buildCurlyBraceUnit(side), renderX, m.minY, renderW, m.h)
-      });
-    }
-  }
-
-  for (const side of ['(', ')']) {
-    const isLeft = side === '(';
-    const err = fitParenScore(pts, m, side);
-    const arcOk = isLeft
-      ? (mid.x <= m.minX + m.w * 0.25 && openX >= m.maxX - m.w * 0.30 && q1.x <= openX - m.w * 0.42 && q3.x <= openX - m.w * 0.42)
-      : (mid.x >= m.maxX - m.w * 0.25 && openX <= m.minX + m.w * 0.30 && q1.x >= openX + m.w * 0.42 && q3.x >= openX + m.w * 0.42);
-    const bowOk = Math.abs(mid.x - openX) >= Math.max(5, m.w * 0.45);
-    if (arcOk && bowOk && err <= 0.075) {
-      const renderW = Math.min(Math.max(m.w, Math.min(12, m.h * 0.12)), Math.max(8, m.h * 0.175));
-      const renderX = m.cx - renderW * 0.5;
-      candidates.push({
-        id: isLeft ? 'paren_left' : 'paren_right',
-        symbol: side,
-        label: `Parentesi tonda ${side}`,
-        icon: side,
-        score: err,
-        points: evalUnitCurve(buildRoundParenRenderUnit(side), renderX, m.minY, renderW, m.h)
-      });
-    }
+  // Valuta sia nel frame originale sia nel frame raddrizzato dall'inclinazione della scrittura
+  _collectBracketCandidatesInFrame(ordered, origM, candidates);
+  const deskew = _buildVerticalDeskewFrame(ordered, ordered[0], ordered[ordered.length - 1], origM.cx, origM.cy, 26);
+  if (deskew.tiltRad !== 0) {
+    _collectBracketCandidatesInFrame(deskew.pts, origM, candidates);
   }
 
   if (candidates.length === 0) return null;
@@ -2863,6 +3210,425 @@ export function recognizeGreekMultiStroke(newPts, existingStrokes, opts = {}) {
       : s
   ));
   const res = _recognizeGreekMultiStrokeCore(scaledNewPts, scaledSlice);
+  if (!res) return null;
+  return {
+    ...res,
+    updates: Array.isArray(res.updates)
+      ? res.updates.map(upd => ({
+          ...upd,
+          strokeIndex: lookbackStart + upd.strokeIndex,
+          points: unscalePointsFromRecognitionSpace(upd.points, physScale)
+        }))
+      : [],
+    points: unscalePointsFromRecognitionSpace(res.points, physScale)
+  };
+}
+
+// ------------------------------------------------------------
+// Riconoscimento simboli matematici multi-tratto (=, ≠, ≈)
+// ------------------------------------------------------------
+
+function _orientedBarAxis(bar) {
+  let dx = bar.b.x - bar.a.x;
+  let dy = bar.b.y - bar.a.y;
+  if (dx < 0 || (dx === 0 && dy < 0)) {
+    dx = -dx;
+    dy = -dy;
+  }
+  const len = Math.hypot(dx, dy) || 1;
+  return { ux: dx / len, uy: dy / len };
+}
+
+function _pairParallelHorizontalBars(barA, barB) {
+  if (!barA || !barB || barA.angleDeg > 20 || barB.angleDeg > 20) return null;
+  if (barA.len < 11 || barB.len < 11 || barA.len > 125 || barB.len > 125) return null;
+  const lenRatio = Math.min(barA.len, barB.len) / Math.max(barA.len, barB.len);
+  if (lenRatio < 0.45) return null;
+
+  const axA = _orientedBarAxis(barA);
+  const axB = _orientedBarAxis(barB);
+  const dot = axA.ux * axB.ux + axA.uy * axB.uy;
+  if (dot < 0.92) return null;
+
+  let ux = axA.ux + axB.ux;
+  let uy = axA.uy + axB.uy;
+  const uLen = Math.hypot(ux, uy) || 1;
+  ux /= uLen;
+  uy /= uLen;
+  const nx = -uy;
+  const ny = ux;
+
+  const sep = Math.abs((barB.cx - barA.cx) * nx + (barB.cy - barA.cy) * ny);
+  const avgLen = (barA.len + barB.len) * 0.5;
+  if (sep < 3.2 || sep > Math.min(26, Math.max(18, avgLen * 0.90))) return null;
+  const sepRatio = sep / Math.max(avgLen, 1);
+  if (sepRatio < 0.10 || sepRatio > 1.25) return null;
+
+  const a0 = barA.a.x * ux + barA.a.y * uy;
+  const a1 = barA.b.x * ux + barA.b.y * uy;
+  const b0 = barB.a.x * ux + barB.a.y * uy;
+  const b1 = barB.b.x * ux + barB.b.y * uy;
+  const aLo = Math.min(a0, a1);
+  const aHi = Math.max(a0, a1);
+  const bLo = Math.min(b0, b1);
+  const bHi = Math.max(b0, b1);
+  const overlap = Math.min(aHi, bHi) - Math.max(aLo, bLo);
+  if (overlap < Math.min(barA.len, barB.len) * 0.48) return null;
+
+  const centerOffset = Math.abs((barB.cx - barA.cx) * ux + (barB.cy - barA.cy) * uy);
+  if (centerOffset > Math.max(10, avgLen * 0.36)) return null;
+
+  const midX = (barA.cx + barB.cx) * 0.5;
+  const midY = (barA.cy + barB.cy) * 0.5;
+  return { barA, barB, avgLen, sep, midX, midY, ux, uy, dot };
+}
+
+function _buildCleanEqualsGeometry(pair) {
+  const halfW = Math.max(8, pair.avgLen * 0.5);
+  const cleanSep = Math.max(4.5, Math.min(22, pair.sep));
+  const halfSep = cleanSep * 0.5;
+  const topY = pair.midY - halfSep;
+  const botY = pair.midY + halfSep;
+  const topFirst = pair.barA.cy <= pair.barB.cy;
+  const topPts = buildCornerPolyline([{ x: pair.midX - halfW, y: topY }, { x: pair.midX + halfW, y: topY }], 5);
+  const botPts = buildCornerPolyline([{ x: pair.midX - halfW, y: botY }, { x: pair.midX + halfW, y: botY }], 5);
+  return {
+    topY,
+    botY,
+    halfW,
+    cleanSep,
+    barAPoints: topFirst ? topPts : botPts,
+    barBPoints: topFirst ? botPts : topPts
+  };
+}
+
+function _segmentPointNearestSq(p, a, b) {
+  return distSqPointToSegment(p.x, p.y, a.x, a.y, b.x, b.y);
+}
+
+function _segmentsCrossWithTol(a0, a1, b0, b1, tol = 4.5) {
+  if (segmentsIntersect(a0, a1, b0, b1)) return true;
+  const tolSq = tol * tol;
+  return (
+    _segmentPointNearestSq(a0, b0, b1) <= tolSq ||
+    _segmentPointNearestSq(a1, b0, b1) <= tolSq ||
+    _segmentPointNearestSq(b0, a0, a1) <= tolSq ||
+    _segmentPointNearestSq(b1, a0, a1) <= tolSq
+  );
+}
+
+function _matchNotEqualTriple(pair, slashBar) {
+  if (!pair || !slashBar) return null;
+  if (slashBar.angleDeg < 26 || slashBar.angleDeg > 84 || slashBar.len < 15 || slashBar.len > 140) {
+    return null;
+  }
+  const topBar = pair.barA.cy <= pair.barB.cy ? pair.barA : pair.barB;
+  const botBar = pair.barA.cy <= pair.barB.cy ? pair.barB : pair.barA;
+
+  // Il taglio deve attraversare il corridoio centrale di `=` e sporgere oltre entrambe le barre
+  if (Math.abs(slashBar.cx - pair.midX) > Math.max(12, pair.avgLen * 0.46)) return null;
+  if (Math.abs(slashBar.cy - pair.midY) > Math.max(12, pair.sep * 0.95)) return null;
+  if (slashBar.minY > topBar.cy - 1.5 || slashBar.maxY < botBar.cy + 1.5) return null;
+
+  if (!_segmentsCrossWithTol(slashBar.a, slashBar.b, topBar.a, topBar.b, 5.0)) return null;
+  if (!_segmentsCrossWithTol(slashBar.a, slashBar.b, botBar.a, botBar.b, 5.0)) return null;
+
+  const eqGeom = _buildCleanEqualsGeometry(pair);
+  // Preserva la direzione dello slash (`/` o `\`), ancorata attorno al centro di `=`
+  const rawDx = slashBar.b.x - slashBar.a.x;
+  const rawDy = slashBar.b.y - slashBar.a.y;
+  const isFwdSlash = rawDx * rawDy <= 0; // `/` in coord schermo Y-down
+  const clampedAngleRad = Math.max(48, Math.min(76, slashBar.angleDeg)) * Math.PI / 180;
+  const halfH = Math.max(eqGeom.cleanSep * 1.15, slashBar.h * 0.5, 9);
+  const halfDx = halfH / Math.tan(clampedAngleRad);
+  const slashTop = {
+    x: pair.midX + (isFwdSlash ? halfDx : -halfDx),
+    y: pair.midY - halfH
+  };
+  const slashBot = {
+    x: pair.midX + (isFwdSlash ? -halfDx : halfDx),
+    y: pair.midY + halfH
+  };
+
+  return {
+    barAPoints: eqGeom.barAPoints,
+    barBPoints: eqGeom.barBPoints,
+    slashPoints: buildCornerPolyline([slashBot, slashTop], 5),
+    score: Math.abs(slashBar.cx - pair.midX) + Math.abs(slashBar.cy - pair.midY)
+  };
+}
+
+function _hasAdjacentVerticalStem(pair, existingStrokes, lookbackStart, skipIndices) {
+  const topY = Math.min(pair.barA.minY, pair.barB.minY);
+  const botY = Math.max(pair.barA.maxY, pair.barB.maxY);
+  const leftX = Math.min(pair.barA.minX, pair.barB.minX);
+  const rightX = Math.max(pair.barA.maxX, pair.barB.maxX);
+  const tolX = Math.max(9, pair.avgLen * 0.25);
+
+  for (let i = existingStrokes.length - 1; i >= lookbackStart; i--) {
+    if (skipIndices.has(i)) continue;
+    const stem = isStraightBar(existingStrokes[i]?.points, { minLen: 14 });
+    if (!stem || stem.angleDeg < 62) continue;
+    const spansY = stem.minY <= topY + 6 && stem.maxY >= botY - 6;
+    if (!spansY) continue;
+    const nearLeft = Math.abs(stem.cx - leftX) <= tolX;
+    const nearRight = Math.abs(stem.cx - rightX) <= tolX;
+    if (nearLeft || nearRight) return true;
+  }
+  return false;
+}
+
+function isWavyTildeStroke(pts) {
+  if (!Array.isArray(pts) || pts.length < 7) return null;
+  const res = resamplePath(pts, 32);
+  const m = computeMetrics(res);
+  if (m.w < 14 || m.w > 110 || m.h < 2.8 || m.h > 15) return null;
+  const aspectWH = m.w / Math.max(m.h, 1);
+  if (aspectWH < 2.0) return null;
+
+  const p0 = res[0];
+  const pEnd = res[res.length - 1];
+  const cdx = pEnd.x - p0.x;
+  const cdy = pEnd.y - p0.y;
+  const chordLen = Math.hypot(cdx, cdy);
+  if (chordLen < 13) return null;
+  const angleDeg = Math.atan2(Math.abs(cdy), Math.abs(cdx)) * 180 / Math.PI;
+  if (angleDeg > 20) return null;
+
+  const pathRatio = m.pathLen / chordLen;
+  if (pathRatio < 1.02 || pathRatio > 1.55) return null;
+
+  const goingRight = cdx >= 0;
+  const ordered = goingRight ? res : [...res].reverse();
+  let wrongX = 0;
+  for (let i = 1; i < ordered.length; i++) {
+    const dx = ordered[i].x - ordered[i - 1].x;
+    if (dx < -1.5) wrongX += -dx;
+  }
+  if (wrongX > m.w * 0.14) return null;
+
+  // Deve avere una vera onda (sia una gobba sopra la corda sia una sotto la corda)
+  const ux = (ordered[ordered.length - 1].x - ordered[0].x) / chordLen;
+  const uy = (ordered[ordered.length - 1].y - ordered[0].y) / chordLen;
+  const nx = -uy;
+  const ny = ux;
+  let minPerp = 0;
+  let maxPerp = 0;
+  let firstExtSign = 0;
+  let signTransitions = 0;
+  const hyst = Math.max(1.0, m.h * 0.16);
+  let lastSign = 0;
+
+  for (let i = 0; i < ordered.length; i++) {
+    const perp = (ordered[i].x - ordered[0].x) * nx + (ordered[i].y - ordered[0].y) * ny;
+    if (perp < minPerp) minPerp = perp;
+    if (perp > maxPerp) maxPerp = perp;
+    if (perp > hyst) {
+      if (!firstExtSign) firstExtSign = 1;
+      if (lastSign === -1) signTransitions++;
+      lastSign = 1;
+    } else if (perp < -hyst) {
+      if (!firstExtSign) firstExtSign = -1;
+      if (lastSign === 1) signTransitions++;
+      lastSign = -1;
+    }
+  }
+  const minWave = Math.max(1.3, m.h * 0.22);
+  if (-minPerp < minWave || maxPerp < minWave) return null;
+  if (signTransitions < 1 || signTransitions > 3) return null;
+
+  return { ...m, chordLen, firstExtSign };
+}
+
+function _buildCleanApproxWavePoints(cx, yCenter, halfW, amp) {
+  const steps = 24;
+  const out = [];
+  for (let i = 0; i <= steps; i++) {
+    const t = i / steps;
+    out.push({
+      x: cx - halfW + 2 * halfW * t,
+      y: yCenter - Math.sin(Math.PI * 2 * t) * amp,
+      pressure: 0.5
+    });
+  }
+  return out;
+}
+
+function _recognizeMathMultiStrokeCore(newPts, existingStrokes) {
+  if (!Array.isArray(newPts) || !Array.isArray(existingStrokes) || existingStrokes.length === 0) {
+    return null;
+  }
+
+  const lookbackStart = Math.max(0, existingStrokes.length - 8);
+  const newWave = isWavyTildeStroke(newPts);
+  const bar = !newWave ? isStraightBar(newPts, { minLen: 11, maxRmsFactor: 0.085, minPathRatio: 0.88 }) : null;
+
+  // 1. Simbolo `≈` (2 onde orizzontali parallele sovrapposte: controlla prima di `=`)
+  if (newWave) {
+    for (let i = existingStrokes.length - 1; i >= lookbackStart; i--) {
+      const oldWave = isWavyTildeStroke(existingStrokes[i]?.points);
+      if (!oldWave) continue;
+      const wRatio = Math.min(newWave.w, oldWave.w) / Math.max(newWave.w, oldWave.w);
+      if (wRatio < 0.55) continue;
+      const sep = Math.abs(newWave.cy - oldWave.cy);
+      if (sep < 4.0 || sep > 24) continue;
+      const overlap = Math.min(newWave.maxX, oldWave.maxX) - Math.max(newWave.minX, oldWave.minX);
+      if (overlap < Math.min(newWave.w, oldWave.w) * 0.60) continue;
+      if (Math.abs(newWave.cx - oldWave.cx) > Math.max(9, (newWave.w + oldWave.w) * 0.16)) continue;
+
+      const midX = (newWave.cx + oldWave.cx) * 0.5;
+      const midY = (newWave.cy + oldWave.cy) * 0.5;
+      const halfW = Math.max(10, (newWave.w + oldWave.w) * 0.25);
+      const cleanSep = Math.max(5.5, Math.min(18, sep));
+      const amp = Math.max(2.0, Math.min(4.5, (newWave.h + oldWave.h) * 0.22));
+      const newIsTop = newWave.cy <= oldWave.cy;
+      const topWavePts = _buildCleanApproxWavePoints(midX, midY - cleanSep * 0.5, halfW, amp);
+      const botWavePts = _buildCleanApproxWavePoints(midX, midY + cleanSep * 0.5, halfW, amp);
+
+      return {
+        id: 'approx_2stroke',
+        symbol: '≈',
+        label: 'Simbolo: Circa uguale (≈)',
+        icon: '≈',
+        updates: [{ strokeIndex: i, points: newIsTop ? botWavePts : topWavePts }],
+        points: newIsTop ? topWavePts : botWavePts
+      };
+    }
+    return null;
+  }
+
+  // 2. Simbolo `≠` (3 tratti in qualsiasi ordine: `=` + `/` oppure `/` + barre)
+  if (bar && existingStrokes.length >= 2) {
+    // Caso A: il nuovo tratto è il taglio diagonale `/` su 2 barre orizzontali parallele
+    if (bar.angleDeg >= 26 && bar.angleDeg <= 84 && bar.len >= 15) {
+      const hBars = [];
+      for (let i = existingStrokes.length - 1; i >= lookbackStart; i--) {
+        const b = isStraightBar(existingStrokes[i]?.points, { minLen: 11, maxRmsFactor: 0.085, minPathRatio: 0.88 });
+        if (b && b.angleDeg <= 20) hBars.push({ idx: i, bar: b });
+      }
+      let bestTriple = null;
+      for (let a = 0; a < hBars.length - 1; a++) {
+        for (let b = a + 1; b < hBars.length; b++) {
+          const pair = _pairParallelHorizontalBars(hBars[a].bar, hBars[b].bar);
+          const match = _matchNotEqualTriple(pair, bar);
+          if (!match) continue;
+          if (!bestTriple || match.score < bestTriple.score) {
+            bestTriple = {
+              ...match,
+              idxA: hBars[a].idx,
+              idxB: hBars[b].idx
+            };
+          }
+        }
+      }
+      if (bestTriple) {
+        return {
+          id: 'not_equal_3stroke',
+          symbol: '≠',
+          label: 'Simbolo: Diverso (≠)',
+          icon: '≠',
+          updates: [
+            { strokeIndex: bestTriple.idxA, points: bestTriple.barAPoints },
+            { strokeIndex: bestTriple.idxB, points: bestTriple.barBPoints }
+          ],
+          points: bestTriple.slashPoints
+        };
+      }
+    }
+
+    // Caso B: il nuovo tratto è una barra orizzontale che completa `≠` con una barra + uno slash già esistenti
+    if (bar.angleDeg <= 20 && bar.len >= 11 && bar.len <= 125) {
+      const otherHBars = [];
+      const slashes = [];
+      for (let i = existingStrokes.length - 1; i >= lookbackStart; i--) {
+        const cand = isStraightBar(existingStrokes[i]?.points, { minLen: 11, maxRmsFactor: 0.085, minPathRatio: 0.88 });
+        if (!cand) continue;
+        if (cand.angleDeg <= 20 && cand.len <= 125) otherHBars.push({ idx: i, bar: cand });
+        else if (cand.angleDeg >= 26 && cand.angleDeg <= 84 && cand.len >= 15) slashes.push({ idx: i, bar: cand });
+      }
+      let bestTriple = null;
+      for (const hb of otherHBars) {
+        const pair = _pairParallelHorizontalBars(bar, hb.bar);
+        if (!pair) continue;
+        for (const sl of slashes) {
+          const match = _matchNotEqualTriple(pair, sl.bar);
+          if (!match) continue;
+          if (!bestTriple || match.score < bestTriple.score) {
+            bestTriple = {
+              ...match,
+              otherBarIdx: hb.idx,
+              slashIdx: sl.idx
+            };
+          }
+        }
+      }
+      if (bestTriple) {
+        return {
+          id: 'not_equal_3stroke',
+          symbol: '≠',
+          label: 'Simbolo: Diverso (≠)',
+          icon: '≠',
+          updates: [
+            { strokeIndex: bestTriple.otherBarIdx, points: bestTriple.barBPoints },
+            { strokeIndex: bestTriple.slashIdx, points: bestTriple.slashPoints }
+          ],
+          points: bestTriple.barAPoints
+        };
+      }
+    }
+  }
+
+  // 3. Simbolo `=` (2 barre orizzontali parallele sovrapposte)
+  if (bar && bar.angleDeg <= 18 && bar.len >= 12 && bar.len <= 115) {
+    let bestEq = null;
+    for (let i = existingStrokes.length - 1; i >= lookbackStart; i--) {
+      const prevPts = existingStrokes[i]?.points;
+      if (isWavyTildeStroke(prevPts)) continue;
+      const oldBar = isStraightBar(prevPts, { minLen: 12, maxRmsFactor: 0.085, minPathRatio: 0.88 });
+      if (!oldBar || oldBar.angleDeg > 18 || oldBar.len > 115) continue;
+      const pair = _pairParallelHorizontalBars(bar, oldBar);
+      if (!pair) continue;
+      const skip = new Set([i]);
+      if (_hasAdjacentVerticalStem(pair, existingStrokes, lookbackStart, skip)) continue;
+      const recencyPenalty = (existingStrokes.length - 1 - i) * 1.2;
+      const score = pair.sep * 0.4 + Math.abs(bar.len - oldBar.len) * 0.3 + recencyPenalty;
+      if (!bestEq || score < bestEq.score) {
+        bestEq = { idx: i, pair, score };
+      }
+    }
+    if (bestEq) {
+      const geom = _buildCleanEqualsGeometry(bestEq.pair);
+      return {
+        id: 'equals_2stroke',
+        symbol: '=',
+        label: 'Simbolo: Uguale (=)',
+        icon: '=',
+        updates: [{ strokeIndex: bestEq.idx, points: geom.barBPoints }],
+        points: geom.barAPoints
+      };
+    }
+  }
+
+  return null;
+}
+
+export function recognizeMathMultiStroke(newPts, existingStrokes, opts = {}) {
+  if (!Array.isArray(newPts) || !Array.isArray(existingStrokes) || existingStrokes.length === 0) {
+    return null;
+  }
+  const physScale = resolveRecognitionPhysScale(opts);
+  const needScale = Math.abs(physScale - 1.0) >= 1e-4;
+  if (!needScale) {
+    return _recognizeMathMultiStrokeCore(newPts, existingStrokes);
+  }
+  const lookbackStart = Math.max(0, existingStrokes.length - 8);
+  const scaledNewPts = scalePointsToRecognitionSpace(newPts, physScale);
+  const scaledSlice = existingStrokes.slice(lookbackStart).map(s => (
+    s && Array.isArray(s.points)
+      ? { ...s, points: scalePointsToRecognitionSpace(s.points, physScale) }
+      : s
+  ));
+  const res = _recognizeMathMultiStrokeCore(scaledNewPts, scaledSlice);
   if (!res) return null;
   return {
     ...res,

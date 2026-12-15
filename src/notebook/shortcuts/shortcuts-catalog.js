@@ -249,7 +249,7 @@ export function getAppGuideSections(platformInfo) {
         },
         {
           title: 'Frecce, simboli matematici e greco',
-          description: 'Frecce, parentesi (), [], {}, ∑, ⇒ e lettere greche (α, β, Δ, Ω…) vengono convertiti automaticamente al rilascio. Puoi attivare ogni categoria dal menu Forme.'
+          description: 'Frecce, parentesi (), [], {}, ∑, ∫, =, ≠, ≈, ⇒ e lettere greche (α, β, Δ, Ω…) vengono convertiti automaticamente al rilascio. Puoi attivare ogni categoria dal menu Forme.'
         }
       ]
     },

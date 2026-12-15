@@ -20,6 +20,7 @@ import {
 } from './arrow-recognition.js';
 import {
   recognizeMathSymbolSingleStroke,
+  recognizeMathMultiStroke,
   matchSummationOrUpperSigma,
   recognizeGreekSingleStroke,
   recognizeGreekMultiStroke
@@ -335,7 +336,29 @@ export function runReleaseRecognitionCore({
     }
   }
 
-  // 3. Lettere greche multi-tratto (θ, φ, ψ, π, λ)
+  // 3a. Simboli matematici multi-tratto (=, ≠, ≈)
+  if (allowMath && hasCandidates) {
+    const mathMulti = recognizeMathMultiStroke(pts, candidates, recogOpts);
+    if (mathMulti) {
+      const updates = [];
+      if (Array.isArray(mathMulti.updates)) {
+        for (const upd of mathMulti.updates) {
+          if (!Array.isArray(upd?.points)) continue;
+          const mapped = _mapTargetUpdate(candidates, upd.strokeIndex, upd.points);
+          if (mapped) updates.push(mapped);
+        }
+      }
+      return {
+        matched: true,
+        kind: mathMulti.id || 'math_multi',
+        toast: [mathMulti.label, mathMulti.icon],
+        strokePoints: mathMulti.points,
+        updates
+      };
+    }
+  }
+
+  // 3b. Lettere greche multi-tratto (θ, φ, ψ, π, λ)
   if (allowGreek && hasCandidates) {
     const greekMulti = recognizeGreekMultiStroke(pts, candidates, recogOpts);
     if (greekMulti) {
@@ -418,7 +441,22 @@ export function runReleaseRecognitionCore({
     }
   }
 
-  // 5. Linea dritta al rilascio
+  // 5. Simboli matematici a 1 tratto: (), [], {}, ∑, ∫
+  //    Eseguito prima dello snap a linea retta per evitare che su iPad/Android
+  //    la pulizia spigoli tagli i serifs delle parentesi quadre `[ ]` o le curve di `∫`.
+  if (allowMath && pts.length >= 6 && bboxDiagPhys >= 15) {
+    const mathMatch = recognizeMathSymbolSingleStroke(pts, recogOpts);
+    if (mathMatch) {
+      return {
+        matched: true,
+        kind: mathMatch.id || 'math_symbol',
+        toast: [`Simbolo: ${mathMatch.label}`, mathMatch.icon],
+        strokePoints: mathMatch.points
+      };
+    }
+  }
+
+  // 6. Linea dritta al rilascio
   const lineInputPts = typeof rec.cleanLinePoints === 'function' ? rawPoints : pts;
   if (allowLines) {
     const lineCand = evaluateUltraStraightLineCandidate(lineInputPts, recogOpts);
@@ -435,19 +473,6 @@ export function runReleaseRecognitionCore({
   const isCompactLoopedGreek = allowGreek && bboxDiagPhys >= 14 && pathLen >= bboxDiag * 1.85;
   if (pts.length < 5 || (bboxDiagPhys < 18 && !isCompactLoopedGreek)) {
     return { matched: false };
-  }
-
-  // 6. Simboli matematici a 1 tratto: (), [], {}, ∑
-  if (allowMath && bboxDiagPhys >= 18) {
-    const mathMatch = recognizeMathSymbolSingleStroke(pts, recogOpts);
-    if (mathMatch) {
-      return {
-        matched: true,
-        kind: mathMatch.id || 'math_symbol',
-        toast: [`Simbolo: ${mathMatch.label}`, mathMatch.icon],
-        strokePoints: mathMatch.points
-      };
-    }
   }
 
   // 7. Lettere greche a 1 tratto (inclusa Σ maiuscola se math disattivato)

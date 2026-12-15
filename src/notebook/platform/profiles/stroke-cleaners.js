@@ -19,32 +19,56 @@ function _pathLength(pts) {
   return len;
 }
 
-export function trimClusterHead(points, maxClusterRadius = 5.0) {
+export function trimClusterHead(points, maxClusterRadius = 5.0, { preserveCorners = false } = {}) {
   if (!Array.isArray(points) || points.length < 6) return points;
   const head = points[0];
   let headCut = 0;
+  let arcLen = 0;
   const maxCut = points.length - 4;
   while (headCut < maxCut) {
+    const cur = points[headCut];
     const next = points[headCut + 1];
+    const seg = Math.hypot(next.x - cur.x, next.y - cur.y);
     if (Math.hypot(next.x - head.x, next.y - head.y) > maxClusterRadius) break;
+    arcLen += seg;
     headCut++;
   }
-  return headCut > 0 ? points.slice(headCut) : points;
+  if (headCut <= 0) return points;
+  if (preserveCorners) {
+    const cutPt = points[headCut];
+    const chord = Math.hypot(cutPt.x - head.x, cutPt.y - head.y);
+    const hasLowPressure = head.pressure != null && head.pressure <= 0.12;
+    if (!hasLowPressure && chord >= 1.5 && arcLen <= chord * 1.25) {
+      return points;
+    }
+  }
+  return points.slice(headCut);
 }
 
-export function trimClusterTail(points, maxClusterRadius = 6.5) {
+export function trimClusterTail(points, maxClusterRadius = 6.5, { preserveCorners = false } = {}) {
   if (!Array.isArray(points) || points.length < 6) return points;
   const n = points.length;
   const tip = points[n - 1];
   const minKeep = 4;
 
   let cutIdx = n - 1;
+  let arcLen = 0;
   while (cutIdx > minKeep) {
+    const cur = points[cutIdx];
     const p = points[cutIdx - 1];
     if (Math.hypot(tip.x - p.x, tip.y - p.y) > maxClusterRadius) break;
+    arcLen += Math.hypot(cur.x - p.x, cur.y - p.y);
     cutIdx--;
   }
   if (cutIdx >= n - 1) return points;
+  if (preserveCorners) {
+    const cutPt = points[cutIdx];
+    const chord = Math.hypot(tip.x - cutPt.x, tip.y - cutPt.y);
+    const hasLowPressure = tip.pressure != null && tip.pressure <= 0.12;
+    if (!hasLowPressure && chord >= 1.5 && arcLen <= chord * 1.25) {
+      return points;
+    }
+  }
   return points.slice(0, cutIdx + 1);
 }
 
@@ -52,7 +76,7 @@ export function trimClusterTail(points, maxClusterRadius = 6.5) {
  * Rimuove da 1 a 3 micro-punti di scatto da sollevamento (<= maxHookPx totali)
  * quando deviano bruscamente dalla tangente di uscita del tratto.
  */
-export function trimLiftOffHook(points, maxHookPx = 15, minDot = 0.58) {
+export function trimLiftOffHook(points, maxHookPx = 15, minDot = 0.58, { preserveCorners = false } = {}) {
   if (!Array.isArray(points) || points.length < 6) return points;
   let pts = points;
   for (let iter = 0; iter < 3 && pts.length >= 6; iter++) {
@@ -61,6 +85,18 @@ export function trimLiftOffHook(points, maxHookPx = 15, minDot = 0.58) {
     const prev = pts[n - 2];
     const slipLen = Math.hypot(last.x - prev.x, last.y - prev.y);
     if (slipLen <= 0.3 || slipLen > maxHookPx) break;
+
+    if (preserveCorners) {
+      const prev2 = pts[n - 3];
+      const ldx = prev.x - prev2.x;
+      const ldy = prev.y - prev2.y;
+      const lLen = Math.hypot(ldx, ldy);
+      const hasLowPressure = last.pressure != null && last.pressure <= 0.12;
+      if (!hasLowPressure && lLen >= 1.5) {
+        const localDot = ((last.x - prev.x) * ldx + (last.y - prev.y) * ldy) / (slipLen * lLen);
+        if (localDot >= 0.65 && (slipLen + lLen) >= 5.0) break;
+      }
+    }
 
     let anchorIdx = n - 2;
     while (anchorIdx > 0 && Math.hypot(prev.x - pts[anchorIdx].x, prev.y - pts[anchorIdx].y) < 16) {
@@ -72,6 +108,14 @@ export function trimLiftOffHook(points, maxHookPx = 15, minDot = 0.58) {
     if (bLen < 8) break;
     const dot = ((last.x - prev.x) * bdx + (last.y - prev.y) * bdy) / (slipLen * bLen);
     if (dot >= minDot) break;
+
+    if (preserveCorners) {
+      const hasLowPressure = last.pressure != null && last.pressure <= 0.12;
+      const isTinyMicroSpur = slipLen <= 3.6 && dot < 0.25;
+      const isSharpReversal = dot < -0.15;
+      if (!hasLowPressure && !isTinyMicroSpur && !isSharpReversal) break;
+    }
+
     pts = pts.slice(0, n - 1);
   }
   return pts;
@@ -81,7 +125,7 @@ export function trimLiftOffHook(points, maxHookPx = 15, minDot = 0.58) {
  * Rimuove da 1 a 3 micro-punti di atterraggio iniziale (<= maxHookPx totali)
  * quando deviano bruscamente dalla direzione d'ingresso del tratto.
  */
-export function trimLandingHook(points, maxHookPx = 14, minDot = 0.55) {
+export function trimLandingHook(points, maxHookPx = 14, minDot = 0.55, { preserveCorners = false } = {}) {
   if (!Array.isArray(points) || points.length < 6) return points;
   let pts = points;
   for (let iter = 0; iter < 3 && pts.length >= 6; iter++) {
@@ -89,6 +133,18 @@ export function trimLandingHook(points, maxHookPx = 14, minDot = 0.55) {
     const next = pts[1];
     const slipLen = Math.hypot(next.x - first.x, next.y - first.y);
     if (slipLen <= 0.3 || slipLen > maxHookPx) break;
+
+    if (preserveCorners) {
+      const next2 = pts[2];
+      const ldx = next2.x - next.x;
+      const ldy = next2.y - next.y;
+      const lLen = Math.hypot(ldx, ldy);
+      const hasLowPressure = first.pressure != null && first.pressure <= 0.12;
+      if (!hasLowPressure && lLen >= 1.5) {
+        const localDot = ((next.x - first.x) * ldx + (next.y - first.y) * ldy) / (slipLen * lLen);
+        if (localDot >= 0.65 && (slipLen + lLen) >= 5.0) break;
+      }
+    }
 
     let anchorIdx = 1;
     while (anchorIdx < pts.length - 1 && Math.hypot(pts[anchorIdx].x - next.x, pts[anchorIdx].y - next.y) < 16) {
@@ -100,6 +156,14 @@ export function trimLandingHook(points, maxHookPx = 14, minDot = 0.55) {
     if (fLen < 8) break;
     const dot = ((next.x - first.x) * fdx + (next.y - first.y) * fdy) / (slipLen * fLen);
     if (dot >= minDot) break;
+
+    if (preserveCorners) {
+      const hasLowPressure = first.pressure != null && first.pressure <= 0.12;
+      const isTinyMicroSpur = slipLen <= 3.6 && dot < 0.25;
+      const isSharpReversal = dot < -0.15;
+      if (!hasLowPressure && !isTinyMicroSpur && !isSharpReversal) break;
+    }
+
     pts = pts.slice(1);
   }
   return pts;
@@ -108,7 +172,7 @@ export function trimLandingHook(points, maxHookPx = 14, minDot = 0.55) {
 /**
  * Pulizia conservativa per tratti al rilascio (frecce, simboli matematici, lettere greche):
  * elimina solo il cluster stazionario finale e micro-uncini <= 8.2px dovuti al sollevamento
- * dello stilo, senza troncare alette di frecce né gambi di simboli.
+ * dello stilo, proteggendo grazie/serife di parentesi `[ ]`, `{ }`, `∑` e `∫`.
  */
 export function cleanStylusReleasePoints(rawPoints, tailTrimRadius = 6.5, opts = null) {
   if (!Array.isArray(rawPoints) || rawPoints.length < 5) return rawPoints;
@@ -133,13 +197,13 @@ export function cleanStylusReleasePoints(rawPoints, tailTrimRadius = 6.5, opts =
     : Math.max(0.20, (diag - 10) / 48) * (isCompactCurved ? 0.45 : 1);
 
   const hookMax = Math.min(8.2, Math.max(1.5, 8.2 * scale));
-  const tailRadius = Math.min(tailTrimRadius, Math.max(1.4, tailTrimRadius * scale));
-  const headRadius = Math.min(4.5, Math.max(1.2, 4.5 * scale));
+  const tailRadius = Math.min(3.2, Math.max(1.1, tailTrimRadius * scale * 0.50));
+  const headRadius = Math.min(2.6, Math.max(1.0, 4.5 * scale * 0.55));
 
-  let pts = trimLiftOffHook(srcPts, hookMax, 0.58);
-  pts = trimClusterTail(pts, tailRadius);
-  pts = trimLandingHook(pts, hookMax, 0.50);
-  pts = trimClusterHead(pts, headRadius);
+  let pts = trimLiftOffHook(srcPts, hookMax, 0.58, { preserveCorners: true });
+  pts = trimClusterTail(pts, tailRadius, { preserveCorners: true });
+  pts = trimLandingHook(pts, hookMax, 0.50, { preserveCorners: true });
+  pts = trimClusterHead(pts, headRadius, { preserveCorners: true });
   return unscalePointsFromRecognitionSpace(pts, physScale);
 }
 
