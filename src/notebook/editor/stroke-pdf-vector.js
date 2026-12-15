@@ -193,6 +193,28 @@ export function computeStrokePdfVector(stroke, {
   }
 
   const pipeCfg = inkPipeline || getInkPipelineConfig();
+  const disableVisualFilters = Boolean(pipeCfg && pipeCfg.disableVisualFilters);
+  if (disableVisualFilters) {
+    const rawLineW = Math.max(0.65 * minFloorScale, baseSize);
+    if (n === 1) {
+      return {
+        kind: 'fill',
+        svgPath: buildSvgCirclePath(pts[0].x * sx, pts[0].y * sy, Math.max(rawLineW * 0.5, 0.45 * minFloorScale) * scaleAvg, 1),
+        colorHex: effectiveColorHex,
+        opacity,
+        blendMode: null
+      };
+    }
+    return {
+      kind: 'stroke',
+      svgPath: buildSvgPolylinePath(pts, sx, sy),
+      colorHex: effectiveColorHex,
+      opacity,
+      lineWidth: rawLineW * scaleAvg,
+      dashArray: null,
+      blendMode: null
+    };
+  }
   const { minRenderWidth, smoothness, renderPts, widths } = computeFullStrokePointsAndWidths(
     stroke,
     platformFamily,
@@ -206,7 +228,7 @@ export function computeStrokePdfVector(stroke, {
       physicalDensityRatio
     }
   );
-  const curveOpts = resolveStrokeCurveOpts(stroke, pipeCfg);
+  const curveOpts = resolveStrokeCurveOpts(stroke, pipeCfg, { physicalDensityRatio });
   const geom = buildContinuousInkRibbonGeometry(renderPts, widths, smoothness, platformFamily, minRenderWidth, caps, curveOpts);
   if (geom.dot) {
     return {

@@ -396,7 +396,8 @@ export async function buildPdfDocumentCore(payload, onProgress = null) {
               enableSplineCurves: inkPipeline.enableSplineCurves !== false,
               enablePostSmoothing: inkPipeline.enablePostSmoothing !== false,
               enableZoomOutPostSmoothing: inkPipeline.enableZoomOutPostSmoothing !== false,
-              enableDiagonalWobbleFilter: inkPipeline.enableDiagonalWobbleFilter !== false
+              enableDiagonalWobbleFilter: inkPipeline.enableDiagonalWobbleFilter !== false,
+              disableVisualFilters: Boolean(inkPipeline.disableVisualFilters)
             }
           : {}),
         caps

@@ -1,5 +1,9 @@
 # InkNote Studio — Changelog
 
+## v0.7.29 — 2026-12-15
+- **Occhielli di lettere piccole sempre aperti e curve più fedeli su Surface**: la pulizia dei micro-nodi distingue ora gli intrecci accidentali dagli occhielli reali delle lettere come `e`, `o` e `p` (sia con Penna/Stilografica sia con Matita) evitando che vengano chiusi o riempiti, e sui dispositivi compatti come Surface Go i diversi stili di curvatura risultano più fluidi e ben riconoscibili tra loro.
+- **Modalità test per vedere i punti grezzi in Impostazioni**: aggiunta nelle Impostazioni Input & Penna un'opzione dedicata ai test che disattiva tutti i filtri grafici e mostra i punti reali salvati collegati punto-a-punto con piccoli marcatori visibili sui vertici.
+
 ## v0.7.28 — 2026-12-15
 - **Qualità del tratto ancora più uniforme su tutti i dispositivi**: le regole di pulizia e fluidità delle curve si adattano ora direttamente alla frequenza e alla densità reale dello stilo anziché al sistema operativo, portando gli stessi benefici contro micro-rimbalzi e micro-nodi anche su tablet Android e dispositivi Windows ad alta frequenza e alleggerendo ulteriormente il carico grafico sui PC più compatti e datati.
 

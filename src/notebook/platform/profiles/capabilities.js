@@ -604,8 +604,8 @@ export function getAdaptivePredictionDpr(profile, {
 /**
  * Adatta la suddivisione poligonale dei segmenti alle reali capacità display e hardware:
  *   - su tutti i dispositivi evita la sovra-suddivisione dei micro-segmenti (`<= 1.0px -> 1`, `<= 2.4px -> <= 2`)
- *   - sui dispositivi di fascia bassa (`perfTier === 'low'`, es. Surface Go 1) limita gli step lunghi (<= 5)
- *     alleggerendo CPU e vertici, mentre pannelli >= 120Hz non-iOS non-low sbloccano curve lunghe fluide.
+ *   - sui dispositivi di fascia bassa (`perfTier === 'low'`, es. Surface Go 1) riduce il lavoro solo sui micro/corti
+ *     mantenendo però suddivisioni sufficienti (fino a 4..7) sui tratti medi e lunghi per distinguere le curve.
  */
 export function getAdaptiveSegmentSteps(baseSteps, profile, segLen, smoothness, caps = null) {
   if (baseSteps <= 1 || segLen <= 1.0) return 1;
@@ -614,9 +614,10 @@ export function getAdaptiveSegmentSteps(baseSteps, profile, segLen, smoothness, 
     : baseSteps;
   const adjusted = segLen <= 2.4 ? Math.min(rawAdjusted, 2) : rawAdjusted;
   if (caps && caps.perfTier === 'low') {
-    if (segLen <= 10.0) return Math.min(adjusted, 3);
-    if (segLen <= 24.0) return Math.min(adjusted, 4);
-    return Math.min(adjusted, 5);
+    if (segLen <= 6.0) return Math.min(adjusted, 3);
+    if (segLen <= 14.0) return Math.min(adjusted, 4);
+    if (segLen <= 28.0) return Math.min(adjusted, 6);
+    return Math.min(adjusted, 7);
   }
   const s = smoothness == null ? 0.5 : smoothness;
   if (caps && caps.refreshTier === 'promotion' && profile?.family !== 'ios' && s > 0.70 && segLen > 34) {

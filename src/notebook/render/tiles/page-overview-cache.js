@@ -240,7 +240,8 @@ export function stampStrokeOntoCachedPageOverview(
                 enableSplineCurves: renderContext.inkPipeline.enableSplineCurves !== false,
                 enablePostSmoothing: renderContext.inkPipeline.enablePostSmoothing !== false,
                 enableZoomOutPostSmoothing: renderContext.inkPipeline.enableZoomOutPostSmoothing !== false,
-                enableDiagonalWobbleFilter: renderContext.inkPipeline.enableDiagonalWobbleFilter !== false
+                enableDiagonalWobbleFilter: renderContext.inkPipeline.enableDiagonalWobbleFilter !== false,
+                disableVisualFilters: Boolean(renderContext.inkPipeline.disableVisualFilters)
               }
             : {})
         }

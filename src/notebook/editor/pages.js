@@ -764,11 +764,11 @@ on('settings:changed', ({ changed } = {}) => {
     changed.includes('diagonalWobbleStrength') ||
     changed.includes('legacySmoothingStrength')
   ) {
-    const legacyOptOff = !getInkPipelineConfig().enablePostSmoothing;
+    const clearRenderCaches = changed.includes('inkPipeline') || !getInkPipelineConfig().enablePostSmoothing;
     for (let i = 0; i < state.pages.length; i++) {
       invalidatePageTiles(state.pages[i]);
       invalidatePageOverview(state.pages[i]);
-      if (legacyOptOff) {
+      if (clearRenderCaches) {
         evictPageRenderCaches(state.pages[i]);
       }
     }

@@ -11,7 +11,10 @@ import {
   prepareSegmentCurve,
   evalSegmentCurveInto
 } from './stroke-geometry.js';
-import { getPenCapabilities } from '../platform/profiles/index.js';
+import {
+  getPenCapabilities,
+  resolveRelativePhysicalDensity
+} from '../platform/profiles/index.js';
 import { fastHypot } from '../../shared/core/helpers.js';
 import { createCanvasSurface, releaseCanvasSurface } from './canvas-factory.js';
 
@@ -241,7 +244,15 @@ function _pushSpineNode(x, y, r, minDistSq = 0.16) {
   _spineLen++;
 }
 
-function _trimLocalContourLoops(xs, ys, len, maxLoopSpan, maxMinorSpan = maxLoopSpan, maxMajorSpan = maxLoopSpan) {
+function _trimLocalContourLoops(
+  xs,
+  ys,
+  len,
+  maxLoopSpan,
+  maxMinorSpan = maxLoopSpan,
+  maxMajorSpan = maxLoopSpan,
+  maxLoopArc = Infinity
+) {
   if (len < 4) return len;
   let outLen = 2;
   for (let k = 2; k < len; k++) {
@@ -271,9 +282,17 @@ function _trimLocalContourLoops(xs, ys, len, maxLoopSpan, maxMinorSpan = maxLoop
       if (cdx * cdx + cdy * cdy < 1e-8) break;
 
       let incMinX = curX, incMaxX = curX, incMinY = curY, incMaxY = curY;
+      let incArc = 0;
+      let prevArcX = curX;
+      let prevArcY = curY;
       for (let j = outLen - 3; j >= minJ; j--) {
         const bx = xs[j + 1];
         const by = ys[j + 1];
+        incArc += fastHypot(prevArcX - bx, prevArcY - by);
+        prevArcX = bx;
+        prevArcY = by;
+        if (incArc > maxLoopArc) break;
+
         if (bx < incMinX) incMinX = bx;
         if (bx > incMaxX) incMaxX = bx;
         if (by < incMinY) incMinY = by;
@@ -305,6 +324,9 @@ function _trimLocalContourLoops(xs, ys, len, maxLoopSpan, maxMinorSpan = maxLoop
 
         const ix = ax + u * abx;
         const iy = ay + u * aby;
+        const loopArc = incArc + fastHypot(bx - ix, by - iy) + fastHypot(ix - curX, iy - curY);
+        if (loopArc > maxLoopArc) continue;
+
         const bW = (incMaxX > ix ? incMaxX : ix) - (incMinX < ix ? incMinX : ix);
         const bH = (incMaxY > iy ? incMaxY : iy) - (incMinY < iy ? incMinY : iy);
         const minDim = bW < bH ? bW : bH;
@@ -387,8 +409,18 @@ function _sanitizeSpineMicroBacktracks(m, maxNeedlePx = 1.55) {
   return currLen;
 }
 
-function _buildOutlineFromSpine(m, tangentSmoothMaxPx = 3.5) {
-  m = _sanitizeSpineMicroBacktracks(m);
+function _buildOutlineFromSpine(m, tangentSmoothMaxPx = 3.5, ribbonCfg = null) {
+  const disableVisualFilters = Boolean(ribbonCfg && ribbonCfg.disableVisualFilters);
+  const relPhys = (ribbonCfg && Number.isFinite(ribbonCfg.relPhys) && ribbonCfg.relPhys > 0) ? ribbonCfg.relPhys : 1.0;
+  const cs = (ribbonCfg && Number.isFinite(ribbonCfg.cs) && ribbonCfg.cs > 0) ? ribbonCfg.cs : 1.0;
+  const physFloor = relPhys / (cs > 1.0 ? cs : 1.0);
+  const needleMaxPx = (ribbonCfg && Number.isFinite(ribbonCfg.needleMaxPx))
+    ? ribbonCfg.needleMaxPx
+    : (1.55 * physFloor);
+
+  if (!disableVisualFilters) {
+    m = _sanitizeSpineMicroBacktracks(m, needleMaxPx);
+  }
   if (m < 2) {
     _ribbonRes.isDot = true;
     _ribbonRes.dotX = _spineX[0];
@@ -417,12 +449,12 @@ function _buildOutlineFromSpine(m, tangentSmoothMaxPx = 3.5) {
 
   // Passaggio leggero sulle tangenti dei micro-segmenti quasi collineari o micro-oscillazioni
   // a singolo campione per annullare le increspature del bordo senza smussare angoli veri.
-  if (segCount >= 3) {
+  if (!disableVisualFilters && tangentSmoothMaxPx > 1e-4 && segCount >= 3) {
     _segSmTx[0] = _segTx[0];
     _segSmTy[0] = _segTy[0];
     _segSmTx[segCount - 1] = _segTx[segCount - 1];
     _segSmTy[segCount - 1] = _segTy[segCount - 1];
-    const microZigzagMaxPx = Math.min(2.0, tangentSmoothMaxPx * 0.55);
+    const microZigzagMaxPx = Math.min(2.0 * physFloor, tangentSmoothMaxPx * 0.55);
     for (let i = 1; i < segCount - 1; i++) {
       const tx = _segTx[i];
       const ty = _segTy[i];
@@ -631,11 +663,14 @@ function _buildOutlineFromSpine(m, tangentSmoothMaxPx = 3.5) {
   _rightY[rLen] = endY - nLy * endR;
   rLen++;
 
-  const maxLoopSpan = Math.max(6.0, maxR * 3.0);
-  const maxMinorSpan = Math.max(4.5, maxR * 2.2);
-  const maxMajorSpan = Math.max(12.0, maxR * 5.0);
-  lLen = _trimLocalContourLoops(_leftX, _leftY, lLen, maxLoopSpan, maxMinorSpan, maxMajorSpan);
-  rLen = _trimLocalContourLoops(_rightX, _rightY, rLen, maxLoopSpan, maxMinorSpan, maxMajorSpan);
+  const maxLoopSpan = Math.max(1.8 * physFloor, maxR * 2.4);
+  const maxMinorSpan = Math.max(1.4 * physFloor, maxR * 1.8);
+  const maxMajorSpan = Math.max(2.6 * physFloor, maxR * 3.5);
+  const maxLoopArc = Math.max(2.8 * physFloor, maxR * 4.8);
+  if (!disableVisualFilters) {
+    lLen = _trimLocalContourLoops(_leftX, _leftY, lLen, maxLoopSpan, maxMinorSpan, maxMajorSpan, maxLoopArc);
+    rLen = _trimLocalContourLoops(_rightX, _rightY, rLen, maxLoopSpan, maxMinorSpan, maxMajorSpan, maxLoopArc);
+  }
 
   _ribbonRes.isDot = false;
   _ribbonRes.leftLen = lLen;
@@ -651,11 +686,25 @@ function _buildOutlineFromSpine(m, tangentSmoothMaxPx = 3.5) {
   _ribbonRes.endR = endR;
   _ribbonRes.endTx = endTx;
   _ribbonRes.endTy = endTy;
-  _ribbonRes.closedLen = _assembleClosedOutline(_ribbonRes, maxLoopSpan, maxMinorSpan, maxMajorSpan);
+  _ribbonRes.closedLen = _assembleClosedOutline(
+    _ribbonRes,
+    maxLoopSpan,
+    maxMinorSpan,
+    maxMajorSpan,
+    maxLoopArc,
+    disableVisualFilters
+  );
   return _ribbonRes;
 }
 
-function _assembleClosedOutline(res, maxLoopSpan, maxMinorSpan = maxLoopSpan, maxMajorSpan = maxLoopSpan) {
+function _assembleClosedOutline(
+  res,
+  maxLoopSpan,
+  maxMinorSpan = maxLoopSpan,
+  maxMajorSpan = maxLoopSpan,
+  maxLoopArc = Infinity,
+  disableVisualFilters = false
+) {
   const capVerts = CAP_STEPS - 1;
   const totalRaw = res.leftLen + res.rightLen + capVerts * 2;
   if (totalRaw > _closedCap) {
@@ -701,18 +750,18 @@ function _assembleClosedOutline(res, maxLoopSpan, maxMinorSpan = maxLoopSpan, ma
     outIdx++;
   }
 
-  // Rimuove eventuali nodi locali tra cap finale/iniziale e i bordi adiacenti
-  if (outIdx >= 6) {
+  // Rimuove eventuali nodi locali tra cap finale/iniziale e i bordi adiacenti (senza intaccare occhielli/lettere)
+  if (!disableVisualFilters && outIdx >= 6) {
     // 1) Finestra continua attorno a endCap (left tail + endCap + right head)
-    const wStart = Math.max(0, endCapStart - 48);
-    const wEnd = Math.min(startCapStart, endCapStart + capVerts + 48);
+    const wStart = Math.max(0, endCapStart - 24);
+    const wEnd = Math.min(startCapStart, endCapStart + capVerts + 24);
     const wCount = wEnd - wStart;
     if (wCount >= 4 && wCount <= _capWinX.length) {
       for (let i = 0; i < wCount; i++) {
         _capWinX[i] = _closedX[wStart + i];
         _capWinY[i] = _closedY[wStart + i];
       }
-      const trimmed = _trimLocalContourLoops(_capWinX, _capWinY, wCount, maxLoopSpan, maxMinorSpan, maxMajorSpan);
+      const trimmed = _trimLocalContourLoops(_capWinX, _capWinY, wCount, maxLoopSpan, maxMinorSpan, maxMajorSpan, maxLoopArc);
       if (trimmed < wCount) {
         for (let i = 0; i < trimmed; i++) {
           _closedX[wStart + i] = _capWinX[i];
@@ -729,8 +778,8 @@ function _assembleClosedOutline(res, maxLoopSpan, maxMinorSpan = maxLoopSpan, ma
 
     // 2) Finestra di chiusura attorno a startCap (right tail + startCap + left head)
     if (outIdx >= 8) {
-      const tailTake = Math.min(48 + capVerts, outIdx - 1);
-      const headTake = Math.min(48, outIdx - tailTake);
+      const tailTake = Math.min(24 + capVerts, outIdx - 1);
+      const headTake = Math.min(24, outIdx - tailTake);
       const totalWrap = tailTake + headTake;
       if (totalWrap >= 4 && totalWrap <= _capWinX.length) {
         const tailBase = outIdx - tailTake;
@@ -742,7 +791,7 @@ function _assembleClosedOutline(res, maxLoopSpan, maxMinorSpan = maxLoopSpan, ma
           _capWinX[tailTake + i] = _closedX[i];
           _capWinY[tailTake + i] = _closedY[i];
         }
-        const trimmedWrap = _trimLocalContourLoops(_capWinX, _capWinY, totalWrap, maxLoopSpan, maxMinorSpan, maxMajorSpan);
+        const trimmedWrap = _trimLocalContourLoops(_capWinX, _capWinY, totalWrap, maxLoopSpan, maxMinorSpan, maxMajorSpan, maxLoopArc);
         if (trimmedWrap < totalWrap && trimmedWrap >= 2) {
           const midLen = tailBase - headTake;
           if (midLen >= 0) {
@@ -770,6 +819,13 @@ function _computeContinuousRibbonBuffers(renderPts, widths, smoothness, platform
 
   const minR = Math.max(0.10, minRenderWidth * 0.5);
   const cs = (opts && Number.isFinite(opts.captureScale) && opts.captureScale > 0) ? opts.captureScale : 1.0;
+  const relPhys = resolveRelativePhysicalDensity(
+    platform,
+    opts && opts.physicalDensityRatio != null ? opts.physicalDensityRatio : null
+  );
+  const disableVisualFilters = Boolean(opts && opts.disableVisualFilters);
+  const isLinearMode = disableVisualFilters ||
+    (opts && (opts.enableSplineCurves === false || opts.curveInterpolation === 'linear'));
   let wSum = 0;
   const wSamples = widths ? Math.min(n, 16) : 0;
   if (wSamples > 0) {
@@ -780,11 +836,12 @@ function _computeContinuousRibbonBuffers(renderPts, widths, smoothness, platform
     }
   }
   const avgR = Math.max(minR, wSamples > 0 ? (wSum / wSamples) * 0.5 : minR);
-  const baseSpineDist = avgR > 2.0 ? Math.min(0.85, 0.40 + (avgR - 2.0) * 0.08) : 0.40;
-  const spineMinDist = baseSpineDist / (cs > 1.0 ? cs : 1.0);
+  const physFactor = relPhys / (cs > 1.0 ? cs : 1.0);
+  const baseSpineDist = (avgR > 2.0 ? Math.min(0.85, 0.40 + (avgR - 2.0) * 0.08) : 0.40) * relPhys;
+  const spineMinDist = disableVisualFilters ? 0 : (baseSpineDist / (cs > 1.0 ? cs : 1.0));
   const spineMinDistSq = spineMinDist * spineMinDist;
-  const baseTangentMax = 4.2 + Math.max(0, avgR - 2.0) * 0.25;
-  const tangentSmoothMaxPx = Math.min(8.5, baseTangentMax / Math.max(0.7, cs));
+  const baseTangentMax = (4.2 + Math.max(0, avgR - 2.0) * 0.25) * relPhys;
+  const tangentSmoothMaxPx = isLinearMode ? 0 : Math.min(8.5 * relPhys, baseTangentMax / Math.max(0.7, cs));
 
   _spineLen = 0;
 
@@ -798,12 +855,15 @@ function _computeContinuousRibbonBuffers(renderPts, widths, smoothness, platform
     const w1 = widths[i - 1];
     const w2 = widths[i];
     const segLen = fastHypot(p2.x - p1.x, p2.y - p1.y);
-    const steps = computePlatformSegmentSteps(segLen, smoothness, platform, caps, opts);
+    const steps = disableVisualFilters ? 1 : computePlatformSegmentSteps(segLen, smoothness, platform, caps, opts);
     if (steps === 1) {
       _pushSpineNode(p2.x, p2.y, Math.max(minR, w2 * 0.5), spineMinDistSq);
       continue;
     }
-    prepareSegmentCurve(_ribbonSegCurve, p0, p1, p2, p3, segLen, smoothness, opts);
+    prepareSegmentCurve(_ribbonSegCurve, p0, p1, p2, p3, segLen, smoothness, {
+      ...(opts || {}),
+      platform
+    });
     for (let s = 0; s < steps; s++) {
       const t1 = (s + 1) / steps;
       const wb = w1 + (w2 - w1) * t1;
@@ -817,11 +877,11 @@ function _computeContinuousRibbonBuffers(renderPts, widths, smoothness, platform
   const lastR = Math.max(minR, widths[n - 1] * 0.5);
   if (_spineLen >= 2) {
     const tailIdx = _spineLen - 1;
-    if (fastHypot(lastP.x - _spineX[tailIdx], lastP.y - _spineY[tailIdx]) < spineMinDist) {
+    if (!disableVisualFilters && fastHypot(lastP.x - _spineX[tailIdx], lastP.y - _spineY[tailIdx]) < spineMinDist) {
       _spineX[tailIdx] = lastP.x;
       _spineY[tailIdx] = lastP.y;
       _spineR[tailIdx] = lastR;
-    } else {
+    } else if (_spineX[tailIdx] !== lastP.x || _spineY[tailIdx] !== lastP.y) {
       if (_spineLen >= _spineCap) _growSpine(_spineLen + 1);
       _spineX[_spineLen] = lastP.x;
       _spineY[_spineLen] = lastP.y;
@@ -845,7 +905,13 @@ function _computeContinuousRibbonBuffers(renderPts, widths, smoothness, platform
     return _ribbonRes;
   }
 
-  return _buildOutlineFromSpine(m, tangentSmoothMaxPx);
+  return _buildOutlineFromSpine(m, tangentSmoothMaxPx, {
+    disableVisualFilters,
+    isLinearMode,
+    relPhys,
+    cs,
+    needleMaxPx: 1.55 * physFactor
+  });
 }
 
 function _fillContinuousOutlineFromBuffers(targetCtx, res) {
@@ -937,18 +1003,26 @@ export function fillContinuousBatchRibbon(targetCtx, pts, firstSegEnd, n, widthS
     wSum += Number.isFinite(wv) ? wv : minRenderWidth;
   }
   const avgR = Math.max(minR, (wSum / Math.max(1, wSamples)) * 0.5);
+  const platform = (opts && opts.platform) || 'desktop';
   const cs = (opts && Number.isFinite(opts.captureScale) && opts.captureScale > 0) ? opts.captureScale : 1.0;
-  const baseSpineDist = avgR > 2.0 ? Math.min(0.85, 0.40 + (avgR - 2.0) * 0.08) : 0.40;
-  const spineMinDist = baseSpineDist / (cs > 1.0 ? cs : 1.0);
+  const relPhys = resolveRelativePhysicalDensity(
+    platform,
+    opts && opts.physicalDensityRatio != null ? opts.physicalDensityRatio : null
+  );
+  const disableVisualFilters = Boolean(opts && opts.disableVisualFilters);
+  const isLinearMode = disableVisualFilters ||
+    (opts && (opts.enableSplineCurves === false || opts.curveInterpolation === 'linear'));
+  const physFactor = relPhys / (cs > 1.0 ? cs : 1.0);
+  const baseSpineDist = (avgR > 2.0 ? Math.min(0.85, 0.40 + (avgR - 2.0) * 0.08) : 0.40) * relPhys;
+  const spineMinDist = disableVisualFilters ? 0 : (baseSpineDist / (cs > 1.0 ? cs : 1.0));
   const spineMinDistSq = spineMinDist * spineMinDist;
-  const baseTangentMax = 4.2 + Math.max(0, avgR - 2.0) * 0.25;
-  const tangentSmoothMaxPx = Math.min(8.5, baseTangentMax / Math.max(0.7, cs));
+  const baseTangentMax = (4.2 + Math.max(0, avgR - 2.0) * 0.25) * relPhys;
+  const tangentSmoothMaxPx = isLinearMode ? 0 : Math.min(8.5 * relPhys, baseTangentMax / Math.max(0.7, cs));
 
-  const useSpline = !(opts && opts.enableSplineCurves === false) && !(opts && opts.disableZeroSparseCurve);
+  const useSpline = !isLinearMode && !(opts && opts.disableZeroSparseCurve);
   if (useSpline) {
     const caps = (opts && opts.caps) || getPenCapabilities();
     const smoothness = (opts && Number.isFinite(opts.smoothness)) ? opts.smoothness : 0;
-    const platform = (opts && opts.platform) || 'desktop';
     const wStart = isFn ? widthSource(startIdx) : widthSource[startIdx];
     _pushSpineNode(pts[startIdx].x, pts[startIdx].y, Math.max(minR, wStart * 0.5), spineMinDistSq);
     for (let i = startIdx + 1; i < n; i++) {
@@ -965,8 +1039,8 @@ export function fillContinuousBatchRibbon(targetCtx, pts, firstSegEnd, n, widthS
         continue;
       }
       const segOpts = (i === startIdx + 1 && startIdx > 0 && opts && opts.curveInterpolation === 'quadratic')
-        ? { ...opts, quadStartAtVertex: true }
-        : opts;
+        ? { ...opts, platform, quadStartAtVertex: true }
+        : (opts && opts.platform ? opts : { ...(opts || {}), platform });
       prepareSegmentCurve(_ribbonSegCurve, p0, p1, p2, p3, segLen, smoothness, segOpts);
       for (let s = 0; s < steps; s++) {
         const t1 = (s + 1) / steps;
@@ -987,11 +1061,11 @@ export function fillContinuousBatchRibbon(targetCtx, pts, firstSegEnd, n, widthS
   const lastR = Math.max(minR, lastW * 0.5);
   if (_spineLen >= 2) {
     const tailIdx = _spineLen - 1;
-    if (fastHypot(lastP.x - _spineX[tailIdx], lastP.y - _spineY[tailIdx]) < spineMinDist) {
+    if (!disableVisualFilters && fastHypot(lastP.x - _spineX[tailIdx], lastP.y - _spineY[tailIdx]) < spineMinDist) {
       _spineX[tailIdx] = lastP.x;
       _spineY[tailIdx] = lastP.y;
       _spineR[tailIdx] = lastR;
-    } else {
+    } else if (_spineX[tailIdx] !== lastP.x || _spineY[tailIdx] !== lastP.y) {
       if (_spineLen >= _spineCap) _growSpine(_spineLen + 1);
       _spineX[_spineLen] = lastP.x;
       _spineY[_spineLen] = lastP.y;
@@ -1010,7 +1084,13 @@ export function fillContinuousBatchRibbon(targetCtx, pts, firstSegEnd, n, widthS
     return;
   }
 
-  const res = _buildOutlineFromSpine(m, tangentSmoothMaxPx);
+  const res = _buildOutlineFromSpine(m, tangentSmoothMaxPx, {
+    disableVisualFilters,
+    isLinearMode,
+    relPhys,
+    cs,
+    needleMaxPx: 1.55 * physFactor
+  });
   if (startIdx > 0 && !res.isDot) {
     const prevP = pts[startIdx - 1];
     const startP = pts[startIdx];

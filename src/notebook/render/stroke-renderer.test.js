@@ -1078,7 +1078,146 @@ describe('dynamic exit taper on fountain pen strokes', () => {
     const hairpinGeom = buildContinuousInkRibbonGeometry(hairpinPts, hairpinWidths, 0, 'ios', 0.30, null, { enableSplineCurves: false });
     assert.ok(hairpinGeom.sharpCaps.length >= 1, 'genuine tight hairpin turn must retain round corner cap');
   });
+
+  it('keeps inner counters hollow on small handwritten pencil "o" loops', () => {
+    const polys = [];
+    let current = null;
+    const ctx = {
+      globalCompositeOperation: 'source-over',
+      globalAlpha: 1,
+      fillStyle: '#000',
+      strokeStyle: '#000',
+      save() {},
+      restore() {},
+      setTransform() {},
+      beginPath() { current = { pts: [], rects: 0 }; },
+      moveTo(x, y) { current?.pts.push({ x, y }); },
+      lineTo(x, y) { current?.pts.push({ x, y }); },
+      arc() {},
+      rect() { if (current) current.rects++; },
+      closePath() {},
+      fill() { if (current && current.rects === 0 && current.pts.length >= 4) polys.push(current.pts); }
+    };
+
+    const cx = 120;
+    const cy = 120;
+    const rx = 7.0;
+    const ry = 8.5;
+    const pts = [];
+    for (let i = 0; i <= 26; i++) {
+      const a = -Math.PI * 0.45 + (i / 26) * Math.PI * 2.02;
+      pts.push({
+        x: cx + Math.cos(a) * rx,
+        y: cy + Math.sin(a) * ry,
+        pressure: 0.65,
+        tiltX: 12,
+        tiltY: 4
+      });
+    }
+
+    renderFullStroke(ctx, {
+      tool: 'pencil',
+      color: '#1e293b',
+      size: 3.2,
+      opacity: 1,
+      style: 'solid',
+      smoothing: 0.35,
+      points: pts
+    }, false, null, { platformFamily: 'ios', defaultSmoothing: 0.35, enablePostSmoothing: false });
+
+    assert.ok(polys.length >= 1, 'expected pencil ribbon contour polygon');
+    const pointInPoly = (pt, poly) => {
+      let inside = false;
+      for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+        const xi = poly[i].x, yi = poly[i].y;
+        const xj = poly[j].x, yj = poly[j].y;
+        const intersect = ((yi > pt.y) !== (yj > pt.y))
+          && (pt.x < ((xj - xi) * (pt.y - yi)) / ((yj - yi) || 1e-9) + xi);
+        if (intersect) inside = !inside;
+      }
+      return inside;
+    };
+
+    const centerInsideAny = polys.some(poly => pointInPoly({ x: cx, y: cy }, poly));
+    assert.equal(centerInsideAny, false, 'small handwritten pencil "o" must keep an open hollow interior counter');
+  });
+
+  it('draws raw point-to-point polylines and vertex markers in renderFullStroke and drawIncrementalBatch when disableVisualFilters is true', () => {
+    const rawPts = [
+      { x: 20, y: 40, pressure: 0.3 },
+      { x: 38, y: 22, pressure: 0.7 },
+      { x: 58, y: 48, pressure: 0.5 },
+      { x: 84, y: 25, pressure: 0.9 }
+    ];
+
+    const recordCtx = () => {
+      const ops = { linePaths: [], arcs: [], fills: 0 };
+      let activeLine = null;
+      return {
+        ops,
+        ctx: {
+          globalCompositeOperation: 'source-over',
+          globalAlpha: 1,
+          fillStyle: '#000',
+          strokeStyle: '#000',
+          lineWidth: 1,
+          lineCap: 'butt',
+          lineJoin: 'miter',
+          save() {},
+          restore() {},
+          setTransform() {},
+          setLineDash() {},
+          beginPath() { activeLine = []; },
+          moveTo(x, y) { activeLine?.push({ x, y }); },
+          lineTo(x, y) { activeLine?.push({ x, y }); },
+          arc(x, y, r) { ops.arcs.push({ x, y, r }); },
+          closePath() {},
+          stroke() { if (activeLine && activeLine.length >= 2) ops.linePaths.push(activeLine); },
+          fill() { ops.fills++; }
+        }
+      };
+    };
+
+    const stroke = {
+      tool: 'pen',
+      color: '#0f172a',
+      size: 6,
+      opacity: 1,
+      style: 'solid',
+      smoothing: 0.75,
+      points: rawPts
+    };
+
+    const fullRec = recordCtx();
+    renderFullStroke(fullRec.ctx, stroke, false, null, { disableVisualFilters: true });
+    assert.equal(fullRec.ops.linePaths.length, 1, 'raw mode should stroke a single 1:1 point-to-point polyline');
+    assert.deepEqual(
+      fullRec.ops.linePaths[0],
+      rawPts.map(p => ({ x: p.x, y: p.y })),
+      'raw polyline vertices must match stroke.points without spline or smoothing shifts'
+    );
+    assert.equal(fullRec.ops.arcs.length, rawPts.length * 2, 'each raw vertex should draw halo + inner marker arc');
+    for (let i = 0; i < rawPts.length; i++) {
+      assert.equal(fullRec.ops.arcs[i].x, rawPts[i].x);
+      assert.equal(fullRec.ops.arcs[i].y, rawPts[i].y);
+      assert.equal(fullRec.ops.arcs[rawPts.length + i].x, rawPts[i].x);
+      assert.equal(fullRec.ops.arcs[rawPts.length + i].y, rawPts[i].y);
+    }
+
+    const incRec = recordCtx();
+    drawIncrementalBatch(incRec.ctx, stroke, 1, 1, 0, 0, { disableVisualFilters: true });
+    assert.equal(incRec.ops.linePaths.length, 1);
+    assert.deepEqual(incRec.ops.linePaths[0], rawPts.map(p => ({ x: p.x, y: p.y })));
+    assert.equal(incRec.ops.arcs.length, rawPts.length * 2);
+    for (let i = 0; i < rawPts.length; i++) {
+      assert.equal(incRec.ops.arcs[i].x, rawPts[i].x);
+      assert.equal(incRec.ops.arcs[i].y, rawPts[i].y);
+      assert.equal(incRec.ops.arcs[rawPts.length + i].x, rawPts[i].x);
+      assert.equal(incRec.ops.arcs[rawPts.length + i].y, rawPts[i].y);
+    }
+  });
 });
+
 
 
 

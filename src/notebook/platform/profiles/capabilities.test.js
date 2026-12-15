@@ -135,8 +135,10 @@ describe('platform capabilities: refresh tier, dynamic vs flat pressure, hover &
     assert.equal(getAdaptiveSegmentSteps(6, desktopProfile, 2.0, 0.85, null), 2);
     assert.equal(getAdaptiveSegmentSteps(6, androidProfile, 0.9, 0.85, null), 1);
     assert.equal(getAdaptiveSegmentSteps(6, androidProfile, 2.0, 0.85, null), 2);
-    assert.equal(getAdaptiveSegmentSteps(7, desktopProfile, 38, 0.85, { perfTier: 'low', refreshTier: 'standard' }), 5);
-    assert.equal(getAdaptiveSegmentSteps(6, desktopProfile, 18, 0.85, { perfTier: 'low', refreshTier: 'standard' }), 4);
+    assert.equal(getAdaptiveSegmentSteps(7, desktopProfile, 38, 0.85, { perfTier: 'low', refreshTier: 'standard' }), 7);
+    assert.equal(getAdaptiveSegmentSteps(6, desktopProfile, 18, 0.85, { perfTier: 'low', refreshTier: 'standard' }), 6);
+    assert.equal(getAdaptiveSegmentSteps(6, desktopProfile, 10, 0.85, { perfTier: 'low', refreshTier: 'standard' }), 4);
+    assert.equal(getAdaptiveSegmentSteps(6, desktopProfile, 5, 0.85, { perfTier: 'low', refreshTier: 'standard' }), 3);
 
     assert.equal(classifyPressureResolution({ hasDynamicPressure: true, pressureStepMin: 0.0028, deltaCount: 8 }).tier, 'medium');
   });

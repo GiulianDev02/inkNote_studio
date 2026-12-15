@@ -428,7 +428,8 @@ export function renderTileLayersToSurfaces({
           enableSplineCurves: renderContext.inkPipeline.enableSplineCurves !== false,
           enablePostSmoothing: renderContext.inkPipeline.enablePostSmoothing !== false,
           enableZoomOutPostSmoothing: renderContext.inkPipeline.enableZoomOutPostSmoothing !== false,
-          enableDiagonalWobbleFilter: renderContext.inkPipeline.enableDiagonalWobbleFilter !== false
+          enableDiagonalWobbleFilter: renderContext.inkPipeline.enableDiagonalWobbleFilter !== false,
+          disableVisualFilters: Boolean(renderContext.inkPipeline.disableVisualFilters)
         }
       : {})
   };
@@ -603,7 +604,8 @@ export function renderTileTransientOntoContext(
           enableSplineCurves: renderContext.inkPipeline.enableSplineCurves !== false,
           enablePostSmoothing: renderContext.inkPipeline.enablePostSmoothing !== false,
           enableZoomOutPostSmoothing: renderContext.inkPipeline.enableZoomOutPostSmoothing !== false,
-          enableDiagonalWobbleFilter: renderContext.inkPipeline.enableDiagonalWobbleFilter !== false
+          enableDiagonalWobbleFilter: renderContext.inkPipeline.enableDiagonalWobbleFilter !== false,
+          disableVisualFilters: Boolean(renderContext.inkPipeline.disableVisualFilters)
         }
       : {}),
     ...(renderOpts || {})
@@ -799,7 +801,8 @@ export function stampStrokeOntoCachedTiles(
               enableSplineCurves: renderContext.inkPipeline.enableSplineCurves !== false,
               enablePostSmoothing: renderContext.inkPipeline.enablePostSmoothing !== false,
               enableZoomOutPostSmoothing: renderContext.inkPipeline.enableZoomOutPostSmoothing !== false,
-              enableDiagonalWobbleFilter: renderContext.inkPipeline.enableDiagonalWobbleFilter !== false
+              enableDiagonalWobbleFilter: renderContext.inkPipeline.enableDiagonalWobbleFilter !== false,
+              disableVisualFilters: Boolean(renderContext.inkPipeline.disableVisualFilters)
             }
           : {})
       }

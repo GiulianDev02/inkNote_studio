@@ -259,6 +259,7 @@ export function renderTilesTransientOntoContext(
     enablePostSmoothing: rc.inkPipeline.enablePostSmoothing !== false,
     enableZoomOutPostSmoothing: rc.inkPipeline.enableZoomOutPostSmoothing !== false,
     enableDiagonalWobbleFilter: rc.inkPipeline.enableDiagonalWobbleFilter !== false,
+    disableVisualFilters: Boolean(rc.inkPipeline.disableVisualFilters),
     diagonalWobbleStrength: rc.diagonalWobbleStrength,
     legacySmoothingStrength: rc.legacySmoothingStrength,
     physicalDensityRatio: rc.physicalDensityRatio ?? null,

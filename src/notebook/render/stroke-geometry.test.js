@@ -710,9 +710,112 @@ describe('stroke-geometry: broad-phase polygon & selection bbox', () => {
       }
     }
   });
+
+  it('preserves open inner counters on small handwritten e/o letters, distinguishes spline modes on desktop perfTier=low, and supports disableVisualFilters', () => {
+    const pointInPoly = (pt, poly) => {
+      let inside = false;
+      for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+        const xi = poly[i].x, yi = poly[i].y;
+        const xj = poly[j].x, yj = poly[j].y;
+        const intersect = ((yi > pt.y) !== (yj > pt.y)) &&
+          (pt.x < (xj - xi) * (pt.y - yi) / ((yj - yi) || 1e-9) + xi);
+        if (intersect) inside = !inside;
+      }
+      return inside;
+    };
+
+    // 1. Small handwritten 'o' loop (radius ~5.5px = ~11px counter, long spine arc ~35px) with width=3.2px (r=1.6px)
+    const oPts = [];
+    const oWidths = [];
+    const cx = 60, cy = 60;
+    for (let i = 0; i <= 28; i++) {
+      const a = (i / 28) * Math.PI * 2.08;
+      oPts.push({ x: cx + Math.cos(a) * 5.2, y: cy + Math.sin(a) * 6.4 });
+      oWidths.push(3.2);
+    }
+    for (const mode of ['catmull-rom', 'linear']) {
+      const geom = buildContinuousInkRibbonGeometry(oPts, oWidths, 0.35, 'desktop', 0.22, { perfTier: 'low' }, {
+        curveInterpolation: mode,
+        enableSplineCurves: mode !== 'linear'
+      });
+      assert.ok(geom.outline && geom.outline.length >= 24, `expected open contour on 'o' (${mode})`);
+      assert.equal(
+        pointInPoly({ x: cx, y: cy }, geom.outline),
+        false,
+        `hollow center of small 'o' (${mode}) must NOT be collapsed/filled solid`
+      );
+    }
+
+    // 2. Desktop perfTier='low' (Surface Go 1 60Hz): Catmull-Rom, Cardinal, Quadratic, Linear produce distinct silhouettes
+    const wavePts = [
+      { x: 10, y: 40 },
+      { x: 24, y: 24 },
+      { x: 42, y: 24 },
+      { x: 56, y: 40 }
+    ];
+    const waveW = [3, 3, 3, 3];
+    const lowCaps = { perfTier: 'low', refreshTier: 'standard' };
+    const topMidY = (mode) => {
+      const g = buildContinuousInkRibbonGeometry(wavePts, waveW, 0.35, 'desktop', 0.22, lowCaps, {
+        curveInterpolation: mode,
+        curveTension: 0.2,
+        enableSplineCurves: mode !== 'linear'
+      });
+      let minY = Infinity;
+      const targetX = 33;
+      for (let i = 0; i < g.outline.length; i++) {
+        const a = g.outline[i];
+        const b = g.outline[(i + 1) % g.outline.length];
+        if ((a.x <= targetX && b.x >= targetX) || (b.x <= targetX && a.x >= targetX)) {
+          const dx = b.x - a.x;
+          const t = Math.abs(dx) < 1e-6 ? 0.5 : (targetX - a.x) / dx;
+          const yAt = a.y + (b.y - a.y) * t;
+          if (yAt < minY) minY = yAt;
+        }
+      }
+      return minY;
+    };
+    const yLin = topMidY('linear');
+    const yCat = topMidY('catmull-rom');
+    const yCard = topMidY('cardinal');
+    // Cardinal and Catmull-Rom overshoot the flat plateau upward (smaller Y) differently; linear sits at 22.5 while quadratic corners stay rounded lower or equal at 22.5
+    assert.ok(yCard < yCat && yCat < yLin - 0.5,
+      `expected cardinal(${yCard}) < catmull(${yCat}) < linear(${yLin}) on desktop perfTier=low`);
+    // Also check at corner x=24 where quadratic rounds inside linear while linear stays sharp at 22.5
+    const cornerTopY = (mode) => {
+      const g = buildContinuousInkRibbonGeometry(wavePts, waveW, 0.35, 'desktop', 0.22, lowCaps, {
+        curveInterpolation: mode,
+        curveTension: 0.2,
+        enableSplineCurves: mode !== 'linear'
+      });
+      let minY = Infinity;
+      const targetX = 24;
+      for (let i = 0; i < g.outline.length; i++) {
+        const a = g.outline[i];
+        const b = g.outline[(i + 1) % g.outline.length];
+        if ((a.x <= targetX && b.x >= targetX) || (b.x <= targetX && a.x >= targetX)) {
+          const dx = b.x - a.x;
+          const t = Math.abs(dx) < 1e-6 ? 0.5 : (targetX - a.x) / dx;
+          const yAt = a.y + (b.y - a.y) * t;
+          if (yAt < minY) minY = yAt;
+        }
+      }
+      return minY;
+    };
+    const yCornerLin = cornerTopY('linear');
+    const yCornerQuad = cornerTopY('quadratic');
+    assert.ok(yCornerQuad > yCornerLin + 0.5,
+      `expected quadratic(${yCornerQuad}) to round corner inward vs linear(${yCornerLin})`);
+
+    // 3. resolveStrokeCurveOpts with disableVisualFilters forces raw linear
+    const rawOpts = resolveStrokeCurveOpts(
+      { tool: 'pen', curveInterpolation: 'catmull-rom', curveTension: 0.2 },
+      { disableVisualFilters: true, enableSplineCurves: true },
+      { physicalDensityRatio: 1.4 }
+    );
+    assert.equal(rawOpts.disableVisualFilters, true);
+    assert.equal(rawOpts.enableSplineCurves, false);
+    assert.equal(rawOpts.curveInterpolation, 'linear');
+    assert.equal(rawOpts.physicalDensityRatio, 1.4);
+  });
 });
-
-
-
-
-

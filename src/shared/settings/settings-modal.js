@@ -59,7 +59,8 @@ const PIPE_CHECK_FIELDS = Object.freeze([
   ['settingPipeHoverPrediction', 'enableHoverPrediction'],
   ['settingPipeZoomOutPostSmooth', 'enableZoomOutPostSmoothing'],
   ['settingPipePostSmooth', 'enablePostSmoothing'],
-  ['settingPipePostCompaction', 'enablePostCompaction']
+  ['settingPipePostCompaction', 'enablePostCompaction'],
+  ['settingPipeDisableVisualFilters', 'disableVisualFilters']
 ]);
 
 function _readInkPipelineFromModal(fallback = null) {

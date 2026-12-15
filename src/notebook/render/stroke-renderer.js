@@ -514,15 +514,24 @@ export function computeFullStrokePointsAndWidths(
   );
   const algo = normalizeSmoothingAlgorithm(stroke?.smoothingAlgorithm || defaultAlgo);
   const pipeCfg = getInkPipelineConfig();
-  const enablePostSmoothing = opts?.enablePostSmoothing != null
-    ? Boolean(opts.enablePostSmoothing)
-    : pipeCfg.enablePostSmoothing;
-  const enableZoomOutPostSmoothing = opts?.enableZoomOutPostSmoothing != null
-    ? Boolean(opts.enableZoomOutPostSmoothing)
-    : pipeCfg.enableZoomOutPostSmoothing !== false;
-  const enableDiagonalWobbleFilter = opts?.enableDiagonalWobbleFilter != null
-    ? Boolean(opts.enableDiagonalWobbleFilter)
-    : pipeCfg.enableDiagonalWobbleFilter !== false;
+  const disableVisualFilters = opts?.disableVisualFilters !== undefined
+    ? Boolean(opts.disableVisualFilters)
+    : Boolean(pipeCfg.disableVisualFilters);
+  const enablePostSmoothing = disableVisualFilters
+    ? false
+    : (opts?.enablePostSmoothing != null
+        ? Boolean(opts.enablePostSmoothing)
+        : pipeCfg.enablePostSmoothing);
+  const enableZoomOutPostSmoothing = disableVisualFilters
+    ? false
+    : (opts?.enableZoomOutPostSmoothing != null
+        ? Boolean(opts.enableZoomOutPostSmoothing)
+        : pipeCfg.enableZoomOutPostSmoothing !== false);
+  const enableDiagonalWobbleFilter = disableVisualFilters
+    ? false
+    : (opts?.enableDiagonalWobbleFilter != null
+        ? Boolean(opts.enableDiagonalWobbleFilter)
+        : pipeCfg.enableDiagonalWobbleFilter !== false);
   const rawDiagStrength = opts?.diagonalWobbleStrength !== undefined
     ? opts.diagonalWobbleStrength
     : state.settings?.diagonalWobbleStrength;
@@ -535,13 +544,16 @@ export function computeFullStrokePointsAndWidths(
     : (hasSavedSmoothing ? 0 : DEFAULT_LEGACY_SMOOTHING_STRENGTH);
   const isUnbakedLegacy = Boolean(stroke && stroke.postBaked !== true && !stroke.isShape);
   const applyLegacyOpt = Boolean(enablePostSmoothing && isUnbakedLegacy);
-  const smoothness = applyLegacyOpt
-    ? (hasSavedSmoothing
-        ? (legacyStrengthPct > 0 ? Math.max(toolSmoothness, legacyStrengthPct / 100) : toolSmoothness)
-        : (legacyStrengthPct / 100))
-    : toolSmoothness;
+  const smoothness = disableVisualFilters
+    ? 0
+    : (applyLegacyOpt
+        ? (hasSavedSmoothing
+            ? (legacyStrengthPct > 0 ? Math.max(toolSmoothness, legacyStrengthPct / 100) : toolSmoothness)
+            : (legacyStrengthPct / 100))
+        : toolSmoothness);
   const physicalDensityRatio = opts?.physicalDensityRatio ?? state.platform?.physicalDensityRatio ?? null;
   const skipPostSmooth = Boolean(
+    disableVisualFilters ||
     opts?.skipPostSmooth ||
     stroke?._postSmoothPending ||
     stroke?.postBaked === true ||
@@ -567,7 +579,8 @@ export function computeFullStrokePointsAndWidths(
   const prKey = Math.round((Number.isFinite(physicalDensityRatio) ? physicalDensityRatio : 1) * 100);
   const csKey = Math.round(captureScale * 100);
   const wsKey = Math.round(widthScale * 10000);
-  const vecKey = `${resolvedPlatform}|${smoothKey}|${algo}|${skipPostSmooth ? 1 : 0}|${dwKey}|${zoKey}|${legKey}|${pbKey}|${prKey}|${csKey}|${wsKey}|${stroke.tool}|${stroke.size}|${pts.length}|${rn}`;
+  const dfKey = disableVisualFilters ? 1 : 0;
+  const vecKey = `${resolvedPlatform}|${smoothKey}|${algo}|${skipPostSmooth ? 1 : 0}|${dwKey}|${zoKey}|${legKey}|${pbKey}|${prKey}|${csKey}|${wsKey}|${dfKey}|${stroke.tool}|${stroke.size}|${pts.length}|${rn}`;
   const cachedVec = stroke?._renderVectorsCache;
   if (
     cachedVec &&
@@ -646,7 +659,7 @@ export function computeFullStrokePointsAndWidths(
     }
   }
 
-  if (!stroke.isShape && rn >= 6 && (stroke.tool === 'pen' || stroke.tool === 'marker')) {
+  if (!disableVisualFilters && !stroke.isShape && rn >= 6 && (stroke.tool === 'pen' || stroke.tool === 'marker')) {
     const widthPasses = captureScale < 0.90 ? 2 : 1;
     for (let wp = 0; wp < widthPasses; wp++) {
       let prevW = widths[1];
@@ -682,10 +695,98 @@ export function computeFullStrokePointsAndWidths(
   };
 }
 
+export function _drawRawVertexMarkers(ctx, pts, fromIdx, toIdx, refWidth = 2.0, forceTargetDark = false) {
+  if (!ctx || !pts || toIdx <= fromIdx) return;
+  const rOuter = Math.max(0.95, Math.min(2.1, refWidth * 0.36));
+  const rInner = rOuter * 0.62;
+  ctx.save();
+  ctx.globalCompositeOperation = 'source-over';
+  ctx.globalAlpha = 0.92;
+  ctx.fillStyle = forceTargetDark ? '#ffffff' : '#0f172a';
+  ctx.beginPath();
+  for (let i = fromIdx; i < toIdx; i++) {
+    const p = pts[i];
+    if (!p) continue;
+    ctx.moveTo(p.x + rOuter, p.y);
+    ctx.arc(p.x, p.y, rOuter, 0, Math.PI * 2);
+  }
+  ctx.fill();
+
+  ctx.fillStyle = '#f97316';
+  ctx.beginPath();
+  for (let i = fromIdx; i < toIdx; i++) {
+    const p = pts[i];
+    if (!p) continue;
+    ctx.moveTo(p.x + rInner, p.y);
+    ctx.arc(p.x, p.y, rInner, 0, Math.PI * 2);
+  }
+  ctx.fill();
+  ctx.restore();
+}
+
+function _renderRawStrokeDebug(ctx, stroke, forceTargetDark, overrideColor, opts) {
+  const pts = stroke.points;
+  const n = pts.length;
+  if (n < 1) return;
+
+  const opacity = stroke.opacity != null ? stroke.opacity : 1.0;
+  const opaqueStroke = !!(opts && opts.opaqueStroke);
+  const effAlpha = opaqueStroke ? 1.0 : opacity;
+  const baseSize = getStrokeBaseSize(stroke);
+  const widthScale = _resolveWidthScale(stroke);
+  const minFloorScale = Math.min(1, widthScale);
+  const rawLineW = stroke.tool === 'highlighter'
+    ? Math.max(1 * minFloorScale, baseSize * 4.0)
+    : Math.max(0.65 * minFloorScale, baseSize);
+
+  ctx.save();
+  if (overrideColor) {
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    ctx.globalCompositeOperation = 'source-over';
+    ctx.strokeStyle = overrideColor;
+    ctx.fillStyle = overrideColor;
+    ctx.globalAlpha = effAlpha;
+  } else {
+    setupStrokeStyle(ctx, stroke, forceTargetDark);
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    ctx.globalAlpha = effAlpha;
+  }
+
+  if (n === 1) {
+    ctx.beginPath();
+    ctx.arc(pts[0].x, pts[0].y, rawLineW * 0.5, 0, Math.PI * 2);
+    ctx.fill();
+  } else {
+    ctx.lineWidth = rawLineW;
+    ctx.beginPath();
+    ctx.moveTo(pts[0].x, pts[0].y);
+    for (let i = 1; i < n; i++) {
+      ctx.lineTo(pts[i].x, pts[i].y);
+    }
+    ctx.stroke();
+  }
+  ctx.restore();
+
+  if (!overrideColor) {
+    _drawRawVertexMarkers(ctx, pts, 0, n, rawLineW, forceTargetDark);
+  }
+}
+
 export function renderFullStroke(ctx, stroke, forceTargetDark, overrideColor = null, opts = null) {
   const pts = stroke.points;
   const n = pts.length;
   if (n < 1) return;
+
+  const pipeCfg = getInkPipelineConfig();
+  const disableVisualFilters = opts?.disableVisualFilters !== undefined
+    ? Boolean(opts.disableVisualFilters)
+    : Boolean(pipeCfg.disableVisualFilters);
+  if (disableVisualFilters) {
+    _renderRawStrokeDebug(ctx, stroke, forceTargetDark, overrideColor, opts);
+    return;
+  }
 
   const opacity = stroke.opacity != null ? stroke.opacity : 1.0;
   const styleInfo = getStrokeStyle(stroke, forceTargetDark);
@@ -769,6 +870,7 @@ export function renderFullStroke(ctx, stroke, forceTargetDark, overrideColor = n
   const platformFamily = opts?.platformFamily || state.platform?.family;
   const defaultSmoothing = opts?.defaultSmoothing != null ? opts.defaultSmoothing : state.smoothing;
   const renderCaps = opts?.caps || getPenCapabilities();
+  const physicalDensityRatio = opts?.physicalDensityRatio ?? state.platform?.physicalDensityRatio ?? null;
 
   const {
     profile,
@@ -779,8 +881,10 @@ export function renderFullStroke(ctx, stroke, forceTargetDark, overrideColor = n
   } = computeFullStrokePointsAndWidths(stroke, platformFamily, defaultSmoothing, opts);
   const rn = renderPts.length;
 
-  const pipeCfg = getInkPipelineConfig();
-  const curveOpts = resolveStrokeCurveOpts(stroke, pipeCfg, opts);
+  const curveOpts = resolveStrokeCurveOpts(stroke, pipeCfg, {
+    ...(opts || {}),
+    physicalDensityRatio
+  });
 
   const opaqueStroke = !!(opts && opts.opaqueStroke);
 
@@ -1021,10 +1125,33 @@ export function drawIncrementalBatch(ctx, stroke, fromIdx, dpr = 1, offsetX = 0,
   }
 
   const inkDark = isPaperDark(state.isDarkMode, state.paperColor);
-  const styleInfo = getStrokeStyle(stroke, inkDark);
+  const pipeCfg = getInkPipelineConfig();
+  const disableVisualFilters = opts?.disableVisualFilters !== undefined
+    ? Boolean(opts.disableVisualFilters)
+    : Boolean(pipeCfg.disableVisualFilters);
 
   const widthScale = _resolveWidthScale(stroke);
   const minFloorScale = Math.min(1, widthScale);
+
+  if (disableVisualFilters) {
+    const baseSize = getStrokeBaseSize(stroke);
+    const rawLineW = stroke.tool === 'highlighter'
+      ? Math.max(1 * minFloorScale, baseSize * 4.0)
+      : Math.max(0.65 * minFloorScale, baseSize);
+    setupStrokeStyle(ctx, stroke, inkDark);
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    ctx.lineWidth = rawLineW;
+    ctx.beginPath();
+    ctx.moveTo(pts[firstSegEnd - 1].x, pts[firstSegEnd - 1].y);
+    for (let i = firstSegEnd; i < n; i++) ctx.lineTo(pts[i].x, pts[i].y);
+    ctx.stroke();
+    _drawRawVertexMarkers(ctx, pts, Math.max(0, firstSegEnd - 1), n, rawLineW, inkDark);
+    ctx.restore();
+    return;
+  }
+
+  const styleInfo = getStrokeStyle(stroke, inkDark);
 
   if (styleInfo.lineDash && stroke.tool !== 'highlighter') {
     const baseSize = getStrokeBaseSize(stroke);
@@ -1111,9 +1238,12 @@ export function drawIncrementalBatch(ctx, stroke, fromIdx, dpr = 1, offsetX = 0,
   const baseSize = getStrokeBaseSize(stroke);
   const inkParams = stroke.inkParams || LEGACY_PRESSURE_PARAMS;
   const captureScale = _resolveCaptureScale(stroke);
+  const physicalDensityRatio = opts?.physicalDensityRatio ?? state.platform?.physicalDensityRatio ?? null;
 
-  const pipeCfg = getInkPipelineConfig();
-  const baseCurveOpts = resolveStrokeCurveOpts(stroke, pipeCfg, opts);
+  const baseCurveOpts = resolveStrokeCurveOpts(stroke, pipeCfg, {
+    ...(opts || {}),
+    physicalDensityRatio
+  });
 
   const profile = stroke?._deviceProfile || getDeviceProfile(state.platform?.family);
   const minRenderWidth = profile.pressure.minRenderWidthPx * minFloorScale;

@@ -33,7 +33,10 @@ export const DEFAULT_INK_PIPELINE_CONFIG = Object.freeze({
   // Stage 4: Post-writing smoothing (solo tratti precedenti / legacy & zoom-out) & collinear compaction
   enablePostSmoothing: true,
   enableZoomOutPostSmoothing: true,
-  enablePostCompaction: true
+  enablePostCompaction: true,
+
+  // Diagnostica A/B: disabilita tutti i filtri grafici mostrando i punti grezzi salvati
+  disableVisualFilters: false
 });
 
 export const INK_PIPELINE_KEYS = Object.freeze(Object.keys(DEFAULT_INK_PIPELINE_CONFIG));
@@ -55,7 +58,8 @@ export function normalizeInkPipelineConfig(raw) {
     enableSplineCurves: src.enableSplineCurves !== false,
     enablePostSmoothing: src.enablePostSmoothing !== false,
     enableZoomOutPostSmoothing: src.enableZoomOutPostSmoothing !== false,
-    enablePostCompaction: src.enablePostCompaction !== false
+    enablePostCompaction: src.enablePostCompaction !== false,
+    disableVisualFilters: src.disableVisualFilters === true
   };
 }
 

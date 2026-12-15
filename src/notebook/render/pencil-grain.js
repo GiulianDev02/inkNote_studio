@@ -22,7 +22,10 @@ import { parseHexRgb } from './canvas-helpers.js';
 import { fastHypot } from '../../shared/core/helpers.js';
 import { computeTiltNorm } from '../tools/ink/pen-style.js';
 import { computeCumulativeOverlapPasses } from './overlap-passes.js';
-import { getPenCapabilities } from '../platform/profiles/index.js';
+import {
+  getPenCapabilities,
+  resolveRelativePhysicalDensity
+} from '../platform/profiles/index.js';
 import { createCanvasSurface, releaseCanvasSurface } from './canvas-factory.js';
 
 const IS_BROWSER_MAIN = typeof window !== 'undefined' && typeof document !== 'undefined';
@@ -414,7 +417,15 @@ function _paperEdgeTooth(x, y, phase) {
   return s1 * 0.44 + s2 * 0.34 + s3 * 0.22;
 }
 
-function _collapseLocalPContourLoops(xs, ys, m, maxLoopSpan, maxMinorSpan = maxLoopSpan, maxMajorSpan = maxLoopSpan) {
+function _collapseLocalPContourLoops(
+  xs,
+  ys,
+  m,
+  maxLoopSpan,
+  maxMinorSpan = maxLoopSpan,
+  maxMajorSpan = maxLoopSpan,
+  maxLoopArc = Infinity
+) {
   if (m < 4) return;
   for (let pass = 0; pass < 4; pass++) {
     let collapsed = 0;
@@ -439,9 +450,17 @@ function _collapseLocalPContourLoops(xs, ys, m, maxLoopSpan, maxMinorSpan = maxL
         const maxSegY = cy > py ? cy : py;
 
         let incMinX = cx, incMaxX = cx, incMinY = cy, incMaxY = cy;
+        let incArc = 0;
+        let prevArcX = cx;
+        let prevArcY = cy;
         for (let j = k - 3; j >= minJ; j--) {
           const bx = xs[j + 1];
           const by = ys[j + 1];
+          incArc += fastHypot(prevArcX - bx, prevArcY - by);
+          prevArcX = bx;
+          prevArcY = by;
+          if (incArc > maxLoopArc) break;
+
           if (bx < incMinX) incMinX = bx;
           if (bx > incMaxX) incMaxX = bx;
           if (by < incMinY) incMinY = by;
@@ -469,6 +488,9 @@ function _collapseLocalPContourLoops(xs, ys, m, maxLoopSpan, maxMinorSpan = maxL
 
           const ix = ax + u * abx;
           const iy = ay + u * aby;
+          const loopArc = incArc + fastHypot(bx - ix, by - iy) + fastHypot(ix - cx, iy - cy);
+          if (loopArc > maxLoopArc) continue;
+
           const bW = (incMaxX > ix ? incMaxX : ix) - (incMinX < ix ? incMinX : ix);
           const bH = (incMaxY > iy ? incMaxY : iy) - (incMinY < iy ? incMinY : iy);
           const minDim = bW < bH ? bW : bH;
@@ -494,8 +516,12 @@ function _collapseLocalPContourLoops(xs, ys, m, maxLoopSpan, maxMinorSpan = maxL
   }
 }
 
-function _computePContour(m, minWidthFloor = 0.8, joinDirX = 0, joinDirY = 0, outerScale = GRAPHITE_SKIRT_OUTSET) {
+function _computePContour(m, minWidthFloor = 0.8, joinDirX = 0, joinDirY = 0, outerScale = GRAPHITE_SKIRT_OUTSET, contourCfg = null) {
   _ensurePContourCap(m);
+  const disableVisualFilters = Boolean(contourCfg && contourCfg.disableVisualFilters);
+  const relPhys = (contourCfg && Number.isFinite(contourCfg.relPhys) && contourCfg.relPhys > 0) ? contourCfg.relPhys : 1.0;
+  const cs = (contourCfg && Number.isFinite(contourCfg.cs) && contourCfg.cs > 0) ? contourCfg.cs : 1.0;
+  const physFloor = relPhys / (cs > 1.0 ? cs : 1.0);
   let lastNx = 0, lastNy = 1;
   let maxHw = 0;
   const hasJoinDir = fastHypot(joinDirX, joinDirY) > 0.01;
@@ -509,7 +535,7 @@ function _computePContour(m, minWidthFloor = 0.8, joinDirX = 0, joinDirY = 0, ou
       const iNext = i < m - 1 ? i + 1 : m - 1;
       tx = _pSpineX[iNext] - _pSpineX[iPrev];
       ty = _pSpineY[iNext] - _pSpineY[iPrev];
-      if (tx * tx + ty * ty < 1.44 && m > 3) {
+      if (!disableVisualFilters && tx * tx + ty * ty < 1.44 * physFloor * physFloor && m > 3) {
         const iPrev2 = i > 1 ? i - 2 : 0;
         const iNext2 = i < m - 2 ? i + 2 : m - 1;
         const tx2 = _pSpineX[iNext2] - _pSpineX[iPrev2];
@@ -535,7 +561,7 @@ function _computePContour(m, minWidthFloor = 0.8, joinDirX = 0, joinDirY = 0, ou
 
     // Micro-irregolarità organica asimmetrica sui due bordi (deterministica su (sx, sy)):
     // spezza la rettilineità vettoriale sull'inviluppo più esterno prima di collassare eventuali anelli.
-    const toothAmp = Math.min(0.14, 0.08 + Math.min(0.06, _pSpineT[i] * 0.06));
+    const toothAmp = disableVisualFilters ? 0 : Math.min(0.14, 0.08 + Math.min(0.06, _pSpineT[i] * 0.06));
     const hwL = hw * (1 + _paperEdgeTooth(sx, sy, 0.7) * toothAmp);
     const hwR = hw * (1 + _paperEdgeTooth(sx, sy, 4.1) * toothAmp);
 
@@ -545,12 +571,13 @@ function _computePContour(m, minWidthFloor = 0.8, joinDirX = 0, joinDirY = 0, ou
     _pRightY[i] = sy - ny * hwR;
   }
 
-  if (m >= 4) {
-    const maxLoopSpan = Math.max(6.0, maxHw * 3.0);
-    const maxMinorSpan = Math.max(4.5, maxHw * 2.2);
-    const maxMajorSpan = Math.max(12.0, maxHw * 5.0);
-    _collapseLocalPContourLoops(_pLeftX, _pLeftY, m, maxLoopSpan, maxMinorSpan, maxMajorSpan);
-    _collapseLocalPContourLoops(_pRightX, _pRightY, m, maxLoopSpan, maxMinorSpan, maxMajorSpan);
+  if (!disableVisualFilters && m >= 4) {
+    const maxLoopSpan = Math.max(1.8 * physFloor, maxHw * 2.4);
+    const maxMinorSpan = Math.max(1.4 * physFloor, maxHw * 1.8);
+    const maxMajorSpan = Math.max(2.6 * physFloor, maxHw * 3.5);
+    const maxLoopArc = Math.max(2.8 * physFloor, maxHw * 4.8);
+    _collapseLocalPContourLoops(_pLeftX, _pLeftY, m, maxLoopSpan, maxMinorSpan, maxMajorSpan, maxLoopArc);
+    _collapseLocalPContourLoops(_pRightX, _pRightY, m, maxLoopSpan, maxMinorSpan, maxMajorSpan, maxLoopArc);
   }
 }
 
@@ -1010,7 +1037,8 @@ function _fillPressureModulatedPencilRibbon(
   roundEnd = true,
   maxLevels = 6,
   joinDirX = 0,
-  joinDirY = 0
+  joinDirY = 0,
+  contourCfg = null
 ) {
   if (m === 0) return;
 
@@ -1046,7 +1074,7 @@ function _fillPressureModulatedPencilRibbon(
     return;
   }
 
-  _computePContour(m, minWidthFloor, joinDirX, joinDirY, GRAPHITE_SKIRT_OUTSET);
+  _computePContour(m, minWidthFloor, joinDirX, joinDirY, GRAPHITE_SKIRT_OUTSET, contourCfg);
 
   if (!cumulativeOverlap) {
     _fillPressureModulatedPencilRibbonRange(
@@ -1131,7 +1159,13 @@ function _buildPencilSpineSoA(pts, widths, fromIdx, toIdx, smoothness, opts = nu
   const startAt = Math.max(1, fromIdx);
   let lastSegUsedQuad = false;
   const cs = (opts && Number.isFinite(opts.captureScale) && opts.captureScale > 0) ? opts.captureScale : 1.0;
-  const spineMinDist = 0.28 / (cs > 1.0 ? cs : 1.0);
+  const disableVisualFilters = Boolean(opts && opts.disableVisualFilters);
+  const relPhys = resolveRelativePhysicalDensity(
+    plat,
+    opts && opts.physicalDensityRatio != null ? opts.physicalDensityRatio : null
+  );
+  const physFloor = relPhys / (cs > 1.0 ? cs : 1.0);
+  const spineMinDist = disableVisualFilters ? 0 : (0.28 * physFloor);
   const spineMinDistSq = spineMinDist * spineMinDist;
   for (let i = startAt; i <= toIdx; i++) {
     const p0 = pts[i >= 2 ? i - 2 : 0];
@@ -1144,7 +1178,7 @@ function _buildPencilSpineSoA(pts, widths, fromIdx, toIdx, smoothness, opts = nu
     const t1Norm = (!p1.tiltX && !p1.tiltY) ? 0 : computeTiltNorm(p1);
     const t2Norm = (!p2.tiltX && !p2.tiltY) ? 0 : computeTiltNorm(p2);
     const segLen = fastHypot(p2.x - p1.x, p2.y - p1.y);
-    let steps = computePlatformSegmentSteps(segLen, smoothness, plat, caps, opts);
+    let steps = disableVisualFilters ? 1 : computePlatformSegmentSteps(segLen, smoothness, plat, caps, opts);
     if (_pSpineLen === 0) {
       _pushPSpine(p1.x, p1.y, w1, pr1, t1Norm, 0);
     }
@@ -1152,7 +1186,7 @@ function _buildPencilSpineSoA(pts, widths, fromIdx, toIdx, smoothness, opts = nu
       lastSegUsedQuad = false;
       // Micro-campionatura regolare sui segmenti dritti per esprimere la grana dei bordi
       // senza intaccare i segmenti minuscoli o il path LOD a bassa risoluzione.
-      if (!isLowDprLod && segLen > 3.2) {
+      if (!disableVisualFilters && !isLowDprLod && segLen > 3.2) {
         const subSteps = Math.min(24, Math.ceil(segLen / 2.4));
         for (let s = 1; s < subSteps; s++) {
           const f = s / subSteps;
@@ -1170,8 +1204,8 @@ function _buildPencilSpineSoA(pts, widths, fromIdx, toIdx, smoothness, opts = nu
       continue;
     }
     const segOpts = (i === startAt && startAt > 1 && opts && opts.curveInterpolation === 'quadratic')
-      ? { ...opts, quadStartAtVertex: true }
-      : opts;
+      ? { ...opts, platform: plat, quadStartAtVertex: true }
+      : (opts && opts.platform ? opts : { ...(opts || {}), platform: plat });
     prepareSegmentCurve(_pencilSegCurve, p0, p1, p2, p3, segLen, smoothness, segOpts);
     lastSegUsedQuad = Boolean(!_pencilSegCurve.linear && _pencilSegCurve.isQuad);
     if (!isLowDprLod && segLen > 3.2 && steps * 2.6 < segLen) {
@@ -1208,7 +1242,9 @@ function _buildPencilSpineSoA(pts, widths, fromIdx, toIdx, smoothness, opts = nu
       }
     }
   }
-  _pSpineLen = _sanitizePSpineMicroBacktracks(_pSpineLen, 1.55 / (cs > 1.0 ? cs : 1.0));
+  if (!disableVisualFilters) {
+    _pSpineLen = _sanitizePSpineMicroBacktracks(_pSpineLen, 1.55 * physFloor);
+  }
   return _pSpineLen;
 }
 
@@ -1236,6 +1272,9 @@ export function renderPencilIncrementalSegment(ctx, stroke, pts, batchWidths, fi
       joinDirY = j1.y - j0.y;
     }
   }
+  const cs = (opts && Number.isFinite(opts.captureScale) && opts.captureScale > 0) ? opts.captureScale : 1.0;
+  const plat = opts?.platformFamily || state.platform?.family;
+  const relPhys = resolveRelativePhysicalDensity(plat, opts?.physicalDensityRatio ?? null);
   _fillPressureModulatedPencilRibbon(
     ctx,
     m,
@@ -1249,7 +1288,12 @@ export function renderPencilIncrementalSegment(ctx, stroke, pts, batchWidths, fi
     !liveSegment,
     liveSegment ? 3 : 6,
     joinDirX,
-    joinDirY
+    joinDirY,
+    {
+      relPhys,
+      cs,
+      disableVisualFilters: Boolean(opts && opts.disableVisualFilters)
+    }
   );
 }
 
@@ -1271,6 +1315,9 @@ export function renderPencilGraphiteStroke(ctx, stroke, pts, widths, smoothness,
   const cumulativeOverlap = Boolean((opts && opts.cumulativeOverlap !== undefined) ? opts.cumulativeOverlap : stroke?.cumulativeOverlap);
   const effectiveCumul = (isLowDprLod || liveSegment) ? false : cumulativeOverlap;
   const maxLevels = isLowDprLod ? 2 : (liveSegment ? 3 : 6);
+  const cs = (opts && Number.isFinite(opts.captureScale) && opts.captureScale > 0) ? opts.captureScale : 1.0;
+  const plat = opts?.platformFamily || state.platform?.family;
+  const relPhys = resolveRelativePhysicalDensity(plat, opts?.physicalDensityRatio ?? null);
   _fillPressureModulatedPencilRibbon(
     ctx,
     m,
@@ -1282,7 +1329,14 @@ export function renderPencilGraphiteStroke(ctx, stroke, pts, widths, smoothness,
     effectiveCumul,
     normClip,
     !liveSegment,
-    maxLevels
+    maxLevels,
+    0,
+    0,
+    {
+      relPhys,
+      cs,
+      disableVisualFilters: Boolean(opts && opts.disableVisualFilters)
+    }
   );
   ctx.restore();
 }

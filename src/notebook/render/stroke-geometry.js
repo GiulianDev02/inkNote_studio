@@ -5,7 +5,11 @@
  * per tratti (strokes), selezione lazo e hit-testing broad-phase.
  */
 
-import { getDeviceProfile, getAdaptiveSegmentSteps } from '../platform/profiles/index.js';
+import {
+  getDeviceProfile,
+  getAdaptiveSegmentSteps,
+  resolveRelativePhysicalDensity
+} from '../platform/profiles/index.js';
 import { setNonEnumerable } from '../../shared/core/helpers.js';
 
 export { setNonEnumerable };
@@ -367,8 +371,15 @@ export function normalizeCurveTension(tension) {
  *   - mantiene supporto al flag globale legacy `enableSplineCurves === false` quando lo stroke non ha un metodo proprio.
  */
 export function resolveStrokeCurveOpts(stroke, pipeCfg = null, opts = null) {
+  const disableVisualFilters = Boolean(
+    (opts && opts.disableVisualFilters !== undefined)
+      ? opts.disableVisualFilters
+      : (pipeCfg && pipeCfg.disableVisualFilters)
+  );
   let mode;
-  if (opts && opts.curveInterpolation != null) {
+  if (disableVisualFilters) {
+    mode = 'linear';
+  } else if (opts && opts.curveInterpolation != null) {
     mode = normalizeCurveInterpolation(opts.curveInterpolation);
   } else if (opts && opts.enableSplineCurves === false && !(stroke && stroke.curveInterpolation != null)) {
     mode = 'linear';
@@ -389,12 +400,18 @@ export function resolveStrokeCurveOpts(stroke, pipeCfg = null, opts = null) {
     ? opts.captureScale
     : ((stroke && Number.isFinite(stroke.captureScale) && stroke.captureScale > 0) ? stroke.captureScale : 1.0);
 
+  const physicalDensityRatio = (opts && opts.physicalDensityRatio != null)
+    ? opts.physicalDensityRatio
+    : null;
+
   return {
     disableZeroSparseCurve: Boolean(stroke && stroke.isShape),
     enableSplineCurves: mode !== 'linear',
     curveInterpolation: mode,
     curveTension,
-    captureScale
+    captureScale,
+    physicalDensityRatio,
+    disableVisualFilters
   };
 }
 
@@ -556,6 +573,10 @@ export function prepareSegmentCurve(out, p0, p1, p2, p3, segLen, smoothness, opt
     ? opts.captureScale
     : 1.0;
   const csLeg = cs > 1.0 ? cs : 1.0;
+  const relPhys = resolveRelativePhysicalDensity(
+    (opts && (opts.platform || opts.platformFamily)) || 'desktop',
+    opts && opts.physicalDensityRatio != null ? opts.physicalDensityRatio : null
+  );
 
   let w1 = w;
   let w2 = w;
@@ -575,20 +596,20 @@ export function prepareSegmentCurve(out, p0, p1, p2, p3, segLen, smoothness, opt
           const u = (cos1 - 0.35) / 0.37;
           cornerFactor1 = u * u * (3 - 2 * u);
         }
-      } else if (cos1 < 0.45) {
-        const u = (cos1 - 0.15) / 0.30;
+      } else if (cos1 < 0.42) {
+        const u = (cos1 - 0.15) / 0.27;
         cornerFactor1 = u * u * (3 - 2 * u);
       }
 
       if (cornerFactor1 < 1) {
         let legScale1;
         if (s <= 0.005) {
-          const smoothLegScale1 = Math.min(1, Math.max(0, (minLeg1 - 4.5) / 4.0));
-          const sharpLegScale1 = cos1 <= 0.20 ? Math.min(1, Math.max(0.45, minLeg1 / 2.2)) : 0;
+          const smoothLegScale1 = Math.min(1, Math.max(0, (minLeg1 - 4.5 * relPhys) / (4.0 * relPhys)));
+          const sharpLegScale1 = cos1 <= 0.20 ? Math.min(1, Math.max(0.45, minLeg1 / (2.2 * relPhys))) : 0;
           legScale1 = smoothLegScale1 > sharpLegScale1 ? smoothLegScale1 : sharpLegScale1;
         } else {
-          // Protezione su micro-gomiti / angoli ravvicinati (<= 8.5px su schermo) a qualsiasi smoothing
-          legScale1 = Math.max(0, Math.min(1, (8.5 - minLeg1) / 5.5));
+          // Protezione su micro-gomiti ravvicinati (<= 5.2 mm*px fisici) senza appiattire le curve 60Hz
+          legScale1 = Math.max(0, Math.min(1, (5.2 * relPhys - minLeg1) / (3.2 * relPhys)));
         }
         if (legScale1 > 1e-4) {
           w1 *= 1 - legScale1 * (1 - cornerFactor1);
@@ -612,19 +633,19 @@ export function prepareSegmentCurve(out, p0, p1, p2, p3, segLen, smoothness, opt
           const u = (cos2 - 0.35) / 0.37;
           cornerFactor2 = u * u * (3 - 2 * u);
         }
-      } else if (cos2 < 0.45) {
-        const u = (cos2 - 0.15) / 0.30;
+      } else if (cos2 < 0.42) {
+        const u = (cos2 - 0.15) / 0.27;
         cornerFactor2 = u * u * (3 - 2 * u);
       }
 
       if (cornerFactor2 < 1) {
         let legScale2;
         if (s <= 0.005) {
-          const smoothLegScale2 = Math.min(1, Math.max(0, (minLeg2 - 4.5) / 4.0));
-          const sharpLegScale2 = cos2 <= 0.20 ? Math.min(1, Math.max(0.45, minLeg2 / 2.2)) : 0;
+          const smoothLegScale2 = Math.min(1, Math.max(0, (minLeg2 - 4.5 * relPhys) / (4.0 * relPhys)));
+          const sharpLegScale2 = cos2 <= 0.20 ? Math.min(1, Math.max(0.45, minLeg2 / (2.2 * relPhys))) : 0;
           legScale2 = smoothLegScale2 > sharpLegScale2 ? smoothLegScale2 : sharpLegScale2;
         } else {
-          legScale2 = Math.max(0, Math.min(1, (8.5 - minLeg2) / 5.5));
+          legScale2 = Math.max(0, Math.min(1, (5.2 * relPhys - minLeg2) / (3.2 * relPhys)));
         }
         if (legScale2 > 1e-4) {
           w2 *= 1 - legScale2 * (1 - cornerFactor2);
@@ -645,18 +666,18 @@ export function prepareSegmentCurve(out, p0, p1, p2, p3, segLen, smoothness, opt
   const segSq = segLen * segLen;
 
   if (mode === 'cardinal') {
-    // Cardinal spline normalizzata sul rapporto di corda con clamp monotono anti-occhiello.
+    // Cardinal spline normalizzata sul rapporto di corda (con guadagno elastico distinto da Catmull-Rom) e clamp monotono anti-occhiello.
     let m1x = dx;
     let m1y = dy;
     if (l01 > 1e-3) {
-      const factor1 = segLen / Math.max(1e-4, l01 + segLen);
+      const factor1 = (1.40 * segLen) / Math.max(1e-4, l01 + segLen);
       m1x = (p2.x - p0.x) * factor1;
       m1y = (p2.y - p0.y) * factor1;
     }
     let m2x = dx;
     let m2y = dy;
     if (l23 > 1e-3) {
-      const factor2 = segLen / Math.max(1e-4, segLen + l23);
+      const factor2 = (1.40 * segLen) / Math.max(1e-4, segLen + l23);
       m2x = (p3.x - p1.x) * factor2;
       m2y = (p3.y - p1.y) * factor2;
     }
@@ -680,7 +701,7 @@ export function prepareSegmentCurve(out, p0, p1, p2, p3, segLen, smoothness, opt
       m2y -= inv * dy;
     }
 
-    const maxMag = segLen * 0.95;
+    const maxMag = segLen * 1.15;
     const m1Len = Math.hypot(m1x, m1y);
     if (m1Len > maxMag) {
       const scale = maxMag / m1Len;
