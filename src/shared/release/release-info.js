@@ -2,16 +2,24 @@
 // NON modificare manualmente: viene rigenerato ad ogni `npm run build`.
 
 export const RELEASE_INFO = Object.freeze({
-  "version": "0.7.31",
-  "builtAt": "2026-12-15T19:53:59.577Z",
+  "version": "0.7.32",
+  "builtAt": "2026-12-15T20:32:44.353Z",
   "date": "2026-12-15",
   "currentNotes": [
-    "**Apertura dei quaderni, zoom e scorrimento molto più rapidi su smartphone Android**: ridotti sensibilmente i tempi di caricamento all'apertura e di messa a fuoco dopo lo zoom sui telefoni ad alta definizione, eliminando le sfocature prolungate e il lavoro ripetuto sui tratti già visibili, senza alcun impatto sulle prestazioni dei dispositivi Surface e Windows compatti.",
-    "**Passaggio fluido tra livelli di ingrandimento**: ingrandire o rimpicciolire rapidamente la pagina non annulla più i riquadri già quasi pronti e mantiene nitidi i dettagli già disegnati, rendendo la navigazione più reattiva anche nelle pagine ricche di appunti o disegni a matita."
+    "**Zoom e scorrimento subito nitidi su smartphone e tablet Android**: eliminato il ritardo prolungato di messa a fuoco dopo il pinch-to-zoom e lo scorrimento su telefoni e tablet Android ad alta definizione, mantenendo i tratti sempre ben definiti fin dalla vista a pagina intera e senza appesantire i tablet con schede video più compatte né cambiare le prestazioni su Surface.",
+    "**Passaggio immediato all'alta risoluzione appena fermi le dita**: al sollevamento delle dita dopo lo zoom, il foglio completa subito i dettagli visibili senza scartare i miglioramenti già elaborati durante il gesto e lascia in background il solo caricamento preventivo delle zone adiacenti."
   ],
-  "notesSourceVersion": "0.7.31",
+  "notesSourceVersion": "0.7.32",
   "hasExactChangelog": true,
   "releases": [
+    {
+      "version": "0.7.32",
+      "date": "2026-12-15",
+      "items": [
+        "**Zoom e scorrimento subito nitidi su smartphone e tablet Android**: eliminato il ritardo prolungato di messa a fuoco dopo il pinch-to-zoom e lo scorrimento su telefoni e tablet Android ad alta definizione, mantenendo i tratti sempre ben definiti fin dalla vista a pagina intera e senza appesantire i tablet con schede video più compatte né cambiare le prestazioni su Surface.",
+        "**Passaggio immediato all'alta risoluzione appena fermi le dita**: al sollevamento delle dita dopo lo zoom, il foglio completa subito i dettagli visibili senza scartare i miglioramenti già elaborati durante il gesto e lascia in background il solo caricamento preventivo delle zone adiacenti."
+      ]
+    },
     {
       "version": "0.7.31",
       "date": "2026-12-15",

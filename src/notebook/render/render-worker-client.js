@@ -609,11 +609,11 @@ async function _processTileJobBatch(job) {
     });
 
     // Su tile molto dense (o matita pesante) riduce il micro-batch per preemption rapida
-    // senza strozzare a 1 tile singolo su dispositivi balanced/high con pochi tratti a matita.
-    if (batchStrokes.length > 32 || batchPointsCount > 2800 || (batchHasPencil && batchPointsCount > 1200)) {
+    // evitando però di strozzare a 1 tile/IPC i tratti a matita leggeri su tier balanced/high.
+    if (batchStrokes.length > 64 || batchPointsCount > 5200 || (batchHasPencil && batchPointsCount > 3400)) {
       batchLimit = 1;
-    } else if (batchHasPencil && batchLimit > 2) {
-      batchLimit = 2;
+    } else if (batchHasPencil && batchLimit > 3) {
+      batchLimit = 3;
     }
   }
 
@@ -665,7 +665,7 @@ async function _processTileJobBatch(job) {
       return { done: true, applied: 0 };
     }
 
-    if (job.superseded || job.cancelGen !== _cancelGen) {
+    if (job.pruned || job.cancelGen !== _cancelGen) {
       _releaseResultBitmaps(results);
       return { cancelled: true, applied: 0 };
     }
@@ -701,10 +701,14 @@ async function _processTileJobBatch(job) {
     }
   }
   job._applied = (job._applied || 0) + applied;
-  if (installedEntries.length > 0 && job.onTileBatch && !job.superseded && job.cancelGen === _cancelGen) {
+  if (installedEntries.length > 0 && job.onTileBatch && !job.pruned && job.cancelGen === _cancelGen) {
     job.onTileBatch(page, installedEntries);
   }
-  return { done: job.cursor >= tiles.length, applied };
+  return {
+    cancelled: Boolean(job.superseded),
+    done: !job.superseded && job.cursor >= tiles.length,
+    applied
+  };
 }
 
 async function _processOverviewJob(job) {

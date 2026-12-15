@@ -87,8 +87,15 @@ export function computeAdaptiveTileDpr({
     )
   );
 
-  if (safeScale < 0.85) {
-    const factor = Math.max(0.42, Math.min(1, safeScale * 1.35));
+  if (safeDeviceDpr < 2.0) {
+    if (safeScale < 0.85) {
+      const factor = Math.max(0.42, Math.min(1, safeScale * 1.35));
+      const downscaled = Math.min(safeDeviceDpr, Math.max(0.5, safeDeviceDpr * factor));
+      return quantizeTileDpr(downscaled, effectiveMax);
+    }
+  } else if (safeScale < 0.92) {
+    const zoomSlope = safeDeviceDpr >= 2.5 ? 1.08 : 1.18;
+    const factor = Math.max(0.42, Math.min(1, safeScale * zoomSlope));
     const downscaled = Math.min(safeDeviceDpr, Math.max(0.5, safeDeviceDpr * factor));
     return quantizeTileDpr(downscaled, effectiveMax);
   }

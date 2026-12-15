@@ -140,6 +140,9 @@ let _wheelLastZoomTs = 0;
 
 function _syncViewportGestureFields() {
   viewport.isPanning = _gestureMachine.isPanningState;
+  viewport.isGestureSettling =
+    _gestureMachine.mode === 'reanchoring' ||
+    _gestureMachine.mode === 'pan-pending';
   viewport.isPinching = _gestureMachine.isPinchingState || _webkitGestureActive;
   viewport.panStart = { x: _gestureMachine.panStart.x, y: _gestureMachine.panStart.y };
   viewport.panStartTransform = {
@@ -1260,6 +1263,9 @@ export function setupViewportGestures() {
           });
           _syncViewportGestureFields();
           _resetVelocitySamples();
+          if (wasPinchCommitted) {
+            scheduleResolutionRefresh({ immediate: true });
+          }
         }
       } else {
         _gestureMachine.reset();

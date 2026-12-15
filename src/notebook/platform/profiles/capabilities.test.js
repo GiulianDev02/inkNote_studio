@@ -276,6 +276,20 @@ describe('platform capabilities: refresh tier, dynamic vs flat pressure, hover &
     assert.equal(resolveStartupDevicePerfTier({ hardwareConcurrency: 8, deviceMemory: 2, deviceDpr: 2.0 }), 'low');
     assert.equal(resolveStartupDevicePerfTier({ hardwareConcurrency: 8, deviceMemory: 8, deviceDpr: 1.0 }), 'high');
     assert.equal(resolveStartupDevicePerfTier({ hardwareConcurrency: 4, deviceMemory: 8, deviceDpr: 2.0 }), 'balanced');
+    // 8-core HiDPI Android phone/tablet reporting deviceMemory=4 must classify as 'high' (not 'balanced'),
+    // whereas low-RAM (<=3GB) or 4-core/4GB Android tablets remain 'low' and Surface Go 1 remains 'low'.
+    assert.equal(resolveStartupDevicePerfTier({
+      family: 'android', hardwareConcurrency: 8, deviceMemory: 4, deviceDpr: 3.0
+    }), 'high');
+    assert.equal(resolveStartupDevicePerfTier({
+      family: 'android', hardwareConcurrency: 8, deviceMemory: 4, deviceDpr: 2.0
+    }), 'high');
+    assert.equal(resolveStartupDevicePerfTier({
+      family: 'android', hardwareConcurrency: 8, deviceMemory: 3, deviceDpr: 2.0
+    }), 'low');
+    assert.equal(resolveStartupDevicePerfTier({
+      family: 'desktop', hardwareConcurrency: 4, deviceMemory: 4, deviceDpr: 1.5
+    }), 'low');
 
     const fixedTracker = createPenCapabilityTracker({ perfTier: 'balanced' });
     fixedTracker.recordFrameInterval(32);
@@ -319,12 +333,14 @@ describe('platform capabilities: refresh tier, dynamic vs flat pressure, hover &
       isAndroid: true,
       isPhone: false
     });
-    assert.equal(androidPhoneHigh.maxTileDpr, 3.0);
+    assert.equal(androidPhoneHigh.maxTileDpr, 3.5);
     assert.equal(androidPhoneHigh.viewportMaxPixels, 2_600_000);
     assert.equal(androidPhoneHigh.prewarmAdjacentPages, false);
-    assert.deepEqual(androidPhoneHigh.tileBudget, { maxEntries: 220, maxPixels: 24_000_000 });
+    assert.deepEqual(androidPhoneHigh.tileBudget, { maxEntries: 260, maxPixels: 30_000_000 });
     assert.equal(androidTabletHigh.maxTileDpr, 3.5);
     assert.equal(androidTabletHigh.viewportMaxPixels, 3_600_000);
+    assert.deepEqual(androidTabletHigh.tileBudget, { maxEntries: 260, maxPixels: 30_000_000 });
   });
 });
+
 

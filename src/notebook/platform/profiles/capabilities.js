@@ -97,7 +97,10 @@ export function classifyDevicePerfTier({
     if ((cores !== null && cores <= 2) || (mem !== null && mem <= 3)) {
       return 'low';
     }
-    if (cores !== null && cores >= 8 && (mem === null || mem >= 8)) {
+    if (
+      (cores !== null && cores >= 8 && (mem === null || mem >= 8)) ||
+      (family === 'android' && dpr >= 2 && cores !== null && cores >= 8 && (mem === null || mem >= 4))
+    ) {
       return 'high';
     }
     return 'balanced';
@@ -117,7 +120,8 @@ export function classifyDevicePerfTier({
   if (
     (cores !== null && cores >= 8 && (mem === null || mem >= 8)) ||
     (cores !== null && cores >= 6 && mem !== null && mem >= 8) ||
-    (family === 'ios' && dpr >= 2 && (cores === null || cores >= 6))
+    (family === 'ios' && dpr >= 2 && (cores === null || cores >= 6)) ||
+    (family === 'android' && dpr >= 2 && cores !== null && cores >= 8 && (mem === null || mem >= 4))
   ) {
     return 'high';
   }
@@ -181,12 +185,12 @@ export function getTierPipelineConfig({
       tileBudget: isIOS
         ? { maxEntries: 260, maxPixels: 32_000_000 }
         : (isAndroid
-            ? { maxEntries: 220, maxPixels: 24_000_000 }
+            ? { maxEntries: 260, maxPixels: 30_000_000 }
             : { maxEntries: 380, maxPixels: 48_000_000 }),
       viewportMaxPixels: isIOS
         ? 4_200_000
         : (isAndroid ? (isPhone ? 2_600_000 : 3_600_000) : 5_000_000),
-      maxTileDpr: isAndroid ? (isPhone ? 3.0 : 3.5) : 4.5,
+      maxTileDpr: isAndroid ? 3.5 : 4.5,
       prewarmAdjacentPages: !isAndroid
     };
   }
@@ -198,7 +202,7 @@ export function getTierPipelineConfig({
     tileBudget: isIOS
       ? { maxEntries: 192, maxPixels: 24_000_000 }
       : (isAndroid
-          ? { maxEntries: 180, maxPixels: 20_000_000 }
+          ? { maxEntries: 200, maxPixels: 24_000_000 }
           : { maxEntries: 240, maxPixels: 32_000_000 }),
     viewportMaxPixels: isAndroid ? (isPhone ? 2_400_000 : 3_200_000) : 4_000_000,
     maxTileDpr: isAndroid && isPhone ? 3.0 : 3.5,

@@ -226,6 +226,7 @@ export function pruneTileJobs(queue, activeJob, predicate) {
   if (typeof predicate !== 'function') return callbacks;
   if (activeJob && !activeJob.superseded && !predicate(activeJob)) {
     activeJob.superseded = true;
+    activeJob.pruned = true;
     if (typeof activeJob.onComplete === 'function') {
       callbacks.push({ fn: activeJob.onComplete, page: activeJob.page, applied: activeJob._applied || 0 });
       activeJob.onComplete = null;

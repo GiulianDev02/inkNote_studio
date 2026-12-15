@@ -316,6 +316,8 @@ export const viewport = {
   /** @type {boolean} */
   isPanning: false,
   /** @type {boolean} */
+  isGestureSettling: false,
+  /** @type {boolean} */
   isPinching: false,
   /** @type {boolean} */
   isMomentum: false,

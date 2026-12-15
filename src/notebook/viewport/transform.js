@@ -9,6 +9,7 @@ import { computeHorizontalBounds } from './viewport-bounds.js';
 import { computeFitWidthScale, computePinchTranslation } from './zoom-snap.js';
 import { viewportCompositor } from '../editor/viewport-compositor.js';
 import { invalidatePageLayoutCache } from '../editor/page-layout-geometry.js';
+import { getStartupDevicePerfTier } from '../platform/profiles/index.js';
 
 let _viewportChangeHandler = null;
 export function setViewportChangeHandler(fn) { _viewportChangeHandler = fn; }
@@ -217,17 +218,21 @@ export function applyTransform(animate = false, opts = {}) {
   }
   const isMoving = Boolean(
     viewport.isPinching ||
-    viewport.isPanning ||
+    (viewport.isPanning && !viewport.isGestureSettling) ||
     viewport.isMomentum ||
     viewport.isWheelScrolling
   );
+  const perfTier = getStartupDevicePerfTier();
+  const skipWorkerDuringMove = perfTier === 'low'
+    ? isMoving
+    : Boolean(viewport.isMomentum || viewport.isWheelScrolling);
   const deferCompositor = Boolean(
     opts?.deferCompositor ||
     (!animate && isMoving)
   );
   if (deferCompositor) {
     viewportCompositor.scheduleRender({
-      skipWorkerSchedule: isMoving
+      skipWorkerSchedule: skipWorkerDuringMove
     });
   } else {
     viewportCompositor.renderNow();

@@ -100,6 +100,14 @@ describe('tile-math', () => {
     const zoomOut = computeAdaptiveTileDpr({ scale: 0.5, deviceDpr: 1.0, perfTier: 'balanced' });
     assert.equal(zoomOut, 0.75);
 
+    const surfaceGoFitWidth = computeAdaptiveTileDpr({ scale: 0.5, deviceDpr: 1.5, perfTier: 'low' });
+    assert.equal(surfaceGoFitWidth, 1.0);
+
+    const s24FitWidth = computeAdaptiveTileDpr({ scale: 0.48, deviceDpr: 3.0, perfTier: 'high' });
+    assert.equal(s24FitWidth, 1.5);
+    const s24MidZoom = computeAdaptiveTileDpr({ scale: 0.75, deviceDpr: 3.0, perfTier: 'high' });
+    assert.equal(s24MidZoom, 2.5);
+
     assert.equal(isTileDprCompatible(1.5, 1.5), true);
     assert.equal(isTileDprCompatible(2.0, 1.5, { allowHigher: true }), true);
     assert.equal(isTileDprCompatible(1.0, 1.5, { allowHigher: true }), false);
@@ -562,8 +570,8 @@ describe('tile-cache & tile-renderer', () => {
     assert.deepEqual(getTileCacheBudget('balanced', true), { maxEntries: 192, maxPixels: 24_000_000 });
     assert.deepEqual(getTileCacheBudget('high', true), { maxEntries: 260, maxPixels: 32_000_000 });
     assert.deepEqual(getTileCacheBudget('low', false, true), { maxEntries: 120, maxPixels: 16_000_000 });
-    assert.deepEqual(getTileCacheBudget('balanced', false, true), { maxEntries: 180, maxPixels: 20_000_000 });
-    assert.deepEqual(getTileCacheBudget('high', false, true), { maxEntries: 220, maxPixels: 24_000_000 });
+    assert.deepEqual(getTileCacheBudget('balanced', false, true), { maxEntries: 200, maxPixels: 24_000_000 });
+    assert.deepEqual(getTileCacheBudget('high', false, true), { maxEntries: 260, maxPixels: 30_000_000 });
 
     const pageData = { pageId: 'ios-budget-page', strokes: [makeStroke(10, 10, 40, 40)] };
     const metaBefore = ensurePageTileMeta(pageData);

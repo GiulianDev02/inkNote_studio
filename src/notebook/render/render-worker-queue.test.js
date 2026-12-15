@@ -143,6 +143,7 @@ describe('render/render-worker-queue: priority ordering and race-free active job
 
     const chainedOv = supersedeJobsForKind(queue, activeOverview, pageA, 'overview');
     assert.equal(activeOverview.superseded, true);
+    assert.equal(Boolean(activeOverview.pruned), false);
     assert.deepEqual(queue.map((j) => j.id), ['qB-ov', 'qA-tile']);
     mergeTileJobCompletions(chainedOv, null)(pageA, 1);
     assert.deepEqual(events, ['ov-active:A', 'ov-q:A']);
@@ -157,6 +158,7 @@ describe('render/render-worker-queue: priority ordering and race-free active job
     };
     const pruned = pruneTileJobs(queue, activeTileB, (job) => job.page === pageA);
     assert.equal(activeTileB.superseded, true);
+    assert.equal(activeTileB.pruned, true);
     assert.deepEqual(queue.map((j) => j.id), ['qA-tile']);
     assert.equal(pruned.length, 2);
     for (const cb of pruned) cb.fn(cb.page, cb.applied);

@@ -1,5 +1,9 @@
 # InkNote Studio — Changelog
 
+## v0.7.32 — 2026-12-15
+- **Zoom e scorrimento subito nitidi su smartphone e tablet Android**: eliminato il ritardo prolungato di messa a fuoco dopo il pinch-to-zoom e lo scorrimento su telefoni e tablet Android ad alta definizione, mantenendo i tratti sempre ben definiti fin dalla vista a pagina intera e senza appesantire i tablet con schede video più compatte né cambiare le prestazioni su Surface.
+- **Passaggio immediato all'alta risoluzione appena fermi le dita**: al sollevamento delle dita dopo lo zoom, il foglio completa subito i dettagli visibili senza scartare i miglioramenti già elaborati durante il gesto e lascia in background il solo caricamento preventivo delle zone adiacenti.
+
 ## v0.7.31 — 2026-12-15
 - **Apertura dei quaderni, zoom e scorrimento molto più rapidi su smartphone Android**: ridotti sensibilmente i tempi di caricamento all'apertura e di messa a fuoco dopo lo zoom sui telefoni ad alta definizione, eliminando le sfocature prolungate e il lavoro ripetuto sui tratti già visibili, senza alcun impatto sulle prestazioni dei dispositivi Surface e Windows compatti.
 - **Passaggio fluido tra livelli di ingrandimento**: ingrandire o rimpicciolire rapidamente la pagina non annulla più i riquadri già quasi pronti e mantiene nitidi i dettagli già disegnati, rendendo la navigazione più reattiva anche nelle pagine ricche di appunti o disegni a matita.

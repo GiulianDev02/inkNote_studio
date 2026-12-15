@@ -21,9 +21,9 @@ export function computeViewportBackingDpr({
   if (perfTier === 'low') {
     tierMaxDpr = isIOS ? 1.25 : (isAndroid ? 1.35 : 1.5);
   } else if (perfTier === 'high') {
-    tierMaxDpr = isIOS ? 2.0 : (isAndroid ? 2.0 : 2.5);
+    tierMaxDpr = isIOS ? 2.0 : (isAndroid ? 2.5 : 2.5);
   } else {
-    tierMaxDpr = isIOS ? 1.5 : (isAndroid ? 1.75 : 2.0);
+    tierMaxDpr = isIOS ? 1.5 : (isAndroid ? 2.0 : 2.0);
   }
 
   let dpr = Math.min(safeDeviceDpr, tierMaxDpr);
@@ -79,7 +79,11 @@ export function computeVisiblePageSubRect(pageRect, vpRect, pageWidth = 794, pag
   };
 }
 
-export function shouldScheduleCompositorWorkerJob(trackerMap, page, { pageRev, inkDark, tileTargetDpr, jobGen }) {
+export function shouldScheduleCompositorWorkerJob(
+  trackerMap,
+  page,
+  { pageRev, inkDark, tileTargetDpr, jobGen, isMoving = false }
+) {
   if (!trackerMap || !page) return false;
   const prev = trackerMap.get(page);
   if (
@@ -87,15 +91,20 @@ export function shouldScheduleCompositorWorkerJob(trackerMap, page, { pageRev, i
     prev.pageRev === pageRev &&
     prev.inkDark === !!inkDark &&
     prev.tileTargetDpr === tileTargetDpr &&
-    prev.jobGen === jobGen
+    prev.jobGen === jobGen &&
+    !(prev.isMoving && !isMoving)
   ) {
+    if (isMoving && !prev.isMoving) {
+      prev.isMoving = true;
+    }
     return false;
   }
   trackerMap.set(page, {
     pageRev,
     inkDark: !!inkDark,
     tileTargetDpr,
-    jobGen
+    jobGen,
+    isMoving: !!isMoving
   });
   return true;
 }
@@ -164,10 +173,16 @@ export function shouldRetainSyncTransientPage({
  * anziché 20 tessere `lod0` per ogni pagina visibile.
  */
 export function isOverviewZoomMode({ scale = 1, tileTargetDpr = 1 } = {}) {
-  return Boolean(
-    (Number.isFinite(scale) && scale < 0.70) ||
-    (Number.isFinite(tileTargetDpr) && tileTargetDpr <= 0.625)
-  );
+  if (Number.isFinite(tileTargetDpr) && tileTargetDpr <= 0.625) {
+    return true;
+  }
+  if (Number.isFinite(scale) && scale < 0.70) {
+    if (scale >= 0.38 && Number.isFinite(tileTargetDpr) && tileTargetDpr >= 1.35) {
+      return false;
+    }
+    return true;
+  }
+  return false;
 }
 
 /**

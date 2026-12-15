@@ -76,17 +76,15 @@ import {
   shouldDrawPendingTileFillInPass
 } from './viewport-compositor-helpers.js';
 
-const COMPOSITOR_BATCH_DEBOUNCE_MS = 16;
-
 class ViewportCompositor {
   constructor() {
     this._raf = null;
-    this._batchTimer = null;
     this._transitionRaf = null;
     this._transitionEndAt = 0;
     this._jobGen = 1;
     this._scheduledJobs = new WeakMap();
     this._scheduledJobKeys = new WeakMap();
+    this._scheduledPrefetchJobs = new WeakMap();
     this._scheduledOverviewJobs = new WeakMap();
     this._pendingOverlayStrokes = new WeakMap();
     this._pendingSyncTransientPages = new Set();
@@ -181,10 +179,6 @@ class ViewportCompositor {
       cancelAnimationFrame(this._raf);
       this._raf = null;
     }
-    if (this._batchTimer !== null) {
-      clearTimeout(this._batchTimer);
-      this._batchTimer = null;
-    }
     if (this._workerDebounceTimer !== null) {
       clearTimeout(this._workerDebounceTimer);
       this._workerDebounceTimer = null;
@@ -231,6 +225,7 @@ class ViewportCompositor {
     this._jobGen++;
     this._scheduledJobs = new WeakMap();
     this._scheduledJobKeys = new WeakMap();
+    this._scheduledPrefetchJobs = new WeakMap();
     this._scheduledOverviewJobs = new WeakMap();
     this._pendingOverlayStrokes = new WeakMap();
     this._pendingSyncTransientPages.clear();
@@ -257,7 +252,17 @@ class ViewportCompositor {
     this._jobGen++;
     this._scheduledJobs = new WeakMap();
     this._scheduledJobKeys = new WeakMap();
+    this._scheduledPrefetchJobs = new WeakMap();
     this._scheduledOverviewJobs = new WeakMap();
+  }
+
+  _isViewportMoving() {
+    return Boolean(
+      viewport?.isPinching ||
+      (viewport?.isPanning && !viewport?.isGestureSettling) ||
+      viewport?.isMomentum ||
+      viewport?.isWheelScrolling
+    );
   }
 
   _resolveCompositorPipeline() {
@@ -372,12 +377,45 @@ class ViewportCompositor {
     return true;
   }
 
-  scheduleBatchRender(delayMs = COMPOSITOR_BATCH_DEBOUNCE_MS) {
-    if (this._batchTimer !== null) return;
-    this._batchTimer = setTimeout(() => {
-      this._batchTimer = null;
-      this.scheduleRender();
-    }, delayMs);
+  scheduleBatchRender() {
+    this.scheduleRender();
+  }
+
+  _schedulePrefetchRingForPage({
+    page,
+    vis,
+    tileTargetDpr,
+    inkDark
+  }) {
+    if (!page || !vis || !isTileWorkerAvailable() || state.isDrawing || this._isViewportMoving()) {
+      return false;
+    }
+    const meta = ensurePageTileMeta(page);
+    const pageRev = meta ? meta.pageRev : 0;
+    const jobGen = `${this._jobGen}:${getPrewarmCancelGen()}`;
+    const shouldSchedule = shouldScheduleCompositorWorkerJob(this._scheduledPrefetchJobs, page, {
+      pageRev,
+      inkDark,
+      tileTargetDpr,
+      jobGen,
+      isMoving: false
+    });
+    if (!shouldSchedule) return false;
+
+    schedulePageTilesInWorker(page, {
+      targetDpr: tileTargetDpr,
+      visibleRect: vis,
+      includePrefetchRing: true,
+      inkDark,
+      delayMs: 60,
+      priority: 'low',
+      onComplete: (_donePage, applied = 0) => {
+        if (applied > 0 && this._needsProgressiveBatchRedraw) {
+          this.scheduleRender();
+        }
+      }
+    });
+    return true;
   }
 
   _scheduleWorkerForVisiblePage({
@@ -399,7 +437,8 @@ class ViewportCompositor {
       pageRev,
       inkDark,
       tileTargetDpr,
-      jobGen
+      jobGen,
+      isMoving
     });
     const prevKeys = metaChanged ? null : this._scheduledJobKeys.get(page);
     const hasNewUncovered = hasUncoveredTileKeys(prevKeys, missingWorkerKeys);
@@ -413,12 +452,13 @@ class ViewportCompositor {
     }
     this._scheduledJobKeys.set(page, mergedKeys);
 
+    const delayMs = viewport?.isPinching ? 75 : (isMoving ? 16 : 0);
     schedulePageTilesInWorker(page, {
       targetDpr: tileTargetDpr,
       visibleRect: vis,
-      includePrefetchRing: !isMoving,
+      includePrefetchRing: false,
       inkDark,
-      delayMs: isMoving ? 90 : 0,
+      delayMs,
       priority: pageIndex === state.activePageIndex ? 'high' : 'normal',
       onTileBatch: () => {
         if (this._needsProgressiveBatchRedraw) {
@@ -426,13 +466,17 @@ class ViewportCompositor {
         }
       },
       onComplete: (_donePage, applied = 0) => {
-        if (this._batchTimer !== null) {
-          clearTimeout(this._batchTimer);
-          this._batchTimer = null;
-        }
         const clearedTileFill = this._clearPendingTileFillStrokes(page);
         if (applied > 0 || clearedTileFill || this._needsProgressiveBatchRedraw || this._pendingSyncTransientPages.has(page)) {
           this.scheduleRender();
+        }
+        if (!this._isViewportMoving() && !state.isDrawing) {
+          this._schedulePrefetchRingForPage({
+            page,
+            vis,
+            tileTargetDpr,
+            inkDark
+          });
         }
       }
     });
@@ -492,6 +536,7 @@ class ViewportCompositor {
     for (let i = 0; i < pendingPages.length; i++) {
       this._scheduledJobs.delete(pendingPages[i]);
       this._scheduledJobKeys.delete(pendingPages[i]);
+      this._scheduledPrefetchJobs.delete(pendingPages[i]);
       this._scheduledOverviewJobs.delete(pendingPages[i]);
     }
 
@@ -506,12 +551,7 @@ class ViewportCompositor {
     if (pages.length === 0) return false;
 
     const { deviceDpr, perfTier, tierCfg, maxTileDpr } = this._resolveCompositorPipeline();
-    const isMoving = Boolean(
-      viewport?.isPinching ||
-      viewport?.isPanning ||
-      viewport?.isMomentum ||
-      viewport?.isWheelScrolling
-    );
+    const isMoving = this._isViewportMoving();
     const scale = viewport?.scale || 1;
     const inkDark = isPaperDark(state.isDarkMode, state.paperColor);
     const tileTargetDpr = computeAdaptiveTileDpr({
@@ -645,6 +685,7 @@ class ViewportCompositor {
       }
       this._scheduledJobs.delete(pageData);
       this._scheduledJobKeys.delete(pageData);
+      this._scheduledPrefetchJobs.delete(pageData);
       this._scheduledOverviewJobs.delete(pageData);
       if (allowSyncTransient) {
         this._pendingSyncTransientPages.add(pageData);
@@ -775,12 +816,10 @@ class ViewportCompositor {
       tierCfg,
       maxTileDpr
     } = this._resolveCompositorPipeline();
-    const isMoving = Boolean(
-      viewport?.isPinching ||
-      viewport?.isPanning ||
-      viewport?.isMomentum ||
-      viewport?.isWheelScrolling
-    );
+    const isMoving = this._isViewportMoving();
+    const movingMaxDpr = (isIOS || isAndroid)
+      ? (perfTier === 'low' ? 1.25 : 1.5)
+      : 1.25;
     const backingDpr = computeViewportBackingDpr({
       deviceDpr,
       perfTier,
@@ -789,7 +828,7 @@ class ViewportCompositor {
       vpWidth: vpRect.width,
       vpHeight: vpRect.height,
       maxPixels: tierCfg.viewportMaxPixels,
-      maxDprOverride: isMoving ? ((isIOS || isAndroid) ? 1.0 : 1.25) : null
+      maxDprOverride: isMoving ? movingMaxDpr : null
     });
 
     const pxW = Math.max(1, Math.round(vpRect.width * backingDpr));
@@ -1161,9 +1200,10 @@ class ViewportCompositor {
             page._activePendingFillTotalTiles = 0;
           }
 
-          if (!skipWorkerSchedule && !viewport?.isPinching && workerOk && !state.isDrawing && !hasUnbakedPending) {
+          const allowWorkerDuringPinch = !viewport?.isPinching || perfTier !== 'low';
+          if (!skipWorkerSchedule && allowWorkerDuringPinch && workerOk && !state.isDrawing && !hasUnbakedPending) {
             if (missingWorkerKeys.length > 0) {
-              if (isMoving && !overviewEntry && strokes.length > 24) {
+              if (isMoving && !viewport?.isPinching && !overviewEntry && strokes.length > 24) {
                 this._scheduleOverviewForVisiblePage({
                   page,
                   pageIndex: i,
@@ -1181,14 +1221,22 @@ class ViewportCompositor {
                 isMoving,
                 missingWorkerKeys
               });
-            } else if (!isMoving && strokes.length > 24 && shouldRenderPageOverviewInWorker(page, inkDark)) {
-              this._scheduleOverviewForVisiblePage({
+            } else if (!isMoving) {
+              this._schedulePrefetchRingForPage({
                 page,
-                pageIndex: i,
-                inkDark,
-                priority: 'low',
-                delayMs: 1200
+                vis,
+                tileTargetDpr,
+                inkDark
               });
+              if (strokes.length > 24 && shouldRenderPageOverviewInWorker(page, inkDark)) {
+                this._scheduleOverviewForVisiblePage({
+                  page,
+                  pageIndex: i,
+                  inkDark,
+                  priority: 'low',
+                  delayMs: 1200
+                });
+              }
             }
           }
 

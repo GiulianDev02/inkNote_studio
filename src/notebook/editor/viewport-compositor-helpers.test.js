@@ -69,7 +69,17 @@ describe('viewport-compositor-helpers', () => {
       vpHeight: 915,
       maxPixels: 2_600_000
     });
-    assert.equal(androidPhone, 2.0);
+    assert.equal(androidPhone, 2.5);
+
+    const androidTablet = computeViewportBackingDpr({
+      deviceDpr: 2.5,
+      perfTier: 'high',
+      isAndroid: true,
+      vpWidth: 800,
+      vpHeight: 1280,
+      maxPixels: 3_600_000
+    });
+    assert.ok(androidTablet < 2.0 && androidTablet >= 1.8, 'tablet backing DPR must stay bounded by viewportMaxPixels');
   });
 
   it('computes visible page sub-rect in logical A4 coordinates and skips offscreen pages', () => {
@@ -123,9 +133,31 @@ describe('viewport-compositor-helpers', () => {
         pageRev: 2,
         inkDark: false,
         tileTargetDpr: 1.5,
-        jobGen: '1:0:0:0'
+        jobGen: '1:0:0:0',
+        isMoving: true
       }),
       true
+    );
+    // Settling from moving -> stationary with identical metadata must reschedule immediately
+    assert.equal(
+      shouldScheduleCompositorWorkerJob(tracker, page, {
+        pageRev: 2,
+        inkDark: false,
+        tileTargetDpr: 1.5,
+        jobGen: '1:0:0:0',
+        isMoving: false
+      }),
+      true
+    );
+    assert.equal(
+      shouldScheduleCompositorWorkerJob(tracker, page, {
+        pageRev: 2,
+        inkDark: false,
+        tileTargetDpr: 1.5,
+        jobGen: '1:0:0:0',
+        isMoving: false
+      }),
+      false
     );
 
     const covered = new Set(['0:0', '1:0', '0:1']);
@@ -259,8 +291,10 @@ describe('viewport-compositor-helpers', () => {
     );
   });
 
-  it('detects overview zoom thresholds (< 70% or low tileTargetDpr) and enables overview fallback on scroll', () => {
+  it('detects overview zoom thresholds (< 70% on 1x/1.5x or low tileTargetDpr) while keeping HiDPI fit-width on sharp tiles', () => {
     assert.equal(isOverviewZoomMode({ scale: 0.69, tileTargetDpr: 1.0 }), true);
+    assert.equal(isOverviewZoomMode({ scale: 0.48, tileTargetDpr: 1.5 }), false);
+    assert.equal(isOverviewZoomMode({ scale: 0.35, tileTargetDpr: 1.5 }), true);
     assert.equal(isOverviewZoomMode({ scale: 0.70, tileTargetDpr: 1.0 }), false);
     assert.equal(isOverviewZoomMode({ scale: 0.85, tileTargetDpr: 0.625 }), true);
 
