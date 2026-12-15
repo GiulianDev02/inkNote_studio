@@ -555,6 +555,33 @@ export function mergeLocalCentroidPoint(target, incoming) {
 }
 
 /**
+ * Aggiorna solo pressione e tilt di `target` tramite media locale senza
+ * spostare le coordinate `(x, y)` né alterare `timeStamp`: usato quando un
+ * campione ridondante in inversione (`dot < 0`) o micro-rimbalzo va scartato
+ * spazialmente senza perdere il segnale dinamico della stilo.
+ */
+export function mergeLocalAttributesOnly(target, incoming) {
+  if (!target || !incoming) return target;
+  const count = Number.isFinite(target._attrClusterCount) && target._attrClusterCount >= 1
+    ? target._attrClusterCount
+    : (Number.isFinite(target._clusterCount) && target._clusterCount >= 1 ? target._clusterCount : 1);
+  const nextCount = count + 1;
+  const inv = 1 / nextCount;
+
+  if (!incoming._pressureFallback && target._pressureFallback) {
+    target.pressure = incoming.pressure;
+    target._pressureFallback = false;
+  } else if (Number.isFinite(incoming.pressure) && Number.isFinite(target.pressure)) {
+    target.pressure = (target.pressure * count + incoming.pressure) * inv;
+  }
+
+  target.tiltX = ((target.tiltX || 0) * count + (incoming.tiltX || 0)) * inv;
+  target.tiltY = ((target.tiltY || 0) * count + (incoming.tiltY || 0)) * inv;
+  target._attrClusterCount = nextCount;
+  return target;
+}
+
+/**
  * Adatta la risoluzione DPR del canvas di predizione:
  * mantiene `1` su schermi 1x / Android 60Hz, usa il DPR nativo (es. `1.5` su Surface Go 1,
  * fino a `2` su desktop HiDPI) quando usa il dirty-bbox O(1), e attiva `2` su iOS / 120Hz.

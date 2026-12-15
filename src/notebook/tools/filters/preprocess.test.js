@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 
 import {
   resolvePreprocessDedupThreshold,
+  resolvePreprocessReboundThreshold,
   preprocessInputBatch,
   applyLandingHookFix,
   copyRawAnchorPoint
@@ -147,5 +148,42 @@ describe('tools/filters/preprocess: Stage 2 dedup, zoom decoupling, centroid mer
     assert.equal(out.length, 2, 'sub-threshold backtrack must be dropped instead of pulling forward point backwards');
     assert.equal(out[0].x, 104, 'forward point must not shift backward toward microBacktrack');
     assert.equal(out[1].x, 108);
+  });
+
+  it('resolves rebound hysteresis only on profiles defining reboundHysteresisPx and drops 240Hz reversal spikes while preserving V corners', () => {
+    const iosRebound = resolvePreprocessReboundThreshold(iosProfile, null, { scale: 1.0, decoupleZoom: true, enableDedup: true });
+    assert.ok(iosRebound > 1.5);
+    assert.equal(resolvePreprocessReboundThreshold(iosProfile, null, { scale: 1.0, enableDedup: false }), 0);
+    assert.equal(resolvePreprocessReboundThreshold(desktopProfile, null, { scale: 1.0, enableDedup: true }), 0);
+
+    // 240Hz micro-spike back-and-forth along forward pen stroke must be popped cleanly
+    const spikeBatch = [
+      { x: 100, y: 100, pressure: 0.45, tiltX: 0, tiltY: 0, timeStamp: 100 },
+      { x: 101.6, y: 100, pressure: 0.46, tiltX: 0, tiltY: 0, timeStamp: 104 },
+      { x: 100.3, y: 100.2, pressure: 0.48, tiltX: 0, tiltY: 0, timeStamp: 108 },
+      { x: 102.5, y: 100.1, pressure: 0.50, tiltX: 0, tiltY: 0, timeStamp: 112 },
+      { x: 104.5, y: 100.1, pressure: 0.51, tiltX: 0, tiltY: 0, timeStamp: 116 }
+    ];
+    const cleanSpike = preprocessInputBatch(spikeBatch, {
+      minDist: 0.85,
+      reboundDist: iosRebound,
+      enableDedup: true,
+      enableCentroidMerge: true
+    });
+    assert.equal(cleanSpike.length, 4);
+    assert.ok(cleanSpike.every((p) => p.x !== 100.3));
+
+    // Genuine larger V corner (>= reboundDist) must remain intact
+    const realCornerBatch = [
+      { x: 100, y: 100, pressure: 0.5, timeStamp: 100 },
+      { x: 108, y: 120, pressure: 0.5, timeStamp: 112 },
+      { x: 116, y: 100, pressure: 0.5, timeStamp: 124 }
+    ];
+    const cornerOut = preprocessInputBatch(realCornerBatch, {
+      minDist: 0.85,
+      reboundDist: iosRebound,
+      enableDedup: true
+    });
+    assert.equal(cornerOut.length, 3);
   });
 });

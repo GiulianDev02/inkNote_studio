@@ -10,6 +10,7 @@ import {
   createPenCapabilityTracker,
   getAdaptiveDedupMinDistPx,
   mergeLocalCentroidPoint,
+  mergeLocalAttributesOnly,
   getAdaptivePredictionDpr,
   getAdaptiveSegmentSteps
 } from './capabilities.js';
@@ -161,6 +162,14 @@ describe('platform capabilities: refresh tier, dynamic vs flat pressure, hover &
     assert.ok(Math.abs(anchor.x - 10.2) < 1e-6);
     assert.ok(Math.abs(anchor.pressure - 0.46) < 1e-6);
     assert.ok(Math.abs(anchor.timeStamp - 108) < 1e-6);
+
+    const attrTarget = { x: 50, y: 80, pressure: 0.40, tiltX: 10, tiltY: 20, timeStamp: 500 };
+    mergeLocalAttributesOnly(attrTarget, { x: 48, y: 78, pressure: 0.60, tiltX: 14, tiltY: 24, timeStamp: 504 });
+    assert.equal(attrTarget.x, 50);
+    assert.equal(attrTarget.y, 80);
+    assert.equal(attrTarget.timeStamp, 500);
+    assert.ok(Math.abs(attrTarget.pressure - 0.50) < 1e-6);
+    assert.ok(Math.abs(attrTarget.tiltX - 12) < 1e-6);
   });
 
   it('uses zero-shift circular buffers and throttles snapshot recomputation between pointerdown/pointerup', () => {

@@ -44,6 +44,7 @@ export const iosProfile = Object.freeze({
     dropZeroPressureUnpressedMove: false,
     capturePointerUpEndpoint: true,
     dedupCoalescedMinDistPx: 1.15,
+    reboundHysteresisPx: 2.2,
     landingStabilizePx: 2.6,
     shouldIgnoreUnpressedPenMove(e, drawingState) {
       if (drawingState && drawingState.isDrawing && e && e.pointerId === drawingState.currentPointerId) {
@@ -97,8 +98,8 @@ export const iosProfile = Object.freeze({
     predictionDpr: 2,
     smoothPressurePass: true,
     adjustSegmentSteps(baseSteps, segLen) {
-      if (baseSteps <= 1 || segLen <= 1.2) return 1;
-      if (segLen <= 3.5) return Math.min(baseSteps, 2);
+      if (baseSteps <= 1 || segLen <= 1.0) return 1;
+      if (segLen <= 2.4) return Math.min(baseSteps, 2);
       if (segLen <= 10.0) return Math.min(baseSteps, 3);
       if (segLen <= 24.0) return Math.min(baseSteps, 4);
       return Math.min(baseSteps, 5);

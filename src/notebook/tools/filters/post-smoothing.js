@@ -769,24 +769,40 @@ function _generateBezier(pts, first, last, uPrime, tHat1, tHat2) {
   const chordY = p3.y - p0.y;
   const segLength = Math.hypot(chordX, chordY);
   const epsilon = 1e-6 * Math.max(1, segLength);
-  if (alphaL < epsilon || alphaR < epsilon || alphaL > segLength * 1.05 || alphaR > segLength * 1.05) {
-    const dist = segLength / 3;
-    let l1x = tHat1.x;
-    let l1y = tHat1.y;
-    let l2x = tHat2.x;
-    let l2y = tHat2.y;
-    if (segLength > 1e-6) {
-      const ux = chordX / segLength;
-      const uy = chordY / segLength;
-      if (l1x * ux + l1y * uy < -0.25) {
-        l1x = ux;
-        l1y = uy;
-      }
-      if ((-l2x) * ux + (-l2y) * uy < -0.25) {
-        l2x = -ux;
-        l2y = -uy;
-      }
+  const isMicroSpan = segLength < 2.5;
+  const maxAlphaRatio = isMicroSpan ? 0.55 : 1.15;
+  const minTangentDot = isMicroSpan ? 0.0 : -0.85;
+
+  let l1x = tHat1.x;
+  let l1y = tHat1.y;
+  let l2x = tHat2.x;
+  let l2y = tHat2.y;
+  let tangentClamped = false;
+  if (segLength > 1e-6) {
+    const ux = chordX / segLength;
+    const uy = chordY / segLength;
+    const d1 = l1x * ux + l1y * uy;
+    if (d1 < minTangentDot) {
+      const px = l1x - (d1 - minTangentDot) * ux;
+      const py = l1y - (d1 - minTangentDot) * uy;
+      const pl = Math.hypot(px, py);
+      if (pl > 1e-6) { l1x = px / pl; l1y = py / pl; }
+      else { l1x = ux; l1y = uy; }
+      tangentClamped = true;
     }
+    const d2 = (-l2x) * ux + (-l2y) * uy;
+    if (d2 < minTangentDot) {
+      const px = l2x + (d2 - minTangentDot) * ux;
+      const py = l2y + (d2 - minTangentDot) * uy;
+      const pl = Math.hypot(px, py);
+      if (pl > 1e-6) { l2x = px / pl; l2y = py / pl; }
+      else { l2x = -ux; l2y = -uy; }
+      tangentClamped = true;
+    }
+  }
+
+  if (tangentClamped || alphaL < epsilon || alphaR < epsilon || alphaL > segLength * maxAlphaRatio || alphaR > segLength * maxAlphaRatio) {
+    const dist = isMicroSpan ? (segLength * 0.25) : (segLength / 3);
     return [
       p0,
       { x: p0.x + l1x * dist, y: p0.y + l1y * dist },
@@ -851,7 +867,9 @@ function _fitCubicRecursive(pts, first, last, tHat1, tHat2, errorSq, outCurves, 
     const dx = pts[last].x - pts[first].x;
     const dy = pts[last].y - pts[first].y;
     const segLen = Math.hypot(dx, dy);
-    const dist = segLen * 0.30;
+    const isShort = segLen < 2.5;
+    const dist = segLen * (isShort ? 0.22 : 0.28);
+    const minDot = isShort ? 0.25 : 0.05;
     let l1x = tHat1.x;
     let l1y = tHat1.y;
     let l2x = tHat2.x;
@@ -859,11 +877,11 @@ function _fitCubicRecursive(pts, first, last, tHat1, tHat2, errorSq, outCurves, 
     if (segLen > 1e-6) {
       const ux = dx / segLen;
       const uy = dy / segLen;
-      if (l1x * ux + l1y * uy < 0) {
+      if (l1x * ux + l1y * uy < minDot) {
         l1x = ux;
         l1y = uy;
       }
-      if ((-l2x) * ux + (-l2y) * uy < 0) {
+      if ((-l2x) * ux + (-l2y) * uy < minDot) {
         l2x = -ux;
         l2y = -uy;
       }
@@ -980,6 +998,37 @@ function _sampleCubicBezierChains(origPts, origArc, curves, captureScale = 1.0) 
   return out;
 }
 
+function _cleanMicroReversals(pts, maxNeedle, maxPasses = 2) {
+  if (!Array.isArray(pts) || pts.length < 4 || !(maxNeedle > 0)) return pts;
+  let curr = pts;
+  for (let pass = 0; pass < maxPasses; pass++) {
+    let removed = 0;
+    const cleaned = [curr[0]];
+    for (let i = 1; i < curr.length - 1; i++) {
+      const a = cleaned[cleaned.length - 1];
+      const b = curr[i];
+      const c = curr[i + 1];
+      const abx = b.x - a.x;
+      const aby = b.y - a.y;
+      const bcx = c.x - b.x;
+      const bcy = c.y - b.y;
+      const abLen = Math.hypot(abx, aby);
+      const bcLen = Math.hypot(bcx, bcy);
+      if (abLen <= maxNeedle && bcLen <= maxNeedle) {
+        if (abLen < 1e-4 || bcLen < 1e-4 || (abx * bcx + aby * bcy) < -0.50 * abLen * bcLen) {
+          removed++;
+          continue;
+        }
+      }
+      cleaned.push(b);
+    }
+    cleaned.push(curr[curr.length - 1]);
+    curr = cleaned;
+    if (removed === 0 || curr.length < 4) break;
+  }
+  return curr;
+}
+
 export function fitHybridGoodNotesStroke(pts, smoothness, platform = null, captureScale = 1.0, opts = null) {
   if (!Array.isArray(pts) || pts.length < 4) return pts;
   const cs = (Number.isFinite(captureScale) && captureScale > 0) ? captureScale : 1.0;
@@ -1027,7 +1076,7 @@ export function fitHybridGoodNotesStroke(pts, smoothness, platform = null, captu
 
   const zoomOutPreFloor = zoomOutSeverity > 0 ? ((0.35 + 0.25 * zoomOutSeverity) * tinyStrokeGuard) : 0;
   const preSmoothCap = isZoomOutActive ? (0.34 + 0.34 * zoomOutSeverity * tinyStrokeGuard) : 0.34;
-  const preSmoothLevel = clamp(
+  let preSmoothLevel = clamp(
     Math.max(
       Math.pow(s, 1.15) * 0.64 * speedFactor * (cs < 1.0 ? zoomOutBoost : 1.0) * tinyStrokeGuard,
       zoomOutPreFloor * speedFactor
@@ -1035,33 +1084,27 @@ export function fitHybridGoodNotesStroke(pts, smoothness, platform = null, captu
     0,
     preSmoothCap
   );
+  if (platFamily !== 'desktop' && s >= 0.15 && !isZoomOutActive && pts.length >= 16) {
+    const meanStep = origArc[pts.length - 1] / (pts.length - 1);
+    const denseLimit = 2.4 * relPhys * invCs;
+    if (meanStep < denseLimit) {
+      const denseBoost = clamp((denseLimit - meanStep) / (1.4 * relPhys * invCs), 0, 1);
+      preSmoothLevel = clamp(
+        preSmoothLevel + 0.12 * denseBoost * clamp01((s - 0.10) / 0.25),
+        0,
+        0.36
+      );
+    }
+  }
+
   let denoisedPts = buildGaussianSmoothedPoints(pts, preSmoothLevel, platform, gaussOpts);
   if (enableZoomOutPostSmoothing && cs < 0.88 && denoisedPts.length >= 6) {
     denoisedPts = buildGaussianSmoothedPoints(denoisedPts, clamp(preSmoothLevel * 0.78, 0.08, 0.46), platform, gaussOpts);
   }
-  if (denoisedPts.length >= 4) {
-    const maxNeedle = 1.4 * relPhys * invCs;
-    const cleaned = [denoisedPts[0]];
-    for (let i = 1; i < denoisedPts.length - 1; i++) {
-      const a = cleaned[cleaned.length - 1];
-      const b = denoisedPts[i];
-      const c = denoisedPts[i + 1];
-      const abx = b.x - a.x;
-      const aby = b.y - a.y;
-      const bcx = c.x - b.x;
-      const bcy = c.y - b.y;
-      const abLen = Math.hypot(abx, aby);
-      const bcLen = Math.hypot(bcx, bcy);
-      if (abLen <= maxNeedle && bcLen <= maxNeedle) {
-        if (abLen < 1e-4 || bcLen < 1e-4 || (abx * bcx + aby * bcy) < -0.35 * abLen * bcLen) {
-          continue;
-        }
-      }
-      cleaned.push(b);
-    }
-    cleaned.push(denoisedPts[denoisedPts.length - 1]);
-    denoisedPts = cleaned;
+  if (!isZoomOutActive) {
+    denoisedPts = _cleanMicroReversals(denoisedPts, 1.15 * relPhys, 2);
   }
+
   const invDensify = 1 / Math.max(1.0, csClamped);
   const densifyStepPx = isZoomOutActive
     ? clamp(9 / Math.pow(zoomOutBoost, 0.5), 5.0, 9.0) * relPhys
@@ -1077,7 +1120,7 @@ export function fitHybridGoodNotesStroke(pts, smoothness, platform = null, captu
   const zoomOutErrFloor = zoomOutSeverity > 0 ? (0.48 + 0.32 * zoomOutSeverity) : 0;
   const maxErrorPx = Math.max(0.04 + Math.pow(s, 1.35) * 0.95, zoomOutErrFloor) * zoomOutBoost * relPhys;
   const errorSq = maxErrorPx * maxErrorPx;
-  const tangentMinDist = 2.8 * relPhys * invCs;
+  const tangentMinDist = (platFamily === 'desktop' ? 1.5 : 2.6) * relPhys * invCs;
 
   const allCurves = [];
   for (let b = 0; b < boundaries.length - 1; b++) {

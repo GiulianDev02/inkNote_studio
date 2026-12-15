@@ -58,5 +58,10 @@ describe('filters/dedup: zoom-aware distance across zoom-in/out + hard overlap &
     assert.ok(Math.abs(prev.pressure - 0.45) < 1e-6);
     assert.ok(Math.abs(prev.tiltX - 12) < 1e-6);
     assert.equal(dedupOrMergeSample(prev, moved, minDist, { allowMerge: true, hardMinDist }), false);
+
+    // Default maxPressureDelta=Infinity drops sub-threshold spatial jitter even with >0.004 pressure delta
+    const jitterTarget = { x: 200.0, y: 120.0, pressure: 0.42, tiltX: 10, tiltY: 14, timeStamp: 200 };
+    const jitterPressureSample = { x: 200.36, y: 120.0, pressure: 0.65, tiltX: 10, tiltY: 14, timeStamp: 204 };
+    assert.equal(shouldDiscardDedupPoint(jitterTarget, jitterPressureSample, 0.45), true);
   });
 });

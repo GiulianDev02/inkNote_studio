@@ -188,8 +188,10 @@ describe('platform profiles registry & Surface/iPadOS/Android separation', () =>
     );
 
     // iOS adjustSegmentSteps stays purely geometric and decoupled from smoothing
+    assert.ok(iosProfile.input.reboundHysteresisPx > 1.5);
     assert.equal(iosProfile.rendering.adjustSegmentSteps(6, 0.9, 0), 1);
     assert.equal(iosProfile.rendering.adjustSegmentSteps(6, 0.9, 0.85), 1);
+    assert.equal(iosProfile.rendering.adjustSegmentSteps(6, 2.0, 0), 2);
     assert.equal(iosProfile.rendering.adjustSegmentSteps(6, 3.0, 0), iosProfile.rendering.adjustSegmentSteps(6, 3.0, 0.85));
 
     const smudgeShape = [

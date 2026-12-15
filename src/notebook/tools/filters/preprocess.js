@@ -8,7 +8,11 @@
  *   - Correzione opzionale del micro-uncino iniziale d'atterraggio (`enableLandingFix`)
  */
 
-import { getAdaptiveDedupMinDistPx } from '../../platform/profiles/capabilities.js';
+import {
+  getAdaptiveDedupMinDistPx,
+  mergeLocalAttributesOnly,
+  resolveRelativePhysicalDensity
+} from '../../platform/profiles/capabilities.js';
 import {
   getZoomAwareDedupMinDistPx,
   getHardOverlapDistPx,
@@ -62,14 +66,44 @@ export function resolvePreprocessDedupThreshold(profile, caps = null, {
 }
 
 /**
- * Applica deduplica e/o fusione centroide a un batch di punti grezzi del frame rAF
- * rispetto all'ultimo punto grezzo accettato (`lastRawAnchor`) e ritorna l'array
- * filtrato (riutilizzando `out` se fornito).
+ * Calcola il raggio di isteresi direzionale contro i micro-rimbalzi del digitalizzatore
+ * (es. Apple Pencil 120/240Hz). Resta `0` sui profili che non definiscono `reboundHysteresisPx`
+ * (es. Surface Go 1 / desktop) e si azzera quando `enableDedup === false`.
+ */
+export function resolvePreprocessReboundThreshold(profile, caps = null, {
+  scale = 1.0,
+  decoupleZoom = true,
+  enableDedup = true,
+  physicalDensityRatio = null,
+  coordSpace = 'page'
+} = {}) {
+  if (!enableDedup) return 0;
+  const baseRebound = Number.isFinite(profile?.input?.reboundHysteresisPx)
+    ? profile.input.reboundHysteresisPx
+    : 0;
+  if (!(baseRebound > 0)) return 0;
+  const refreshTier = caps?.refreshTier || 'unknown';
+  const tierFactor = refreshTier === 'promotion' ? 1.0 : 0.72;
+  const safeScale = coordSpace === 'screen'
+    ? 1.0
+    : (decoupleZoom !== false
+        ? (Number.isFinite(scale) && scale > 0 ? Math.max(0.25, Math.min(6.0, scale)) : 1.0)
+        : 1.0);
+  const relPhys = resolveRelativePhysicalDensity(profile?.family || 'desktop', physicalDensityRatio);
+  const screenDist = Math.max(0.6, Math.min(3.2, baseRebound * tierFactor)) * relPhys;
+  return Math.round((screenDist / safeScale) * 1000) / 1000;
+}
+
+/**
+ * Applica deduplica, soppressione micro-rimbalzi 240Hz e/o fusione centroide a un batch
+ * di punti grezzi del frame rAF rispetto all'ultimo punto grezzo accettato (`lastRawAnchor`)
+ * e ritorna l'array filtrato (riutilizzando `out` se fornito).
  */
 export function preprocessInputBatch(batch, {
   lastRawAnchor = null,
   pendingInitialPressure = false,
   minDist = 0,
+  reboundDist = 0,
   enableDedup = true,
   enableCentroidMerge = true,
   out = null
@@ -88,32 +122,91 @@ export function preprocessInputBatch(batch, {
 
   const hardMinDist = getHardOverlapDistPx(minDist);
   const allowMerge = enableCentroidMerge !== false;
+  const safeRebound = Number.isFinite(reboundDist) && reboundDist > minDist ? reboundDist : 0;
 
   for (let i = 0; i < batch.length; i++) {
     const pt = batch[i];
     if (!pt) continue;
     const isInitialRealPressureRecovery = Boolean(pendingInitialPressure && !pt._pressureFallback);
 
-    if (result.length > 0) {
+    // Se il punto precedente nel batch era un singolo dente di oscillazione (< reboundDist)
+    // con doppia inversione stretta, lo rimuoviamo fondendone solo pressione/tilt sul precedente.
+    if (safeRebound > 0 && result.length >= 2) {
       const targetPt = result[result.length - 1];
-      let mergeAllowed = allowMerge;
-      if (mergeAllowed) {
-        const prevAnchor = result.length >= 2 ? result[result.length - 2] : lastRawAnchor;
-        if (prevAnchor) {
-          const vx = targetPt.x - prevAnchor.x;
-          const vy = targetPt.y - prevAnchor.y;
-          const wx = pt.x - targetPt.x;
-          const wy = pt.y - targetPt.y;
-          if (vx * wx + vy * wy < 0) {
-            mergeAllowed = false;
+      const prevAnchor = result[result.length - 2];
+      const prevPrev = result.length >= 3 ? result[result.length - 3] : lastRawAnchor;
+      if (prevPrev) {
+        const ux = prevAnchor.x - prevPrev.x;
+        const uy = prevAnchor.y - prevPrev.y;
+        const uLen = fastHypot(ux, uy);
+        const vx = targetPt.x - prevAnchor.x;
+        const vy = targetPt.y - prevAnchor.y;
+        const prevLen = fastHypot(vx, vy);
+        const wx = pt.x - targetPt.x;
+        const wy = pt.y - targetPt.y;
+        const nextLen = fastHypot(wx, wy);
+        if (uLen > 1e-6 && prevLen > 1e-6 && nextLen > 1e-6 &&
+            prevLen <= safeRebound && nextLen <= safeRebound * 1.45) {
+          const dotIn = (ux * vx + uy * vy) / (uLen * prevLen);
+          const dotOut = (vx * wx + vy * wy) / (prevLen * nextLen);
+          const rx = pt.x - prevAnchor.x;
+          const ry = pt.y - prevAnchor.y;
+          const rLen = fastHypot(rx, ry);
+          const dotResume = rLen > 1e-6 ? (ux * rx + uy * ry) / (uLen * rLen) : 0;
+          if (dotIn < -0.30 && dotOut < -0.35 && dotResume > 0.15) {
+            if (allowMerge) mergeLocalAttributesOnly(prevAnchor, targetPt);
+            result.pop();
           }
         }
       }
+    }
+
+    if (result.length > 0) {
+      const targetPt = result[result.length - 1];
+      const prevAnchor = result.length >= 2 ? result[result.length - 2] : lastRawAnchor;
+      let mergeAllowed = allowMerge;
+      let dotPrevNext = 1;
+      let prevLen = 0;
+      let nextLen = 0;
+      if (prevAnchor) {
+        const vx = targetPt.x - prevAnchor.x;
+        const vy = targetPt.y - prevAnchor.y;
+        const wx = pt.x - targetPt.x;
+        const wy = pt.y - targetPt.y;
+        prevLen = fastHypot(vx, vy);
+        nextLen = fastHypot(wx, wy);
+        if (vx * wx + vy * wy < 0) {
+          mergeAllowed = false;
+        }
+        if (prevLen > 1e-6 && nextLen > 1e-6) {
+          dotPrevNext = (vx * wx + vy * wy) / (prevLen * nextLen);
+        }
+      }
+
       if (dedupOrMergeSample(targetPt, pt, minDist, {
         allowMerge: mergeAllowed,
         hardMinDist
       })) {
+        if (!mergeAllowed && allowMerge) {
+          mergeLocalAttributesOnly(targetPt, pt);
+        }
         continue;
+      }
+
+      // Isteresi direzionale 240Hz: scarta micro-rimbalzi entro `safeRebound` che tornano
+      // sopra la traccia appena percorsa (a differenza delle vere punte a 'V' che proseguono).
+      if (safeRebound > 0 &&
+          !isInitialRealPressureRecovery &&
+          prevAnchor &&
+          prevLen > 1e-6 &&
+          nextLen > 1e-6 &&
+          nextLen <= safeRebound &&
+          dotPrevNext < -0.58) {
+        const distToPrev = fastHypot(pt.x - prevAnchor.x, pt.y - prevAnchor.y);
+        if (distToPrev <= Math.max(minDist * 1.15, safeRebound * 0.72) && nextLen <= prevLen * 1.25) {
+          if (allowMerge) mergeLocalAttributesOnly(targetPt, pt);
+          continue;
+        }
       }
     } else if (lastRawAnchor && !isInitialRealPressureRecovery) {
       // L'ancora appartiene già a frame precedenti committati: non mutarla retroattivamente

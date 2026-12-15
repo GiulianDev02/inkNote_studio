@@ -124,45 +124,59 @@ function _pushPSpine(x, y, w, p, t, minDistSq = 0) {
 }
 
 function _sanitizePSpineMicroBacktracks(m, maxNeedlePx = 1.55) {
-  if (m < 3) return m;
-  let writeIdx = 1;
-  for (let i = 1; i < m - 1; i++) {
-    const ax = _pSpineX[writeIdx - 1];
-    const ay = _pSpineY[writeIdx - 1];
-    const bx = _pSpineX[i];
-    const by = _pSpineY[i];
-    const cx = _pSpineX[i + 1];
-    const cy = _pSpineY[i + 1];
-    const abx = bx - ax;
-    const aby = by - ay;
-    const bcx = cx - bx;
-    const bcy = cy - by;
-    const abLen = fastHypot(abx, aby);
-    const bcLen = fastHypot(bcx, bcy);
-    if (abLen <= maxNeedlePx && bcLen <= maxNeedlePx) {
+  let currLen = m;
+  for (let pass = 0; pass < 3; pass++) {
+    if (currLen < 3) break;
+    let writeIdx = 1;
+    let removed = 0;
+    for (let i = 1; i < currLen - 1; i++) {
+      const ax = _pSpineX[writeIdx - 1];
+      const ay = _pSpineY[writeIdx - 1];
+      const bx = _pSpineX[i];
+      const by = _pSpineY[i];
+      const cx = _pSpineX[i + 1];
+      const cy = _pSpineY[i + 1];
+      const abx = bx - ax;
+      const aby = by - ay;
+      const bcx = cx - bx;
+      const bcy = cy - by;
+      const abLen = fastHypot(abx, aby);
+      const bcLen = fastHypot(bcx, bcy);
+      const minLeg = abLen < bcLen ? abLen : bcLen;
+      const maxLeg = abLen > bcLen ? abLen : bcLen;
       const dotProd = abx * bcx + aby * bcy;
-      if (abLen < 1e-4 || bcLen < 1e-4 || dotProd < -0.35 * abLen * bcLen) {
-        continue;
+      if (abLen <= maxNeedlePx && bcLen <= maxNeedlePx) {
+        if (abLen < 1e-4 || bcLen < 1e-4 || dotProd < -0.35 * abLen * bcLen) {
+          removed++;
+          continue;
+        }
+      } else if (minLeg <= maxNeedlePx * 0.90 && maxLeg <= maxNeedlePx * 3.4) {
+        if (minLeg < 1e-4 || dotProd < -0.45 * abLen * bcLen) {
+          removed++;
+          continue;
+        }
       }
+      if (writeIdx !== i) {
+        _pSpineX[writeIdx] = bx;
+        _pSpineY[writeIdx] = by;
+        _pSpineW[writeIdx] = _pSpineW[i];
+        _pSpineP[writeIdx] = _pSpineP[i];
+        _pSpineT[writeIdx] = _pSpineT[i];
+      }
+      writeIdx++;
     }
-    if (writeIdx !== i) {
-      _pSpineX[writeIdx] = bx;
-      _pSpineY[writeIdx] = by;
-      _pSpineW[writeIdx] = _pSpineW[i];
-      _pSpineP[writeIdx] = _pSpineP[i];
-      _pSpineT[writeIdx] = _pSpineT[i];
+    const endIdx = currLen - 1;
+    if (writeIdx !== endIdx) {
+      _pSpineX[writeIdx] = _pSpineX[endIdx];
+      _pSpineY[writeIdx] = _pSpineY[endIdx];
+      _pSpineW[writeIdx] = _pSpineW[endIdx];
+      _pSpineP[writeIdx] = _pSpineP[endIdx];
+      _pSpineT[writeIdx] = _pSpineT[endIdx];
     }
-    writeIdx++;
+    currLen = writeIdx + 1;
+    if (removed === 0) break;
   }
-  const endIdx = m - 1;
-  if (writeIdx !== endIdx) {
-    _pSpineX[writeIdx] = _pSpineX[endIdx];
-    _pSpineY[writeIdx] = _pSpineY[endIdx];
-    _pSpineW[writeIdx] = _pSpineW[endIdx];
-    _pSpineP[writeIdx] = _pSpineP[endIdx];
-    _pSpineT[writeIdx] = _pSpineT[endIdx];
-  }
-  return writeIdx + 1;
+  return currLen;
 }
 
 function _ensurePContourCap(m) {
@@ -400,63 +414,83 @@ function _paperEdgeTooth(x, y, phase) {
   return s1 * 0.44 + s2 * 0.34 + s3 * 0.22;
 }
 
-function _collapseLocalPContourLoops(xs, ys, m, maxLoopSpan) {
+function _collapseLocalPContourLoops(xs, ys, m, maxLoopSpan, maxMinorSpan = maxLoopSpan, maxMajorSpan = maxLoopSpan) {
   if (m < 4) return;
-  for (let k = 2; k < m; k++) {
-    const cx = xs[k - 1];
-    const cy = ys[k - 1];
-    const px = xs[k];
-    const py = ys[k];
-    const cdx = px - cx;
-    const cdy = py - cy;
-    if (cdx * cdx + cdy * cdy < 1e-6) continue;
+  for (let pass = 0; pass < 4; pass++) {
+    let collapsed = 0;
+    for (let k = 2; k < m; k++) {
+      const px = xs[k];
+      const py = ys[k];
+      let guard = 0;
+      let didCollapse = true;
+      while (didCollapse && guard < 8) {
+        didCollapse = false;
+        guard++;
+        const cx = xs[k - 1];
+        const cy = ys[k - 1];
+        const cdx = px - cx;
+        const cdy = py - cy;
+        if (cdx * cdx + cdy * cdy < 1e-6) break;
 
-    const minJ = Math.max(0, k - 28);
-    const minSegX = cx < px ? cx : px;
-    const maxSegX = cx > px ? cx : px;
-    const minSegY = cy < py ? cy : py;
-    const maxSegY = cy > py ? cy : py;
+        const minJ = Math.max(0, k - 96);
+        const minSegX = cx < px ? cx : px;
+        const maxSegX = cx > px ? cx : px;
+        const minSegY = cy < py ? cy : py;
+        const maxSegY = cy > py ? cy : py;
 
-    for (let j = minJ; j <= k - 3; j++) {
-      const ax = xs[j];
-      const ay = ys[j];
-      const bx = xs[j + 1];
-      const by = ys[j + 1];
+        let incMinX = cx, incMaxX = cx, incMinY = cy, incMaxY = cy;
+        for (let j = k - 3; j >= minJ; j--) {
+          const bx = xs[j + 1];
+          const by = ys[j + 1];
+          if (bx < incMinX) incMinX = bx;
+          if (bx > incMaxX) incMaxX = bx;
+          if (by < incMinY) incMinY = by;
+          if (by > incMaxY) incMaxY = by;
+          const incW = incMaxX - incMinX;
+          const incH = incMaxY - incMinY;
+          if (incW > maxMajorSpan || incH > maxMajorSpan || (incW > maxLoopSpan && incH > maxLoopSpan)) break;
 
-      if ((ax > bx ? ax : bx) < minSegX || (ax < bx ? ax : bx) > maxSegX) continue;
-      if ((ay > by ? ay : by) < minSegY || (ay < by ? ay : by) > maxSegY) continue;
+          const ax = xs[j];
+          const ay = ys[j];
+          if ((ax > bx ? ax : bx) < minSegX || (ax < bx ? ax : bx) > maxSegX) continue;
+          if ((ay > by ? ay : by) < minSegY || (ay < by ? ay : by) > maxSegY) continue;
 
-      const abx = bx - ax;
-      const aby = by - ay;
-      const denom = abx * cdy - aby * cdx;
-      if (Math.abs(denom) <= 1e-9) continue;
+          const abx = bx - ax;
+          const aby = by - ay;
+          const denom = abx * cdy - aby * cdx;
+          if (Math.abs(denom) <= 1e-9) continue;
 
-      const acx = cx - ax;
-      const acy = cy - ay;
-      const u = (acx * cdy - acy * cdx) / denom;
-      const v = (acx * aby - acy * abx) / denom;
-      if (u < 0 || u > 1 || v < 0 || v > 1) continue;
-      if (k - 1 - j === 2 && u > 0.9999 && v < 0.0001) continue;
+          const acx = cx - ax;
+          const acy = cy - ay;
+          const u = (acx * cdy - acy * cdx) / denom;
+          const v = (acx * aby - acy * abx) / denom;
+          if (u < 0 || u > 1 || v < 0 || v > 1) continue;
+          if (u > 0.9999 && v < 0.0001) continue;
 
-      const ix = ax + u * abx;
-      const iy = ay + u * aby;
-      let bMinX = ix, bMaxX = ix, bMinY = iy, bMaxY = iy;
-      for (let p = j + 1; p < k; p++) {
-        const vx = xs[p];
-        const vy = ys[p];
-        if (vx < bMinX) bMinX = vx;
-        if (vx > bMaxX) bMaxX = vx;
-        if (vy < bMinY) bMinY = vy;
-        if (vy > bMaxY) bMaxY = vy;
-      }
-      if (bMaxX - bMinX <= maxLoopSpan && bMaxY - bMinY <= maxLoopSpan) {
-        for (let p = j + 1; p < k; p++) {
-          xs[p] = ix;
-          ys[p] = iy;
+          const ix = ax + u * abx;
+          const iy = ay + u * aby;
+          const bW = (incMaxX > ix ? incMaxX : ix) - (incMinX < ix ? incMinX : ix);
+          const bH = (incMaxY > iy ? incMaxY : iy) - (incMinY < iy ? incMinY : iy);
+          const minDim = bW < bH ? bW : bH;
+          const maxDim = bW > bH ? bW : bH;
+          if (maxDim <= maxLoopSpan || (minDim <= maxMinorSpan && maxDim <= maxMajorSpan)) {
+            let changed = false;
+            for (let p = j + 1; p < k; p++) {
+              if (Math.abs(xs[p] - ix) > 1e-4 || Math.abs(ys[p] - iy) > 1e-4) {
+                changed = true;
+              }
+              xs[p] = ix;
+              ys[p] = iy;
+            }
+            if (!changed) continue;
+            collapsed++;
+            didCollapse = true;
+            break;
+          }
         }
-        break;
       }
     }
+    if (collapsed === 0) break;
   }
 }
 
@@ -512,9 +546,11 @@ function _computePContour(m, minWidthFloor = 0.8, joinDirX = 0, joinDirY = 0, ou
   }
 
   if (m >= 4) {
-    const maxLoopSpan = Math.max(5.5, maxHw * 2.6);
-    _collapseLocalPContourLoops(_pLeftX, _pLeftY, m, maxLoopSpan);
-    _collapseLocalPContourLoops(_pRightX, _pRightY, m, maxLoopSpan);
+    const maxLoopSpan = Math.max(6.0, maxHw * 3.0);
+    const maxMinorSpan = Math.max(4.5, maxHw * 2.2);
+    const maxMajorSpan = Math.max(12.0, maxHw * 5.0);
+    _collapseLocalPContourLoops(_pLeftX, _pLeftY, m, maxLoopSpan, maxMinorSpan, maxMajorSpan);
+    _collapseLocalPContourLoops(_pRightX, _pRightY, m, maxLoopSpan, maxMinorSpan, maxMajorSpan);
   }
 }
 

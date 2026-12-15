@@ -53,6 +53,7 @@ import {
 import {
   copyRawAnchorPoint,
   resolvePreprocessDedupThreshold,
+  resolvePreprocessReboundThreshold,
   preprocessInputBatch,
   applyLandingHookFix
 } from './filters/preprocess.js';
@@ -489,11 +490,19 @@ function _processFlushedBatch(pageData, batch) {
     physicalDensityRatio: state.platform?.physicalDensityRatio ?? null,
     coordSpace
   });
+  const reboundDist = resolvePreprocessReboundThreshold(batchProfile, batchCaps, {
+    scale: viewport.scale,
+    decoupleZoom: pipelineCfg.decoupleZoom,
+    enableDedup: pipelineCfg.enableDedup,
+    physicalDensityRatio: state.platform?.physicalDensityRatio ?? null,
+    coordSpace
+  });
 
   const preprocessed = preprocessInputBatch(batch, {
     lastRawAnchor: stroke._lastRawAcceptedPt || null,
     pendingInitialPressure: Boolean(stroke._pendingInitialPressure),
     minDist,
+    reboundDist,
     enableDedup: pipelineCfg.enableDedup,
     enableCentroidMerge: pipelineCfg.enableCentroidMerge,
     out: _preprocessedBatchScratch

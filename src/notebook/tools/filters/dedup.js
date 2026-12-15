@@ -50,12 +50,15 @@ export function getHardOverlapDistPx(minDist) {
 /**
  * Scarto in distanza + variazione pressione: restituisce `true` se `nextPt`
  * è sotto la soglia dura di sovrapposizione oppure entro `minDist` con `Δp < maxPressureDelta`.
+ * Di default `maxPressureDelta = Infinity` così il rumore hardware di pressione
+ * (es. Apple Pencil a 240Hz) non lascia passare duplicati geometrici sub-pixel.
  */
-export function shouldDiscardDedupPoint(prevPt, nextPt, minDist, maxPressureDelta = 0.004, hardMinDist = 0) {
+export function shouldDiscardDedupPoint(prevPt, nextPt, minDist, maxPressureDelta = Infinity, hardMinDist = 0) {
   if (!prevPt || !nextPt || !(minDist > 0)) return false;
   const d = Math.hypot(nextPt.x - prevPt.x, nextPt.y - prevPt.y);
   if (hardMinDist > 0 && d < hardMinDist) return true;
   if (d >= minDist) return false;
+  if (maxPressureDelta === Infinity) return true;
   const dp = Math.abs((nextPt.pressure || 0) - (prevPt.pressure || 0));
   return dp < maxPressureDelta;
 }
@@ -63,13 +66,13 @@ export function shouldDiscardDedupPoint(prevPt, nextPt, minDist, maxPressureDelt
 /**
  * Valuta se `nextPt` è ridondante rispetto a `targetPt`:
  *   - sotto `hardMinDist` (sovrapposizione dura anche con jitter di pressione) o
- *     entro `minDist` con `Δp < maxPressureDelta`, restituisce `true` (non accodare).
+ *     entro `minDist` (con `Δp < maxPressureDelta` se finito), restituisce `true` (non accodare).
  *   - se `allowMerge` è `true` (campione ancora in batch / non ancora disegnato),
  *     fonde `nextPt` in `targetPt` tramite `mergeLocalCentroidPoint` a zero allocazioni.
  */
 export function dedupOrMergeSample(targetPt, nextPt, minDist, {
   allowMerge = true,
-  maxPressureDelta = 0.004,
+  maxPressureDelta = Infinity,
   hardMinDist = getHardOverlapDistPx(minDist)
 } = {}) {
   if (!shouldDiscardDedupPoint(targetPt, nextPt, minDist, maxPressureDelta, hardMinDist)) {

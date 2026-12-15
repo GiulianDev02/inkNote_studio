@@ -10,6 +10,7 @@ import {
   invalidateStrokeRenderVectors
 } from './stroke-renderer.js';
 import { invalidateStrokeBBox, setNonEnumerable } from './stroke-geometry.js';
+import { buildContinuousInkRibbonGeometry } from './ink-ribbon.js';
 
 describe('dynamic exit taper on fountain pen strokes', () => {
   it('tapers fast lift-off flicks sharply while keeping slow firm stops full', () => {
@@ -1019,6 +1020,63 @@ describe('dynamic exit taper on fountain pen strokes', () => {
       }
     }
     assert.equal(localSelfIntersections, 0, `expected 0 local self-intersections on noisy iOS cursive pencil loops, got ${localSelfIntersections}`);
+  });
+
+  it('prevents swallowtails on thick 240Hz iOS pen arcs and avoids spurious sharpCaps on smooth wavy curves while retaining true hairpins', () => {
+    const arcPts = [];
+    for (let i = 0; i <= 140; i++) {
+      const t = (i / 140) * Math.PI * 1.4;
+      arcPts.push({
+        x: 120 + Math.cos(t) * 28 + (i % 5 === 0 ? -0.35 : 0.15),
+        y: 120 + Math.sin(t) * 26 + (i % 4 === 0 ? 0.30 : -0.12),
+        pressure: 0.55
+      });
+    }
+
+    for (const size of [8, 12, 16]) {
+      const widths = new Float32Array(arcPts.length).fill(size);
+      const geom = buildContinuousInkRibbonGeometry(arcPts, widths, 0, 'ios', 0.30);
+      assert.ok(geom && geom.outline && geom.outline.length >= 8);
+      let hits = 0;
+      const n = geom.outline.length;
+      for (let i = 0; i < n; i++) {
+        const ax = geom.outline[i].x, ay = geom.outline[i].y;
+        const bx = geom.outline[(i + 1) % n].x, by = geom.outline[(i + 1) % n].y;
+        if (Math.hypot(bx - ax, by - ay) < 1e-4) continue;
+        for (let j = i + 2; j < n; j++) {
+          if (i === 0 && j === n - 1) continue;
+          const cx = geom.outline[j].x, cy = geom.outline[j].y;
+          const dx = geom.outline[(j + 1) % n].x, dy = geom.outline[(j + 1) % n].y;
+          if (Math.hypot(dx - cx, dy - cy) < 1e-4) continue;
+          const abx = bx - ax, aby = by - ay, cdx = dx - cx, cdy = dy - cy;
+          const den = abx * cdy - aby * cdx;
+          if (Math.abs(den) <= 1e-9) continue;
+          const acx = cx - ax, acy = cy - ay;
+          const u = (acx * cdy - acy * cdx) / den;
+          const v = (acx * aby - acy * abx) / den;
+          if (u > 1e-4 && u < 1 - 1e-4 && v > 1e-4 && v < 1 - 1e-4) hits++;
+        }
+      }
+      assert.equal(hits, 0, `expected 0 contour self-intersections for thick iOS pen size=${size}, got ${hits}`);
+    }
+
+    const wavyPts = [];
+    for (let i = 0; i <= 120; i++) {
+      const t = (i / 120) * Math.PI * 3.5;
+      wavyPts.push({ x: 80 + t * 28, y: 200 + Math.sin(t) * 24, pressure: 0.65 });
+    }
+    const wavyWidths = new Float32Array(wavyPts.length).fill(18);
+    const wavyGeom = buildContinuousInkRibbonGeometry(wavyPts, wavyWidths, 0, 'ios', 0.30);
+    assert.equal(wavyGeom.sharpCaps.length, 0, 'smooth wavy curve must not emit spurious sharpCaps blobs');
+
+    const hairpinPts = [
+      { x: 40, y: 100, pressure: 0.7 },
+      { x: 100, y: 100, pressure: 0.7 },
+      { x: 42, y: 103, pressure: 0.7 }
+    ];
+    const hairpinWidths = new Float32Array(hairpinPts.length).fill(10);
+    const hairpinGeom = buildContinuousInkRibbonGeometry(hairpinPts, hairpinWidths, 0, 'ios', 0.30, null, { enableSplineCurves: false });
+    assert.ok(hairpinGeom.sharpCaps.length >= 1, 'genuine tight hairpin turn must retain round corner cap');
   });
 });
 

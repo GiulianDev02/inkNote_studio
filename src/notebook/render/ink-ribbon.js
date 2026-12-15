@@ -140,8 +140,8 @@ let _rightY = new Float64Array(_contourCap);
 let _closedCap = 6400;
 let _closedX = new Float64Array(_closedCap);
 let _closedY = new Float64Array(_closedCap);
-const _capWinX = new Float64Array(80);
-const _capWinY = new Float64Array(80);
+const _capWinX = new Float64Array(256);
+const _capWinY = new Float64Array(256);
 
 let _sharpCap = 512;
 let _sharpX = new Float64Array(_sharpCap);
@@ -241,7 +241,7 @@ function _pushSpineNode(x, y, r, minDistSq = 0.16) {
   _spineLen++;
 }
 
-function _trimLocalContourLoops(xs, ys, len, maxLoopSpan) {
+function _trimLocalContourLoops(xs, ys, len, maxLoopSpan, maxMinorSpan = maxLoopSpan, maxMajorSpan = maxLoopSpan) {
   if (len < 4) return len;
   let outLen = 2;
   for (let k = 2; k < len; k++) {
@@ -254,21 +254,36 @@ function _trimLocalContourLoops(xs, ys, len, maxLoopSpan) {
     const ddy = py - cy;
     if (!isLast && ddx * ddx + ddy * ddy < 1e-6) continue;
 
-    if (outLen >= 3) {
-      const minJ = Math.max(0, outLen - 28);
-      const maxSegX = cx > px ? cx : px;
-      const minSegX = cx < px ? cx : px;
-      const maxSegY = cy > py ? cy : py;
-      const minSegY = cy < py ? cy : py;
-      const cdx = px - cx;
-      const cdy = py - cy;
+    let trimmed = true;
+    let guard = 0;
+    while (trimmed && outLen >= 3 && guard < 8) {
+      trimmed = false;
+      guard++;
+      const curX = xs[outLen - 1];
+      const curY = ys[outLen - 1];
+      const minJ = Math.max(0, outLen - 96);
+      const maxSegX = curX > px ? curX : px;
+      const minSegX = curX < px ? curX : px;
+      const maxSegY = curY > py ? curY : py;
+      const minSegY = curY < py ? curY : py;
+      const cdx = px - curX;
+      const cdy = py - curY;
+      if (cdx * cdx + cdy * cdy < 1e-8) break;
 
-      for (let j = minJ; j <= outLen - 3; j++) {
-        const ax = xs[j];
-        const ay = ys[j];
+      let incMinX = curX, incMaxX = curX, incMinY = curY, incMaxY = curY;
+      for (let j = outLen - 3; j >= minJ; j--) {
         const bx = xs[j + 1];
         const by = ys[j + 1];
+        if (bx < incMinX) incMinX = bx;
+        if (bx > incMaxX) incMaxX = bx;
+        if (by < incMinY) incMinY = by;
+        if (by > incMaxY) incMaxY = by;
+        const incW = incMaxX - incMinX;
+        const incH = incMaxY - incMinY;
+        if (incW > maxMajorSpan || incH > maxMajorSpan || (incW > maxLoopSpan && incH > maxLoopSpan)) break;
 
+        const ax = xs[j];
+        const ay = ys[j];
         const aMinX = ax < bx ? ax : bx;
         const aMaxX = ax > bx ? ax : bx;
         if (aMaxX < minSegX || aMinX > maxSegX) continue;
@@ -281,8 +296,8 @@ function _trimLocalContourLoops(xs, ys, len, maxLoopSpan) {
         const denom = abx * cdy - aby * cdx;
         if (Math.abs(denom) <= 1e-9) continue;
 
-        const acx = cx - ax;
-        const acy = cy - ay;
+        const acx = curX - ax;
+        const acy = curY - ay;
         const u = (acx * cdy - acy * cdx) / denom;
         const v = (acx * aby - acy * abx) / denom;
         if (u < 0 || u > 1 || v < 0 || v > 1) continue;
@@ -290,19 +305,15 @@ function _trimLocalContourLoops(xs, ys, len, maxLoopSpan) {
 
         const ix = ax + u * abx;
         const iy = ay + u * aby;
-        let bMinX = ix, bMaxX = ix, bMinY = iy, bMaxY = iy;
-        for (let p = j + 1; p < outLen; p++) {
-          const vx = xs[p];
-          const vy = ys[p];
-          if (vx < bMinX) bMinX = vx;
-          if (vx > bMaxX) bMaxX = vx;
-          if (vy < bMinY) bMinY = vy;
-          if (vy > bMaxY) bMaxY = vy;
-        }
-        if (bMaxX - bMinX <= maxLoopSpan && bMaxY - bMinY <= maxLoopSpan) {
+        const bW = (incMaxX > ix ? incMaxX : ix) - (incMinX < ix ? incMinX : ix);
+        const bH = (incMaxY > iy ? incMaxY : iy) - (incMinY < iy ? incMinY : iy);
+        const minDim = bW < bH ? bW : bH;
+        const maxDim = bW > bH ? bW : bH;
+        if (maxDim <= maxLoopSpan || (minDim <= maxMinorSpan && maxDim <= maxMajorSpan)) {
           xs[j + 1] = ix;
           ys[j + 1] = iy;
           outLen = j + 2;
+          trimmed = true;
           break;
         }
       }
@@ -325,41 +336,55 @@ function _trimLocalContourLoops(xs, ys, len, maxLoopSpan) {
 }
 
 function _sanitizeSpineMicroBacktracks(m, maxNeedlePx = 1.55) {
-  if (m < 3) return m;
-  let writeIdx = 1;
-  for (let i = 1; i < m - 1; i++) {
-    const ax = _spineX[writeIdx - 1];
-    const ay = _spineY[writeIdx - 1];
-    const bx = _spineX[i];
-    const by = _spineY[i];
-    const cx = _spineX[i + 1];
-    const cy = _spineY[i + 1];
-    const abx = bx - ax;
-    const aby = by - ay;
-    const bcx = cx - bx;
-    const bcy = cy - by;
-    const abLen = fastHypot(abx, aby);
-    const bcLen = fastHypot(bcx, bcy);
-    if (abLen <= maxNeedlePx && bcLen <= maxNeedlePx) {
+  let currLen = m;
+  for (let pass = 0; pass < 3; pass++) {
+    if (currLen < 3) break;
+    let writeIdx = 1;
+    let removed = 0;
+    for (let i = 1; i < currLen - 1; i++) {
+      const ax = _spineX[writeIdx - 1];
+      const ay = _spineY[writeIdx - 1];
+      const bx = _spineX[i];
+      const by = _spineY[i];
+      const cx = _spineX[i + 1];
+      const cy = _spineY[i + 1];
+      const abx = bx - ax;
+      const aby = by - ay;
+      const bcx = cx - bx;
+      const bcy = cy - by;
+      const abLen = fastHypot(abx, aby);
+      const bcLen = fastHypot(bcx, bcy);
+      const minLeg = abLen < bcLen ? abLen : bcLen;
+      const maxLeg = abLen > bcLen ? abLen : bcLen;
       const dotProd = abx * bcx + aby * bcy;
-      if (abLen < 1e-4 || bcLen < 1e-4 || dotProd < -0.35 * abLen * bcLen) {
-        continue;
+      if (abLen <= maxNeedlePx && bcLen <= maxNeedlePx) {
+        if (abLen < 1e-4 || bcLen < 1e-4 || dotProd < -0.35 * abLen * bcLen) {
+          removed++;
+          continue;
+        }
+      } else if (minLeg <= maxNeedlePx * 0.90 && maxLeg <= maxNeedlePx * 3.4) {
+        if (minLeg < 1e-4 || dotProd < -0.45 * abLen * bcLen) {
+          removed++;
+          continue;
+        }
       }
+      if (writeIdx !== i) {
+        _spineX[writeIdx] = bx;
+        _spineY[writeIdx] = by;
+        _spineR[writeIdx] = _spineR[i];
+      }
+      writeIdx++;
     }
-    if (writeIdx !== i) {
-      _spineX[writeIdx] = bx;
-      _spineY[writeIdx] = by;
-      _spineR[writeIdx] = _spineR[i];
+    const endIdx = currLen - 1;
+    if (writeIdx !== endIdx) {
+      _spineX[writeIdx] = _spineX[endIdx];
+      _spineY[writeIdx] = _spineY[endIdx];
+      _spineR[writeIdx] = _spineR[endIdx];
     }
-    writeIdx++;
+    currLen = writeIdx + 1;
+    if (removed === 0) break;
   }
-  const endIdx = m - 1;
-  if (writeIdx !== endIdx) {
-    _spineX[writeIdx] = _spineX[endIdx];
-    _spineY[writeIdx] = _spineY[endIdx];
-    _spineR[writeIdx] = _spineR[endIdx];
-  }
-  return writeIdx + 1;
+  return currLen;
 }
 
 function _buildOutlineFromSpine(m, tangentSmoothMaxPx = 3.5) {
@@ -582,7 +607,7 @@ function _buildOutlineFromSpine(m, tangentSmoothMaxPx = 3.5) {
       rLen++;
     }
 
-    if (dot <= 0.15 && r >= 1.5) {
+    if (dot <= -0.35 && r >= 1.5) {
       _sharpX[sLen] = px;
       _sharpY[sLen] = py;
       _sharpR[sLen] = r;
@@ -606,9 +631,11 @@ function _buildOutlineFromSpine(m, tangentSmoothMaxPx = 3.5) {
   _rightY[rLen] = endY - nLy * endR;
   rLen++;
 
-  const maxLoopSpan = Math.max(5.5, maxR * 2.6);
-  lLen = _trimLocalContourLoops(_leftX, _leftY, lLen, maxLoopSpan);
-  rLen = _trimLocalContourLoops(_rightX, _rightY, rLen, maxLoopSpan);
+  const maxLoopSpan = Math.max(6.0, maxR * 3.0);
+  const maxMinorSpan = Math.max(4.5, maxR * 2.2);
+  const maxMajorSpan = Math.max(12.0, maxR * 5.0);
+  lLen = _trimLocalContourLoops(_leftX, _leftY, lLen, maxLoopSpan, maxMinorSpan, maxMajorSpan);
+  rLen = _trimLocalContourLoops(_rightX, _rightY, rLen, maxLoopSpan, maxMinorSpan, maxMajorSpan);
 
   _ribbonRes.isDot = false;
   _ribbonRes.leftLen = lLen;
@@ -624,11 +651,11 @@ function _buildOutlineFromSpine(m, tangentSmoothMaxPx = 3.5) {
   _ribbonRes.endR = endR;
   _ribbonRes.endTx = endTx;
   _ribbonRes.endTy = endTy;
-  _ribbonRes.closedLen = _assembleClosedOutline(_ribbonRes, maxLoopSpan);
+  _ribbonRes.closedLen = _assembleClosedOutline(_ribbonRes, maxLoopSpan, maxMinorSpan, maxMajorSpan);
   return _ribbonRes;
 }
 
-function _assembleClosedOutline(res, maxLoopSpan) {
+function _assembleClosedOutline(res, maxLoopSpan, maxMinorSpan = maxLoopSpan, maxMajorSpan = maxLoopSpan) {
   const capVerts = CAP_STEPS - 1;
   const totalRaw = res.leftLen + res.rightLen + capVerts * 2;
   if (totalRaw > _closedCap) {
@@ -677,15 +704,15 @@ function _assembleClosedOutline(res, maxLoopSpan) {
   // Rimuove eventuali nodi locali tra cap finale/iniziale e i bordi adiacenti
   if (outIdx >= 6) {
     // 1) Finestra continua attorno a endCap (left tail + endCap + right head)
-    const wStart = Math.max(0, endCapStart - 16);
-    const wEnd = Math.min(startCapStart, endCapStart + capVerts + 16);
+    const wStart = Math.max(0, endCapStart - 48);
+    const wEnd = Math.min(startCapStart, endCapStart + capVerts + 48);
     const wCount = wEnd - wStart;
     if (wCount >= 4 && wCount <= _capWinX.length) {
       for (let i = 0; i < wCount; i++) {
         _capWinX[i] = _closedX[wStart + i];
         _capWinY[i] = _closedY[wStart + i];
       }
-      const trimmed = _trimLocalContourLoops(_capWinX, _capWinY, wCount, maxLoopSpan);
+      const trimmed = _trimLocalContourLoops(_capWinX, _capWinY, wCount, maxLoopSpan, maxMinorSpan, maxMajorSpan);
       if (trimmed < wCount) {
         for (let i = 0; i < trimmed; i++) {
           _closedX[wStart + i] = _capWinX[i];
@@ -702,8 +729,8 @@ function _assembleClosedOutline(res, maxLoopSpan) {
 
     // 2) Finestra di chiusura attorno a startCap (right tail + startCap + left head)
     if (outIdx >= 8) {
-      const tailTake = Math.min(16 + capVerts, outIdx - 1);
-      const headTake = Math.min(16, outIdx - tailTake);
+      const tailTake = Math.min(48 + capVerts, outIdx - 1);
+      const headTake = Math.min(48, outIdx - tailTake);
       const totalWrap = tailTake + headTake;
       if (totalWrap >= 4 && totalWrap <= _capWinX.length) {
         const tailBase = outIdx - tailTake;
@@ -715,7 +742,7 @@ function _assembleClosedOutline(res, maxLoopSpan) {
           _capWinX[tailTake + i] = _closedX[i];
           _capWinY[tailTake + i] = _closedY[i];
         }
-        const trimmedWrap = _trimLocalContourLoops(_capWinX, _capWinY, totalWrap, maxLoopSpan);
+        const trimmedWrap = _trimLocalContourLoops(_capWinX, _capWinY, totalWrap, maxLoopSpan, maxMinorSpan, maxMajorSpan);
         if (trimmedWrap < totalWrap && trimmedWrap >= 2) {
           const midLen = tailBase - headTake;
           if (midLen >= 0) {
@@ -992,7 +1019,7 @@ export function fillContinuousBatchRibbon(targetCtx, pts, firstSegEnd, n, widthS
     const pLen = fastHypot(pdx, pdy);
     if (pLen > 0.01) {
       const turnDot = (pdx / pLen) * res.startTx + (pdy / pLen) * res.startTy;
-      if (turnDot < 0.992 && res.startR >= 0.45) {
+      if (turnDot < 0.82 && res.startR >= 0.45) {
         _ensureContourCap(0, res.sharpLen + 1);
         _sharpX[res.sharpLen] = res.startX;
         _sharpY[res.sharpLen] = res.startY;

@@ -1,5 +1,8 @@
 # InkNote Studio — Changelog
 
+## v0.7.27 — 2026-12-15
+- **Curve ancora più pulite e senza micro-nodi su iPad Pro**: eliminati anche i piccoli arricciamenti lungo archi spessi di penna e matita ad alta frequenza (120/240 Hz), rimossi i falsi puntini scuri sulle onde morbide e bloccati in ingresso i micro-rimbalzi della punta, mantenendo intatti gli spigoli netti e le prestazioni su Windows/Surface.
+
 ## v0.7.26 — 2026-12-15
 - **Scrittura ancora più pulita su iPad Pro con qualsiasi combinazione di filtri**: eliminati definitivamente i piccoli occhielli e le micro-richiusure a nodo anche disattivando i filtri post-scrittura, mantenendo ogni stadio della pipeline indipendente e preservando i contorni aperti delle lettere strette in corsivo.
 
