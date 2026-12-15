@@ -108,7 +108,12 @@ function _ensurePSpineCap(needed) {
   _pSpineCap = nextCap;
 }
 
-function _pushPSpine(x, y, w, p, t) {
+function _pushPSpine(x, y, w, p, t, minDistSq = 0) {
+  if (minDistSq > 0 && _pSpineLen > 0) {
+    const dx = x - _pSpineX[_pSpineLen - 1];
+    const dy = y - _pSpineY[_pSpineLen - 1];
+    if (dx * dx + dy * dy < minDistSq) return;
+  }
   if (_pSpineLen >= _pSpineCap) _ensurePSpineCap(_pSpineLen + 16);
   const idx = _pSpineLen++;
   _pSpineX[idx] = x;
@@ -116,6 +121,48 @@ function _pushPSpine(x, y, w, p, t) {
   _pSpineW[idx] = w;
   _pSpineP[idx] = p;
   _pSpineT[idx] = t;
+}
+
+function _sanitizePSpineMicroBacktracks(m, maxNeedlePx = 1.55) {
+  if (m < 3) return m;
+  let writeIdx = 1;
+  for (let i = 1; i < m - 1; i++) {
+    const ax = _pSpineX[writeIdx - 1];
+    const ay = _pSpineY[writeIdx - 1];
+    const bx = _pSpineX[i];
+    const by = _pSpineY[i];
+    const cx = _pSpineX[i + 1];
+    const cy = _pSpineY[i + 1];
+    const abx = bx - ax;
+    const aby = by - ay;
+    const bcx = cx - bx;
+    const bcy = cy - by;
+    const abLen = fastHypot(abx, aby);
+    const bcLen = fastHypot(bcx, bcy);
+    if (abLen <= maxNeedlePx && bcLen <= maxNeedlePx) {
+      const dotProd = abx * bcx + aby * bcy;
+      if (abLen < 1e-4 || bcLen < 1e-4 || dotProd < -0.35 * abLen * bcLen) {
+        continue;
+      }
+    }
+    if (writeIdx !== i) {
+      _pSpineX[writeIdx] = bx;
+      _pSpineY[writeIdx] = by;
+      _pSpineW[writeIdx] = _pSpineW[i];
+      _pSpineP[writeIdx] = _pSpineP[i];
+      _pSpineT[writeIdx] = _pSpineT[i];
+    }
+    writeIdx++;
+  }
+  const endIdx = m - 1;
+  if (writeIdx !== endIdx) {
+    _pSpineX[writeIdx] = _pSpineX[endIdx];
+    _pSpineY[writeIdx] = _pSpineY[endIdx];
+    _pSpineW[writeIdx] = _pSpineW[endIdx];
+    _pSpineP[writeIdx] = _pSpineP[endIdx];
+    _pSpineT[writeIdx] = _pSpineT[endIdx];
+  }
+  return writeIdx + 1;
 }
 
 function _ensurePContourCap(m) {
@@ -364,7 +411,7 @@ function _collapseLocalPContourLoops(xs, ys, m, maxLoopSpan) {
     const cdy = py - cy;
     if (cdx * cdx + cdy * cdy < 1e-6) continue;
 
-    const minJ = Math.max(0, k - 24);
+    const minJ = Math.max(0, k - 28);
     const minSegX = cx < px ? cx : px;
     const maxSegX = cx > px ? cx : px;
     const minSegY = cy < py ? cy : py;
@@ -428,6 +475,16 @@ function _computePContour(m, minWidthFloor = 0.8, joinDirX = 0, joinDirY = 0, ou
       const iNext = i < m - 1 ? i + 1 : m - 1;
       tx = _pSpineX[iNext] - _pSpineX[iPrev];
       ty = _pSpineY[iNext] - _pSpineY[iPrev];
+      if (tx * tx + ty * ty < 1.44 && m > 3) {
+        const iPrev2 = i > 1 ? i - 2 : 0;
+        const iNext2 = i < m - 2 ? i + 2 : m - 1;
+        const tx2 = _pSpineX[iNext2] - _pSpineX[iPrev2];
+        const ty2 = _pSpineY[iNext2] - _pSpineY[iPrev2];
+        if (tx2 * tx2 + ty2 * ty2 > tx * tx + ty * ty) {
+          tx = tx2;
+          ty = ty2;
+        }
+      }
     }
     const tLen = fastHypot(tx, ty);
     let nx = lastNx, ny = lastNy;
@@ -455,7 +512,7 @@ function _computePContour(m, minWidthFloor = 0.8, joinDirX = 0, joinDirY = 0, ou
   }
 
   if (m >= 4) {
-    const maxLoopSpan = Math.max(6.0, maxHw * 4.8);
+    const maxLoopSpan = Math.max(5.5, maxHw * 2.6);
     _collapseLocalPContourLoops(_pLeftX, _pLeftY, m, maxLoopSpan);
     _collapseLocalPContourLoops(_pRightX, _pRightY, m, maxLoopSpan);
   }
@@ -1037,6 +1094,9 @@ function _buildPencilSpineSoA(pts, widths, fromIdx, toIdx, smoothness, opts = nu
   const isLowDprLod = Number.isFinite(renderDpr) && renderDpr > 0 && renderDpr <= 0.75;
   const startAt = Math.max(1, fromIdx);
   let lastSegUsedQuad = false;
+  const cs = (opts && Number.isFinite(opts.captureScale) && opts.captureScale > 0) ? opts.captureScale : 1.0;
+  const spineMinDist = 0.28 / (cs > 1.0 ? cs : 1.0);
+  const spineMinDistSq = spineMinDist * spineMinDist;
   for (let i = startAt; i <= toIdx; i++) {
     const p0 = pts[i >= 2 ? i - 2 : 0];
     const p1 = pts[i - 1];
@@ -1050,7 +1110,7 @@ function _buildPencilSpineSoA(pts, widths, fromIdx, toIdx, smoothness, opts = nu
     const segLen = fastHypot(p2.x - p1.x, p2.y - p1.y);
     let steps = computePlatformSegmentSteps(segLen, smoothness, plat, caps, opts);
     if (_pSpineLen === 0) {
-      _pushPSpine(p1.x, p1.y, w1, pr1, t1Norm);
+      _pushPSpine(p1.x, p1.y, w1, pr1, t1Norm, 0);
     }
     if (steps === 1) {
       lastSegUsedQuad = false;
@@ -1065,11 +1125,12 @@ function _buildPencilSpineSoA(pts, widths, fromIdx, toIdx, smoothness, opts = nu
             p1.y + (p2.y - p1.y) * f,
             w1 + (w2 - w1) * f,
             pr1 + (pr2 - pr1) * f,
-            t1Norm + (t2Norm - t1Norm) * f
+            t1Norm + (t2Norm - t1Norm) * f,
+            spineMinDistSq
           );
         }
       }
-      _pushPSpine(p2.x, p2.y, w2, pr2, t2Norm);
+      _pushPSpine(p2.x, p2.y, w2, pr2, t2Norm, spineMinDistSq);
       continue;
     }
     const segOpts = (i === startAt && startAt > 1 && opts && opts.curveInterpolation === 'quadratic')
@@ -1088,18 +1149,30 @@ function _buildPencilSpineSoA(pts, widths, fromIdx, toIdx, smoothness, opts = nu
         _pencilPtB.y,
         w1 + (w2 - w1) * f,
         pr1 + (pr2 - pr1) * f,
-        t1Norm + (t2Norm - t1Norm) * f
+        t1Norm + (t2Norm - t1Norm) * f,
+        spineMinDistSq
       );
     }
   }
-  if (lastSegUsedQuad && _pSpineLen > 0 && toIdx < pts.length) {
+  if (_pSpineLen > 0 && toIdx < pts.length) {
     const endP = pts[toIdx];
-    if (fastHypot(endP.x - _pSpineX[_pSpineLen - 1], endP.y - _pSpineY[_pSpineLen - 1]) > 0.02) {
+    const distEnd = fastHypot(endP.x - _pSpineX[_pSpineLen - 1], endP.y - _pSpineY[_pSpineLen - 1]);
+    if (lastSegUsedQuad ? distEnd > 0.02 : (distEnd > 0.02 && distEnd < spineMinDist && _pSpineLen >= 2)) {
       const prEnd = endP.pressure != null ? endP.pressure : 0.5;
       const tEndNorm = (!endP.tiltX && !endP.tiltY) ? 0 : computeTiltNorm(endP);
-      _pushPSpine(endP.x, endP.y, widths[toIdx], prEnd, tEndNorm);
+      if (!lastSegUsedQuad) {
+        const tailIdx = _pSpineLen - 1;
+        _pSpineX[tailIdx] = endP.x;
+        _pSpineY[tailIdx] = endP.y;
+        _pSpineW[tailIdx] = widths[toIdx];
+        _pSpineP[tailIdx] = prEnd;
+        _pSpineT[tailIdx] = tEndNorm;
+      } else {
+        _pushPSpine(endP.x, endP.y, widths[toIdx], prEnd, tEndNorm, 0);
+      }
     }
   }
+  _pSpineLen = _sanitizePSpineMicroBacktracks(_pSpineLen, 1.55 / (cs > 1.0 ? cs : 1.0));
   return _pSpineLen;
 }
 

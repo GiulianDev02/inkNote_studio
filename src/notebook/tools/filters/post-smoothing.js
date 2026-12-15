@@ -418,7 +418,23 @@ function _densifySparseSegments(pts, maxStepPx = 9, captureScale = 1.0, relPhys 
         m2y = d12 * ((p3.y - p2.y) / d23 - (p3.y - p1.y) / (d12 + d23) + dy / d12);
       }
 
-      const maxMag = Math.max(0.5, d * 0.92);
+      const dSq = d * d;
+      const proj1 = m1x * dx + m1y * dy;
+      if (proj1 < -0.15 * dSq) {
+        m1x = dx * 0.45; m1y = dy * 0.45;
+      } else if (proj1 < 0) {
+        const inv = proj1 / dSq;
+        m1x -= inv * dx; m1y -= inv * dy;
+      }
+      const proj2 = m2x * dx + m2y * dy;
+      if (proj2 < -0.15 * dSq) {
+        m2x = dx * 0.45; m2y = dy * 0.45;
+      } else if (proj2 < 0) {
+        const inv = proj2 / dSq;
+        m2x -= inv * dx; m2y -= inv * dy;
+      }
+
+      const maxMag = d * 0.92;
       const m1Len = Math.hypot(m1x, m1y);
       if (m1Len > maxMag) { const sc = maxMag / m1Len; m1x *= sc; m1y *= sc; }
       const m2Len = Math.hypot(m2x, m2y);
@@ -638,7 +654,7 @@ function _unitVec(dx, dy) {
 }
 
 function _computeLeftTangent(pts, idx, minDist = 1.5) {
-  const end = Math.min(pts.length - 1, idx + 3);
+  const end = Math.min(pts.length - 1, idx + 14);
   for (let j = idx + 1; j <= end; j++) {
     const dx = pts[j].x - pts[idx].x;
     const dy = pts[j].y - pts[idx].y;
@@ -650,7 +666,7 @@ function _computeLeftTangent(pts, idx, minDist = 1.5) {
 }
 
 function _computeRightTangent(pts, idx, minDist = 1.5) {
-  const start = Math.max(0, idx - 3);
+  const start = Math.max(0, idx - 14);
   for (let j = idx - 1; j >= start; j--) {
     const dx = pts[j].x - pts[idx].x;
     const dy = pts[j].y - pts[idx].y;
@@ -662,13 +678,13 @@ function _computeRightTangent(pts, idx, minDist = 1.5) {
 }
 
 function _computeCenterTangent(pts, idx, minDist = 1.5) {
-  const start = Math.max(0, idx - 4);
+  const start = Math.max(0, idx - 14);
   let prevIdx = idx - 1;
   for (let j = idx - 1; j >= start; j--) {
     prevIdx = j;
     if (Math.hypot(pts[j].x - pts[idx].x, pts[j].y - pts[idx].y) > minDist) break;
   }
-  const end = Math.min(pts.length - 1, idx + 4);
+  const end = Math.min(pts.length - 1, idx + 14);
   let nextIdx = idx + 1;
   for (let j = idx + 1; j <= end; j++) {
     nextIdx = j;
@@ -749,14 +765,32 @@ function _generateBezier(pts, first, last, uPrime, tHat1, tHat2) {
     alphaR = detC0X / detC0C1;
   }
 
-  const segLength = Math.hypot(p3.x - p0.x, p3.y - p0.y);
+  const chordX = p3.x - p0.x;
+  const chordY = p3.y - p0.y;
+  const segLength = Math.hypot(chordX, chordY);
   const epsilon = 1e-6 * Math.max(1, segLength);
-  if (alphaL < epsilon || alphaR < epsilon || alphaL > segLength * 1.6 || alphaR > segLength * 1.6) {
+  if (alphaL < epsilon || alphaR < epsilon || alphaL > segLength * 1.05 || alphaR > segLength * 1.05) {
     const dist = segLength / 3;
+    let l1x = tHat1.x;
+    let l1y = tHat1.y;
+    let l2x = tHat2.x;
+    let l2y = tHat2.y;
+    if (segLength > 1e-6) {
+      const ux = chordX / segLength;
+      const uy = chordY / segLength;
+      if (l1x * ux + l1y * uy < -0.25) {
+        l1x = ux;
+        l1y = uy;
+      }
+      if ((-l2x) * ux + (-l2y) * uy < -0.25) {
+        l2x = -ux;
+        l2y = -uy;
+      }
+    }
     return [
       p0,
-      { x: p0.x + tHat1.x * dist, y: p0.y + tHat1.y * dist },
-      { x: p3.x + tHat2.x * dist, y: p3.y + tHat2.y * dist },
+      { x: p0.x + l1x * dist, y: p0.y + l1y * dist },
+      { x: p3.x + l2x * dist, y: p3.y + l2y * dist },
       p3
     ];
   }
@@ -814,11 +848,30 @@ function _computeMaxError(pts, first, last, bez, u) {
 function _fitCubicRecursive(pts, first, last, tHat1, tHat2, errorSq, outCurves, depth = 0, tangentMinDist = 1.5) {
   const nPts = last - first + 1;
   if (nPts === 2) {
-    const dist = Math.hypot(pts[last].x - pts[first].x, pts[last].y - pts[first].y) / 3;
+    const dx = pts[last].x - pts[first].x;
+    const dy = pts[last].y - pts[first].y;
+    const segLen = Math.hypot(dx, dy);
+    const dist = segLen * 0.30;
+    let l1x = tHat1.x;
+    let l1y = tHat1.y;
+    let l2x = tHat2.x;
+    let l2y = tHat2.y;
+    if (segLen > 1e-6) {
+      const ux = dx / segLen;
+      const uy = dy / segLen;
+      if (l1x * ux + l1y * uy < 0) {
+        l1x = ux;
+        l1y = uy;
+      }
+      if ((-l2x) * ux + (-l2y) * uy < 0) {
+        l2x = -ux;
+        l2y = -uy;
+      }
+    }
     outCurves.push([
       pts[first],
-      { x: pts[first].x + tHat1.x * dist, y: pts[first].y + tHat1.y * dist },
-      { x: pts[last].x + tHat2.x * dist, y: pts[last].y + tHat2.y * dist },
+      { x: pts[first].x + l1x * dist, y: pts[first].y + l1y * dist },
+      { x: pts[last].x + l2x * dist, y: pts[last].y + l2y * dist },
       pts[last]
     ]);
     return;
@@ -986,6 +1039,29 @@ export function fitHybridGoodNotesStroke(pts, smoothness, platform = null, captu
   if (enableZoomOutPostSmoothing && cs < 0.88 && denoisedPts.length >= 6) {
     denoisedPts = buildGaussianSmoothedPoints(denoisedPts, clamp(preSmoothLevel * 0.78, 0.08, 0.46), platform, gaussOpts);
   }
+  if (denoisedPts.length >= 4) {
+    const maxNeedle = 1.4 * relPhys * invCs;
+    const cleaned = [denoisedPts[0]];
+    for (let i = 1; i < denoisedPts.length - 1; i++) {
+      const a = cleaned[cleaned.length - 1];
+      const b = denoisedPts[i];
+      const c = denoisedPts[i + 1];
+      const abx = b.x - a.x;
+      const aby = b.y - a.y;
+      const bcx = c.x - b.x;
+      const bcy = c.y - b.y;
+      const abLen = Math.hypot(abx, aby);
+      const bcLen = Math.hypot(bcx, bcy);
+      if (abLen <= maxNeedle && bcLen <= maxNeedle) {
+        if (abLen < 1e-4 || bcLen < 1e-4 || (abx * bcx + aby * bcy) < -0.35 * abLen * bcLen) {
+          continue;
+        }
+      }
+      cleaned.push(b);
+    }
+    cleaned.push(denoisedPts[denoisedPts.length - 1]);
+    denoisedPts = cleaned;
+  }
   const invDensify = 1 / Math.max(1.0, csClamped);
   const densifyStepPx = isZoomOutActive
     ? clamp(9 / Math.pow(zoomOutBoost, 0.5), 5.0, 9.0) * relPhys
@@ -1001,7 +1077,7 @@ export function fitHybridGoodNotesStroke(pts, smoothness, platform = null, captu
   const zoomOutErrFloor = zoomOutSeverity > 0 ? (0.48 + 0.32 * zoomOutSeverity) : 0;
   const maxErrorPx = Math.max(0.04 + Math.pow(s, 1.35) * 0.95, zoomOutErrFloor) * zoomOutBoost * relPhys;
   const errorSq = maxErrorPx * maxErrorPx;
-  const tangentMinDist = 1.5 * invCs;
+  const tangentMinDist = 2.8 * relPhys * invCs;
 
   const allCurves = [];
   for (let b = 0; b < boundaries.length - 1; b++) {

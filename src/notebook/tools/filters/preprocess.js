@@ -95,8 +95,22 @@ export function preprocessInputBatch(batch, {
     const isInitialRealPressureRecovery = Boolean(pendingInitialPressure && !pt._pressureFallback);
 
     if (result.length > 0) {
-      if (dedupOrMergeSample(result[result.length - 1], pt, minDist, {
-        allowMerge,
+      const targetPt = result[result.length - 1];
+      let mergeAllowed = allowMerge;
+      if (mergeAllowed) {
+        const prevAnchor = result.length >= 2 ? result[result.length - 2] : lastRawAnchor;
+        if (prevAnchor) {
+          const vx = targetPt.x - prevAnchor.x;
+          const vy = targetPt.y - prevAnchor.y;
+          const wx = pt.x - targetPt.x;
+          const wy = pt.y - targetPt.y;
+          if (vx * wx + vy * wy < 0) {
+            mergeAllowed = false;
+          }
+        }
+      }
+      if (dedupOrMergeSample(targetPt, pt, minDist, {
+        allowMerge: mergeAllowed,
         hardMinDist
       })) {
         continue;

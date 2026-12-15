@@ -817,5 +817,42 @@ describe('filters/post-smoothing: Automatico (Ibrido), Scrittura, e Disegno (Flu
     assert.notEqual(c90, c65);
     assert.ok(diagStroke._postSmoothCache.key.includes('|dws90') && diagStroke._postSmoothCache.key !== k65);
   });
+
+  it('avoids Bezier handle overshoot and micro-kinks on noisy dense 240Hz iOS cursive handwriting', () => {
+    const dense240Letter = [];
+    for (let i = 0; i <= 140; i++) {
+      const t = i / 140;
+      const a = -0.4 + t * Math.PI * 2.4;
+      const jitX = i % 5 === 0 ? -0.45 : (i % 3 === 0 ? 0.35 : 0);
+      const jitY = i % 4 === 0 ? 0.40 : (i % 2 === 0 ? -0.25 : 0.08);
+      dense240Letter.push({
+        x: 50 + t * 38 + Math.cos(a) * 11 + jitX,
+        y: 120 - Math.sin(a) * 18 + jitY,
+        pressure: 0.45,
+        speed: 0.9,
+        pointerType: 'pen',
+        timeStamp: 1000 + i * 4.17
+      });
+    }
+
+    const fitted = fitHybridGoodNotesStroke(dense240Letter, 0.35, 'ios', 1.0);
+    assert.ok(fitted.length >= 16);
+
+    // Count local hairline reversals (< 180-deg spike flip inside <= 4px adjacent steps)
+    let hairlineFlips = 0;
+    for (let i = 1; i < fitted.length - 1; i++) {
+      const ax = fitted[i].x - fitted[i - 1].x;
+      const ay = fitted[i].y - fitted[i - 1].y;
+      const bx = fitted[i + 1].x - fitted[i].x;
+      const by = fitted[i + 1].y - fitted[i].y;
+      const la = Math.hypot(ax, ay);
+      const lb = Math.hypot(bx, by);
+      if (la > 1e-3 && lb > 1e-3 && la < 4 && lb < 4) {
+        const dot = (ax * bx + ay * by) / (la * lb);
+        if (dot < -0.5) hairlineFlips++;
+      }
+    }
+    assert.equal(hairlineFlips, 0, `expected 0 short Bezier hairline reversals on 240Hz iOS cursive, got ${hairlineFlips}`);
+  });
 });
 

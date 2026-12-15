@@ -2,15 +2,22 @@
 // NON modificare manualmente: viene rigenerato ad ogni `npm run build`.
 
 export const RELEASE_INFO = Object.freeze({
-  "version": "0.7.25",
-  "builtAt": "2026-12-14T21:05:09.424Z",
-  "date": "2026-12-14",
+  "version": "0.7.26",
+  "builtAt": "2026-12-15T13:23:47.444Z",
+  "date": "2026-12-15",
   "currentNotes": [
-    "**Tratto Matita più pieno effetto pastello e leggibile anche a pressione leggera**: eliminati i vuoti eccessivi nella trama della matita, rendendo il tratto più morbido, continuo e subito visibile anche sfiorando il foglio, mentre aumentando la pressione la grana diventa progressivamente più compatta e intensa."
+    "**Scrittura ancora più pulita su iPad Pro con qualsiasi combinazione di filtri**: eliminati definitivamente i piccoli occhielli e le micro-richiusure a nodo anche disattivando i filtri post-scrittura, mantenendo ogni stadio della pipeline indipendente e preservando i contorni aperti delle lettere strette in corsivo."
   ],
-  "notesSourceVersion": "0.7.25",
+  "notesSourceVersion": "0.7.26",
   "hasExactChangelog": true,
   "releases": [
+    {
+      "version": "0.7.26",
+      "date": "2026-12-15",
+      "items": [
+        "**Scrittura ancora più pulita su iPad Pro con qualsiasi combinazione di filtri**: eliminati definitivamente i piccoli occhielli e le micro-richiusure a nodo anche disattivando i filtri post-scrittura, mantenendo ogni stadio della pipeline indipendente e preservando i contorni aperti delle lettere strette in corsivo."
+      ]
+    },
     {
       "version": "0.7.25",
       "date": "2026-12-14",

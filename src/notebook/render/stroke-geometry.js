@@ -561,44 +561,75 @@ export function prepareSegmentCurve(out, p0, p1, p2, p3, segLen, smoothness, opt
   let w2 = w;
   if (l01 > 1e-3) {
     const cos1 = ((p1.x - p0.x) * dx + (p1.y - p0.y) * dy) / (l01 * segLen);
-    if (s <= 0.005) {
+    if (cos1 <= -0.20) {
+      w1 = 0;
+    } else if (cos1 < 0.72) {
       const minLeg1 = (l01 < segLen ? l01 : segLen) * csLeg;
-      const smoothLegScale1 = Math.min(1, Math.max(0, (minLeg1 - 4.5) / 4.0));
-      const sharpLegScale1 = cos1 <= 0.20 ? Math.min(1, Math.max(0, (minLeg1 - 0.8) / 1.4)) : 0;
-      const legScale1 = smoothLegScale1 > sharpLegScale1 ? smoothLegScale1 : sharpLegScale1;
-      if (legScale1 > 1e-4) {
-        let cornerFactor1 = 1;
+      let cornerFactor1 = 1;
+      if (cos1 <= 0.15) {
+        cornerFactor1 = 0;
+      } else if (s <= 0.005) {
         if (cos1 <= 0.35) {
           cornerFactor1 = 0;
-        } else if (cos1 < 0.72) {
+        } else {
           const u = (cos1 - 0.35) / 0.37;
           cornerFactor1 = u * u * (3 - 2 * u);
         }
-        w1 *= 1 - legScale1 * (1 - cornerFactor1);
+      } else if (cos1 < 0.45) {
+        const u = (cos1 - 0.15) / 0.30;
+        cornerFactor1 = u * u * (3 - 2 * u);
       }
-    } else if (cos1 < -0.25) {
-      w1 *= Math.max(0.15, (cos1 + 0.85) / 0.60);
+
+      if (cornerFactor1 < 1) {
+        let legScale1;
+        if (s <= 0.005) {
+          const smoothLegScale1 = Math.min(1, Math.max(0, (minLeg1 - 4.5) / 4.0));
+          const sharpLegScale1 = cos1 <= 0.20 ? Math.min(1, Math.max(0.45, minLeg1 / 2.2)) : 0;
+          legScale1 = smoothLegScale1 > sharpLegScale1 ? smoothLegScale1 : sharpLegScale1;
+        } else {
+          // Protezione su micro-gomiti / angoli ravvicinati (<= 8.5px su schermo) a qualsiasi smoothing
+          legScale1 = Math.max(0, Math.min(1, (8.5 - minLeg1) / 5.5));
+        }
+        if (legScale1 > 1e-4) {
+          w1 *= 1 - legScale1 * (1 - cornerFactor1);
+        }
+      }
     }
   }
   if (l23 > 1e-3) {
     const cos2 = (dx * (p3.x - p2.x) + dy * (p3.y - p2.y)) / (segLen * l23);
-    if (s <= 0.005) {
+    if (cos2 <= -0.20) {
+      w2 = 0;
+    } else if (cos2 < 0.72) {
       const minLeg2 = (segLen < l23 ? segLen : l23) * csLeg;
-      const smoothLegScale2 = Math.min(1, Math.max(0, (minLeg2 - 4.5) / 4.0));
-      const sharpLegScale2 = cos2 <= 0.20 ? Math.min(1, Math.max(0, (minLeg2 - 0.8) / 1.4)) : 0;
-      const legScale2 = smoothLegScale2 > sharpLegScale2 ? smoothLegScale2 : sharpLegScale2;
-      if (legScale2 > 1e-4) {
-        let cornerFactor2 = 1;
+      let cornerFactor2 = 1;
+      if (cos2 <= 0.15) {
+        cornerFactor2 = 0;
+      } else if (s <= 0.005) {
         if (cos2 <= 0.35) {
           cornerFactor2 = 0;
-        } else if (cos2 < 0.72) {
+        } else {
           const u = (cos2 - 0.35) / 0.37;
           cornerFactor2 = u * u * (3 - 2 * u);
         }
-        w2 *= 1 - legScale2 * (1 - cornerFactor2);
+      } else if (cos2 < 0.45) {
+        const u = (cos2 - 0.15) / 0.30;
+        cornerFactor2 = u * u * (3 - 2 * u);
       }
-    } else if (cos2 < -0.25) {
-      w2 *= Math.max(0.15, (cos2 + 0.85) / 0.60);
+
+      if (cornerFactor2 < 1) {
+        let legScale2;
+        if (s <= 0.005) {
+          const smoothLegScale2 = Math.min(1, Math.max(0, (minLeg2 - 4.5) / 4.0));
+          const sharpLegScale2 = cos2 <= 0.20 ? Math.min(1, Math.max(0.45, minLeg2 / 2.2)) : 0;
+          legScale2 = smoothLegScale2 > sharpLegScale2 ? smoothLegScale2 : sharpLegScale2;
+        } else {
+          legScale2 = Math.max(0, Math.min(1, (8.5 - minLeg2) / 5.5));
+        }
+        if (legScale2 > 1e-4) {
+          w2 *= 1 - legScale2 * (1 - cornerFactor2);
+        }
+      }
     }
   }
   if (w1 <= 1e-6 && w2 <= 1e-6) {
@@ -611,10 +642,10 @@ export function prepareSegmentCurve(out, p0, p1, p2, p3, segLen, smoothness, opt
   }
 
   out.linear = false;
+  const segSq = segLen * segLen;
 
   if (mode === 'cardinal') {
-    // Cardinal spline normalizzata sul rapporto di corda: coincide con 0.5*s*(P2-P0)
-    // su spaziature uniformi ed evita overshoot/loop su spaziature fortemente asimmetriche.
+    // Cardinal spline normalizzata sul rapporto di corda con clamp monotono anti-occhiello.
     let m1x = dx;
     let m1y = dy;
     if (l01 > 1e-3) {
@@ -629,7 +660,27 @@ export function prepareSegmentCurve(out, p0, p1, p2, p3, segLen, smoothness, opt
       m2x = (p3.x - p1.x) * factor2;
       m2y = (p3.y - p1.y) * factor2;
     }
-    const maxMag = Math.max(0.5, segLen * 1.15);
+
+    const proj1 = m1x * dx + m1y * dy;
+    if (proj1 < -0.15 * segSq) {
+      m1x = dx * 0.45;
+      m1y = dy * 0.45;
+    } else if (proj1 < 0) {
+      const inv = proj1 / segSq;
+      m1x -= inv * dx;
+      m1y -= inv * dy;
+    }
+    const proj2 = m2x * dx + m2y * dy;
+    if (proj2 < -0.15 * segSq) {
+      m2x = dx * 0.45;
+      m2y = dy * 0.45;
+    } else if (proj2 < 0) {
+      const inv = proj2 / segSq;
+      m2x -= inv * dx;
+      m2y -= inv * dy;
+    }
+
+    const maxMag = segLen * 0.95;
     const m1Len = Math.hypot(m1x, m1y);
     if (m1Len > maxMag) {
       const scale = maxMag / m1Len;
@@ -667,8 +718,27 @@ export function prepareSegmentCurve(out, p0, p1, p2, p3, segLen, smoothness, opt
     m2y = d12 * ((p3.y - p2.y) / d23 - (p3.y - p1.y) / (d12 + d23) + dy / d12);
   }
 
-  // Clamp di sicurezza + prevenzione inversione all'indietro rispetto alla corda
-  const maxMag = Math.max(0.5, segLen * 0.95);
+  // Clamp monotono lungo la corda: garantisce m · d >= 0 e |m| <= 0.92 * segLen -> zero occhielli intra-segmento
+  const proj1 = m1x * dx + m1y * dy;
+  if (proj1 < -0.15 * segSq) {
+    m1x = dx * 0.45;
+    m1y = dy * 0.45;
+  } else if (proj1 < 0) {
+    const inv = proj1 / segSq;
+    m1x -= inv * dx;
+    m1y -= inv * dy;
+  }
+  const proj2 = m2x * dx + m2y * dy;
+  if (proj2 < -0.15 * segSq) {
+    m2x = dx * 0.45;
+    m2y = dy * 0.45;
+  } else if (proj2 < 0) {
+    const inv = proj2 / segSq;
+    m2x -= inv * dx;
+    m2y -= inv * dy;
+  }
+
+  const maxMag = segLen * 0.92;
   const m1Len = Math.hypot(m1x, m1y);
   if (m1Len > maxMag) {
     const scale = maxMag / m1Len;
@@ -680,16 +750,6 @@ export function prepareSegmentCurve(out, p0, p1, p2, p3, segLen, smoothness, opt
     const scale = maxMag / m2Len;
     m2x *= scale;
     m2y *= scale;
-  }
-
-  const segSq = segLen * segLen;
-  if (m1x * dx + m1y * dy < -0.25 * segSq) {
-    m1x = dx * 0.5;
-    m1y = dy * 0.5;
-  }
-  if (m2x * dx + m2y * dy < -0.25 * segSq) {
-    m2x = dx * 0.5;
-    m2y = dy * 0.5;
   }
 
   // Equivalente al blend lineare->curva via identità Hermite (m=dx => P(t)=p1+t*dx)

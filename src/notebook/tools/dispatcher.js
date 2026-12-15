@@ -612,7 +612,8 @@ export function handlePointerUp(e, pageData) {
       const captureOpts = {
         scale: captureScale,
         platform: profile.family,
-        physicalDensityRatio: state.platform?.physicalDensityRatio ?? null
+        physicalDensityRatio: state.platform?.physicalDensityRatio ?? null,
+        points: pts
       };
       const shouldCapture = typeof profile.input.shouldCapturePointerUpEndpoint === 'function'
         ? profile.input.shouldCapturePointerUpEndpoint(e, prevPt, lastPt, upPagePt, captureOpts)

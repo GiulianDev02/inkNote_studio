@@ -127,4 +127,25 @@ describe('tools/filters/preprocess: Stage 2 dedup, zoom decoupling, centroid mer
     assert.ok(surfaceCompact > deskBase, 'higher CSS PPI compact Surface increases CSS px dedup to preserve physical mm step');
     assert.ok(largeDesktop < deskBase, 'lower CSS PPI desktop monitor decreases CSS px dedup to preserve physical mm step');
   });
+
+  it('does not pull committed batch anchor backward via centroid merge on sub-threshold micro-reversals', () => {
+    const anchor = { x: 100, y: 100, pressure: 0.5, tiltX: 0, tiltY: 0, timeStamp: 100 };
+    const forwardPt = { x: 104, y: 100, pressure: 0.5, tiltX: 0, tiltY: 0, timeStamp: 104 };
+    const microBacktrack = { x: 103.3, y: 100.1, pressure: 0.5, tiltX: 0, tiltY: 0, timeStamp: 108 };
+    const nextForward = { x: 108, y: 100, pressure: 0.5, tiltX: 0, tiltY: 0, timeStamp: 112 };
+
+    const out = preprocessInputBatch(
+      [{ ...forwardPt }, { ...microBacktrack }, { ...nextForward }],
+      {
+        lastRawAnchor: anchor,
+        minDist: 1.15,
+        enableDedup: true,
+        enableCentroidMerge: true
+      }
+    );
+
+    assert.equal(out.length, 2, 'sub-threshold backtrack must be dropped instead of pulling forward point backwards');
+    assert.equal(out[0].x, 104, 'forward point must not shift backward toward microBacktrack');
+    assert.equal(out[1].x, 108);
+  });
 });

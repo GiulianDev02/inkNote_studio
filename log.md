@@ -1,5 +1,8 @@
 # InkNote Studio — Changelog
 
+## v0.7.26 — 2026-12-15
+- **Scrittura ancora più pulita su iPad Pro con qualsiasi combinazione di filtri**: eliminati definitivamente i piccoli occhielli e le micro-richiusure a nodo anche disattivando i filtri post-scrittura, mantenendo ogni stadio della pipeline indipendente e preservando i contorni aperti delle lettere strette in corsivo.
+
 ## v0.7.25 — 2026-12-14
 - **Tratto Matita più pieno effetto pastello e leggibile anche a pressione leggera**: eliminati i vuoti eccessivi nella trama della matita, rendendo il tratto più morbido, continuo e subito visibile anche sfiorando il foglio, mentre aumentando la pressione la grana diventa progressivamente più compatta e intensa.
 

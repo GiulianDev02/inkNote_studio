@@ -96,16 +96,12 @@ export const iosProfile = Object.freeze({
     maxOverlayDpr: 3.0,
     predictionDpr: 2,
     smoothPressurePass: true,
-    adjustSegmentSteps(baseSteps, segLen, smoothness) {
+    adjustSegmentSteps(baseSteps, segLen) {
       if (baseSteps <= 1 || segLen <= 1.2) return 1;
-      const s = smoothness == null ? 0.5 : smoothness;
-      if (s <= 0.005) return baseSteps;
-      if (s > 0.70 && segLen > 34) {
-        return 5;
-      }
-      if (segLen <= 3.0) return Math.max(baseSteps, 2);
-      if (segLen <= 10.0) return Math.max(baseSteps, 3);
-      return Math.max(baseSteps, 4);
+      if (segLen <= 3.5) return Math.min(baseSteps, 2);
+      if (segLen <= 10.0) return Math.min(baseSteps, 3);
+      if (segLen <= 24.0) return Math.min(baseSteps, 4);
+      return Math.min(baseSteps, 5);
     }
   }),
 

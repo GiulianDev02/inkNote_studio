@@ -156,6 +156,42 @@ describe('platform profiles registry & Surface/iPadOS/Android separation', () =>
       true
     );
 
+    // 240Hz sub-pixel tail (<2px between last two samples) still scans opts.points backward >=2px to catch lift-off reversals
+    const dense240Tail = [
+      { x: 100, y: 100 },
+      { x: 101.2, y: 100 },
+      { x: 102.4, y: 100 },
+      { x: 103.5, y: 100 },
+      { x: 104.2, y: 100 }
+    ];
+    assert.equal(
+      iosProfile.input.shouldCapturePointerUpEndpoint(
+        { pointerType: 'pen', buttons: 1, pressure: 0.15 },
+        dense240Tail[dense240Tail.length - 2],
+        dense240Tail[dense240Tail.length - 1],
+        { x: 102.7, y: 100.8 },
+        { points: dense240Tail }
+      ),
+      false,
+      'backward lift-off hook after sub-2px 240Hz tail samples must be rejected'
+    );
+    assert.equal(
+      iosProfile.input.shouldCapturePointerUpEndpoint(
+        { pointerType: 'pen', buttons: 1, pressure: 0.15 },
+        dense240Tail[dense240Tail.length - 2],
+        dense240Tail[dense240Tail.length - 1],
+        { x: 105.8, y: 100.1 },
+        { points: dense240Tail }
+      ),
+      true,
+      'forward continuation after sub-2px 240Hz tail samples must still be captured'
+    );
+
+    // iOS adjustSegmentSteps stays purely geometric and decoupled from smoothing
+    assert.equal(iosProfile.rendering.adjustSegmentSteps(6, 0.9, 0), 1);
+    assert.equal(iosProfile.rendering.adjustSegmentSteps(6, 0.9, 0.85), 1);
+    assert.equal(iosProfile.rendering.adjustSegmentSteps(6, 3.0, 0), iosProfile.rendering.adjustSegmentSteps(6, 3.0, 0.85));
+
     const smudgeShape = [
       { x: 94, y: 112, pressure: 0.05 },
       ...makeLine(100, 100, 200, 100, 14, 0),

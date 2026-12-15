@@ -137,6 +137,11 @@ let _leftX = new Float64Array(_contourCap);
 let _leftY = new Float64Array(_contourCap);
 let _rightX = new Float64Array(_contourCap);
 let _rightY = new Float64Array(_contourCap);
+let _closedCap = 6400;
+let _closedX = new Float64Array(_closedCap);
+let _closedY = new Float64Array(_closedCap);
+const _capWinX = new Float64Array(80);
+const _capWinY = new Float64Array(80);
 
 let _sharpCap = 512;
 let _sharpX = new Float64Array(_sharpCap);
@@ -150,6 +155,7 @@ const _ribbonRes = {
   dotR: 0,
   leftLen: 0,
   rightLen: 0,
+  closedLen: 0,
   sharpLen: 0,
   startX: 0,
   startY: 0,
@@ -202,6 +208,14 @@ function _ensureContourCap(minContourCap, minSharpCap) {
     _rightY = new Float64Array(nextCap);
     _contourCap = nextCap;
   }
+  const minClosedCap = minContourCap * 2 + CAP_STEPS * 2 + 8;
+  if (minClosedCap > _closedCap) {
+    let nextCap = _closedCap;
+    while (nextCap < minClosedCap) nextCap *= 2;
+    _closedX = new Float64Array(nextCap);
+    _closedY = new Float64Array(nextCap);
+    _closedCap = nextCap;
+  }
   if (minSharpCap > _sharpCap) {
     let nextCap = _sharpCap;
     while (nextCap < minSharpCap) nextCap *= 2;
@@ -241,7 +255,7 @@ function _trimLocalContourLoops(xs, ys, len, maxLoopSpan) {
     if (!isLast && ddx * ddx + ddy * ddy < 1e-6) continue;
 
     if (outLen >= 3) {
-      const minJ = Math.max(0, outLen - 16);
+      const minJ = Math.max(0, outLen - 28);
       const maxSegX = cx > px ? cx : px;
       const minSegX = cx < px ? cx : px;
       const maxSegY = cy > py ? cy : py;
@@ -310,7 +324,56 @@ function _trimLocalContourLoops(xs, ys, len, maxLoopSpan) {
   return outLen;
 }
 
+function _sanitizeSpineMicroBacktracks(m, maxNeedlePx = 1.55) {
+  if (m < 3) return m;
+  let writeIdx = 1;
+  for (let i = 1; i < m - 1; i++) {
+    const ax = _spineX[writeIdx - 1];
+    const ay = _spineY[writeIdx - 1];
+    const bx = _spineX[i];
+    const by = _spineY[i];
+    const cx = _spineX[i + 1];
+    const cy = _spineY[i + 1];
+    const abx = bx - ax;
+    const aby = by - ay;
+    const bcx = cx - bx;
+    const bcy = cy - by;
+    const abLen = fastHypot(abx, aby);
+    const bcLen = fastHypot(bcx, bcy);
+    if (abLen <= maxNeedlePx && bcLen <= maxNeedlePx) {
+      const dotProd = abx * bcx + aby * bcy;
+      if (abLen < 1e-4 || bcLen < 1e-4 || dotProd < -0.35 * abLen * bcLen) {
+        continue;
+      }
+    }
+    if (writeIdx !== i) {
+      _spineX[writeIdx] = bx;
+      _spineY[writeIdx] = by;
+      _spineR[writeIdx] = _spineR[i];
+    }
+    writeIdx++;
+  }
+  const endIdx = m - 1;
+  if (writeIdx !== endIdx) {
+    _spineX[writeIdx] = _spineX[endIdx];
+    _spineY[writeIdx] = _spineY[endIdx];
+    _spineR[writeIdx] = _spineR[endIdx];
+  }
+  return writeIdx + 1;
+}
+
 function _buildOutlineFromSpine(m, tangentSmoothMaxPx = 3.5) {
+  m = _sanitizeSpineMicroBacktracks(m);
+  if (m < 2) {
+    _ribbonRes.isDot = true;
+    _ribbonRes.dotX = _spineX[0];
+    _ribbonRes.dotY = _spineY[0];
+    _ribbonRes.dotR = Math.max(_spineR[0], 0.45);
+    _ribbonRes.leftLen = 0;
+    _ribbonRes.rightLen = 0;
+    _ribbonRes.sharpLen = 0;
+    return _ribbonRes;
+  }
   const segCount = m - 1;
   _ensureSegCap(segCount);
   for (let i = 0; i < segCount; i++) {
@@ -543,7 +606,7 @@ function _buildOutlineFromSpine(m, tangentSmoothMaxPx = 3.5) {
   _rightY[rLen] = endY - nLy * endR;
   rLen++;
 
-  const maxLoopSpan = Math.max(6.0, maxR * 4.5);
+  const maxLoopSpan = Math.max(5.5, maxR * 2.6);
   lLen = _trimLocalContourLoops(_leftX, _leftY, lLen, maxLoopSpan);
   rLen = _trimLocalContourLoops(_rightX, _rightY, rLen, maxLoopSpan);
 
@@ -561,7 +624,117 @@ function _buildOutlineFromSpine(m, tangentSmoothMaxPx = 3.5) {
   _ribbonRes.endR = endR;
   _ribbonRes.endTx = endTx;
   _ribbonRes.endTy = endTy;
+  _ribbonRes.closedLen = _assembleClosedOutline(_ribbonRes, maxLoopSpan);
   return _ribbonRes;
+}
+
+function _assembleClosedOutline(res, maxLoopSpan) {
+  const capVerts = CAP_STEPS - 1;
+  const totalRaw = res.leftLen + res.rightLen + capVerts * 2;
+  if (totalRaw > _closedCap) {
+    let nextCap = _closedCap;
+    while (nextCap < totalRaw + 16) nextCap *= 2;
+    _closedX = new Float64Array(nextCap);
+    _closedY = new Float64Array(nextCap);
+    _closedCap = nextCap;
+  }
+
+  let outIdx = 0;
+  for (let i = 0; i < res.leftLen; i++) {
+    _closedX[outIdx] = _leftX[i];
+    _closedY[outIdx] = _leftY[i];
+    outIdx++;
+  }
+
+  const endCapStart = outIdx;
+  const nLx = -res.endTy;
+  const nLy = res.endTx;
+  for (let k = 0; k < capVerts; k++) {
+    const ca = CAP_COS[k];
+    const sa = CAP_SIN[k];
+    _closedX[outIdx] = res.endX + (nLx * ca + res.endTx * sa) * res.endR;
+    _closedY[outIdx] = res.endY + (nLy * ca + res.endTy * sa) * res.endR;
+    outIdx++;
+  }
+
+  for (let i = res.rightLen - 1; i >= 0; i--) {
+    _closedX[outIdx] = _rightX[i];
+    _closedY[outIdx] = _rightY[i];
+    outIdx++;
+  }
+
+  const startCapStart = outIdx;
+  const n0x = -res.startTy;
+  const n0y = res.startTx;
+  for (let k = 0; k < capVerts; k++) {
+    const ca = CAP_COS[k];
+    const sa = CAP_SIN[k];
+    _closedX[outIdx] = res.startX + (-n0x * ca - res.startTx * sa) * res.startR;
+    _closedY[outIdx] = res.startY + (-n0y * ca - res.startTy * sa) * res.startR;
+    outIdx++;
+  }
+
+  // Rimuove eventuali nodi locali tra cap finale/iniziale e i bordi adiacenti
+  if (outIdx >= 6) {
+    // 1) Finestra continua attorno a endCap (left tail + endCap + right head)
+    const wStart = Math.max(0, endCapStart - 16);
+    const wEnd = Math.min(startCapStart, endCapStart + capVerts + 16);
+    const wCount = wEnd - wStart;
+    if (wCount >= 4 && wCount <= _capWinX.length) {
+      for (let i = 0; i < wCount; i++) {
+        _capWinX[i] = _closedX[wStart + i];
+        _capWinY[i] = _closedY[wStart + i];
+      }
+      const trimmed = _trimLocalContourLoops(_capWinX, _capWinY, wCount, maxLoopSpan);
+      if (trimmed < wCount) {
+        for (let i = 0; i < trimmed; i++) {
+          _closedX[wStart + i] = _capWinX[i];
+          _closedY[wStart + i] = _capWinY[i];
+        }
+        const delta = wCount - trimmed;
+        for (let i = wEnd; i < outIdx; i++) {
+          _closedX[i - delta] = _closedX[i];
+          _closedY[i - delta] = _closedY[i];
+        }
+        outIdx -= delta;
+      }
+    }
+
+    // 2) Finestra di chiusura attorno a startCap (right tail + startCap + left head)
+    if (outIdx >= 8) {
+      const tailTake = Math.min(16 + capVerts, outIdx - 1);
+      const headTake = Math.min(16, outIdx - tailTake);
+      const totalWrap = tailTake + headTake;
+      if (totalWrap >= 4 && totalWrap <= _capWinX.length) {
+        const tailBase = outIdx - tailTake;
+        for (let i = 0; i < tailTake; i++) {
+          _capWinX[i] = _closedX[tailBase + i];
+          _capWinY[i] = _closedY[tailBase + i];
+        }
+        for (let i = 0; i < headTake; i++) {
+          _capWinX[tailTake + i] = _closedX[i];
+          _capWinY[tailTake + i] = _closedY[i];
+        }
+        const trimmedWrap = _trimLocalContourLoops(_capWinX, _capWinY, totalWrap, maxLoopSpan);
+        if (trimmedWrap < totalWrap && trimmedWrap >= 2) {
+          const midLen = tailBase - headTake;
+          if (midLen >= 0) {
+            for (let i = headTake; i < tailBase; i++) {
+              _closedX[i - headTake] = _closedX[i];
+              _closedY[i - headTake] = _closedY[i];
+            }
+            for (let i = 0; i < trimmedWrap; i++) {
+              _closedX[midLen + i] = _capWinX[i];
+              _closedY[midLen + i] = _capWinY[i];
+            }
+            outIdx = midLen + trimmedWrap;
+          }
+        }
+      }
+    }
+  }
+
+  return outIdx;
 }
 
 function _computeContinuousRibbonBuffers(renderPts, widths, smoothness, platform, minRenderWidth = 0.22, capsOverride = null, opts = null) {
@@ -658,52 +831,14 @@ function _fillContinuousOutlineFromBuffers(targetCtx, res) {
     return;
   }
 
-  const leftLen = res.leftLen;
-  const rightLen = res.rightLen;
-  if (leftLen < 1 || rightLen < 1) return;
+  const closedLen = res.closedLen || 0;
+  if (closedLen < 3) return;
 
   targetCtx.beginPath();
-  targetCtx.moveTo(_leftX[0], _leftY[0]);
-  for (let i = 1; i < leftLen; i++) {
-    targetCtx.lineTo(_leftX[i], _leftY[i]);
+  targetCtx.moveTo(_closedX[0], _closedY[0]);
+  for (let i = 1; i < closedLen; i++) {
+    targetCtx.lineTo(_closedX[i], _closedY[i]);
   }
-
-  const endX = res.endX;
-  const endY = res.endY;
-  const endR = res.endR;
-  const endTx = res.endTx;
-  const endTy = res.endTy;
-  const nLx = -endTy;
-  const nLy = endTx;
-  for (let k = 0; k < CAP_STEPS - 1; k++) {
-    const ca = CAP_COS[k];
-    const sa = CAP_SIN[k];
-    targetCtx.lineTo(
-      endX + (nLx * ca + endTx * sa) * endR,
-      endY + (nLy * ca + endTy * sa) * endR
-    );
-  }
-
-  for (let i = rightLen - 1; i >= 0; i--) {
-    targetCtx.lineTo(_rightX[i], _rightY[i]);
-  }
-
-  const startX = res.startX;
-  const startY = res.startY;
-  const startR = res.startR;
-  const startTx = res.startTx;
-  const startTy = res.startTy;
-  const n0x = -startTy;
-  const n0y = startTx;
-  for (let k = 0; k < CAP_STEPS - 1; k++) {
-    const ca = CAP_COS[k];
-    const sa = CAP_SIN[k];
-    targetCtx.lineTo(
-      startX + (-n0x * ca - startTx * sa) * startR,
-      startY + (-n0y * ca - startTy * sa) * startR
-    );
-  }
-
   targetCtx.closePath();
   targetCtx.fill();
 
@@ -734,36 +869,10 @@ export function buildContinuousInkRibbonGeometry(renderPts, widths, smoothness, 
     };
   }
 
-  const outline = new Array(res.leftLen + res.rightLen + (CAP_STEPS - 1) * 2);
-  let idx = 0;
-  for (let i = 0; i < res.leftLen; i++) {
-    outline[idx++] = { x: _leftX[i], y: _leftY[i] };
-  }
-
-  const nLx = -res.endTy;
-  const nLy = res.endTx;
-  for (let k = 0; k < CAP_STEPS - 1; k++) {
-    const ca = CAP_COS[k];
-    const sa = CAP_SIN[k];
-    outline[idx++] = {
-      x: res.endX + (nLx * ca + res.endTx * sa) * res.endR,
-      y: res.endY + (nLy * ca + res.endTy * sa) * res.endR
-    };
-  }
-
-  for (let i = res.rightLen - 1; i >= 0; i--) {
-    outline[idx++] = { x: _rightX[i], y: _rightY[i] };
-  }
-
-  const n0x = -res.startTy;
-  const n0y = res.startTx;
-  for (let k = 0; k < CAP_STEPS - 1; k++) {
-    const ca = CAP_COS[k];
-    const sa = CAP_SIN[k];
-    outline[idx++] = {
-      x: res.startX + (-n0x * ca - res.startTx * sa) * res.startR,
-      y: res.startY + (-n0y * ca - res.startTy * sa) * res.startR
-    };
+  const closedLen = res.closedLen || 0;
+  const outline = new Array(closedLen);
+  for (let i = 0; i < closedLen; i++) {
+    outline[i] = { x: _closedX[i], y: _closedY[i] };
   }
 
   const sharpCaps = new Array(res.sharpLen);

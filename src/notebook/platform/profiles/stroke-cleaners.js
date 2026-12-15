@@ -304,9 +304,23 @@ export function shouldCaptureStylusPointerUpEndpoint(e, prevPt, lastPt, upPt, op
   const dist = Math.hypot(dx, dy);
   const distPhys = dist * physScale;
   if (distPhys <= 0.5 || distPhys > 4.0) return false;
-  if (prevPt) {
-    const pdx = lastPt.x - prevPt.x;
-    const pdy = lastPt.y - prevPt.y;
+  let anchorPt = prevPt;
+  const pts = opts && Array.isArray(opts.points) ? opts.points : null;
+  if (pts && pts.length >= 2) {
+    const startScan = pts.length - 2;
+    const minScan = Math.max(0, pts.length - 14);
+    for (let i = startScan; i >= minScan; i--) {
+      const cand = pts[i];
+      if (!cand) continue;
+      if (Math.hypot(lastPt.x - cand.x, lastPt.y - cand.y) * physScale >= 2.0) {
+        anchorPt = cand;
+        break;
+      }
+    }
+  }
+  if (anchorPt) {
+    const pdx = lastPt.x - anchorPt.x;
+    const pdy = lastPt.y - anchorPt.y;
     const pLen = Math.hypot(pdx, pdy);
     const pLenPhys = pLen * physScale;
     if (pLenPhys >= 2.0 && dist > 1e-6 && pLen > 1e-6) {

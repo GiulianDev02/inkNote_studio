@@ -596,6 +596,120 @@ describe('stroke-geometry: broad-phase polygon & selection bbox', () => {
       `thickness-aware ribbon spine avoids excess vertices (${thickGeom.outline.length} vs ${thinGeom.outline.length})`
     );
   });
+
+  it('guarantees loop-free prepareSegmentCurve tangents and zero ribbon knots on tight iOS cursive loops, sub-pixel steps & micro-backtracks at smoothing=0.35', () => {
+    const countOutlineSelfIntersections = (poly, maxLocalIdxSpan = Infinity) => {
+      if (!poly || poly.length < 4) return 0;
+      const n = poly.length;
+      let hits = 0;
+      for (let i = 0; i < n; i++) {
+        const a = poly[i];
+        const b = poly[(i + 1) % n];
+        const abx = b.x - a.x;
+        const aby = b.y - a.y;
+        if (abx * abx + aby * aby < 1e-8) continue;
+        for (let j = i + 2; j < n; j++) {
+          if (i === 0 && j === n - 1) continue;
+          const circSpan = Math.min(j - i, n - (j - i));
+          if (circSpan > maxLocalIdxSpan) continue;
+          const c = poly[j];
+          const d = poly[(j + 1) % n];
+          const cdx = d.x - c.x;
+          const cdy = d.y - c.y;
+          if (cdx * cdx + cdy * cdy < 1e-8) continue;
+          const denom = abx * cdy - aby * cdx;
+          if (Math.abs(denom) <= 1e-9) continue;
+          const acx = c.x - a.x;
+          const acy = c.y - a.y;
+          const u = (acx * cdy - acy * cdx) / denom;
+          const v = (acx * aby - acy * abx) / denom;
+          if (u > 1e-4 && u < 1 - 1e-4 && v > 1e-4 && v < 1 - 1e-4) {
+            hits++;
+          }
+        }
+      }
+      return hits;
+    };
+
+    // 1. Sub-pixel segment sandwiched between long chords must stay monotone forward along chord
+    const subCurve = {};
+    const subOut = {};
+    const sp0 = { x: 0, y: 0 };
+    const sp1 = { x: 24, y: 0 };
+    const sp2 = { x: 24.3, y: 0.05 };
+    const sp3 = { x: 24, y: 22 };
+    for (const mode of ['catmull-rom', 'cardinal']) {
+      for (const sm of [0, 0.35, 0.95]) {
+        prepareSegmentCurve(subCurve, sp0, sp1, sp2, sp3, Math.hypot(sp2.x - sp1.x, sp2.y - sp1.y), sm, { curveInterpolation: mode });
+        const dx = sp2.x - sp1.x;
+        const dy = sp2.y - sp1.y;
+        const segSq = dx * dx + dy * dy;
+        let prevProj = 0;
+        for (let k = 1; k <= 12; k++) {
+          evalSegmentCurveInto(subOut, sp1, sp2, subCurve, k / 12);
+          const proj = ((subOut.x - sp1.x) * dx + (subOut.y - sp1.y) * dy) / segSq;
+          assert.ok(proj >= prevProj - 1e-6, `${mode} sm=${sm} sub-pixel curve backtracked along chord (proj=${proj} < ${prevProj})`);
+          prevProj = proj;
+        }
+      }
+    }
+
+    // 2. Non-self-crossing tight S-curve at 240Hz with noise + thick nib: strictly 0 total self-intersections
+    const sCurvePts = [];
+    const sCurveWidths = [];
+    for (let i = 0; i <= 140; i++) {
+      const t = i / 140;
+      const jitX = i % 5 === 0 ? -0.40 : (i % 3 === 0 ? 0.32 : 0);
+      const jitY = i % 4 === 0 ? 0.36 : -0.22;
+      sCurvePts.push({
+        x: 30 + t * 140 + jitX,
+        y: 80 + Math.sin(t * Math.PI * 2.5) * 26 + jitY
+      });
+      sCurveWidths.push(8.5);
+    }
+    for (const mode of ['catmull-rom', 'cardinal', 'quadratic']) {
+      for (const sm of [0, 0.35]) {
+        const sGeom = buildContinuousInkRibbonGeometry(sCurvePts, sCurveWidths, sm, 'ios', 0.30, null, {
+          curveInterpolation: mode,
+          enableSplineCurves: true
+        });
+        assert.equal(
+          countOutlineSelfIntersections(sGeom.outline),
+          0,
+          `iOS tight S-curve (${mode}, smoothing=${sm}) must produce 0 total ribbon self-intersections`
+        );
+      }
+    }
+
+    // 3. Dense 240Hz noisy self-crossing cursive "elle" loops with thick nib: 0 local knots & counter hole preserved
+    const cursivePts = [];
+    const cursiveWidths = [];
+    for (let i = 0; i <= 180; i++) {
+      const t = i / 180;
+      const a = t * Math.PI * 4.5;
+      const jitterX = (i % 5 === 0 ? -0.42 : (i % 3 === 0 ? 0.36 : 0));
+      const jitterY = (i % 4 === 0 ? 0.38 : (i % 2 === 0 ? -0.25 : 0.1));
+      cursivePts.push({
+        x: 40 + t * 90 + Math.cos(a) * 14 + jitterX,
+        y: 90 - Math.sin(a) * 26 + jitterY
+      });
+      cursiveWidths.push(8.5);
+    }
+
+    for (const mode of ['catmull-rom', 'cardinal', 'quadratic']) {
+      for (const sm of [0, 0.35]) {
+        const geom = buildContinuousInkRibbonGeometry(cursivePts, cursiveWidths, sm, 'ios', 0.30, null, {
+          curveInterpolation: mode,
+          enableSplineCurves: true
+        });
+        assert.equal(
+          countOutlineSelfIntersections(geom.outline, 28),
+          0,
+          `iOS tight cursive loops (${mode}, smoothing=${sm}) must produce 0 local ribbon knots`
+        );
+      }
+    }
+  });
 });
 
 
