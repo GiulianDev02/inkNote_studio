@@ -47,6 +47,7 @@ import { paintLibraryThumbnailOntoSurface } from '../../library/library-thumbnai
 import {
   getTilePrewarmBatchSize,
   mergeTileJobCompletions,
+  reconcileCompatibleTileJob,
   supersedeTileJobsForBand,
   supersedeJobsForKind,
   pruneTileJobs,
@@ -81,6 +82,87 @@ let _cancelGen = 0;
 const _prewarmQueue = [];
 let _activePrewarmJob = null;
 let _prewarmActive = false;
+let _workerSessionEpoch = 1;
+let _workerSyncedPages = new WeakMap();
+
+function _resetWorkerSyncCache() {
+  _workerSessionEpoch++;
+  _workerSyncedPages = new WeakMap();
+}
+
+function _prepareWorkerStrokeDelta(page, batchStrokes) {
+  const meta = ensurePageTileMeta(page);
+  const cacheKey = meta
+    ? `${_workerSessionEpoch}:${meta.pageKey}:${meta.pageRev}:${meta.workerEpoch || 1}`
+    : null;
+  let syncState = (cacheKey && page) ? _workerSyncedPages.get(page) : null;
+  if (!syncState || syncState.cacheKey !== cacheKey) {
+    syncState = {
+      cacheKey,
+      nextStrokeId: 1,
+      strokes: new WeakMap()
+    };
+  }
+
+  const allStrokeIds = new Array(batchStrokes.length);
+  const unsyncedStrokes = [];
+  const newStrokeIds = [];
+  const pendingUpdates = [];
+
+  for (let i = 0; i < batchStrokes.length; i++) {
+    const s = batchStrokes[i];
+    const rec = s ? syncState.strokes.get(s) : null;
+    const smoothRef = s?._postSmoothCache || null;
+    if (
+      rec &&
+      rec.pointsRef === s.points &&
+      rec.pointsLen === (s.points ? s.points.length : 0) &&
+      rec.smoothRef === smoothRef
+    ) {
+      allStrokeIds[i] = rec.workerStrokeId;
+    } else {
+      const id = syncState.nextStrokeId++;
+      allStrokeIds[i] = id;
+      newStrokeIds.push(id);
+      unsyncedStrokes.push(s);
+      pendingUpdates.push([
+        s,
+        {
+          workerStrokeId: id,
+          pointsRef: s.points,
+          pointsLen: s.points ? s.points.length : 0,
+          smoothRef
+        }
+      ]);
+    }
+  }
+
+  const { strokeMetas, packedPoints } = unsyncedStrokes.length > 0
+    ? encodeTileBatchStrokes(unsyncedStrokes)
+    : { strokeMetas: [], packedPoints: new Float32Array(0) };
+
+  const commit = () => {
+    if (!cacheKey || !page) return;
+    let cur = _workerSyncedPages.get(page);
+    if (!cur || cur.cacheKey !== cacheKey) {
+      cur = syncState;
+      _workerSyncedPages.set(page, cur);
+    }
+    for (let i = 0; i < pendingUpdates.length; i++) {
+      const [sObj, rec] = pendingUpdates[i];
+      if (sObj) cur.strokes.set(sObj, rec);
+    }
+  };
+
+  return {
+    strokeCacheKey: cacheKey,
+    newStrokeIds,
+    strokeMetas,
+    packedPoints,
+    allStrokeIds,
+    commit
+  };
+}
 
 function _isWorkerInRetryBackoff() {
   return _workerRetryAfterTs > 0 && Date.now() < _workerRetryAfterTs;
@@ -122,6 +204,7 @@ function _getWorker(requireOffscreen = true) {
   try {
     const instance = new RenderWorker();
     _worker = instance;
+    _resetWorkerSyncCache();
     instance.onmessage = (e) => {
       if (_worker !== instance) {
         _releaseResultBitmaps(e.data?.result);
@@ -147,6 +230,7 @@ function _getWorker(requireOffscreen = true) {
       if (_worker === instance) {
         _worker = null;
       }
+      _resetWorkerSyncCache();
       const err = new Error(e.message || 'render worker fatal error');
       for (const p of _pending.values()) p.reject(err);
       _pending.clear();
@@ -209,9 +293,12 @@ function _callWorker(type, payload, requireOffscreen = true, transfer = undefine
 
 function _getRenderContextSnapshot() {
   const caps = getPenCapabilities();
+  const family = state.platform?.family || 'desktop';
   return {
-    platformFamily: state.platform?.family || 'desktop',
-    isIOS: state.platform?.family === 'ios',
+    platformFamily: family,
+    isIOS: family === 'ios',
+    isAndroid: family === 'android',
+    isPhone: state.platform?.viewportClass === 'phone',
     physicalDensityRatio: state.platform?.physicalDensityRatio ?? null,
     defaultSmoothing: state.smoothing,
     defaultSmoothingAlgorithm: state.smoothingAlgorithm || DEFAULT_SMOOTHING_ALGORITHM,
@@ -326,9 +413,13 @@ export function schedulePageTilesInWorker(page, {
   const tierCfg = getTierPipelineConfig({
     perfTier: getStartupDevicePerfTier(),
     deviceDpr,
-    isIOS: renderContext.platformFamily === 'ios'
+    isIOS: renderContext.isIOS,
+    isAndroid: renderContext.isAndroid,
+    isPhone: renderContext.isPhone
   });
-  const maxRenderDpr = profile.rendering?.maxRenderDpr != null ? profile.rendering.maxRenderDpr : tierCfg.maxTileDpr;
+  const maxRenderDpr = profile.rendering?.maxRenderDpr != null
+    ? Math.min(profile.rendering.maxRenderDpr, tierCfg.maxTileDpr)
+    : tierCfg.maxTileDpr;
 
   const plan = planVisibleTiles({
     visibleRect,
@@ -343,11 +434,11 @@ export function schedulePageTilesInWorker(page, {
   });
   const effDpr = (targetDpr != null && targetDpr > 0) ? targetDpr : plan.targetDpr;
   const lodBand = resolveTileLodBand(effDpr);
-
-  const chainedCompletes = supersedeTileJobsForBand(_prewarmQueue, _activePrewarmJob, page, lodBand);
-  const mergedOnComplete = mergeTileJobCompletions(chainedCompletes, onComplete);
+  const pageRev = page ? (ensurePageTileMeta(page)?.pageRev || 0) : 0;
 
   if (!isTileWorkerAvailable() || !page || !Array.isArray(page.strokes) || page.strokes.length === 0) {
+    const chainedCompletes = supersedeTileJobsForBand(_prewarmQueue, _activePrewarmJob, page, lodBand);
+    const mergedOnComplete = mergeTileJobCompletions(chainedCompletes, onComplete);
     if (mergedOnComplete) mergedOnComplete(page, 0);
     return;
   }
@@ -360,6 +451,28 @@ export function schedulePageTilesInWorker(page, {
     }
   }
 
+  const reconciled = reconcileCompatibleTileJob(_prewarmQueue, _activePrewarmJob, {
+    page,
+    lodBand,
+    dpr: effDpr,
+    inkDark: !!inkDark,
+    pageRev,
+    priority,
+    pendingTiles,
+    onTileBatch,
+    onComplete,
+    renderContext
+  });
+  if (reconciled?.reused) {
+    if (_activePrewarmJob !== reconciled.job) {
+      _enqueuePrewarmTimer(delayMs);
+    }
+    return;
+  }
+
+  const chainedCompletes = supersedeTileJobsForBand(_prewarmQueue, _activePrewarmJob, page, lodBand);
+  const mergedOnComplete = mergeTileJobCompletions(chainedCompletes, onComplete);
+
   if (pendingTiles.length === 0) {
     if (mergedOnComplete) mergedOnComplete(page, 0);
     return;
@@ -368,6 +481,7 @@ export function schedulePageTilesInWorker(page, {
   const jobEntry = {
     kind: 'tiles',
     page,
+    pageRev,
     dpr: effDpr,
     lodBand,
     priority,
@@ -392,9 +506,8 @@ export function schedulePageOverviewInWorker(page, {
   priority = 'normal'
 } = {}) {
   const renderContext = _getRenderContextSnapshot();
-  const isIOS = renderContext.platformFamily === 'ios';
   const perfTier = renderContext.perfTier || getStartupDevicePerfTier();
-  const dpr = getPageOverviewTargetDpr(perfTier, isIOS);
+  const dpr = getPageOverviewTargetDpr(perfTier, renderContext.isIOS, renderContext.isAndroid);
 
   const chainedCompletes = supersedeJobsForKind(_prewarmQueue, _activePrewarmJob, page, 'overview');
   const mergedOnComplete = mergeTileJobCompletions(chainedCompletes, onComplete);
@@ -442,6 +555,8 @@ async function _processTileJobBatch(job) {
   };
 
   let batchLimit = getTilePrewarmBatchSize(renderContext?.perfTier || getStartupDevicePerfTier());
+  let batchPointsCount = 0;
+  let batchHasPencil = false;
   const batchStartCursor = job.cursor;
   while (job.cursor < tiles.length && tasks.length < batchLimit) {
     const tile = tiles[job.cursor++];
@@ -452,6 +567,7 @@ async function _processTileJobBatch(job) {
     const collected = collectTileStrokes(page, tile);
     let touchesPendingSmooth = false;
     let hasPencilStroke = false;
+    let tilePointsCount = 0;
     for (let i = 0; i < collected.inkStrokes.length; i++) {
       const s = collected.inkStrokes[i];
       if (s?._postSmoothPending) {
@@ -459,6 +575,7 @@ async function _processTileJobBatch(job) {
         break;
       }
       if (s?.tool === 'pencil') hasPencilStroke = true;
+      tilePointsCount += Array.isArray(s?.points) ? s.points.length : 0;
     }
     if (touchesPendingSmooth) continue;
 
@@ -472,6 +589,9 @@ async function _processTileJobBatch(job) {
       const idx = registerStroke(collected.inkIndices[i]);
       if (idx >= 0) inkIndices.push(idx);
     }
+
+    batchPointsCount += tilePointsCount;
+    if (hasPencilStroke) batchHasPencil = true;
 
     tasks.push({
       tx: tile.tx,
@@ -488,9 +608,12 @@ async function _processTileJobBatch(job) {
       inkIndices
     });
 
-    // Su tile con matita o densità elevata, cede dopo 1 tile per consentire preemption immediata.
-    if (hasPencilStroke || (hlIndices.length + inkIndices.length) > 24) {
+    // Su tile molto dense (o matita pesante) riduce il micro-batch per preemption rapida
+    // senza strozzare a 1 tile singolo su dispositivi balanced/high con pochi tratti a matita.
+    if (batchStrokes.length > 32 || batchPointsCount > 2800 || (batchHasPencil && batchPointsCount > 1200)) {
       batchLimit = 1;
+    } else if (batchHasPencil && batchLimit > 2) {
+      batchLimit = 2;
     }
   }
 
@@ -503,29 +626,61 @@ async function _processTileJobBatch(job) {
     return { paused: true, applied: 0 };
   }
 
-  const { strokeMetas, packedPoints } = encodeTileBatchStrokes(batchStrokes);
-  const transfer = packedPoints.byteLength > 0 ? [packedPoints.buffer] : undefined;
-  const expectedGen = _prewarmGen;
-  const results = await _callWorker('renderPageTiles', {
-    tasks,
-    strokeMetas,
-    packedPoints,
-    renderContext
-  }, true, transfer);
+  let results = null;
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const delta = _prepareWorkerStrokeDelta(page, batchStrokes);
+    const workerTasks = tasks.map((t) => ({
+      tx: t.tx,
+      ty: t.ty,
+      x: t.x,
+      y: t.y,
+      w: t.w,
+      h: t.h,
+      dpr: t.dpr,
+      inkDark: t.inkDark,
+      pageRev: t.pageRev,
+      tileRev: t.tileRev,
+      hlStrokeIds: t.hlIndices.map((idx) => delta.allStrokeIds[idx]),
+      inkStrokeIds: t.inkIndices.map((idx) => delta.allStrokeIds[idx])
+    }));
+    const transfer = delta.packedPoints.byteLength > 0 ? [delta.packedPoints.buffer] : undefined;
+    const expectedGen = _prewarmGen;
+    results = await _callWorker('renderPageTiles', {
+      strokeCacheKey: delta.strokeCacheKey,
+      newStrokeIds: delta.newStrokeIds,
+      tasks: workerTasks,
+      strokeMetas: delta.strokeMetas,
+      packedPoints: delta.packedPoints,
+      renderContext
+    }, true, transfer);
+
+    if (results && results.cacheMiss === true) {
+      _workerSyncedPages.delete(page);
+      continue;
+    }
+
+    delta.commit();
+
+    if (!Array.isArray(results)) {
+      return { done: true, applied: 0 };
+    }
+
+    if (job.superseded || job.cancelGen !== _cancelGen) {
+      _releaseResultBitmaps(results);
+      return { cancelled: true, applied: 0 };
+    }
+
+    if (_pausedForDrawing || expectedGen !== _prewarmGen) {
+      job.cursor = batchStartCursor;
+      _releaseResultBitmaps(results);
+      return { paused: true, applied: 0 };
+    }
+    break;
+  }
 
   if (!Array.isArray(results)) {
-    return { done: true, applied: 0 };
-  }
-
-  if (job.superseded || job.cancelGen !== _cancelGen) {
-    _releaseResultBitmaps(results);
-    return { cancelled: true, applied: 0 };
-  }
-
-  if (_pausedForDrawing || expectedGen !== _prewarmGen) {
     job.cursor = batchStartCursor;
-    _releaseResultBitmaps(results);
-    return { paused: true, applied: 0 };
+    return { done: true, applied: 0 };
   }
 
   let applied = 0;
@@ -533,7 +688,13 @@ async function _processTileJobBatch(job) {
   for (let i = 0; i < results.length; i++) {
     const res = results[i];
     if (!res) continue;
-    const entry = installCachedTile(page, res, renderContext.perfTier, !!renderContext.isIOS);
+    const entry = installCachedTile(
+      page,
+      res,
+      renderContext.perfTier,
+      !!renderContext.isIOS,
+      !!renderContext.isAndroid
+    );
     if (entry) {
       applied++;
       installedEntries.push(entry);
@@ -579,46 +740,67 @@ async function _processOverviewJob(job) {
     return { done: true, applied: 0 };
   }
 
-  const { strokeMetas, packedPoints } = encodeTileBatchStrokes(batchStrokes);
-  const transfer = packedPoints.byteLength > 0 ? [packedPoints.buffer] : undefined;
-  const expectedGen = _prewarmGen;
-  const res = await _callWorker('renderPageOverview', {
-    task: {
-      x: 0,
-      y: 0,
-      w: PAGE_WIDTH,
-      h: PAGE_HEIGHT,
-      minX: 0,
-      minY: 0,
-      maxX: PAGE_WIDTH,
-      maxY: PAGE_HEIGHT,
-      dpr,
-      inkDark: !!inkDark,
-      pageRev,
-      overviewVersion,
-      hlIndices,
-      inkIndices
-    },
-    strokeMetas,
-    packedPoints,
-    renderContext
-  }, true, transfer);
+  let res = null;
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const delta = _prepareWorkerStrokeDelta(page, batchStrokes);
+    const transfer = delta.packedPoints.byteLength > 0 ? [delta.packedPoints.buffer] : undefined;
+    const expectedGen = _prewarmGen;
+    res = await _callWorker('renderPageOverview', {
+      strokeCacheKey: delta.strokeCacheKey,
+      newStrokeIds: delta.newStrokeIds,
+      task: {
+        x: 0,
+        y: 0,
+        w: PAGE_WIDTH,
+        h: PAGE_HEIGHT,
+        minX: 0,
+        minY: 0,
+        maxX: PAGE_WIDTH,
+        maxY: PAGE_HEIGHT,
+        dpr,
+        inkDark: !!inkDark,
+        pageRev,
+        overviewVersion,
+        hlStrokeIds: hlIndices.map((idx) => delta.allStrokeIds[idx]),
+        inkStrokeIds: inkIndices.map((idx) => delta.allStrokeIds[idx])
+      },
+      strokeMetas: delta.strokeMetas,
+      packedPoints: delta.packedPoints,
+      renderContext
+    }, true, transfer);
 
-  if (!res) return { done: true, applied: 0 };
+    if (res && res.cacheMiss === true) {
+      _workerSyncedPages.delete(page);
+      continue;
+    }
 
-  if (job.superseded || job.cancelGen !== _cancelGen) {
-    if (res.inkBitmap) releaseCanvasSurface(res.inkBitmap);
-    if (res.hlBitmap) releaseCanvasSurface(res.hlBitmap);
-    return { cancelled: true, applied: 0 };
+    delta.commit();
+
+    if (!res) return { done: true, applied: 0 };
+
+    if (job.superseded || job.cancelGen !== _cancelGen) {
+      if (res.inkBitmap) releaseCanvasSurface(res.inkBitmap);
+      if (res.hlBitmap) releaseCanvasSurface(res.hlBitmap);
+      return { cancelled: true, applied: 0 };
+    }
+
+    if (_pausedForDrawing || expectedGen !== _prewarmGen) {
+      if (res.inkBitmap) releaseCanvasSurface(res.inkBitmap);
+      if (res.hlBitmap) releaseCanvasSurface(res.hlBitmap);
+      return { paused: true, applied: 0 };
+    }
+    break;
   }
 
-  if (_pausedForDrawing || expectedGen !== _prewarmGen) {
-    if (res.inkBitmap) releaseCanvasSurface(res.inkBitmap);
-    if (res.hlBitmap) releaseCanvasSurface(res.hlBitmap);
-    return { paused: true, applied: 0 };
-  }
+  if (!res || res.cacheMiss === true) return { done: true, applied: 0 };
 
-  const entry = installCachedPageOverview(page, res, renderContext.perfTier, !!renderContext.isIOS);
+  const entry = installCachedPageOverview(
+    page,
+    res,
+    renderContext.perfTier,
+    !!renderContext.isIOS,
+    !!renderContext.isAndroid
+  );
   const applied = entry ? 1 : 0;
   job._applied = (job._applied || 0) + applied;
   return { done: true, applied };
@@ -728,6 +910,7 @@ export async function renderLibraryThumbnailsOffThread(items = []) {
 }
 
 export function releaseRenderWorkerScratch() {
+  _resetWorkerSyncCache();
   if (!_worker) return;
   try {
     _worker.postMessage({ type: 'releaseScratch' });
@@ -756,6 +939,7 @@ export function terminateRenderWorker() {
   cancelBackgroundPagePrewarm();
   _pausedForDrawing = false;
   _activePrewarmJob = null;
+  _resetWorkerSyncCache();
   if (_worker) {
     try { _worker.terminate(); } catch {}
     _worker = null;

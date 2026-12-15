@@ -32,6 +32,12 @@ const TILE_BUDGETS_IOS = Object.freeze({
   high: Object.freeze(getTierPipelineConfig({ perfTier: 'high', isIOS: true }).tileBudget)
 });
 
+const TILE_BUDGETS_ANDROID = Object.freeze({
+  low: Object.freeze(getTierPipelineConfig({ perfTier: 'low', isAndroid: true }).tileBudget),
+  balanced: Object.freeze(getTierPipelineConfig({ perfTier: 'balanced', isAndroid: true }).tileBudget),
+  high: Object.freeze(getTierPipelineConfig({ perfTier: 'high', isAndroid: true }).tileBudget)
+});
+
 const _pageFallbackIds = new WeakMap();
 let _nextPageSeq = 1;
 
@@ -86,8 +92,8 @@ function _releaseEntrySurfaces(entry) {
   }
 }
 
-export function getTileCacheBudget(perfTier = 'balanced', isIOS = false) {
-  const map = isIOS ? TILE_BUDGETS_IOS : TILE_BUDGETS;
+export function getTileCacheBudget(perfTier = 'balanced', isIOS = false, isAndroid = false) {
+  const map = isIOS ? TILE_BUDGETS_IOS : (isAndroid ? TILE_BUDGETS_ANDROID : TILE_BUDGETS);
   return map[perfTier] || map.balanced;
 }
 
@@ -102,8 +108,8 @@ function _pickEvictionKey() {
   return firstKey;
 }
 
-function _evictToBudget(incomingPixels, perfTier = 'balanced', isIOS = false) {
-  const { maxEntries, maxPixels } = getTileCacheBudget(perfTier, isIOS);
+function _evictToBudget(incomingPixels, perfTier = 'balanced', isIOS = false, isAndroid = false) {
+  const { maxEntries, maxPixels } = getTileCacheBudget(perfTier, isIOS, isAndroid);
   while (
     _cache.size > 0 &&
     (_cache.size >= maxEntries || _totalPixels + incomingPixels > maxPixels)
@@ -132,6 +138,7 @@ export function ensurePageTileMeta(pageData) {
     meta = {
       pageKey,
       pageRev: 1,
+      workerEpoch: 1,
       overviewVersion: 1,
       tileRevs: Object.create(null),
       strokesRef: strokes,
@@ -143,6 +150,7 @@ export function ensurePageTileMeta(pageData) {
 
   if (meta.strokesRef !== strokes || strokesLen !== meta.strokesLen) {
     meta.pageRev++;
+    meta.workerEpoch = (meta.workerEpoch || 1) + 1;
     meta.overviewVersion = (meta.overviewVersion || 1) + 1;
     meta.tileRevs = Object.create(null);
     meta.strokesRef = strokes;
@@ -162,6 +170,7 @@ function _ensurePageTileMetaForExplicitSync(pageData) {
     meta = {
       pageKey,
       pageRev: 1,
+      workerEpoch: 1,
       overviewVersion: 1,
       tileRevs: Object.create(null),
       strokesRef: strokes,
@@ -173,6 +182,7 @@ function _ensurePageTileMetaForExplicitSync(pageData) {
 
   if (meta.strokesRef !== strokes) {
     meta.pageRev++;
+    meta.workerEpoch = (meta.workerEpoch || 1) + 1;
     meta.overviewVersion = (meta.overviewVersion || 1) + 1;
     meta.tileRevs = Object.create(null);
     meta.strokesRef = strokes;
@@ -226,6 +236,7 @@ export function invalidatePageTiles(pageData, rect = null) {
     const meta = ensurePageTileMeta(pageData);
     if (!meta) return 0;
     meta.pageRev++;
+    meta.workerEpoch = (meta.workerEpoch || 1) + 1;
     meta.overviewVersion = (meta.overviewVersion || 1) + 1;
     meta.tileRevs = Object.create(null);
     meta.strokesRef = Array.isArray(pageData.strokes) ? pageData.strokes : null;
@@ -244,6 +255,7 @@ export function invalidatePageTiles(pageData, rect = null) {
 
   const meta = _ensurePageTileMetaForExplicitSync(pageData);
   if (!meta) return 0;
+  meta.workerEpoch = (meta.workerEpoch || 1) + 1;
   meta.overviewVersion = (meta.overviewVersion || 1) + 1;
 
   const touched = getTilesIntersectingRect(rect, PAGE_WIDTH, PAGE_HEIGHT, TILE_SIZE);
@@ -296,7 +308,7 @@ export function patchTileCacheEntriesInRect(
   patchEntryFn,
   perfTier = 'balanced',
   isIOS = false,
-  { targetDpr = null, skipInactiveBands = false, skipFallbackForHeavy = false } = {}
+  { targetDpr = null, skipInactiveBands = false, skipFallbackForHeavy = false, isAndroid = false } = {}
 ) {
   if (!pageData || !rect || typeof patchEntryFn !== 'function') {
     return { touched: 0, patched: 0, invalidated: 0 };
@@ -348,7 +360,7 @@ export function patchTileCacheEntriesInRect(
 
     _cache.delete(cacheKey);
     if (deltaPixels > 0) {
-      _evictToBudget(deltaPixels, perfTier, isIOS);
+      _evictToBudget(deltaPixels, perfTier, isIOS, isAndroid);
     }
 
     if (entry.inkBitmap && entry.inkBitmap !== newInkSurface) {
@@ -521,7 +533,7 @@ export function getCachedTile(
 export function shouldRenderTileInWorker(pageData, tx, ty, targetDpr, inkDark) {
   const exact = getCachedTile(pageData, tx, ty, targetDpr, inkDark, {
     allowFallbackDpr: false,
-    allowHigherDpr: false,
+    allowHigherDpr: true,
     allowCrossLodFallback: false
   });
   return !exact;
@@ -550,7 +562,8 @@ export function installCachedTile(
     empty = false
   },
   perfTier = 'balanced',
-  isIOS = false
+  isIOS = false,
+  isAndroid = false
 ) {
   const meta = ensurePageTileMeta(pageData);
   const expectedTileRev = meta ? (meta.tileRevs[`${tx}:${ty}`] || 0) : -1;
@@ -574,7 +587,7 @@ export function installCachedTile(
     _releaseEntrySurfaces(existing);
   }
 
-  _evictToBudget(pixels, perfTier, isIOS);
+  _evictToBudget(pixels, perfTier, isIOS, isAndroid);
 
   const entry = {
     key: cacheKey,
@@ -627,7 +640,7 @@ function _downsampleSurface(srcBitmap, dstW, dstH) {
  * Ricava e mette in cache una tile panoramica `lod0` (`0.5x`) riducendo direttamente
  * una tile `lod1`/`lod2` già rasterizzata, evitando una seconda passata vettoriale.
  */
-export function buildLod0EntryFromSource(pageData, sourceEntry, perfTier = 'balanced', isIOS = false) {
+export function buildLod0EntryFromSource(pageData, sourceEntry, perfTier = 'balanced', isIOS = false, isAndroid = false) {
   if (!pageData || !sourceEntry) return null;
   if (sourceEntry.lodBand === 'lod0') return sourceEntry;
   const meta = ensurePageTileMeta(pageData);
@@ -650,7 +663,7 @@ export function buildLod0EntryFromSource(pageData, sourceEntry, perfTier = 'bala
       pageRev: sourceEntry.pageRev,
       tileRev: sourceEntry.tileRev,
       empty: true
-    }, perfTier, isIOS);
+    }, perfTier, isIOS, isAndroid);
   }
 
   const dstW = Math.max(1, Math.round(sourceEntry.w * TILE_LOD_OVERVIEW_DPR));
@@ -674,7 +687,7 @@ export function buildLod0EntryFromSource(pageData, sourceEntry, perfTier = 'bala
     hlBitmap: hlDown,
     hlLayerAlpha: sourceEntry.hlLayerAlpha,
     empty: false
-  }, perfTier, isIOS);
+  }, perfTier, isIOS, isAndroid);
 }
 
 /**

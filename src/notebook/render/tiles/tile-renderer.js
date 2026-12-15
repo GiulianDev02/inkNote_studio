@@ -679,10 +679,11 @@ export function buildTileCacheEntrySync(
   tile,
   dpr,
   inkDark,
-  { perfTier = 'balanced', isIOS = null, renderContext = null, preCollected = null } = {}
+  { perfTier = 'balanced', isIOS = null, isAndroid = null, renderContext = null, preCollected = null } = {}
 ) {
   if (!pageData || !tile || !(dpr > 0)) return null;
   const resolvedIOS = isIOS != null ? !!isIOS : !!renderContext?.isIOS;
+  const resolvedAndroid = isAndroid != null ? !!isAndroid : !!renderContext?.isAndroid;
   const { pageRev, tileRev } = getTileRevisionTokens(pageData, tile.tx, tile.ty);
   const collected = preCollected || collectTileStrokes(pageData, tile);
 
@@ -699,7 +700,7 @@ export function buildTileCacheEntrySync(
       pageRev,
       tileRev,
       empty: true
-    }, perfTier, resolvedIOS);
+    }, perfTier, resolvedIOS, resolvedAndroid);
   }
 
   const pxW = Math.max(1, Math.round(tile.w * dpr));
@@ -742,7 +743,7 @@ export function buildTileCacheEntrySync(
     hlBitmap: rendered.hasHl ? hlSurface : null,
     hlLayerAlpha: rendered.hlLayerAlpha,
     empty: !rendered.hasInk && !rendered.hasHl
-  }, perfTier, resolvedIOS);
+  }, perfTier, resolvedIOS, resolvedAndroid);
 }
 
 /**
@@ -757,6 +758,7 @@ export function stampStrokeOntoCachedTiles(
     inkDark = false,
     perfTier = 'balanced',
     isIOS = null,
+    isAndroid = null,
     renderContext = null,
     targetDpr = null,
     skipInactiveBands = false,
@@ -767,6 +769,7 @@ export function stampStrokeOntoCachedTiles(
     return { touched: 0, patched: 0, invalidated: 0 };
   }
   const resolvedIOS = isIOS != null ? !!isIOS : !!renderContext?.isIOS;
+  const resolvedAndroid = isAndroid != null ? !!isAndroid : !!renderContext?.isAndroid;
   const raw = getRawStrokeBBox(stroke);
   if (!raw) {
     const dropped = invalidatePageTiles(pageData, null);
@@ -854,7 +857,8 @@ export function stampStrokeOntoCachedTiles(
     resolvedIOS,
     {
       targetDpr,
-      skipInactiveBands
+      skipInactiveBands,
+      isAndroid: resolvedAndroid
     }
   );
 }

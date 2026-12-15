@@ -152,19 +152,22 @@ export function resolveStartupDevicePerfTier({
 export function getTierPipelineConfig({
   perfTier = 'balanced',
   deviceDpr = 1,
-  isIOS = false
+  isIOS = false,
+  isAndroid = false,
+  isPhone = false
 } = {}) {
   const safeDpr = Math.max(1, Number.isFinite(deviceDpr) ? deviceDpr : 1);
+  const mobileCompact = isIOS || isAndroid;
 
   if (perfTier === 'low') {
     return {
       perfTier: 'low',
       basePageDpr: Math.min(safeDpr, 1.5),
-      maxOverlayDpr: isIOS ? 1.0 : Math.min(safeDpr, 1.5),
-      tileBudget: isIOS
+      maxOverlayDpr: isIOS ? 1.0 : (isAndroid ? Math.min(safeDpr, 1.25) : Math.min(safeDpr, 1.5)),
+      tileBudget: mobileCompact
         ? { maxEntries: 120, maxPixels: 16_000_000 }
         : { maxEntries: 150, maxPixels: 18_000_000 },
-      viewportMaxPixels: 3_600_000,
+      viewportMaxPixels: isAndroid ? (isPhone ? 2_000_000 : 2_800_000) : 3_600_000,
       maxTileDpr: 3.0,
       prewarmAdjacentPages: false
     };
@@ -173,26 +176,32 @@ export function getTierPipelineConfig({
   if (perfTier === 'high') {
     return {
       perfTier: 'high',
-      basePageDpr: Math.min(safeDpr, 3.0),
-      maxOverlayDpr: isIOS ? 1.5 : Math.min(safeDpr, 2.0),
+      basePageDpr: Math.min(safeDpr, isAndroid && isPhone ? 2.5 : 3.0),
+      maxOverlayDpr: isIOS ? 1.5 : (isAndroid ? Math.min(safeDpr, 2.0) : Math.min(safeDpr, 2.0)),
       tileBudget: isIOS
         ? { maxEntries: 260, maxPixels: 32_000_000 }
-        : { maxEntries: 380, maxPixels: 48_000_000 },
-      viewportMaxPixels: isIOS ? 4_200_000 : 5_000_000,
-      maxTileDpr: 4.5,
-      prewarmAdjacentPages: true
+        : (isAndroid
+            ? { maxEntries: 220, maxPixels: 24_000_000 }
+            : { maxEntries: 380, maxPixels: 48_000_000 }),
+      viewportMaxPixels: isIOS
+        ? 4_200_000
+        : (isAndroid ? (isPhone ? 2_600_000 : 3_600_000) : 5_000_000),
+      maxTileDpr: isAndroid ? (isPhone ? 3.0 : 3.5) : 4.5,
+      prewarmAdjacentPages: !isAndroid
     };
   }
 
   return {
     perfTier: 'balanced',
     basePageDpr: Math.min(safeDpr, 2.5),
-    maxOverlayDpr: isIOS ? 1.25 : Math.min(safeDpr, 2.0),
+    maxOverlayDpr: isIOS ? 1.25 : (isAndroid ? Math.min(safeDpr, 1.75) : Math.min(safeDpr, 2.0)),
     tileBudget: isIOS
       ? { maxEntries: 192, maxPixels: 24_000_000 }
-      : { maxEntries: 240, maxPixels: 32_000_000 },
-    viewportMaxPixels: 4_000_000,
-    maxTileDpr: 3.5,
+      : (isAndroid
+          ? { maxEntries: 180, maxPixels: 20_000_000 }
+          : { maxEntries: 240, maxPixels: 32_000_000 }),
+    viewportMaxPixels: isAndroid ? (isPhone ? 2_400_000 : 3_200_000) : 4_000_000,
+    maxTileDpr: isAndroid && isPhone ? 3.0 : 3.5,
     prewarmAdjacentPages: false
   };
 }

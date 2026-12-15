@@ -13,6 +13,7 @@ import { resolveRecognitionPhysScale } from './recognition-scale.js';
 import { showToast } from '../../../shared/ui-components/toast.js';
 import { getStrokeBaseSize, isPaperDark } from '../../render/canvas-helpers.js';
 import {
+  getDeviceProfile,
   getStartupDevicePerfTier,
   getTierPipelineConfig
 } from '../../platform/profiles/index.js';
@@ -282,16 +283,23 @@ export function finalizePendingShape() {
       const dirtyRect = getStrokeBBox(newStroke, pad);
       const inkDark = isPaperDark(state.isDarkMode, state.paperColor);
       const perfTier = getStartupDevicePerfTier();
-      const isIOS = state.platform?.family === 'ios';
+      const family = state.platform?.family || 'desktop';
+      const isIOS = family === 'ios';
+      const isAndroid = family === 'android';
+      const isPhone = state.platform?.viewportClass === 'phone';
       const workerAvailTiles = isTileWorkerAvailable();
       const deviceDpr = state.platform?.dpr || (typeof window !== 'undefined' ? window.devicePixelRatio : 1) || 1;
-      const tierCfg = getTierPipelineConfig({ perfTier, deviceDpr, isIOS });
+      const tierCfg = getTierPipelineConfig({ perfTier, deviceDpr, isIOS, isAndroid, isPhone });
+      const profileMaxRenderDpr = getDeviceProfile(family)?.rendering?.maxRenderDpr;
+      const maxRenderDpr = profileMaxRenderDpr != null
+        ? Math.min(profileMaxRenderDpr, tierCfg.maxTileDpr)
+        : tierCfg.maxTileDpr;
       const scale = viewport?.scale || 1;
       const activeTileDpr = computeAdaptiveTileDpr({
         scale,
         deviceDpr,
         perfTier,
-        maxRenderDpr: tierCfg.maxTileDpr,
+        maxRenderDpr,
         maxZoomDpr: tierCfg.maxTileDpr
       });
       const isOverviewZoom = isOverviewZoomMode({ scale, tileTargetDpr: activeTileDpr });
@@ -302,6 +310,7 @@ export function finalizePendingShape() {
           inkDark,
           perfTier,
           isIOS,
+          isAndroid,
           renderContext: rc,
           targetDpr: activeTileDpr,
           skipInactiveBands: workerAvailTiles
@@ -310,6 +319,7 @@ export function finalizePendingShape() {
           inkDark,
           perfTier,
           isIOS,
+          isAndroid,
           renderContext: rc,
           expectedOverviewVersion: prevOvVer
         });

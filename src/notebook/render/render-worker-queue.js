@@ -78,6 +78,115 @@ export function supersedeTileJobsForBand(queue, activeJob, page, lodBand) {
 }
 
 /**
+ * Riconcilia un job `'tiles'` compatibile già attivo o in coda per `(page, lodBand)`
+ * quando `dpr`, `inkDark` e `pageRev` coincidono, aggiornando solo le tile residue
+ * (`[cursor .. end)`) e concatenando `onComplete` senza annullare il batch in-flight.
+ */
+export function reconcileCompatibleTileJob(
+  queue,
+  activeJob,
+  {
+    page,
+    lodBand,
+    dpr,
+    inkDark,
+    pageRev,
+    priority = 'normal',
+    pendingTiles = [],
+    onTileBatch = null,
+    onComplete = null,
+    renderContext = null
+  } = {}
+) {
+  const normInkDark = !!inkDark;
+  const isCompatible = (job) => Boolean(
+    job &&
+    !job.superseded &&
+    job.kind === 'tiles' &&
+    job.page === page &&
+    job.lodBand === lodBand &&
+    job.dpr === dpr &&
+    job.inkDark === normInkDark &&
+    job.pageRev === pageRev
+  );
+
+  let targetJob = null;
+  if (isCompatible(activeJob)) {
+    targetJob = activeJob;
+  }
+
+  const extraCallbacks = [];
+  for (let i = 0; i < queue.length; i++) {
+    const oldJob = queue[i];
+    if (!oldJob || oldJob.page !== page || oldJob.lodBand !== lodBand) continue;
+    if (!targetJob && isCompatible(oldJob)) {
+      targetJob = oldJob;
+      continue;
+    }
+    if (typeof oldJob.onComplete === 'function') {
+      extraCallbacks.push(oldJob.onComplete);
+    }
+    queue.splice(i, 1);
+    i--;
+  }
+
+  if (!targetJob) {
+    return null;
+  }
+
+  // Se il batch in-flight corrispondeva a una revisione precedente incompatibile, non dovremmo
+  // essere qui; gestiamo comunque l'eventuale activeJob incompatibile marcandolo superseded.
+  if (
+    activeJob &&
+    activeJob !== targetJob &&
+    !activeJob.superseded &&
+    activeJob.page === page &&
+    activeJob.lodBand === lodBand
+  ) {
+    activeJob.superseded = true;
+    if (typeof activeJob.onComplete === 'function') {
+      extraCallbacks.unshift(activeJob.onComplete);
+      activeJob.onComplete = null;
+    }
+  }
+
+  const cursor = Math.max(0, Math.min(targetJob.cursor || 0, Array.isArray(targetJob.tiles) ? targetJob.tiles.length : 0));
+  const coveredKeys = new Set();
+  if (Array.isArray(targetJob.tiles)) {
+    for (let i = 0; i < cursor; i++) {
+      const k = targetJob.tiles[i]?.key;
+      if (k) coveredKeys.add(k);
+    }
+  } else {
+    targetJob.tiles = [];
+  }
+
+  const nextTail = [];
+  for (let i = 0; i < pendingTiles.length; i++) {
+    const t = pendingTiles[i];
+    if (t && !coveredKeys.has(t.key)) {
+      nextTail.push(t);
+    }
+  }
+  targetJob.tiles.splice(cursor, targetJob.tiles.length - cursor, ...nextTail);
+
+  if (getTileJobPriorityRank(priority) < getTileJobPriorityRank(targetJob.priority)) {
+    targetJob.priority = priority;
+  }
+  if (typeof onTileBatch === 'function') {
+    targetJob.onTileBatch = onTileBatch;
+  }
+  if (renderContext) {
+    targetJob.renderContext = renderContext;
+  }
+
+  const existingComplete = typeof targetJob.onComplete === 'function' ? targetJob.onComplete : null;
+  const chained = existingComplete ? [existingComplete, ...extraCallbacks] : extraCallbacks;
+  targetJob.onComplete = mergeTileJobCompletions(chained, onComplete);
+  return { reused: true, job: targetJob };
+}
+
+/**
  * Rimuove o invalida job pendenti/in-flight per la stessa coppia `(page, kind)`
  * (es. job `'overview'` multipli sulla stessa pagina).
  */

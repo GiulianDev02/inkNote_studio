@@ -1,5 +1,9 @@
 # InkNote Studio — Changelog
 
+## v0.7.31 — 2026-12-15
+- **Apertura dei quaderni, zoom e scorrimento molto più rapidi su smartphone Android**: ridotti sensibilmente i tempi di caricamento all'apertura e di messa a fuoco dopo lo zoom sui telefoni ad alta definizione, eliminando le sfocature prolungate e il lavoro ripetuto sui tratti già visibili, senza alcun impatto sulle prestazioni dei dispositivi Surface e Windows compatti.
+- **Passaggio fluido tra livelli di ingrandimento**: ingrandire o rimpicciolire rapidamente la pagina non annulla più i riquadri già quasi pronti e mantiene nitidi i dettagli già disegnati, rendendo la navigazione più reattiva anche nelle pagine ricche di appunti o disegni a matita.
+
 ## v0.7.30 — 2026-12-15
 - **Riconoscimento simboli matematici potenziato con integrale, uguale, diverso e circa uguale**: aggiunti al riconoscimento automatico i nuovi simboli `∫`, `=`, `≠` (tracciabili in qualsiasi ordine) e `≈`, mantenendo l'aggiornamento immediato di `=` seguito da `>` nel simbolo di conseguenza `⇒`.
 - **Parentesi `( )`, `[ ]`, `{ }` e `∑` più affidabili su iPad, ad alto zoom e in scrittura naturale**: migliorata la precisione su tratti inclinati, compatti, asimmetrici o disegnati dal basso verso l'alto, evitando che i trattini terminali delle parentesi quadre o le curve degli integrali vengano accorciati o convertiti in linee dritte su tablet.

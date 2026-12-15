@@ -40,9 +40,12 @@ import { DEFAULT_DIAGONAL_WOBBLE_STRENGTH } from '../tools/filters/diagonal-wobb
 
 export function buildTileRenderContext() {
   const caps = getPenCapabilities();
+  const family = state.platform?.family || 'desktop';
   return {
-    platformFamily: state.platform?.family || 'desktop',
-    isIOS: state.platform?.family === 'ios',
+    platformFamily: family,
+    isIOS: family === 'ios',
+    isAndroid: family === 'android',
+    isPhone: state.platform?.viewportClass === 'phone',
     physicalDensityRatio: state.platform?.physicalDensityRatio ?? null,
     defaultSmoothing: state.smoothing,
     defaultSmoothingAlgorithm: state.smoothingAlgorithm,
@@ -381,10 +384,13 @@ function _renderPageStrokesWithTileCache(
   const selectedSet = selectedList ? new Set(selectedList) : null;
   const targetSet = targetList ? new Set(targetList) : null;
 
+  const family = state.platform?.family || 'desktop';
   const tierCfg = getTierPipelineConfig({
     perfTier: getStartupDevicePerfTier(),
     deviceDpr: state.platform?.dpr || 1,
-    isIOS: state.platform?.family === 'ios'
+    isIOS: family === 'ios',
+    isAndroid: family === 'android',
+    isPhone: state.platform?.viewportClass === 'phone'
   });
   const tileTargetDpr = quantizeTileDpr(drawDpr, tierCfg.maxTileDpr);
   const tiles = getTilesIntersectingRect(clipRect, PAGE_WIDTH, PAGE_HEIGHT, TILE_SIZE);

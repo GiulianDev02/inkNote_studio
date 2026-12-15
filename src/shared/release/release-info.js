@@ -2,16 +2,24 @@
 // NON modificare manualmente: viene rigenerato ad ogni `npm run build`.
 
 export const RELEASE_INFO = Object.freeze({
-  "version": "0.7.30",
-  "builtAt": "2026-12-15T17:17:55.558Z",
+  "version": "0.7.31",
+  "builtAt": "2026-12-15T19:53:59.577Z",
   "date": "2026-12-15",
   "currentNotes": [
-    "**Riconoscimento simboli matematici potenziato con integrale, uguale, diverso e circa uguale**: aggiunti al riconoscimento automatico i nuovi simboli `∫`, `=`, `≠` (tracciabili in qualsiasi ordine) e `≈`, mantenendo l'aggiornamento immediato di `=` seguito da `>` nel simbolo di conseguenza `⇒`.",
-    "**Parentesi `( )`, `[ ]`, `{ }` e `∑` più affidabili su iPad, ad alto zoom e in scrittura naturale**: migliorata la precisione su tratti inclinati, compatti, asimmetrici o disegnati dal basso verso l'alto, evitando che i trattini terminali delle parentesi quadre o le curve degli integrali vengano accorciati o convertiti in linee dritte su tablet."
+    "**Apertura dei quaderni, zoom e scorrimento molto più rapidi su smartphone Android**: ridotti sensibilmente i tempi di caricamento all'apertura e di messa a fuoco dopo lo zoom sui telefoni ad alta definizione, eliminando le sfocature prolungate e il lavoro ripetuto sui tratti già visibili, senza alcun impatto sulle prestazioni dei dispositivi Surface e Windows compatti.",
+    "**Passaggio fluido tra livelli di ingrandimento**: ingrandire o rimpicciolire rapidamente la pagina non annulla più i riquadri già quasi pronti e mantiene nitidi i dettagli già disegnati, rendendo la navigazione più reattiva anche nelle pagine ricche di appunti o disegni a matita."
   ],
-  "notesSourceVersion": "0.7.30",
+  "notesSourceVersion": "0.7.31",
   "hasExactChangelog": true,
   "releases": [
+    {
+      "version": "0.7.31",
+      "date": "2026-12-15",
+      "items": [
+        "**Apertura dei quaderni, zoom e scorrimento molto più rapidi su smartphone Android**: ridotti sensibilmente i tempi di caricamento all'apertura e di messa a fuoco dopo lo zoom sui telefoni ad alta definizione, eliminando le sfocature prolungate e il lavoro ripetuto sui tratti già visibili, senza alcun impatto sulle prestazioni dei dispositivi Surface e Windows compatti.",
+        "**Passaggio fluido tra livelli di ingrandimento**: ingrandire o rimpicciolire rapidamente la pagina non annulla più i riquadri già quasi pronti e mantiene nitidi i dettagli già disegnati, rendendo la navigazione più reattiva anche nelle pagine ricche di appunti o disegni a matita."
+      ]
+    },
     {
       "version": "0.7.30",
       "date": "2026-12-15",

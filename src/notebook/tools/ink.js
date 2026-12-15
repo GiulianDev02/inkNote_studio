@@ -782,10 +782,12 @@ export function endInkStroke(pageData) {
 
   if (canStampDirectly) {
     const rc = buildTileRenderContext();
+    const isAndroid = state.platform?.family === 'android';
     stampRes = stampStrokeOntoCachedTiles(pageData, stroke, {
       inkDark: prewarmInkDark,
       perfTier,
       isIOS,
+      isAndroid,
       renderContext: rc,
       targetDpr: activeTileDpr,
       skipInactiveBands: workerAvailTiles
@@ -794,6 +796,7 @@ export function endInkStroke(pageData) {
       inkDark: prewarmInkDark,
       perfTier,
       isIOS,
+      isAndroid,
       renderContext: rc,
       expectedOverviewVersion: prevOvVer
     });
@@ -824,6 +827,7 @@ export function endInkStroke(pageData) {
         inkDark: prewarmInkDark,
         perfTier,
         isIOS,
+        isAndroid,
         renderContext: rc,
         targetDpr: activeTileDpr,
         skipInactiveBands: workerAvailTiles
@@ -832,6 +836,7 @@ export function endInkStroke(pageData) {
         inkDark: prewarmInkDark,
         perfTier,
         isIOS,
+        isAndroid,
         renderContext: rc,
         expectedOverviewVersion: exPrevOvVer
       });
@@ -1065,12 +1070,19 @@ export function endInkStroke(pageData) {
 
 function _resolveActiveTileTargetDpr(perfTier, isIOS) {
   const deviceDpr = state.platform?.dpr || (typeof window !== 'undefined' ? window.devicePixelRatio : 1) || 1;
-  const tierCfg = getTierPipelineConfig({ perfTier, deviceDpr, isIOS });
+  const family = state.platform?.family || 'desktop';
+  const isAndroid = family === 'android';
+  const isPhone = state.platform?.viewportClass === 'phone';
+  const tierCfg = getTierPipelineConfig({ perfTier, deviceDpr, isIOS, isAndroid, isPhone });
+  const profileMaxRenderDpr = getDeviceProfile(family)?.rendering?.maxRenderDpr;
+  const maxRenderDpr = profileMaxRenderDpr != null
+    ? Math.min(profileMaxRenderDpr, tierCfg.maxTileDpr)
+    : tierCfg.maxTileDpr;
   return computeAdaptiveTileDpr({
     scale: viewport?.scale || 1,
     deviceDpr,
     perfTier,
-    maxRenderDpr: tierCfg.maxTileDpr,
+    maxRenderDpr,
     maxZoomDpr: tierCfg.maxTileDpr
   });
 }
@@ -1126,6 +1138,7 @@ function _commitFinishedStrokeToCache(pageData, stroke, { dirtyRect = null, hadG
   const inkDark = isPaperDark(state.isDarkMode, state.paperColor);
   const perfTier = getStartupDevicePerfTier();
   const isIOS = state.platform?.family === 'ios';
+  const isAndroid = state.platform?.family === 'android';
   const workerAvail = isTileWorkerAvailable();
   const activeTileDpr = _resolveActiveTileTargetDpr(perfTier, isIOS);
   const rc = buildTileRenderContext();
@@ -1135,6 +1148,7 @@ function _commitFinishedStrokeToCache(pageData, stroke, { dirtyRect = null, hadG
         inkDark,
         perfTier,
         isIOS,
+        isAndroid,
         renderContext: rc,
         targetDpr: activeTileDpr,
         skipInactiveBands: workerAvail
@@ -1152,6 +1166,7 @@ function _commitFinishedStrokeToCache(pageData, stroke, { dirtyRect = null, hadG
       inkDark,
       perfTier,
       isIOS,
+      isAndroid,
       renderContext: rc,
       expectedOverviewVersion: prevOvVer
     });

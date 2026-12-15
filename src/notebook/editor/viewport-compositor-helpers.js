@@ -10,6 +10,7 @@ export function computeViewportBackingDpr({
   deviceDpr = 1,
   perfTier = 'balanced',
   isIOS = false,
+  isAndroid = false,
   vpWidth = 1,
   vpHeight = 1,
   maxPixels = 4_000_000,
@@ -18,11 +19,11 @@ export function computeViewportBackingDpr({
   const safeDeviceDpr = Math.max(1, Number.isFinite(deviceDpr) ? deviceDpr : 1);
   let tierMaxDpr = 2.0;
   if (perfTier === 'low') {
-    tierMaxDpr = isIOS ? 1.25 : 1.5;
+    tierMaxDpr = isIOS ? 1.25 : (isAndroid ? 1.35 : 1.5);
   } else if (perfTier === 'high') {
-    tierMaxDpr = isIOS ? 2.0 : 2.5;
+    tierMaxDpr = isIOS ? 2.0 : (isAndroid ? 2.0 : 2.5);
   } else {
-    tierMaxDpr = isIOS ? 1.5 : 2.0;
+    tierMaxDpr = isIOS ? 1.5 : (isAndroid ? 1.75 : 2.0);
   }
 
   let dpr = Math.min(safeDeviceDpr, tierMaxDpr);
@@ -97,6 +98,15 @@ export function shouldScheduleCompositorWorkerJob(trackerMap, page, { pageRev, i
     jobGen
   });
   return true;
+}
+
+export function hasUncoveredTileKeys(coveredSet, requestedKeys) {
+  if (!Array.isArray(requestedKeys) || requestedKeys.length === 0) return false;
+  if (!coveredSet || typeof coveredSet.has !== 'function') return true;
+  for (let i = 0; i < requestedKeys.length; i++) {
+    if (!coveredSet.has(requestedKeys[i])) return true;
+  }
+  return false;
 }
 
 /**

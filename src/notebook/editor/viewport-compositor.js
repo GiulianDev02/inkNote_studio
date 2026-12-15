@@ -16,6 +16,7 @@
 import { state, viewport } from '../../shared/core/state.js';
 import { PAGE_WIDTH, PAGE_HEIGHT, isPaperDark } from '../render/canvas-helpers.js';
 import {
+  getDeviceProfile,
   getStartupDevicePerfTier,
   getTierPipelineConfig
 } from '../platform/profiles/index.js';
@@ -65,6 +66,7 @@ import {
   computeViewportBackingDpr,
   computeVisiblePageSubRect,
   shouldScheduleCompositorWorkerJob,
+  hasUncoveredTileKeys,
   shouldRenderMissingTileTransiently,
   shouldTriggerBatchRedraw,
   shouldRetainSyncTransientPage,
@@ -84,6 +86,7 @@ class ViewportCompositor {
     this._transitionEndAt = 0;
     this._jobGen = 1;
     this._scheduledJobs = new WeakMap();
+    this._scheduledJobKeys = new WeakMap();
     this._scheduledOverviewJobs = new WeakMap();
     this._pendingOverlayStrokes = new WeakMap();
     this._pendingSyncTransientPages = new Set();
@@ -227,6 +230,7 @@ class ViewportCompositor {
     setProtectedTilePageKey(null);
     this._jobGen++;
     this._scheduledJobs = new WeakMap();
+    this._scheduledJobKeys = new WeakMap();
     this._scheduledOverviewJobs = new WeakMap();
     this._pendingOverlayStrokes = new WeakMap();
     this._pendingSyncTransientPages.clear();
@@ -252,7 +256,37 @@ class ViewportCompositor {
   invalidateWorkerJobs() {
     this._jobGen++;
     this._scheduledJobs = new WeakMap();
+    this._scheduledJobKeys = new WeakMap();
     this._scheduledOverviewJobs = new WeakMap();
+  }
+
+  _resolveCompositorPipeline() {
+    const family = state.platform?.family || 'desktop';
+    const isIOS = family === 'ios';
+    const isAndroid = family === 'android';
+    const isPhone = state.platform?.viewportClass === 'phone';
+    const deviceDpr = state.platform?.dpr || (typeof window !== 'undefined' ? window.devicePixelRatio : 1) || 1;
+    const perfTier = getStartupDevicePerfTier();
+    const tierCfg = getTierPipelineConfig({
+      perfTier,
+      deviceDpr,
+      isIOS,
+      isAndroid,
+      isPhone
+    });
+    const profileMaxRenderDpr = getDeviceProfile(family)?.rendering?.maxRenderDpr;
+    const maxTileDpr = profileMaxRenderDpr != null
+      ? Math.min(profileMaxRenderDpr, tierCfg.maxTileDpr)
+      : tierCfg.maxTileDpr;
+    return {
+      isIOS,
+      isAndroid,
+      isPhone,
+      deviceDpr,
+      perfTier,
+      tierCfg,
+      maxTileDpr
+    };
   }
 
   renderNow(opts = {}) {
@@ -360,15 +394,24 @@ class ViewportCompositor {
 
     const meta = ensurePageTileMeta(page);
     const pageRev = meta ? meta.pageRev : 0;
-    const jobGen = `${this._jobGen}:${getPrewarmCancelGen()}:${missingWorkerKeys.join(',')}`;
-    if (!shouldScheduleCompositorWorkerJob(this._scheduledJobs, page, {
+    const jobGen = `${this._jobGen}:${getPrewarmCancelGen()}`;
+    const metaChanged = shouldScheduleCompositorWorkerJob(this._scheduledJobs, page, {
       pageRev,
       inkDark,
       tileTargetDpr,
       jobGen
-    })) {
+    });
+    const prevKeys = metaChanged ? null : this._scheduledJobKeys.get(page);
+    const hasNewUncovered = hasUncoveredTileKeys(prevKeys, missingWorkerKeys);
+    const hasPending = hasPendingTileJobsForPage(page);
+    if (!metaChanged && !hasNewUncovered && hasPending) {
       return false;
     }
+    const mergedKeys = prevKeys ? new Set(prevKeys) : new Set();
+    for (let i = 0; i < missingWorkerKeys.length; i++) {
+      mergedKeys.add(missingWorkerKeys[i]);
+    }
+    this._scheduledJobKeys.set(page, mergedKeys);
 
     schedulePageTilesInWorker(page, {
       targetDpr: tileTargetDpr,
@@ -448,6 +491,7 @@ class ViewportCompositor {
     this._pendingDeferredWorkerPages.clear();
     for (let i = 0; i < pendingPages.length; i++) {
       this._scheduledJobs.delete(pendingPages[i]);
+      this._scheduledJobKeys.delete(pendingPages[i]);
       this._scheduledOverviewJobs.delete(pendingPages[i]);
     }
 
@@ -461,10 +505,7 @@ class ViewportCompositor {
     const pages = Array.isArray(state.pages) ? state.pages : [];
     if (pages.length === 0) return false;
 
-    const deviceDpr = state.platform?.dpr || (typeof window !== 'undefined' ? window.devicePixelRatio : 1) || 1;
-    const perfTier = getStartupDevicePerfTier();
-    const isIOS = state.platform?.family === 'ios';
-    const tierCfg = getTierPipelineConfig({ perfTier, deviceDpr, isIOS });
+    const { deviceDpr, perfTier, tierCfg, maxTileDpr } = this._resolveCompositorPipeline();
     const isMoving = Boolean(
       viewport?.isPinching ||
       viewport?.isPanning ||
@@ -477,7 +518,7 @@ class ViewportCompositor {
       scale,
       deviceDpr,
       perfTier,
-      maxRenderDpr: tierCfg.maxTileDpr,
+      maxRenderDpr: maxTileDpr,
       maxZoomDpr: tierCfg.maxTileDpr
     });
     const isOverviewZoom = isOverviewZoomMode({ scale, tileTargetDpr });
@@ -535,6 +576,7 @@ class ViewportCompositor {
       }
       if (missingWorkerKeys.length > 0) {
         this._scheduledJobs.delete(page);
+        this._scheduledJobKeys.delete(page);
         if (this._scheduleWorkerForVisiblePage({
           page,
           pageIndex: idx,
@@ -602,6 +644,7 @@ class ViewportCompositor {
         invalidatePageOverview(pageData);
       }
       this._scheduledJobs.delete(pageData);
+      this._scheduledJobKeys.delete(pageData);
       this._scheduledOverviewJobs.delete(pageData);
       if (allowSyncTransient) {
         this._pendingSyncTransientPages.add(pageData);
@@ -645,17 +688,19 @@ class ViewportCompositor {
       return true;
     }
 
-    const deviceDpr = state.platform?.dpr || (typeof window !== 'undefined' ? window.devicePixelRatio : 1) || 1;
-    const perfTier = getStartupDevicePerfTier();
-    const isIOS = state.platform?.family === 'ios';
-    const tierCfg = getTierPipelineConfig({ perfTier, deviceDpr, isIOS });
+    const {
+      deviceDpr,
+      perfTier,
+      tierCfg,
+      maxTileDpr
+    } = this._resolveCompositorPipeline();
     const inkDark = isPaperDark(state.isDarkMode, state.paperColor);
     const scale = viewport?.scale || 1;
     const tileTargetDpr = computeAdaptiveTileDpr({
       scale,
       deviceDpr,
       perfTier,
-      maxRenderDpr: tierCfg.maxTileDpr,
+      maxRenderDpr: maxTileDpr,
       maxZoomDpr: tierCfg.maxTileDpr
     });
     const isOverviewZoom = isOverviewZoomMode({ scale, tileTargetDpr });
@@ -684,7 +729,7 @@ class ViewportCompositor {
         schedulePageTilesInWorker(page, {
           targetDpr: tileTargetDpr,
           visibleRect: vis,
-          includePrefetchRing: true,
+          includePrefetchRing: false,
           inkDark,
           priority: idx === state.activePageIndex ? 'high' : 'normal',
           delayMs: 0,
@@ -693,14 +738,16 @@ class ViewportCompositor {
       }));
     }
 
+    let timedOut = false;
     if (jobPromises.length > 0) {
-      await Promise.race([
-        Promise.all(jobPromises),
-        new Promise((resolve) => setTimeout(resolve, Math.max(200, timeoutMs)))
+      const raceOutcome = await Promise.race([
+        Promise.all(jobPromises).then(() => 'done'),
+        new Promise((resolve) => setTimeout(() => resolve('timeout'), Math.max(200, timeoutMs)))
       ]);
+      timedOut = raceOutcome === 'timeout';
     }
 
-    this.renderNow({ syncUncached: true });
+    this.renderNow({ syncUncached: !timedOut });
     return true;
   }
 
@@ -720,10 +767,14 @@ class ViewportCompositor {
     const { vpRect, visibleIndices, rectByIndex } = snapshotVisiblePageGeometry(vpEl);
     if (!vpRect || !(vpRect.width > 0) || !(vpRect.height > 0)) return false;
 
-    const deviceDpr = state.platform?.dpr || (typeof window !== 'undefined' ? window.devicePixelRatio : 1) || 1;
-    const perfTier = getStartupDevicePerfTier();
-    const isIOS = state.platform?.family === 'ios';
-    const tierCfg = getTierPipelineConfig({ perfTier, deviceDpr, isIOS });
+    const {
+      isIOS,
+      isAndroid,
+      deviceDpr,
+      perfTier,
+      tierCfg,
+      maxTileDpr
+    } = this._resolveCompositorPipeline();
     const isMoving = Boolean(
       viewport?.isPinching ||
       viewport?.isPanning ||
@@ -734,10 +785,11 @@ class ViewportCompositor {
       deviceDpr,
       perfTier,
       isIOS,
+      isAndroid,
       vpWidth: vpRect.width,
       vpHeight: vpRect.height,
       maxPixels: tierCfg.viewportMaxPixels,
-      maxDprOverride: isMoving ? (isIOS ? 1.0 : 1.25) : null
+      maxDprOverride: isMoving ? ((isIOS || isAndroid) ? 1.0 : 1.25) : null
     });
 
     const pxW = Math.max(1, Math.round(vpRect.width * backingDpr));
@@ -806,7 +858,7 @@ class ViewportCompositor {
       scale,
       deviceDpr,
       perfTier,
-      maxRenderDpr: tierCfg.maxTileDpr,
+      maxRenderDpr: maxTileDpr,
       maxZoomDpr: tierCfg.maxTileDpr
     });
     const isOverviewZoom = isOverviewZoomMode({ scale, tileTargetDpr });
@@ -938,8 +990,14 @@ class ViewportCompositor {
       let hasHeavyOrPencil = null;
       const isHeavyOrPencilPage = () => {
         if (hasHeavyOrPencil !== null) return hasHeavyOrPencil;
+        let pencilCount = 0;
+        let totalPts = 0;
         for (let s = 0; s < strokes.length; s++) {
-          if (strokes[s]?.tool === 'pencil') {
+          const st = strokes[s];
+          if (!st) continue;
+          totalPts += Array.isArray(st.points) ? st.points.length : 0;
+          if (st.tool === 'pencil') pencilCount++;
+          if (pencilCount >= 4 || totalPts > 1500) {
             hasHeavyOrPencil = true;
             return true;
           }
@@ -1293,8 +1351,14 @@ class ViewportCompositor {
     let hasHeavyOrPencil = null;
     const isHeavyOrPencilPage = () => {
       if (hasHeavyOrPencil !== null) return hasHeavyOrPencil;
+      let pencilCount = 0;
+      let totalPts = 0;
       for (let s = 0; s < strokes.length; s++) {
-        if (strokes[s]?.tool === 'pencil') {
+        const st = strokes[s];
+        if (!st) continue;
+        totalPts += Array.isArray(st.points) ? st.points.length : 0;
+        if (st.tool === 'pencil') pencilCount++;
+        if (pencilCount >= 4 || totalPts > 1500) {
           hasHeavyOrPencil = true;
           return true;
         }

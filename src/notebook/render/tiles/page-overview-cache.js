@@ -27,16 +27,22 @@ const OVERVIEW_BUDGETS_IOS = Object.freeze({
   high: Object.freeze({ maxEntries: 72, maxPixels: 16_000_000, dpr: 0.48 })
 });
 
+const OVERVIEW_BUDGETS_ANDROID = Object.freeze({
+  low: Object.freeze({ maxEntries: 36, maxPixels: 6_000_000, dpr: 0.42 }),
+  balanced: Object.freeze({ maxEntries: 48, maxPixels: 9_000_000, dpr: 0.48 }),
+  high: Object.freeze({ maxEntries: 60, maxPixels: 12_000_000, dpr: 0.52 })
+});
+
 const _overviewCache = new Map();
 let _overviewPixels = 0;
 
-export function getPageOverviewBudget(perfTier = 'balanced', isIOS = false) {
-  const map = isIOS ? OVERVIEW_BUDGETS_IOS : OVERVIEW_BUDGETS;
+export function getPageOverviewBudget(perfTier = 'balanced', isIOS = false, isAndroid = false) {
+  const map = isIOS ? OVERVIEW_BUDGETS_IOS : (isAndroid ? OVERVIEW_BUDGETS_ANDROID : OVERVIEW_BUDGETS);
   return map[perfTier] || map.balanced;
 }
 
-export function getPageOverviewTargetDpr(perfTier = 'balanced', isIOS = false) {
-  return getPageOverviewBudget(perfTier, isIOS).dpr;
+export function getPageOverviewTargetDpr(perfTier = 'balanced', isIOS = false, isAndroid = false) {
+  return getPageOverviewBudget(perfTier, isIOS, isAndroid).dpr;
 }
 
 function _releaseOverviewEntry(entry) {
@@ -67,8 +73,8 @@ function _isOverviewEntrySurfaceValid(entry) {
   return Boolean(entry.inkBitmap || entry.hlBitmap);
 }
 
-function _evictOverviewToBudget(incomingPixels, perfTier = 'balanced', isIOS = false, protectedPageKey = null) {
-  const { maxEntries, maxPixels } = getPageOverviewBudget(perfTier, isIOS);
+function _evictOverviewToBudget(incomingPixels, perfTier = 'balanced', isIOS = false, protectedPageKey = null, isAndroid = false) {
+  const { maxEntries, maxPixels } = getPageOverviewBudget(perfTier, isIOS, isAndroid);
   while (
     _overviewCache.size > 0 &&
     (_overviewCache.size >= maxEntries || _overviewPixels + incomingPixels > maxPixels)
@@ -128,7 +134,8 @@ export function installCachedPageOverview(
     empty = false
   },
   perfTier = 'balanced',
-  isIOS = false
+  isIOS = false,
+  isAndroid = false
 ) {
   const meta = ensurePageTileMeta(pageData);
   const currentOv = meta ? (meta.overviewVersion || 1) : -1;
@@ -150,7 +157,7 @@ export function installCachedPageOverview(
     _releaseOverviewEntry(existing);
   }
 
-  _evictOverviewToBudget(pixels, perfTier, isIOS, meta.pageKey);
+  _evictOverviewToBudget(pixels, perfTier, isIOS, meta.pageKey, isAndroid);
 
   const entry = {
     pageKey: meta.pageKey,
@@ -183,6 +190,7 @@ export function stampStrokeOntoCachedPageOverview(
     inkDark = false,
     perfTier = 'balanced',
     isIOS = false,
+    isAndroid = false,
     renderContext = null,
     expectedOverviewVersion = null,
     createSurface = createCanvasSurface
@@ -259,7 +267,7 @@ export function stampStrokeOntoCachedPageOverview(
   const deltaPixels = newPixels - (entry.pixels || 0);
   _overviewCache.delete(meta.pageKey);
   if (deltaPixels > 0) {
-    _evictOverviewToBudget(deltaPixels, perfTier, isIOS, meta.pageKey);
+    _evictOverviewToBudget(deltaPixels, perfTier, isIOS, meta.pageKey, isAndroid);
   }
   if (entry.inkBitmap && entry.inkBitmap !== surface) {
     releaseCanvasSurface(entry.inkBitmap);

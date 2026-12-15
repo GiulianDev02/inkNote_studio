@@ -306,6 +306,25 @@ describe('platform capabilities: refresh tier, dynamic vs flat pressure, hover &
     assert.equal(highCfg.prewarmAdjacentPages, true);
     assert.ok(highCfg.tileBudget.maxPixels > lowCfg.tileBudget.maxPixels);
     assert.ok(highCfg.viewportMaxPixels > lowCfg.viewportMaxPixels);
+
+    const androidPhoneHigh = getTierPipelineConfig({
+      perfTier: 'high',
+      deviceDpr: 3.0,
+      isAndroid: true,
+      isPhone: true
+    });
+    const androidTabletHigh = getTierPipelineConfig({
+      perfTier: 'high',
+      deviceDpr: 2.0,
+      isAndroid: true,
+      isPhone: false
+    });
+    assert.equal(androidPhoneHigh.maxTileDpr, 3.0);
+    assert.equal(androidPhoneHigh.viewportMaxPixels, 2_600_000);
+    assert.equal(androidPhoneHigh.prewarmAdjacentPages, false);
+    assert.deepEqual(androidPhoneHigh.tileBudget, { maxEntries: 220, maxPixels: 24_000_000 });
+    assert.equal(androidTabletHigh.maxTileDpr, 3.5);
+    assert.equal(androidTabletHigh.viewportMaxPixels, 3_600_000);
   });
 });
 

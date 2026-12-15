@@ -5,6 +5,7 @@ import {
   getTileJobPriorityRank,
   getTilePrewarmBatchSize,
   mergeTileJobCompletions,
+  reconcileCompatibleTileJob,
   supersedeTileJobsForBand,
   supersedeJobsForKind,
   pruneTileJobs,
@@ -160,5 +161,58 @@ describe('render/render-worker-queue: priority ordering and race-free active job
     assert.equal(pruned.length, 2);
     for (const cb of pruned) cb.fn(cb.page, cb.applied);
     assert.deepEqual(events, ['ov-active:A', 'ov-q:A', 'prune-activeB:B:2', 'ov-B:B']);
+  });
+
+  it('reconciles compatible active tile jobs without cancelling in-flight batches and returns null on DPR/rev mismatch', () => {
+    const pageA = { pageId: 'A' };
+    const t0 = { key: '0:0', tx: 0, ty: 0 };
+    const t1 = { key: '1:0', tx: 1, ty: 0 };
+    const t2 = { key: '2:0', tx: 2, ty: 0 };
+    const t3 = { key: '3:0', tx: 3, ty: 0 };
+    const calls = [];
+
+    const activeJob = {
+      kind: 'tiles',
+      page: pageA,
+      lodBand: 'lod2',
+      dpr: 3.0,
+      inkDark: false,
+      pageRev: 2,
+      priority: 'normal',
+      cursor: 2,
+      tiles: [t0, t1, t2],
+      superseded: false,
+      onComplete: (p, n) => calls.push(`orig:${p.pageId}:${n}`)
+    };
+    const queue = [];
+
+    const res = reconcileCompatibleTileJob(queue, activeJob, {
+      page: pageA,
+      lodBand: 'lod2',
+      dpr: 3.0,
+      inkDark: false,
+      pageRev: 2,
+      priority: 'high',
+      pendingTiles: [t1, t3],
+      onComplete: (p, n) => calls.push(`extra:${p.pageId}:${n}`)
+    });
+
+    assert.ok(res && res.reused);
+    assert.equal(activeJob.superseded, false, 'active in-flight batch must not be superseded');
+    assert.equal(activeJob.priority, 'high');
+    assert.deepEqual(activeJob.tiles.map((t) => t.key), ['0:0', '1:0', '3:0']);
+    activeJob.onComplete(pageA, 3);
+    assert.deepEqual(calls, ['orig:A:3', 'extra:A:3']);
+
+    // DPR mismatch returns null so caller falls back to superseding
+    const mismatch = reconcileCompatibleTileJob(queue, activeJob, {
+      page: pageA,
+      lodBand: 'lod2',
+      dpr: 3.5,
+      inkDark: false,
+      pageRev: 2,
+      pendingTiles: [t0]
+    });
+    assert.equal(mismatch, null);
   });
 });

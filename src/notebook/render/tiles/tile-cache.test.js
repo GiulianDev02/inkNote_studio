@@ -151,6 +151,22 @@ describe('tile-cache & tile-renderer', () => {
     assert.equal(shouldRenderTileInWorker(pageData, 0, 0, 2.0, false), false);
     assert.equal(shouldRenderTileInWorker(pageData, 0, 0, 3.0, false), true);
 
+    const bmpHigh = makeBitmap(768, 768);
+    installCachedTile(pageData, {
+      tx: 1,
+      ty: 0,
+      x: 256,
+      y: 0,
+      w: 256,
+      h: 256,
+      dpr: 3.0,
+      inkDark: false,
+      pageRev: tok0.pageRev,
+      tileRev: 0,
+      inkBitmap: bmpHigh
+    });
+    assert.equal(shouldRenderTileInWorker(pageData, 1, 0, 2.0, false), false, 'higher-DPR tile in same lod2 band must not be downgraded');
+
     const exact = getCachedTile(pageData, 0, 0, 2.0, false);
     assert.equal(exact.inkBitmap, bmp1);
     assert.equal(exact.isFallbackDpr, undefined);
@@ -541,10 +557,13 @@ describe('tile-cache & tile-renderer', () => {
     assert.equal(staleWorkerBmp.closed, true);
   });
 
-  it('enforces tighter iOS tile budgets and syncPageTileMetaStrokesRef avoids false invalidations', () => {
+  it('enforces tighter iOS/Android tile budgets, bumps workerEpoch on invalidation, and preserves meta via syncPageTileMetaStrokesRef', () => {
     assert.deepEqual(getTileCacheBudget('low', true), { maxEntries: 120, maxPixels: 16_000_000 });
     assert.deepEqual(getTileCacheBudget('balanced', true), { maxEntries: 192, maxPixels: 24_000_000 });
     assert.deepEqual(getTileCacheBudget('high', true), { maxEntries: 260, maxPixels: 32_000_000 });
+    assert.deepEqual(getTileCacheBudget('low', false, true), { maxEntries: 120, maxPixels: 16_000_000 });
+    assert.deepEqual(getTileCacheBudget('balanced', false, true), { maxEntries: 180, maxPixels: 20_000_000 });
+    assert.deepEqual(getTileCacheBudget('high', false, true), { maxEntries: 220, maxPixels: 24_000_000 });
 
     const pageData = { pageId: 'ios-budget-page', strokes: [makeStroke(10, 10, 40, 40)] };
     const metaBefore = ensurePageTileMeta(pageData);
@@ -609,14 +628,22 @@ describe('tile-cache & tile-renderer', () => {
       setProtectedTilePageKey(null);
     }
 
-    // Pending-overlay non-destructive stroke push keeps pageRev and overviewVersion intact
-    const ovBefore = ensurePageTileMeta(protectedPage).overviewVersion;
+    // Pending-overlay non-destructive stroke push keeps pageRev, workerEpoch, and overviewVersion intact
+    const metaBeforePush = ensurePageTileMeta(protectedPage);
+    const ovBefore = metaBeforePush.overviewVersion;
+    const epochBefore = metaBeforePush.workerEpoch;
     protectedPage.strokes.push(makeStroke(80, 80, 140, 140));
     syncPageTileMetaStrokesLength(protectedPage);
     const metaSynced = ensurePageTileMeta(protectedPage);
     assert.equal(metaSynced.pageRev, tokP.pageRev);
+    assert.equal(metaSynced.workerEpoch, epochBefore);
     assert.equal(metaSynced.overviewVersion, ovBefore);
     assert.ok(getCachedTile(protectedPage, 0, 0, 1.0, false));
+
+    // Surgical rect invalidation bumps workerEpoch without forcing full pageRev increment
+    invalidatePageTiles(protectedPage, { minX: 10, minY: 10, maxX: 50, maxY: 50 });
+    assert.equal(metaSynced.pageRev, tokP.pageRev);
+    assert.equal(metaSynced.workerEpoch, epochBefore + 1);
   });
 
   it('patches only the active LOD band when skipInactiveBands is enabled and drops stale pencil fallback bands cleanly', () => {

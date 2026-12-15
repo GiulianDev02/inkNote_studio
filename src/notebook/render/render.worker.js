@@ -25,13 +25,16 @@ import {
 } from '../../library/library-thumbnail-core.js';
 
 const WORKER_SCRATCH_IDLE_MS = 10000;
+const MAX_TILE_SCRATCH_VARIANTS = 6;
+const MAX_CACHED_STROKE_PAGES = 4;
 
 let _scratch = null;
-let _tileInkScratch = null;
-let _tileHlScratch = null;
+const _tileInkScratchPool = new Map();
+const _tileHlScratchPool = new Map();
 let _overviewInkScratch = null;
 let _overviewHlScratch = null;
 let _idleReleaseTimer = null;
+const _workerStrokeCache = new Map();
 
 function _clearWorkerIdleTimer() {
   if (_idleReleaseTimer !== null) {
@@ -44,27 +47,58 @@ function _scheduleWorkerIdleRelease() {
   _clearWorkerIdleTimer();
   _idleReleaseTimer = setTimeout(() => {
     _idleReleaseTimer = null;
-    _releaseWorkerScratchSurfaces();
+    _releaseWorkerScratchSurfaces(false);
   }, WORKER_SCRATCH_IDLE_MS);
 }
 
-function _releaseWorkerScratchSurfaces() {
+function _releasePoolSurfaces(pool) {
+  for (const surface of pool.values()) {
+    releaseCanvasSurface(surface);
+  }
+  pool.clear();
+}
+
+function _releaseWorkerScratchSurfaces(clearStrokeCache = true) {
   _clearWorkerIdleTimer();
   releaseCanvasSurface(_scratch);
-  releaseCanvasSurface(_tileInkScratch);
-  releaseCanvasSurface(_tileHlScratch);
+  _releasePoolSurfaces(_tileInkScratchPool);
+  _releasePoolSurfaces(_tileHlScratchPool);
   releaseCanvasSurface(_overviewInkScratch);
   releaseCanvasSurface(_overviewHlScratch);
   _scratch = null;
-  _tileInkScratch = null;
-  _tileHlScratch = null;
   _overviewInkScratch = null;
   _overviewHlScratch = null;
+  if (clearStrokeCache) {
+    _workerStrokeCache.clear();
+  }
   releaseHighlighterLayerSurface();
   releaseStrokeScratchSurface();
   releasePencilGrainCaches();
   releasePostSmoothingScratch();
   releaseDiagonalWobbleScratch();
+}
+
+function _acquirePooledTileSurface(pool, w, h) {
+  const safeW = Math.max(1, Math.floor(Number(w) || 1));
+  const safeH = Math.max(1, Math.floor(Number(h) || 1));
+  const key = `${safeW}x${safeH}`;
+  const cached = pool.get(key);
+  if (cached) {
+    pool.delete(key);
+    pool.set(key, cached);
+    return cached;
+  }
+  if (pool.size >= MAX_TILE_SCRATCH_VARIANTS) {
+    const oldestKey = pool.keys().next().value;
+    if (oldestKey !== undefined) {
+      const oldSurface = pool.get(oldestKey);
+      pool.delete(oldestKey);
+      releaseCanvasSurface(oldSurface);
+    }
+  }
+  const surface = new OffscreenCanvas(safeW, safeH);
+  pool.set(key, surface);
+  return surface;
 }
 
 function _ensureOffscreenSurface(current, w, h) {
@@ -83,6 +117,86 @@ function _ensureOffscreen(w, h) {
   return _scratch;
 }
 
+function _getOrCreateStrokeCachePageMap(cacheKey) {
+  let pageMap = _workerStrokeCache.get(cacheKey);
+  if (pageMap) {
+    _workerStrokeCache.delete(cacheKey);
+    _workerStrokeCache.set(cacheKey, pageMap);
+    return pageMap;
+  }
+  if (_workerStrokeCache.size >= MAX_CACHED_STROKE_PAGES) {
+    const oldestKey = _workerStrokeCache.keys().next().value;
+    if (oldestKey !== undefined) {
+      _workerStrokeCache.delete(oldestKey);
+    }
+  }
+  pageMap = new Map();
+  _workerStrokeCache.set(cacheKey, pageMap);
+  return pageMap;
+}
+
+function _resolveTaskStrokesFromPayload(data) {
+  const cacheKey = typeof data?.strokeCacheKey === 'string' && data.strokeCacheKey ? data.strokeCacheKey : null;
+  if (cacheKey) {
+    const pageMap = _getOrCreateStrokeCachePageMap(cacheKey);
+    const newIds = Array.isArray(data?.newStrokeIds) ? data.newStrokeIds : null;
+    const metas = Array.isArray(data?.strokeMetas) ? data.strokeMetas : null;
+    if (newIds && metas && newIds.length > 0 && newIds.length === metas.length) {
+      const decodedNew = decodeTileBatchStrokes({
+        strokeMetas: metas,
+        packedPoints: data.packedPoints
+      });
+      for (let i = 0; i < newIds.length; i++) {
+        if (decodedNew[i]) {
+          pageMap.set(newIds[i], decodedNew[i]);
+        }
+      }
+    }
+    return { pageMap, strokes: null };
+  }
+
+  const strokes = Array.isArray(data?.strokeMetas)
+    ? decodeTileBatchStrokes({ strokeMetas: data.strokeMetas, packedPoints: data.packedPoints })
+    : (data?.strokes || []);
+  return { pageMap: null, strokes };
+}
+
+function _collectTaskStrokeLists(task, { pageMap, strokes }) {
+  const hlStrokes = [];
+  const inkStrokes = [];
+  if (pageMap && (Array.isArray(task.hlStrokeIds) || Array.isArray(task.inkStrokeIds))) {
+    if (Array.isArray(task.hlStrokeIds)) {
+      for (let j = 0; j < task.hlStrokeIds.length; j++) {
+        const s = pageMap.get(task.hlStrokeIds[j]);
+        if (!s) return { cacheMiss: true };
+        hlStrokes.push(s);
+      }
+    }
+    if (Array.isArray(task.inkStrokeIds)) {
+      for (let j = 0; j < task.inkStrokeIds.length; j++) {
+        const s = pageMap.get(task.inkStrokeIds[j]);
+        if (!s) return { cacheMiss: true };
+        inkStrokes.push(s);
+      }
+    }
+    return { cacheMiss: false, hlStrokes, inkStrokes };
+  }
+
+  if (Array.isArray(task.hlIndices)) {
+    for (let j = 0; j < task.hlIndices.length; j++) {
+      const s = strokes[task.hlIndices[j]];
+      if (s) hlStrokes.push(s);
+    }
+  }
+  if (Array.isArray(task.inkIndices)) {
+    for (let j = 0; j < task.inkIndices.length; j++) {
+      const s = strokes[task.inkIndices[j]];
+      if (s) inkStrokes.push(s);
+    }
+  }
+  return { cacheMiss: false, hlStrokes, inkStrokes };
+}
+
 async function _exportBitmap(offscreen) {
   if (typeof offscreen.transferToImageBitmap === 'function') {
     return offscreen.transferToImageBitmap();
@@ -94,7 +208,7 @@ self.onmessage = async (e) => {
   const { id, type } = e.data || {};
   try {
     if (type === 'releaseScratch') {
-      _releaseWorkerScratchSurfaces();
+      _releaseWorkerScratchSurfaces(true);
       if (id != null) self.postMessage({ id, ok: true, result: true });
       return;
     }
@@ -107,9 +221,7 @@ self.onmessage = async (e) => {
       _clearWorkerIdleTimer();
       try {
         const { tasks = [], renderContext = null } = e.data;
-        const strokes = Array.isArray(e.data?.strokeMetas)
-          ? decodeTileBatchStrokes({ strokeMetas: e.data.strokeMetas, packedPoints: e.data.packedPoints })
-          : (e.data?.strokes || []);
+        const resolved = _resolveTaskStrokesFromPayload(e.data);
         const results = [];
         const transfer = [];
 
@@ -117,20 +229,15 @@ self.onmessage = async (e) => {
           const task = tasks[i];
           if (!task) continue;
 
-          const hlStrokes = [];
-          if (Array.isArray(task.hlIndices)) {
-            for (let j = 0; j < task.hlIndices.length; j++) {
-              const s = strokes[task.hlIndices[j]];
-              if (s) hlStrokes.push(s);
+          const collected = _collectTaskStrokeLists(task, resolved);
+          if (collected.cacheMiss) {
+            for (let t = 0; t < transfer.length; t++) {
+              releaseCanvasSurface(transfer[t]);
             }
+            self.postMessage({ id, ok: true, result: { cacheMiss: true } });
+            return;
           }
-          const inkStrokes = [];
-          if (Array.isArray(task.inkIndices)) {
-            for (let j = 0; j < task.inkIndices.length; j++) {
-              const s = strokes[task.inkIndices[j]];
-              if (s) inkStrokes.push(s);
-            }
-          }
+          const { hlStrokes, inkStrokes } = collected;
 
           if (hlStrokes.length === 0 && inkStrokes.length === 0) {
             results.push({
@@ -155,10 +262,10 @@ self.onmessage = async (e) => {
           const pxW = Math.max(1, Math.round(task.w * task.dpr));
           const pxH = Math.max(1, Math.round(task.h * task.dpr));
           const hlSurface = hlStrokes.length > 0
-            ? (_tileHlScratch = _ensureOffscreenSurface(_tileHlScratch, pxW, pxH))
+            ? _acquirePooledTileSurface(_tileHlScratchPool, pxW, pxH)
             : null;
           const inkSurface = inkStrokes.length > 0
-            ? (_tileInkScratch = _ensureOffscreenSurface(_tileInkScratch, pxW, pxH))
+            ? _acquirePooledTileSurface(_tileInkScratchPool, pxW, pxH)
             : null;
 
           const rendered = renderTileLayersToSurfaces({
@@ -216,24 +323,13 @@ self.onmessage = async (e) => {
           self.postMessage({ id, ok: true, result: null });
           return;
         }
-        const strokes = Array.isArray(e.data?.strokeMetas)
-          ? decodeTileBatchStrokes({ strokeMetas: e.data.strokeMetas, packedPoints: e.data.packedPoints })
-          : (e.data?.strokes || []);
-
-        const hlStrokes = [];
-        if (Array.isArray(task.hlIndices)) {
-          for (let j = 0; j < task.hlIndices.length; j++) {
-            const s = strokes[task.hlIndices[j]];
-            if (s) hlStrokes.push(s);
-          }
+        const resolved = _resolveTaskStrokesFromPayload(e.data);
+        const collected = _collectTaskStrokeLists(task, resolved);
+        if (collected.cacheMiss) {
+          self.postMessage({ id, ok: true, result: { cacheMiss: true } });
+          return;
         }
-        const inkStrokes = [];
-        if (Array.isArray(task.inkIndices)) {
-          for (let j = 0; j < task.inkIndices.length; j++) {
-            const s = strokes[task.inkIndices[j]];
-            if (s) inkStrokes.push(s);
-          }
-        }
+        const { hlStrokes, inkStrokes } = collected;
 
         if (hlStrokes.length === 0 && inkStrokes.length === 0) {
           self.postMessage({

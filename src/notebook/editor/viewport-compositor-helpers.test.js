@@ -5,6 +5,7 @@ import {
   computeViewportBackingDpr,
   computeVisiblePageSubRect,
   shouldScheduleCompositorWorkerJob,
+  hasUncoveredTileKeys,
   shouldRenderMissingTileTransiently,
   shouldTriggerBatchRedraw,
   shouldRetainSyncTransientPage,
@@ -59,6 +60,16 @@ describe('viewport-compositor-helpers', () => {
       maxDprOverride: 1.5
     });
     assert.equal(clampedOverlay, 1.5);
+
+    const androidPhone = computeViewportBackingDpr({
+      deviceDpr: 3.0,
+      perfTier: 'high',
+      isAndroid: true,
+      vpWidth: 412,
+      vpHeight: 915,
+      maxPixels: 2_600_000
+    });
+    assert.equal(androidPhone, 2.0);
   });
 
   it('computes visible page sub-rect in logical A4 coordinates and skips offscreen pages', () => {
@@ -116,6 +127,10 @@ describe('viewport-compositor-helpers', () => {
       }),
       true
     );
+
+    const covered = new Set(['0:0', '1:0', '0:1']);
+    assert.equal(hasUncoveredTileKeys(covered, ['1:0', '0:1']), false);
+    assert.equal(hasUncoveredTileKeys(covered, ['1:0', '2:0']), true);
   });
 
   it('never blocks active drawing or heavy/pencil pages when a background Worker is available', () => {

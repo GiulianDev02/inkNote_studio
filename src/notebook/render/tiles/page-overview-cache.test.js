@@ -54,11 +54,13 @@ describe('page-overview-cache', () => {
     clearTileCache();
   });
 
-  it('exposes tier and iOS budgets with compact 1-bitmap-per-page target DPRs', () => {
+  it('exposes tier, iOS, and Android budgets with compact 1-bitmap-per-page target DPRs', () => {
     assert.deepEqual(getPageOverviewBudget('low', false), { maxEntries: 48, maxPixels: 8_000_000, dpr: 0.42 });
     assert.deepEqual(getPageOverviewBudget('low', true), { maxEntries: 36, maxPixels: 6_000_000, dpr: 0.36 });
+    assert.deepEqual(getPageOverviewBudget('high', false, true), { maxEntries: 60, maxPixels: 12_000_000, dpr: 0.52 });
     assert.equal(getPageOverviewTargetDpr('balanced', false), 0.48);
     assert.equal(getPageOverviewTargetDpr('high', true), 0.48);
+    assert.equal(getPageOverviewTargetDpr('high', false, true), 0.52);
   });
 
   it('installs, supports stale fallback, rejects stale worker bitmaps, and invalidates cleanly', () => {
