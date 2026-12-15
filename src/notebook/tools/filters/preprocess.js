@@ -65,10 +65,14 @@ export function resolvePreprocessDedupThreshold(profile, caps = null, {
   return getAdaptiveDedupMinDistPx(profile, { refreshTier, physicalDensityRatio });
 }
 
+const DEFAULT_HIGH_HZ_REBOUND_PX = 2.0;
+
 /**
  * Calcola il raggio di isteresi direzionale contro i micro-rimbalzi del digitalizzatore
- * (es. Apple Pencil 120/240Hz). Resta `0` sui profili che non definiscono `reboundHysteresisPx`
- * (es. Surface Go 1 / desktop) e si azzera quando `enableDedup === false`.
+ * ad alta frequenza (120/240/360Hz su Apple Pencil, S Pen o Windows/Surface recenti).
+ * Si attiva automaticamente su hardware/input ad alta frequenza (`refreshTier === 'promotion'`
+ * o `pointerMedianDtMs <= 9.5`), oppure sui profili con `reboundHysteresisPx` esplicito;
+ * resta `0` sui dispositivi standard 60Hz (es. Surface Go 1) e quando `enableDedup === false`.
  */
 export function resolvePreprocessReboundThreshold(profile, caps = null, {
   scale = 1.0,
@@ -78,12 +82,18 @@ export function resolvePreprocessReboundThreshold(profile, caps = null, {
   coordSpace = 'page'
 } = {}) {
   if (!enableDedup) return 0;
-  const baseRebound = Number.isFinite(profile?.input?.reboundHysteresisPx)
+  const refreshTier = caps?.refreshTier || 'unknown';
+  const pointerDt = caps?.pointerMedianDtMs;
+  const isHighHzInput = refreshTier === 'promotion' ||
+    (Number.isFinite(pointerDt) && pointerDt > 0 && pointerDt <= 9.5);
+  const profileRebound = Number.isFinite(profile?.input?.reboundHysteresisPx)
     ? profile.input.reboundHysteresisPx
     : 0;
+  const baseRebound = profileRebound > 0
+    ? profileRebound
+    : (isHighHzInput ? DEFAULT_HIGH_HZ_REBOUND_PX : 0);
   if (!(baseRebound > 0)) return 0;
-  const refreshTier = caps?.refreshTier || 'unknown';
-  const tierFactor = refreshTier === 'promotion' ? 1.0 : 0.72;
+  const tierFactor = isHighHzInput ? 1.0 : 0.72;
   const safeScale = coordSpace === 'screen'
     ? 1.0
     : (decoupleZoom !== false

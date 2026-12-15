@@ -42,7 +42,9 @@ export const desktopProfile = Object.freeze({
     scratchMaxDim: 2800,
     maxOverlayDpr: 2.0,
     maxZoomDprBoost: 1.5,
-    adjustSegmentSteps(baseSteps) {
+    adjustSegmentSteps(baseSteps, segLen = Infinity) {
+      if (baseSteps <= 1 || segLen <= 1.0) return 1;
+      if (segLen <= 2.4) return Math.min(baseSteps, 2);
       return baseSteps;
     }
   }),

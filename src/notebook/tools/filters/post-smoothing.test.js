@@ -818,7 +818,7 @@ describe('filters/post-smoothing: Automatico (Ibrido), Scrittura, e Disegno (Flu
     assert.ok(diagStroke._postSmoothCache.key.includes('|dws90') && diagStroke._postSmoothCache.key !== k65);
   });
 
-  it('avoids Bezier handle overshoot and micro-kinks on noisy dense 240Hz iOS cursive handwriting', () => {
+  it('avoids Bezier handle overshoot and micro-kinks on noisy dense 240Hz cursive handwriting uniformly across platforms', () => {
     const dense240Letter = [];
     for (let i = 0; i <= 140; i++) {
       const t = i / 140;
@@ -835,24 +835,26 @@ describe('filters/post-smoothing: Automatico (Ibrido), Scrittura, e Disegno (Flu
       });
     }
 
-    const fitted = fitHybridGoodNotesStroke(dense240Letter, 0.35, 'ios', 1.0);
-    assert.ok(fitted.length >= 16);
+    for (const plat of ['ios', 'android', 'desktop']) {
+      const fitted = fitHybridGoodNotesStroke(dense240Letter, 0.35, plat, 1.0);
+      assert.ok(fitted.length >= 16);
 
-    // Count local hairline reversals (< 180-deg spike flip inside <= 4px adjacent steps)
-    let hairlineFlips = 0;
-    for (let i = 1; i < fitted.length - 1; i++) {
-      const ax = fitted[i].x - fitted[i - 1].x;
-      const ay = fitted[i].y - fitted[i - 1].y;
-      const bx = fitted[i + 1].x - fitted[i].x;
-      const by = fitted[i + 1].y - fitted[i].y;
-      const la = Math.hypot(ax, ay);
-      const lb = Math.hypot(bx, by);
-      if (la > 1e-3 && lb > 1e-3 && la < 4 && lb < 4) {
-        const dot = (ax * bx + ay * by) / (la * lb);
-        if (dot < -0.5) hairlineFlips++;
+      // Count local hairline reversals (< 180-deg spike flip inside <= 4px adjacent steps)
+      let hairlineFlips = 0;
+      for (let i = 1; i < fitted.length - 1; i++) {
+        const ax = fitted[i].x - fitted[i - 1].x;
+        const ay = fitted[i].y - fitted[i - 1].y;
+        const bx = fitted[i + 1].x - fitted[i].x;
+        const by = fitted[i + 1].y - fitted[i].y;
+        const la = Math.hypot(ax, ay);
+        const lb = Math.hypot(bx, by);
+        if (la > 1e-3 && lb > 1e-3 && la < 4 && lb < 4) {
+          const dot = (ax * bx + ay * by) / (la * lb);
+          if (dot < -0.5) hairlineFlips++;
+        }
       }
+      assert.equal(hairlineFlips, 0, `expected 0 short Bezier hairline reversals on 240Hz ${plat} cursive, got ${hairlineFlips}`);
     }
-    assert.equal(hairlineFlips, 0, `expected 0 short Bezier hairline reversals on 240Hz iOS cursive, got ${hairlineFlips}`);
   });
 });
 

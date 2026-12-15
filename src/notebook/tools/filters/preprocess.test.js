@@ -10,6 +10,7 @@ import {
 } from './preprocess.js';
 import { desktopProfile } from '../../platform/profiles/desktop.js';
 import { iosProfile } from '../../platform/profiles/ios.js';
+import { androidProfile } from '../../platform/profiles/android.js';
 
 describe('tools/filters/preprocess: Stage 2 dedup, zoom decoupling, centroid merge & landing fix', () => {
   it('keeps dedup threshold screen-uniform across zoom by default (decoupleZoom=true) while supporting sheet-locked mode', () => {
@@ -150,11 +151,18 @@ describe('tools/filters/preprocess: Stage 2 dedup, zoom decoupling, centroid mer
     assert.equal(out[1].x, 108);
   });
 
-  it('resolves rebound hysteresis only on profiles defining reboundHysteresisPx and drops 240Hz reversal spikes while preserving V corners', () => {
+  it('resolves rebound hysteresis from high-Hz capabilities across platforms while keeping 60Hz desktop at 0 and preserving V corners', () => {
     const iosRebound = resolvePreprocessReboundThreshold(iosProfile, null, { scale: 1.0, decoupleZoom: true, enableDedup: true });
     assert.ok(iosRebound > 1.5);
     assert.equal(resolvePreprocessReboundThreshold(iosProfile, null, { scale: 1.0, enableDedup: false }), 0);
     assert.equal(resolvePreprocessReboundThreshold(desktopProfile, null, { scale: 1.0, enableDedup: true }), 0);
+    assert.equal(resolvePreprocessReboundThreshold(desktopProfile, { refreshTier: 'standard', pointerMedianDtMs: 16.67 }, { scale: 1.0, enableDedup: true }), 0);
+
+    // High-Hz digitizers (120/240/360Hz S Pen on Android or Windows ProMotion/Slim Pen 2) activate rebound hysteresis automatically
+    const promoDesktopRebound = resolvePreprocessReboundThreshold(desktopProfile, { refreshTier: 'promotion' }, { scale: 1.0, enableDedup: true });
+    const highHzAndroidRebound = resolvePreprocessReboundThreshold(androidProfile, { refreshTier: 'standard', pointerMedianDtMs: 4.17 }, { scale: 1.0, enableDedup: true });
+    assert.ok(promoDesktopRebound >= 1.8 && promoDesktopRebound <= 2.4);
+    assert.ok(highHzAndroidRebound >= 1.8 && highHzAndroidRebound <= 2.4);
 
     // 240Hz micro-spike back-and-forth along forward pen stroke must be popped cleanly
     const spikeBatch = [

@@ -484,6 +484,29 @@ function _computeMeanSpeed(pts, captureScale = 1.0, relPhys = 1.0) {
 }
 
 /**
+ * Stima l'intervallo medio Δt (ms) tra campioni consecutivi validi per distinguere
+ * input ad alta frequenza (120/240/360Hz, Δt <= 10.5 ms) da digitalizzatori 60Hz
+ * indipendentemente dal nome del sistema operativo.
+ */
+function _computeMeanSampleDtMs(pts) {
+  if (!Array.isArray(pts) || pts.length < 4) return null;
+  let totalDt = 0;
+  let count = 0;
+  for (let i = 1; i < pts.length; i++) {
+    const t0 = pts[i - 1]?.timeStamp;
+    const t1 = pts[i]?.timeStamp;
+    if (Number.isFinite(t0) && t0 > 0 && Number.isFinite(t1) && t1 > t0) {
+      const dt = t1 - t0;
+      if (dt >= 1 && dt <= 60) {
+        totalDt += dt;
+        count++;
+      }
+    }
+  }
+  return count >= 3 ? totalDt / count : null;
+}
+
+/**
  * Classificatore O(n) leggero su corda ampia (>= 11.0 px per resistere al jitter 120/240Hz)
  * che distingue tratti di scrittura ('writing') da tratti di disegno ('drawing').
  */
@@ -1074,6 +1097,13 @@ export function fitHybridGoodNotesStroke(pts, smoothness, platform = null, captu
   const meanSpeed = _computeMeanSpeed(pts, cs, relPhys);
   const speedFactor = meanSpeed == null ? 1.0 : (meanSpeed < 1.1 ? 1.15 : (meanSpeed > 3.0 ? 0.85 : 1.0));
 
+  const meanStep = origArc[pts.length - 1] / Math.max(1, pts.length - 1);
+  const meanStepPhys = meanStep / Math.max(1e-4, relPhys * invCs);
+  const meanDtMs = _computeMeanSampleDtMs(pts);
+  const isHighHzInput = meanDtMs != null
+    ? meanDtMs <= 10.5
+    : (pts.length >= 36 && meanStepPhys < 1.75);
+
   const zoomOutPreFloor = zoomOutSeverity > 0 ? ((0.35 + 0.25 * zoomOutSeverity) * tinyStrokeGuard) : 0;
   const preSmoothCap = isZoomOutActive ? (0.34 + 0.34 * zoomOutSeverity * tinyStrokeGuard) : 0.34;
   let preSmoothLevel = clamp(
@@ -1084,8 +1114,7 @@ export function fitHybridGoodNotesStroke(pts, smoothness, platform = null, captu
     0,
     preSmoothCap
   );
-  if (platFamily !== 'desktop' && s >= 0.15 && !isZoomOutActive && pts.length >= 16) {
-    const meanStep = origArc[pts.length - 1] / (pts.length - 1);
+  if (isHighHzInput && s >= 0.15 && !isZoomOutActive && pts.length >= 16) {
     const denseLimit = 2.4 * relPhys * invCs;
     if (meanStep < denseLimit) {
       const denseBoost = clamp((denseLimit - meanStep) / (1.4 * relPhys * invCs), 0, 1);
@@ -1120,7 +1149,12 @@ export function fitHybridGoodNotesStroke(pts, smoothness, platform = null, captu
   const zoomOutErrFloor = zoomOutSeverity > 0 ? (0.48 + 0.32 * zoomOutSeverity) : 0;
   const maxErrorPx = Math.max(0.04 + Math.pow(s, 1.35) * 0.95, zoomOutErrFloor) * zoomOutBoost * relPhys;
   const errorSq = maxErrorPx * maxErrorPx;
-  const tangentMinDist = (platFamily === 'desktop' ? 1.5 : 2.6) * relPhys * invCs;
+  const tangentSpanBase = isHighHzInput
+    ? 2.6
+    : (meanStepPhys < 1.65 && pts.length >= 24
+        ? 1.5 + 1.1 * clamp01((1.65 - meanStepPhys) / 0.65)
+        : 1.5);
+  const tangentMinDist = tangentSpanBase * relPhys * invCs;
 
   const allCurves = [];
   for (let b = 0; b < boundaries.length - 1; b++) {

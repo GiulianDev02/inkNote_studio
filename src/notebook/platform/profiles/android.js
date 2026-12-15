@@ -78,8 +78,9 @@ export const androidProfile = Object.freeze({
     maxZoomDprBoost: 1.65,
     maxRenderDpr: 3.6,
     predictionDpr: 1,
-    adjustSegmentSteps(baseSteps, segLen, smoothness) {
-      if (baseSteps <= 1) return 1;
+    adjustSegmentSteps(baseSteps, segLen = Infinity, smoothness = 0.5) {
+      if (baseSteps <= 1 || segLen <= 1.0) return 1;
+      if (segLen <= 2.4) return Math.min(baseSteps, 2);
       const s = smoothness == null ? 0.5 : smoothness;
       if (s > 0.70 && segLen > 34) {
         return 5;

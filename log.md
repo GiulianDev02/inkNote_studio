@@ -1,5 +1,8 @@
 # InkNote Studio — Changelog
 
+## v0.7.28 — 2026-12-15
+- **Qualità del tratto ancora più uniforme su tutti i dispositivi**: le regole di pulizia e fluidità delle curve si adattano ora direttamente alla frequenza e alla densità reale dello stilo anziché al sistema operativo, portando gli stessi benefici contro micro-rimbalzi e micro-nodi anche su tablet Android e dispositivi Windows ad alta frequenza e alleggerendo ulteriormente il carico grafico sui PC più compatti e datati.
+
 ## v0.7.27 — 2026-12-15
 - **Curve ancora più pulite e senza micro-nodi su iPad Pro**: eliminati anche i piccoli arricciamenti lungo archi spessi di penna e matita ad alta frequenza (120/240 Hz), rimossi i falsi puntini scuri sulle onde morbide e bloccati in ingresso i micro-rimbalzi della punta, mantenendo intatti gli spigoli netti e le prestazioni su Windows/Surface.
 

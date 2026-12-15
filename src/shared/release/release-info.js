@@ -2,15 +2,22 @@
 // NON modificare manualmente: viene rigenerato ad ogni `npm run build`.
 
 export const RELEASE_INFO = Object.freeze({
-  "version": "0.7.27",
-  "builtAt": "2026-12-15T14:52:04.167Z",
+  "version": "0.7.28",
+  "builtAt": "2026-12-15T15:01:46.169Z",
   "date": "2026-12-15",
   "currentNotes": [
-    "**Curve ancora più pulite e senza micro-nodi su iPad Pro**: eliminati anche i piccoli arricciamenti lungo archi spessi di penna e matita ad alta frequenza (120/240 Hz), rimossi i falsi puntini scuri sulle onde morbide e bloccati in ingresso i micro-rimbalzi della punta, mantenendo intatti gli spigoli netti e le prestazioni su Windows/Surface."
+    "**Qualità del tratto ancora più uniforme su tutti i dispositivi**: le regole di pulizia e fluidità delle curve si adattano ora direttamente alla frequenza e alla densità reale dello stilo anziché al sistema operativo, portando gli stessi benefici contro micro-rimbalzi e micro-nodi anche su tablet Android e dispositivi Windows ad alta frequenza e alleggerendo ulteriormente il carico grafico sui PC più compatti e datati."
   ],
-  "notesSourceVersion": "0.7.27",
+  "notesSourceVersion": "0.7.28",
   "hasExactChangelog": true,
   "releases": [
+    {
+      "version": "0.7.28",
+      "date": "2026-12-15",
+      "items": [
+        "**Qualità del tratto ancora più uniforme su tutti i dispositivi**: le regole di pulizia e fluidità delle curve si adattano ora direttamente alla frequenza e alla densità reale dello stilo anziché al sistema operativo, portando gli stessi benefici contro micro-rimbalzi e micro-nodi anche su tablet Android e dispositivi Windows ad alta frequenza e alleggerendo ulteriormente il carico grafico sui PC più compatti e datati."
+      ]
+    },
     {
       "version": "0.7.27",
       "date": "2026-12-15",
