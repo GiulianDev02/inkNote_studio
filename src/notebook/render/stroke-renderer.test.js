@@ -1394,6 +1394,48 @@ describe('dynamic exit taper on fountain pen strokes', () => {
       assert.equal(countHits(poly), 0, 'expected 0 local knots on pencil contour for 240Hz iOS wave');
     }
   });
+
+  it('reuses non-enumerable _liveDisplayPts in drawIncrementalBatch across rolling tail slices (fromIdx > 1)', () => {
+    const pts = [];
+    for (let i = 0; i < 20; i++) {
+      pts.push({ x: 20 + i * 12, y: 100, pressure: 0.5, pointerType: 'pen' });
+    }
+    const displaced = pts.map((p, idx) => (idx >= 12 && idx <= 18 ? { ...p, y: 120 } : { ...p }));
+    const stroke = {
+      tool: 'pen',
+      color: '#111111',
+      size: 4,
+      opacity: 1,
+      style: 'solid',
+      smoothing: 0.5,
+      points: pts
+    };
+    setNonEnumerable(stroke, '_liveDisplayPts', displaced);
+
+    const captureYs = (extraOpts = {}) => {
+      const ys = [];
+      const ctx = {
+        save() {},
+        restore() {},
+        setTransform() {},
+        setLineDash() {},
+        beginPath() {},
+        moveTo(_x, y) { ys.push(y); },
+        lineTo(_x, y) { ys.push(y); },
+        arc() {},
+        closePath() {},
+        fill() {}
+      };
+      drawIncrementalBatch(ctx, stroke, 12, 1, 0, 0, { enableSplineCurves: false, ...extraOpts });
+      return ys;
+    };
+
+    const cachedYs = captureYs();
+    assert.ok(cachedYs.some((y) => Math.abs(y - 120) < 4), 'drawIncrementalBatch must render using _liveDisplayPts even for fromIdx > 1');
+
+    const rawYs = captureYs({ ignoreLiveDisplayCache: true });
+    assert.ok(rawYs.every((y) => Math.abs(y - 100) < 4), 'ignoreLiveDisplayCache=true must fall back to raw points for fromIdx > 1');
+  });
 });
 
 

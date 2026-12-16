@@ -1,7 +1,10 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { extractPointerEventsBatch } from './raw-pointer-helpers.js';
+import {
+  extractPointerEventsBatch,
+  resolveBatchEventTimestamps
+} from './raw-pointer-helpers.js';
 
 describe('raw-pointer-helpers (coalesced pointermove extraction)', () => {
   it('extracts coalesced events or falls back to single event cleanly', () => {
@@ -32,5 +35,73 @@ describe('raw-pointer-helpers (coalesced pointermove extraction)', () => {
     assert.notEqual(sortedOut, disordered);
     assert.deepEqual(sortedOut.map((p) => p.clientX), [10, 13, 16]);
     assert.deepEqual(disordered.map((p) => p.clientX), [10, 16, 13], 'input coalesced array must remain unmutated');
+  });
+
+  it('preserves strictly monotonic hardware timestamps 1:1 in resolveBatchEventTimestamps', () => {
+    const out = [];
+    const batch = [
+      { timeStamp: 1004.1 },
+      { timeStamp: 1008.2 },
+      { timeStamp: 1012.5 }
+    ];
+    const res = resolveBatchEventTimestamps(batch, { timeStamp: 1012.5 }, {
+      prevTimeStamp: 1000.0,
+      stepDtMs: 4.17,
+      out
+    });
+    assert.equal(res, out);
+    assert.deepEqual(res, [1004.1, 1008.2, 1012.5]);
+  });
+
+  it('linearly distributes clumped identical Safari/WKWebView coalesced timestamps and pins final sample to parent timeStamp', () => {
+    const parent = { timeStamp: 1016.0 };
+    const clumped = [
+      { timeStamp: 1016.0 },
+      { timeStamp: 1016.0 },
+      { timeStamp: 1016.0 },
+      { timeStamp: 1016.0 }
+    ];
+    const res = resolveBatchEventTimestamps(clumped, parent, {
+      prevTimeStamp: 1000.0,
+      stepDtMs: 4.17
+    });
+    assert.deepEqual(res, [1004, 1008, 1012, 1016]);
+    assert.deepEqual(clumped.map((e) => e.timeStamp), [1016.0, 1016.0, 1016.0, 1016.0], 'native DOM event objects stay unmutated');
+  });
+
+  it('resolves partial plateaus while honoring monotonic anchors and caps backfill after long stylus pauses', () => {
+    const partial = [
+      { timeStamp: 1004 },
+      { timeStamp: 1012 },
+      { timeStamp: 1012 },
+      { timeStamp: 1016 }
+    ];
+    const resPartial = resolveBatchEventTimestamps(partial, { timeStamp: 1016 }, {
+      prevTimeStamp: 1000,
+      stepDtMs: 4.17
+    });
+    assert.equal(resPartial[0], 1004);
+    assert.ok(resPartial[1] > 1004 && resPartial[1] < 1012);
+    assert.equal(resPartial[2], 1012);
+    assert.equal(resPartial[3], 1016);
+
+    // Pause of 500ms before a 3-event clumped batch must cap lookback instead of spreading over 500ms
+    const postPause = resolveBatchEventTimestamps(
+      [{ timeStamp: 1500 }, { timeStamp: 1500 }, { timeStamp: 1500 }],
+      { timeStamp: 1500 },
+      { prevTimeStamp: 1000, stepDtMs: 4.17 }
+    );
+    assert.equal(postPause[2], 1500);
+    assert.ok(postPause[0] > 1475 && postPause[0] < postPause[1] && postPause[1] < postPause[2]);
+  });
+
+  it('handles empty, single-event, and zero-timestamp batches safely', () => {
+    assert.deepEqual(resolveBatchEventTimestamps([], null), []);
+    assert.deepEqual(resolveBatchEventTimestamps([{ timeStamp: 0 }], { timeStamp: 55 }), [55]);
+
+    const zeroBatch = [{ timeStamp: 0 }, { timeStamp: 0 }, { timeStamp: 0 }];
+    const res = resolveBatchEventTimestamps(zeroBatch, null, { prevTimeStamp: 200, stepDtMs: 5 });
+    assert.equal(res.length, 3);
+    assert.ok(res[0] > 200 && res[1] > res[0] && res[2] > res[1]);
   });
 });

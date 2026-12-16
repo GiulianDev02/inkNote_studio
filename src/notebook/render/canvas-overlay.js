@@ -135,7 +135,7 @@ function _resolvePageRect(pageData, surface) {
  * Configura il contesto di `#viewportLiveCanvas` in coordinate logiche della pagina `pageData`
  * (salvando lo stato con `ctx.save()` — abbinare sempre a `endViewportLivePageTransform`).
  */
-export function beginViewportLivePageTransform(pageData, { clipToPage = true } = {}) {
+export function beginViewportLivePageTransform(pageData, { clipToPage = true, clipPixelRect = null } = {}) {
   const surface = getViewportLiveSurface({ createIfNeeded: true });
   if (!surface || !surface.ctx || !pageData) return null;
 
@@ -149,6 +149,12 @@ export function beginViewportLivePageTransform(pageData, { clipToPage = true } =
   const oy = pageRect.top - vpRect.top;
 
   ctx.save();
+  if (clipPixelRect && clipPixelRect.w > 0 && clipPixelRect.h > 0) {
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.beginPath();
+    ctx.rect(clipPixelRect.x, clipPixelRect.y, clipPixelRect.w, clipPixelRect.h);
+    ctx.clip();
+  }
   ctx.setTransform(backingDpr * sx, 0, 0, backingDpr * sy, ox * backingDpr, oy * backingDpr);
   if (clipToPage) {
     ctx.beginPath();
@@ -202,6 +208,51 @@ export function computeOverlayStrokeDirtyPad(stroke) {
   return Math.max(28, Math.ceil(baseSize * Math.max(4.5, heavyMul * 2.8) + 18));
 }
 
+export function computeCompactOverlayStrokeDirtyPad(stroke) {
+  const baseSize = getStrokeBaseSize({
+    size: stroke?.size != null ? stroke.size : 4,
+    widthScale: stroke?.widthScale
+  });
+  const heavyMul = stroke?.inkParams?.heavyMul || 3.5;
+  return Math.max(20, Math.ceil(baseSize * Math.max(3.0, heavyMul * 1.85) + 12));
+}
+
+export function computeLiveTailDirtyBBox(points, tailStartIdx, pad, extraPoint = null, out = null) {
+  if (!Array.isArray(points) || points.length === 0) return null;
+  const start = Math.max(0, Math.min(points.length - 1, tailStartIdx | 0));
+  const safePad = Number.isFinite(pad) && pad > 0 ? pad : 20;
+  let minX = Infinity;
+  let maxX = -Infinity;
+  let minY = Infinity;
+  let maxY = -Infinity;
+
+  for (let i = start; i < points.length; i++) {
+    const p = points[i];
+    if (!p || !Number.isFinite(p.x) || !Number.isFinite(p.y)) continue;
+    if (p.x - safePad < minX) minX = p.x - safePad;
+    if (p.x + safePad > maxX) maxX = p.x + safePad;
+    if (p.y - safePad < minY) minY = p.y - safePad;
+    if (p.y + safePad > maxY) maxY = p.y + safePad;
+  }
+
+  if (extraPoint && Number.isFinite(extraPoint.x) && Number.isFinite(extraPoint.y)) {
+    if (extraPoint.x - safePad < minX) minX = extraPoint.x - safePad;
+    if (extraPoint.x + safePad > maxX) maxX = extraPoint.x + safePad;
+    if (extraPoint.y - safePad < minY) minY = extraPoint.y - safePad;
+    if (extraPoint.y + safePad > maxY) maxY = extraPoint.y + safePad;
+  }
+
+  if (!Number.isFinite(minX)) return null;
+  if (out) {
+    out.minX = minX;
+    out.maxX = maxX;
+    out.minY = minY;
+    out.maxY = maxY;
+    return out;
+  }
+  return { minX, maxX, minY, maxY };
+}
+
 function _expandDirtyBoxWithPoints(acc, points, pad, fromIdx = 0) {
   if (!Array.isArray(points) || points.length === 0) return acc;
   const start = Math.max(0, fromIdx | 0);
@@ -248,13 +299,13 @@ export function trackOverlayDirtyPoints(stroke, points, { fromIdx = 0 } = {}) {
 
 export function clearOverlayBBox(pageData, bbox, { resetStyles = true } = {}) {
   const surface = getViewportLiveSurface({ createIfNeeded: false });
-  if (!surface || !surface.ctx || !surface.canvas || !bbox) return;
+  if (!surface || !surface.ctx || !surface.canvas || !bbox) return null;
 
   const { canvas, ctx, vpRect, backingDpr } = surface;
   const pageRect = _resolvePageRect(pageData, surface);
   if (!pageRect || !(pageRect.width > 0) || !(pageRect.height > 0)) {
     clearOverlay(pageData);
-    return;
+    return null;
   }
 
   const sx = pageRect.width / PAGE_WIDTH;
@@ -280,6 +331,8 @@ export function clearOverlayBBox(pageData, bbox, { resetStyles = true } = {}) {
     canvas.style.opacity = '';
     canvas.style.mixBlendMode = '';
   }
+
+  return (w > 0 && h > 0) ? { x, y, w, h } : null;
 }
 
 export function clearActiveOverlayDirtyRect(pageData, stroke, { resetStyles = false } = {}) {

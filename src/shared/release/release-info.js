@@ -2,16 +2,24 @@
 // NON modificare manualmente: viene rigenerato ad ogni `npm run build`.
 
 export const RELEASE_INFO = Object.freeze({
-  "version": "0.7.33",
-  "builtAt": "2026-12-16T09:45:19.055Z",
+  "version": "0.7.34",
+  "builtAt": "2026-12-16T17:23:34.215Z",
   "date": "2026-12-16",
   "currentNotes": [
-    "**Scrittura completamente priva di nodi e micro-occhielli su iPad Pro con Apple Pencil**: eliminati in modo definitivo i piccoli nodi, le micro-richiusure e i punti inspessiti sul tratto ad alta frequenza (120/240 Hz), sia con i filtri di arrotondamento attivi sia quando vengono disattivati, sia con Penna e Stilografica sia con Matita, mantenendo aperti e puliti gli occhielli delle lettere piccole come `e`, `o` e `p`.",
-    "**Curve strette sempre regolari e reattività invariata su Surface**: ripulite le micro-oscillazioni attraverso i fotogrammi senza appiattire la precisione della punta, mantenendo gli stessi comportamenti rapidi e leggeri su dispositivi compatti come Surface Go 1 e conservando tutti i controlli di filtro indipendenti tra loro."
+    "**Tratto in diretta fluido su tutta la lunghezza senza micro-scatti al rilascio**: durante la scrittura con Penna e Stilografica, l'anteprima sullo schermo applica ora lo smorzamento visivo in modo continuo lungo l'intero tratto tramite una finestra scorrevole sulla coda anziché fermarsi dopo i primi istanti, mantenendo la punta immediata e senza appesantire i dispositivi compatti.",
+    "**Velocità e continuità temporale più precise su iPad e Safari**: quando più campioni ravvicinati dello stilo arrivano raggruppati con lo stesso orario, la sequenza temporale viene distribuita in modo uniforme lungo l'intervallo effettivo tra un fotogramma e l'altro, rendendo più regolari stabilizzazione, spessore e rastremazione del tratto."
   ],
-  "notesSourceVersion": "0.7.33",
+  "notesSourceVersion": "0.7.34",
   "hasExactChangelog": true,
   "releases": [
+    {
+      "version": "0.7.34",
+      "date": "2026-12-16",
+      "items": [
+        "**Tratto in diretta fluido su tutta la lunghezza senza micro-scatti al rilascio**: durante la scrittura con Penna e Stilografica, l'anteprima sullo schermo applica ora lo smorzamento visivo in modo continuo lungo l'intero tratto tramite una finestra scorrevole sulla coda anziché fermarsi dopo i primi istanti, mantenendo la punta immediata e senza appesantire i dispositivi compatti.",
+        "**Velocità e continuità temporale più precise su iPad e Safari**: quando più campioni ravvicinati dello stilo arrivano raggruppati con lo stesso orario, la sequenza temporale viene distribuita in modo uniforme lungo l'intervallo effettivo tra un fotogramma e l'altro, rendendo più regolari stabilizzazione, spessore e rastremazione del tratto."
+      ]
+    },
     {
       "version": "0.7.33",
       "date": "2026-12-16",

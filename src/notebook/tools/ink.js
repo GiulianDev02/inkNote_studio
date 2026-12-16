@@ -337,6 +337,7 @@ export function beginInkStroke(point, pageData = null, rawEvent = null) {
   setNonEnumerable(state.currentStroke, '_pipeline', liveFilter);
   setNonEnumerable(state.currentStroke, '_lastRawAcceptedPt', copyRawAnchorPoint({}, initialScreenPt || initialPt));
   setNonEnumerable(state.currentStroke, '_lastRawPointerEvent', rawEvent || null);
+  setNonEnumerable(state.currentStroke, '_lastCapturedTs', point.timeStamp || 0);
   setNonEnumerable(
     state.currentStroke,
     '_hoverPredSeed',
@@ -481,11 +482,18 @@ export function moveInkStroke(pageData, e) {
   const isScreenSpace = coordSpace === 'screen';
 
   // STAGE 1: cattura coalesced puramente sincrona nel buffer rAF (zero dedup o filtri su pointermove)
+  const stepDtHint = cachedCaps?.pointerMedianDtMs || cachedCaps?.frameMedianDtMs || cachedProfile?.stabilizer?.defaultDtMs || 8.33;
+  let lastBatchTs = stroke._lastCapturedTs || 0;
   const queuedCount = capturePointerEventBatchToBuffer(e, surfaceEl, {
     fallbackPointerType: e.pointerType,
     pressureCtx: cachedPressureCtx,
     coordSpace,
+    prevTimeStamp: lastBatchTs,
+    stepDtMs: stepDtHint,
     onPoint: (pt) => {
+      if (pt.timeStamp > 0) {
+        lastBatchTs = pt.timeStamp;
+      }
       if (pt.pointerType === 'pen' && !pt._pressureFallback) {
         stroke._hasSeenRealPressure = true;
       }
@@ -494,6 +502,9 @@ export function moveInkStroke(pageData, e) {
       }
     }
   });
+  if (lastBatchTs > (stroke._lastCapturedTs || 0)) {
+    setNonEnumerable(stroke, '_lastCapturedTs', lastBatchTs);
+  }
   if (queuedCount > 0) {
     cancelPredictionIdleClear();
     scheduleFlush(pageData);
@@ -627,6 +638,14 @@ export function endInkStroke(pageData) {
   }
   setNonEnumerable(stroke, '_screenPoints', null);
   setNonEnumerable(stroke, '_coordRect', null);
+  setNonEnumerable(stroke, '_liveDisplayPts', null);
+  setNonEnumerable(stroke, '_liveDisplaySyncedCount', 0);
+  setNonEnumerable(stroke, '_liveDisplayKey', null);
+  setNonEnumerable(stroke, '_lastCapturedTs', 0);
+  setNonEnumerable(stroke, '_liveDisplayPts', null);
+  setNonEnumerable(stroke, '_liveDisplaySyncedCount', 0);
+  setNonEnumerable(stroke, '_liveDisplayKey', null);
+  setNonEnumerable(stroke, '_lastCapturedTs', 0);
 
   const extraStrokes = [];
   let snapped = false;

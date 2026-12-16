@@ -10,10 +10,11 @@
 
 import { recordDisplayFrameInterval } from '../platform/profiles/index.js';
 import { getCanvasCoords, getScreenCanvasCoords, resetPointPool } from '../tools/pointer-utils.js';
-import { extractPointerEventsBatch } from '../tools/raw-pointer-helpers.js';
+import { extractPointerEventsBatch, resolveBatchEventTimestamps } from '../tools/raw-pointer-helpers.js';
 
 const _bufferA = [];
 const _bufferB = [];
+const _batchTsScratch = [];
 let _activeBuffer = _bufferA;
 
 const _flushState = { rafId: null, pageData: null, handler: null };
@@ -47,18 +48,28 @@ export function capturePointerEventBatchToBuffer(e, canvas, {
   fallbackPointerType = null,
   pressureCtx = null,
   onPoint = null,
-  coordSpace = 'page'
+  coordSpace = 'page',
+  prevTimeStamp = 0,
+  stepDtMs = 8.33
 } = {}) {
   if (!e || !canvas) return 0;
   const events = extractPointerEventsBatch(e);
   if (events.length === 0) return 0;
 
+  const timestamps = resolveBatchEventTimestamps(events, e, {
+    prevTimeStamp,
+    stepDtMs,
+    out: _batchTsScratch
+  });
   const fallbackType = fallbackPointerType || e.pointerType || '';
   const useScreen = coordSpace === 'screen';
   for (let i = 0; i < events.length; i++) {
     const pt = useScreen
       ? getScreenCanvasCoords(events[i], canvas, fallbackType, pressureCtx)
       : getCanvasCoords(events[i], canvas, fallbackType, pressureCtx);
+    if (timestamps[i] > 0) {
+      pt.timeStamp = timestamps[i];
+    }
     if (onPoint) onPoint(pt);
     _activeBuffer.push(pt);
   }

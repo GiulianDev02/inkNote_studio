@@ -1249,17 +1249,27 @@ export function drawIncrementalBatch(ctx, stroke, fromIdx, dpr = 1, offsetX = 0,
   const minRenderWidth = profile.pressure.minRenderWidthPx * minFloorScale;
 
   const smoothness = getStrokeSmoothness(stroke);
-  const displayPts = buildLiveOverlayDisplayPoints(pts, {
-    fromIdx: firstSegEnd,
-    tool: stroke.tool,
-    style: stroke.style || 'solid',
-    isShape: Boolean(stroke.isShape),
-    smoothness,
-    captureScale,
-    platformFamily: profile.family,
-    physicalDensityRatio: state.platform?.physicalDensityRatio ?? null,
-    enableZoomOutPostSmoothing: pipeCfg.enableZoomOutPostSmoothing !== false
-  });
+  const canReuseLiveDisplay = Boolean(
+    !opts?.ignoreLiveDisplayCache &&
+    Array.isArray(stroke?._liveDisplayPts) &&
+    stroke._liveDisplayPts.length === n &&
+    !stroke.isShape &&
+    stroke.tool !== 'highlighter' &&
+    (!stroke.style || stroke.style === 'solid')
+  );
+  const displayPts = canReuseLiveDisplay
+    ? stroke._liveDisplayPts
+    : buildLiveOverlayDisplayPoints(pts, {
+        fromIdx: firstSegEnd,
+        tool: stroke.tool,
+        style: stroke.style || 'solid',
+        isShape: Boolean(stroke.isShape),
+        smoothness,
+        captureScale,
+        platformFamily: profile.family,
+        physicalDensityRatio: state.platform?.physicalDensityRatio ?? null,
+        enableZoomOutPostSmoothing: pipeCfg.enableZoomOutPostSmoothing !== false
+      });
 
   if (stroke.tool === 'pencil') {
     const baseWidths = _ensureLiveBaseWidths(stroke, baseSize, inkParams, captureScale, widthScale);
@@ -1303,14 +1313,15 @@ export function drawIncrementalBatch(ctx, stroke, fromIdx, dpr = 1, offsetX = 0,
   let batchWidths = baseWidths;
   if (isPen) {
     const styled = _ensureBatchPenWidthsCap(n);
-    for (let i = startIdx; i < n; i++) {
+    const wCalcStart = Math.max(0, startIdx - 1);
+    for (let i = wCalcStart; i < n; i++) {
       const taper = getTaper(i, n, 'pen', false, null, captureScale);
       const nib = getPointNibFactor(displayPts, i, 'pen', nibMinSpan);
       const wVal = baseWidths[i] * taper * nib;
       styled[i] = wVal > minRenderWidth ? wVal : minRenderWidth;
     }
     if (!stroke.isShape && n >= 6) {
-      const sLo = Math.max(2, startIdx + 1);
+      const sLo = Math.max(2, startIdx);
       const sHi = n - 2;
       if (sLo <= sHi) {
         let prevW = styled[sLo - 1];
