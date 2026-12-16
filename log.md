@@ -1,5 +1,13 @@
 # InkNote Studio — Changelog
 
+## v0.7.36 — 2026-12-16
+- **Filtro anti-jitter ancora più efficace sui micro-tremolii senza deformare la scrittura**: il filtro globale abbatte ora in modo più netto il seghettamento ad alta frequenza della punta mantenendo spigoli nitidi e curve fluide con qualsiasi strumento.
+- **Disattivazione completa allo 0%**: impostando l'intensità anti-jitter su `0`, il filtro si spegne del tutto lasciando passare il tracciamento diretto della punta.
+
+## v0.7.35 — 2026-12-16
+- **Tratto Matita in diretta identico al risultato finale senza scatti al sollevamento**: l'arrotondamento visivo continuo, la punta smussata e la modulazione completa della grana di grafite con la pressione si aggiornano ora progressivamente lungo l'intera coda del tratto mentre scrivi, eliminando il cambio di forma o densità quando stacchi la punta dal foglio senza appesantire i tratti lunghi.
+- **Giunzioni più fluide lungo le curve continue di Penna e Stilografica**: nei tratti tracciati in tempo reale, i raccordi tra un fotogramma e il successivo seguono con continuità la tangente e il profilo della curva precedente, riducendo ulteriormente piccoli gradini sui bordi in movimento.
+
 ## v0.7.34 — 2026-12-16
 - **Tratto in diretta fluido su tutta la lunghezza senza micro-scatti al rilascio**: durante la scrittura con Penna e Stilografica, l'anteprima sullo schermo applica ora lo smorzamento visivo in modo continuo lungo l'intero tratto tramite una finestra scorrevole sulla coda anziché fermarsi dopo i primi istanti, mantenendo la punta immediata e senza appesantire i dispositivi compatti.
 - **Velocità e continuità temporale più precise su iPad e Safari**: quando più campioni ravvicinati dello stilo arrivano raggruppati con lo stesso orario, la sequenza temporale viene distribuita in modo uniforme lungo l'intervallo effettivo tra un fotogramma e l'altro, rendendo più regolari stabilizzazione, spessore e rastremazione del tratto.

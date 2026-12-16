@@ -1280,10 +1280,23 @@ export function drawIncrementalBatch(ctx, stroke, fromIdx, dpr = 1, offsetX = 0,
       clampedWidths[i] = wVal > minRenderWidth ? wVal : minRenderWidth;
     }
     const resolved = getEffectiveColor(stroke.color, inkDark);
+    let strokeAvgPressure;
+    if (opts?.rollingTailRedraw && firstSegEnd > 1) {
+      let sumP = 0;
+      for (let i = 0; i < n; i++) {
+        const rp = displayPts[i]?.pressure;
+        const p = rp != null ? (rp < 0 ? 0 : (rp > 1 ? 1 : rp)) : 0.5;
+        sumP += p;
+      }
+      strokeAvgPressure = sumP / Math.max(1, n);
+    }
     const basePencilOpts = {
       platformFamily: profile.family,
       caps: opts?.caps || getPenCapabilities(),
       cumulativeOverlap: Boolean(stroke.cumulativeOverlap),
+      ...(opts?.clipRect ? { clipRect: opts.clipRect } : {}),
+      ...(opts?.rollingTailRedraw ? { rollingTailRedraw: true } : {}),
+      ...(strokeAvgPressure !== undefined ? { strokeAvgPressure } : {}),
       ...baseCurveOpts
     };
     if (firstSegEnd === 1) {

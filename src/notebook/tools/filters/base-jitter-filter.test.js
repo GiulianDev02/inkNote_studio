@@ -1,10 +1,10 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { createBaseJitterFilter } from './base-jitter-filter.js';
+import { createBaseJitterFilter, resolveBaseJitterParams } from './base-jitter-filter.js';
 
 describe('tools/filters/base-jitter-filter: Stage 2.5 pre-live micro-jitter attenuation', () => {
-  it('suppresses sub-pixel digitizer tremor while capping displacement <= 0.45 screen px', () => {
+  it('suppresses sub-pixel digitizer tremor while capping displacement <= 0.45 screen px at default 50', () => {
     const p0 = { x: 100, y: 100, pressure: 0.5, tiltX: 0, tiltY: 0, pointerType: 'pen', timeStamp: 1000 };
     const filter = createBaseJitterFilter(p0, { platform: 'desktop', physicalDensityRatio: 1.16 });
     const scratch = {};
@@ -31,7 +31,7 @@ describe('tools/filters/base-jitter-filter: Stage 2.5 pre-live micro-jitter atte
       outErr += Math.abs(out.y - 100);
     }
 
-    assert.ok(outErr < rawErr * 0.80, `expected Stage 2.5 to damp sub-pixel micro-jitter (${outErr} vs ${rawErr})`);
+    assert.ok(outErr < rawErr * 0.72, `expected 2nd-order Stage 2.5 to damp sub-pixel micro-jitter (${outErr} vs ${rawErr})`);
     assert.ok(maxStepOffsetScreen <= 0.45 * 1.16 + 1e-6, `displacement clamp must hold (got ${maxStepOffsetScreen})`);
   });
 
@@ -59,7 +59,7 @@ describe('tools/filters/base-jitter-filter: Stage 2.5 pre-live micro-jitter atte
     const err400 = runAtScale(4.0);
     assert.ok(Math.abs(err120 - err400) < 0.01, `120% vs 400% base jitter response must be identical (${err120} vs ${err400})`);
 
-    // Sharp L corner guard resets state without rounding vertex
+    // Sharp L corner guard resets both stages without rounding vertex or rebounding right after
     const fCorner = createBaseJitterFilter({ x: 10, y: 10, pressure: 0.5, timeStamp: 1000 }, { platform: 'desktop' });
     const out = {};
     for (let i = 1; i <= 5; i++) {
@@ -69,9 +69,16 @@ describe('tools/filters/base-jitter-filter: Stage 2.5 pre-live micro-jitter atte
     const cornerOut = fCorner.filterSample(cornerSample, { scale: 1.0, out });
     assert.equal(cornerOut.x, cornerSample.x, 'sharp 90-degree turn preserves corner vertex X');
     assert.equal(cornerOut.y, cornerSample.y, 'sharp 90-degree turn preserves corner vertex Y');
+
+    const postCorner = fCorner.filterSample({ x: 20, y: 18, pressure: 0.5, timeStamp: 1058 }, { scale: 1.0, out });
+    assert.ok(Math.abs(postCorner.x - 20) <= 0.15, `post-corner X must not spring back (${postCorner.x})`);
   });
 
-  it('scales micro-jitter attenuation smoothly across strength 0..100 while preserving sharp L corners', () => {
+  it('bypasses strictly 1:1 at strength=0 and scales smoothly across 1..100 while preserving sharp L corners', () => {
+    const pZero = resolveBaseJitterParams(0);
+    assert.equal(pZero.active, false);
+    assert.equal(pZero.maxShiftPx, 0);
+
     const runWithStrength = (strength) => {
       const p0 = { x: 40, y: 40, pressure: 0.5, pointerType: 'pen', timeStamp: 1000 };
       const f = createBaseJitterFilter(p0, { platform: 'desktop', physicalDensityRatio: 1.0, strength });
@@ -94,14 +101,17 @@ describe('tools/filters/base-jitter-filter: Stage 2.5 pre-live micro-jitter atte
       return { avgErr: sumErr / 24, maxOffset };
     };
 
-    const low = runWithStrength(0);
+    const off = runWithStrength(0);
+    const low = runWithStrength(1);
     const mid = runWithStrength(50);
     const high = runWithStrength(100);
-    assert.ok(high.avgErr < mid.avgErr && mid.avgErr < low.avgErr,
-      `higher strength must suppress more tremor (low=${low.avgErr}, mid=${mid.avgErr}, high=${high.avgErr})`);
-    assert.ok(low.maxOffset <= 0.30 + 1e-6);
+    assert.equal(off.maxOffset, 0, 'strength 0 must produce zero displacement');
+    assert.ok(Math.abs(off.avgErr - 0.75) < 1e-9, 'strength 0 must pass raw jitter untouched 1:1');
+    assert.ok(high.avgErr < mid.avgErr && mid.avgErr < low.avgErr && low.avgErr < off.avgErr,
+      `higher strength must suppress more tremor (off=${off.avgErr}, low=${low.avgErr}, mid=${mid.avgErr}, high=${high.avgErr})`);
+    assert.ok(low.maxOffset <= 0.26 + 1e-6);
     assert.ok(mid.maxOffset <= 0.45 + 1e-6);
-    assert.ok(high.maxOffset <= 0.95 + 1e-6);
+    assert.ok(high.maxOffset <= 0.75 + 1e-6);
 
     // Even at strength=100, sharp 90-degree corner preserves vertex
     const fCornerHigh = createBaseJitterFilter({ x: 10, y: 10, pressure: 0.5, timeStamp: 1000 }, { platform: 'desktop', strength: 100 });
@@ -115,10 +125,14 @@ describe('tools/filters/base-jitter-filter: Stage 2.5 pre-live micro-jitter atte
     assert.equal(cornerOut.y, cornerSample.y);
   });
 
-  it('bypasses cleanly 1:1 when disabled', () => {
-    const f = createBaseJitterFilter({ x: 0, y: 0, pressure: 0.5, timeStamp: 1000 }, { platform: 'desktop' });
+  it('bypasses cleanly 1:1 when disabled or strength=0 without out buffer', () => {
+    const f = createBaseJitterFilter({ x: 0, y: 0, pressure: 0.5, timeStamp: 1000 }, { platform: 'desktop', strength: 50 });
     const sample = { x: 5.5, y: 2.3, pressure: 0.6, timeStamp: 1008 };
-    const res = f.filterSample(sample, { scale: 1.0, enabled: false });
-    assert.equal(res, sample);
+    const resDisabled = f.filterSample(sample, { scale: 1.0, enabled: false });
+    assert.equal(resDisabled, sample);
+
+    const fZero = createBaseJitterFilter({ x: 0, y: 0, pressure: 0.5, timeStamp: 1000 }, { platform: 'desktop', strength: 0 });
+    const resZero = fZero.filterSample(sample, { scale: 1.0, enabled: true });
+    assert.equal(resZero, sample);
   });
 });

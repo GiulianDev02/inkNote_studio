@@ -357,7 +357,7 @@
                 <input type="checkbox" id="settingPipeBaseJitter" checked class="mt-0.5 shrink-0">
                 <span>
                   <span class="block font-medium text-slate-800 dark:text-slate-200">Filtro base anti-jitter micro-tremolii</span>
-                  <span class="block text-[10px] text-slate-500 dark:text-slate-400">Riduce i micro-zig-zag ad alta frequenza della punta prima del filtro live, preservando gli spigoli (attivo anche allo 0%).</span>
+                  <span class="block text-[10px] text-slate-500 dark:text-slate-400">Attenua i micro-zig-zag e i tremori ad alta frequenza prima del filtro live preservando gli spigoli (spento allo 0%).</span>
                 </span>
               </label>
               <div id="baseJitterStrengthRow" class="pl-6">
@@ -367,7 +367,7 @@
                 </label>
                 <input type="range" id="baseJitterStrengthSlider" min="0" max="100" value="50"
                        class="w-full cursor-pointer" style="touch-action: pan-y;">
-                <p class="text-[10px] text-slate-500 dark:text-slate-400">0 = leggero (0.30 px) · 50 = equilibrato (0.45 px) · 100 = deciso (0.95 px)</p>
+                <p class="text-[10px] text-slate-500 dark:text-slate-400">0 = spento · 50 = equilibrato (0.45 px) · 100 = deciso (0.75 px)</p>
               </div>
             </div>
 

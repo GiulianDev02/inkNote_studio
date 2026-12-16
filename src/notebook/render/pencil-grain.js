@@ -799,7 +799,8 @@ function _fillPressureModulatedPencilRibbonRange(
   resolvedColor,
   opacity,
   normClip = null,
-  maxLevels = 6
+  maxLevels = 6,
+  skirtAvgPressure = null
 ) {
   const count = endIdx - startIdx + 1;
   if (count <= 0) return;
@@ -879,8 +880,9 @@ function _fillPressureModulatedPencilRibbonRange(
   // 1. Velo poroso esterno (1.16×): resta sempre leggermente più rado del corpo
   //    per spezzare i bordi lungo le creste della carta anche a pressione alta.
   if (LEVELS > 2) {
-    const skirtAlpha = computePencilLayerAlphas(avgP, 0, hasPattern).skirt;
-    setFillForPressure(avgP, true);
+    const skirtP = Number.isFinite(skirtAvgPressure) ? skirtAvgPressure : avgP;
+    const skirtAlpha = computePencilLayerAlphas(skirtP, 0, hasPattern).skirt;
+    setFillForPressure(skirtP, true);
     ctx.beginPath();
     if (_appendClippedContourSubpaths(ctx, startIdx, endIdx, minWidthFloor, roundStart, roundEnd, normClip, GRAPHITE_SKIRT_OUTSET)) {
       ctx.globalAlpha = opacity * skirtAlpha;
@@ -1038,7 +1040,8 @@ function _fillPressureModulatedPencilRibbon(
   maxLevels = 6,
   joinDirX = 0,
   joinDirY = 0,
-  contourCfg = null
+  contourCfg = null,
+  skirtAvgPressure = null
 ) {
   if (m === 0) return;
 
@@ -1088,7 +1091,8 @@ function _fillPressureModulatedPencilRibbon(
       resolvedColor,
       opacity,
       normClip,
-      maxLevels
+      maxLevels,
+      skirtAvgPressure
     );
     return;
   }
@@ -1114,7 +1118,8 @@ function _fillPressureModulatedPencilRibbon(
       resolvedColor,
       opacity,
       normClip,
-      maxLevels
+      maxLevels,
+      skirtAvgPressure
     );
   }
 }
@@ -1256,13 +1261,17 @@ export function renderPencilIncrementalSegment(ctx, stroke, pts, batchWidths, fi
   const m = _buildPencilSpineSoA(pts, batchWidths, firstSegEnd, n - 1, smoothness, opts);
   if (m === 0) return;
 
+  const normClip = _normalizePencilClipRect(opts?.clipRect);
   const probeP = pts[firstSegEnd - 1]?.pressure != null ? pts[firstSegEnd - 1].pressure : 0.5;
   const hasPattern = Boolean(ctx && typeof ctx.createPattern === 'function' && _graphitePatternFor(ctx, resolvedColor, resolvePencilGrainTier(probeP)));
   ctx.globalCompositeOperation = 'source-over';
   const capStart = firstSegEnd <= 1;
   const liveSegment = Boolean(opts?.liveSegment);
+  const rollingTailRedraw = Boolean(opts?.rollingTailRedraw);
+  const effectiveLive = liveSegment && !rollingTailRedraw;
   const opacity = (opts && Number.isFinite(opts.opacity)) ? opts.opacity : 1.0;
   const cumulativeOverlap = Boolean((opts && opts.cumulativeOverlap !== undefined) ? opts.cumulativeOverlap : stroke?.cumulativeOverlap);
+  const skirtAvgPressure = Number.isFinite(opts?.strokeAvgPressure) ? opts.strokeAvgPressure : null;
   let joinDirX = 0;
   let joinDirY = 0;
   if (!capStart && firstSegEnd >= 2 && firstSegEnd - 1 < pts.length) {
@@ -1284,17 +1293,18 @@ export function renderPencilIncrementalSegment(ctx, stroke, pts, batchWidths, fi
     resolvedColor,
     opacity,
     capStart,
-    liveSegment ? false : cumulativeOverlap,
-    null,
-    !liveSegment,
-    liveSegment ? 3 : 6,
+    effectiveLive ? false : cumulativeOverlap,
+    normClip,
+    !effectiveLive,
+    effectiveLive ? 3 : 6,
     joinDirX,
     joinDirY,
     {
       relPhys,
       cs,
       disableVisualFilters: Boolean(opts && opts.disableVisualFilters)
-    }
+    },
+    skirtAvgPressure
   );
 }
 
@@ -1309,13 +1319,15 @@ export function renderPencilGraphiteStroke(ctx, stroke, pts, widths, smoothness,
   const renderDpr = opts?.renderDpr;
   const isLowDprLod = Number.isFinite(renderDpr) && renderDpr > 0 && renderDpr <= 0.75;
   const liveSegment = Boolean(opts?.liveSegment);
+  const rollingTailRedraw = Boolean(opts?.rollingTailRedraw);
+  const effectiveLive = liveSegment && !rollingTailRedraw;
   ctx.save();
   ctx.globalCompositeOperation = 'source-over';
   const probeP = pts[0]?.pressure != null ? pts[0].pressure : 0.5;
   const hasPattern = Boolean(ctx && typeof ctx.createPattern === 'function' && _graphitePatternFor(ctx, resolvedColor, resolvePencilGrainTier(probeP)));
   const cumulativeOverlap = Boolean((opts && opts.cumulativeOverlap !== undefined) ? opts.cumulativeOverlap : stroke?.cumulativeOverlap);
-  const effectiveCumul = (isLowDprLod || liveSegment) ? false : cumulativeOverlap;
-  const maxLevels = isLowDprLod ? 2 : (liveSegment ? 3 : 6);
+  const effectiveCumul = (isLowDprLod || effectiveLive) ? false : cumulativeOverlap;
+  const maxLevels = isLowDprLod ? 2 : (effectiveLive ? 3 : 6);
   const cs = (opts && Number.isFinite(opts.captureScale) && opts.captureScale > 0) ? opts.captureScale : 1.0;
   const plat = opts?.platformFamily || state.platform?.family;
   const relPhys = resolveRelativePhysicalDensity(plat, opts?.physicalDensityRatio ?? null);
@@ -1329,7 +1341,7 @@ export function renderPencilGraphiteStroke(ctx, stroke, pts, widths, smoothness,
     true,
     effectiveCumul,
     normClip,
-    !liveSegment,
+    !effectiveLive,
     maxLevels,
     0,
     0,

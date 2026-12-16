@@ -244,4 +244,23 @@ describe('tools/filters/live-overlay-filter', () => {
     });
     assert.deepEqual(cappedLoopPlan, { mode: 'incremental', fromIdx: 37, dirtyBBox: null });
   });
+
+  it('supports pencil strokes incrementally in syncLiveOverlayStrokeDisplayPoints past 400 points', () => {
+    const pts = makeStraightZigzag(410, 4, 0.7);
+    const stroke = {
+      tool: 'pencil',
+      style: 'solid',
+      points: pts.slice(0, 8).map((p) => ({ ...p }))
+    };
+    const opts = { tool: 'pencil', smoothness: 0.65, captureScale: 1.0, platformFamily: 'ios' };
+    syncLiveOverlayStrokeDisplayPoints(stroke, opts);
+    assert.equal(stroke._liveDisplaySyncedCount, 8);
+    for (let i = 8; i < 410; i++) {
+      stroke.points.push({ ...pts[i] });
+    }
+    const out = syncLiveOverlayStrokeDisplayPoints(stroke, opts);
+    assert.equal(out.length, 410);
+    assert.ok(Math.abs(out[408].y - 50) < Math.abs(pts[408].y - 50));
+    assert.equal(out[409].y, pts[409].y);
+  });
 });

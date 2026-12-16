@@ -10,7 +10,11 @@ import {
   invalidateStrokeRenderVectors
 } from './stroke-renderer.js';
 import { invalidateStrokeBBox, setNonEnumerable } from './stroke-geometry.js';
-import { buildContinuousInkRibbonGeometry } from './ink-ribbon.js';
+import {
+  buildContinuousInkRibbonGeometry,
+  buildContinuousBatchInkRibbonGeometry,
+  fillContinuousInkRibbon
+} from './ink-ribbon.js';
 import { iosProfile } from '../platform/profiles/ios.js';
 import {
   resolvePreprocessDedupThreshold,
@@ -1436,7 +1440,183 @@ describe('dynamic exit taper on fountain pen strokes', () => {
     const rawYs = captureYs({ ignoreLiveDisplayCache: true });
     assert.ok(rawYs.every((y) => Math.abs(y - 100) < 4), 'ignoreLiveDisplayCache=true must fall back to raw points for fromIdx > 1');
   });
+
+  it('builds continuous mitered continuation batch ribbons without self-intersections or spurious seam blobs', () => {
+    const pts = [];
+    const widths = new Float32Array(24);
+    for (let i = 0; i < 24; i++) {
+      const t = (i / 23) * Math.PI * 0.85;
+      pts.push({
+        x: 40 + i * 9,
+        y: 120 + Math.sin(t) * 52 + (i === 12 ? 0.65 : 0),
+        pressure: 0.6
+      });
+      widths[i] = 10;
+    }
+
+    const fullGeom = buildContinuousInkRibbonGeometry(pts, widths, 0.35, 'ios', 0.30);
+    const batchGeom = buildContinuousBatchInkRibbonGeometry(pts, 12, pts.length, widths, 0.30, {
+      smoothness: 0.35,
+      platform: 'ios'
+    });
+
+    assert.ok(fullGeom.outline && fullGeom.outline.length >= 12);
+    assert.ok(batchGeom.outline && batchGeom.outline.length >= 8);
+    assert.equal(batchGeom.startMitered, true, 'smooth curve batch continuation must miter entry joint');
+    assert.equal(batchGeom.sharpCaps.length, 0, 'mitered smooth batch continuation must not emit sharpCaps blob');
+
+    // Verify 0 self-intersections in closed batch polygon
+    const poly = batchGeom.outline;
+    const m = poly.length;
+    let hits = 0;
+    for (let i = 0; i < m; i++) {
+      const ax = poly[i].x, ay = poly[i].y;
+      const bx = poly[(i + 1) % m].x, by = poly[(i + 1) % m].y;
+      if (Math.hypot(bx - ax, by - ay) < 1e-4) continue;
+      for (let j = i + 2; j < m; j++) {
+        if (i === 0 && j === m - 1) continue;
+        const cx = poly[j].x, cy = poly[j].y;
+        const dx = poly[(j + 1) % m].x, dy = poly[(j + 1) % m].y;
+        if (Math.hypot(dx - cx, dy - cy) < 1e-4) continue;
+        const abx = bx - ax, aby = by - ay, cdx = dx - cx, cdy = dy - cy;
+        const den = abx * cdy - aby * cdx;
+        if (Math.abs(den) <= 1e-9) continue;
+        const acx = cx - ax, acy = cy - ay;
+        const u = (acx * cdy - acy * cdx) / den;
+        const v = (acx * aby - acy * abx) / den;
+        if (u > 1e-4 && u < 1 - 1e-4 && v > 1e-4 && v < 1 - 1e-4) hits++;
+      }
+    }
+    assert.equal(hits, 0, `expected 0 self-intersections on continuation batch contour, got ${hits}`);
+
+    // Entry left vertex matches nearest contour side of full ribbon within sub-pixel tolerance
+    const entryLeft = poly[0];
+    let minFullDist = Infinity;
+    for (const fp of fullGeom.outline) {
+      const d = Math.hypot(fp.x - entryLeft.x, fp.y - entryLeft.y);
+      if (d < minFullDist) minFullDist = d;
+    }
+    assert.ok(minFullDist < 1.2, `mitered batch entry vertex should closely match full ribbon contour (dist=${minFullDist})`);
+  });
+
+  it('supports pencil rolling tail redraws with _liveDisplayPts, rounded tips, full pressure fidelity, and clipRect culling', () => {
+    const pts = [];
+    for (let i = 0; i < 24; i++) {
+      pts.push({
+        x: 20 + i * 14,
+        y: 100 + Math.sin(i * 0.25) * 6,
+        pressure: 0.18 + (i / 23) * 0.72,
+        tiltX: 4,
+        tiltY: 2,
+        pointerType: 'pen'
+      });
+    }
+    const displaced = pts.map((p, idx) => (idx >= 15 && idx <= 22 ? { ...p, y: p.y + 18 } : { ...p }));
+    const pencilStroke = {
+      tool: 'pencil',
+      color: '#1e293b',
+      size: 6,
+      opacity: 1,
+      style: 'solid',
+      smoothing: 0.5,
+      points: pts
+    };
+    setNonEnumerable(pencilStroke, '_liveDisplayPts', displaced);
+
+    const runPencilBatch = (extraOpts) => {
+      const arcs = [];
+      const moveYs = [];
+      let fills = 0;
+      const ctx = {
+        globalCompositeOperation: 'source-over',
+        globalAlpha: 1,
+        fillStyle: '#000',
+        save() {},
+        restore() {},
+        setTransform() {},
+        setLineDash() {},
+        beginPath() {},
+        moveTo(_x, y) { moveYs.push(y); },
+        lineTo(_x, y) { moveYs.push(y); },
+        arc(x, y, r, sa, ea) { arcs.push({ x, y, r, sa, ea }); },
+        closePath() {},
+        fill() { fills++; }
+      };
+      drawIncrementalBatch(ctx, pencilStroke, 15, 1, 0, 0, extraOpts);
+      return { arcs, moveYs, fills };
+    };
+
+    const rollingRes = runPencilBatch({
+      liveSegment: true,
+      rollingTailRedraw: true,
+      clipRect: { minX: 190, maxX: 400, minY: 60, maxY: 160 }
+    });
+    const legacyLiveRes = runPencilBatch({
+      liveSegment: true,
+      rollingTailRedraw: false
+    });
+
+    assert.ok(
+      rollingRes.moveYs.some((y) => Math.abs(y - (pts[18].y + 18)) < 8),
+      'pencil rolling tail redraw must consume _liveDisplayPts'
+    );
+    const tip = displaced[displaced.length - 1];
+    assert.ok(
+      rollingRes.arcs.some((a) => Math.hypot(a.x - tip.x, a.y - tip.y) < 1.5),
+      'rollingTailRedraw=true must emit rounded cap at moving pencil tip'
+    );
+    assert.equal(
+      legacyLiveRes.arcs.some((a) => Math.hypot(a.x - tip.x, a.y - tip.y) < 1.5),
+      false,
+      'unclipped legacy liveSegment without rollingTailRedraw keeps open moving tip'
+    );
+    assert.ok(
+      rollingRes.fills > legacyLiveRes.fills,
+      `rollingTailRedraw should preserve higher pressure tonal fidelity (${rollingRes.fills} > ${legacyLiveRes.fills})`
+    );
+
+    // Clipping entirely outside tail produces 0 fill draws
+    const culledRes = runPencilBatch({
+      liveSegment: true,
+      rollingTailRedraw: true,
+      clipRect: { minX: 0, maxX: 50, minY: 0, maxY: 50 }
+    });
+    assert.equal(culledRes.fills, 0, 'clipRect outside active tail should cull all pencil subpath fills');
+  });
+
+  it('splits long ribbons (>48 spine nodes) into compact overlapping subpaths inside a single fill()', () => {
+    const pts = [];
+    const widths = [];
+    for (let i = 0; i <= 42; i++) {
+      const t = i / 42;
+      pts.push({
+        x: 110 + t * 440,
+        y: 720 + Math.sin(t * Math.PI * 2) * 55
+      });
+      widths.push(0.8 + Math.sin(t * Math.PI) * 2.4);
+    }
+
+    let beginCount = 0;
+    let closeCount = 0;
+    let fillCount = 0;
+    let moveCount = 0;
+    const ctx = {
+      beginPath() { beginCount++; },
+      moveTo() { moveCount++; },
+      lineTo() {},
+      arc() {},
+      closePath() { closeCount++; },
+      fill() { fillCount++; }
+    };
+
+    fillContinuousInkRibbon(ctx, pts, widths, 0.35, 'desktop', 0.22);
+    assert.equal(beginCount, 1, 'long ribbons must still execute inside one beginPath()');
+    assert.equal(fillCount, 1, 'long ribbons must fill once to avoid double-alpha seams');
+    assert.ok(closeCount >= 3, `expected >= 3 compact subpaths for long spine, got ${closeCount}`);
+    assert.equal(moveCount, closeCount, 'each subpath must have one moveTo and one closePath');
+  });
 });
+
 
 
 

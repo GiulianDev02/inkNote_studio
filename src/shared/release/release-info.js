@@ -2,16 +2,32 @@
 // NON modificare manualmente: viene rigenerato ad ogni `npm run build`.
 
 export const RELEASE_INFO = Object.freeze({
-  "version": "0.7.34",
-  "builtAt": "2026-12-16T17:23:34.215Z",
+  "version": "0.7.36",
+  "builtAt": "2026-12-16T19:03:21.795Z",
   "date": "2026-12-16",
   "currentNotes": [
-    "**Tratto in diretta fluido su tutta la lunghezza senza micro-scatti al rilascio**: durante la scrittura con Penna e Stilografica, l'anteprima sullo schermo applica ora lo smorzamento visivo in modo continuo lungo l'intero tratto tramite una finestra scorrevole sulla coda anziché fermarsi dopo i primi istanti, mantenendo la punta immediata e senza appesantire i dispositivi compatti.",
-    "**Velocità e continuità temporale più precise su iPad e Safari**: quando più campioni ravvicinati dello stilo arrivano raggruppati con lo stesso orario, la sequenza temporale viene distribuita in modo uniforme lungo l'intervallo effettivo tra un fotogramma e l'altro, rendendo più regolari stabilizzazione, spessore e rastremazione del tratto."
+    "**Filtro anti-jitter ancora più efficace sui micro-tremolii senza deformare la scrittura**: il filtro globale abbatte ora in modo più netto il seghettamento ad alta frequenza della punta mantenendo spigoli nitidi e curve fluide con qualsiasi strumento.",
+    "**Disattivazione completa allo 0%**: impostando l'intensità anti-jitter su `0`, il filtro si spegne del tutto lasciando passare il tracciamento diretto della punta."
   ],
-  "notesSourceVersion": "0.7.34",
+  "notesSourceVersion": "0.7.36",
   "hasExactChangelog": true,
   "releases": [
+    {
+      "version": "0.7.36",
+      "date": "2026-12-16",
+      "items": [
+        "**Filtro anti-jitter ancora più efficace sui micro-tremolii senza deformare la scrittura**: il filtro globale abbatte ora in modo più netto il seghettamento ad alta frequenza della punta mantenendo spigoli nitidi e curve fluide con qualsiasi strumento.",
+        "**Disattivazione completa allo 0%**: impostando l'intensità anti-jitter su `0`, il filtro si spegne del tutto lasciando passare il tracciamento diretto della punta."
+      ]
+    },
+    {
+      "version": "0.7.35",
+      "date": "2026-12-16",
+      "items": [
+        "**Tratto Matita in diretta identico al risultato finale senza scatti al sollevamento**: l'arrotondamento visivo continuo, la punta smussata e la modulazione completa della grana di grafite con la pressione si aggiornano ora progressivamente lungo l'intera coda del tratto mentre scrivi, eliminando il cambio di forma o densità quando stacchi la punta dal foglio senza appesantire i tratti lunghi.",
+        "**Giunzioni più fluide lungo le curve continue di Penna e Stilografica**: nei tratti tracciati in tempo reale, i raccordi tra un fotogramma e il successivo seguono con continuità la tangente e il profilo della curva precedente, riducendo ulteriormente piccoli gradini sui bordi in movimento."
+      ]
+    },
     {
       "version": "0.7.34",
       "date": "2026-12-16",
