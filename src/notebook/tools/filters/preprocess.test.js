@@ -194,4 +194,35 @@ describe('tools/filters/preprocess: Stage 2 dedup, zoom decoupling, centroid mer
     });
     assert.equal(cornerOut.length, 3);
   });
+
+  it('suppresses cross-frame 1-pt rebounds and frame-boundary double-spikes on iOS 240Hz without mutating lastRawAnchor', () => {
+    const caps = { refreshTier: 'promotion', pointerMedianDtMs: 4.17 };
+    const minDist = resolvePreprocessDedupThreshold(iosProfile, caps, { scale: 1.0, decoupleZoom: true, enableDedup: true, physicalDensityRatio: 1.38 });
+    const reboundDist = resolvePreprocessReboundThreshold(iosProfile, caps, { scale: 1.0, decoupleZoom: true, enableDedup: true, physicalDensityRatio: 1.38 });
+
+    // Seed cross-frame incoming segment (100,100) -> (103,100) without exposing previous frame in current batch
+    const anchor = copyRawAnchorPoint({}, { x: 100, y: 100, pressure: 0.5, timeStamp: 100 });
+    copyRawAnchorPoint(anchor, { x: 103.0, y: 100.0, pressure: 0.5, timeStamp: 104.17 });
+    const snapX = anchor.x;
+
+    // 1-point batch arriving right after (103,100) reversing ~1.7px toward (100,100) must be dropped cleanly
+    const singleReboundOut = preprocessInputBatch(
+      [{ x: 101.3, y: 100.1, pressure: 0.52, timeStamp: 108.34 }],
+      { lastRawAnchor: anchor, minDist, reboundDist, enableDedup: true, enableCentroidMerge: true }
+    );
+    assert.equal(singleReboundOut.length, 0, 'cross-frame 240Hz 1-pt backtrack within reboundDist must be dropped');
+    assert.equal(anchor.x, snapX, 'cross-frame rebound check must never mutate lastRawAnchor');
+
+    // Frame-boundary double-spike: [target=(101.4, 100.1)] reversals across frame anchor, then next pt resumes forward
+    const boundaryBatch = preprocessInputBatch(
+      [
+        { x: 101.4, y: 100.1, pressure: 0.51, timeStamp: 108.34 },
+        { x: 105.2, y: 100.0, pressure: 0.53, timeStamp: 112.51 }
+      ],
+      { lastRawAnchor: anchor, minDist, reboundDist, enableDedup: true, enableCentroidMerge: true }
+    );
+    assert.equal(boundaryBatch.length, 1, 'boundary double-spike tooth must be popped when stroke resumes forward');
+    assert.equal(boundaryBatch[0].x, 105.2);
+    assert.equal(anchor.x, snapX);
+  });
 });

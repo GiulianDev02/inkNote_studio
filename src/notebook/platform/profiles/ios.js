@@ -44,7 +44,7 @@ export const iosProfile = Object.freeze({
     dropZeroPressureUnpressedMove: false,
     capturePointerUpEndpoint: true,
     dedupCoalescedMinDistPx: 1.15,
-    reboundHysteresisPx: 2.2,
+    reboundHysteresisPx: 2.45,
     landingStabilizePx: 2.6,
     shouldIgnoreUnpressedPenMove(e, drawingState) {
       if (drawingState && drawingState.isDrawing && e && e.pointerId === drawingState.currentPointerId) {
@@ -77,7 +77,7 @@ export const iosProfile = Object.freeze({
     pressureTauMs: 28,
     minDeadzonePx(s) {
       const clamped = clamp01(s);
-      return clamped > 0.03 ? Math.min(0.70, 0.70 * ((clamped - 0.03) / 0.72)) : 0;
+      return clamped > 0.02 ? Math.min(0.85, 0.18 + 0.67 * ((clamped - 0.02) / 0.73)) : 0;
     },
     restDeadzoneMinPx: 1.85,
     holdToleranceMinPx: 10.5

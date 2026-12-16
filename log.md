@@ -1,5 +1,9 @@
 # InkNote Studio — Changelog
 
+## v0.7.33 — 2026-12-16
+- **Scrittura completamente priva di nodi e micro-occhielli su iPad Pro con Apple Pencil**: eliminati in modo definitivo i piccoli nodi, le micro-richiusure e i punti inspessiti sul tratto ad alta frequenza (120/240 Hz), sia con i filtri di arrotondamento attivi sia quando vengono disattivati, sia con Penna e Stilografica sia con Matita, mantenendo aperti e puliti gli occhielli delle lettere piccole come `e`, `o` e `p`.
+- **Curve strette sempre regolari e reattività invariata su Surface**: ripulite le micro-oscillazioni attraverso i fotogrammi senza appiattire la precisione della punta, mantenendo gli stessi comportamenti rapidi e leggeri su dispositivi compatti come Surface Go 1 e conservando tutti i controlli di filtro indipendenti tra loro.
+
 ## v0.7.32 — 2026-12-15
 - **Zoom e scorrimento subito nitidi su smartphone e tablet Android**: eliminato il ritardo prolungato di messa a fuoco dopo il pinch-to-zoom e lo scorrimento su telefoni e tablet Android ad alta definizione, mantenendo i tratti sempre ben definiti fin dalla vista a pagina intera e senza appesantire i tablet con schede video più compatte né cambiare le prestazioni su Surface.
 - **Passaggio immediato all'alta risoluzione appena fermi le dita**: al sollevamento delle dita dopo lo zoom, il foglio completa subito i dettagli visibili senza scartare i miglioramenti già elaborati durante il gesto e lascia in background il solo caricamento preventivo delle zone adiacenti.

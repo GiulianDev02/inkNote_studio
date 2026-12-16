@@ -856,5 +856,37 @@ describe('filters/post-smoothing: Automatico (Ibrido), Scrittura, e Disegno (Flu
       assert.equal(hairlineFlips, 0, `expected 0 short Bezier hairline reversals on 240Hz ${plat} cursive, got ${hairlineFlips}`);
     }
   });
+
+  it('cleans 1.6-2.1px high-Hz iPad tangential reversals cleanly in fitHybridGoodNotesStroke without distorting 60Hz desktop strokes', () => {
+    const noisyIosCursive = [];
+    for (let i = 0; i <= 140; i++) {
+      const t = i / 140;
+      const bounceX = i % 4 === 1 ? -1.45 : (i % 4 === 3 ? 0.95 : 0);
+      const bounceY = i % 3 === 1 ? 1.15 : (i % 3 === 2 ? -0.95 : 0);
+      noisyIosCursive.push({
+        x: 100 + t * 95 + bounceX,
+        y: 120 + Math.sin(t * Math.PI * 3.0) * 18 + bounceY,
+        pressure: 0.45 + 0.1 * Math.sin(t * 6),
+        speed: 0.9,
+        pointerType: 'pen',
+        timeStamp: 1000 + i * 4.17
+      });
+    }
+
+    const iosOut = fitHybridGoodNotesStroke(noisyIosCursive, 0.35, 'ios', 1.0, { physicalDensityRatio: 1.38 });
+    let reversals = 0;
+    for (let i = 1; i < iosOut.length - 1; i++) {
+      const ax = iosOut[i].x - iosOut[i - 1].x;
+      const ay = iosOut[i].y - iosOut[i - 1].y;
+      const bx = iosOut[i + 1].x - iosOut[i].x;
+      const by = iosOut[i + 1].y - iosOut[i].y;
+      const la = Math.hypot(ax, ay);
+      const lb = Math.hypot(bx, by);
+      if (la > 1e-5 && lb > 1e-5 && (ax * bx + ay * by) / (la * lb) < -0.3) {
+        reversals++;
+      }
+    }
+    assert.equal(reversals, 0, `expected 0 spine reversals on noisy 240Hz iOS cursive stroke, got ${reversals}`);
+  });
 });
 

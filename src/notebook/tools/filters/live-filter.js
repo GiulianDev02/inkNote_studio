@@ -24,6 +24,7 @@ import {
 import { createStrokeStabilizer } from './live-stabilizer.js';
 import { createPressureSmoother, createTiltSmoother } from '../ink/pen-style.js';
 import { getInkPipelineConfig } from './pipeline-config.js';
+import { resolveRelativePhysicalDensity } from '../../platform/profiles/capabilities.js';
 
 export function createLiveFilter({
   initialPoint,
@@ -308,6 +309,32 @@ export function createLiveFilter({
       const outY = diagOut.y;
 
       const lastCommitted = _getLastCommittedPoint();
+      const prevCommitted = _getPrevCommittedPoint();
+      const isHighHzDevice = platform === 'ios' || caps?.refreshTier === 'promotion' ||
+        (Number.isFinite(hintDt) && hintDt > 0 && hintDt <= 9.5);
+      const isHighHzSample = isHighHzDevice || (dtMs > 0 && dtMs <= 9.5 && acceptedDtMs <= 9.5);
+      if (cfg.enableLiveSpatialFilter && effStab >= 0.005 && isHighHzSample && lastCommitted && prevCommitted) {
+        const l1x = lastCommitted.x - prevCommitted.x;
+        const l1y = lastCommitted.y - prevCommitted.y;
+        const l2x = outX - lastCommitted.x;
+        const l2y = outY - lastCommitted.y;
+        const l1 = Math.hypot(l1x, l1y);
+        const l2 = Math.hypot(l2x, l2y);
+        const relPhys = resolveRelativePhysicalDensity(platform, effDensity);
+        const geomDiv = filterDecouple ? filterScale : 1.0;
+        const effUnit = relPhys / geomDiv;
+        const maxFoldPx = (platform === 'ios' ? 2.4 : 2.15) * effUnit;
+        if (l1 > 1e-4 && l2 > 1e-4 && l2 <= maxFoldPx && l2 <= l1 * 1.15) {
+          const dot = (l1x * l2x + l1y * l2y) / (l1 * l2);
+          if (dot < -0.78) {
+            const foldDist = Math.hypot(outX - prevCommitted.x, outY - prevCommitted.y);
+            if (foldDist <= Math.max(l1, 1.35 * effUnit)) {
+              return null;
+            }
+          }
+        }
+      }
+
       if (lastCommitted) {
         const dist = Math.hypot(outX - lastCommitted.x, outY - lastCommitted.y);
         const instantSpeed = (dist / Math.max(2, acceptedDtMs)) * 16.67;

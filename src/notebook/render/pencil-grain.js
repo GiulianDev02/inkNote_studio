@@ -128,7 +128,7 @@ function _pushPSpine(x, y, w, p, t, minDistSq = 0) {
 
 function _sanitizePSpineMicroBacktracks(m, maxNeedlePx = 1.55) {
   let currLen = m;
-  for (let pass = 0; pass < 3; pass++) {
+  for (let pass = 0; pass < 4; pass++) {
     if (currLen < 3) break;
     let writeIdx = 1;
     let removed = 0;
@@ -153,7 +153,7 @@ function _sanitizePSpineMicroBacktracks(m, maxNeedlePx = 1.55) {
           removed++;
           continue;
         }
-      } else if (minLeg <= maxNeedlePx * 0.90 && maxLeg <= maxNeedlePx * 3.4) {
+      } else if (minLeg <= maxNeedlePx && maxLeg <= maxNeedlePx * 3.4) {
         if (minLeg < 1e-4 || dotProd < -0.45 * abLen * bcLen) {
           removed++;
           continue;
@@ -434,7 +434,7 @@ function _collapseLocalPContourLoops(
       const py = ys[k];
       let guard = 0;
       let didCollapse = true;
-      while (didCollapse && guard < 8) {
+      while (didCollapse && guard < 12) {
         didCollapse = false;
         guard++;
         const cx = xs[k - 1];
@@ -443,7 +443,7 @@ function _collapseLocalPContourLoops(
         const cdy = py - cy;
         if (cdx * cdx + cdy * cdy < 1e-6) break;
 
-        const minJ = Math.max(0, k - 96);
+        const minJ = Math.max(0, k - 160);
         const minSegX = cx < px ? cx : px;
         const maxSegX = cx > px ? cx : px;
         const minSegY = cy < py ? cy : py;
@@ -572,10 +572,10 @@ function _computePContour(m, minWidthFloor = 0.8, joinDirX = 0, joinDirY = 0, ou
   }
 
   if (!disableVisualFilters && m >= 4) {
-    const maxLoopSpan = Math.max(1.8 * physFloor, maxHw * 2.4);
-    const maxMinorSpan = Math.max(1.4 * physFloor, maxHw * 1.8);
-    const maxMajorSpan = Math.max(2.6 * physFloor, maxHw * 3.5);
-    const maxLoopArc = Math.max(2.8 * physFloor, maxHw * 4.8);
+    const maxLoopSpan = Math.max(2.0 * physFloor, maxHw * 2.7);
+    const maxMinorSpan = Math.max(1.5 * physFloor, maxHw * 2.0);
+    const maxMajorSpan = Math.max(2.8 * physFloor, maxHw * 3.9);
+    const maxLoopArc = Math.max(3.2 * physFloor, maxHw * 7.8);
     _collapseLocalPContourLoops(_pLeftX, _pLeftY, m, maxLoopSpan, maxMinorSpan, maxMajorSpan, maxLoopArc);
     _collapseLocalPContourLoops(_pRightX, _pRightY, m, maxLoopSpan, maxMinorSpan, maxMajorSpan, maxLoopArc);
   }
@@ -1243,7 +1243,8 @@ function _buildPencilSpineSoA(pts, widths, fromIdx, toIdx, smoothness, opts = nu
     }
   }
   if (!disableVisualFilters) {
-    _pSpineLen = _sanitizePSpineMicroBacktracks(_pSpineLen, 1.55 * physFloor);
+    const isHighHzPlat = plat === 'ios' || caps?.refreshTier === 'promotion';
+    _pSpineLen = _sanitizePSpineMicroBacktracks(_pSpineLen, (isHighHzPlat ? 2.29 : 1.55) * physFloor);
   }
   return _pSpineLen;
 }

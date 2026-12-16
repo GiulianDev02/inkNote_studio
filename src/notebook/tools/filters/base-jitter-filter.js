@@ -198,7 +198,7 @@ export function createBaseJitterFilter(initialPoint = null, {
 
       // Protezione geometrica degli spigoli netti: scala verso 0 se le due gambe
       // precedenti su schermo formano un angolo acuto o retto.
-      const minCornerArc = (2.0 * relPhys) / geomScale;
+      const minCornerArc = (3.4 * relPhys) / geomScale;
       let midSlot = -1;
       let farSlot = -1;
       for (let off = 1; off < ringLen; off++) {

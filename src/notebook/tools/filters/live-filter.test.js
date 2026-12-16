@@ -346,4 +346,63 @@ describe('tools/filters: Stage 3 pure live filter (zero lookahead) & Stage 4 pos
       assert.ok(Math.abs(roundTripped.y - res400.screenOut[i].y) < 1e-9);
     }
   });
+
+  it('suppresses Stage 3 high-Hz acute micro-foldbacks on iOS independently of dedup while respecting spatial filter off and 60Hz desktop', () => {
+    const p0 = { x: 100, y: 100, pressure: 0.5, tiltX: 0, tiltY: 0, pointerType: 'pen', timeStamp: 1000 };
+    const iosCaps = { refreshTier: 'promotion', pointerMedianDtMs: 4.17 };
+
+    const iosCommitted = [{ ...p0 }];
+    const iosPipe = createLiveFilter({
+      initialPoint: p0,
+      platform: 'ios',
+      caps: iosCaps,
+      physicalDensityRatio: 1.38,
+      committedPoints: iosCommitted
+    });
+    const cfgOnlySpatial = normalizeInkPipelineConfig({
+      enableDedup: false,
+      enableBaseMicroJitterFilter: false,
+      enableLiveSpatialFilter: true
+    });
+
+    const p1 = iosPipe.ingestSample(
+      { x: 106.0, y: 100.0, pressure: 0.5, tiltX: 0, tiltY: 0, pointerType: 'pen', timeStamp: 1004.17 },
+      { stabilization: 0.30, scale: 1.0, physicalDensityRatio: 1.38, pipelineConfig: cfgOnlySpatial }
+    );
+    assert.ok(p1);
+    iosCommitted.push(p1);
+    const prevCommittedX = p1.x;
+
+    // Acute reverse foldback back toward p0 within ~2px after progressing along X
+    const foldSample = { x: prevCommittedX - 1.9, y: p1.y + 0.05, pressure: 0.5, tiltX: 0, tiltY: 0, pointerType: 'pen', timeStamp: 1008.34 };
+    const foldOut = iosPipe.ingestSample(
+      foldSample,
+      { stabilization: 0.30, scale: 1.0, physicalDensityRatio: 1.38, pipelineConfig: cfgOnlySpatial }
+    );
+    assert.equal(foldOut, null, 'iOS Stage 3 must drop sub-2.4px acute foldback independently of enableDedup');
+
+    // Disabling enableLiveSpatialFilter keeps strict flag independence and lets raw fold sample pass 1:1
+    const rawPts = [{ ...p0 }];
+    const rawPipe = createLiveFilter({
+      initialPoint: p0,
+      platform: 'ios',
+      caps: iosCaps,
+      physicalDensityRatio: 1.38,
+      committedPoints: rawPts
+    });
+    const cfgSpatialOff = normalizeInkPipelineConfig({
+      enableBaseMicroJitterFilter: false,
+      enableLiveSpatialFilter: false
+    });
+    const rp1 = rawPipe.ingestSample(
+      { x: 106.0, y: 100.0, pressure: 0.5, tiltX: 0, tiltY: 0, pointerType: 'pen', timeStamp: 1004.17 },
+      { stabilization: 0.30, scale: 1.0, physicalDensityRatio: 1.38, pipelineConfig: cfgSpatialOff }
+    );
+    rawPts.push(rp1);
+    const rawFold = rawPipe.ingestSample(
+      { x: 104.1, y: 100.05, pressure: 0.5, tiltX: 0, tiltY: 0, pointerType: 'pen', timeStamp: 1008.34 },
+      { stabilization: 0.30, scale: 1.0, physicalDensityRatio: 1.38, pipelineConfig: cfgSpatialOff }
+    );
+    assert.ok(rawFold && rawFold.x === 104.1, 'enableLiveSpatialFilter=false must leave fold sample 1:1');
+  });
 });

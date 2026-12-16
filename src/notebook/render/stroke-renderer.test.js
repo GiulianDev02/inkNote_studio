@@ -11,6 +11,16 @@ import {
 } from './stroke-renderer.js';
 import { invalidateStrokeBBox, setNonEnumerable } from './stroke-geometry.js';
 import { buildContinuousInkRibbonGeometry } from './ink-ribbon.js';
+import { iosProfile } from '../platform/profiles/ios.js';
+import {
+  resolvePreprocessDedupThreshold,
+  resolvePreprocessReboundThreshold,
+  preprocessInputBatch,
+  copyRawAnchorPoint
+} from '../tools/filters/preprocess.js';
+import { createLiveFilter } from '../tools/filters/live-filter.js';
+import { normalizeInkPipelineConfig } from '../tools/filters/pipeline-config.js';
+import { computePostSmoothedPoints } from '../tools/filters/post-smoothing.js';
 
 describe('dynamic exit taper on fountain pen strokes', () => {
   it('tapers fast lift-off flicks sharply while keeping slow firm stops full', () => {
@@ -1214,6 +1224,174 @@ describe('dynamic exit taper on fountain pen strokes', () => {
       assert.equal(incRec.ops.arcs[i].y, rawPts[i].y);
       assert.equal(incRec.ops.arcs[rawPts.length + i].x, rawPts[i].x);
       assert.equal(incRec.ops.arcs[rawPts.length + i].y, rawPts[i].y);
+    }
+  });
+
+  it('produces zero local contour knots on noisy 240Hz iOS cursive strokes even with post-smoothing disabled, for both pen and pencil', () => {
+    const caps = { refreshTier: 'promotion', pointerMedianDtMs: 4.17 };
+    const minDist = resolvePreprocessDedupThreshold(iosProfile, caps, {
+      scale: 1.0,
+      decoupleZoom: true,
+      enableDedup: true,
+      physicalDensityRatio: 1.38
+    });
+    const reboundDist = resolvePreprocessReboundThreshold(iosProfile, caps, {
+      scale: 1.0,
+      decoupleZoom: true,
+      enableDedup: true,
+      physicalDensityRatio: 1.38
+    });
+
+    const rawNoisyWave = [];
+    for (let i = 0; i <= 140; i++) {
+      const t = i / 140;
+      const bounceX = i % 4 === 1 ? -1.45 : (i % 4 === 3 ? 0.95 : 0);
+      const bounceY = i % 3 === 1 ? 1.15 : (i % 3 === 2 ? -0.95 : 0);
+      rawNoisyWave.push({
+        x: 100 + t * 95 + bounceX,
+        y: 120 + Math.sin(t * Math.PI * 3.0) * 18 + bounceY,
+        pressure: 0.48 + 0.08 * Math.sin(t * 6),
+        tiltX: 12,
+        tiltY: 4,
+        pointerType: 'pen',
+        timeStamp: 1000 + i * 4.17
+      });
+    }
+
+    const anchor = copyRawAnchorPoint({}, rawNoisyWave[0]);
+    const committed = [{ ...rawNoisyWave[0] }];
+    const pipe = createLiveFilter({
+      initialPoint: rawNoisyWave[0],
+      platform: 'ios',
+      caps,
+      physicalDensityRatio: 1.38,
+      committedPoints: committed
+    });
+    const cfg = normalizeInkPipelineConfig();
+    for (let i = 1; i < rawNoisyWave.length; i++) {
+      const prep = preprocessInputBatch([{ ...rawNoisyWave[i] }], {
+        lastRawAnchor: anchor,
+        minDist,
+        reboundDist,
+        enableDedup: true,
+        enableCentroidMerge: true
+      });
+      for (const p of prep) {
+        copyRawAnchorPoint(anchor, p);
+        const out = pipe.ingestSample(p, {
+          stabilization: 0.30,
+          scale: 1.0,
+          physicalDensityRatio: 1.38,
+          pipelineConfig: cfg
+        });
+        if (out) committed.push(out);
+      }
+    }
+
+    const countHits = (poly) => {
+      if (!poly || poly.length < 4) return 0;
+      let hits = 0;
+      const n = poly.length;
+      for (let i = 0; i < n; i++) {
+        const ax = poly[i].x, ay = poly[i].y;
+        const bx = poly[(i + 1) % n].x, by = poly[(i + 1) % n].y;
+        if (Math.hypot(bx - ax, by - ay) < 1e-4) continue;
+        for (let j = i + 2; j < n; j++) {
+          if (i === 0 && j === n - 1) continue;
+          const cx = poly[j].x, cy = poly[j].y;
+          const dx = poly[(j + 1) % n].x, dy = poly[(j + 1) % n].y;
+          if (Math.hypot(dx - cx, dy - cy) < 1e-4) continue;
+          const abx = bx - ax, aby = by - ay, cdx = dx - cx, cdy = dy - cy;
+          const den = abx * cdy - aby * cdx;
+          if (Math.abs(den) <= 1e-9) continue;
+          const acx = cx - ax, acy = cy - ay;
+          const u = (acx * cdy - acy * cdx) / den;
+          const v = (acx * aby - acy * abx) / den;
+          if (u > 1e-4 && u < 1 - 1e-4 && v > 1e-4 && v < 1 - 1e-4) hits++;
+        }
+      }
+      return hits;
+    };
+
+    // 1) Post-smoothing OFF (`smoothing: 0`)
+    const geom0 = buildContinuousInkRibbonGeometry(
+      committed,
+      new Float32Array(committed.length).fill(8),
+      0,
+      'ios',
+      0.30,
+      caps,
+      { physicalDensityRatio: 1.38 }
+    );
+    assert.equal(countHits(geom0.outline), 0, 'expected 0 pen contour knots at post-smoothing=0 on 240Hz iOS wave');
+    assert.equal(geom0.sharpCaps.length, 0, 'smooth 240Hz wave must not emit spurious knot sharpCaps');
+
+    // 2) Post-smoothing ON (`smoothing: 0.35`)
+    const smPts = computePostSmoothedPoints(committed, {
+      smoothness: 0.35,
+      algorithm: 'auto',
+      platform: 'ios',
+      captureScale: 1.0,
+      physicalDensityRatio: 1.38
+    });
+    const geomSm = buildContinuousInkRibbonGeometry(
+      smPts,
+      new Float32Array(smPts.length).fill(8),
+      0.35,
+      'ios',
+      0.30,
+      caps,
+      { physicalDensityRatio: 1.38 }
+    );
+    assert.equal(countHits(geomSm.outline), 0, 'expected 0 pen contour knots at post-smoothing=0.35 on 240Hz iOS wave');
+    assert.equal(geomSm.sharpCaps.length, 0);
+
+    // 3) Pencil graphite contours on the same committed iOS 240Hz trace
+    const pencilPolys = [];
+    let subpaths = [];
+    let activeSub = null;
+    let rectsInPath = 0;
+    const pCtx = {
+      globalCompositeOperation: 'source-over',
+      globalAlpha: 1,
+      fillStyle: '#000',
+      strokeStyle: '#000',
+      save() {},
+      restore() {},
+      setTransform() {},
+      beginPath() { subpaths = []; activeSub = null; rectsInPath = 0; },
+      moveTo(x, y) {
+        if (activeSub && activeSub.length >= 4) subpaths.push(activeSub);
+        activeSub = [{ x, y }];
+      },
+      lineTo(x, y) { activeSub?.push({ x, y }); },
+      arc() {},
+      rect() { rectsInPath++; },
+      closePath() {
+        if (activeSub && activeSub.length >= 4) subpaths.push(activeSub);
+        activeSub = null;
+      },
+      fill() {
+        if (rectsInPath === 0) {
+          if (activeSub && activeSub.length >= 4) subpaths.push(activeSub);
+          for (const sp of subpaths) pencilPolys.push(sp);
+        }
+        subpaths = [];
+        activeSub = null;
+      }
+    };
+    renderFullStroke(pCtx, {
+      tool: 'pencil',
+      color: '#1e293b',
+      size: 6,
+      opacity: 1,
+      style: 'solid',
+      smoothing: 0,
+      points: committed
+    }, false, null, { platformFamily: 'ios', caps, physicalDensityRatio: 1.38, enablePostSmoothing: false });
+    assert.ok(pencilPolys.length >= 1);
+    for (const poly of pencilPolys) {
+      assert.equal(countHits(poly), 0, 'expected 0 local knots on pencil contour for 240Hz iOS wave');
     }
   });
 });

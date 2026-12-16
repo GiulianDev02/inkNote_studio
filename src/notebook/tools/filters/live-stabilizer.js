@@ -52,8 +52,8 @@ export function getStabilizerParams(
     };
   }
 
-  // iOS Apple Pencil 120/240Hz resta leggermente più reattivo per lag percettivo minimo sul vetro
-  const cutoffScale = plat === 'ios' ? 1.35 : (plat === 'android' ? 1.08 : 1.0);
+  // iOS Apple Pencil 120/240Hz resta reattivo ma con taglio sufficiente alle basse velocità
+  const cutoffScale = plat === 'ios' ? 1.12 : (plat === 'android' ? 1.08 : 1.0);
   const t = clamp01((s - 0.005) / 0.995);
 
   // Curva unica C-infinito più progressiva (expFrac = t^1.72): lascia i bassi valori
@@ -484,7 +484,7 @@ export function createStrokeStabilizer(initialPoint = null, {
         const v2y = inputY - ringY[midSlot];
         const span2 = Math.hypot(inputX - ringX[farSlot], inputY - ringY[farSlot]);
         isProgressiveCurve = (v1x * v2x + v1y * v2y > 0) &&
-          span2 >= Math.max((0.75 * (cfg.relPhysical || 1.0)) / geomScale, cfg.deadzone * 1.8);
+          span2 >= Math.max((1.15 * (cfg.relPhysical || 1.0)) / geomScale, cfg.deadzone * 1.8);
       }
       const isResting = cfg.lazyRadius > 0
         ? false

@@ -267,12 +267,12 @@ function _trimLocalContourLoops(
 
     let trimmed = true;
     let guard = 0;
-    while (trimmed && outLen >= 3 && guard < 8) {
+    while (trimmed && outLen >= 3 && guard < 12) {
       trimmed = false;
       guard++;
       const curX = xs[outLen - 1];
       const curY = ys[outLen - 1];
-      const minJ = Math.max(0, outLen - 96);
+      const minJ = Math.max(0, outLen - 160);
       const maxSegX = curX > px ? curX : px;
       const minSegX = curX < px ? curX : px;
       const maxSegY = curY > py ? curY : py;
@@ -359,7 +359,7 @@ function _trimLocalContourLoops(
 
 function _sanitizeSpineMicroBacktracks(m, maxNeedlePx = 1.55) {
   let currLen = m;
-  for (let pass = 0; pass < 3; pass++) {
+  for (let pass = 0; pass < 4; pass++) {
     if (currLen < 3) break;
     let writeIdx = 1;
     let removed = 0;
@@ -384,7 +384,7 @@ function _sanitizeSpineMicroBacktracks(m, maxNeedlePx = 1.55) {
           removed++;
           continue;
         }
-      } else if (minLeg <= maxNeedlePx * 0.90 && maxLeg <= maxNeedlePx * 3.4) {
+      } else if (minLeg <= maxNeedlePx && maxLeg <= maxNeedlePx * 3.4) {
         if (minLeg < 1e-4 || dotProd < -0.45 * abLen * bcLen) {
           removed++;
           continue;
@@ -546,11 +546,13 @@ function _buildOutlineFromSpine(m, tangentSmoothMaxPx = 3.5, ribbonCfg = null) {
     const minAdjLen = _segLen[i - 1] < _segLen[i] ? _segLen[i - 1] : _segLen[i];
 
     if (cross > 0) {
-      if (bml > 1e-4) {
+      if (dot > -0.35 && bml > 1e-4) {
         const umx = bmx / bml;
         const umy = bmy / bml;
         const cosHalf = Math.max(0.45, umx * nAx + umy * nAy);
-        const innerR = Math.min(r / cosHalf, r + minAdjLen * 0.85);
+        const innerR = dot < 0
+          ? Math.min(r / cosHalf, r * Math.max(0.25, 1 + dot * 0.75), r + minAdjLen * 0.55)
+          : Math.min(r / cosHalf, r + minAdjLen * 0.85);
         _leftX[lLen] = px + umx * innerR;
         _leftY[lLen] = py + umy * innerR;
       } else {
@@ -605,11 +607,13 @@ function _buildOutlineFromSpine(m, tangentSmoothMaxPx = 3.5, ribbonCfg = null) {
       _leftY[lLen] = py + nBy * r;
       lLen++;
 
-      if (bml > 1e-4) {
+      if (dot > -0.35 && bml > 1e-4) {
         const umx = bmx / bml;
         const umy = bmy / bml;
         const cosHalf = Math.max(0.45, umx * nAx + umy * nAy);
-        const innerR = Math.min(r / cosHalf, r + minAdjLen * 0.85);
+        const innerR = dot < 0
+          ? Math.min(r / cosHalf, r * Math.max(0.25, 1 + dot * 0.75), r + minAdjLen * 0.55)
+          : Math.min(r / cosHalf, r + minAdjLen * 0.85);
         _rightX[rLen] = px - umx * innerR;
         _rightY[rLen] = py - umy * innerR;
       } else {
@@ -663,10 +667,10 @@ function _buildOutlineFromSpine(m, tangentSmoothMaxPx = 3.5, ribbonCfg = null) {
   _rightY[rLen] = endY - nLy * endR;
   rLen++;
 
-  const maxLoopSpan = Math.max(1.8 * physFloor, maxR * 2.4);
-  const maxMinorSpan = Math.max(1.4 * physFloor, maxR * 1.8);
-  const maxMajorSpan = Math.max(2.6 * physFloor, maxR * 3.5);
-  const maxLoopArc = Math.max(2.8 * physFloor, maxR * 4.8);
+  const maxLoopSpan = Math.max(2.0 * physFloor, maxR * 2.7);
+  const maxMinorSpan = Math.max(1.5 * physFloor, maxR * 2.0);
+  const maxMajorSpan = Math.max(2.8 * physFloor, maxR * 3.9);
+  const maxLoopArc = Math.max(3.2 * physFloor, maxR * 7.8);
   if (!disableVisualFilters) {
     lLen = _trimLocalContourLoops(_leftX, _leftY, lLen, maxLoopSpan, maxMinorSpan, maxMajorSpan, maxLoopArc);
     rLen = _trimLocalContourLoops(_rightX, _rightY, rLen, maxLoopSpan, maxMinorSpan, maxMajorSpan, maxLoopArc);
@@ -905,12 +909,13 @@ function _computeContinuousRibbonBuffers(renderPts, widths, smoothness, platform
     return _ribbonRes;
   }
 
+  const isHighHzPlat = platform === 'ios' || caps?.refreshTier === 'promotion';
   return _buildOutlineFromSpine(m, tangentSmoothMaxPx, {
     disableVisualFilters,
     isLinearMode,
     relPhys,
     cs,
-    needleMaxPx: 1.55 * physFactor
+    needleMaxPx: (isHighHzPlat ? 2.29 : 1.55) * physFactor
   });
 }
 
@@ -1084,12 +1089,14 @@ export function fillContinuousBatchRibbon(targetCtx, pts, firstSegEnd, n, widthS
     return;
   }
 
+  const batchCaps = (opts && opts.caps) || getPenCapabilities();
+  const isHighHzPlat = platform === 'ios' || batchCaps?.refreshTier === 'promotion';
   const res = _buildOutlineFromSpine(m, tangentSmoothMaxPx, {
     disableVisualFilters,
     isLinearMode,
     relPhys,
     cs,
-    needleMaxPx: 1.55 * physFactor
+    needleMaxPx: (isHighHzPlat ? 2.29 : 1.55) * physFactor
   });
   if (startIdx > 0 && !res.isDot) {
     const prevP = pts[startIdx - 1];

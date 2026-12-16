@@ -26,6 +26,22 @@ import { fastHypot } from '../../../shared/core/helpers.js';
  */
 export function copyRawAnchorPoint(dst, src) {
   if (!dst || !src) return dst;
+  if (Number.isFinite(dst.x) && Number.isFinite(dst.y)) {
+    const segLen = fastHypot(src.x - dst.x, src.y - dst.y);
+    if (segLen > 1e-6 && segLen < 120) {
+      dst._prevX = dst.x;
+      dst._prevY = dst.y;
+      dst._inLen = segLen;
+    } else if (segLen >= 120) {
+      dst._prevX = src.x;
+      dst._prevY = src.y;
+      dst._inLen = 0;
+    }
+  } else {
+    dst._prevX = src.x;
+    dst._prevY = src.y;
+    dst._inLen = 0;
+  }
   dst.x = src.x;
   dst.y = src.y;
   dst.pressure = src.pressure;
@@ -140,22 +156,34 @@ export function preprocessInputBatch(batch, {
     const isInitialRealPressureRecovery = Boolean(pendingInitialPressure && !pt._pressureFallback);
 
     // Se il punto precedente nel batch era un singolo dente di oscillazione (< reboundDist)
-    // con doppia inversione stretta, lo rimuoviamo fondendone solo pressione/tilt sul precedente.
-    if (safeRebound > 0 && result.length >= 2) {
+    // con doppia inversione stretta (anche a cavallo del confine di frame rAF), lo rimuoviamo.
+    if (safeRebound > 0 && (result.length >= 2 || (result.length === 1 && lastRawAnchor && lastRawAnchor._inLen > 1e-6))) {
+      const hasTwoInBatch = result.length >= 2;
       const targetPt = result[result.length - 1];
-      const prevAnchor = result[result.length - 2];
-      const prevPrev = result.length >= 3 ? result[result.length - 3] : lastRawAnchor;
-      if (prevPrev) {
-        const ux = prevAnchor.x - prevPrev.x;
-        const uy = prevAnchor.y - prevPrev.y;
-        const uLen = fastHypot(ux, uy);
+      const prevAnchor = hasTwoInBatch ? result[result.length - 2] : lastRawAnchor;
+      let ux = 0;
+      let uy = 0;
+      let uLen = 0;
+      if (hasTwoInBatch) {
+        const prevPrev = result.length >= 3 ? result[result.length - 3] : lastRawAnchor;
+        if (prevPrev) {
+          ux = prevAnchor.x - prevPrev.x;
+          uy = prevAnchor.y - prevPrev.y;
+          uLen = fastHypot(ux, uy);
+        }
+      } else if (Number.isFinite(lastRawAnchor._prevX) && Number.isFinite(lastRawAnchor._prevY)) {
+        ux = lastRawAnchor.x - lastRawAnchor._prevX;
+        uy = lastRawAnchor.y - lastRawAnchor._prevY;
+        uLen = lastRawAnchor._inLen;
+      }
+      if (uLen > 1e-6) {
         const vx = targetPt.x - prevAnchor.x;
         const vy = targetPt.y - prevAnchor.y;
         const prevLen = fastHypot(vx, vy);
         const wx = pt.x - targetPt.x;
         const wy = pt.y - targetPt.y;
         const nextLen = fastHypot(wx, wy);
-        if (uLen > 1e-6 && prevLen > 1e-6 && nextLen > 1e-6 &&
+        if (prevLen > 1e-6 && nextLen > 1e-6 &&
             prevLen <= safeRebound && nextLen <= safeRebound * 1.45) {
           const dotIn = (ux * vx + uy * vy) / (uLen * prevLen);
           const dotOut = (vx * wx + vy * wy) / (prevLen * nextLen);
@@ -164,7 +192,7 @@ export function preprocessInputBatch(batch, {
           const rLen = fastHypot(rx, ry);
           const dotResume = rLen > 1e-6 ? (ux * rx + uy * ry) / (uLen * rLen) : 0;
           if (dotIn < -0.30 && dotOut < -0.35 && dotResume > 0.15) {
-            if (allowMerge) mergeLocalAttributesOnly(prevAnchor, targetPt);
+            if (allowMerge && hasTwoInBatch) mergeLocalAttributesOnly(prevAnchor, targetPt);
             result.pop();
           }
         }
@@ -211,9 +239,9 @@ export function preprocessInputBatch(batch, {
           prevLen > 1e-6 &&
           nextLen > 1e-6 &&
           nextLen <= safeRebound &&
-          dotPrevNext < -0.58) {
+          dotPrevNext < -0.45) {
         const distToPrev = fastHypot(pt.x - prevAnchor.x, pt.y - prevAnchor.y);
-        if (distToPrev <= Math.max(minDist * 1.15, safeRebound * 0.72) && nextLen <= prevLen * 1.25) {
+        if (distToPrev <= Math.max(minDist * 1.40, safeRebound * 0.95) && nextLen <= prevLen * 1.35) {
           if (allowMerge) mergeLocalAttributesOnly(targetPt, pt);
           continue;
         }
@@ -225,6 +253,26 @@ export function preprocessInputBatch(batch, {
         hardMinDist
       })) {
         continue;
+      }
+      if (safeRebound > 0 &&
+          Number.isFinite(lastRawAnchor._prevX) &&
+          Number.isFinite(lastRawAnchor._prevY) &&
+          lastRawAnchor._inLen > 1e-6) {
+        const vx = lastRawAnchor.x - lastRawAnchor._prevX;
+        const vy = lastRawAnchor.y - lastRawAnchor._prevY;
+        const prevLen = lastRawAnchor._inLen;
+        const wx = pt.x - lastRawAnchor.x;
+        const wy = pt.y - lastRawAnchor.y;
+        const nextLen = fastHypot(wx, wy);
+        if (nextLen > 1e-6 && nextLen <= safeRebound) {
+          const dotPrevNext = (vx * wx + vy * wy) / (prevLen * nextLen);
+          if (dotPrevNext < -0.45) {
+            const distToPrev = fastHypot(pt.x - lastRawAnchor._prevX, pt.y - lastRawAnchor._prevY);
+            if (distToPrev <= Math.max(minDist * 1.40, safeRebound * 0.95) && nextLen <= prevLen * 1.35) {
+              continue;
+            }
+          }
+        }
       }
     }
     result.push(pt);

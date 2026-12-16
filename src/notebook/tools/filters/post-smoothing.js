@@ -792,9 +792,10 @@ function _generateBezier(pts, first, last, uPrime, tHat1, tHat2) {
   const chordY = p3.y - p0.y;
   const segLength = Math.hypot(chordX, chordY);
   const epsilon = 1e-6 * Math.max(1, segLength);
-  const isMicroSpan = segLength < 2.5;
-  const maxAlphaRatio = isMicroSpan ? 0.55 : 1.15;
-  const minTangentDot = isMicroSpan ? 0.0 : -0.85;
+  const isMicroSpan = segLength < 2.8;
+  const isShortSpan = segLength < 4.5;
+  const maxAlphaRatio = isMicroSpan ? 0.52 : (isShortSpan ? 0.72 : 0.96);
+  const minTangentDot = isMicroSpan ? 0.05 : (isShortSpan ? -0.10 : -0.45);
 
   let l1x = tHat1.x;
   let l1y = tHat1.y;
@@ -825,7 +826,7 @@ function _generateBezier(pts, first, last, uPrime, tHat1, tHat2) {
   }
 
   if (tangentClamped || alphaL < epsilon || alphaR < epsilon || alphaL > segLength * maxAlphaRatio || alphaR > segLength * maxAlphaRatio) {
-    const dist = isMicroSpan ? (segLength * 0.25) : (segLength / 3);
+    const dist = isMicroSpan ? (segLength * 0.25) : (isShortSpan ? (segLength * 0.30) : (segLength / 3));
     return [
       p0,
       { x: p0.x + l1x * dist, y: p0.y + l1y * dist },
@@ -1037,8 +1038,12 @@ function _cleanMicroReversals(pts, maxNeedle, maxPasses = 2) {
       const bcy = c.y - b.y;
       const abLen = Math.hypot(abx, aby);
       const bcLen = Math.hypot(bcx, bcy);
-      if (abLen <= maxNeedle && bcLen <= maxNeedle) {
-        if (abLen < 1e-4 || bcLen < 1e-4 || (abx * bcx + aby * bcy) < -0.50 * abLen * bcLen) {
+      const minLeg = abLen < bcLen ? abLen : bcLen;
+      const maxLeg = abLen > bcLen ? abLen : bcLen;
+      const dotProd = abx * bcx + aby * bcy;
+      if ((abLen <= maxNeedle && bcLen <= maxNeedle) ||
+          (minLeg <= maxNeedle && maxLeg <= maxNeedle * 3.0)) {
+        if (minLeg < 1e-4 || dotProd < -0.32 * abLen * bcLen) {
           removed++;
           continue;
         }
@@ -1126,12 +1131,19 @@ export function fitHybridGoodNotesStroke(pts, smoothness, platform = null, captu
     }
   }
 
-  let denoisedPts = buildGaussianSmoothedPoints(pts, preSmoothLevel, platform, gaussOpts);
+  const isHighHzPlat = isHighHzInput || platFamily === 'ios';
+  const cleanNeedle = (isHighHzPlat ? 2.55 : 1.15) * relPhys * (csClamped > 1 ? invCs : 1);
+  let rawPreClean = pts;
+  if (!isZoomOutActive && isHighHzPlat) {
+    rawPreClean = _cleanMicroReversals(pts, cleanNeedle, 4);
+  }
+
+  let denoisedPts = buildGaussianSmoothedPoints(rawPreClean, preSmoothLevel, platform, gaussOpts);
   if (enableZoomOutPostSmoothing && cs < 0.88 && denoisedPts.length >= 6) {
     denoisedPts = buildGaussianSmoothedPoints(denoisedPts, clamp(preSmoothLevel * 0.78, 0.08, 0.46), platform, gaussOpts);
   }
   if (!isZoomOutActive) {
-    denoisedPts = _cleanMicroReversals(denoisedPts, 1.15 * relPhys, 2);
+    denoisedPts = _cleanMicroReversals(denoisedPts, cleanNeedle, isHighHzPlat ? 4 : 2);
   }
 
   const invDensify = 1 / Math.max(1.0, csClamped);
@@ -1167,7 +1179,11 @@ export function fitHybridGoodNotesStroke(pts, smoothness, platform = null, captu
   }
 
   if (allCurves.length === 0) return prePts;
-  return _sampleCubicBezierChains(pts, origArc, allCurves, cs);
+  const sampled = _sampleCubicBezierChains(pts, origArc, allCurves, cs);
+  if (!isZoomOutActive && isHighHzPlat) {
+    return _cleanMicroReversals(sampled, cleanNeedle * 0.80, 2);
+  }
+  return sampled;
 }
 
 // ============================================================
