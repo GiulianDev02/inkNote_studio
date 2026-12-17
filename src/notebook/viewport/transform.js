@@ -6,7 +6,7 @@
 
 import { viewport, state } from '../../shared/core/state.js';
 import { computeHorizontalBounds } from './viewport-bounds.js';
-import { computeFitWidthScale, computePinchTranslation } from './zoom-snap.js';
+import { computeFitWidthScale, computeFitWidthAlignedX, computePinchTranslation } from './zoom-snap.js';
 import { viewportCompositor } from '../editor/viewport-compositor.js';
 import { invalidatePageLayoutCache } from '../editor/page-layout-geometry.js';
 import { getStartupDevicePerfTier } from '../platform/profiles/index.js';
@@ -36,21 +36,21 @@ function _computeClampBounds() {
   const container = document.getElementById('canvasContainer');
   if (!vpEl || !container) return null;
 
-  // Cache key SENZA viewport.scale: la base (viewport size + content
-  // size a scale 1) cambia solo al resize o al cambio pagine.
-  const cacheKey = `${state.pages.length}|${window.innerWidth}|${window.innerHeight}`;
+  const vw = vpEl.clientWidth;
+  const vh = vpEl.clientHeight;
+  // Cache key legata alle dimensioni reali di #viewport (aggiornata anche all'apertura sidebar)
+  const cacheKey = `${state.pages.length}|${vw}|${vh}`;
 
   let base;
   if (_clampCache && _clampCache.key === cacheKey) {
     base = _clampCache;
   } else {
-    const vw = vpEl.clientWidth;
-    const vh = vpEl.clientHeight;
     const contentW1 = container.offsetWidth;
     const contentH1 = container.offsetHeight;
     if (contentW1 <= 0 || contentH1 <= 0) return null;
     const firstPage = state.pages[0]?.wrapper || container.querySelector('.page-wrapper');
     const pageW1 = (firstPage && firstPage.offsetWidth > 0) ? firstPage.offsetWidth : contentW1;
+    const pageLeft1 = firstPage ? firstPage.offsetLeft : Math.max(0, (contentW1 - pageW1) / 2);
     const vpRect = vpEl.getBoundingClientRect();
     base = {
       key: cacheKey,
@@ -59,6 +59,7 @@ function _computeClampBounds() {
       contentW1,
       contentH1,
       pageW1,
+      pageLeft1,
       vpLeft: vpRect && vpRect.width > 0 ? vpRect.left : null,
       vpTop: vpRect && vpRect.height > 0 ? vpRect.top : null
     };
@@ -66,8 +67,6 @@ function _computeClampBounds() {
   }
 
   // Scala al volo, senza reflow
-  const vw = base.vw;
-  const vh = base.vh;
   const contentW = base.contentW1 * viewport.scale;
   const contentH = base.contentH1 * viewport.scale;
   const pageW = base.pageW1 * viewport.scale;
@@ -95,23 +94,25 @@ function _computeClampBounds() {
 
 /**
  * Restituisce i parametri correnti di adattamento alla larghezza viewport senza reflow ripetuti.
- * @returns {{ fitWidthScale: number, viewportWidth: number, pageWidth: number } | null}
+ * @returns {{ fitWidthScale: number, viewportWidth: number, pageWidth: number, pageLeftOffset: number } | null}
  */
 export function getViewportFitWidthMetrics() {
   const vpEl = document.getElementById('viewport');
   const container = document.getElementById('canvasContainer');
   if (!vpEl || !container) return null;
 
-  const cacheKey = `${state.pages.length}|${window.innerWidth}|${window.innerHeight}`;
-  let vw;
+  const vw = vpEl.clientWidth;
+  const vh = vpEl.clientHeight;
+  const cacheKey = `${state.pages.length}|${vw}|${vh}`;
   let pageW1;
+  let pageLeft1;
   if (_clampCache && _clampCache.key === cacheKey) {
-    vw = _clampCache.vw;
     pageW1 = _clampCache.pageW1;
+    pageLeft1 = _clampCache.pageLeft1;
   } else {
-    vw = vpEl.clientWidth;
     const firstPage = state.pages[0]?.wrapper || container.querySelector('.page-wrapper');
     pageW1 = (firstPage && firstPage.offsetWidth > 0) ? firstPage.offsetWidth : container.offsetWidth;
+    pageLeft1 = firstPage ? firstPage.offsetLeft : Math.max(0, (container.offsetWidth - pageW1) / 2);
   }
 
   const fitWidthScale = computeFitWidthScale({
@@ -125,7 +126,8 @@ export function getViewportFitWidthMetrics() {
   return {
     fitWidthScale,
     viewportWidth: vw,
-    pageWidth: pageW1
+    pageWidth: pageW1,
+    pageLeftOffset: pageLeft1
   };
 }
 
@@ -162,7 +164,7 @@ export function clampViewport(rawX, rawY) {
 function _getViewportOrigin() {
   const vpEl = document.getElementById('viewport');
   if (!vpEl) return { left: 0, top: 0 };
-  const cacheKey = `${state.pages.length}|${window.innerWidth}|${window.innerHeight}`;
+  const cacheKey = `${state.pages.length}|${vpEl.clientWidth}|${vpEl.clientHeight}`;
   if (
     _clampCache &&
     _clampCache.key === cacheKey &&
@@ -262,9 +264,21 @@ export function applyPinchTransform(startCenter, startTransform, newCenter, targ
   viewport.y = nextPos.y;
   viewport.scale = targetScale;
 
+  if (opts?.snapFitEdges) {
+    const metrics = getViewportFitWidthMetrics();
+    if (metrics && Math.abs((metrics.pageWidth * targetScale) - metrics.viewportWidth) <= 2.5) {
+      viewport.x = computeFitWidthAlignedX({
+        viewportWidth: metrics.viewportWidth,
+        pageWidth: metrics.pageWidth,
+        pageLeftOffset: metrics.pageLeftOffset,
+        scale: targetScale
+      });
+    }
+  }
+
   const c = clampViewport(viewport.x, viewport.y);
   viewport.x = c.x;
   viewport.y = c.y;
 
-  applyTransform(false, opts);
+  applyTransform(Boolean(opts?.animate), opts);
 }

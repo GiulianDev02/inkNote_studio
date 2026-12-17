@@ -201,8 +201,6 @@ function _syncModalControlsFromSettings(s) {
   _syncSegmentedGroup('settingTheme', s.theme);
   _syncSegmentedGroup('settingPrintTheme', s.printTheme);
   _syncSegmentedGroup('settingHandedness', s.handedness);
-  _syncSegmentedGroup('settingInputHandedness', s.handedness);
-  _syncSegmentedGroup('settingPalmRejectionLevel', s.palmRejectionLevel || DEFAULT_SETTINGS.palmRejectionLevel);
   _syncSegmentedGroup('settingDockSize', s.dockSize);
   _syncSegmentedGroup('settingUndoRedoSize', s.undoRedoSize);
   _syncSegmentedGroup('settingPagesSidebarPosition', s.pagesSidebar?.position || 'left');
@@ -215,9 +213,8 @@ function _syncModalControlsFromSettings(s) {
   if (libPreviewEl) libPreviewEl.checked = !!s.libraryShowPagePreview;
   const fingerEl = document.getElementById('palmRejectionCheck');
   if (fingerEl) fingerEl.checked = s.palmRejection === false;
-  _syncPalmRejectionLevelState(
+  _syncPalmRejectionCardState(
     s.palmRejection !== false,
-    s.palmRejectionLevel || DEFAULT_SETTINGS.palmRejectionLevel,
     s.handedness || DEFAULT_SETTINGS.handedness
   );
   const hLockEl = document.getElementById('horizontalScrollLockCheck');
@@ -333,7 +330,7 @@ export function confirmSettings() {
   const s = getSettings();
   const theme        = _getValue('settingTheme')      ?? s.theme;
   const printTheme   = _getValue('settingPrintTheme') ?? s.printTheme;
-  const handedness   = _getValue('settingInputHandedness') || _getValue('settingHandedness') || s.handedness;
+  const handedness   = _getValue('settingHandedness') || s.handedness;
   const dockSize     = _getValue('settingDockSize')     ?? s.dockSize;
   const undoRedoSize = _getValue('settingUndoRedoSize') ?? s.undoRedoSize;
   const sidebarPos   = _getValue('settingPagesSidebarPosition') === 'right' ? 'right' : 'left';
@@ -345,7 +342,6 @@ export function confirmSettings() {
   const libraryShowPagePreview = libPreviewEl ? !!libPreviewEl.checked : !!s.libraryShowPagePreview;
   const fingerEl     = document.getElementById('palmRejectionCheck');
   const palmRejection = fingerEl ? !fingerEl.checked : s.palmRejection;
-  const palmRejectionLevel = _getValue('settingPalmRejectionLevel') || s.palmRejectionLevel || DEFAULT_SETTINGS.palmRejectionLevel;
   const hLockEl      = document.getElementById('horizontalScrollLockCheck');
   const horizontalScrollLock = hLockEl ? !!hLockEl.checked : s.horizontalScrollLock !== false;
   const adaptiveEl   = document.getElementById('adaptivePressureCheck');
@@ -386,7 +382,6 @@ export function confirmSettings() {
     libraryShowTextBelow,
     libraryShowPagePreview,
     palmRejection,
-    palmRejectionLevel,
     horizontalScrollLock,
     adaptivePressure,
     showPenCursor,
@@ -441,22 +436,18 @@ function _syncLegacySmoothingStrengthState(enabled) {
   if (row) row.classList.toggle('opacity-50', !enabled);
   if (slider) slider.disabled = !enabled;
 }
-function _syncPalmRejectionLevelState(enabled, level = 'strict', handedness = 'right') {
+function _syncPalmRejectionCardState(enabled, handedness = 'right') {
   const card = document.getElementById('palmRejectionOptionsCard');
-  const hint = document.getElementById('palmRejectionLevelHint');
+  const hint = document.getElementById('palmRejectionStatusHint');
   if (card) {
     card.classList.toggle('opacity-55', !enabled);
   }
   if (hint) {
-    const cornerLabel = handedness === 'left' ? 'basso-sinistra' : 'basso-destra';
+    const cornerLabel = handedness === 'left' ? 'basso-sinistra (Mancino)' : 'basso-destra (Destro)';
     if (!enabled) {
-      hint.textContent = 'Con «Scrittura con il dito» attiva puoi scrivere con 1 dito e navigare con 2 dita; il blocco automatico quando la penna è vicina resta comunque attivo.';
-    } else if (level === 'pen-only') {
-      hint.textContent = 'Solo penna: sposta e ingrandisci dai controlli a schermo o rotella; i tocchi delle dita e del palmo sul foglio vengono ignorati.';
-    } else if (level === 'standard') {
-      hint.textContent = `Standard: blocco immediato con penna in prossimità, controllo contatti larghi e settore palmo in ${cornerLabel} attorno alla punta.`;
+      hint.textContent = 'Con «Scrittura con il dito» attiva puoi scrivere con 1 dito e navigare con 2 dita; il blocco automatico quando la penna è appoggiata o vicina resta attivo.';
     } else {
-      hint.textContent = `Rigorosa (consigliata): soglie strette su palmo e pinch, annullo automatico se la mano sposta il foglio prima della penna ed esclusione nella fascia ${cornerLabel}.`;
+      hint.textContent = `Zona con sensibilità aumentata: ${cornerLabel} — impostata dalla preferenza «Mano Dominante» in Aspetto.`;
     }
   }
 }
@@ -516,14 +507,10 @@ function _bindAll() {
           updateSettings({ theme: val }, { persist: false });
         } else if (groupId === 'settingUndoRedoSize') {
           updateSettings({ undoRedoSize: val }, { persist: false });
-        } else if (groupId === 'settingHandedness' || groupId === 'settingInputHandedness') {
+        } else if (groupId === 'settingHandedness') {
           _syncSegmentedGroup('settingHandedness', val);
-          _syncSegmentedGroup('settingInputHandedness', val);
           const next = updateSettings({ handedness: val === 'left' ? 'left' : 'right' }, { persist: false });
-          _syncPalmRejectionLevelState(next.palmRejection !== false, next.palmRejectionLevel, next.handedness);
-        } else if (groupId === 'settingPalmRejectionLevel') {
-          const next = updateSettings({ palmRejectionLevel: val }, { persist: false });
-          _syncPalmRejectionLevelState(next.palmRejection !== false, next.palmRejectionLevel, next.handedness);
+          _syncPalmRejectionCardState(next.palmRejection !== false, next.handedness);
         } else if (groupId === 'settingPagesSidebarPosition') {
           updateSettings(
             { pagesSidebar: { ...getSettings().pagesSidebar, position: val === 'right' ? 'right' : 'left' } },
@@ -552,7 +539,7 @@ function _bindAll() {
   document.getElementById('palmRejectionCheck')
     ?.addEventListener('change', (e) => {
       const next = updateSettings({ palmRejection: !e.target.checked }, { persist: false });
-      _syncPalmRejectionLevelState(next.palmRejection !== false, next.palmRejectionLevel, next.handedness);
+      _syncPalmRejectionCardState(next.palmRejection !== false, next.handedness);
     });
 
   document.getElementById('horizontalScrollLockCheck')

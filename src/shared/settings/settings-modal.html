@@ -216,38 +216,15 @@
           </label>
         </div>
 
-        <div id="palmRejectionOptionsCard" class="rounded-xl border border-slate-200 dark:border-slate-700/80 bg-slate-50/70 dark:bg-slate-800/40 p-3 space-y-2.5 transition-opacity">
-          <div class="flex items-center justify-between gap-2">
-            <div>
-              <span class="block font-semibold text-slate-800 dark:text-slate-200">Protezione palmo &amp; pinch accidentali</span>
-              <span class="block text-[10px] text-slate-500 dark:text-slate-400 mt-0.5 leading-relaxed">
-                Blocca automaticamente il foglio appena la penna è vicina al vetro e filtra l'appoggio della mano.
-              </span>
-            </div>
+        <div id="palmRejectionOptionsCard" class="rounded-xl border border-slate-200 dark:border-slate-700/80 bg-slate-50/70 dark:bg-slate-800/40 p-3 space-y-2 transition-opacity">
+          <div>
+            <span class="block font-semibold text-slate-800 dark:text-slate-200">Protezione palmo &amp; nocche automatica</span>
+            <span class="block text-[10px] text-slate-500 dark:text-slate-400 mt-0.5 leading-relaxed">
+              Blocca i tocchi mentre usi lo stilo, distingue palmo e nocche dai polpastrelli aumentando la sensibilità nella tua zona di appoggio e sblocca subito lo scorrimento fuori dall'area della mano.
+            </span>
           </div>
 
-          <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-1">
-            <div>
-              <span class="block text-[11px] font-semibold text-slate-700 dark:text-slate-300 mb-1">Livello di blocco</span>
-              <input type="hidden" id="settingPalmRejectionLevel" value="strict">
-              <div class="settings-segmented" data-seg-group="settingPalmRejectionLevel" role="radiogroup" aria-label="Livello protezione palmo">
-                <button type="button" class="settings-seg-btn" data-seg-value="standard" role="radio" aria-checked="false">Standard</button>
-                <button type="button" class="settings-seg-btn" data-seg-value="strict" role="radio" aria-checked="false">Rigorosa</button>
-                <button type="button" class="settings-seg-btn" data-seg-value="pen-only" role="radio" aria-checked="false">Solo penna</button>
-              </div>
-            </div>
-
-            <div>
-              <span class="block text-[11px] font-semibold text-slate-700 dark:text-slate-300 mb-1">Zona appoggio mano</span>
-              <input type="hidden" id="settingInputHandedness" value="right">
-              <div class="settings-segmented" data-seg-group="settingInputHandedness" role="radiogroup" aria-label="Zona appoggio mano">
-                <button type="button" class="settings-seg-btn" data-seg-value="right" role="radio" aria-checked="false">Destro</button>
-                <button type="button" class="settings-seg-btn" data-seg-value="left" role="radio" aria-checked="false">Mancino</button>
-              </div>
-            </div>
-          </div>
-
-          <p id="palmRejectionLevelHint" class="text-[10px] text-slate-500 dark:text-slate-400 leading-relaxed"></p>
+          <p id="palmRejectionStatusHint" class="text-[10px] text-slate-500 dark:text-slate-400 leading-relaxed"></p>
 
           <div id="windowsTouchTipBox" class="hidden rounded-lg border border-amber-200/80 dark:border-amber-700/50 bg-amber-50/70 dark:bg-amber-950/30 px-2.5 py-2 text-[10px] text-amber-900 dark:text-amber-200 leading-relaxed">
             <span class="font-semibold">Suggerimento Windows / Surface:</span> i menu di sistema ai bordi (Widget/Calendario) e la vista app a 3 dita sono gestiti da Windows. Per bloccarli mentre scrivi, attiva in <em>Impostazioni Windows → Penna e Windows Ink → Impostazioni penna aggiuntive</em> l'opzione <strong>«Ignora l'input tocco quando si usa la penna»</strong> e disattiva i <em>Movimenti tocco a 3 e 4 dita</em> in <em>Tocco</em>.

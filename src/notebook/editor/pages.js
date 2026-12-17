@@ -216,7 +216,8 @@ export function zoomByFactor(factor) {
     center,
     { x: viewport.x, y: viewport.y, scale: viewport.scale },
     center,
-    newScale
+    newScale,
+    { snapFitEdges: Boolean(viewport.fitWidthAnchored) }
   );
   scheduleResolutionRefresh({ immediate: true });
 }

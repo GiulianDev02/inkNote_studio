@@ -2,16 +2,26 @@
 // NON modificare manualmente: viene rigenerato ad ogni `npm run build`.
 
 export const RELEASE_INFO = Object.freeze({
-  "version": "0.7.38",
-  "builtAt": "2026-12-17T18:47:58.177Z",
+  "version": "0.7.39",
+  "builtAt": "2026-12-17T20:15:13.738Z",
   "date": "2026-12-17",
   "currentNotes": [
-    "**Pinch-to-zoom e scorrimento a due dita sempre attivi anche con la scrittura con dito**: su smartphone e tablet, quando è attiva la scrittura con il dito, appoggiando due dita sul foglio lo zoom e lo scorrimento in ogni direzione rispondono subito in modo fluido, annullando l'eventuale punto iniziale senza lasciare segni sullo schermo e permettendo di continuare a ingrandire o spostare la pagina con più gesti consecutivi.",
-    "**Protezione invariata quando usi lo stilo**: se la penna è appoggiata o vicina allo schermo, i tocchi accidentali della mano continuano a restare bloccati."
+    "**Scorrimento immediato appena sollevi la penna e impostazioni più essenziali**: spostare il foglio con il dito subito dopo aver staccato lo stilo non subisce più attese fastidiose fuori dall'area di appoggio della mano, e nei controlli Input & Penna la protezione si adatta automaticamente alla mano dominante scelta nelle preferenze senza opzioni ridondanti.",
+    "**Riconoscimento più preciso di palmo e nocche**: i tocchi involontari dovuti al dorso, alle nocche o al taglio della mano che si allargano sul vetro vengono filtrati con maggiore sicurezza rispetto al semplice polpastrello, mantenendo sempre fluidi i gesti a due dita.",
+    "**Aggancio magnetico ai margini dello schermo più naturale**: durante lo zoom a due dita il foglio aderisce in modo centrato e preciso alla larghezza dello schermo, consentendo di riprendere lo zoom liberamente senza salti bruschi né rimbalzi quando allarghi o stringi ancora le dita."
   ],
-  "notesSourceVersion": "0.7.38",
+  "notesSourceVersion": "0.7.39",
   "hasExactChangelog": true,
   "releases": [
+    {
+      "version": "0.7.39",
+      "date": "2026-12-17",
+      "items": [
+        "**Scorrimento immediato appena sollevi la penna e impostazioni più essenziali**: spostare il foglio con il dito subito dopo aver staccato lo stilo non subisce più attese fastidiose fuori dall'area di appoggio della mano, e nei controlli Input & Penna la protezione si adatta automaticamente alla mano dominante scelta nelle preferenze senza opzioni ridondanti.",
+        "**Riconoscimento più preciso di palmo e nocche**: i tocchi involontari dovuti al dorso, alle nocche o al taglio della mano che si allargano sul vetro vengono filtrati con maggiore sicurezza rispetto al semplice polpastrello, mantenendo sempre fluidi i gesti a due dita.",
+        "**Aggancio magnetico ai margini dello schermo più naturale**: durante lo zoom a due dita il foglio aderisce in modo centrato e preciso alla larghezza dello schermo, consentendo di riprendere lo zoom liberamente senza salti bruschi né rimbalzi quando allarghi o stringi ancora le dita."
+      ]
+    },
     {
       "version": "0.7.38",
       "date": "2026-12-17",

@@ -112,8 +112,8 @@ describe('app-settings: updateSettings & resetSettings', () => {
     assert.equal(updated.adaptivePressure, false);
     assert.equal(updated.showPenCursor, false);
     assert.equal(updated.delegatedInk, true);
-    assert.equal(updated.palmRejectionLevel, 'pen-only');
-    assert.equal(state.palmRejectionLevel, 'pen-only');
+    assert.equal('palmRejectionLevel' in updated, false);
+    assert.equal('palmRejectionLevel' in state, false);
     assert.equal(updated.screenConstantWidth, true);
     assert.equal(updated.curveInterpolation, 'cardinal');
     assert.equal(updated.curveTension, 0.25);
@@ -152,7 +152,7 @@ describe('app-settings: updateSettings & resetSettings', () => {
       diagonalWobbleStrength: 150,
       legacySmoothingStrength: -12
     }, { persist: false });
-    assert.equal(invalidFallback.palmRejectionLevel, 'strict');
+    assert.equal('palmRejectionLevel' in invalidFallback, false);
     assert.equal(invalidFallback.curveInterpolation, 'catmull-rom');
     assert.equal(invalidFallback.curveTension, 1);
     assert.equal(invalidFallback.baseJitterStrength, 100);
@@ -163,8 +163,6 @@ describe('app-settings: updateSettings & resetSettings', () => {
     assert.equal(restored.adaptivePressure, DEFAULT_SETTINGS.adaptivePressure);
     assert.equal(restored.showPenCursor, true);
     assert.equal(restored.delegatedInk, false);
-    assert.equal(restored.palmRejectionLevel, 'strict');
-    assert.equal(state.palmRejectionLevel, 'strict');
     assert.equal(restored.screenConstantWidth, false);
     assert.equal(restored.curveInterpolation, 'catmull-rom');
     assert.equal(restored.curveTension, 0.5);

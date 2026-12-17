@@ -64,7 +64,6 @@ export const DEFAULT_SETTINGS = {
   adaptivePressure: true,
   scrollSensitivity: 50,
   palmRejection: true,
-  palmRejectionLevel: 'strict',
   horizontalScrollLock: true,
   zoomLocked: false,
   showPenCursor: true,
@@ -110,15 +109,6 @@ export function normalizeUndoRedoSize(size) {
 
 export function normalizeLibraryCardSize(size) {
   return (size === 'small' || size === 'large') ? size : 'medium';
-}
-
-export const DEFAULT_PALM_REJECTION_LEVEL = 'strict';
-
-export function normalizePalmRejectionLevel(level) {
-  if (level === 'standard' || level === 'strict' || level === 'pen-only') {
-    return level;
-  }
-  return DEFAULT_PALM_REJECTION_LEVEL;
 }
 
 // ------------------------------------------------------------
@@ -177,7 +167,7 @@ function _normalizeSettings(raw) {
   };
 
   out.autoHideDock = !!out.autoHideDock;
-  out.palmRejectionLevel = normalizePalmRejectionLevel(out.palmRejectionLevel);
+  if ('palmRejectionLevel' in out) delete out.palmRejectionLevel;
   out.horizontalScrollLock = out.horizontalScrollLock !== false;
   out.zoomLocked = !!out.zoomLocked;
   out.showPenCursor = out.showPenCursor !== false;
@@ -255,7 +245,6 @@ function _computeIsDark(settings) {
 function _syncRuntime(settings) {
   state.isDarkMode    = _computeIsDark(settings);
   state.palmRejection = settings.palmRejection !== false;
-  state.palmRejectionLevel = normalizePalmRejectionLevel(settings.palmRejectionLevel);
   // Derivato: fingerWriting è l'inverso di palmRejection.
   // Letto da gestures.js e dispatcher.js per decidere chi disegna.
   state.fingerWriting = !state.palmRejection;

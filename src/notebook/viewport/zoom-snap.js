@@ -3,16 +3,17 @@
  *
  * Logica pura (zero DOM) per:
  *   - Calcolo della scala di adattamento alla larghezza schermo (`fitWidthScale`)
- *   - Snap magnetico ai bordi del viewport durante pinch, Ctrl+rotella e step
- *   - Mantenimento della larghezza ancorata allo schermo finché l'utente non forza lo zoom
+ *   - Snap magnetico morbido ai bordi del viewport durante pinch, Ctrl+rotella e step
+ *   - Isteresi di sgancio (breakout) e riallineamento orizzontale sui margini
  */
 
 import { PAGE_WIDTH } from '../render/canvas-helpers.js';
 
-export const FIT_WIDTH_EDGE_TOLERANCE_PX = 12;
-export const FIT_WIDTH_SNAP_MIN_RATIO = 0.012;
-export const FIT_WIDTH_SNAP_MAX_RATIO = 0.022;
-export const FIT_WIDTH_BREAKOUT_RATIO = 0.025;
+export const FIT_WIDTH_EDGE_TOLERANCE_PX = 20;
+export const FIT_WIDTH_SNAP_MIN_RATIO = 0.022;
+export const FIT_WIDTH_SNAP_MAX_RATIO = 0.036;
+export const FIT_WIDTH_BREAKOUT_RATIO = 0.048;
+export const FIT_WIDTH_REARM_RATIO = 0.075;
 
 export const WHEEL_BREAKOUT_DELTA = 32;
 export const WHEEL_BREAKOUT_COOLDOWN_MS = 320;
@@ -41,24 +42,45 @@ export function computeFitWidthScale({
 }
 
 /**
- * Calcola la tolleranza relativa di snap attorno a `fitWidthScale` in modo che
- * corrisponda a un avvicinamento visivo dei bordi pagina ai bordi dello schermo (~12px per lato).
+ * Calcola la tolleranza relativa di snap attorno a `fitWidthScale` calibrata
+ * sui margini visivi dello schermo (~20px complessivi).
  */
 export function computePinchSnapTolerance({ viewportWidth } = {}) {
   if (!Number.isFinite(viewportWidth) || viewportWidth <= 0) {
-    return 0.022;
+    return FIT_WIDTH_SNAP_MAX_RATIO;
   }
   const edgeRatio = (FIT_WIDTH_EDGE_TOLERANCE_PX * 2) / viewportWidth;
   return Math.min(FIT_WIDTH_SNAP_MAX_RATIO, Math.max(FIT_WIDTH_SNAP_MIN_RATIO, edgeRatio));
 }
 
 /**
- * Risolve la scala durante un gesto pinch in modo fluido 1:1 senza zone morte rigide.
- * L'aggancio esatto alla larghezza schermo avviene al rilascio tramite `resolvePinchReleaseSnap`.
+ * Calcola la coordinata `viewport.x` che centra esattamente il foglio sui margini
+ * destro e sinistro dello schermo quando è ancorato a `fitWidthScale`.
+ */
+export function computeFitWidthAlignedX({
+  viewportWidth,
+  pageWidth = PAGE_WIDTH,
+  pageLeftOffset = 0,
+  scale = 1
+} = {}) {
+  if (!Number.isFinite(viewportWidth) || viewportWidth <= 0) return 0;
+  const safeScale = Number.isFinite(scale) && scale > 0 ? scale : 1;
+  const basePageW = Number.isFinite(pageWidth) && pageWidth > 0 ? pageWidth : PAGE_WIDTH;
+  const safeOffset = Number.isFinite(pageLeftOffset) ? pageLeftOffset : 0;
+  const scaledPageW = basePageW * safeScale;
+  return (viewportWidth - scaledPageW) / 2 - safeOffset * safeScale;
+}
+
+/**
+ * Risolve la scala durante un pinch attivo applicando uno snap magnetico fluido
+ * sui margini dello schermo con isteresi di breakout senza salti bruschi.
  */
 export function resolvePinchScaleWithSnap({
   rawScale,
+  prevScale = null,
   fitWidthScale,
+  viewportWidth,
+  anchored = false,
   breakoutLocked = false,
   minScale = 0.25,
   maxScale = 4.0
@@ -74,13 +96,67 @@ export function resolvePinchScaleWithSnap({
     };
   }
 
+  const snapTol = computePinchSnapTolerance({ viewportWidth });
   const relDiff = Math.abs(clampedRaw - fitWidthScale) / fitWidthScale;
+
+  if (anchored) {
+    if (relDiff < FIT_WIDTH_BREAKOUT_RATIO) {
+      return {
+        scale: fitWidthScale,
+        anchored: true,
+        snappedNow: false,
+        brokeOutNow: false,
+        breakoutLocked: false
+      };
+    }
+
+    // Sgancio progressivo a partire da fitWidthScale senza salto istantaneo del 4.8%
+    const sign = clampedRaw >= fitWidthScale ? 1 : -1;
+    const thresholdScale = fitWidthScale * (1 + sign * FIT_WIDTH_BREAKOUT_RATIO);
+    const excessRatio = (thresholdScale > 0) ? (clampedRaw / thresholdScale) : 1;
+    const smoothBroken = _clampScale(fitWidthScale * excessRatio, minScale, maxScale);
+    return {
+      scale: smoothBroken,
+      anchored: false,
+      snappedNow: false,
+      brokeOutNow: true,
+      breakoutLocked: true
+    };
+  }
+
+  if (breakoutLocked) {
+    const unlockedByDistance = relDiff >= FIT_WIDTH_REARM_RATIO;
+    return {
+      scale: clampedRaw,
+      anchored: false,
+      snappedNow: false,
+      brokeOutNow: false,
+      breakoutLocked: !unlockedByDistance
+    };
+  }
+
+  const crossedFit =
+    Number.isFinite(prevScale) &&
+    prevScale > 0 &&
+    ((prevScale < fitWidthScale * (1 - 1e-4) && clampedRaw > fitWidthScale) ||
+     (prevScale > fitWidthScale * (1 + 1e-4) && clampedRaw < fitWidthScale));
+
+  if (relDiff <= snapTol || (crossedFit && relDiff <= snapTol * 1.45)) {
+    return {
+      scale: fitWidthScale,
+      anchored: true,
+      snappedNow: true,
+      brokeOutNow: false,
+      breakoutLocked: false
+    };
+  }
+
   return {
     scale: clampedRaw,
-    anchored: relDiff <= 1e-4,
+    anchored: false,
     snappedNow: false,
     brokeOutNow: false,
-    breakoutLocked
+    breakoutLocked: false
   };
 }
 
@@ -92,6 +168,8 @@ export function resolvePinchReleaseSnap({
   currentScale,
   fitWidthScale,
   viewportWidth,
+  anchored = false,
+  breakoutLocked = false,
   minScale = 0.25,
   maxScale = 4.0
 } = {}) {
@@ -99,9 +177,16 @@ export function resolvePinchReleaseSnap({
   if (!Number.isFinite(fitWidthScale) || fitWidthScale <= 0) {
     return { scale: clamped, anchored: false, snapped: false };
   }
+  if (anchored) {
+    return {
+      scale: fitWidthScale,
+      anchored: true,
+      snapped: Math.abs(clamped - fitWidthScale) / fitWidthScale > 1e-5
+    };
+  }
   const snapTol = computePinchSnapTolerance({ viewportWidth });
   const relDiff = Math.abs(clamped - fitWidthScale) / fitWidthScale;
-  if (relDiff <= snapTol) {
+  if (!breakoutLocked && relDiff <= snapTol * 1.15) {
     return {
       scale: fitWidthScale,
       anchored: true,
@@ -151,7 +236,6 @@ export function resolveWheelScaleWithSnap({
   let nextAccum = idleExpired ? 0 : breakoutAccum;
 
   if (anchored) {
-    // Se si inverte direzione durante il tentativo di breakout, azzera l'accumulo precedente
     if ((nextAccum > 0 && deltaY < 0) || (nextAccum < 0 && deltaY > 0)) {
       nextAccum = 0;
     }
@@ -308,4 +392,3 @@ export function resolveWebkitGestureScale({
   const factor = safeGestureScale / safeAnchorRatio;
   return _clampScale(safeAnchorScale * factor, minScale, maxScale);
 }
-
