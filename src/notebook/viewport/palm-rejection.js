@@ -15,7 +15,7 @@ export const PALM_CONTACT_AREA_IOS = 3900;
 export const PALM_CONTACT_AREA_DEFAULT = 1900;
 
 export const PALM_ELONGATED_MAJOR_IOS = 44;
-export const PALM_ELONGATED_MAJOR_DEFAULT = 32;
+export const PALM_ELONGATED_MAJOR_DEFAULT = 36;
 export const PALM_ELONGATED_ASPECT = 1.75;
 
 export const KNUCKLE_ZONE_SIZE_IOS = 42;
@@ -38,7 +38,9 @@ export const PEN_POS_MEMORY_MS = 1600;
 export const PAN_START_THRESHOLD_PX = 5;
 export const PAN_ZONE_START_THRESHOLD_PX = 10;
 export const PAN_REST_CORNER_DELAY_MS = 65;
-export const PAN_RECENT_PALM_ROLLBACK_MS = 260;
+export const PAN_RECENT_PALM_ROLLBACK_MS = 200;
+export const PAN_ROLLBACK_MAX_DISPLACEMENT_PX = 22;
+export const PAN_ACTIVE_SLIDE_DISP_PX = 10;
 
 export const PINCH_MIN_INITIAL_DIST = 26;
 export const PINCH_MAX_INITIAL_DIST_IOS = 880;
@@ -245,6 +247,115 @@ export function shouldDelayPanCommitInPalmZone({
   return elapsedMs < policy.panRestDelayMs && displacementPx < (policy.panZoneStartThresholdPx + 5);
 }
 
+function _isBroadFlatPalm(contact, isIOS = false) {
+  if (!contact) return false;
+  const w = Number(contact.width) || 0;
+  const h = Number(contact.height) || 0;
+  if (w <= 1 || h <= 1) return false;
+  const policy = resolvePalmRejectionPolicy(isIOS);
+  const minSide = Math.min(w, h);
+  const area = w * h;
+  return w > policy.palmSize || h > policy.palmSize || (minSide >= policy.minAreaSide && area >= policy.palmArea);
+}
+
+/**
+ * Valuta durante il movimento ad 1 dito se il contatto sia un palmo/nocca
+ * da bloccare (con eventuale rollback limitato ai primissimi px) oppure un dito
+ * che sta scorrendo intenzionalmente sulla pagina.
+ */
+export function evaluateActivePanPalmGuard({
+  contact,
+  initWidth = 0,
+  initHeight = 0,
+  displacementPx = 0,
+  elapsedSinceDownMs = 0,
+  panCommitted = false,
+  panElapsedMs = 0,
+  isIOS = false,
+  inRestZone = false,
+  zoneBlocked = false
+} = {}) {
+  const disp = Number.isFinite(displacementPx) ? displacementPx : 0;
+  const downElapsed = Number.isFinite(elapsedSinceDownMs) ? elapsedSinceDownMs : 0;
+  const panElapsed = Number.isFinite(panElapsedMs) ? panElapsedMs : downElapsed;
+
+  if (!panCommitted) {
+    if (zoneBlocked) {
+      return { reject: true, rollback: false, reason: 'palm-zone' };
+    }
+    if (disp >= PAN_ACTIVE_SLIDE_DISP_PX) {
+      if (_isBroadFlatPalm(contact, isIOS)) {
+        return { reject: true, rollback: false, reason: 'palm-contact' };
+      }
+      if (disp < PAN_ROLLBACK_MAX_DISPLACEMENT_PX) {
+        const isGrowth = evaluatePalmAreaGrowth({
+          initWidth,
+          initHeight,
+          currWidth: contact?.width || 0,
+          currHeight: contact?.height || 0,
+          displacementPx: disp,
+          elapsedMs: downElapsed,
+          isIOS,
+          inRestZone: false
+        });
+        if (isGrowth) {
+          return { reject: true, rollback: false, reason: 'palm-growth' };
+        }
+      }
+      return { reject: false, rollback: false, reason: null };
+    }
+    const isGrowth = evaluatePalmAreaGrowth({
+      initWidth,
+      initHeight,
+      currWidth: contact?.width || 0,
+      currHeight: contact?.height || 0,
+      displacementPx: disp,
+      elapsedMs: downElapsed,
+      isIOS,
+      inRestZone
+    });
+    const isPalmNow = isPalmContact(contact, isIOS, { inRestZone });
+    if (isPalmNow || isGrowth) {
+      return {
+        reject: true,
+        rollback: false,
+        reason: isGrowth ? 'palm-growth' : 'palm-contact'
+      };
+    }
+    return { reject: false, rollback: false, reason: null };
+  }
+
+  // Una volta superata la soglia di spostamento o la finestra iniziale di appoggio,
+  // lo scorrimento è intenzionale: non annullare né riportare indietro la pagina.
+  if (disp >= PAN_ROLLBACK_MAX_DISPLACEMENT_PX || panElapsed > PAN_RECENT_PALM_ROLLBACK_MS) {
+    return { reject: false, rollback: false, reason: null };
+  }
+
+  // Tra 5 px e 22 px entro i primi ~200 ms: consenti polpastrelli/pollici inclinati in scorrimento;
+  // annulla con rollback solo un vero palmo ampio o un rapido allargamento stazionario.
+  if (_isBroadFlatPalm(contact, isIOS)) {
+    return { reject: true, rollback: true, reason: 'palm-broad-rollback' };
+  }
+
+  if (disp < PAN_ACTIVE_SLIDE_DISP_PX) {
+    const isGrowth = evaluatePalmAreaGrowth({
+      initWidth,
+      initHeight,
+      currWidth: contact?.width || 0,
+      currHeight: contact?.height || 0,
+      displacementPx: disp,
+      elapsedMs: downElapsed,
+      isIOS,
+      inRestZone
+    });
+    if (isGrowth) {
+      return { reject: true, rollback: true, reason: 'palm-growth-rollback' };
+    }
+  }
+
+  return { reject: false, rollback: false, reason: null };
+}
+
 /**
  * Valuta un contatto singolo rispetto alla zona mano dominante ('right' | 'left'):
  * - Nei primi PEN_PALM_CONE_GRACE_MS dopo la penna blocca tutto il cono d'appoggio.
@@ -298,18 +409,19 @@ export function isTouchInHandedPalmZone({
     now >= lastPenEndTime &&
     (now - lastPenEndTime) < policy.palmConeGraceMs
   ) {
-    return { blocked: true, reason: 'palm-zone-pen', inZone: true };
+    return { blocked: true, reason: 'palm-zone-pen', inZone: true, inPenGrace: true };
   }
 
   if (inZone && isPalmContact({ width, height }, isIOS, { inRestZone: true })) {
     return {
       blocked: true,
       reason: inPenCone ? 'palm-zone-pen' : 'palm-zone-handed',
-      inZone: true
+      inZone: true,
+      inPenGrace: false
     };
   }
 
-  return { blocked: false, reason: null, inZone };
+  return { blocked: false, reason: null, inZone, inPenGrace: false };
 }
 
 /**

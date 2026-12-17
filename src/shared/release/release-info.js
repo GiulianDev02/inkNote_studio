@@ -2,16 +2,22 @@
 // NON modificare manualmente: viene rigenerato ad ogni `npm run build`.
 
 export const RELEASE_INFO = Object.freeze({
-  "version": "0.7.40",
-  "builtAt": "2026-12-17T20:52:29.623Z",
+  "version": "0.7.41",
+  "builtAt": "2026-12-17T21:20:47.137Z",
   "date": "2026-12-17",
   "currentNotes": [
-    "**Scrittura rapida e leggera molto più reattiva e completa su Surface e Windows**: sfiorare rapidamente il foglio con lettere consecutive e brevi come `t` e `l` non taglia più la seconda lettera né perde i tratti iniziali leggeri, mantenendo sempre visibili anche i finali sottili.",
-    "**Chiusura precisa dei tratti veloci e qualità invariata su iPad Pro**: il sollevamento rapido della punta completa il segno fino all'ultimo istante senza falsi ganci, e le protezioni anti-nodi ad alta frequenza su iPad Pro restano intatte."
+    "**Scorrimento a un dito sempre fluido senza ritorni indietro**: risolto il problema per cui lo scorrimento verticale con un dito si avviava e poi veniva riportato al punto di partenza quando il polpastrello o il pollice inclinati allargavano leggermente il contatto sul vetro, mantenendo intatta la protezione contro palmo e nocche appoggiate."
   ],
-  "notesSourceVersion": "0.7.40",
+  "notesSourceVersion": "0.7.41",
   "hasExactChangelog": true,
   "releases": [
+    {
+      "version": "0.7.41",
+      "date": "2026-12-17",
+      "items": [
+        "**Scorrimento a un dito sempre fluido senza ritorni indietro**: risolto il problema per cui lo scorrimento verticale con un dito si avviava e poi veniva riportato al punto di partenza quando il polpastrello o il pollice inclinati allargavano leggermente il contatto sul vetro, mantenendo intatta la protezione contro palmo e nocche appoggiate."
+      ]
+    },
     {
       "version": "0.7.40",
       "date": "2026-12-17",

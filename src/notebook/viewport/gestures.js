@@ -43,12 +43,13 @@ import {
   isPalmContact,
   isTouchInHandedPalmZone,
   isPointInDominantRestCorner,
-  evaluatePalmAreaGrowth,
+  evaluateActivePanPalmGuard,
   shouldDelayPanCommitInPalmZone,
   evaluateTwoFingerPinchPair,
   evaluateThirdTouchDuringPinch,
   shouldCommitPinch,
   PAN_RECENT_PALM_ROLLBACK_MS,
+  PAN_ROLLBACK_MAX_DISPLACEMENT_PX,
   PINCH_MIN_INITIAL_DIST
 } from './palm-rejection.js';
 import {
@@ -997,7 +998,13 @@ export function setupViewportGestures() {
       // Rilassamento dinamico: i 2 puntatori di un pinch già confermato non vengono rigettati
       // per allargamento dei polpastrelli durante lo zoom.
       const protectPinchFingers = _gestureMachine.isPinchCommitted && viewport.activePointers.size === 2;
-      if (!protectPinchFingers) {
+      const dispFromDown = Math.hypot(e.clientX - (ptr.initX ?? e.clientX), e.clientY - (ptr.initY ?? e.clientY));
+      const panElapsedMs = Math.max(0, now - _gestureMachine.panStartTime);
+      const pastPanGuardWindow = !_gestureMachine.isPinchingState &&
+        _gestureMachine.isPanCommitted &&
+        (dispFromDown >= PAN_ROLLBACK_MAX_DISPLACEMENT_PX || panElapsedMs > PAN_RECENT_PALM_ROLLBACK_MS);
+
+      if (!protectPinchFingers && !pastPanGuardWindow) {
         const lastPen = _palmTracker.getLastPenPos();
         const zone = isTouchInHandedPalmZone({
           clientX: e.clientX,
@@ -1014,28 +1021,32 @@ export function setupViewportGestures() {
           pointerCount: viewport.activePointers.size
         });
         const inRestZone = Boolean(zone.inZone || _gestureMachine.startedInRestCorner);
-        const isPalmNow = isPalmContact(e, state.platform.isIOS, { inRestZone });
-        const dispFromDown = Math.hypot(e.clientX - (ptr.initX ?? e.clientX), e.clientY - (ptr.initY ?? e.clientY));
-        const isAreaGrowthPalm = viewport.activePointers.size === 1 && !_gestureMachine.isPanCommitted &&
-          evaluatePalmAreaGrowth({
-            initWidth: ptr.initWidth || 0,
-            initHeight: ptr.initHeight || 0,
-            currWidth: ptr.width || 0,
-            currHeight: ptr.height || 0,
-            displacementPx: dispFromDown,
-            elapsedMs: Math.max(0, now - (ptr.downTime || now)),
-            isIOS: state.platform.isIOS,
-            inRestZone
-          });
-        const canRollbackRecentPan = _gestureMachine.isPanCommitted && !_gestureMachine.isPinchingState &&
-          (now - _gestureMachine.panStartTime) <= PAN_RECENT_PALM_ROLLBACK_MS;
 
-        if ((!_gestureMachine.isPanCommitted && !_gestureMachine.isPinchCommitted) || canRollbackRecentPan) {
-          const rejectPalm = isPalmNow || isAreaGrowthPalm || (!_gestureMachine.isPanCommitted && zone.blocked);
-          if (rejectPalm) {
+        if (_gestureMachine.isPinchingState && !_gestureMachine.isPinchCommitted) {
+          if (isPalmContact(e, state.platform.isIOS, { inRestZone })) {
             _cancelTouchLongPress();
             _palmTracker.blockGesturesUntil(now + policy.palmCooldownMs);
-            _cancelCurrentGesture(canRollbackRecentPan);
+            _cancelCurrentGesture(false);
+            _clearTouchPointers(viewportEl);
+            return;
+          }
+        } else if (!_gestureMachine.isPinchingState) {
+          const guard = evaluateActivePanPalmGuard({
+            contact: e,
+            initWidth: ptr.initWidth || 0,
+            initHeight: ptr.initHeight || 0,
+            displacementPx: dispFromDown,
+            elapsedSinceDownMs: Math.max(0, now - (ptr.downTime || now)),
+            panCommitted: _gestureMachine.isPanCommitted,
+            panElapsedMs,
+            isIOS: state.platform.isIOS,
+            inRestZone,
+            zoneBlocked: Boolean(zone.inPenGrace)
+          });
+          if (guard.reject) {
+            _cancelTouchLongPress();
+            _palmTracker.blockGesturesUntil(now + policy.palmCooldownMs);
+            _cancelCurrentGesture(guard.rollback);
             _clearTouchPointers(viewportEl);
             return;
           }

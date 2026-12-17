@@ -1,5 +1,8 @@
 # InkNote Studio — Changelog
 
+## v0.7.41 — 2026-12-17
+- **Scorrimento a un dito sempre fluido senza ritorni indietro**: risolto il problema per cui lo scorrimento verticale con un dito si avviava e poi veniva riportato al punto di partenza quando il polpastrello o il pollice inclinati allargavano leggermente il contatto sul vetro, mantenendo intatta la protezione contro palmo e nocche appoggiate.
+
 ## v0.7.40 — 2026-12-17
 - **Scrittura rapida e leggera molto più reattiva e completa su Surface e Windows**: sfiorare rapidamente il foglio con lettere consecutive e brevi come `t` e `l` non taglia più la seconda lettera né perde i tratti iniziali leggeri, mantenendo sempre visibili anche i finali sottili.
 - **Chiusura precisa dei tratti veloci e qualità invariata su iPad Pro**: il sollevamento rapido della punta completa il segno fino all'ultimo istante senza falsi ganci, e le protezioni anti-nodi ad alta frequenza su iPad Pro restano intatte.

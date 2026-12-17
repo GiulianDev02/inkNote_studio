@@ -5,6 +5,7 @@ import {
   isPalmContact,
   isTouchInHandedPalmZone,
   evaluatePalmAreaGrowth,
+  evaluateActivePanPalmGuard,
   shouldDelayPanCommitInPalmZone,
   evaluateTwoFingerPinchPair,
   evaluateThirdTouchDuringPinch,
@@ -13,7 +14,9 @@ import {
   PEN_HARDWARE_BOUNCE_GUARD_MS,
   PEN_PALM_CONE_GRACE_MS,
   PEN_HOVER_TIMEOUT_MS,
-  PEN_CANCEL_GESTURE_WINDOW_MS
+  PEN_CANCEL_GESTURE_WINDOW_MS,
+  PAN_RECENT_PALM_ROLLBACK_MS,
+  PAN_ROLLBACK_MAX_DISPLACEMENT_PX
 } from './palm-rejection.js';
 
 test('resolvePalmRejectionPolicy returns single calibrated adaptive policy per platform', () => {
@@ -128,18 +131,17 @@ test('post-pen lift allows immediate fingertip scroll outside palm cone while pr
 test('isTouchInHandedPalmZone raises sensitivity in resting corner without blocking 2-finger pinch', () => {
   const viewportRect = { left: 0, top: 0, width: 1000, height: 800 };
 
-  assert.equal(
-    isTouchInHandedPalmZone({
-      clientX: 820,
-      clientY: 640,
-      width: 34,
-      height: 32,
-      handedness: 'right',
-      viewportRect,
-      pointerCount: 1
-    }).blocked,
-    true
-  );
+  const cornerZone = isTouchInHandedPalmZone({
+    clientX: 820,
+    clientY: 640,
+    width: 34,
+    height: 32,
+    handedness: 'right',
+    viewportRect,
+    pointerCount: 1
+  });
+  assert.equal(cornerZone.blocked, true);
+  assert.equal(cornerZone.inPenGrace, false);
 
   // Stesso contatto medio-sottile a 2 dita con polpastrelli reali -> lasciato valutare a pinch pair
   assert.equal(
@@ -366,4 +368,118 @@ test('evaluateTouchDown allows 2nd touch for pinch/scroll when palmRejection is 
     pointerType: 'touch',
     allowMultiTouchDrawingAbort: true
   }).allow, false);
+});
+
+test('evaluateActivePanPalmGuard prevents 1-finger scroll pullback on sliding/tilted fingertips while still catching palms', () => {
+  // Polpastrello/pollice inclinato che scorre nella zona destra dopo il commit del pan (< 22px):
+  // NON deve mai annullare né riportare indietro lo scorrimento
+  assert.deepEqual(evaluateActivePanPalmGuard({
+    contact: { width: 34, height: 22 },
+    initWidth: 24,
+    initHeight: 22,
+    displacementPx: 12,
+    elapsedSinceDownMs: 65,
+    panCommitted: true,
+    panElapsedMs: 65,
+    isIOS: false,
+    inRestZone: true,
+    zoneBlocked: false
+  }), { reject: false, rollback: false, reason: null });
+
+  // Dito inclinato/ellittico in movimento tra 14 e 21 px -> consentito anche in rest zone
+  assert.deepEqual(evaluateActivePanPalmGuard({
+    contact: { width: 36, height: 19 },
+    initWidth: 24,
+    initHeight: 20,
+    displacementPx: 18,
+    elapsedSinceDownMs: 90,
+    panCommitted: true,
+    panElapsedMs: 90,
+    isIOS: false,
+    inRestZone: true,
+    zoneBlocked: false
+  }), { reject: false, rollback: false, reason: null });
+
+  // Oltre 22 px di scorrimento oppure oltre 200 ms -> mai rollback anche con impronta più larga
+  assert.equal(evaluateActivePanPalmGuard({
+    contact: { width: 58, height: 54 },
+    initWidth: 24,
+    initHeight: 24,
+    displacementPx: PAN_ROLLBACK_MAX_DISPLACEMENT_PX + 2,
+    elapsedSinceDownMs: 120,
+    panCommitted: true,
+    panElapsedMs: 120,
+    isIOS: false,
+    inRestZone: true
+  }).reject, false);
+
+  assert.equal(evaluateActivePanPalmGuard({
+    contact: { width: 58, height: 54 },
+    initWidth: 24,
+    initHeight: 24,
+    displacementPx: 16,
+    elapsedSinceDownMs: PAN_RECENT_PALM_ROLLBACK_MS + 15,
+    panCommitted: true,
+    panElapsedMs: PAN_RECENT_PALM_ROLLBACK_MS + 15,
+    isIOS: false,
+    inRestZone: true
+  }).reject, false);
+
+  // Vero palmo largo appoggiato nei primissimi ms (< 22px, <= 200ms) -> blocco + rollback
+  const broadPalm = evaluateActivePanPalmGuard({
+    contact: { width: 60, height: 56 },
+    initWidth: 24,
+    initHeight: 24,
+    displacementPx: 10,
+    elapsedSinceDownMs: 70,
+    panCommitted: true,
+    panElapsedMs: 70,
+    isIOS: false,
+    inRestZone: true
+  });
+  assert.equal(broadPalm.reject, true);
+  assert.equal(broadPalm.rollback, true);
+
+  // Pre-commit tra 10 e 14 px in rest zone con polpastrello inclinato (34x22) -> non va bloccato prima del commitPan
+  assert.deepEqual(evaluateActivePanPalmGuard({
+    contact: { width: 34, height: 22 },
+    initWidth: 24,
+    initHeight: 22,
+    displacementPx: 12,
+    elapsedSinceDownMs: 16,
+    panCommitted: false,
+    panElapsedMs: 16,
+    isIOS: false,
+    inRestZone: true,
+    zoneBlocked: false
+  }), { reject: false, rollback: false, reason: null });
+
+  // Scatto rapido pre-commit a 40 px con polpastrello allungato (36x20) -> deve poter avviare il pan
+  assert.deepEqual(evaluateActivePanPalmGuard({
+    contact: { width: 36, height: 20 },
+    initWidth: 24,
+    initHeight: 22,
+    displacementPx: 40,
+    elapsedSinceDownMs: 32,
+    panCommitted: false,
+    panElapsedMs: 32,
+    isIOS: false,
+    inRestZone: true,
+    zoneBlocked: false
+  }), { reject: false, rollback: false, reason: null });
+
+  // Nocca che si allarga rapidamente da fermo subito dopo un piccolo micro-spostamento (< 10px) -> blocco + rollback
+  const growthPalm = evaluateActivePanPalmGuard({
+    contact: { width: 38, height: 34 },
+    initWidth: 20,
+    initHeight: 20,
+    displacementPx: 8,
+    elapsedSinceDownMs: 95,
+    panCommitted: true,
+    panElapsedMs: 95,
+    isIOS: false,
+    inRestZone: true
+  });
+  assert.equal(growthPalm.reject, true);
+  assert.equal(growthPalm.rollback, true);
 });
