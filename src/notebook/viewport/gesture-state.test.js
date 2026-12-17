@@ -136,4 +136,35 @@ describe('viewport/gesture-state: pinch focal lock, 2->1 re-anchor deadzone & sc
     assert.equal(gm.scrollAxisLocked, false);
     assert.equal(gm.panStart.x, 300 + SCROLL_AXIS_BREAKOUT_PX + 2);
   });
+
+  it('preserves hadCommittedPinch on 2 -> 1 finger lift in fingerWriting mode without triggering single-finger pan', () => {
+    const gm = createViewportGestureMachine();
+    gm.beginGestureRoot({
+      transform: { x: 0, y: 0, scale: 1 },
+      fitAnchored: false,
+      now: 1000
+    });
+    gm.beginPinch({
+      p0: { x: 100, y: 200 },
+      p1: { x: 280, y: 400 },
+      dist: 268.3,
+      transform: { x: 0, y: 0, scale: 1 }
+    });
+    gm.commitPinch({
+      dist: 320,
+      center: { x: 190, y: 320 },
+      transform: { x: -20, y: -40, scale: 1.25 }
+    });
+    assert.equal(gm.hadCommittedPinch, true);
+
+    gm.finishPinchHoldSingleFinger();
+    assert.equal(gm.mode, 'idle');
+    assert.equal(gm.isPinchingState, false);
+    assert.equal(gm.isPanningState, false);
+    assert.equal(gm.hadCommittedPinch, true);
+
+    gm.reset();
+    assert.equal(gm.hadCommittedPinch, false);
+  });
 });
+

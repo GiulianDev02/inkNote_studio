@@ -169,6 +169,19 @@ export function createViewportGestureMachine() {
     return { enteredReanchor: wasCommitted };
   }
 
+  function finishPinchHoldSingleFinger() {
+    mode = 'idle';
+    scrollDecisionMade = false;
+    scrollAxisLocked = false;
+    startedAtBottom = false;
+    reanchorTime = 0;
+    panStart = { x: 0, y: 0 };
+    panStartTransform = { x: 0, y: 0 };
+    pinchStartDist = 0;
+    pinchStartCenter = { x: 0, y: 0 };
+    pinchStartTransform = { x: 0, y: 0, scale: 1 };
+  }
+
   function evaluateReanchorMove({ x, y, transform, deadzonePx = PINCH_REANCHOR_DEADZONE_PX }) {
     if (mode !== 'reanchoring') {
       return { committed: mode === 'panning', insideDeadzone: false };
@@ -246,6 +259,7 @@ export function createViewportGestureMachine() {
     commitPinch,
     reanchorPinch,
     transitionPinchToSingleFinger,
+    finishPinchHoldSingleFinger,
     evaluateReanchorMove,
     lockScrollVerticalAxis,
     maybeBreakoutHorizontalScroll,
@@ -255,6 +269,7 @@ export function createViewportGestureMachine() {
     get mode() { return mode; },
     get isPanCommitted() { return mode === 'panning'; },
     get isPinchCommitted() { return mode === 'pinching'; },
+    get hadCommittedPinch() { return hadCommittedPinch; },
     get isReanchoring() { return mode === 'reanchoring'; },
     get isPanningState() { return mode === 'pan-pending' || mode === 'panning' || mode === 'reanchoring'; },
     get isPinchingState() { return mode === 'pinch-pending' || mode === 'pinching'; },

@@ -480,3 +480,57 @@ test('evaluateThirdTouchDuringPinch drops stray palm 3rd contact without cancell
   }).action, 'cancel-gesture');
 });
 
+test('evaluateTouchDown allows 2nd touch for pinch/scroll when palmRejection is disabled and 1st touch is drawing, while keeping pen lock', () => {
+  const tracker = createPalmRejectionTracker({ isIOS: false });
+
+  // Blocked if palmRejection is enabled (pen/mouse drawing)
+  assert.equal(tracker.evaluateTouchDown({ width: 20, height: 20 }, {
+    now: 1000,
+    palmRejection: true,
+    isDrawing: true,
+    pointerCount: 2,
+    pointerType: 'touch',
+    allowMultiTouchDrawingAbort: true
+  }).allow, false);
+
+  // Blocked if only 1st touch is arriving or abort flag is false (e.g., mouse is drawing)
+  assert.equal(tracker.evaluateTouchDown({ width: 20, height: 20 }, {
+    now: 1000,
+    palmRejection: false,
+    isDrawing: true,
+    pointerCount: 1,
+    pointerType: 'touch',
+    allowMultiTouchDrawingAbort: true
+  }).allow, false);
+  assert.equal(tracker.evaluateTouchDown({ width: 20, height: 20 }, {
+    now: 1000,
+    palmRejection: false,
+    isDrawing: true,
+    pointerCount: 2,
+    pointerType: 'touch',
+    allowMultiTouchDrawingAbort: false
+  }).allow, false);
+
+  // Allowed when palmRejection=false, pointerCount>=2, and touch stroke initiated drawing
+  assert.equal(tracker.evaluateTouchDown({ width: 20, height: 20 }, {
+    now: 1000,
+    palmRejection: false,
+    isDrawing: true,
+    pointerCount: 2,
+    pointerType: 'touch',
+    allowMultiTouchDrawingAbort: true
+  }).allow, true);
+
+  // If a real stylus is down or hovering, even 2nd touch with palmRejection=false is STILL blocked
+  tracker.onPenDown(1050, { x: 200, y: 200 });
+  assert.equal(tracker.evaluateTouchDown({ width: 20, height: 20 }, {
+    now: 1060,
+    palmRejection: false,
+    isDrawing: true,
+    pointerCount: 2,
+    pointerType: 'touch',
+    allowMultiTouchDrawingAbort: true
+  }).allow, false);
+});
+
+

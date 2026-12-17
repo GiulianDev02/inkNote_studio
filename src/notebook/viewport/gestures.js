@@ -54,6 +54,13 @@ import {
   createViewportGestureMachine,
   computePinchMidpoint
 } from './gesture-state.js';
+import {
+  FINGER_WRITING_PINCH_MIN_INITIAL_DIST,
+  canAbortTouchDrawingForPinch,
+  shouldPreserveTouchMoveDuringDrawing,
+  shouldPruneOrphanFingerWritingPointer,
+  shouldEnforcePinchMaxInitialDist
+} from './finger-writing-gestures.js';
 
 // ============================================================
 // COSTANTI — SCROLL AXIS LOCK
@@ -731,6 +738,15 @@ export function setupViewportGestures() {
       return;
     }
 
+    const allowMultiTouchDrawingAbort = canAbortTouchDrawingForPinch({
+      fingerWriting: state.fingerWriting,
+      pointerType: e.pointerType,
+      pointerCount: nextPointerCount,
+      activePointers: viewport.activePointers,
+      penEraserActive: state._penEraserActive,
+      penBlockingTouches: _palmTracker.isPenBlockingTouches(now, policy.level)
+    });
+
     const touchEval = _palmTracker.evaluateTouchDown(e, {
       now,
       palmRejection: state.palmRejection,
@@ -740,7 +756,8 @@ export function setupViewportGestures() {
       hasSeenPen,
       viewportRect: vpRect,
       pointerCount: nextPointerCount,
-      pointerType: e.pointerType
+      pointerType: e.pointerType,
+      allowMultiTouchDrawingAbort
     });
     if (!touchEval.allow) {
       if (viewport.activePointers.size === 1 && _gestureMachine.isPanningState && !_gestureMachine.isPanCommitted &&
@@ -756,7 +773,13 @@ export function setupViewportGestures() {
 
     if (!state.isDrawing && !viewport.isPanning && !viewport.isPinching && viewport.activePointers.size > 0) {
       for (const [id, ptr] of viewport.activePointers) {
-        if (ptr.fingerWriting && !isPenPointerType(ptr.pointerType)) {
+        if (shouldPruneOrphanFingerWritingPointer({
+          ptrId: id,
+          ptr,
+          eventPointerId: e.pointerId,
+          isPrimary: Boolean(e.isPrimary),
+          now
+        })) {
           viewport.activePointers.delete(id);
         }
       }
@@ -773,6 +796,7 @@ export function setupViewportGestures() {
       initWidth: e.width || 0,
       initHeight: e.height || 0,
       downTime: now,
+      lastActivityTime: now,
       pointerType: e.pointerType,
       fingerWriting: !!state.fingerWriting
     });
@@ -859,11 +883,17 @@ export function setupViewportGestures() {
       _cancelTouchLongPress();
       if (!_readTwoPointers()) return;
       const initDist = Math.hypot(_tmpP1.x - _tmpP0.x, _tmpP1.y - _tmpP0.y);
+      const minInitialDist = state.palmRejection
+        ? PINCH_MIN_INITIAL_DIST
+        : FINGER_WRITING_PINCH_MIN_INITIAL_DIST;
+      const exceedsMaxInitialDist = shouldEnforcePinchMaxInitialDist({
+        palmRejection: state.palmRejection
+      }) && initDist > policy.pinchMaxInitialDist;
 
-      if (initDist < PINCH_MIN_INITIAL_DIST || initDist > policy.pinchMaxInitialDist) {
+      if (initDist < minInitialDist || exceedsMaxInitialDist) {
         viewport.activePointers.delete(e.pointerId);
         try { viewportEl.releasePointerCapture(e.pointerId); } catch {}
-        if (initDist > policy.pinchMaxInitialDist && isPalmContact(e, state.platform.isIOS, policy.level) && !_gestureMachine.isPanCommitted) {
+        if (exceedsMaxInitialDist && isPalmContact(e, state.platform.isIOS, policy.level) && !_gestureMachine.isPanCommitted) {
           _palmTracker.blockGesturesUntil(now + policy.palmCooldownMs);
           _cancelCurrentGesture(false);
           _clearTouchPointers(viewportEl);
@@ -883,7 +913,9 @@ export function setupViewportGestures() {
       });
       _syncViewportGestureFields();
 
-      try { viewportEl.setPointerCapture(e.pointerId); } catch {}
+      for (const id of viewport.activePointers.keys()) {
+        try { viewportEl.setPointerCapture(id); } catch {}
+      }
       return;
     }
   };
@@ -895,7 +927,31 @@ export function setupViewportGestures() {
     if (_isPenEvent(e)) return;
     const now = performance.now();
     const policy = _getPalmPolicy();
-    if (state.isDrawing || _palmTracker.isPenBlockingTouches(now, policy.level)) {
+    const penBlockingTouches = _palmTracker.isPenBlockingTouches(now, policy.level);
+    if (penBlockingTouches) {
+      _cancelMomentum();
+      _rollbackOnPenArrival(now);
+      _clearTouchPointers(viewportEl);
+      return;
+    }
+    if (state.isDrawing) {
+      if (shouldPreserveTouchMoveDuringDrawing({
+        fingerWriting: state.fingerWriting,
+        pointerType: e.pointerType,
+        isDrawing: state.isDrawing,
+        penEraserActive: state._penEraserActive,
+        penBlockingTouches
+      })) {
+        const activePtr = viewport.activePointers.get(e.pointerId);
+        if (activePtr) {
+          activePtr.x = e.clientX;
+          activePtr.y = e.clientY;
+          activePtr.width = e.width || activePtr.width;
+          activePtr.height = e.height || activePtr.height;
+          activePtr.lastActivityTime = now;
+        }
+        return;
+      }
       _cancelMomentum();
       _rollbackOnPenArrival(now);
       _clearTouchPointers(viewportEl);
@@ -910,6 +966,7 @@ export function setupViewportGestures() {
     ptr.y = e.clientY;
     ptr.width = e.width || ptr.width;
     ptr.height = e.height || ptr.height;
+    ptr.lastActivityTime = now;
 
     if (state.palmRejection && e.pointerType === 'touch') {
       if (policy.isPenOnly) {
@@ -1268,7 +1325,11 @@ export function setupViewportGestures() {
           }
         }
       } else {
-        _gestureMachine.reset();
+        const remaining = viewport.activePointers.values().next().value;
+        if (remaining) {
+          remaining.lastActivityTime = now;
+        }
+        _gestureMachine.finishPinchHoldSingleFinger();
         _syncViewportGestureFields();
         if (wasPinchCommitted) {
           scheduleResolutionRefresh({ immediate: true });

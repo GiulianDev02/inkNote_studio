@@ -1,5 +1,9 @@
 # InkNote Studio — Changelog
 
+## v0.7.38 — 2026-12-17
+- **Pinch-to-zoom e scorrimento a due dita sempre attivi anche con la scrittura con dito**: su smartphone e tablet, quando è attiva la scrittura con il dito, appoggiando due dita sul foglio lo zoom e lo scorrimento in ogni direzione rispondono subito in modo fluido, annullando l'eventuale punto iniziale senza lasciare segni sullo schermo e permettendo di continuare a ingrandire o spostare la pagina con più gesti consecutivi.
+- **Protezione invariata quando usi lo stilo**: se la penna è appoggiata o vicina allo schermo, i tocchi accidentali della mano continuano a restare bloccati.
+
 ## v0.7.37 — 2026-12-17
 - **Tratti perfettamente uniformi e senza ripiegamenti interni su iPad Pro con Apple Pencil**: risolto in tutti gli strumenti (Penna, Stilografica e Matita) il difetto per cui alcune curve strette mostravano sottili sovrapposizioni interne più scure o più chiare e variazioni irregolari di spessore anche con i filtri attivi.
 - **Curve spesse e giunzioni sempre omogenee senza nodi nascosti**: migliorata la continuità lungo l'intera lunghezza del tratto, mantenendo la grafite della matita uniforme su tutti gli strati, la larghezza della stilografica più stabile e la resa rapida e reattiva invariata su Surface e Android.

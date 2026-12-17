@@ -496,11 +496,17 @@ export function createPalmRejectionTracker({ isIOS = false } = {}) {
     hasSeenPen = false,
     viewportRect = null,
     pointerCount = 1,
-    pointerType = contact?.pointerType || 'touch'
+    pointerType = contact?.pointerType || 'touch',
+    allowMultiTouchDrawingAbort = false
   }) {
     const policy = resolvePalmRejectionPolicy(level, isIOS);
 
-    if (isDrawing || isPenBlockingTouches(now, policy.level)) {
+    const allowMultiTouchAbort =
+      Boolean(allowMultiTouchDrawingAbort) &&
+      !palmRejection &&
+      pointerType === 'touch' &&
+      pointerCount >= 2;
+    if (isPenBlockingTouches(now, policy.level) || (isDrawing && !allowMultiTouchAbort)) {
       return { allow: false, reason: 'pen-active' };
     }
 
