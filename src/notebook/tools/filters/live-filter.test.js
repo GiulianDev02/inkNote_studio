@@ -404,5 +404,45 @@ describe('tools/filters: Stage 3 pure live filter (zero lookahead) & Stage 4 pos
       { stabilization: 0.30, scale: 1.0, physicalDensityRatio: 1.38, pipelineConfig: cfgSpatialOff }
     );
     assert.ok(rawFold && rawFold.x === 104.1, 'enableLiveSpatialFilter=false must leave fold sample 1:1');
+
+    // Also blocks ~125-deg obtuse-diagonal micro-foldback (dot ~ -0.57) <= 1.55 * effUnit on iOS,
+    // while keeping 60Hz standard desktop untouched.
+    const angledPts = [{ ...p0 }];
+    const angledPipe = createLiveFilter({
+      initialPoint: p0,
+      platform: 'ios',
+      caps: iosCaps,
+      physicalDensityRatio: 1.38,
+      committedPoints: angledPts
+    });
+    const ap1 = angledPipe.ingestSample(
+      { x: 106.0, y: 100.0, pressure: 0.5, tiltX: 0, tiltY: 0, pointerType: 'pen', timeStamp: 1004.17 },
+      { stabilization: 0.30, scale: 1.0, physicalDensityRatio: 1.38, pipelineConfig: cfgOnlySpatial }
+    );
+    angledPts.push(ap1);
+    const angledFoldOut = angledPipe.ingestSample(
+      { x: ap1.x - 1.15, y: ap1.y + 1.55, pressure: 0.5, tiltX: 0, tiltY: 0, pointerType: 'pen', timeStamp: 1008.34 },
+      { stabilization: 0.30, scale: 1.0, physicalDensityRatio: 1.38, pipelineConfig: cfgOnlySpatial }
+    );
+    assert.equal(angledFoldOut, null, 'iOS Stage 3 must drop ~125-deg micro-rebound within 1.55*effUnit');
+
+    const deskPts = [{ ...p0 }];
+    const deskPipe = createLiveFilter({
+      initialPoint: p0,
+      platform: 'desktop',
+      caps: { refreshTier: 'standard', pointerMedianDtMs: 16.67 },
+      physicalDensityRatio: 1.0,
+      committedPoints: deskPts
+    });
+    const dp1 = deskPipe.ingestSample(
+      { x: 106.0, y: 100.0, pressure: 0.5, tiltX: 0, tiltY: 0, pointerType: 'pen', timeStamp: 1016.67 },
+      { stabilization: 0.30, scale: 1.0, physicalDensityRatio: 1.0, pipelineConfig: cfgOnlySpatial }
+    );
+    deskPts.push(dp1);
+    const deskTurn = deskPipe.ingestSample(
+      { x: dp1.x - 1.15, y: dp1.y + 1.55, pressure: 0.5, tiltX: 0, tiltY: 0, pointerType: 'pen', timeStamp: 1033.34 },
+      { stabilization: 0.30, scale: 1.0, physicalDensityRatio: 1.0, pipelineConfig: cfgOnlySpatial }
+    );
+    assert.ok(deskTurn, '60Hz desktop corner must remain intact');
   });
 });

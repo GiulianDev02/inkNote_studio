@@ -324,11 +324,12 @@ export function createLiveFilter({
         const geomDiv = filterDecouple ? filterScale : 1.0;
         const effUnit = relPhys / geomDiv;
         const maxFoldPx = (platform === 'ios' ? 2.4 : 2.15) * effUnit;
-        if (l1 > 1e-4 && l2 > 1e-4 && l2 <= maxFoldPx && l2 <= l1 * 1.15) {
+        const maxFoldRatio = Math.max(l1 * 1.35, 1.55 * effUnit);
+        if (l1 > 1e-4 && l2 > 1e-4 && l2 <= maxFoldPx && l2 <= maxFoldRatio) {
           const dot = (l1x * l2x + l1y * l2y) / (l1 * l2);
-          if (dot < -0.78) {
+          if (dot < -0.45) {
             const foldDist = Math.hypot(outX - prevCommitted.x, outY - prevCommitted.y);
-            if (foldDist <= Math.max(l1, 1.35 * effUnit)) {
+            if (foldDist <= Math.max(l1, 1.55 * effUnit)) {
               return null;
             }
           }

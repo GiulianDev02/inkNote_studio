@@ -10,7 +10,7 @@
  * `[0 .. count-1]` senza alcuna giunzione interna.
  */
 
-const MIN_REVERSAL_DOT = -0.15; // > ~98.6 deg
+const MIN_REVERSAL_DOT = -0.35; // > ~110.5 deg
 
 /**
  * Restituisce un array di intervalli `{ start, end, roundStart, roundEnd }`
@@ -83,7 +83,7 @@ export function computeCumulativeOverlapPasses(count, getX, getY, getHalfWidth) 
     if (dLen >= dirStepMin) {
       const ux = ddx / dLen;
       const uy = ddy / dLen;
-      if (hasDir && arcInPass >= Math.max(3.0, hw * 0.85)) {
+      if (hasDir && arcInPass >= Math.max(4.0, hw * 1.4)) {
         const dot = prevUx * ux + prevUy * uy;
         if (dot < MIN_REVERSAL_DOT && dirAnchorIdx > passStart) {
           passes.push({

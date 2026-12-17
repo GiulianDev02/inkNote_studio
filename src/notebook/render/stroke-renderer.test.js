@@ -1615,6 +1615,213 @@ describe('dynamic exit taper on fountain pen strokes', () => {
     assert.ok(closeCount >= 3, `expected >= 3 compact subpaths for long spine, got ${closeCount}`);
     assert.equal(moveCount, closeCount, 'each subpath must have one moveTo and one closePath');
   });
+
+  it('keeps chunked thick curved 240Hz ribbons (>60 nodes) and all pencil graphite layers free of internal knots while preserving cursive counters', () => {
+    const countPolyHits = (poly) => {
+      const m = poly.length;
+      let hits = 0;
+      for (let i = 0; i < m; i++) {
+        const ax = poly[i].x, ay = poly[i].y;
+        const bx = poly[(i + 1) % m].x, by = poly[(i + 1) % m].y;
+        if (Math.hypot(bx - ax, by - ay) < 1e-3) continue;
+        for (let j = i + 2; j < m; j++) {
+          if (i === 0 && j === m - 1) continue;
+          const cx = poly[j].x, cy = poly[j].y;
+          const dx = poly[(j + 1) % m].x, dy = poly[(j + 1) % m].y;
+          if (Math.hypot(dx - cx, dy - cy) < 1e-3) continue;
+          const abx = bx - ax, aby = by - ay, cdx = dx - cx, cdy = dy - cy;
+          const den = abx * cdy - aby * cdx;
+          if (Math.abs(den) <= 1e-9) continue;
+          const acx = cx - ax, acy = cy - ay;
+          const u = (acx * cdy - acy * cdx) / den;
+          const v = (acx * aby - acy * abx) / den;
+          if (u > 1e-4 && u < 1 - 1e-4 && v > 1e-4 && v < 1 - 1e-4) hits++;
+        }
+      }
+      return hits;
+    };
+
+    const recordPolys = () => {
+      const polys = [];
+      const arcs = [];
+      let active = null;
+      let rects = 0;
+      let begins = 0;
+      let fills = 0;
+      const ctx = {
+        globalCompositeOperation: 'source-over',
+        globalAlpha: 1,
+        fillStyle: '#000',
+        strokeStyle: '#000',
+        save() {},
+        restore() {},
+        setTransform() {},
+        beginPath() { begins++; active = null; rects = 0; },
+        moveTo(x, y) {
+          if (active && active.length >= 4) polys.push(active);
+          active = [{ x, y }];
+        },
+        lineTo(x, y) { active?.push({ x, y }); },
+        arc(x, y, r, sa, ea) { arcs.push({ x, y, r, sa, ea }); },
+        rect() { rects++; },
+        closePath() {
+          if (active && active.length >= 4) polys.push(active);
+          active = null;
+        },
+        fill() {
+          fills++;
+          if (rects === 0 && active && active.length >= 4) polys.push(active);
+          active = null;
+        }
+      };
+      return { ctx, polys, arcs, stats: () => ({ begins, fills }) };
+    };
+
+    // 1. Thick curved 240Hz S-curve (>60 nodes, tight bend R=3.5 < halfWidth=6.5) on ink-ribbon
+    const sCurve = [];
+    const sWidths = [];
+    for (let i = 0; i <= 72; i++) {
+      const t = i / 72;
+      const ang = t * Math.PI * 2.2;
+      sCurve.push({
+        x: 100 + t * 44 + Math.sin(ang) * 4.5,
+        y: 120 + Math.cos(ang * 1.4) * 5.0
+      });
+      sWidths.push(13);
+    }
+    const ribbonRec = recordPolys();
+    fillContinuousInkRibbon(ribbonRec.ctx, sCurve, sWidths, 0.35, 'ios', 0.30, { refreshTier: 'promotion', pointerMedianDtMs: 4.17 });
+    assert.equal(ribbonRec.stats().begins, 1);
+    assert.equal(ribbonRec.stats().fills, 1);
+    assert.ok(ribbonRec.polys.length >= 2, 'chunked long curve should emit multiple non-crossing chunks');
+    // Smooth curve must not emit sharpCaps circles, and intermediate chunks do not emit outer endcaps
+    assert.equal(ribbonRec.arcs.length, 0, `smooth chunked S-curve must not emit sharpCaps arcs (got ${ribbonRec.arcs.length})`);
+    for (const poly of ribbonRec.polys) {
+      assert.equal(countPolyHits(poly), 0, 'chunked thick S-curve ribbon must have 0 internal self-intersections');
+    }
+
+    // 2. Thick curved pencil stroke across skirt/body/core pressure layers
+    const pencilPts = [];
+    for (let i = 0; i <= 48; i++) {
+      const t = i / 48;
+      pencilPts.push({
+        x: 80 + t * 38 + Math.sin(t * Math.PI * 2.5) * 4.2,
+        y: 140 + Math.cos(t * Math.PI * 2.2) * 4.2,
+        pressure: 0.25 + 0.65 * Math.sin(t * Math.PI),
+        tiltX: 2,
+        tiltY: 1,
+        pointerType: 'pen'
+      });
+    }
+    const pRec = recordPolys();
+    renderFullStroke(pRec.ctx, {
+      tool: 'pencil',
+      color: '#1e293b',
+      size: 10,
+      opacity: 1,
+      style: 'solid',
+      smoothing: 0,
+      points: pencilPts
+    }, false, null, {
+      platformFamily: 'ios',
+      caps: { refreshTier: 'promotion', pointerMedianDtMs: 4.17 },
+      physicalDensityRatio: 1.38,
+      enablePostSmoothing: false
+    });
+    assert.ok(pRec.polys.length >= 3, 'multi-layer pencil should emit multiple contour layers');
+    for (const poly of pRec.polys) {
+      assert.equal(countPolyHits(poly), 0, 'every pencil graphite layer must have 0 internal self-intersections');
+    }
+
+    // 3. Cursive loop "o" (diameter 18px): open 330-deg C-arc has 0 self-intersections, and full 360-deg loop preserves an unbroken hollow inner counter
+    const cArcPts = [];
+    for (let i = 0; i <= 32; i++) {
+      const a = (i / 32) * Math.PI * 1.82;
+      cArcPts.push({
+        x: 200 + Math.cos(a) * 9,
+        y: 200 + Math.sin(a) * 9,
+        pressure: 0.65,
+        tiltX: 0,
+        tiltY: 0,
+        pointerType: 'pen'
+      });
+    }
+    const cGeom = buildContinuousInkRibbonGeometry(cArcPts, new Float32Array(cArcPts.length).fill(5), 0.35, 'ios', 0.30);
+    assert.equal(countPolyHits(cGeom.outline), 0, '330-degree tight loop must have 0 self-intersections');
+    let minRadiusFromCenter = Infinity;
+    for (const pt of cGeom.outline) {
+      const d = Math.hypot(pt.x - 200, pt.y - 200);
+      if (d < minRadiusFromCenter) minRadiusFromCenter = d;
+    }
+    assert.ok(minRadiusFromCenter >= 4.5, `cursive 'o' inner counter must stay open on ribbon (minR=${minRadiusFromCenter})`);
+
+    const fullLoopPts = [];
+    for (let i = 0; i <= 36; i++) {
+      const a = (i / 36) * Math.PI * 2;
+      fullLoopPts.push({
+        x: 200 + Math.cos(a) * 9,
+        y: 200 + Math.sin(a) * 9,
+        pressure: 0.65,
+        tiltX: 0,
+        tiltY: 0,
+        pointerType: 'pen'
+      });
+    }
+    const oPencilRec = recordPolys();
+    renderFullStroke(oPencilRec.ctx, {
+      tool: 'pencil',
+      color: '#1e293b',
+      size: 5,
+      opacity: 1,
+      style: 'solid',
+      smoothing: 0,
+      points: fullLoopPts
+    }, false, null, {
+      platformFamily: 'ios',
+      caps: { refreshTier: 'promotion', pointerMedianDtMs: 4.17 },
+      physicalDensityRatio: 1.38,
+      enablePostSmoothing: false
+    });
+    let minPencilInnerR = Infinity;
+    for (const poly of oPencilRec.polys) {
+      for (const pt of poly) {
+        const d = Math.hypot(pt.x - 200, pt.y - 200);
+        if (d < minPencilInnerR) minPencilInnerR = d;
+      }
+    }
+    assert.ok(minPencilInnerR >= 4.5, `cursive 'o' inner counter must stay open on pencil (minR=${minPencilInnerR})`);
+  });
+
+  it('stabilizes fountain pen nib width across dense 240Hz curved points via extended tangent span', () => {
+    const denseCurve = [];
+    for (let i = 0; i <= 40; i++) {
+      const a = (i / 40) * Math.PI;
+      // ~0.6px chord spacing + tiny perpendicular quantization wiggle
+      denseCurve.push({
+        x: 100 + Math.cos(a) * 9 + ((i % 2 === 0) ? 0.12 : -0.12),
+        y: 120 + Math.sin(a) * 9 + ((i % 2 === 1) ? 0.12 : -0.12),
+        pressure: 0.58,
+        tiltX: 0,
+        tiltY: 0,
+        speed: 1.5,
+        pointerType: 'pen'
+      });
+    }
+    const res = computeFullStrokePointsAndWidths({
+      tool: 'pen',
+      size: 6,
+      smoothing: 0,
+      captureScale: 1.0,
+      points: denseCurve
+    }, 'ios', 0, { enablePostSmoothing: false, physicalDensityRatio: 1.38 });
+
+    let maxStepDelta = 0;
+    for (let i = 5; i < res.widths.length - 6; i++) {
+      const d = Math.abs(res.widths[i] - res.widths[i - 1]);
+      if (d > maxStepDelta) maxStepDelta = d;
+    }
+    assert.ok(maxStepDelta < 0.35, `fountain pen dense 240Hz width step delta should stay smooth (got ${maxStepDelta})`);
+  });
 });
 
 

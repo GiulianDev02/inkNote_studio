@@ -138,8 +138,10 @@ let _segSmTy = new Float64Array(_segCap);
 let _contourCap = 3072;
 let _leftX = new Float64Array(_contourCap);
 let _leftY = new Float64Array(_contourCap);
+let _leftOwner = new Int32Array(_contourCap);
 let _rightX = new Float64Array(_contourCap);
 let _rightY = new Float64Array(_contourCap);
+let _rightOwner = new Int32Array(_contourCap);
 let _closedCap = 6400;
 let _closedX = new Float64Array(_closedCap);
 let _closedY = new Float64Array(_closedCap);
@@ -163,7 +165,6 @@ let _allSharpR = new Float64Array(_allSharpCap);
 
 const SPINE_RENDER_CHUNK_MAX = 48;
 const SPINE_RENDER_CHUNK_STEP = 32;
-const SPINE_RENDER_CHUNK_OVERLAP = 3;
 
 const _ribbonRes = {
   isDot: false,
@@ -250,8 +251,10 @@ function _ensureContourCap(minContourCap, minSharpCap) {
     while (nextCap < minContourCap) nextCap *= 2;
     _leftX = new Float64Array(nextCap);
     _leftY = new Float64Array(nextCap);
+    _leftOwner = new Int32Array(nextCap);
     _rightX = new Float64Array(nextCap);
     _rightY = new Float64Array(nextCap);
+    _rightOwner = new Int32Array(nextCap);
     _contourCap = nextCap;
   }
   const minClosedCap = minContourCap * 2 + CAP_STEPS * 2 + 8;
@@ -294,13 +297,15 @@ function _trimLocalContourLoops(
   maxLoopSpan,
   maxMinorSpan = maxLoopSpan,
   maxMajorSpan = maxLoopSpan,
-  maxLoopArc = Infinity
+  maxLoopArc = Infinity,
+  owners = null
 ) {
   if (len < 4) return len;
   let outLen = 2;
   for (let k = 2; k < len; k++) {
     const px = xs[k];
     const py = ys[k];
+    const ownerK = owners ? owners[k] : 0;
     const isLast = k === len - 1;
     const cx = xs[outLen - 1];
     const cy = ys[outLen - 1];
@@ -315,7 +320,7 @@ function _trimLocalContourLoops(
       guard++;
       const curX = xs[outLen - 1];
       const curY = ys[outLen - 1];
-      const minJ = Math.max(0, outLen - 160);
+      const minJ = Math.max(0, outLen - 240);
       const maxSegX = curX > px ? curX : px;
       const minSegX = curX < px ? curX : px;
       const maxSegY = curY > py ? curY : py;
@@ -377,6 +382,10 @@ function _trimLocalContourLoops(
         if (maxDim <= maxLoopSpan || (minDim <= maxMinorSpan && maxDim <= maxMajorSpan)) {
           xs[j + 1] = ix;
           ys[j + 1] = iy;
+          if (owners) {
+            const cutOwner = owners[outLen - 1];
+            if (cutOwner > owners[j + 1]) owners[j + 1] = cutOwner;
+          }
           outLen = j + 2;
           trimmed = true;
           break;
@@ -390,11 +399,13 @@ function _trimLocalContourLoops(
       if ((px - lx) * (px - lx) + (py - ly) * (py - ly) < 1e-6) {
         xs[outLen - 1] = px;
         ys[outLen - 1] = py;
+        if (owners && ownerK > owners[outLen - 1]) owners[outLen - 1] = ownerK;
         continue;
       }
     }
     xs[outLen] = px;
     ys[outLen] = py;
+    if (owners) owners[outLen] = ownerK;
     outLen++;
   }
   return outLen;
@@ -423,14 +434,31 @@ function _sanitizeSpineMicroBacktracks(m, maxNeedlePx = 1.55) {
       const maxLeg = abLen > bcLen ? abLen : bcLen;
       const dotProd = abx * bcx + aby * bcy;
       if (abLen <= maxNeedlePx && bcLen <= maxNeedlePx) {
-        if (abLen < 1e-4 || bcLen < 1e-4 || dotProd < -0.35 * abLen * bcLen) {
+        if (abLen < 1e-4 || bcLen < 1e-4 || dotProd < -0.30 * abLen * bcLen) {
           removed++;
           continue;
         }
       } else if (minLeg <= maxNeedlePx && maxLeg <= maxNeedlePx * 3.4) {
-        if (minLeg < 1e-4 || dotProd < -0.45 * abLen * bcLen) {
+        if (minLeg < 1e-4 || dotProd < -0.40 * abLen * bcLen) {
           removed++;
           continue;
+        }
+      }
+      // Collapsa micro zig-zag S-fold a 2 vertici (A->B->C->D) rimasti dopo suddivisione spline
+      if (i + 2 < currLen && abLen <= maxNeedlePx * 1.4 && bcLen <= maxNeedlePx * 1.4) {
+        const dx = _spineX[i + 2];
+        const dy = _spineY[i + 2];
+        const cdx = dx - cx;
+        const cdy = dy - cy;
+        const cdLen = fastHypot(cdx, cdy);
+        if (cdLen > 1e-4 && cdLen <= maxNeedlePx * 1.8) {
+          const arcSum = abLen + bcLen + cdLen;
+          const netLen = fastHypot(dx - ax, dy - ay);
+          if (netLen < arcSum * 0.55 && dotProd < 0.20 * abLen * bcLen && (bcx * cdx + bcy * cdy) < 0.20 * bcLen * cdLen) {
+            removed += 2;
+            i++;
+            continue;
+          }
         }
       }
       if (writeIdx !== i) {
@@ -576,6 +604,37 @@ function _buildOutlineFromSpine(m, tangentSmoothMaxPx = 3.5, ribbonCfg = null) {
       _segTx[i] = _segSmTx[i];
       _segTy[i] = _segSmTy[i];
     }
+
+    // Secondo passaggio ultra-morbido solo sui micro-segmenti quasi collineari (angolo <= 28deg)
+    // per eliminare micro-ondulazioni residue delle tangenti prima dell'offset.
+    if (segCount >= 4) {
+      _segSmTx[0] = _segTx[0];
+      _segSmTy[0] = _segTy[0];
+      _segSmTx[segCount - 1] = _segTx[segCount - 1];
+      _segSmTy[segCount - 1] = _segTy[segCount - 1];
+      for (let i = 1; i < segCount - 1; i++) {
+        const tx = _segTx[i];
+        const ty = _segTy[i];
+        const prevDot = _segTx[i - 1] * tx + _segTy[i - 1] * ty;
+        const nextDot = tx * _segTx[i + 1] + ty * _segTy[i + 1];
+        if (_segLen[i] < tangentSmoothMaxPx && _segLen[i - 1] < tangentSmoothMaxPx && prevDot > 0.88 && nextDot > 0.88) {
+          const sx = _segTx[i - 1] * 0.22 + tx * 0.56 + _segTx[i + 1] * 0.22;
+          const sy = _segTy[i - 1] * 0.22 + ty * 0.56 + _segTy[i + 1] * 0.22;
+          const sl = fastHypot(sx, sy);
+          if (sl > 1e-4) {
+            _segSmTx[i] = sx / sl;
+            _segSmTy[i] = sy / sl;
+            continue;
+          }
+        }
+        _segSmTx[i] = tx;
+        _segSmTy[i] = ty;
+      }
+      for (let i = 1; i < segCount - 1; i++) {
+        _segTx[i] = _segSmTx[i];
+        _segTy[i] = _segSmTy[i];
+      }
+    }
   }
 
   _ensureContourCap(m * 5 + 4, m + 1);
@@ -609,9 +668,11 @@ function _buildOutlineFromSpine(m, tangentSmoothMaxPx = 3.5, ribbonCfg = null) {
       const miterR = startR / cosHalf;
       _leftX[lLen] = startX + bmx * miterR;
       _leftY[lLen] = startY + bmy * miterR;
+      _leftOwner[lLen] = 0;
       lLen++;
       _rightX[rLen] = startX - bmx * miterR;
       _rightY[rLen] = startY - bmy * miterR;
+      _rightOwner[rLen] = 0;
       rLen++;
       capStartTx = bmy;
       capStartTy = -bmx;
@@ -622,9 +683,11 @@ function _buildOutlineFromSpine(m, tangentSmoothMaxPx = 3.5, ribbonCfg = null) {
   if (!startMitered) {
     _leftX[lLen] = startX + n0x * startR;
     _leftY[lLen] = startY + n0y * startR;
+    _leftOwner[lLen] = 0;
     lLen++;
     _rightX[rLen] = startX - n0x * startR;
     _rightY[rLen] = startY - n0y * startR;
+    _rightOwner[rLen] = 0;
     rLen++;
   }
 
@@ -649,9 +712,11 @@ function _buildOutlineFromSpine(m, tangentSmoothMaxPx = 3.5, ribbonCfg = null) {
       const miterR = r / cosHalf;
       _leftX[lLen] = px + bmx * miterR;
       _leftY[lLen] = py + bmy * miterR;
+      _leftOwner[lLen] = i;
       lLen++;
       _rightX[rLen] = px - bmx * miterR;
       _rightY[rLen] = py - bmy * miterR;
+      _rightOwner[rLen] = i;
       rLen++;
       continue;
     }
@@ -663,23 +728,25 @@ function _buildOutlineFromSpine(m, tangentSmoothMaxPx = 3.5, ribbonCfg = null) {
     const minAdjLen = _segLen[i - 1] < _segLen[i] ? _segLen[i - 1] : _segLen[i];
 
     if (cross > 0) {
-      if (dot > -0.35 && bml > 1e-4) {
+      if (dot > -0.82 && bml > 1e-4) {
         const umx = bmx / bml;
         const umy = bmy / bml;
         const cosHalf = Math.max(0.45, umx * nAx + umy * nAy);
         const innerR = dot < 0
-          ? Math.min(r / cosHalf, r * Math.max(0.25, 1 + dot * 0.75), r + minAdjLen * 0.55)
-          : Math.min(r / cosHalf, r + minAdjLen * 0.85);
+          ? Math.min(r / cosHalf, r * Math.max(0, 1 + dot * 1.15), r + minAdjLen * 0.35)
+          : Math.min(r / cosHalf, r * 1.15, r + minAdjLen * 0.45);
         _leftX[lLen] = px + umx * innerR;
         _leftY[lLen] = py + umy * innerR;
       } else {
         _leftX[lLen] = px;
         _leftY[lLen] = py;
       }
+      _leftOwner[lLen] = i;
       lLen++;
 
       _rightX[rLen] = px - nAx * r;
       _rightY[rLen] = py - nAy * r;
+      _rightOwner[rLen] = i;
       rLen++;
       for (let step = 1; step <= 3; step++) {
         const u = step * 0.25;
@@ -695,14 +762,17 @@ function _buildOutlineFromSpine(m, tangentSmoothMaxPx = 3.5, ribbonCfg = null) {
         }
         _rightX[rLen] = px + wx * r;
         _rightY[rLen] = py + wy * r;
+        _rightOwner[rLen] = i;
         rLen++;
       }
       _rightX[rLen] = px - nBx * r;
       _rightY[rLen] = py - nBy * r;
+      _rightOwner[rLen] = i;
       rLen++;
     } else if (cross < 0) {
       _leftX[lLen] = px + nAx * r;
       _leftY[lLen] = py + nAy * r;
+      _leftOwner[lLen] = i;
       lLen++;
       for (let step = 1; step <= 3; step++) {
         const u = step * 0.25;
@@ -718,34 +788,39 @@ function _buildOutlineFromSpine(m, tangentSmoothMaxPx = 3.5, ribbonCfg = null) {
         }
         _leftX[lLen] = px + wx * r;
         _leftY[lLen] = py + wy * r;
+        _leftOwner[lLen] = i;
         lLen++;
       }
       _leftX[lLen] = px + nBx * r;
       _leftY[lLen] = py + nBy * r;
+      _leftOwner[lLen] = i;
       lLen++;
 
-      if (dot > -0.35 && bml > 1e-4) {
+      if (dot > -0.82 && bml > 1e-4) {
         const umx = bmx / bml;
         const umy = bmy / bml;
         const cosHalf = Math.max(0.45, umx * nAx + umy * nAy);
         const innerR = dot < 0
-          ? Math.min(r / cosHalf, r * Math.max(0.25, 1 + dot * 0.75), r + minAdjLen * 0.55)
-          : Math.min(r / cosHalf, r + minAdjLen * 0.85);
+          ? Math.min(r / cosHalf, r * Math.max(0, 1 + dot * 1.15), r + minAdjLen * 0.35)
+          : Math.min(r / cosHalf, r * 1.15, r + minAdjLen * 0.45);
         _rightX[rLen] = px - umx * innerR;
         _rightY[rLen] = py - umy * innerR;
       } else {
         _rightX[rLen] = px;
         _rightY[rLen] = py;
       }
+      _rightOwner[rLen] = i;
       rLen++;
     } else {
       // Inversione esatta a 180° (cross === 0)
       _leftX[lLen] = px;
       _leftY[lLen] = py;
+      _leftOwner[lLen] = i;
       lLen++;
 
       _rightX[rLen] = px - nAx * r;
       _rightY[rLen] = py - nAy * r;
+      _rightOwner[rLen] = i;
       rLen++;
       for (let step = 1; step <= 3; step++) {
         const u = step * 0.25;
@@ -753,10 +828,12 @@ function _buildOutlineFromSpine(m, tangentSmoothMaxPx = 3.5, ribbonCfg = null) {
         const sa = Math.sin(u * Math.PI);
         _rightX[rLen] = px + (-nAx * ca + tx0 * sa) * r;
         _rightY[rLen] = py + (-nAy * ca + ty0 * sa) * r;
+        _rightOwner[rLen] = i;
         rLen++;
       }
       _rightX[rLen] = px - nBx * r;
       _rightY[rLen] = py - nBy * r;
+      _rightOwner[rLen] = i;
       rLen++;
     }
 
@@ -779,9 +856,11 @@ function _buildOutlineFromSpine(m, tangentSmoothMaxPx = 3.5, ribbonCfg = null) {
 
   _leftX[lLen] = endX + nLx * endR;
   _leftY[lLen] = endY + nLy * endR;
+  _leftOwner[lLen] = endIdx;
   lLen++;
   _rightX[rLen] = endX - nLx * endR;
   _rightY[rLen] = endY - nLy * endR;
+  _rightOwner[rLen] = endIdx;
   rLen++;
 
   const maxLoopSpan = Math.max(2.0 * physFloor, maxR * 2.7);
@@ -789,8 +868,8 @@ function _buildOutlineFromSpine(m, tangentSmoothMaxPx = 3.5, ribbonCfg = null) {
   const maxMajorSpan = Math.max(2.8 * physFloor, maxR * 3.9);
   const maxLoopArc = Math.max(3.2 * physFloor, maxR * 7.8);
   if (!disableVisualFilters) {
-    lLen = _trimLocalContourLoops(_leftX, _leftY, lLen, maxLoopSpan, maxMinorSpan, maxMajorSpan, maxLoopArc);
-    rLen = _trimLocalContourLoops(_rightX, _rightY, rLen, maxLoopSpan, maxMinorSpan, maxMajorSpan, maxLoopArc);
+    lLen = _trimLocalContourLoops(_leftX, _leftY, lLen, maxLoopSpan, maxMinorSpan, maxMajorSpan, maxLoopArc, _leftOwner);
+    rLen = _trimLocalContourLoops(_rightX, _rightY, rLen, maxLoopSpan, maxMinorSpan, maxMajorSpan, maxLoopArc, _rightOwner);
   }
 
   _ribbonRes.isDot = false;
@@ -810,14 +889,16 @@ function _buildOutlineFromSpine(m, tangentSmoothMaxPx = 3.5, ribbonCfg = null) {
   _ribbonRes.endR = endR;
   _ribbonRes.endTx = endTx;
   _ribbonRes.endTy = endTy;
-  _ribbonRes.closedLen = _assembleClosedOutline(
-    _ribbonRes,
-    maxLoopSpan,
-    maxMinorSpan,
-    maxMajorSpan,
-    maxLoopArc,
-    disableVisualFilters
-  );
+  _ribbonRes.closedLen = (ribbonCfg && ribbonCfg.skipClosedAssemble)
+    ? 0
+    : _assembleClosedOutline(
+        _ribbonRes,
+        maxLoopSpan,
+        maxMinorSpan,
+        maxMajorSpan,
+        maxLoopArc,
+        disableVisualFilters
+      );
   return _ribbonRes;
 }
 
@@ -1090,98 +1171,104 @@ function _fillContinuousOutlineFromBuffers(targetCtx, res) {
 }
 
 function _fillSpineRibbonInChunks(targetCtx, m, tangentSmoothMaxPx, ribbonCfg) {
-  _ensureFullSpineCap(m);
-  _fullSpineX.set(_spineX.subarray(0, m));
-  _fullSpineY.set(_spineY.subarray(0, m));
-  _fullSpineR.set(_spineR.subarray(0, m));
+  const res = _buildOutlineFromSpine(m, tangentSmoothMaxPx, {
+    ...ribbonCfg,
+    skipSanitize: true,
+    skipClosedAssemble: true
+  });
+  if (!res) return;
+  if (res.isDot) {
+    targetCtx.beginPath();
+    targetCtx.arc(res.dotX, res.dotY, res.dotR, 0, Math.PI * 2);
+    targetCtx.fill();
+    return;
+  }
 
-  let allSharpLen = 0;
+  const lLen = res.leftLen;
+  const rLen = res.rightLen;
+  if (lLen < 2 || rLen < 2) return;
+
+  const capVerts = CAP_STEPS - 1;
+  const n0x = -res.startTy;
+  const n0y = res.startTx;
+  const nLx = -res.endTy;
+  const nLy = res.endTx;
+
+  let lStart = 0;
+  let rStart = 0;
+  let sNode = 0;
   let hasSubpath = false;
   targetCtx.beginPath();
 
-  let start = 0;
-  while (start < m - 1) {
-    const remaining = m - start;
-    const end = remaining <= SPINE_RENDER_CHUNK_MAX
-      ? m
-      : Math.min(m, start + SPINE_RENDER_CHUNK_STEP + SPINE_RENDER_CHUNK_OVERLAP);
-    const count = end - start;
-    if (count < 2) break;
+  while (sNode < m - 1 && (lStart < lLen - 1 || rStart < rLen - 1)) {
+    const isFirst = sNode === 0;
+    let eNode = sNode + SPINE_RENDER_CHUNK_STEP;
+    if (m - 1 - eNode < 12) eNode = m - 1;
+    if (eNode > m - 1) eNode = m - 1;
 
-    _spineX.set(_fullSpineX.subarray(start, end));
-    _spineY.set(_fullSpineY.subarray(start, end));
-    _spineR.set(_fullSpineR.subarray(start, end));
-    _spineLen = count;
+    let lEnd = lStart;
+    while (lEnd + 1 < lLen && _leftOwner[lEnd + 1] <= eNode) lEnd++;
+    let rEnd = rStart;
+    while (rEnd + 1 < rLen && _rightOwner[rEnd + 1] <= eNode) rEnd++;
 
-    let hasInTangent = false;
-    let inTx = 0;
-    let inTy = 0;
-    let inLen = 0;
-    if (start > 0) {
-      const dx = _fullSpineX[start] - _fullSpineX[start - 1];
-      const dy = _fullSpineY[start] - _fullSpineY[start - 1];
-      const len = fastHypot(dx, dy);
-      if (len > 1e-4) {
-        inTx = dx / len;
-        inTy = dy / len;
-        inLen = len;
-        hasInTangent = true;
-      }
+    while (eNode < m - 1 && (lEnd <= lStart || rEnd <= rStart)) {
+      eNode = Math.min(m - 1, eNode + 8);
+      while (lEnd + 1 < lLen && _leftOwner[lEnd + 1] <= eNode) lEnd++;
+      while (rEnd + 1 < rLen && _rightOwner[rEnd + 1] <= eNode) rEnd++;
+    }
+    if (eNode >= m - 1) {
+      lEnd = lLen - 1;
+      rEnd = rLen - 1;
     }
 
-    const res = _buildOutlineFromSpine(count, tangentSmoothMaxPx, {
-      ...ribbonCfg,
-      skipSanitize: true,
-      hasInTangent,
-      inTx,
-      inTy,
-      inLen
-    });
-
-    if (res && !res.isDot && res.closedLen >= 3) {
-      hasSubpath = true;
-      const closedLen = res.closedLen;
-      targetCtx.moveTo(_closedX[0], _closedY[0]);
-      for (let i = 1; i < closedLen; i++) {
-        targetCtx.lineTo(_closedX[i], _closedY[i]);
-      }
-      targetCtx.closePath();
-
-      for (let s = 0; s < res.sharpLen; s++) {
-        const sx = _sharpX[s];
-        const sy = _sharpY[s];
-        const sr = _sharpR[s];
-        let dup = false;
-        for (let k = Math.max(0, allSharpLen - 4); k < allSharpLen; k++) {
-          if (Math.abs(_allSharpX[k] - sx) < 0.05 && Math.abs(_allSharpY[k] - sy) < 0.05) {
-            dup = true;
-            break;
-          }
-        }
-        if (!dup) {
-          if (allSharpLen >= _allSharpCap) _ensureAllSharpCap(allSharpLen + 8);
-          _allSharpX[allSharpLen] = sx;
-          _allSharpY[allSharpLen] = sy;
-          _allSharpR[allSharpLen] = sr;
-          allSharpLen++;
-        }
+    const isLast = eNode >= m - 1;
+    hasSubpath = true;
+    targetCtx.moveTo(_leftX[lStart], _leftY[lStart]);
+    for (let i = lStart + 1; i <= lEnd; i++) {
+      targetCtx.lineTo(_leftX[i], _leftY[i]);
+    }
+    if (isLast) {
+      for (let k = 0; k < capVerts; k++) {
+        const ca = CAP_COS[k];
+        const sa = CAP_SIN[k];
+        targetCtx.lineTo(
+          res.endX + (nLx * ca + res.endTx * sa) * res.endR,
+          res.endY + (nLy * ca + res.endTy * sa) * res.endR
+        );
       }
     }
+    for (let i = rEnd; i >= rStart; i--) {
+      targetCtx.lineTo(_rightX[i], _rightY[i]);
+    }
+    if (isFirst) {
+      for (let k = 0; k < capVerts; k++) {
+        const ca = CAP_COS[k];
+        const sa = CAP_SIN[k];
+        targetCtx.lineTo(
+          res.startX + (-n0x * ca - res.startTx * sa) * res.startR,
+          res.startY + (-n0y * ca - res.startTy * sa) * res.startR
+        );
+      }
+    }
+    targetCtx.closePath();
 
-    if (end >= m) break;
-    start += SPINE_RENDER_CHUNK_STEP;
+    if (isLast) break;
+    // Condivisione esatta dell'ultimo segmento di giunzione per zero micro-fessure sub-pixel
+    lStart = Math.max(lStart + 1, lEnd - 1);
+    rStart = Math.max(rStart + 1, rEnd - 1);
+    sNode = eNode;
   }
 
   if (hasSubpath) {
     targetCtx.fill();
   }
 
-  if (allSharpLen > 0) {
+  if (res.sharpLen > 0) {
     targetCtx.beginPath();
-    for (let i = 0; i < allSharpLen; i++) {
-      const cx = _allSharpX[i];
-      const cy = _allSharpY[i];
-      const cr = _allSharpR[i];
+    for (let i = 0; i < res.sharpLen; i++) {
+      const cx = _sharpX[i];
+      const cy = _sharpY[i];
+      const cr = _sharpR[i];
       targetCtx.moveTo(cx + cr, cy);
       targetCtx.arc(cx, cy, cr, 0, Math.PI * 2);
     }

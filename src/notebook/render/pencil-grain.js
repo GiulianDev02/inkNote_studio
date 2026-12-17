@@ -86,6 +86,15 @@ let _pLeftX = new Float32Array(_pContourCap);
 let _pLeftY = new Float32Array(_pContourCap);
 let _pRightX = new Float32Array(_pContourCap);
 let _pRightY = new Float32Array(_pContourCap);
+let _pBaseNX = new Float32Array(_pContourCap);
+let _pBaseNY = new Float32Array(_pContourCap);
+let _pBaseHwL = new Float32Array(_pContourCap);
+let _pBaseHwR = new Float32Array(_pContourCap);
+let _pContourLen = 0;
+let _pContourPhysFloor = 1.0;
+let _pContourMaxBaseHw = 0;
+let _pContourDisableVisualFilters = false;
+let _pActiveInsetScale = NaN;
 
 function _ensurePSpineCap(needed) {
   if (needed <= _pSpineCap) return;
@@ -159,6 +168,24 @@ function _sanitizePSpineMicroBacktracks(m, maxNeedlePx = 1.55) {
           continue;
         }
       }
+      if (i + 2 < currLen && abLen <= maxNeedlePx * 1.4 && bcLen <= maxNeedlePx * 1.4) {
+        const dx = _pSpineX[i + 2];
+        const dy = _pSpineY[i + 2];
+        const cdx = dx - cx;
+        const cdy = dy - cy;
+        const cdLen = fastHypot(cdx, cdy);
+        if (cdLen <= maxNeedlePx * 1.8 && abLen > 1e-4 && bcLen > 1e-4 && cdLen > 1e-4) {
+          const dot2 = bcx * cdx + bcy * cdy;
+          if (dotProd < 0.20 * abLen * bcLen && dot2 < 0.20 * bcLen * cdLen) {
+            const netLen = fastHypot(dx - ax, dy - ay);
+            if (netLen < (abLen + bcLen + cdLen) * 0.55) {
+              removed += 2;
+              i++;
+              continue;
+            }
+          }
+        }
+      }
       if (writeIdx !== i) {
         _pSpineX[writeIdx] = bx;
         _pSpineY[writeIdx] = by;
@@ -190,6 +217,10 @@ function _ensurePContourCap(m) {
   _pLeftY = new Float32Array(nextCap);
   _pRightX = new Float32Array(nextCap);
   _pRightY = new Float32Array(nextCap);
+  _pBaseNX = new Float32Array(nextCap);
+  _pBaseNY = new Float32Array(nextCap);
+  _pBaseHwL = new Float32Array(nextCap);
+  _pBaseHwR = new Float32Array(nextCap);
   _pContourCap = nextCap;
 }
 
@@ -443,7 +474,7 @@ function _collapseLocalPContourLoops(
         const cdy = py - cy;
         if (cdx * cdx + cdy * cdy < 1e-6) break;
 
-        const minJ = Math.max(0, k - 160);
+        const minJ = Math.max(0, k - 240);
         const minSegX = cx < px ? cx : px;
         const maxSegX = cx > px ? cx : px;
         const minSegY = cy < py ? cy : py;
@@ -523,8 +554,9 @@ function _computePContour(m, minWidthFloor = 0.8, joinDirX = 0, joinDirY = 0, ou
   const cs = (contourCfg && Number.isFinite(contourCfg.cs) && contourCfg.cs > 0) ? contourCfg.cs : 1.0;
   const physFloor = relPhys / (cs > 1.0 ? cs : 1.0);
   let lastNx = 0, lastNy = 1;
-  let maxHw = 0;
+  let maxBaseHw = 0;
   const hasJoinDir = fastHypot(joinDirX, joinDirY) > 0.01;
+  const minTangentSq = 4.0 * physFloor * physFloor;
   for (let i = 0; i < m; i++) {
     let tx, ty;
     if (i === 0 && hasJoinDir) {
@@ -535,12 +567,14 @@ function _computePContour(m, minWidthFloor = 0.8, joinDirX = 0, joinDirY = 0, ou
       const iNext = i < m - 1 ? i + 1 : m - 1;
       tx = _pSpineX[iNext] - _pSpineX[iPrev];
       ty = _pSpineY[iNext] - _pSpineY[iPrev];
-      if (!disableVisualFilters && tx * tx + ty * ty < 1.44 * physFloor * physFloor && m > 3) {
+      if (!disableVisualFilters && tx * tx + ty * ty < minTangentSq && m > 3) {
         const iPrev2 = i > 1 ? i - 2 : 0;
         const iNext2 = i < m - 2 ? i + 2 : m - 1;
         const tx2 = _pSpineX[iNext2] - _pSpineX[iPrev2];
         const ty2 = _pSpineY[iNext2] - _pSpineY[iPrev2];
-        if (tx2 * tx2 + ty2 * ty2 > tx * tx + ty * ty) {
+        const len1Sq = tx * tx + ty * ty;
+        const len2Sq = tx2 * tx2 + ty2 * ty2;
+        if (len2Sq > len1Sq && (len1Sq < 1e-6 || (tx * tx2 + ty * ty2) > 0.25 * Math.sqrt(len1Sq * len2Sq))) {
           tx = tx2;
           ty = ty2;
         }
@@ -556,34 +590,59 @@ function _computePContour(m, minWidthFloor = 0.8, joinDirX = 0, joinDirY = 0, ou
     }
     const sx = _pSpineX[i];
     const sy = _pSpineY[i];
-    const hw = Math.max(_pSpineW[i], minWidthFloor) * 0.5 * outerScale;
-    if (hw > maxHw) maxHw = hw;
+    const baseHw = Math.max(_pSpineW[i], minWidthFloor) * 0.5;
+    if (baseHw > maxBaseHw) maxBaseHw = baseHw;
 
     // Micro-irregolarità organica asimmetrica sui due bordi (deterministica su (sx, sy)):
-    // spezza la rettilineità vettoriale sull'inviluppo più esterno prima di collassare eventuali anelli.
+    // memorizzata in forma unitaria per poter collassare gli auto-incroci alla scala esatta di ogni fascia.
     const toothAmp = disableVisualFilters ? 0 : Math.min(0.14, 0.08 + Math.min(0.06, _pSpineT[i] * 0.06));
-    const hwL = hw * (1 + _paperEdgeTooth(sx, sy, 0.7) * toothAmp);
-    const hwR = hw * (1 + _paperEdgeTooth(sx, sy, 4.1) * toothAmp);
+    const baseHwL = baseHw * (1 + _paperEdgeTooth(sx, sy, 0.7) * toothAmp);
+    const baseHwR = baseHw * (1 + _paperEdgeTooth(sx, sy, 4.1) * toothAmp);
 
-    _pLeftX[i] = sx + nx * hwL;
-    _pLeftY[i] = sy + ny * hwL;
-    _pRightX[i] = sx - nx * hwR;
-    _pRightY[i] = sy - ny * hwR;
+    _pBaseNX[i] = nx;
+    _pBaseNY[i] = ny;
+    _pBaseHwL[i] = baseHwL;
+    _pBaseHwR[i] = baseHwR;
   }
 
-  if (!disableVisualFilters && m >= 4) {
-    const maxLoopSpan = Math.max(2.0 * physFloor, maxHw * 2.7);
-    const maxMinorSpan = Math.max(1.5 * physFloor, maxHw * 2.0);
-    const maxMajorSpan = Math.max(2.8 * physFloor, maxHw * 3.9);
-    const maxLoopArc = Math.max(3.2 * physFloor, maxHw * 7.8);
+  _pContourLen = m;
+  _pContourPhysFloor = physFloor;
+  _pContourMaxBaseHw = maxBaseHw;
+  _pContourDisableVisualFilters = disableVisualFilters;
+  _pActiveInsetScale = NaN;
+  _materializePContourForInset(outerScale);
+}
+
+function _materializePContourForInset(insetScale) {
+  const m = _pContourLen;
+  if (m <= 0 || Math.abs(_pActiveInsetScale - insetScale) < 1e-4) return;
+  _pActiveInsetScale = insetScale;
+
+  for (let i = 0; i < m; i++) {
+    const sx = _pSpineX[i];
+    const sy = _pSpineY[i];
+    const nx = _pBaseNX[i];
+    const ny = _pBaseNY[i];
+    const lOff = _pBaseHwL[i] * insetScale;
+    const rOff = _pBaseHwR[i] * insetScale;
+    _pLeftX[i] = sx + nx * lOff;
+    _pLeftY[i] = sy + ny * lOff;
+    _pRightX[i] = sx - nx * rOff;
+    _pRightY[i] = sy - ny * rOff;
+  }
+
+  if (!_pContourDisableVisualFilters && m >= 4) {
+    const layerHw = _pContourMaxBaseHw * insetScale;
+    const maxLoopSpan = Math.max(2.0 * _pContourPhysFloor, layerHw * 2.7);
+    const maxMinorSpan = Math.max(1.5 * _pContourPhysFloor, layerHw * 2.0);
+    const maxMajorSpan = Math.max(2.8 * _pContourPhysFloor, layerHw * 3.9);
+    const maxLoopArc = Math.max(3.2 * _pContourPhysFloor, layerHw * 7.8);
     _collapseLocalPContourLoops(_pLeftX, _pLeftY, m, maxLoopSpan, maxMinorSpan, maxMajorSpan, maxLoopArc);
     _collapseLocalPContourLoops(_pRightX, _pRightY, m, maxLoopSpan, maxMinorSpan, maxMajorSpan, maxLoopArc);
   }
 }
 
-function _appendContourSubpath(ctx, startIdx, endIdx, minWidthFloor, roundStart, roundEnd, insetScale = 1.0, contourScale = GRAPHITE_SKIRT_OUTSET) {
-  const relScale = insetScale / contourScale;
-  const full = Math.abs(relScale - 1.0) < 0.001;
+function _appendContourSubpath(ctx, startIdx, endIdx, minWidthFloor, roundStart, roundEnd, insetScale = 1.0) {
   const hwFloor = minWidthFloor * Math.min(1, insetScale);
   if (startIdx >= endIdx) {
     const hw = Math.max(_pSpineW[startIdx] * insetScale, hwFloor) * 0.5;
@@ -592,20 +651,18 @@ function _appendContourSubpath(ctx, startIdx, endIdx, minWidthFloor, roundStart,
     ctx.closePath();
     return;
   }
-  if (full) {
-    ctx.moveTo(_pLeftX[startIdx], _pLeftY[startIdx]);
-    for (let i = startIdx + 1; i <= endIdx; i++) {
-      ctx.lineTo(_pLeftX[i], _pLeftY[i]);
-    }
-  } else {
-    ctx.moveTo(
-      _pSpineX[startIdx] + (_pLeftX[startIdx] - _pSpineX[startIdx]) * relScale,
-      _pSpineY[startIdx] + (_pLeftY[startIdx] - _pSpineY[startIdx]) * relScale
-    );
-    for (let i = startIdx + 1; i <= endIdx; i++) {
-      const sx = _pSpineX[i];
-      const sy = _pSpineY[i];
-      ctx.lineTo(sx + (_pLeftX[i] - sx) * relScale, sy + (_pLeftY[i] - sy) * relScale);
+  _materializePContourForInset(insetScale);
+
+  let lastX = _pLeftX[startIdx];
+  let lastY = _pLeftY[startIdx];
+  ctx.moveTo(lastX, lastY);
+  for (let i = startIdx + 1; i <= endIdx; i++) {
+    const lx = _pLeftX[i];
+    const ly = _pLeftY[i];
+    if (Math.abs(lx - lastX) > 1e-3 || Math.abs(ly - lastY) > 1e-3) {
+      ctx.lineTo(lx, ly);
+      lastX = lx;
+      lastY = ly;
     }
   }
   if (roundEnd) {
@@ -616,23 +673,24 @@ function _appendContourSubpath(ctx, startIdx, endIdx, minWidthFloor, roundStart,
     const endAng = Math.atan2(tailY - tailPrevY, tailX - tailPrevX);
     const endHw = Math.max(_pSpineW[endIdx] * insetScale, hwFloor) * 0.5;
     ctx.arc(tailX, tailY, endHw, endAng + Math.PI * 0.5, endAng - Math.PI * 0.5, true);
-  } else if (full) {
-    ctx.lineTo(_pRightX[endIdx], _pRightY[endIdx]);
+    lastX = _pRightX[endIdx];
+    lastY = _pRightY[endIdx];
   } else {
-    ctx.lineTo(
-      _pSpineX[endIdx] + (_pRightX[endIdx] - _pSpineX[endIdx]) * relScale,
-      _pSpineY[endIdx] + (_pRightY[endIdx] - _pSpineY[endIdx]) * relScale
-    );
-  }
-  if (full) {
-    for (let i = endIdx; i >= startIdx; i--) {
-      ctx.lineTo(_pRightX[i], _pRightY[i]);
+    const rxEnd = _pRightX[endIdx];
+    const ryEnd = _pRightY[endIdx];
+    if (Math.abs(rxEnd - lastX) > 1e-3 || Math.abs(ryEnd - lastY) > 1e-3) {
+      ctx.lineTo(rxEnd, ryEnd);
+      lastX = rxEnd;
+      lastY = ryEnd;
     }
-  } else {
-    for (let i = endIdx; i >= startIdx; i--) {
-      const sx = _pSpineX[i];
-      const sy = _pSpineY[i];
-      ctx.lineTo(sx + (_pRightX[i] - sx) * relScale, sy + (_pRightY[i] - sy) * relScale);
+  }
+  for (let i = endIdx - (roundEnd ? 1 : 0); i >= startIdx; i--) {
+    const rx = _pRightX[i];
+    const ry = _pRightY[i];
+    if (Math.abs(rx - lastX) > 1e-3 || Math.abs(ry - lastY) > 1e-3) {
+      ctx.lineTo(rx, ry);
+      lastX = rx;
+      lastY = ry;
     }
   }
   if (roundStart) {

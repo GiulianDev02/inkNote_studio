@@ -48,6 +48,7 @@ export function capturePointerEventBatchToBuffer(e, canvas, {
   fallbackPointerType = null,
   pressureCtx = null,
   onPoint = null,
+  filterEvent = null,
   coordSpace = 'page',
   prevTimeStamp = 0,
   stepDtMs = 8.33
@@ -63,17 +64,23 @@ export function capturePointerEventBatchToBuffer(e, canvas, {
   });
   const fallbackType = fallbackPointerType || e.pointerType || '';
   const useScreen = coordSpace === 'screen';
+  let queuedCount = 0;
   for (let i = 0; i < events.length; i++) {
+    const subEv = events[i];
+    if (filterEvent && filterEvent(subEv, i, events) === false) {
+      continue;
+    }
     const pt = useScreen
-      ? getScreenCanvasCoords(events[i], canvas, fallbackType, pressureCtx)
-      : getCanvasCoords(events[i], canvas, fallbackType, pressureCtx);
+      ? getScreenCanvasCoords(subEv, canvas, fallbackType, pressureCtx)
+      : getCanvasCoords(subEv, canvas, fallbackType, pressureCtx);
     if (timestamps[i] > 0) {
       pt.timeStamp = timestamps[i];
     }
     if (onPoint) onPoint(pt);
     _activeBuffer.push(pt);
+    queuedCount++;
   }
-  return events.length;
+  return queuedCount;
 }
 
 function _onRafTick(rafTs = 0) {

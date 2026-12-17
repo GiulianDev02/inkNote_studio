@@ -2,16 +2,24 @@
 // NON modificare manualmente: viene rigenerato ad ogni `npm run build`.
 
 export const RELEASE_INFO = Object.freeze({
-  "version": "0.7.36",
-  "builtAt": "2026-12-16T19:03:21.795Z",
-  "date": "2026-12-16",
+  "version": "0.7.37",
+  "builtAt": "2026-12-17T15:14:05.104Z",
+  "date": "2026-12-17",
   "currentNotes": [
-    "**Filtro anti-jitter ancora più efficace sui micro-tremolii senza deformare la scrittura**: il filtro globale abbatte ora in modo più netto il seghettamento ad alta frequenza della punta mantenendo spigoli nitidi e curve fluide con qualsiasi strumento.",
-    "**Disattivazione completa allo 0%**: impostando l'intensità anti-jitter su `0`, il filtro si spegne del tutto lasciando passare il tracciamento diretto della punta."
+    "**Tratti perfettamente uniformi e senza ripiegamenti interni su iPad Pro con Apple Pencil**: risolto in tutti gli strumenti (Penna, Stilografica e Matita) il difetto per cui alcune curve strette mostravano sottili sovrapposizioni interne più scure o più chiare e variazioni irregolari di spessore anche con i filtri attivi.",
+    "**Curve spesse e giunzioni sempre omogenee senza nodi nascosti**: migliorata la continuità lungo l'intera lunghezza del tratto, mantenendo la grafite della matita uniforme su tutti gli strati, la larghezza della stilografica più stabile e la resa rapida e reattiva invariata su Surface e Android."
   ],
-  "notesSourceVersion": "0.7.36",
+  "notesSourceVersion": "0.7.37",
   "hasExactChangelog": true,
   "releases": [
+    {
+      "version": "0.7.37",
+      "date": "2026-12-17",
+      "items": [
+        "**Tratti perfettamente uniformi e senza ripiegamenti interni su iPad Pro con Apple Pencil**: risolto in tutti gli strumenti (Penna, Stilografica e Matita) il difetto per cui alcune curve strette mostravano sottili sovrapposizioni interne più scure o più chiare e variazioni irregolari di spessore anche con i filtri attivi.",
+        "**Curve spesse e giunzioni sempre omogenee senza nodi nascosti**: migliorata la continuità lungo l'intera lunghezza del tratto, mantenendo la grafite della matita uniforme su tutti gli strati, la larghezza della stilografica più stabile e la resa rapida e reattiva invariata su Surface e Android."
+      ]
+    },
     {
       "version": "0.7.36",
       "date": "2026-12-16",

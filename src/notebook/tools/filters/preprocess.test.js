@@ -225,4 +225,30 @@ describe('tools/filters/preprocess: Stage 2 dedup, zoom decoupling, centroid mer
     assert.equal(boundaryBatch[0].x, 105.2);
     assert.equal(anchor.x, snapX);
   });
+
+  it('pops semi-acute ~115-degree high-Hz tooth reversals along cursive bends while keeping genuine wide corners intact', () => {
+    const iosRebound = resolvePreprocessReboundThreshold(iosProfile, { refreshTier: 'promotion', pointerMedianDtMs: 4.17 }, {
+      scale: 1.0,
+      decoupleZoom: true,
+      enableDedup: true,
+      physicalDensityRatio: 1.38
+    });
+
+    // Forward -> ~115 deg backward/up tooth (~1.1px) -> resumes forward (~2.8px)
+    const toothBatch = [
+      { x: 100.0, y: 100.0, pressure: 0.5, timeStamp: 100 },
+      { x: 103.0, y: 100.0, pressure: 0.5, timeStamp: 104.17 },
+      { x: 102.3, y: 101.0, pressure: 0.5, timeStamp: 108.34 },
+      { x: 105.2, y: 100.4, pressure: 0.5, timeStamp: 112.51 },
+      { x: 108.0, y: 100.6, pressure: 0.5, timeStamp: 116.68 }
+    ];
+    const clean = preprocessInputBatch(toothBatch, {
+      minDist: 0.85,
+      reboundDist: iosRebound,
+      enableDedup: true,
+      enableCentroidMerge: true
+    });
+    assert.equal(clean.length, 4, 'semi-acute high-Hz tooth spike should be popped');
+    assert.equal(clean.some((p) => p.x === 102.3), false);
+  });
 });

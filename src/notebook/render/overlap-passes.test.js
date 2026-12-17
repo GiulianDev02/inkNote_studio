@@ -91,4 +91,24 @@ describe('computeCumulativeOverlapPasses', () => {
     const hasFlatSplit = passes.some((p, idx) => idx < passes.length - 1 && !p.roundEnd && !passes[idx + 1].roundStart);
     assert.equal(hasFlatSplit, true, 'crossing split should use flat internal endpoints so no round-cap blob appears');
   });
+
+  it('keeps curved 105-degree writing hooks single-pass without premature round-cap splits', () => {
+    // Move right (0..36), bend down-left at ~105 deg (dot ~ -0.26) along cursive hook without 180-deg shading reversal
+    const pts = [
+      { x: 0, y: 0 },
+      { x: 10, y: 0 },
+      { x: 20, y: 0 },
+      { x: 30, y: 0 },
+      { x: 28, y: 8 },
+      { x: 26, y: 18 },
+      { x: 24, y: 30 }
+    ];
+    const passes = computeCumulativeOverlapPasses(
+      pts.length,
+      i => pts[i].x,
+      i => pts[i].y,
+      () => 3
+    );
+    assert.equal(passes.length, 1, '105-degree writing hook must stay single-pass without premature cap blob');
+  });
 });

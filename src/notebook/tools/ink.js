@@ -484,12 +484,32 @@ export function moveInkStroke(pageData, e) {
   // STAGE 1: cattura coalesced puramente sincrona nel buffer rAF (zero dedup o filtri su pointermove)
   const stepDtHint = cachedCaps?.pointerMedianDtMs || cachedCaps?.frameMedianDtMs || cachedProfile?.stabilizer?.defaultDtMs || 8.33;
   let lastBatchTs = stroke._lastCapturedTs || 0;
+  const fallbackType = e.pointerType || '';
+  const shouldCheckSubEvent = cachedProfile?.input?.shouldIgnoreUnpressedPenMove;
   const queuedCount = capturePointerEventBatchToBuffer(e, surfaceEl, {
-    fallbackPointerType: e.pointerType,
+    fallbackPointerType: fallbackType,
     pressureCtx: cachedPressureCtx,
     coordSpace,
     prevTimeStamp: lastBatchTs,
     stepDtMs: stepDtHint,
+    filterEvent: shouldCheckSubEvent
+      ? (subEv) => {
+          const ptrType = subEv.pointerType || fallbackType;
+          if (ptrType !== 'pen') return true;
+          const subButtons = subEv.buttons != null ? subEv.buttons : e.buttons;
+          const subPressure = subEv.pressure != null ? subEv.pressure : e.pressure;
+          const subPointerId = subEv.pointerId != null ? subEv.pointerId : e.pointerId;
+          return !shouldCheckSubEvent(
+            {
+              pointerType: ptrType,
+              buttons: subButtons,
+              pressure: subPressure,
+              pointerId: subPointerId
+            },
+            state
+          );
+        }
+      : null,
     onPoint: (pt) => {
       if (pt.timeStamp > 0) {
         lastBatchTs = pt.timeStamp;
