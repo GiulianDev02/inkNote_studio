@@ -56,7 +56,7 @@ describe('platform profiles registry & Surface/iPadOS/Android separation', () =>
 
   it('configures crisp desktop (Windows/Surface/PC) rendering while preserving Surface Go 1 step & overlay-redraw guards', () => {
     assert.equal(desktopProfile.pressure.baseGain, 1.0);
-    assert.equal(desktopProfile.pressure.minRenderWidthPx, 0.22);
+    assert.equal(desktopProfile.pressure.minRenderWidthPx, 0.28);
     assert.equal(desktopProfile.rendering.alwaysJoinThinSegments, true);
     assert.equal(desktopProfile.rendering.jointMinWidthThresholdPx, 0);
     assert.equal(desktopProfile.rendering.useContinuousRibbon, false);
@@ -66,7 +66,7 @@ describe('platform profiles registry & Surface/iPadOS/Android separation', () =>
     assert.equal(desktopProfile.rendering.nibTangentMinSpanPx, 10);
     assert.equal(desktopProfile.rendering.maxOverlayDpr, 2.0);
     assert.equal(desktopProfile.rendering.maxZoomDprBoost, 1.5);
-    assert.equal(desktopProfile.input.capturePointerUpEndpoint, false);
+    assert.equal(desktopProfile.input.capturePointerUpEndpoint, true);
     assert.equal(desktopProfile.input.dedupCoalescedMinDistPx, 0.65);
 
     // Desktop, iOS and Android all provide smooth spline subdivision without polygonal cap
@@ -94,7 +94,13 @@ describe('platform profiles registry & Surface/iPadOS/Android separation', () =>
     const zeroMoveHoverPen = { pointerType: 'pen', pointerId: 42, buttons: 0, pressure: 0 };
     const zeroMoveOtherPen = { pointerType: 'pen', pointerId: 99, buttons: 0, pressure: 0 };
 
-    assert.equal(desktopProfile.input.shouldIgnoreUnpressedPenMove(zeroMoveSamePen, activeState), true);
+    assert.equal(desktopProfile.input.shouldIgnoreUnpressedPenMove(zeroMoveSamePen, activeState), false);
+    assert.equal(desktopProfile.input.shouldIgnoreUnpressedPenMove(zeroMoveSamePen, activeRealState), true);
+    assert.equal(
+      desktopProfile.input.shouldIgnoreUnpressedPenMove(zeroMoveHoverPen, { isDrawing: false, currentPointerId: 42 }),
+      true
+    );
+    assert.equal(desktopProfile.input.shouldIgnoreUnpressedPenMove(zeroMoveOtherPen, activeState), true);
     assert.equal(androidProfile.input.shouldIgnoreUnpressedPenMove(zeroMoveSamePen, activeState), true);
     assert.equal(androidProfile.pressure.minRenderWidthPx, 0.25);
     assert.equal(androidProfile.rendering.alwaysJoinThinSegments, true);
@@ -107,6 +113,33 @@ describe('platform profiles registry & Surface/iPadOS/Android separation', () =>
       true
     );
     assert.equal(iosProfile.input.shouldIgnoreUnpressedPenMove(zeroMoveOtherPen, activeState), true);
+
+    // Desktop fast 60Hz pointerup capture accepts Chromium buttons=0/pressure=0 after real contact,
+    // including fast ~11px forward liftoff tails, while still rejecting unpressed hover taps and hooks
+    const deskPrev = { x: 100, y: 100 };
+    const deskLast = { x: 100, y: 109 };
+    const fastLiftoff = { pointerType: 'pen', buttons: 0, pressure: 0 };
+    assert.equal(
+      desktopProfile.input.shouldCapturePointerUpEndpoint(fastLiftoff, deskPrev, deskLast, { x: 100, y: 120 }, {
+        hasSeenRealPressure: true,
+        points: [deskPrev, deskLast]
+      }),
+      true
+    );
+    assert.equal(
+      desktopProfile.input.shouldCapturePointerUpEndpoint(fastLiftoff, null, { x: 100, y: 100 }, { x: 100, y: 105 }, {
+        hasSeenRealPressure: false,
+        points: [{ x: 100, y: 100 }]
+      }),
+      false
+    );
+    assert.equal(
+      desktopProfile.input.shouldCapturePointerUpEndpoint(fastLiftoff, deskPrev, deskLast, { x: 100, y: 105 }, {
+        hasSeenRealPressure: true,
+        points: [deskPrev, deskLast]
+      }),
+      false
+    );
   });
 
   it('configures iOS unified incremental live rendering, safe pointerup filtering, and anti-smudge cleaners', () => {

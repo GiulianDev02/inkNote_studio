@@ -444,5 +444,26 @@ describe('tools/filters: Stage 3 pure live filter (zero lookahead) & Stage 4 pos
       { stabilization: 0.30, scale: 1.0, physicalDensityRatio: 1.0, pipelineConfig: cfgOnlySpatial }
     );
     assert.ok(deskTurn, '60Hz desktop corner must remain intact');
+
+    // Even if intra-frame Chromium coalesced sub-events arrive 2ms apart on confirmed 60Hz desktop, keep turn intact
+    const coalDeskPts = [{ ...p0 }];
+    const coalDeskPipe = createLiveFilter({
+      initialPoint: p0,
+      platform: 'desktop',
+      caps: { refreshTier: 'standard', pointerMedianDtMs: 16.67, frameMedianDtMs: 16.67 },
+      physicalDensityRatio: 1.0,
+      committedPoints: coalDeskPts
+    });
+    const cp1 = coalDeskPipe.ingestSample(
+      { x: 106.0, y: 100.0, pressure: 0.5, tiltX: 0, tiltY: 0, pointerType: 'pen', timeStamp: 1002 },
+      { stabilization: 0.30, scale: 1.0, physicalDensityRatio: 1.0, pipelineConfig: cfgOnlySpatial }
+    );
+    coalDeskPts.push(cp1);
+    const coalTurn = coalDeskPipe.ingestSample(
+      { x: cp1.x - 1.15, y: cp1.y + 1.55, pressure: 0.5, tiltX: 0, tiltY: 0, pointerType: 'pen', timeStamp: 1004 },
+      { stabilization: 0.30, scale: 1.0, physicalDensityRatio: 1.0, pipelineConfig: cfgOnlySpatial }
+    );
+    assert.ok(coalTurn, 'confirmed 60Hz desktop must not drop tight turns on intra-frame 2ms coalesced samples');
   });
 });
+

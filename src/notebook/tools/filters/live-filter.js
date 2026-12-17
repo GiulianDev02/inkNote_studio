@@ -312,7 +312,8 @@ export function createLiveFilter({
       const prevCommitted = _getPrevCommittedPoint();
       const isHighHzDevice = platform === 'ios' || caps?.refreshTier === 'promotion' ||
         (Number.isFinite(hintDt) && hintDt > 0 && hintDt <= 9.5);
-      const isHighHzSample = isHighHzDevice || (dtMs > 0 && dtMs <= 9.5 && acceptedDtMs <= 9.5);
+      const isConfirmedStandardDesktop = platform === 'desktop' && caps?.refreshTier === 'standard';
+      const isHighHzSample = isHighHzDevice || (!isConfirmedStandardDesktop && dtMs > 0 && dtMs <= 9.5 && acceptedDtMs <= 9.5);
       if (cfg.enableLiveSpatialFilter && effStab >= 0.005 && isHighHzSample && lastCommitted && prevCommitted) {
         const l1x = lastCommitted.x - prevCommitted.x;
         const l1y = lastCommitted.y - prevCommitted.y;

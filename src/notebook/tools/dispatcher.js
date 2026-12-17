@@ -472,7 +472,7 @@ export function handlePointerMove(e, pageData) {
     const penOrEraser = e.pointerType === 'pen' || e.pointerType === 'eraser' || isPenEraserEvent;
     const isPressedPenMove = penOrEraser && (
       (typeof e.buttons === 'number' && (e.buttons & 1) !== 0) ||
-      (Number.isFinite(e.pressure) && e.pressure > 0.004)
+      (Number.isFinite(e.pressure) && e.pressure > 0.0002)
     );
     if (isPressedPenMove && !e.target?.closest?.('.text-box-editor-wrap, #textSelectionMenu, #pasteContextMenu')) {
       return handlePointerDown(e, pageData);
@@ -613,7 +613,8 @@ export function handlePointerUp(e, pageData) {
         scale: captureScale,
         platform: profile.family,
         physicalDensityRatio: state.platform?.physicalDensityRatio ?? null,
-        points: pts
+        points: pts,
+        hasSeenRealPressure: Boolean(state.currentStroke?._hasSeenRealPressure)
       };
       const shouldCapture = typeof profile.input.shouldCapturePointerUpEndpoint === 'function'
         ? profile.input.shouldCapturePointerUpEndpoint(e, prevPt, lastPt, upPagePt, captureOpts)
@@ -751,6 +752,7 @@ export function handlePointerCancel(e, pageData) {
     hasPendingShape: Boolean(state.pendingShape),
     scribbleMode: Boolean(state.scribbleMode),
     currentStroke: state.currentStroke,
+    platform: state.platform?.family || 'desktop',
     now: performance.now()
   });
 

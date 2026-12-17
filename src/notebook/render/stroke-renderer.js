@@ -135,10 +135,12 @@ export function computeDynamicExitTaper(pts, idx, tool, includeExit = true, nOve
     : 0;
 
   const intensity = Math.min(1, Math.max(0, speedFactor * 0.62 + relDrop * 0.52));
+  const anchorWeight = Math.min(1, Math.max(0.28, (pAnchor - 0.02) / 0.16));
+  const effIntensity = intensity * anchorWeight;
 
-  if (idx === n - 1) return 0.96 - 0.58 * intensity;
-  if (idx === n - 2) return 0.98 - 0.32 * intensity;
-  if (idx === n - 3) return 1.00 - 0.12 * intensity;
+  if (idx === n - 1) return 0.96 - 0.58 * effIntensity;
+  if (idx === n - 2) return 0.98 - 0.32 * effIntensity;
+  if (idx === n - 3) return 1.00 - 0.12 * effIntensity;
   return 1.0;
 }
 

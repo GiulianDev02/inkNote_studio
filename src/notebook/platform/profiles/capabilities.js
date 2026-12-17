@@ -307,16 +307,18 @@ export function createPenCapabilityTracker({ maxSamples = 64, refreshInterval = 
 
     const ts = Number.isFinite(ev.timeStamp) ? ev.timeStamp : 0;
     const pid = ev.pointerId ?? null;
-    if (ts > 0 && lastPointerTs > 0 && pid === lastPointerId) {
-      const dt = ts - lastPointerTs;
-      if (dt >= 1.5 && dt <= 45) {
-        _ringPush(pointerDtRing, dt);
-        changed = true;
+    if (!isCoalesced) {
+      if (ts > 0 && lastPointerTs > 0 && pid === lastPointerId) {
+        const dt = ts - lastPointerTs;
+        if (dt >= 1.5 && dt <= 45) {
+          _ringPush(pointerDtRing, dt);
+          changed = true;
+        }
       }
-    }
-    if (ts > 0) {
-      lastPointerTs = ts;
-      lastPointerId = pid;
+      if (ts > 0) {
+        lastPointerTs = ts;
+        lastPointerId = pid;
+      }
     }
 
     const rawP = Number.isFinite(ev.pressure) ? ev.pressure : 0;

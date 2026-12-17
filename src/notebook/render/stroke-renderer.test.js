@@ -57,6 +57,17 @@ describe('dynamic exit taper on fountain pen strokes', () => {
     assert.equal(computeDynamicExitTaper(fastFlickPts, 1, 'pen', true), 0.94);
     assert.equal(computeDynamicExitTaper(fastFlickPts, 4, 'pen', false), 1.0);
     assert.equal(computeDynamicExitTaper(fastFlickPts, 4, 'marker', true), 1.0);
+
+    // Feather grazing strokes (pAnchor <= 0.05) soften exit taper depth so light rapid letters keep visible tips
+    const featherPts = [
+      { x: 0, y: 0, pressure: 0.03, speed: 3.5, pointerType: 'pen' },
+      { x: 7, y: 0, pressure: 0.035, speed: 5.0, pointerType: 'pen' },
+      { x: 15, y: 0, pressure: 0.035, speed: 6.5, pointerType: 'pen' },
+      { x: 24, y: 0, pressure: 0.025, speed: 8.0, pointerType: 'pen' },
+      { x: 33, y: 0, pressure: 0.015, speed: 9.0, pointerType: 'pen' }
+    ];
+    const featherTipTaper = computeDynamicExitTaper(featherPts, 4, 'pen', true);
+    assert.ok(featherTipTaper >= 0.72, `feather grazing tip should keep legible width (got ${featherTipTaper})`);
   });
 
   it('produces narrower final rendered widths on fast flick strokes than firm stops', () => {

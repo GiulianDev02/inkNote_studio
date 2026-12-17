@@ -1,5 +1,9 @@
 # InkNote Studio — Changelog
 
+## v0.7.40 — 2026-12-17
+- **Scrittura rapida e leggera molto più reattiva e completa su Surface e Windows**: sfiorare rapidamente il foglio con lettere consecutive e brevi come `t` e `l` non taglia più la seconda lettera né perde i tratti iniziali leggeri, mantenendo sempre visibili anche i finali sottili.
+- **Chiusura precisa dei tratti veloci e qualità invariata su iPad Pro**: il sollevamento rapido della punta completa il segno fino all'ultimo istante senza falsi ganci, e le protezioni anti-nodi ad alta frequenza su iPad Pro restano intatte.
+
 ## v0.7.39 — 2026-12-17
 - **Scorrimento immediato appena sollevi la penna e impostazioni più essenziali**: spostare il foglio con il dito subito dopo aver staccato lo stilo non subisce più attese fastidiose fuori dall'area di appoggio della mano, e nei controlli Input & Penna la protezione si adatta automaticamente alla mano dominante scelta nelle preferenze senza opzioni ridondanti.
 - **Riconoscimento più preciso di palmo e nocche**: i tocchi involontari dovuti al dorso, alle nocche o al taglio della mano che si allargano sul vetro vengono filtrati con maggiore sicurezza rispetto al semplice polpastrello, mantenendo sempre fluidi i gesti a due dita.

@@ -90,6 +90,30 @@ describe('pointercancel & contextmenu guard helpers', () => {
       now: 600
     }), 'ink-commit');
 
+    // Intentional rapid consecutive desktop pen strokes (e.g. 't'/'l' ~60-90ms, >= 4 pts, >= 16px) commit safely
+    assert.equal(classifyPointerCancelAction({
+      pointerId: 1,
+      currentPointerId: 1,
+      pointerType: 'pen',
+      isDrawing: true,
+      activeTool: 'pen',
+      platform: 'desktop',
+      currentStroke: { points: new Array(5).fill({ x: 1, y: 1 }), _hasSeenRealPressure: true, startTime: 500, _pathLen: 26 },
+      now: 580
+    }), 'ink-commit');
+
+    // Desktop micro-taps (< 4 pts or < 16px) or non-pressure strokes remain discarded
+    assert.equal(classifyPointerCancelAction({
+      pointerId: 1,
+      currentPointerId: 1,
+      pointerType: 'pen',
+      isDrawing: true,
+      activeTool: 'pen',
+      platform: 'desktop',
+      currentStroke: { points: new Array(2).fill({ x: 1, y: 1 }), _hasSeenRealPressure: true, startTime: 500, _pathLen: 6 },
+      now: 540
+    }), 'ink-discard');
+
     assert.equal(classifyPointerCancelAction({
       pointerId: 1,
       currentPointerId: 1,

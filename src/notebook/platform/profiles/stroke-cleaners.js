@@ -394,3 +394,60 @@ export function shouldCaptureStylusPointerUpEndpoint(e, prevPt, lastPt, upPt, op
   }
   return true;
 }
+
+/**
+ * Variante Desktop/Surface per `pointerup`: Windows Chromium emette tipicamente
+ * `buttons === 0` e `pressure === 0` sul sollevamento finale dello stilo.
+ * Accetta la chiusura del tratto solo se il tratto ha già visto contatto reale
+ * (o >= 2 punti già catturati), estende la soglia ai movimenti rapidi a 60Hz
+ * proporzionata all'ultimo passo (`10..20 px`) e blocca comunque ganci all'indietro.
+ */
+export function shouldCaptureDesktopPointerUpEndpoint(e, prevPt, lastPt, upPt, opts = null) {
+  if (!e || !upPt) return false;
+  if (e.pointerType === 'pen' && e.buttons === 0 && !(e.pressure > 0)) {
+    const hasRealContact = Boolean(
+      opts?.hasSeenRealPressure ||
+      (Array.isArray(opts?.points) && opts.points.length >= 2)
+    );
+    if (!hasRealContact) return false;
+  }
+  if (!lastPt) return true;
+
+  const physScale = opts ? resolveRecognitionPhysScale(opts) : 1.0;
+  const dx = upPt.x - lastPt.x;
+  const dy = upPt.y - lastPt.y;
+  const dist = Math.hypot(dx, dy);
+  const distPhys = dist * physScale;
+  const recentStepPhys = prevPt
+    ? Math.hypot(lastPt.x - prevPt.x, lastPt.y - prevPt.y) * physScale
+    : 0;
+  const maxDistPhys = Math.max(10.0, Math.min(20.0, recentStepPhys * 1.85));
+  if (distPhys <= 0.5 || distPhys > maxDistPhys) return false;
+
+  let anchorPt = prevPt;
+  const pts = opts && Array.isArray(opts.points) ? opts.points : null;
+  if (pts && pts.length >= 2) {
+    const startScan = pts.length - 2;
+    const minScan = Math.max(0, pts.length - 14);
+    for (let i = startScan; i >= minScan; i--) {
+      const cand = pts[i];
+      if (!cand) continue;
+      if (Math.hypot(lastPt.x - cand.x, lastPt.y - cand.y) * physScale >= 2.0) {
+        anchorPt = cand;
+        break;
+      }
+    }
+  }
+  if (anchorPt) {
+    const pdx = lastPt.x - anchorPt.x;
+    const pdy = lastPt.y - anchorPt.y;
+    const pLen = Math.hypot(pdx, pdy);
+    const pLenPhys = pLen * physScale;
+    if (pLenPhys >= 2.0 && dist > 1e-6 && pLen > 1e-6) {
+      const dot = (dx * pdx + dy * pdy) / (dist * pLen);
+      if (dot < 0.45) return false;
+    }
+  }
+  return true;
+}
+

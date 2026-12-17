@@ -341,6 +341,32 @@ describe('platform capabilities: refresh tier, dynamic vs flat pressure, hover &
     assert.equal(androidTabletHigh.viewportMaxPixels, 3_600_000);
     assert.deepEqual(androidTabletHigh.tileBudget, { maxEntries: 260, maxPixels: 30_000_000 });
   });
+
+  it('keeps 60Hz Chromium coalesced pointermove bursts in standard refreshTier while tracking fine pressure steps', () => {
+    const surfaceTracker = createPenCapabilityTracker();
+    for (let f = 0; f < 10; f++) {
+      const baseTs = 1000 + f * 16.67;
+      surfaceTracker.recordPointerEvent({
+        type: 'pointermove',
+        pointerType: 'pen',
+        pointerId: 5,
+        buttons: 1,
+        pressure: 0.08 + f * 0.008,
+        timeStamp: baseTs,
+        getCoalescedEvents: () => ([
+          { pointerType: 'pen', pointerId: 5, buttons: 1, pressure: 0.08 + f * 0.008 + 0.0005, timeStamp: baseTs - 4 },
+          { pointerType: 'pen', pointerId: 5, buttons: 1, pressure: 0.08 + f * 0.008 + 0.0010, timeStamp: baseTs - 2 },
+          { pointerType: 'pen', pointerId: 5, buttons: 1, pressure: 0.08 + f * 0.008 + 0.0015, timeStamp: baseTs }
+        ])
+      });
+    }
+    const snap = surfaceTracker.getSnapshot({ force: true });
+    assert.equal(snap.refreshTier, 'standard');
+    assert.ok(snap.pointerMedianDtMs > 14 && snap.pointerMedianDtMs < 19, `expected ~16.67ms cadence, got ${snap.pointerMedianDtMs}`);
+    assert.equal(snap.pressureResolutionTier, 'high');
+    assert.equal(snap.hasDynamicPressure, true);
+  });
 });
+
 
 

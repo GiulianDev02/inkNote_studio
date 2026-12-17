@@ -5,21 +5,39 @@
  * Mantiene al 100% parametri, tolleranze e rendering attuali (zero regressioni su Surface/PC).
  */
 
+import { shouldCaptureDesktopPointerUpEndpoint } from './stroke-cleaners.js';
+
 export const desktopProfile = Object.freeze({
   family: 'desktop',
 
   pressure: Object.freeze({
     baseGain: 1.0,
     zeroPressureFallback: 0.28,
-    minRenderWidthPx: 0.22
+    minRenderWidthPx: 0.28
   }),
 
   input: Object.freeze({
     dropZeroPressureUnpressedMove: true,
-    capturePointerUpEndpoint: false,
+    capturePointerUpEndpoint: true,
     dedupCoalescedMinDistPx: 0.65,
-    shouldIgnoreUnpressedPenMove(e) {
+    shouldIgnoreUnpressedPenMove(e, drawingState) {
+      if (drawingState && drawingState.isDrawing && e && e.pointerId === drawingState.currentPointerId) {
+        const hasRealPressure = Boolean(drawingState.currentStroke && drawingState.currentStroke._hasSeenRealPressure);
+        if (hasRealPressure && e.pointerType === 'pen' && e.buttons === 0 && !(e.pressure > 0)) {
+          return true;
+        }
+        return false;
+      }
       return Boolean(e && e.pointerType === 'pen' && e.buttons === 0 && !(e.pressure > 0));
+    },
+    shouldCapturePointerUpEndpoint(e, prevPt, lastPt, upPt, opts = null) {
+      return shouldCaptureDesktopPointerUpEndpoint(
+        e,
+        prevPt,
+        lastPt,
+        upPt,
+        opts ? { platform: 'desktop', ...opts } : { platform: 'desktop' }
+      );
     }
   }),
 

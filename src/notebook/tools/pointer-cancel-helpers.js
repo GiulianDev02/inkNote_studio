@@ -11,6 +11,9 @@ export const PEN_CONTEXT_MENU_COOLDOWN_MS = 650;
 export const POINTER_CANCEL_COMMIT_MIN_MS = 350;
 export const POINTER_CANCEL_COMMIT_MIN_POINTS = 13;
 export const POINTER_CANCEL_COMMIT_MIN_PATH_PX = 35;
+export const DESKTOP_POINTER_CANCEL_COMMIT_MIN_MS = 28;
+export const DESKTOP_POINTER_CANCEL_COMMIT_MIN_POINTS = 4;
+export const DESKTOP_POINTER_CANCEL_COMMIT_MIN_PATH_PX = 16;
 
 /**
  * Classifica l'azione corretta da eseguire su `pointercancel`.
@@ -30,6 +33,7 @@ export function classifyPointerCancelAction({
   hasPendingShape = false,
   scribbleMode = false,
   currentStroke = null,
+  platform = null,
   now = 0
 } = {}) {
   if (currentPointerId !== null && pointerId !== null && pointerId !== currentPointerId) {
@@ -67,6 +71,14 @@ export function classifyPointerCancelAction({
       elapsed >= POINTER_CANCEL_COMMIT_MIN_MS &&
       ptsLen >= POINTER_CANCEL_COMMIT_MIN_POINTS &&
       pathLen >= POINTER_CANCEL_COMMIT_MIN_PATH_PX
+    ) {
+      return 'ink-commit';
+    }
+    if (
+      platform === 'desktop' &&
+      elapsed >= DESKTOP_POINTER_CANCEL_COMMIT_MIN_MS &&
+      ptsLen >= DESKTOP_POINTER_CANCEL_COMMIT_MIN_POINTS &&
+      pathLen >= DESKTOP_POINTER_CANCEL_COMMIT_MIN_PATH_PX
     ) {
       return 'ink-commit';
     }

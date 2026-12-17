@@ -2,17 +2,24 @@
 // NON modificare manualmente: viene rigenerato ad ogni `npm run build`.
 
 export const RELEASE_INFO = Object.freeze({
-  "version": "0.7.39",
-  "builtAt": "2026-12-17T20:15:13.738Z",
+  "version": "0.7.40",
+  "builtAt": "2026-12-17T20:52:29.623Z",
   "date": "2026-12-17",
   "currentNotes": [
-    "**Scorrimento immediato appena sollevi la penna e impostazioni più essenziali**: spostare il foglio con il dito subito dopo aver staccato lo stilo non subisce più attese fastidiose fuori dall'area di appoggio della mano, e nei controlli Input & Penna la protezione si adatta automaticamente alla mano dominante scelta nelle preferenze senza opzioni ridondanti.",
-    "**Riconoscimento più preciso di palmo e nocche**: i tocchi involontari dovuti al dorso, alle nocche o al taglio della mano che si allargano sul vetro vengono filtrati con maggiore sicurezza rispetto al semplice polpastrello, mantenendo sempre fluidi i gesti a due dita.",
-    "**Aggancio magnetico ai margini dello schermo più naturale**: durante lo zoom a due dita il foglio aderisce in modo centrato e preciso alla larghezza dello schermo, consentendo di riprendere lo zoom liberamente senza salti bruschi né rimbalzi quando allarghi o stringi ancora le dita."
+    "**Scrittura rapida e leggera molto più reattiva e completa su Surface e Windows**: sfiorare rapidamente il foglio con lettere consecutive e brevi come `t` e `l` non taglia più la seconda lettera né perde i tratti iniziali leggeri, mantenendo sempre visibili anche i finali sottili.",
+    "**Chiusura precisa dei tratti veloci e qualità invariata su iPad Pro**: il sollevamento rapido della punta completa il segno fino all'ultimo istante senza falsi ganci, e le protezioni anti-nodi ad alta frequenza su iPad Pro restano intatte."
   ],
-  "notesSourceVersion": "0.7.39",
+  "notesSourceVersion": "0.7.40",
   "hasExactChangelog": true,
   "releases": [
+    {
+      "version": "0.7.40",
+      "date": "2026-12-17",
+      "items": [
+        "**Scrittura rapida e leggera molto più reattiva e completa su Surface e Windows**: sfiorare rapidamente il foglio con lettere consecutive e brevi come `t` e `l` non taglia più la seconda lettera né perde i tratti iniziali leggeri, mantenendo sempre visibili anche i finali sottili.",
+        "**Chiusura precisa dei tratti veloci e qualità invariata su iPad Pro**: il sollevamento rapido della punta completa il segno fino all'ultimo istante senza falsi ganci, e le protezioni anti-nodi ad alta frequenza su iPad Pro restano intatte."
+      ]
+    },
     {
       "version": "0.7.39",
       "date": "2026-12-17",
