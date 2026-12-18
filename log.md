@@ -1,5 +1,8 @@
 # InkNote Studio — Changelog
 
+## v0.7.44 — 2026-12-18
+- **Predizione della punta più fluida e stabile**: l'anteprima del tratto sotto la penna anticipa ora il movimento in modo più dolce e preciso sia su schermi a 60 Hz sia ad alta frequenza, riducendo i micro-tremolii e le sbavature nelle accelerazioni o nei rallentamenti improvvisi senza mai modificare il tratto salvato.
+
 ## v0.7.43 — 2026-12-18
 - **Estremità dei tratti rapidi sempre integre su Surface e Windows**: risolto il problema per cui nei movimenti veloci o brevi a 60 Hz alcune punte iniziali o finali venivano accorciate al sollevamento della stilo, mantenendo invariata la precisione su iPad Pro e Android.
 - **Tratti più uniformi e filtro anti-tremolio adattivo alla velocità**: l'app uniforma ora i campioni lungo il movimento prima del filtraggio e utilizza uno smorzamento anti-tremolio adattivo alla velocità della mano, eliminando il tremolio sui tratti lenti senza rallentare né alterare i gesti rapidi o gli angoli vivi.

@@ -650,4 +650,63 @@ describe('prediction context & polyline bridging', () => {
       state.currentStroke = prevStroke;
     }
   });
+
+  it('uses lightweight 2D Kalman prediction to damp jittery 60Hz strokes and decelerate smoothly without snapping backward', () => {
+    const prevStroke = state.currentStroke;
+    try {
+      const { ops, pageData } = createMockPredPage();
+      const rect = { left: 0, top: 0, width: PAGE_WIDTH, height: PAGE_HEIGHT };
+
+      // Jittery 60Hz rightward stroke
+      const jitter60 = createPredictionRawRing(8);
+      for (let i = 0; i < 6; i++) {
+        recordPredictionRawPoint(jitter60, {
+          x: 100 + i * 10,
+          y: 150 + (i % 2 === 0 ? 1.4 : -1.4),
+          timeStamp: 5000 + i * 16
+        });
+      }
+      state.currentStroke = {
+        tool: 'pen',
+        size: 3,
+        color: '#000000',
+        opacity: 1.0,
+        stabilization: 0.25,
+        points: [{ x: 150, y: 148.6, pressure: 0.5, timeStamp: 5080 }]
+      };
+      drawPredictions(pageData, [], rect, [], { scale: 1, rawRing: jitter60 });
+      const moveOps = ops.filter((o) => o.op === 'moveTo');
+      const quadOps = ops.filter((o) => o.op === 'quad');
+      assert.equal(moveOps[0].x, 150, 'anchors strictly at raw tip without backward snap');
+      assert.equal(moveOps[0].y, 148.6, 'anchors strictly at raw tip Y without backward snap');
+      assert.ok(quadOps.length >= 1, 'emits lookahead on steady jittery 60Hz run');
+      const jTip = quadOps[quadOps.length - 1];
+      assert.ok(jTip.x > 156 && jTip.x <= 150 + PREDICTION_MAX_ADVANCE_PX + 0.01, `expected forward 60Hz Kalman advance, got x=${jTip.x}`);
+      assert.ok(Math.abs(jTip.y - 148.6) < 2.2, `Kalman should damp vertical 60Hz jitter oscillation (got dy=${jTip.y - 148.6})`);
+
+      // Decelerating stroke shortens lookahead instead of overshooting
+      clearPredictions(pageData);
+      ops.length = 0;
+      const decelRing = createPredictionRawRing(6);
+      recordPredictionRawPoint(decelRing, { x: 100, y: 100, timeStamp: 6000 });
+      recordPredictionRawPoint(decelRing, { x: 118, y: 100, timeStamp: 6016 }); // 18px
+      recordPredictionRawPoint(decelRing, { x: 132, y: 100, timeStamp: 6032 }); // 14px
+      recordPredictionRawPoint(decelRing, { x: 140, y: 100, timeStamp: 6048 }); // 8px (braking)
+      state.currentStroke = {
+        tool: 'pen',
+        size: 3,
+        color: '#000000',
+        opacity: 1.0,
+        stabilization: 0.25,
+        points: [{ x: 140, y: 100, pressure: 0.5, timeStamp: 6048 }]
+      };
+      drawPredictions(pageData, [], rect, [], { scale: 1, rawRing: decelRing });
+      const decelQuads = ops.filter((o) => o.op === 'quad');
+      const decelTip = decelQuads.length ? decelQuads[decelQuads.length - 1] : { x: 140, y: 100 };
+      const decelAdv = decelTip.x - 140;
+      assert.ok(decelAdv >= 0 && decelAdv < 11, `decelerating stroke must contract lookahead safely (got ${decelAdv})`);
+    } finally {
+      state.currentStroke = prevStroke;
+    }
+  });
 });

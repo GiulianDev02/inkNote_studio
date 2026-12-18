@@ -2,16 +2,22 @@
 // NON modificare manualmente: viene rigenerato ad ogni `npm run build`.
 
 export const RELEASE_INFO = Object.freeze({
-  "version": "0.7.43",
-  "builtAt": "2026-12-18T15:24:14.471Z",
+  "version": "0.7.44",
+  "builtAt": "2026-12-18T16:11:36.283Z",
   "date": "2026-12-18",
   "currentNotes": [
-    "**Estremità dei tratti rapidi sempre integre su Surface e Windows**: risolto il problema per cui nei movimenti veloci o brevi a 60 Hz alcune punte iniziali o finali venivano accorciate al sollevamento della stilo, mantenendo invariata la precisione su iPad Pro e Android.",
-    "**Tratti più uniformi e filtro anti-tremolio adattivo alla velocità**: l'app uniforma ora i campioni lungo il movimento prima del filtraggio e utilizza uno smorzamento anti-tremolio adattivo alla velocità della mano, eliminando il tremolio sui tratti lenti senza rallentare né alterare i gesti rapidi o gli angoli vivi."
+    "**Predizione della punta più fluida e stabile**: l'anteprima del tratto sotto la penna anticipa ora il movimento in modo più dolce e preciso sia su schermi a 60 Hz sia ad alta frequenza, riducendo i micro-tremolii e le sbavature nelle accelerazioni o nei rallentamenti improvvisi senza mai modificare il tratto salvato."
   ],
-  "notesSourceVersion": "0.7.43",
+  "notesSourceVersion": "0.7.44",
   "hasExactChangelog": true,
   "releases": [
+    {
+      "version": "0.7.44",
+      "date": "2026-12-18",
+      "items": [
+        "**Predizione della punta più fluida e stabile**: l'anteprima del tratto sotto la penna anticipa ora il movimento in modo più dolce e preciso sia su schermi a 60 Hz sia ad alta frequenza, riducendo i micro-tremolii e le sbavature nelle accelerazioni o nei rallentamenti improvvisi senza mai modificare il tratto salvato."
+      ]
+    },
     {
       "version": "0.7.43",
       "date": "2026-12-18",

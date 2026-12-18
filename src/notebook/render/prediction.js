@@ -14,6 +14,7 @@ import {
 } from '../platform/profiles/index.js';
 import { getPressureParams, computePredictionWidth } from '../tools/ink/pen-style.js';
 import { getInkPipelineConfig } from '../tools/filters/pipeline-config.js';
+import { predictKalman2DFromTrail } from './kalman-predictor.js';
 
 export const PREDICTION_ALPHA = 0.80;
 export const PREDICTION_SUBPIXEL_SKIP_PX = 0.25;
@@ -114,6 +115,22 @@ const _kinTrailX = new Float64Array(_KIN_TRAIL_CAP);
 const _kinTrailY = new Float64Array(_KIN_TRAIL_CAP);
 const _kinTrailTs = new Float64Array(_KIN_TRAIL_CAP);
 const _strokePredFilterState = new WeakMap();
+const _kalmanOpts = {
+  invScale: 1.0,
+  accGain: 0.55,
+  defaultDtMs: 16.67
+};
+const _kalmanOut = {
+  valid: false,
+  hasTs: false,
+  vx: 0,
+  vy: 0,
+  ax: 0,
+  ay: 0,
+  speed: 0,
+  advX: 0,
+  advY: 0
+};
 
 function _ensurePredCapacity(needed) {
   if (needed <= _predCap) return;
@@ -343,22 +360,10 @@ function _computeKinematicAdvance(
       const tp = _kinTrailTs[prevIdx];
       const hasTs0 = hasTs1 && Number.isFinite(t0) && Number.isFinite(tp) && t0 > tp;
       const dt0 = hasTs0 ? Math.min(56, Math.max(2, t0 - tp)) : dt1;
-      const v0x = pdx / dt0;
-      const v0y = pdy / dt0;
       const speed0 = prevDist / dt0;
 
       if (hasTs0 && speed0 > 1e-4 && speed1 < speed0 * 0.92) {
         accelScale = Math.max(0.20, Math.min(1.0, (speed1 / speed0) * 0.95));
-      } else if (!useHoverSeed) {
-        const microDtDamp = (hasTs1 && dt1 < 4 && hasTs0 && dt0 >= 4)
-          ? 0.30
-          : (hasTs1 && dt1 < 4 ? 0.45 : 0.65);
-        vx = vx * microDtDamp + v0x * (1 - microDtDamp);
-        vy = vy * microDtDamp + v0y * (1 - microDtDamp);
-        if (dot >= 0.88 && speed1 > speed0 && (!hasTs1 || dt1 >= 4)) {
-          vx += (v1xSafe(dx, dt1) - v0x) * 0.14;
-          vy += (v1xSafe(dy, dt1) - v0y) * 0.14;
-        }
       }
     }
   }
@@ -367,9 +372,23 @@ function _computeKinematicAdvance(
   const baseMaxAdv = useHoverSeed ? Math.min(effMaxAdvCap, 16 * invScale) : effMaxAdvCap;
   const effMaxAdvance = baseMaxAdv * (0.15 + 0.85 * dirScale) * accelScale;
 
+  // Stima velocità e accelerazione smorzata con filtro di Kalman 2D leggero (zero-GC)
+  const kalmanHorizon = hasTs1
+    ? effHorizon
+    : Math.min(22.5, Math.max(6.7, effHorizon));
+  _kalmanOpts.invScale = invScale;
+  _kalmanOpts.accGain = (!useHoverSeed && dirScale >= 0.85 && accelScale >= 0.99) ? 0.55 : 0.0;
+  _kalmanOpts.defaultDtMs = 16.67;
+  predictKalman2DFromTrail(_kinTrailX, _kinTrailY, _kinTrailTs, n, kalmanHorizon, _kalmanOpts, _kalmanOut);
+
   let advX;
   let advY;
-  if (hasTs1) {
+  if (_kalmanOut.valid) {
+    vx = _kalmanOut.vx;
+    vy = _kalmanOut.vy;
+    advX = _kalmanOut.advX * dirScale * accelScale;
+    advY = _kalmanOut.advY * dirScale * accelScale;
+  } else if (hasTs1) {
     advX = vx * effHorizon * dirScale * accelScale;
     advY = vy * effHorizon * dirScale * accelScale;
   } else {
@@ -430,10 +449,6 @@ function _computeKinematicAdvance(
   }
 
   return { currX, currY, advX, advY, advLen, vx, vy, dirScale, accelScale, effMaxAdvance };
-}
-
-function v1xSafe(d, dt) {
-  return d / Math.max(2, dt);
 }
 
 function _appendKinematicScratch(
