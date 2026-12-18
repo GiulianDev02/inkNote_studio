@@ -1,5 +1,8 @@
 # InkNote Studio — Changelog
 
+## v0.7.45 — 2026-12-18
+- **Tratto più fedele e anti-tremolio molto più efficace su Surface Go e schermi a 60 Hz**: rimossa l'interpolazione intermedia prima del filtraggio per lavorare solo sui campioni reali della penna (riducendo carico e latenza) e introdotto un nuovo filtro anti-tremolio più fluido e uniforme che smorza davvero i tremolii senza mai amplificarli, lasciando invariati gli angoli vivi, lo spegnimento allo 0% e la resa su iPad Pro.
+
 ## v0.7.44 — 2026-12-18
 - **Predizione della punta più fluida e stabile**: l'anteprima del tratto sotto la penna anticipa ora il movimento in modo più dolce e preciso sia su schermi a 60 Hz sia ad alta frequenza, riducendo i micro-tremolii e le sbavature nelle accelerazioni o nei rallentamenti improvvisi senza mai modificare il tratto salvato.
 

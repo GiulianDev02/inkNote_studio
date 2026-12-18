@@ -8,7 +8,6 @@ import {
   bakePostSmoothedPoints
 } from './post-filter.js';
 import { normalizeInkPipelineConfig } from './pipeline-config.js';
-import { resamplePreFilterBatch } from './preprocess.js';
 import { screenPointToPage, pagePointToScreen } from '../pointer-utils.js';
 import { PAGE_WIDTH, PAGE_HEIGHT } from '../../render/canvas-helpers.js';
 
@@ -465,29 +464,9 @@ describe('tools/filters: Stage 3 pure live filter (zero lookahead) & Stage 4 pos
       { stabilization: 0.30, scale: 1.0, physicalDensityRatio: 1.0, pipelineConfig: cfgOnlySpatial }
     );
     assert.ok(coalTurn, 'confirmed 60Hz desktop must not drop tight turns on intra-frame 2ms coalesced samples');
-
-    // Resampled 60Hz desktop samples (_isResampled=true) with unknown refreshTier must NOT trigger high-Hz foldback drop
-    const unknownCapsPts = [{ ...p0 }];
-    const unknownCapsPipe = createLiveFilter({
-      initialPoint: p0,
-      platform: 'desktop',
-      caps: { refreshTier: 'unknown', pointerMedianDtMs: null },
-      physicalDensityRatio: 1.0,
-      committedPoints: unknownCapsPts
-    });
-    const rpResampled = unknownCapsPipe.ingestSample(
-      { x: 106.0, y: 100.0, pressure: 0.5, tiltX: 0, tiltY: 0, pointerType: 'pen', timeStamp: 1005.5, _isResampled: true },
-      { stabilization: 0.30, scale: 1.0, physicalDensityRatio: 1.0, pipelineConfig: cfgOnlySpatial }
-    );
-    unknownCapsPts.push(rpResampled);
-    const resampledTurn = unknownCapsPipe.ingestSample(
-      { x: rpResampled.x - 1.15, y: rpResampled.y + 1.55, pressure: 0.5, tiltX: 0, tiltY: 0, pointerType: 'pen', timeStamp: 1011.0, _isResampled: true },
-      { stabilization: 0.30, scale: 1.0, physicalDensityRatio: 1.0, pipelineConfig: cfgOnlySpatial }
-    );
-    assert.ok(resampledTurn, 'resampled desktop points must never trigger 240Hz foldback drop when refreshTier is unknown');
   });
 
-  it('preserves fast 60Hz stroke extremities across Stage 2.25 resampler + Stage 2.5 WobbleSmoother + Stage 3 live filter', () => {
+  it('preserves fast 60Hz stroke extremities across Stage 2.5 2-pole FOH + Stage 3 live filter on raw samples', () => {
     const rawFast60Hz = [
       { x: 40, y: 100, pressure: 0.35, tiltX: 0, tiltY: 0, pointerType: 'pen', timeStamp: 1000 },
       { x: 75, y: 102, pressure: 0.65, tiltX: 0, tiltY: 0, pointerType: 'pen', timeStamp: 1016.67 },
@@ -502,17 +481,9 @@ describe('tools/filters: Stage 3 pure live filter (zero lookahead) & Stage 4 pos
       physicalDensityRatio: 1.16,
       committedPoints: committed
     });
-    const resampled = resamplePreFilterBatch(rawFast60Hz.slice(1), {
-      prevPoint: rawFast60Hz[0],
-      targetRateHz: 180,
-      scale: 1.0,
-      platform: 'desktop',
-      physicalDensityRatio: 1.16
-    });
-    assert.ok(resampled.length > 6, 'fast 60Hz stroke segments should be resampled cleanly');
     const defaultCfg = normalizeInkPipelineConfig({});
-    for (const pt of resampled) {
-      const out = pipe.ingestSample(pt, { stabilization: 0.25, scale: 1.0, pipelineConfig: defaultCfg });
+    for (let i = 1; i < rawFast60Hz.length; i++) {
+      const out = pipe.ingestSample(rawFast60Hz[i], { stabilization: 0.25, scale: 1.0, pipelineConfig: defaultCfg });
       if (out) committed.push(out);
     }
     const endRaw = rawFast60Hz[rawFast60Hz.length - 1];

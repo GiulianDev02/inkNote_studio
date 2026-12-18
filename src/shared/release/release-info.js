@@ -2,15 +2,22 @@
 // NON modificare manualmente: viene rigenerato ad ogni `npm run build`.
 
 export const RELEASE_INFO = Object.freeze({
-  "version": "0.7.44",
-  "builtAt": "2026-12-18T16:11:36.283Z",
+  "version": "0.7.45",
+  "builtAt": "2026-12-18T16:34:47.802Z",
   "date": "2026-12-18",
   "currentNotes": [
-    "**Predizione della punta più fluida e stabile**: l'anteprima del tratto sotto la penna anticipa ora il movimento in modo più dolce e preciso sia su schermi a 60 Hz sia ad alta frequenza, riducendo i micro-tremolii e le sbavature nelle accelerazioni o nei rallentamenti improvvisi senza mai modificare il tratto salvato."
+    "**Tratto più fedele e anti-tremolio molto più efficace su Surface Go e schermi a 60 Hz**: rimossa l'interpolazione intermedia prima del filtraggio per lavorare solo sui campioni reali della penna (riducendo carico e latenza) e introdotto un nuovo filtro anti-tremolio più fluido e uniforme che smorza davvero i tremolii senza mai amplificarli, lasciando invariati gli angoli vivi, lo spegnimento allo 0% e la resa su iPad Pro."
   ],
-  "notesSourceVersion": "0.7.44",
+  "notesSourceVersion": "0.7.45",
   "hasExactChangelog": true,
   "releases": [
+    {
+      "version": "0.7.45",
+      "date": "2026-12-18",
+      "items": [
+        "**Tratto più fedele e anti-tremolio molto più efficace su Surface Go e schermi a 60 Hz**: rimossa l'interpolazione intermedia prima del filtraggio per lavorare solo sui campioni reali della penna (riducendo carico e latenza) e introdotto un nuovo filtro anti-tremolio più fluido e uniforme che smorza davvero i tremolii senza mai amplificarli, lasciando invariati gli angoli vivi, lo spegnimento allo 0% e la resa su iPad Pro."
+      ]
+    },
     {
       "version": "0.7.44",
       "date": "2026-12-18",

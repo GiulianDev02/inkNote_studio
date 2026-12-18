@@ -314,7 +314,7 @@ export function createLiveFilter({
         (Number.isFinite(hintDt) && hintDt > 0 && hintDt <= 9.5);
       const isConfirmedStandardDesktop = platform === 'desktop' && caps?.refreshTier === 'standard';
       const isHighHzSample = isHighHzDevice ||
-        (!isConfirmedStandardDesktop && !rawPoint._isResampled && dtMs > 0 && dtMs <= 9.5 && acceptedDtMs <= 9.5);
+        (!isConfirmedStandardDesktop && dtMs > 0 && dtMs <= 9.5 && acceptedDtMs <= 9.5);
       if (cfg.enableLiveSpatialFilter && effStab >= 0.005 && isHighHzSample && lastCommitted && prevCommitted) {
         const l1x = lastCommitted.x - prevCommitted.x;
         const l1y = lastCommitted.y - prevCommitted.y;

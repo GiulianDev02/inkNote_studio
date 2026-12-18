@@ -5,7 +5,6 @@ import {
   resolvePreprocessDedupThreshold,
   resolvePreprocessReboundThreshold,
   preprocessInputBatch,
-  resamplePreFilterBatch,
   applyLandingHookFix,
   copyRawAnchorPoint
 } from './preprocess.js';
@@ -251,58 +250,6 @@ describe('tools/filters/preprocess: Stage 2 dedup, zoom decoupling, centroid mer
     });
     assert.equal(clean.length, 4, 'semi-acute high-Hz tooth spike should be popped');
     assert.equal(clean.some((p) => p.x === 102.3), false);
-  });
-
-  it('resamples sparse 60Hz and fast-sweep batches pre-filter while preserving raw endpoints and skipping slow high-Hz or idle gaps', () => {
-    const prev = { x: 10, y: 20, pressure: 0.2, tiltX: 10, tiltY: 0, twist: 350, pointerType: 'pen', timeStamp: 1000 };
-    const batch = [
-      { x: 28, y: 20, pressure: 0.8, tiltX: 16, tiltY: 6, twist: 10, pointerType: 'pen', timeStamp: 1016.67 }
-    ];
-    const resampled = resamplePreFilterBatch(batch, {
-      prevPoint: prev,
-      targetRateHz: 180,
-      scale: 1.0,
-      platform: 'desktop',
-      physicalDensityRatio: 1.0
-    });
-    // dt=16.67ms at 180Hz (5.56ms) -> 3 steps => 2 resampled points + 1 exact real endpoint
-    assert.equal(resampled.length, 3);
-    assert.equal(resampled[0]._isResampled, true);
-    assert.equal(resampled[1]._isResampled, true);
-    assert.equal(resampled[2], batch[0], 'final endpoint reference must remain the exact raw sample');
-    assert.ok(Math.abs(resampled[0].x - 16) < 1e-6);
-    assert.ok(Math.abs(resampled[1].x - 22) < 1e-6);
-    assert.ok(Math.abs(resampled[0].pressure - 0.4) < 1e-6);
-    // Shortest circular twist interpolation across 350 -> 10 deg passes near 356.7 / 3.3
-    assert.ok(resampled[0].twist > 350 || resampled[0].twist < 10);
-
-    // maxSubSteps=5 caps ultra-fast 16.67ms/120px sweeps cleanly (<= 4 intermediate points)
-    const fastSweep = resamplePreFilterBatch(
-      [{ x: 130, y: 20, pressure: 0.7, timeStamp: 1016.67 }],
-      { prevPoint: prev, maxSubSteps: 5, physicalDensityRatio: 1.0 }
-    );
-    assert.equal(fastSweep.length, 5);
-    assert.equal(fastSweep[4].x, 130);
-
-    // Slow high-Hz points (dt=4.17ms, dist=1.2px) and paused gaps (dt=90ms, dist=3px) must NOT be subdivided
-    const denseSlow = resamplePreFilterBatch(
-      [{ x: 11.2, y: 20, pressure: 0.5, timeStamp: 1004.17 }],
-      { prevPoint: prev, platform: 'ios', physicalDensityRatio: 1.0 }
-    );
-    assert.equal(denseSlow.length, 1);
-
-    const idlePause = resamplePreFilterBatch(
-      [{ x: 13.0, y: 20, pressure: 0.5, timeStamp: 1090 }],
-      { prevPoint: prev, maxDtGapMs: 60, physicalDensityRatio: 1.0 }
-    );
-    assert.equal(idlePause.length, 1);
-
-    // Pooled `out` mode vs fresh-object mode: disabled passes original batch items cleanly
-    const scratch = [];
-    const bypassed = resamplePreFilterBatch(batch, { prevPoint: prev, enabled: false, out: scratch });
-    assert.equal(bypassed, scratch);
-    assert.equal(bypassed.length, 1);
-    assert.equal(bypassed[0], batch[0]);
   });
 });
 

@@ -1,15 +1,20 @@
 /**
  * @module notebook/tools/filters/base-jitter-filter
  *
- * STAGE 2.5 — Filtro base anti-jitter stile Google `ink-stroke-modeler` WobbleSmoother:
- *   - Si applica tra Stage 2/2.25 (`preprocess` + uniform resampling) e Stage 3 (`One Euro 2D`).
- *     Allo `0%` è completamente spento (bypass 1:1 puro).
- *   - Finestra temporale scorrevole continua (`timeout`) con media integrale pesata nel tempo
- *     e interpolazione lineare tra `speedFloor` (smoothing massimo) e `speedCeiling`
- *     (tracciato 100% grezzo sui gesti rapidi).
- *   - Proiezione tangente-normale a zero lag longitudinale alle velocità normali di scrittura,
- *     saturazione asintotica C-infinito in px fisici (`scale` + `physicalDensityRatio`),
- *     e protezione geometrica degli spigoli netti (`L`, `V`, `4`, `7`) con reset della finestra.
+ * STAGE 2.5 — Filtro passa-basso critico a 2 poli con integrazione esatta
+ * First-Order Hold (FOH), parametrizzato dallo slider `0..100`:
+ *   - Allo `0%` è completamente spento (bypass 1:1 puro, zero spostamento).
+ *   - Tra `1%` e `100%` abbassa con continuità la frequenza per polo `cutoffHz`
+ *     (`~49 Hz` → `14 Hz`) e allarga progressivamente il tetto morbido asintotico
+ *     `maxShiftPx` (`~0.31 px` → `1.00 px` al `50%` → `1.80 px` al `100%`, scalato
+ *     in mm fisici su schermo tramite `relPhys / geomScale`).
+ *   - Puramente isotropico (assi X/Y indipendenti, guadagno |H(f)| <= 1 a ogni
+ *     frequenza): non può mai amplificare il tremolio e non introduce proiezioni
+ *     tangente-normale né soglie di spegnimento legate alla velocità.
+ *   - Saturazione morbida asintotica C-infinito su entrambi i poli per evitare
+ *     scie lunghe o rimbalzi sui tratti rapidi e mantenere le estremità fedeli.
+ *   - Guardia geometrica ad anello 12 slot sugli spigoli vivi (`L`, `V`, `4`, `7`)
+ *     con reset completo di entrambi i poli sul vertice.
  */
 
 import { clamp, clamp01 } from '../../../shared/core/helpers.js';
@@ -30,30 +35,31 @@ export function resolveBaseJitterParams(strength = DEFAULT_BASE_JITTER_STRENGTH)
     return {
       strength: 0,
       active: false,
-      timeoutMs: 0,
-      speedFloorPxS: 0,
-      speedLongCeilingPxS: 0,
-      speedCeilingPxS: 0,
+      cutoffHz: Infinity,
       maxShiftPx: 0
     };
   }
   const t = s / 100;
-  const timeoutMs = 20.0 + 36.0 * Math.pow(t, 0.75);
-  const speedFloorPxS = 35.0 + 45.0 * t;
-  const speedLongCeilingPxS = 110.0 + 90.0 * t;
-  const speedCeilingPxS = 320.0 + 180.0 * t;
+  const cutoffHz = 50.0 * Math.pow(14.0 / 50.0, Math.pow(t, 0.85));
   const maxShiftPx = t <= 0.5
-    ? 0.25 + 0.40 * t
-    : 0.45 + 0.60 * (t - 0.5);
+    ? 0.30 + 1.40 * t
+    : 1.00 + 1.60 * (t - 0.5);
   return {
     strength: s,
     active: true,
-    timeoutMs,
-    speedFloorPxS,
-    speedLongCeilingPxS,
-    speedCeilingPxS,
+    cutoffHz,
     maxShiftPx
   };
+}
+
+function _applySoftRadialCap(px, py, refX, refY, maxRadius) {
+  const dx = px - refX;
+  const dy = py - refY;
+  const mag = Math.hypot(dx, dy);
+  if (mag <= 1e-6 || maxRadius <= 1e-6) return 1.0;
+  const u = mag / maxRadius;
+  const u2 = u * u;
+  return Math.pow(1 + u2 * u2, -0.25);
 }
 
 export function createBaseJitterFilter(initialPoint = null, {
@@ -67,7 +73,7 @@ export function createBaseJitterFilter(initialPoint = null, {
   const defaultDensity = physicalDensityRatio;
   const defaultStrength = normalizeBaseJitterStrength(strength);
 
-  // Ring per protezione geometrica degli spigoli netti
+  // Ring preallocato per la protezione geometrica degli spigoli netti
   const RING_CAP = 12;
   const ringX = new Float64Array(RING_CAP);
   const ringY = new Float64Array(RING_CAP);
@@ -75,22 +81,22 @@ export function createBaseJitterFilter(initialPoint = null, {
   let ringHead = -1;
   let ringLen = 0;
 
-  // Coda circolare preallocata per la finestra temporale scorrevole (WobbleSmoother)
-  const WIN_CAP = 48;
-  const winX = new Float64Array(WIN_CAP);
-  const winY = new Float64Array(WIN_CAP);
-  const winTs = new Float64Array(WIN_CAP);
-  let winHead = 0; // indice più vecchio
-  let winLen = 0;
-
   let hasInit = false;
   let cumArc = 0;
-  let moveCount = 0;
   let lastRawX = 0;
   let lastRawY = 0;
   let lastRawTs = 0;
-  let logicalTs = 0;
-  let speedEmaPhys = 0;
+
+  // Stato dei 2 poli FOH in cascata (zero allocazioni per campione)
+  let x1 = 0;
+  let y1 = 0;
+  let x2 = 0;
+  let y2 = 0;
+  let prevRawX = 0;
+  let prevRawY = 0;
+  let prevX1 = 0;
+  let prevY1 = 0;
+
   let observedDtMs = (Number.isFinite(dtMsHint) && dtMsHint >= 3 && dtMsHint <= 34)
     ? dtMsHint
     : (defaultProfile?.stabilizer?.defaultDtMs || 16.67);
@@ -103,27 +109,15 @@ export function createBaseJitterFilter(initialPoint = null, {
     if (ringLen < RING_CAP) ringLen++;
   };
 
-  const _resetWindow = (x, y, ts) => {
-    winHead = 0;
-    winLen = 1;
-    winX[0] = x;
-    winY[0] = y;
-    winTs[0] = ts;
-  };
-
-  const _pushWindowSample = (x, y, ts) => {
-    if (winLen < WIN_CAP) {
-      const idx = (winHead + winLen) % WIN_CAP;
-      winX[idx] = x;
-      winY[idx] = y;
-      winTs[idx] = ts;
-      winLen++;
-    } else {
-      winX[winHead] = x;
-      winY[winHead] = y;
-      winTs[winHead] = ts;
-      winHead = (winHead + 1) % WIN_CAP;
-    }
+  const _resetPoles = (x, y) => {
+    x1 = x;
+    y1 = y;
+    x2 = x;
+    y2 = y;
+    prevRawX = x;
+    prevRawY = y;
+    prevX1 = x;
+    prevY1 = y;
   };
 
   const _copyOutput = (dst, src, x, y) => {
@@ -144,15 +138,13 @@ export function createBaseJitterFilter(initialPoint = null, {
   if (initialPoint) {
     hasInit = true;
     cumArc = 0;
-    moveCount = 0;
     lastRawX = initialPoint.x;
     lastRawY = initialPoint.y;
     lastRawTs = Number.isFinite(initialPoint.timeStamp) && initialPoint.timeStamp > 0
       ? initialPoint.timeStamp
       : 0;
-    logicalTs = lastRawTs > 0 ? lastRawTs : 1000;
     _pushCornerRing(initialPoint.x, initialPoint.y, 0);
-    _resetWindow(initialPoint.x, initialPoint.y, logicalTs);
+    _resetPoles(initialPoint.x, initialPoint.y);
   }
 
   return {
@@ -178,14 +170,11 @@ export function createBaseJitterFilter(initialPoint = null, {
       if (!hasInit) {
         hasInit = true;
         cumArc = 0;
-        moveCount = 0;
         lastRawX = rawPoint.x;
         lastRawY = rawPoint.y;
         lastRawTs = rawTs > 0 ? rawTs : 0;
-        logicalTs = lastRawTs > 0 ? lastRawTs : 1000;
-        speedEmaPhys = 0;
         _pushCornerRing(rawPoint.x, rawPoint.y, 0);
-        _resetWindow(rawPoint.x, rawPoint.y, logicalTs);
+        _resetPoles(rawPoint.x, rawPoint.y);
         return out ? _copyOutput(out, rawPoint, rawPoint.x, rawPoint.y) : rawPoint;
       }
 
@@ -201,21 +190,17 @@ export function createBaseJitterFilter(initialPoint = null, {
         rawDtMs = observedDtMs;
       }
       if (rawTs > 0) lastRawTs = rawTs;
-      const stepDtMs = Math.max(0.5, rawDtMs);
-      logicalTs += stepDtMs;
+      const stepDtMs = clamp(rawDtMs, 0.5, 48.0);
 
-      const prevRawX = lastRawX;
-      const prevRawY = lastRawY;
-      const dx = rawPoint.x - prevRawX;
-      const dy = rawPoint.y - prevRawY;
-      const stepDist = Math.hypot(dx, dy);
-      cumArc += stepDist;
+      const dx = rawPoint.x - lastRawX;
+      const dy = rawPoint.y - lastRawY;
+      cumArc += Math.hypot(dx, dy);
       lastRawX = rawPoint.x;
       lastRawY = rawPoint.y;
       _pushCornerRing(rawPoint.x, rawPoint.y, cumArc);
 
       if (!params.active) {
-        _resetWindow(rawPoint.x, rawPoint.y, logicalTs);
+        _resetPoles(rawPoint.x, rawPoint.y);
         return out ? _copyOutput(out, rawPoint, rawPoint.x, rawPoint.y) : rawPoint;
       }
 
@@ -258,180 +243,59 @@ export function createBaseJitterFilter(initialPoint = null, {
         }
       }
 
-      // Se siamo su uno spigolo netto, tronchiamo subito la finestra per non contaminare il tratto uscente
       if (cornerGain <= 0.15) {
-        _resetWindow(rawPoint.x, rawPoint.y, logicalTs);
-        moveCount = 0;
-        speedEmaPhys = ((stepDist * geomScale) / Math.max(0.002, stepDtMs * 0.001)) / relPhys;
+        _resetPoles(rawPoint.x, rawPoint.y);
         return _copyOutput(out, rawPoint, rawPoint.x, rawPoint.y);
       }
 
-      _pushWindowSample(rawPoint.x, rawPoint.y, logicalTs);
-      moveCount++;
+      // 2 poli critici identici in cascata con integrazione esatta First-Order Hold (FOH)
+      const dtSec = stepDtMs * 0.001;
+      const a = dtSec * 2.0 * Math.PI * params.cutoffHz;
+      const e = Math.exp(-a);
+      const phi = a < 1e-4 ? (1.0 - 0.5 * a + (a * a) / 6.0) : ((1.0 - e) / a);
+      const cCurr = 1.0 - phi;
+      const cPrev = phi - e;
 
-      // Elimina i campioni più vecchi della finestra scorrevole mantenendo 1 campione di bordo
-      // appena <= winStart per interpolare esattamente l'estremo sinistro dell'integrale continuo.
-      const winStartTs = logicalTs - params.timeoutMs;
-      while (winLen >= 2) {
-        const nextIdx = (winHead + 1) % WIN_CAP;
-        if (winTs[nextIdx] <= winStartTs) {
-          winHead = nextIdx;
-          winLen--;
-        } else {
-          break;
-        }
-      }
+      let nx1 = e * x1 + cCurr * rawPoint.x + cPrev * prevRawX;
+      let ny1 = e * y1 + cCurr * rawPoint.y + cPrev * prevRawY;
+      let nx2 = e * x2 + cCurr * nx1 + cPrev * prevX1;
+      let ny2 = e * y2 + cCurr * ny1 + cPrev * prevY1;
 
-      // Integrale continuo pesato sulla durata nella finestra [winStartTs, logicalTs],
-      // diviso in due semfinestre per stimare tangente e velocità immuni dal jitter agli estremi.
-      const winMidTs = (winStartTs + logicalTs) * 0.5;
-      let sumDt = 0;
-      let sumX = 0;
-      let sumY = 0;
-      let sumDt1 = 0;
-      let sumX1 = 0;
-      let sumY1 = 0;
-      let sumDt2 = 0;
-      let sumX2 = 0;
-      let sumY2 = 0;
-      let anchorStartX = winX[winHead];
-      let anchorStartY = winY[winHead];
-      let hasAnchorStart = false;
+      prevRawX = rawPoint.x;
+      prevRawY = rawPoint.y;
 
-      for (let i = 1; i < winLen; i++) {
-        const idxA = (winHead + i - 1) % WIN_CAP;
-        const idxB = (winHead + i) % WIN_CAP;
-        const tA = winTs[idxA];
-        const tB = winTs[idxB];
-        if (tB <= winStartTs || tB <= tA) continue;
-
-        let ax = winX[idxA];
-        let ay = winY[idxA];
-        let effTA = tA;
-        if (tA < winStartTs) {
-          const frac = (winStartTs - tA) / (tB - tA);
-          ax += (winX[idxB] - ax) * frac;
-          ay += (winY[idxB] - ay) * frac;
-          effTA = winStartTs;
-        }
-        if (!hasAnchorStart) {
-          anchorStartX = ax;
-          anchorStartY = ay;
-          hasAnchorStart = true;
-        }
-
-        const bx = winX[idxB];
-        const by = winY[idxB];
-        const d = tB - effTA;
-        sumDt += d;
-        sumX += (ax + bx) * 0.5 * d;
-        sumY += (ay + by) * 0.5 * d;
-
-        if (tB <= winMidTs) {
-          sumDt1 += d;
-          sumX1 += (ax + bx) * 0.5 * d;
-          sumY1 += (ay + by) * 0.5 * d;
-        } else if (effTA >= winMidTs) {
-          sumDt2 += d;
-          sumX2 += (ax + bx) * 0.5 * d;
-          sumY2 += (ay + by) * 0.5 * d;
-        } else {
-          const midFrac = (winMidTs - effTA) / d;
-          const mx = ax + (bx - ax) * midFrac;
-          const my = ay + (by - ay) * midFrac;
-          const d1 = winMidTs - effTA;
-          const d2 = tB - winMidTs;
-          sumDt1 += d1;
-          sumX1 += (ax + mx) * 0.5 * d1;
-          sumY1 += (ay + my) * 0.5 * d1;
-          sumDt2 += d2;
-          sumX2 += (mx + bx) * 0.5 * d2;
-          sumY2 += (my + by) * 0.5 * d2;
-        }
-      }
-
-      if (!(sumDt > 1e-6)) {
-        return _copyOutput(out, rawPoint, rawPoint.x, rawPoint.y);
-      }
-
-      const avgX = sumX / sumDt;
-      const avgY = sumY / sumDt;
-
-      let dirX;
-      let dirY;
-      let dirDist;
-      let dirTimeMs;
-      if (sumDt1 > 1e-3 && sumDt2 > 1e-3) {
-        dirX = (sumX2 / sumDt2) - (sumX1 / sumDt1);
-        dirY = (sumY2 / sumDt2) - (sumY1 / sumDt1);
-        dirDist = Math.hypot(dirX, dirY);
-        dirTimeMs = Math.max(1.0, params.timeoutMs * 0.5);
-      } else {
-        dirX = rawPoint.x - anchorStartX;
-        dirY = rawPoint.y - anchorStartY;
-        dirDist = Math.hypot(dirX, dirY);
-        dirTimeMs = sumDt;
-      }
-
-      const windowSpeedPhys = ((dirDist * geomScale) / (dirTimeMs * 0.001)) / relPhys;
-      const instSpeedPhys = ((stepDist * geomScale) / Math.max(0.002, stepDtMs * 0.001)) / relPhys;
-      const stepPhys = (stepDist * geomScale) / relPhys;
-      const rawSpeedRef = (instSpeedPhys > windowSpeedPhys * 1.45 && stepPhys > 3.5)
-        ? Math.max(windowSpeedPhys, instSpeedPhys * 0.78)
-        : windowSpeedPhys;
-      speedEmaPhys = moveCount <= 1
-        ? rawSpeedRef
-        : (speedEmaPhys * 0.55 + rawSpeedRef * 0.45);
-
-      const speedFloor = params.speedFloorPxS;
-      const wPerp = 1.0 - clamp01(
-        (speedEmaPhys - speedFloor) / Math.max(1.0, params.speedCeilingPxS - speedFloor)
-      );
-      const wLong = 1.0 - clamp01(
-        (speedEmaPhys - speedFloor) / Math.max(1.0, params.speedLongCeilingPxS - speedFloor)
-      );
-
-      const deltaX = avgX - rawPoint.x;
-      const deltaY = avgY - rawPoint.y;
-
-      let shiftX;
-      let shiftY;
-      const minTangentChord = (0.75 * relPhys) / geomScale;
-      if (dirDist > minTangentChord) {
-        const tx = dirX / dirDist;
-        const ty = dirY / dirDist;
-        const dPar = deltaX * tx + deltaY * ty;
-        const dPerp = -deltaX * ty + deltaY * tx;
-        const adjPar = dPar * wLong;
-        const adjPerp = dPerp * wPerp;
-        shiftX = tx * adjPar - ty * adjPerp;
-        shiftY = ty * adjPar + tx * adjPerp;
-      } else {
-        shiftX = deltaX * wPerp;
-        shiftY = deltaY * wPerp;
-      }
-
-      if (cornerGain < 1.0) {
-        shiftX *= cornerGain;
-        shiftY *= cornerGain;
-        if (cornerGain < 0.65) {
-          _resetWindow(rawPoint.x, rawPoint.y, logicalTs);
-        }
-      }
-
-      // Saturazione morbida asintotica C-infinito in mm fisici su schermo
+      // Saturazione morbida asintotica C-infinito su entrambi i poli in mm fisici schermo
       const maxShift = (params.maxShiftPx * relPhys) / geomScale;
-      const shiftMag = Math.hypot(shiftX, shiftY);
-      if (shiftMag > 1e-6 && maxShift > 1e-6) {
-        const u = shiftMag / maxShift;
-        const u2 = u * u;
-        const softGain = Math.pow(1 + u2 * u2, -0.25);
-        shiftX *= softGain;
-        shiftY *= softGain;
+      const cap1 = maxShift * 0.72;
+      const g1 = _applySoftRadialCap(nx1, ny1, rawPoint.x, rawPoint.y, cap1);
+      if (g1 < 1.0) {
+        nx1 = rawPoint.x + (nx1 - rawPoint.x) * g1;
+        ny1 = rawPoint.y + (ny1 - rawPoint.y) * g1;
+      }
+      const g2 = _applySoftRadialCap(nx2, ny2, rawPoint.x, rawPoint.y, maxShift);
+      if (g2 < 1.0) {
+        nx2 = rawPoint.x + (nx2 - rawPoint.x) * g2;
+        ny2 = rawPoint.y + (ny2 - rawPoint.y) * g2;
       }
 
-      return _copyOutput(out, rawPoint, rawPoint.x + shiftX, rawPoint.y + shiftY);
+      prevX1 = nx1;
+      prevY1 = ny1;
+      x1 = nx1;
+      y1 = ny1;
+      x2 = nx2;
+      y2 = ny2;
+
+      let outX = x2;
+      let outY = y2;
+      if (cornerGain < 1.0) {
+        outX = rawPoint.x + (x2 - rawPoint.x) * cornerGain;
+        outY = rawPoint.y + (y2 - rawPoint.y) * cornerGain;
+        if (cornerGain < 0.65) {
+          _resetPoles(outX, outY);
+        }
+      }
+
+      return _copyOutput(out, rawPoint, outX, outY);
     }
   };
 }
-
