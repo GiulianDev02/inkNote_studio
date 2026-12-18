@@ -1,5 +1,8 @@
 # InkNote Studio — Changelog
 
+## v0.7.42 — 2026-12-17
+- **Guida ai filtri completa e più chiara nelle Impostazioni**: la scheda «Filtri e tratto» accessibile dal pulsante `?` nelle Impostazioni spiega ora ogni singolo controllo del menu strumento e delle impostazioni penna — inclusi effetto cordino, smorzamento pressione, scurisci al ripasso, risposta uniforme allo zoom, inclinazione, predizione pre-contatto, inchiostro delegato e modalità punti grezzi — chiarendo subito l'effetto pratico di ciascuno. Aprendo il `?` da «Input & Penna» o «Inchiostro», la guida si apre direttamente sulla scheda filtri.
+
 ## v0.7.41 — 2026-12-17
 - **Scorrimento a un dito sempre fluido senza ritorni indietro**: risolto il problema per cui lo scorrimento verticale con un dito si avviava e poi veniva riportato al punto di partenza quando il polpastrello o il pollice inclinati allargavano leggermente il contatto sul vetro, mantenendo intatta la protezione contro palmo e nocche appoggiate.
 

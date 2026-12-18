@@ -142,61 +142,113 @@ export function getFilterGuideSections() {
   return [
     {
       id: 'live-tool-stabilization',
-      title: 'Stabilizzazione Live (Menu Strumento)',
-      badge: 'Durante la scrittura',
+      title: 'Controlli dello Strumento (Menu Strumento)',
+      badge: 'Per ogni strumento',
       items: [
         {
-          title: 'Slider Stabilizzazione live (0–100%)',
-          description: 'Agisce in tempo reale mentre scrivi sui punti che verranno salvati: attenua i tremolii della mano con un filtro adattivo in velocità e, ai valori alti, aggiunge un leggero cordino elastico. Allo 0% lascia passare il tracciato diretto della punta.'
+          title: 'Stabilizzazione live (0–100%)',
+          description: 'Agisce in tempo reale mentre scrivi sui punti salvati: attenua i tremolii della mano adattandosi alla velocità. Allo 0% lascia passare il tracciato diretto 1:1; salendo rende il segno sempre più fermo e regolare senza rallentare i gesti veloci.'
         },
         {
-          title: 'Filtro base anti-jitter micro-tremolii (0–100)',
-          description: 'Attivo in Impostazioni → Input & Penna anche con stabilizzazione allo 0%: ripulisce solo i micro-zig-zag di sub-pixel ad alta frequenza prima del filtro live, proteggendo gli spigoli vivi.'
+          title: 'Effetto cordino (Disegno)',
+          description: 'Trascina la punta con un piccolo filo elastico calibrato dallo slider di stabilizzazione: assorbe le deviazioni involontarie nelle curve lente e nei disegni tecnici, creando linee fermissime a fronte di un leggero ritardo visivo dietro la punta.'
+        },
+        {
+          title: 'Smorzamento pressione (0–100%)',
+          description: 'Ammorbidisce nel tempo gli sbalzi e i gradini improvvisi di spessore dovuti alla forza sulla punta. Allo 0% la risposta alla pressione è immediata e 1:1; aumentandolo ottieni variazioni di spessore più fluide e progressive.'
+        },
+        {
+          title: 'Scurisci al ripasso (Matita / Evidenziatore)',
+          description: 'Quando ripassi o tratteggi sopra lo stesso segno prima di sollevare la penna, le passate sovrapposte si sommano e diventano più intense (come vera grafite o più passaggi di evidenziatore), invece di restare uniformi.'
         }
       ]
     },
     {
       id: 'live-permanent-settings',
-      title: 'Filtri Live e Permanenti (Impostazioni)',
+      title: '1. Filtri Live e Permanenti (Impostazioni)',
       badge: 'Sui punti salvati',
       items: [
         {
-          title: 'Correzione diagonali Surface / MPP (0–100)',
-          description: 'Filtro ibrido completamente indipendente dallo slider di stabilizzazione: durante la scrittura smorza solo in direzione perpendicolare il serpeggio lento tipico delle stilo MPP sulle diagonali (zero ritardo in avanti), e al rilascio riallinea la diagonale prima del consolidamento curve. Lascia intatti spigoli e tratti orizzontali/verticali.'
+          title: 'Deduplica campioni ravvicinati',
+          description: 'Scarta subito i micro-spostamenti ridondanti di pochi decimi di millimetro e blocca i micro-rimbalzi ad alta frequenza: alleggerisce il tratto e riduce i tremolii di fondo senza perdere dettagli.'
         },
         {
-          title: 'Deduplica, Micro-cluster, Atterraggio e Zoom uniforme',
-          description: 'Eliminano micro-punti ridondanti, fondono i piccoli grappoli iniziali, smorzano il micro-uncino al primo appoggio della punta e calibrano le soglie in millimetri fisici sullo schermo a qualsiasi livello di zoom.'
+          title: 'Fusione micro-cluster (centroide)',
+          description: 'Accorpa piccoli grappoli di punti molto vicini nel loro punto medio, eliminando grumi, sbavature e micro-nodi nelle soste o nei passaggi lenti senza arrotondare gli spigoli vivi.'
+        },
+        {
+          title: 'Filtro base anti-jitter micro-tremolii (0–100)',
+          description: 'Attivo anche con Stabilizzazione live allo 0%: ripulisce il seghettamento e i micro-zig-zag fini del digitalizzatore prima del filtro live, mantenendo nitidi angoli e lettere piccole (0 = completamente spento).'
+        },
+        {
+          title: 'Correzione atterraggio punta',
+          description: 'Attenua automaticamente il piccolo uncino o trattino spurio che spesso si forma al primo contatto della punta sullo schermo prima che la mano inizi a scorrere.'
+        },
+        {
+          title: 'Uniforma risposta allo schermo (qualsiasi zoom)',
+          description: 'Calibra deduplica, anti-jitter e stabilizzazione sui millimetri reali dello schermo anziché sui pixel fissi del foglio: scrivere al 100–120% offre la stessa fluidità che al 400%, evitando tratti troppo «gommosi» da vicino o nervosi da lontano (non altera lo spessore sul foglio).'
+        },
+        {
+          title: 'Correzione diagonali (Surface / MPP) (0–100)',
+          description: 'Filtro ibrido indipendente dalla stabilizzazione: mentre scrivi frena solo lateralmente il serpeggio lento tipico delle stilo MPP sulle diagonali (zero ritardo in avanti) e al rilascio riallinea la diagonale, lasciando intatti angoli e linee dritte (0 = spento).'
+        },
+        {
+          title: 'Smorzamento inclinazione stilo',
+          description: 'Rende graduali le variazioni dell\'angolo di inclinazione della penna, eliminando sfarfallii improvvisi nell\'ombreggiatura della Matita e nell\'orientamento della Stilografica.'
         }
       ]
     },
     {
       id: 'post-write-permanent',
-      title: 'Filtri Post-Scrittura e Permanenti',
+      title: '2. Filtri Post-Scrittura e Permanenti',
       badge: 'Al sollevamento penna',
       items: [
         {
           title: 'Arrotondamento post-tratto dello strumento (0–100%)',
-          description: 'Eseguito una sola volta al sollevamento della penna sui nuovi tratti: oltre lo 0% consolida i punti salvati adattando curve Ibride (scrittura con spigoli protetti), Polinomiali (archi ampi) o Automatiche. I tratti salvati restano stabili anche cambiando le opzioni di visualizzazione.'
+          description: 'Eseguito una sola volta al sollevamento della penna sui nuovi tratti: oltre lo 0% trasforma il tracciato grezzo in curve pulite e permanenti, che restano identiche anche cambiando in seguito le impostazioni grafiche.'
         },
         {
-          title: 'Pulizia automatica in zoom-out (< 90%) e Compattazione',
-          description: 'Quando scrivi con il foglio rimpicciolito (< 90%), compensa i campioni più radi con una rifinitura automatica al rilascio (fino al 35% senza cordino) e un leggero micro-smussamento nell’anteprima allo 0%. La compattazione collineare alleggerisce i tratti dritti preservando curve e pressione.'
+          title: 'Metodo post-tratto (Automatico / Scrittura / Disegno)',
+          description: 'Sceglie lo stile di consolidamento nel menu dello strumento: Scrittura protegge lettere piccole, angoli e occhielli di «e/o/p»; Disegno (Fluido) genera archi ampi e continui da illustrazione; Automatico sceglie il metodo adatto tratto per tratto.'
+        },
+        {
+          title: 'Pulizia automatica in zoom-out (< 90%)',
+          description: 'Quando scrivi con il foglio rimpicciolito sotto al 90%, compensa i campioni più radi applicando un leggero smussamento visivo live e una rifinitura automatica al rilascio (fino al 35% senza cordino), mantenendo il testo leggibile anche da lontano.'
+        },
+        {
+          title: 'Compattazione collineare post-tratto',
+          description: 'Alleggerisce il tratto dopo il rilascio eliminando i punti intermedi superflui lungo i segmenti dritti, riducendo peso del quaderno e carico grafico senza alterare curve, angoli o pressione.'
         }
       ]
     },
     {
       id: 'visual-rendering-only',
-      title: 'Solo Visualizzazione Grafica & Export PDF',
+      title: '3. Visualizzazione, Anteprima ed Export PDF',
       badge: 'Non modifica i punti',
       items: [
         {
-          title: 'Interpolazione curve e Predizione a schermo',
-          description: 'Catmull-Rom, Cardinal, Quadratica o Lineare scelgono solo come unire graficamente i punti salvati; la predizione anticipa la punta solo durante l’anteprima a schermo senza mai entrare nel file.'
+          title: 'Interpolazione curve e Tensione Cardinal',
+          description: 'Sceglie solo come unire graficamente i punti salvati a schermo e in PDF: Catmull-Rom è fluida senza occhielli (predefinita), Cardinal regola quanto le curve tirano con il cursore Tensione Cardinal (0% morbida, 100% dritta), Quadratica ammorbidisce gli angoli e Lineare traccia segmenti dritti.'
+        },
+        {
+          title: 'Predizione punta a schermo',
+          description: 'Anticipa graficamente di pochi millimetri la punta solo nell\'anteprima in diretta per ridurre il ritardo percepito tra mano e inchiostro, senza mai salvare punti inventati nel file.'
+        },
+        {
+          title: 'Predizione pre-contatto da hover',
+          description: 'Legge il movimento dello stilo rilevato pochi millimetri sopra il vetro prima del tocco per far partire subito l\'anteprima dell\'attacco in modo reattivo (solo visiva, mai salvata).'
+        },
+        {
+          title: 'Inchiostro delegato di sistema (bassa latenza)',
+          description: 'Abilita l\'inchiostro hardware diretto del sistema/browser in parallelo alla nostra anteprima su Penna e Stilografica: riduce ulteriormente il ritardo visivo sullo schermo, con un possibile lieve scarto rispetto ai filtri di stabilizzazione.'
         },
         {
           title: 'Ottimizza tratti precedenti (rendering & PDF, 0–100%)',
-          description: 'Agisce in tempo reale solo sulla visualizzazione a schermo e sull’esportazione PDF dei tratti vecchi o non ancora consolidati (usando la stessa scala 0–100% dello strumento senza cordino), senza toccare i nuovi tratti già salvati.'
+          description: 'Applica lo smussamento solo in visualizzazione ed export PDF ai tratti salvati in quaderni precedenti o non ancora consolidati (usando la stessa scala 0–100% dello strumento senza cordino), senza toccare i nuovi tratti.'
+        },
+        {
+          title: 'Mostra punti grezzi / Disattiva filtri di visualizzazione (test)',
+          description: 'Modalità diagnostica che spegne temporaneamente curve spline, smussatura spessore, pulizia nodi, grana e ottimizzazione vecchi tratti: mostra esattamente le coordinate salvate collegate punto-a-punto con marcatori arancioni sui vertici.'
         }
       ]
     }
@@ -265,6 +317,10 @@ export function getAppGuideSections(platformInfo) {
         {
           title: 'Curva pressione su iPad e Surface',
           description: 'Nella sezione Inchiostro delle Impostazioni puoi calibrare sensibilità, spessore minimo/massimo e velocità con prova dal vivo (senza alterare i tratti già scritti).'
+        },
+        {
+          title: 'Palmo automatico, auto-range e spessore sullo schermo',
+          description: 'La protezione palmo e nocche segue automaticamente la Mano Dominante scelta in Aspetto. In Input & Penna trovi inoltre «Auto-range pressione stilo», «Pallino puntatore» in hover e «Spessore costante sullo schermo» (mantiene identica a schermo la larghezza dei nuovi tratti a ogni zoom).'
         }
       ]
     },

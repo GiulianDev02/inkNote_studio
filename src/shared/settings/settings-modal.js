@@ -672,7 +672,8 @@ function _bindAll() {
   document.getElementById('closeSettingsBtn')  ?.addEventListener('click', () => closeSettingsModal());
   document.getElementById('resetPressureBtn')  ?.addEventListener('click', _resetPressureDefaults);
   document.getElementById('settingsHelpBtn')   ?.addEventListener('click', () => {
-    emit('help:open', { tab: 'guide' });
+    const tab = (_activeTab === 'input' || _activeTab === 'ink') ? 'filters' : 'guide';
+    emit('help:open', { tab });
   });
 }
 

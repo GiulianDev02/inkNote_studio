@@ -99,6 +99,7 @@ describe('shortcuts-catalog', () => {
     const winSections = getAppGuideSections({ os: 'windows' });
     assert.deepEqual(winSections.map(s => s.id), ['drag-drop', 'shapes-math', 'touch-ink', 'library-sync']);
     assert.ok(winSections[0].items.some(i => i.title.includes('strumenti')));
+    assert.ok(winSections[2].items.some(i => i.description.includes('Spessore costante')));
     assert.ok(winSections[3].items.some(i => i.description.includes('Ctrl+S')));
 
     const macSections = getAppGuideSections({ os: 'macos' });
@@ -111,7 +112,42 @@ describe('shortcuts-catalog', () => {
       'post-write-permanent',
       'visual-rendering-only'
     ]);
-    assert.ok(filterSections.some(s => s.items.some(i => i.title.includes('Surface / MPP'))));
-    assert.ok(filterSections.some(s => s.items.some(i => i.title.includes('Ottimizza tratti precedenti'))));
+
+    const allFilterTitles = filterSections.flatMap(s => s.items.map(i => i.title));
+    const expectedKeywords = [
+      'Stabilizzazione live',
+      'Effetto cordino',
+      'Smorzamento pressione',
+      'Scurisci al ripasso',
+      'Deduplica',
+      'Fusione micro-cluster',
+      'anti-jitter',
+      'atterraggio',
+      'Uniforma risposta allo schermo',
+      'Surface / MPP',
+      'inclinazione stilo',
+      'Arrotondamento post-tratto',
+      'Metodo post-tratto',
+      'zoom-out',
+      'Compattazione collineare',
+      'Interpolazione curve',
+      'Predizione punta',
+      'pre-contatto da hover',
+      'Inchiostro delegato',
+      'Ottimizza tratti precedenti',
+      'Mostra punti grezzi'
+    ];
+    for (const kw of expectedKeywords) {
+      assert.ok(
+        allFilterTitles.some(t => t.includes(kw)),
+        `Missing filter guide item covering "${kw}"`
+      );
+    }
+    for (const section of filterSections) {
+      for (const item of section.items) {
+        assert.ok(item.title.trim().length > 4);
+        assert.ok(item.description.trim().length > 40);
+      }
+    }
   });
 });

@@ -2,15 +2,22 @@
 // NON modificare manualmente: viene rigenerato ad ogni `npm run build`.
 
 export const RELEASE_INFO = Object.freeze({
-  "version": "0.7.41",
-  "builtAt": "2026-12-17T21:20:47.137Z",
+  "version": "0.7.42",
+  "builtAt": "2026-12-18T07:48:59.212Z",
   "date": "2026-12-17",
   "currentNotes": [
-    "**Scorrimento a un dito sempre fluido senza ritorni indietro**: risolto il problema per cui lo scorrimento verticale con un dito si avviava e poi veniva riportato al punto di partenza quando il polpastrello o il pollice inclinati allargavano leggermente il contatto sul vetro, mantenendo intatta la protezione contro palmo e nocche appoggiate."
+    "**Guida ai filtri completa e più chiara nelle Impostazioni**: la scheda «Filtri e tratto» accessibile dal pulsante `?` nelle Impostazioni spiega ora ogni singolo controllo del menu strumento e delle impostazioni penna — inclusi effetto cordino, smorzamento pressione, scurisci al ripasso, risposta uniforme allo zoom, inclinazione, predizione pre-contatto, inchiostro delegato e modalità punti grezzi — chiarendo subito l'effetto pratico di ciascuno. Aprendo il `?` da «Input & Penna» o «Inchiostro», la guida si apre direttamente sulla scheda filtri."
   ],
-  "notesSourceVersion": "0.7.41",
+  "notesSourceVersion": "0.7.42",
   "hasExactChangelog": true,
   "releases": [
+    {
+      "version": "0.7.42",
+      "date": "2026-12-17",
+      "items": [
+        "**Guida ai filtri completa e più chiara nelle Impostazioni**: la scheda «Filtri e tratto» accessibile dal pulsante `?` nelle Impostazioni spiega ora ogni singolo controllo del menu strumento e delle impostazioni penna — inclusi effetto cordino, smorzamento pressione, scurisci al ripasso, risposta uniforme allo zoom, inclinazione, predizione pre-contatto, inchiostro delegato e modalità punti grezzi — chiarendo subito l'effetto pratico di ciascuno. Aprendo il `?` da «Input & Penna» o «Inchiostro», la guida si apre direttamente sulla scheda filtri."
+      ]
+    },
     {
       "version": "0.7.41",
       "date": "2026-12-17",
