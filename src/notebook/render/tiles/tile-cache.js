@@ -90,6 +90,9 @@ function _releaseEntrySurfaces(entry) {
     releaseCanvasSurface(entry.hlBitmap);
     entry.hlBitmap = null;
   }
+  if (entry._fallbackView) {
+    entry._fallbackView = null;
+  }
 }
 
 export function getTileCacheBudget(perfTier = 'balanced', isIOS = false, isAndroid = false) {
@@ -499,13 +502,22 @@ export function getCachedTile(
   if (!meta) return null;
   const targetBand = resolveTileLodBand(targetDpr);
 
+  function _getFallbackView(entry) {
+    if (!entry._fallbackView) {
+      setNonEnumerable(entry, '_fallbackView', Object.create(entry, {
+        isFallbackDpr: { value: true, enumerable: true }
+      }));
+    }
+    return entry._fallbackView;
+  }
+
   const primary = _readValidBandEntry(meta, tx, ty, targetBand, inkDark);
   if (primary) {
     const exactMatch = primary.entry.empty || isTileDprCompatible(primary.entry.dpr, targetDpr, { allowHigher: allowHigherDpr });
     if (exactMatch || allowFallbackDpr) {
       _cache.delete(primary.cacheKey);
       _cache.set(primary.cacheKey, primary.entry);
-      return exactMatch ? primary.entry : { ...primary.entry, isFallbackDpr: true };
+      return exactMatch ? primary.entry : _getFallbackView(primary.entry);
     }
   }
 
@@ -523,7 +535,7 @@ export function getCachedTile(
     if (compatible || allowFallbackDpr) {
       _cache.delete(hit.cacheKey);
       _cache.set(hit.cacheKey, hit.entry);
-      return compatible ? hit.entry : { ...hit.entry, isFallbackDpr: true };
+      return compatible ? hit.entry : _getFallbackView(hit.entry);
     }
   }
 

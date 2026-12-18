@@ -381,7 +381,7 @@ describe('tools/filters: Stage 3 pure live filter (zero lookahead) & Stage 4 pos
     );
     assert.equal(foldOut, null, 'iOS Stage 3 must drop sub-2.4px acute foldback independently of enableDedup');
 
-    // Disabling enableLiveSpatialFilter keeps strict flag independence and lets raw fold sample pass 1:1
+    // Disabling enableLiveFoldbackGuard keeps strict flag independence and lets raw fold sample pass 1:1
     const rawPts = [{ ...p0 }];
     const rawPipe = createLiveFilter({
       initialPoint: p0,
@@ -390,20 +390,21 @@ describe('tools/filters: Stage 3 pure live filter (zero lookahead) & Stage 4 pos
       physicalDensityRatio: 1.38,
       committedPoints: rawPts
     });
-    const cfgSpatialOff = normalizeInkPipelineConfig({
+    const cfgFoldGuardOff = normalizeInkPipelineConfig({
       enableBaseMicroJitterFilter: false,
-      enableLiveSpatialFilter: false
+      enableLiveSpatialFilter: false,
+      enableLiveFoldbackGuard: false
     });
     const rp1 = rawPipe.ingestSample(
       { x: 106.0, y: 100.0, pressure: 0.5, tiltX: 0, tiltY: 0, pointerType: 'pen', timeStamp: 1004.17 },
-      { stabilization: 0.30, scale: 1.0, physicalDensityRatio: 1.38, pipelineConfig: cfgSpatialOff }
+      { stabilization: 0.30, scale: 1.0, physicalDensityRatio: 1.38, pipelineConfig: cfgFoldGuardOff }
     );
     rawPts.push(rp1);
     const rawFold = rawPipe.ingestSample(
       { x: 104.1, y: 100.05, pressure: 0.5, tiltX: 0, tiltY: 0, pointerType: 'pen', timeStamp: 1008.34 },
-      { stabilization: 0.30, scale: 1.0, physicalDensityRatio: 1.38, pipelineConfig: cfgSpatialOff }
+      { stabilization: 0.30, scale: 1.0, physicalDensityRatio: 1.38, pipelineConfig: cfgFoldGuardOff }
     );
-    assert.ok(rawFold && rawFold.x === 104.1, 'enableLiveSpatialFilter=false must leave fold sample 1:1');
+    assert.ok(rawFold && rawFold.x === 104.1, 'enableLiveFoldbackGuard=false must leave fold sample 1:1');
 
     // Also blocks ~125-deg obtuse-diagonal micro-foldback (dot ~ -0.57) <= 1.55 * effUnit on iOS,
     // while keeping 60Hz standard desktop untouched.
@@ -491,6 +492,76 @@ describe('tools/filters: Stage 3 pure live filter (zero lookahead) & Stage 4 pos
     const endDist = Math.hypot(endOut.x - endRaw.x, endOut.y - endRaw.y);
     assert.ok(endDist < 4.5, `fast 60Hz stroke endpoint must arrive faithfully without tip shrinkage (dist=${endDist})`);
   });
+
+  it('routes Stage 3a exclusively to spring or one-euro before diagWobble with pure 0% bypass and no lazyString tail for spring', () => {
+    const p0 = { x: 100, y: 100, pressure: 0.5, tiltX: 0, tiltY: 0, pointerType: 'pen', timeStamp: 1000 };
+    const cfgStage3aOnly = normalizeInkPipelineConfig({
+      enableBaseMicroJitterFilter: false,
+      enableLiveSpatialFilter: true,
+      enableDiagonalWobbleFilter: false,
+      enableLiveFoldbackGuard: false
+    });
+
+    // 1. 0% stabilization bypasses spring 1:1 exactly like one-euro
+    const springBypass = createLiveFilter({ initialPoint: p0, platform: 'desktop', stabilizerAlgorithm: 'spring' });
+    const outBypass = springBypass.ingestSample(
+      { x: 118, y: 106, pressure: 0.5, tiltX: 0, tiltY: 0, pointerType: 'pen', timeStamp: 1016 },
+      { stabilization: 0, stabilizerAlgorithm: 'spring', scale: 1.0, pipelineConfig: cfgStage3aOnly }
+    );
+    assert.equal(outBypass.x, 118);
+    assert.equal(outBypass.y, 106);
+
+    // 2. When stabilizerAlgorithm='spring', output matches pure PositionModeler (zero One Euro double filtering)
+    const callOrder = [];
+    const trackingStab = {
+      filterPoint(pt, opts) {
+        callOrder.push({ name: 'stab', stab: opts.stabilization, lazy: opts.lazyString });
+        return { accepted: true, x: pt.x, y: pt.y, pressure: pt.pressure, distFromAccepted: 10, dtMs: 16 };
+      },
+      flushTail() {
+        callOrder.push({ name: 'flushTail' });
+        return [{ x: 999, y: 999, pressure: 0.5, tiltX: 0, tiltY: 0, speed: 1, pointerType: 'pen' }];
+      }
+    };
+    const trackingDiag = {
+      filterPoint(pt) {
+        callOrder.push({ name: 'diag', x: pt.x, y: pt.y });
+        return { x: pt.x, y: pt.y, shiftX: 0, shiftY: 0, applied: false };
+      }
+    };
+    const springFilter = createLiveFilter({
+      initialPoint: p0,
+      platform: 'desktop',
+      stabilizerAlgorithm: 'spring',
+      stabilizer: trackingStab,
+      diagonalWobbleFilter: trackingDiag
+    });
+    const outSpring = springFilter.ingestSample(
+      { x: 120, y: 100, pressure: 0.5, tiltX: 0, tiltY: 0, pointerType: 'pen', timeStamp: 1016 },
+      { stabilization: 0.65, lazyString: true, scale: 1.0, pipelineConfig: cfgStage3aOnly }
+    );
+    assert.ok(outSpring && outSpring.x > 100 && outSpring.x < 120, `spring must damp step without One Euro (${outSpring?.x})`);
+    assert.equal(callOrder[0].name, 'stab');
+    assert.equal(callOrder[0].stab, 0, 'One Euro must be forced to bypass when spring is active');
+    assert.equal(callOrder[0].lazy, false, 'lazyString must be disabled when spring is active');
+    assert.equal(callOrder[1].name, 'diag');
+    assert.equal(callOrder[1].x, outSpring.x, 'spring output must feed directly into Stage 3b diagWobble');
+
+    // flushPending skips lazyString flushTail for spring
+    const flushed = springFilter.flushPending({ lazyString: true, stabilization: 0.65, scale: 1.0, pipelineConfig: cfgStage3aOnly });
+    assert.deepEqual(flushed, []);
+    assert.ok(!callOrder.some((c) => c.name === 'flushTail'));
+
+    // 3. Switching to one-euro uses One Euro normally and ignores spring
+    const euroFilter = createLiveFilter({ initialPoint: p0, platform: 'desktop', stabilizerAlgorithm: 'one-euro' });
+    const outEuro = euroFilter.ingestSample(
+      { x: 120, y: 100, pressure: 0.5, tiltX: 0, tiltY: 0, pointerType: 'pen', timeStamp: 1016 },
+      { stabilization: 0.65, scale: 1.0, pipelineConfig: cfgStage3aOnly }
+    );
+    assert.ok(outEuro && outEuro.x > 100 && outEuro.x < 120);
+    assert.notEqual(outEuro.x, outSpring.x, 'one-euro and spring must produce distinct Stage 3a responses');
+
+    // 4. Global pipeline config no longer carries enableSpringModeler
+    assert.equal('enableSpringModeler' in cfgStage3aOnly, false);
+  });
 });
-
-

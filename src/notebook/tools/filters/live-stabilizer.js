@@ -17,6 +17,13 @@
 import { clamp, clamp01 } from '../../../shared/core/helpers.js';
 import { getDeviceProfile, resolveRelativePhysicalDensity } from '../../platform/profiles/index.js';
 
+export const DEFAULT_STABILIZER_ALGORITHM = 'one-euro';
+export const VALID_STABILIZER_ALGORITHMS = Object.freeze(['one-euro', 'spring']);
+
+export function normalizeStabilizerAlgorithm(raw) {
+  return raw === 'spring' ? 'spring' : DEFAULT_STABILIZER_ALGORITHM;
+}
+
 export function getStabilizerParams(
   stabilization = 0.30,
   scale = 1.0,

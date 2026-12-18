@@ -98,6 +98,7 @@ import {
   resolvePressureNormalizationContext
 } from './ink/pen-style.js';
 import {
+  normalizeStabilizerAlgorithm,
   shouldSuspendPredictionForLazyString
 } from './filters/live-stabilizer.js';
 import { getInkPipelineConfig } from './filters/pipeline-config.js';
@@ -262,6 +263,7 @@ export function beginInkStroke(point, pageData = null, rawEvent = null) {
   }
   const points = [initialPt];
   const screenPoints = coordSpace === 'screen' ? [initialScreenPt] : null;
+  const startStabilizerAlgorithm = normalizeStabilizerAlgorithm(state.stabilizerAlgorithm);
   const liveFilter = createLiveFilter({
     initialPoint: initialScreenPt || point,
     platform: startProfile,
@@ -271,6 +273,7 @@ export function beginInkStroke(point, pageData = null, rawEvent = null) {
     coordSpace,
     baseJitterStrength: state.settings?.baseJitterStrength,
     diagonalWobbleStrength: state.settings?.diagonalWobbleStrength,
+    stabilizerAlgorithm: startStabilizerAlgorithm,
     committedPoints: screenPoints || points
   });
 
@@ -334,6 +337,7 @@ export function beginInkStroke(point, pageData = null, rawEvent = null) {
   setNonEnumerable(state.currentStroke, '_coordSpace', coordSpace);
   setNonEnumerable(state.currentStroke, '_coordRect', rect);
   setNonEnumerable(state.currentStroke, '_screenPoints', screenPoints);
+  setNonEnumerable(state.currentStroke, '_stabilizerAlgorithm', startStabilizerAlgorithm);
   setNonEnumerable(state.currentStroke, '_pipeline', liveFilter);
   setNonEnumerable(state.currentStroke, '_lastRawAcceptedPt', copyRawAnchorPoint({}, initialScreenPt || initialPt));
   setNonEnumerable(state.currentStroke, '_lastRawPointerEvent', rawEvent || null);
@@ -385,7 +389,7 @@ export function beginInkStroke(point, pageData = null, rawEvent = null) {
     ensurePredictionCanvas(pageData, { profile: startProfile, caps: startCaps });
     const seed = state.currentStroke._hoverPredSeed;
     if (seed && seed.length >= 2 &&
-        !(state.lazyString && shouldSuspendPredictionForLazyString(state.stabilization, viewport.scale, state.platform?.family))) {
+        !(state.lazyString && startStabilizerAlgorithm !== 'spring' && shouldSuspendPredictionForLazyString(state.stabilization, viewport.scale, state.platform?.family))) {
       const predRect = rect || (surfaceEl ? getCanvasRect(surfaceEl) : null);
       drawPredictions(pageData, [], predRect, [], {
         profile: startProfile,
@@ -549,8 +553,9 @@ export function moveInkStroke(pageData, e) {
       syncDelegatedInkPresenter(presentationArea, { enabled: true });
     }
 
+    const activeStabAlgo = state.currentStroke._stabilizerAlgorithm || state.stabilizerAlgorithm;
     if (!pipelineCfg.enablePrediction ||
-        (state.lazyString && shouldSuspendPredictionForLazyString(state.stabilization, viewport.scale, state.platform?.family))) {
+        (state.lazyString && activeStabAlgo !== 'spring' && shouldSuspendPredictionForLazyString(state.stabilization, viewport.scale, state.platform?.family))) {
       if (pageData._lastPredBBox) {
         clearPredictions(pageData);
       }
@@ -646,6 +651,7 @@ export function endInkStroke(pageData) {
     const flushedPts = stroke._pipeline.flushPending({
       lazyString: Boolean(stroke.lazyString),
       stabilization: stroke.stabilization != null ? stroke.stabilization : state.stabilization,
+      stabilizerAlgorithm: stroke._stabilizerAlgorithm || state.stabilizerAlgorithm,
       scale: viewport.scale,
       decoupleZoom: pipelineCfg.decoupleZoom,
       physicalDensityRatio: state.platform?.physicalDensityRatio ?? null,
@@ -664,10 +670,6 @@ export function endInkStroke(pageData) {
   }
   setNonEnumerable(stroke, '_screenPoints', null);
   setNonEnumerable(stroke, '_coordRect', null);
-  setNonEnumerable(stroke, '_liveDisplayPts', null);
-  setNonEnumerable(stroke, '_liveDisplaySyncedCount', 0);
-  setNonEnumerable(stroke, '_liveDisplayKey', null);
-  setNonEnumerable(stroke, '_lastCapturedTs', 0);
   setNonEnumerable(stroke, '_liveDisplayPts', null);
   setNonEnumerable(stroke, '_liveDisplaySyncedCount', 0);
   setNonEnumerable(stroke, '_liveDisplayKey', null);
@@ -1132,7 +1134,20 @@ function _resolveActiveTileTargetDpr(perfTier, isIOS) {
   });
 }
 
+function _scheduleDeferredCommitFlush(pageData) {
+  if (!pageData || pageData._deferredCommitTimer) return;
+  const timerId = setTimeout(() => {
+    setNonEnumerable(pageData, '_deferredCommitTimer', null);
+    _flushDeferredCommits(pageData);
+  }, 180);
+  setNonEnumerable(pageData, '_deferredCommitTimer', timerId);
+}
+
 function _flushDeferredCommits(pageData) {
+  if (pageData?._deferredCommitTimer) {
+    clearTimeout(pageData._deferredCommitTimer);
+    setNonEnumerable(pageData, '_deferredCommitTimer', null);
+  }
   const queue = pageData?._pendingCommitQueue;
   if (!Array.isArray(queue) || queue.length === 0) return;
   if (!Array.isArray(state.pages) || !state.pages.includes(pageData)) {
@@ -1140,7 +1155,7 @@ function _flushDeferredCommits(pageData) {
     return;
   }
   if (state.isDrawing || state.currentStroke) {
-    setTimeout(() => _flushDeferredCommits(pageData), 180);
+    _scheduleDeferredCommitFlush(pageData);
     return;
   }
   const batch = queue.splice(0, queue.length);
@@ -1173,7 +1188,7 @@ function _commitFinishedStrokeToCache(pageData, stroke, { dirtyRect = null, hadG
     if (!queue.some((q) => q && q.stroke === stroke)) {
       queue.push({ stroke, dirtyRect, hadGeomChange });
     }
-    setTimeout(() => _flushDeferredCommits(pageData), 180);
+    _scheduleDeferredCommitFlush(pageData);
     return;
   }
 
@@ -1382,7 +1397,20 @@ function _runSmoothRepaint(pageData, _stroke, dirtyRect, {
   });
 }
 
+function _scheduleDeferredSmoothFlush(pageData) {
+  if (!pageData || pageData._deferredSmoothTimer) return;
+  const timerId = setTimeout(() => {
+    setNonEnumerable(pageData, '_deferredSmoothTimer', null);
+    _flushDeferredSmoothRepaints(pageData);
+  }, 220);
+  setNonEnumerable(pageData, '_deferredSmoothTimer', timerId);
+}
+
 function _flushDeferredSmoothRepaints(pageData) {
+  if (pageData?._deferredSmoothTimer) {
+    clearTimeout(pageData._deferredSmoothTimer);
+    setNonEnumerable(pageData, '_deferredSmoothTimer', null);
+  }
   const pending = pageData?._pendingSmoothRepaints;
   if (!Array.isArray(pending) || pending.length === 0) return;
   if (!Array.isArray(state.pages) || !state.pages.includes(pageData)) {
@@ -1390,7 +1418,7 @@ function _flushDeferredSmoothRepaints(pageData) {
     return;
   }
   if (state.isDrawing || state.currentStroke) {
-    setTimeout(() => _flushDeferredSmoothRepaints(pageData), 220);
+    _scheduleDeferredSmoothFlush(pageData);
     return;
   }
   const batch = pending.splice(0, pending.length);
@@ -1421,14 +1449,20 @@ function _applyOrDeferSmoothRepaint(pageData, stroke, dirtyRect, {
       pending = [];
       setNonEnumerable(pageData, '_pendingSmoothRepaints', pending);
     }
-    pending.push({
+    const existingIdx = pending.findIndex((item) => item && item.stroke === stroke);
+    const nextItem = {
       stroke,
       dirtyRect,
       removePendingOnFlush,
       allowSyncTransient,
       immediate
-    });
-    setTimeout(() => _flushDeferredSmoothRepaints(pageData), 220);
+    };
+    if (existingIdx >= 0) {
+      pending[existingIdx] = nextItem;
+    } else {
+      pending.push(nextItem);
+    }
+    _scheduleDeferredSmoothFlush(pageData);
     return;
   }
   _runSmoothRepaint(pageData, stroke, dirtyRect, {

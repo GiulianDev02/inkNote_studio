@@ -150,6 +150,10 @@ export function initEditorHandlers() {
       _scheduleSelectionMenuReposition();
     }
   });
+  window.addEventListener('inknote:pages-sidebar-changed', invalidateStrokeRect);
+  if (window.visualViewport && typeof window.visualViewport.addEventListener === 'function') {
+    window.visualViewport.addEventListener('resize', invalidateStrokeRect);
+  }
   installViewportResizeObserver();
 }
 
@@ -592,11 +596,35 @@ function applyToolbarControlsToUI() {
   if (stabSlider) stabSlider.value = activeStabilization;
   if (stabLabel)  stabLabel.innerText = activeStabilization;
 
+  const activeAlgo = (conf && typeof conf.stabilizerAlgorithm === 'string')
+    ? conf.stabilizerAlgorithm
+    : (s.stabilizerAlgorithm || 'one-euro');
+  const isSpringAlgo = activeAlgo === 'spring';
+  const stabAlgoSel = document.getElementById('stabilizerAlgoSelect');
+  if (stabAlgoSel) {
+    stabAlgoSel.value = isSpringAlgo ? 'spring' : 'one-euro';
+  }
+
   const lazyToggle = document.getElementById('lazyStringToggle');
   if (lazyToggle) {
     lazyToggle.checked = (conf && typeof conf.lazyString === 'boolean')
       ? conf.lazyString
       : !!s.lazyString;
+    lazyToggle.disabled = isSpringAlgo;
+    lazyToggle.setAttribute('aria-disabled', isSpringAlgo ? 'true' : 'false');
+    const lazyLabel = lazyToggle.closest('label');
+    if (lazyLabel) {
+      lazyLabel.classList.toggle('opacity-50', isSpringAlgo);
+      lazyLabel.classList.toggle('cursor-not-allowed', isSpringAlgo);
+      if (isSpringAlgo) {
+        if (!lazyLabel.dataset.defaultTitle) {
+          lazyLabel.dataset.defaultTitle = lazyLabel.getAttribute('title') || '';
+        }
+        lazyLabel.setAttribute('title', 'Disponibile solo con One Euro 2D (non usato da Massa-molla)');
+      } else if (lazyLabel.dataset.defaultTitle !== undefined) {
+        lazyLabel.setAttribute('title', lazyLabel.dataset.defaultTitle);
+      }
+    }
   }
 
   const activePressureSmoothing = (conf && typeof conf.pressureSmoothing === 'number')

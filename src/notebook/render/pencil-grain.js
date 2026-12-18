@@ -239,6 +239,35 @@ export function resolvePencilGrainTier(pressure) {
   return 3;
 }
 
+const BASE_P_SPINE_CAP = 512;
+const MAX_RETAINED_P_SPINE_CAP = 4096;
+const BASE_P_CONTOUR_CAP = 512;
+const MAX_RETAINED_P_CONTOUR_CAP = 4096;
+
+function _trimPencilScratchIfOversized() {
+  if (_pSpineCap > MAX_RETAINED_P_SPINE_CAP) {
+    _pSpineCap = BASE_P_SPINE_CAP;
+    _pSpineX = new Float32Array(BASE_P_SPINE_CAP);
+    _pSpineY = new Float32Array(BASE_P_SPINE_CAP);
+    _pSpineW = new Float32Array(BASE_P_SPINE_CAP);
+    _pSpineP = new Float32Array(BASE_P_SPINE_CAP);
+    _pSpineT = new Float32Array(BASE_P_SPINE_CAP);
+    _pSpineLen = 0;
+  }
+  if (_pContourCap > MAX_RETAINED_P_CONTOUR_CAP) {
+    _pContourCap = BASE_P_CONTOUR_CAP;
+    _pLeftX = new Float32Array(BASE_P_CONTOUR_CAP);
+    _pLeftY = new Float32Array(BASE_P_CONTOUR_CAP);
+    _pRightX = new Float32Array(BASE_P_CONTOUR_CAP);
+    _pRightY = new Float32Array(BASE_P_CONTOUR_CAP);
+    _pBaseNX = new Float32Array(BASE_P_CONTOUR_CAP);
+    _pBaseNY = new Float32Array(BASE_P_CONTOUR_CAP);
+    _pBaseHwL = new Float32Array(BASE_P_CONTOUR_CAP);
+    _pBaseHwR = new Float32Array(BASE_P_CONTOUR_CAP);
+    _pContourLen = 0;
+  }
+}
+
 export function releasePencilGrainCaches() {
   _clearPencilGrainIdleTimer();
   for (const entry of _graphiteTileCache.values()) {
@@ -251,6 +280,7 @@ export function releasePencilGrainCaches() {
   _graphiteTileCache.clear();
   _graphitePatternCache = new WeakMap();
   _paperHeightField = null;
+  _trimPencilScratchIfOversized();
 }
 
 function _periodicHash(ix, iy, gridN, seed) {
@@ -370,6 +400,10 @@ function _getGraphiteTileEntry(hexColor, tier = 1) {
       createImageBitmap(canvas).then((bmp) => {
         if (_graphiteTileCache.get(key) === entry && bmp) {
           entry.bitmap = bmp;
+          if (entry.canvas) {
+            releaseCanvasSurface(entry.canvas);
+            entry.canvas = null;
+          }
         } else if (bmp && typeof bmp.close === 'function') {
           try { bmp.close(); } catch {}
         }

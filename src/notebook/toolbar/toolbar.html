@@ -508,6 +508,14 @@
       <input type="range" id="stabilizationSlider" min="0" max="100" value="30" class="w-full" aria-label="Stabilizzazione live anti-tremolio">
     </div>
 
+    <div class="tool-config-field" title="Scegli l'algoritmo di stabilizzazione live (usa lo slider qui sopra, 0 = disattivo per entrambi): One Euro 2D (adattivo alla velocità) o Massa-molla (inerzia continua smorzata)">
+      <label for="stabilizerAlgoSelect" class="tool-config-label">Metodo stabilizzazione live</label>
+      <select id="stabilizerAlgoSelect" class="ui-dock-select w-full" aria-label="Metodo stabilizzazione live">
+        <option value="one-euro">One Euro 2D (Adattivo)</option>
+        <option value="spring">Massa-molla (Fluido)</option>
+      </select>
+    </div>
+
     <div class="tool-config-field -mt-1">
       <label class="ui-dock-toggle -mx-1 w-[calc(100%+0.5rem)] justify-between" title="Tira il tratto con un cordino virtuale calibrato (da 0 px a raggio controllato in base allo slider): ideale per disegno lento e curve ferme">
         <span class="tool-config-label">Effetto cordino (Disegno)</span>

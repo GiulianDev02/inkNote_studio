@@ -47,7 +47,7 @@ function _scheduleWorkerIdleRelease() {
   _clearWorkerIdleTimer();
   _idleReleaseTimer = setTimeout(() => {
     _idleReleaseTimer = null;
-    _releaseWorkerScratchSurfaces(false);
+    _releaseWorkerScratchSurfaces(true);
   }, WORKER_SCRATCH_IDLE_MS);
 }
 
@@ -117,6 +117,28 @@ function _ensureOffscreen(w, h) {
   return _scratch;
 }
 
+function _extractCachePageKey(cacheKey) {
+  if (typeof cacheKey !== 'string' || !cacheKey) return null;
+  const firstSep = cacheKey.indexOf(':');
+  if (firstSep < 0) return cacheKey;
+  const lastSep = cacheKey.lastIndexOf(':');
+  const prevSep = lastSep > firstSep ? cacheKey.lastIndexOf(':', lastSep - 1) : -1;
+  if (prevSep > firstSep) {
+    return cacheKey.slice(firstSep + 1, prevSep);
+  }
+  return cacheKey.slice(firstSep + 1);
+}
+
+function _evictStalePageCacheEntries(nextCacheKey) {
+  const pageKey = _extractCachePageKey(nextCacheKey);
+  if (!pageKey) return;
+  for (const existingKey of _workerStrokeCache.keys()) {
+    if (existingKey !== nextCacheKey && _extractCachePageKey(existingKey) === pageKey) {
+      _workerStrokeCache.delete(existingKey);
+    }
+  }
+}
+
 function _getOrCreateStrokeCachePageMap(cacheKey) {
   let pageMap = _workerStrokeCache.get(cacheKey);
   if (pageMap) {
@@ -124,6 +146,7 @@ function _getOrCreateStrokeCachePageMap(cacheKey) {
     _workerStrokeCache.set(cacheKey, pageMap);
     return pageMap;
   }
+  _evictStalePageCacheEntries(cacheKey);
   if (_workerStrokeCache.size >= MAX_CACHED_STROKE_PAGES) {
     const oldestKey = _workerStrokeCache.keys().next().value;
     if (oldestKey !== undefined) {
@@ -224,7 +247,7 @@ self.onmessage = async (e) => {
         const resolved = _resolveTaskStrokesFromPayload(e.data);
         const results = [];
         const transfer = [];
-
+        try {
         for (let i = 0; i < tasks.length; i++) {
           const task = tasks[i];
           if (!task) continue;
@@ -309,6 +332,12 @@ self.onmessage = async (e) => {
         }
 
         self.postMessage({ id, ok: true, result: results }, transfer);
+        } catch (err) {
+          for (let t = 0; t < transfer.length; t++) {
+            releaseCanvasSurface(transfer[t]);
+          }
+          throw err;
+        }
       } finally {
         _scheduleWorkerIdleRelease();
       }
@@ -370,31 +399,38 @@ self.onmessage = async (e) => {
         });
 
         const transfer = [];
-        let hlBitmap = null;
-        let inkBitmap = null;
-        if (rendered.hasHl && hlSurface) {
-          hlBitmap = await _exportBitmap(hlSurface);
-          transfer.push(hlBitmap);
-        }
-        if (rendered.hasInk && inkSurface) {
-          inkBitmap = await _exportBitmap(inkSurface);
-          transfer.push(inkBitmap);
-        }
-
-        self.postMessage({
-          id,
-          ok: true,
-          result: {
-            dpr: task.dpr,
-            inkDark: !!task.inkDark,
-            pageRev: task.pageRev,
-            overviewVersion: task.overviewVersion || 1,
-            empty: !inkBitmap && !hlBitmap,
-            inkBitmap,
-            hlBitmap,
-            hlLayerAlpha: rendered.hlLayerAlpha || 0
+        try {
+          let hlBitmap = null;
+          let inkBitmap = null;
+          if (rendered.hasHl && hlSurface) {
+            hlBitmap = await _exportBitmap(hlSurface);
+            transfer.push(hlBitmap);
           }
-        }, transfer);
+          if (rendered.hasInk && inkSurface) {
+            inkBitmap = await _exportBitmap(inkSurface);
+            transfer.push(inkBitmap);
+          }
+
+          self.postMessage({
+            id,
+            ok: true,
+            result: {
+              dpr: task.dpr,
+              inkDark: !!task.inkDark,
+              pageRev: task.pageRev,
+              overviewVersion: task.overviewVersion || 1,
+              empty: !inkBitmap && !hlBitmap,
+              inkBitmap,
+              hlBitmap,
+              hlLayerAlpha: rendered.hlLayerAlpha || 0
+            }
+          }, transfer);
+        } catch (err) {
+          for (let t = 0; t < transfer.length; t++) {
+            releaseCanvasSurface(transfer[t]);
+          }
+          throw err;
+        }
       } finally {
         _scheduleWorkerIdleRelease();
       }
@@ -407,34 +443,40 @@ self.onmessage = async (e) => {
         const { items = [] } = e.data;
         const results = [];
         const transfer = [];
+        try {
+          for (let i = 0; i < items.length; i++) {
+            const item = items[i];
+            if (!item || !item.key) continue;
+            const w = item.width || LIBRARY_THUMB_W;
+            const h = item.height || LIBRARY_THUMB_H;
+            const surface = _ensureOffscreen(w, h);
+            const ok = paintLibraryThumbnailOntoSurface(surface, {
+              nb: item.nb,
+              pageData: item.pageData,
+              isDarkMode: !!item.isDarkMode
+            });
+            if (!ok) continue;
+            const blob = item.encodeWebp === false
+              ? null
+              : await canvasSurfaceToWebpBlob(surface, THUMBNAIL_WEBP_QUALITY);
+            const bitmap = await _exportBitmap(surface);
+            results.push({
+              key: item.key,
+              bitmap,
+              blob,
+              width: w,
+              height: h
+            });
+            transfer.push(bitmap);
+          }
 
-        for (let i = 0; i < items.length; i++) {
-          const item = items[i];
-          if (!item || !item.key) continue;
-          const w = item.width || LIBRARY_THUMB_W;
-          const h = item.height || LIBRARY_THUMB_H;
-          const surface = _ensureOffscreen(w, h);
-          const ok = paintLibraryThumbnailOntoSurface(surface, {
-            nb: item.nb,
-            pageData: item.pageData,
-            isDarkMode: !!item.isDarkMode
-          });
-          if (!ok) continue;
-          const blob = item.encodeWebp === false
-            ? null
-            : await canvasSurfaceToWebpBlob(surface, THUMBNAIL_WEBP_QUALITY);
-          const bitmap = await _exportBitmap(surface);
-          results.push({
-            key: item.key,
-            bitmap,
-            blob,
-            width: w,
-            height: h
-          });
-          transfer.push(bitmap);
+          self.postMessage({ id, ok: true, result: results }, transfer);
+        } catch (err) {
+          for (let t = 0; t < transfer.length; t++) {
+            releaseCanvasSurface(transfer[t]);
+          }
+          throw err;
         }
-
-        self.postMessage({ id, ok: true, result: results }, transfer);
       } finally {
         _scheduleWorkerIdleRelease();
       }

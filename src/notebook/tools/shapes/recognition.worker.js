@@ -10,12 +10,44 @@
 import { runReleaseRecognitionCore } from './release-recognition-core.js';
 import {
   computePostSmoothedPoints,
-  normalizeSmoothingAlgorithm
+  normalizeSmoothingAlgorithm,
+  releasePostSmoothingScratch
 } from '../filters/post-smoothing.js';
+import { releaseDiagonalWobbleScratch } from '../filters/diagonal-wobble-filter.js';
+import { unpackStrokePointsFromFloat32 } from '../filters/packed-stroke-points.js';
+
+const WORKER_SCRATCH_IDLE_MS = 10000;
+let _idleReleaseTimer = null;
+
+function _clearIdleTimer() {
+  if (_idleReleaseTimer !== null) {
+    clearTimeout(_idleReleaseTimer);
+    _idleReleaseTimer = null;
+  }
+}
+
+function _scheduleScratchRelease() {
+  _clearIdleTimer();
+  _idleReleaseTimer = setTimeout(() => {
+    _idleReleaseTimer = null;
+    releasePostSmoothingScratch();
+    releaseDiagonalWobbleScratch();
+  }, WORKER_SCRATCH_IDLE_MS);
+}
+
+function _extractSmoothPoints(payload) {
+  if (payload?.packedPoints instanceof Float32Array) {
+    return unpackStrokePointsFromFloat32(
+      payload.packedPoints,
+      payload.pointCount || 0,
+      payload.baseTsMs || 0
+    );
+  }
+  return Array.isArray(payload?.points) ? payload.points : [];
+}
 
 function _runSmoothPayload(payload) {
   const {
-    points = [],
     smoothness = 0,
     algorithm = 'auto',
     platform = 'desktop',
@@ -25,6 +57,7 @@ function _runSmoothPayload(payload) {
     enableZoomOutPostSmoothing = true,
     physicalDensityRatio = null
   } = payload || {};
+  const points = _extractSmoothPoints(payload);
   const algo = normalizeSmoothingAlgorithm(algorithm);
   return computePostSmoothedPoints(points, {
     smoothness,
@@ -40,6 +73,7 @@ function _runSmoothPayload(payload) {
 
 self.onmessage = (e) => {
   const { id, type, payload, smoothPayload } = e.data || {};
+  _clearIdleTimer();
   try {
     if (type === 'recognizeRelease') {
       const result = runReleaseRecognitionCore(payload);
@@ -54,7 +88,11 @@ self.onmessage = (e) => {
     if (type === 'recognizeAndSmooth') {
       const recogResult = runReleaseRecognitionCore(payload);
       let smoothedPoints = null;
-      if ((!recogResult || !recogResult.matched) && smoothPayload && Array.isArray(smoothPayload.points)) {
+      const hasSmoothPoints = smoothPayload && (
+        Array.isArray(smoothPayload.points) ||
+        smoothPayload.packedPoints instanceof Float32Array
+      );
+      if ((!recogResult || !recogResult.matched) && hasSmoothPoints) {
         smoothedPoints = _runSmoothPayload(smoothPayload);
       }
       self.postMessage({
@@ -71,5 +109,7 @@ self.onmessage = (e) => {
       ok: false,
       error: err && err.message ? err.message : String(err)
     });
+  } finally {
+    _scheduleScratchRelease();
   }
 };

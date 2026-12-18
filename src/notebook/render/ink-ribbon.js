@@ -56,6 +56,7 @@ export function releaseStrokeScratchSurface() {
   _strokeScratchCtx = null;
   _scratchDirtyW = 0;
   _scratchDirtyH = 0;
+  _trimRibbonScratchIfOversized();
 }
 
 export function acquireClearedStrokeScratch(reqW, reqH, maxDim = 2048) {
@@ -122,46 +123,112 @@ for (let k = 1; k < CAP_STEPS; k++) {
   CAP_SIN[k - 1] = Math.sin(a);
 }
 
-let _spineCap = 1024;
+const BASE_SPINE_CAP = 1024;
+const BASE_SEG_CAP = 1024;
+const BASE_CONTOUR_CAP = 3072;
+const BASE_CLOSED_CAP = 6400;
+const BASE_SHARP_CAP = 512;
+const BASE_FULL_SPINE_CAP = 1024;
+const BASE_ALL_SHARP_CAP = 256;
+
+const MAX_RETAINED_SPINE_CAP = 4096;
+const MAX_RETAINED_SEG_CAP = 4096;
+const MAX_RETAINED_CONTOUR_CAP = 12288;
+const MAX_RETAINED_CLOSED_CAP = 25600;
+const MAX_RETAINED_SHARP_CAP = 2048;
+const MAX_RETAINED_FULL_SPINE_CAP = 4096;
+const MAX_RETAINED_ALL_SHARP_CAP = 1024;
+
+let _spineCap = BASE_SPINE_CAP;
 let _spineX = new Float64Array(_spineCap);
 let _spineY = new Float64Array(_spineCap);
 let _spineR = new Float64Array(_spineCap);
 let _spineLen = 0;
 
-let _segCap = 1024;
+let _segCap = BASE_SEG_CAP;
 let _segTx = new Float64Array(_segCap);
 let _segTy = new Float64Array(_segCap);
 let _segLen = new Float64Array(_segCap);
 let _segSmTx = new Float64Array(_segCap);
 let _segSmTy = new Float64Array(_segCap);
 
-let _contourCap = 3072;
+let _contourCap = BASE_CONTOUR_CAP;
 let _leftX = new Float64Array(_contourCap);
 let _leftY = new Float64Array(_contourCap);
 let _leftOwner = new Int32Array(_contourCap);
 let _rightX = new Float64Array(_contourCap);
 let _rightY = new Float64Array(_contourCap);
 let _rightOwner = new Int32Array(_contourCap);
-let _closedCap = 6400;
+let _closedCap = BASE_CLOSED_CAP;
 let _closedX = new Float64Array(_closedCap);
 let _closedY = new Float64Array(_closedCap);
 const _capWinX = new Float64Array(256);
 const _capWinY = new Float64Array(256);
 
-let _sharpCap = 512;
+let _sharpCap = BASE_SHARP_CAP;
 let _sharpX = new Float64Array(_sharpCap);
 let _sharpY = new Float64Array(_sharpCap);
 let _sharpR = new Float64Array(_sharpCap);
 
-let _fullSpineCap = 1024;
+let _fullSpineCap = BASE_FULL_SPINE_CAP;
 let _fullSpineX = new Float64Array(_fullSpineCap);
 let _fullSpineY = new Float64Array(_fullSpineCap);
 let _fullSpineR = new Float64Array(_fullSpineCap);
 
-let _allSharpCap = 256;
+let _allSharpCap = BASE_ALL_SHARP_CAP;
 let _allSharpX = new Float64Array(_allSharpCap);
 let _allSharpY = new Float64Array(_allSharpCap);
 let _allSharpR = new Float64Array(_allSharpCap);
+
+function _trimRibbonScratchIfOversized() {
+  if (_spineCap > MAX_RETAINED_SPINE_CAP) {
+    _spineCap = BASE_SPINE_CAP;
+    _spineX = new Float64Array(_spineCap);
+    _spineY = new Float64Array(_spineCap);
+    _spineR = new Float64Array(_spineCap);
+    _spineLen = 0;
+  }
+  if (_segCap > MAX_RETAINED_SEG_CAP) {
+    _segCap = BASE_SEG_CAP;
+    _segTx = new Float64Array(_segCap);
+    _segTy = new Float64Array(_segCap);
+    _segLen = new Float64Array(_segCap);
+    _segSmTx = new Float64Array(_segCap);
+    _segSmTy = new Float64Array(_segCap);
+  }
+  if (_contourCap > MAX_RETAINED_CONTOUR_CAP) {
+    _contourCap = BASE_CONTOUR_CAP;
+    _leftX = new Float64Array(_contourCap);
+    _leftY = new Float64Array(_contourCap);
+    _leftOwner = new Int32Array(_contourCap);
+    _rightX = new Float64Array(_contourCap);
+    _rightY = new Float64Array(_contourCap);
+    _rightOwner = new Int32Array(_contourCap);
+  }
+  if (_closedCap > MAX_RETAINED_CLOSED_CAP) {
+    _closedCap = BASE_CLOSED_CAP;
+    _closedX = new Float64Array(_closedCap);
+    _closedY = new Float64Array(_closedCap);
+  }
+  if (_sharpCap > MAX_RETAINED_SHARP_CAP) {
+    _sharpCap = BASE_SHARP_CAP;
+    _sharpX = new Float64Array(_sharpCap);
+    _sharpY = new Float64Array(_sharpCap);
+    _sharpR = new Float64Array(_sharpCap);
+  }
+  if (_fullSpineCap > MAX_RETAINED_FULL_SPINE_CAP) {
+    _fullSpineCap = BASE_FULL_SPINE_CAP;
+    _fullSpineX = new Float64Array(_fullSpineCap);
+    _fullSpineY = new Float64Array(_fullSpineCap);
+    _fullSpineR = new Float64Array(_fullSpineCap);
+  }
+  if (_allSharpCap > MAX_RETAINED_ALL_SHARP_CAP) {
+    _allSharpCap = BASE_ALL_SHARP_CAP;
+    _allSharpX = new Float64Array(_allSharpCap);
+    _allSharpY = new Float64Array(_allSharpCap);
+    _allSharpR = new Float64Array(_allSharpCap);
+  }
+}
 
 const SPINE_RENDER_CHUNK_MAX = 48;
 const SPINE_RENDER_CHUNK_STEP = 32;

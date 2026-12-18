@@ -332,6 +332,7 @@ function _processPointerPoint(rawPoint, pageData, preloadedProfile = null, prelo
   const cfg = pipelineCfg || getInkPipelineConfig();
   const committed = filter.ingestSample(rawPoint, {
     stabilization: stroke.stabilization != null ? stroke.stabilization : state.stabilization,
+    stabilizerAlgorithm: stroke._stabilizerAlgorithm || state.stabilizerAlgorithm,
     pressureSmoothing: stroke.pressureSmoothing != null
       ? stroke.pressureSmoothing
       : (state.pressureSmoothing ?? 0),
@@ -629,6 +630,7 @@ function _onRafFlushBatch(pageData, batch) {
     const pipelineCfg = getInkPipelineConfig();
     const lazySuspended = Boolean(
       stroke.lazyString &&
+      (stroke._stabilizerAlgorithm || state.stabilizerAlgorithm) !== 'spring' &&
       shouldSuspendPredictionForLazyString(
         stroke.stabilization != null ? stroke.stabilization : state.stabilization,
         viewport.scale,

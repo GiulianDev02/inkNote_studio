@@ -51,6 +51,7 @@ const PIPE_CHECK_FIELDS = Object.freeze([
   ['settingPipeDedup', 'enableDedup'],
   ['settingPipeCentroidMerge', 'enableCentroidMerge'],
   ['settingPipeBaseJitter', 'enableBaseMicroJitterFilter'],
+  ['settingPipeFoldbackGuard', 'enableLiveFoldbackGuard'],
   ['settingPipeLandingFix', 'enableLandingFix'],
   ['settingPipeDecoupleZoom', 'decoupleZoom'],
   ['settingPipeDiagonalWobble', 'enableDiagonalWobbleFilter'],

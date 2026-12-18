@@ -21,6 +21,7 @@ import {
   normalizeDiagonalWobbleStrength
 } from './diagonal-wobble-filter.js';
 import { getInkPipelineConfig } from './pipeline-config.js';
+import { packStrokePointsToFloat32 } from './packed-stroke-points.js';
 import {
   isRecognitionWorkerAvailable,
   smoothStrokeInFastWorker
@@ -102,25 +103,14 @@ export function buildPostSmoothWorkerPayload(stroke, renderContext = null) {
   const prTag = prPct !== 100 ? `|pr${prPct}` : '';
   const cacheKey = `${pts.length}|${Math.round(smoothness * 100)}|${algo}|${platform}|${Math.round(captureScale * 100)}${dwTag}${zoTag}${prTag}`;
 
-  const serializedPts = new Array(pts.length);
-  for (let i = 0; i < pts.length; i++) {
-    const p = pts[i];
-    serializedPts[i] = {
-      x: p.x,
-      y: p.y,
-      pressure: p.pressure != null ? p.pressure : 0.5,
-      tiltX: p.tiltX || 0,
-      tiltY: p.tiltY || 0,
-      speed: p.speed || 0,
-      pointerType: p.pointerType || 'pen',
-      timeStamp: p.timeStamp || 0
-    };
-  }
+  const { packedPoints, pointCount, baseTsMs } = packStrokePointsToFloat32(pts);
 
   return {
     cacheKey,
     smoothPayload: {
-      points: serializedPts,
+      packedPoints,
+      pointCount,
+      baseTsMs,
       smoothness,
       algorithm: algo,
       platform,

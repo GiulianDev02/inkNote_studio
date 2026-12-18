@@ -1,5 +1,16 @@
 # InkNote Studio — Changelog
 
+## v0.8.2 — 2026-12-18
+- **Menu strumento più chiaro**: l'opzione «Effetto cordino» viene ora disattivata automaticamente quando è scelto il metodo di stabilizzazione «Massa-molla» (mantenendo salvata la preferenza per «One Euro 2D»).
+
+## v0.8.1 — 2026-12-18
+- **Scelta dell'algoritmo di stabilizzazione per singolo strumento**: spostato il modello massa-molla dalle Impostazioni generali nel menu di ogni strumento di scrittura, come alternativa diretta e indipendente a One Euro 2D regolabile dallo stesso cursore di stabilizzazione (con spegnimento completo allo 0%).
+
+## v0.8.0 — 2026-12-18
+- **Gestione memoria molto più leggera e stabile**: eliminati rilasci mancati della memoria grafica durante il disegno e l'anteprima delle pagine, evitati duplicati dei tratti in background e ridotto drasticamente l'uso di memoria di Annulla/Ripeti sui quaderni lunghi.
+- **Scrittura più fluida e controlli ancora più indipendenti**: ottimizzato il lavoro in background per ridurre il carico sul dispositivo durante i tratti lunghi, resa la protezione anti-ripiegamento un'opzione indipendente dagli altri filtri e aggiunto nelle Impostazioni il modello sperimentale massa-molla per chi desidera uno smorzamento aggiuntivo sui tratti lenti.
+- **Allineamento puntatore più affidabile**: la posizione della punta si aggiorna ora correttamente anche all'apertura della barra laterale delle pagine o della tastiera su tablet e smartphone.
+
 ## v0.7.45 — 2026-12-18
 - **Tratto più fedele e anti-tremolio molto più efficace su Surface Go e schermi a 60 Hz**: rimossa l'interpolazione intermedia prima del filtraggio per lavorare solo sui campioni reali della penna (riducendo carico e latenza) e introdotto un nuovo filtro anti-tremolio più fluido e uniforme che smorza davvero i tremolii senza mai amplificarli, lasciando invariati gli angoli vivi, lo spegnimento allo 0% e la resa su iPad Pro.
 

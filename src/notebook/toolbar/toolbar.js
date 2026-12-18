@@ -35,6 +35,7 @@ import {
   onToolbarSettingsChanged
 } from './toolbar-settings.js';
 import { normalizeSmoothingAlgorithm } from '../tools/filters/post-smoothing.js';
+import { normalizeStabilizerAlgorithm } from '../tools/filters/live-stabilizer.js';
 import {
   RECENT_COLORS_MAX,
   normalizeHexColor,
@@ -1195,9 +1196,14 @@ function _syncToolConfigPopoverControls(toolName) {
   if (stabilizationSlider) stabilizationSlider.value = String(stabilizationVal);
   if (stabilizationLabel)  stabilizationLabel.innerText = String(stabilizationVal);
 
+  const stabilizerAlgo = normalizeStabilizerAlgorithm(conf.stabilizerAlgorithm ?? settings.stabilizerAlgorithm);
+  const stabilizerAlgoSelect = document.getElementById('stabilizerAlgoSelect');
+  if (stabilizerAlgoSelect) stabilizerAlgoSelect.value = stabilizerAlgo;
+
   const lazyVal = typeof conf.lazyString === 'boolean' ? conf.lazyString : !!settings.lazyString;
   const lazyToggle = document.getElementById('lazyStringToggle');
   if (lazyToggle) lazyToggle.checked = !!lazyVal;
+  _syncLazyStringToggleState(stabilizerAlgo);
 
   const pressureSmoothingVal = typeof conf.pressureSmoothing === 'number'
     ? conf.pressureSmoothing
@@ -1696,6 +1702,46 @@ export function updateSmoothing(val) {
   if (label) label.innerText = intVal;
 }
 
+function _syncLazyStringToggleState(stabilizerAlgo) {
+  const lazyToggle = document.getElementById('lazyStringToggle');
+  if (!lazyToggle) return;
+  const disabled = normalizeStabilizerAlgorithm(stabilizerAlgo) === 'spring';
+  lazyToggle.disabled = disabled;
+  lazyToggle.setAttribute('aria-disabled', disabled ? 'true' : 'false');
+  const label = lazyToggle.closest('label');
+  if (label) {
+    label.classList.toggle('opacity-50', disabled);
+    label.classList.toggle('cursor-not-allowed', disabled);
+    if (disabled) {
+      if (!label.dataset.defaultTitle) {
+        label.dataset.defaultTitle = label.getAttribute('title') || '';
+      }
+      label.setAttribute('title', 'Disponibile solo con One Euro 2D (non usato da Massa-molla)');
+    } else if (label.dataset.defaultTitle !== undefined) {
+      label.setAttribute('title', label.dataset.defaultTitle);
+    }
+  }
+}
+
+export function updateStabilizerAlgorithm(algo) {
+  const nextAlgo = normalizeStabilizerAlgorithm(algo);
+  const current = getToolbarSettings();
+  const toolName = _getToolForConfigUpdate();
+  const tool = current.tools?.[toolName];
+  if (tool) {
+    updateToolbarSettings({
+      stabilizerAlgorithm: nextAlgo,
+      tools: { ...current.tools, [toolName]: { ...tool, stabilizerAlgorithm: nextAlgo } }
+    });
+  } else {
+    updateToolbarSettings({ stabilizerAlgorithm: nextAlgo });
+  }
+  _activateToolFromConfigPopover();
+  const select = document.getElementById('stabilizerAlgoSelect');
+  if (select) select.value = nextAlgo;
+  _syncLazyStringToggleState(nextAlgo);
+}
+
 export function updateSmoothingAlgorithm(algo) {
   const nextAlgo = normalizeSmoothingAlgorithm(algo);
   const current = getToolbarSettings();
@@ -1796,6 +1842,7 @@ function _setupToolConfigPopover() {
     selectEl.addEventListener('blur', markSelectClosed);
   };
   bindHoverSafeSelect(document.getElementById('eraserModeSelect'));
+  bindHoverSafeSelect(document.getElementById('stabilizerAlgoSelect'));
   bindHoverSafeSelect(document.getElementById('smoothingAlgoSelect'));
 }
 

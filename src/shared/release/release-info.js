@@ -2,15 +2,38 @@
 // NON modificare manualmente: viene rigenerato ad ogni `npm run build`.
 
 export const RELEASE_INFO = Object.freeze({
-  "version": "0.7.45",
-  "builtAt": "2026-12-18T16:34:47.802Z",
+  "version": "0.8.2",
+  "builtAt": "2026-12-18T19:33:24.211Z",
   "date": "2026-12-18",
   "currentNotes": [
-    "**Tratto più fedele e anti-tremolio molto più efficace su Surface Go e schermi a 60 Hz**: rimossa l'interpolazione intermedia prima del filtraggio per lavorare solo sui campioni reali della penna (riducendo carico e latenza) e introdotto un nuovo filtro anti-tremolio più fluido e uniforme che smorza davvero i tremolii senza mai amplificarli, lasciando invariati gli angoli vivi, lo spegnimento allo 0% e la resa su iPad Pro."
+    "**Menu strumento più chiaro**: l'opzione «Effetto cordino» viene ora disattivata automaticamente quando è scelto il metodo di stabilizzazione «Massa-molla» (mantenendo salvata la preferenza per «One Euro 2D»)."
   ],
-  "notesSourceVersion": "0.7.45",
+  "notesSourceVersion": "0.8.2",
   "hasExactChangelog": true,
   "releases": [
+    {
+      "version": "0.8.2",
+      "date": "2026-12-18",
+      "items": [
+        "**Menu strumento più chiaro**: l'opzione «Effetto cordino» viene ora disattivata automaticamente quando è scelto il metodo di stabilizzazione «Massa-molla» (mantenendo salvata la preferenza per «One Euro 2D»)."
+      ]
+    },
+    {
+      "version": "0.8.1",
+      "date": "2026-12-18",
+      "items": [
+        "**Scelta dell'algoritmo di stabilizzazione per singolo strumento**: spostato il modello massa-molla dalle Impostazioni generali nel menu di ogni strumento di scrittura, come alternativa diretta e indipendente a One Euro 2D regolabile dallo stesso cursore di stabilizzazione (con spegnimento completo allo 0%)."
+      ]
+    },
+    {
+      "version": "0.8.0",
+      "date": "2026-12-18",
+      "items": [
+        "**Gestione memoria molto più leggera e stabile**: eliminati rilasci mancati della memoria grafica durante il disegno e l'anteprima delle pagine, evitati duplicati dei tratti in background e ridotto drasticamente l'uso di memoria di Annulla/Ripeti sui quaderni lunghi.",
+        "**Scrittura più fluida e controlli ancora più indipendenti**: ottimizzato il lavoro in background per ridurre il carico sul dispositivo durante i tratti lunghi, resa la protezione anti-ripiegamento un'opzione indipendente dagli altri filtri e aggiunto nelle Impostazioni il modello sperimentale massa-molla per chi desidera uno smorzamento aggiuntivo sui tratti lenti.",
+        "**Allineamento puntatore più affidabile**: la posizione della punta si aggiorna ora correttamente anche all'apertura della barra laterale delle pagine o della tastiera su tablet e smartphone."
+      ]
+    },
     {
       "version": "0.7.45",
       "date": "2026-12-18",

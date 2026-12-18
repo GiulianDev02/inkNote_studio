@@ -347,4 +347,29 @@ describe('toolbar-settings: activeTool & last-saved persistence', () => {
     updateToolbarSettings({ activeTool: 'highlighter' });
     assert.equal(state.cumulativeOverlap, true);
   });
+
+  it('stores stabilizerAlgorithm independently per writing tool with one-euro default and invalid fallback', () => {
+    const def = initToolbarSettings(null);
+    assert.equal(def.stabilizerAlgorithm, 'one-euro');
+    assert.equal(state.stabilizerAlgorithm, 'one-euro');
+    assert.equal(def.tools.pen.stabilizerAlgorithm, 'one-euro');
+    assert.equal(def.tools.marker.stabilizerAlgorithm, 'one-euro');
+
+    updateToolbarSettings({ activeTool: 'pen', stabilizerAlgorithm: 'spring' });
+    assert.equal(state.stabilizerAlgorithm, 'spring');
+    assert.equal(getToolbarSettingsForSave().stabilizerAlgorithm, 'spring');
+    assert.equal(getToolbarSettingsForSave().tools.pen.stabilizerAlgorithm, 'spring');
+    assert.equal(getToolbarSettingsForSave().tools.marker.stabilizerAlgorithm, 'one-euro');
+
+    updateToolbarSettings({ activeTool: 'marker' });
+    assert.equal(state.stabilizerAlgorithm, 'one-euro');
+    assert.equal(getToolbarSettingsForSave().stabilizerAlgorithm, 'one-euro');
+
+    updateToolbarSettings({ activeTool: 'pen' });
+    assert.equal(state.stabilizerAlgorithm, 'spring');
+
+    const fallback = initToolbarSettings({ stabilizerAlgorithm: 'invalid-mode' });
+    assert.equal(fallback.stabilizerAlgorithm, 'one-euro');
+    assert.equal(state.stabilizerAlgorithm, 'one-euro');
+  });
 });

@@ -21,7 +21,12 @@ import {
   DEFAULT_DIAGONAL_WOBBLE_STRENGTH,
   normalizeDiagonalWobbleStrength
 } from './diagonal-wobble-filter.js';
-import { createStrokeStabilizer } from './live-stabilizer.js';
+import {
+  createStrokeStabilizer,
+  DEFAULT_STABILIZER_ALGORITHM,
+  normalizeStabilizerAlgorithm
+} from './live-stabilizer.js';
+import { createPositionModeler } from './position-modeler.js';
 import { createPressureSmoother, createTiltSmoother } from '../ink/pen-style.js';
 import { getInkPipelineConfig } from './pipeline-config.js';
 import { resolveRelativePhysicalDensity } from '../../platform/profiles/capabilities.js';
@@ -36,6 +41,7 @@ export function createLiveFilter({
   coordSpace = 'page',
   baseJitterStrength = DEFAULT_BASE_JITTER_STRENGTH,
   diagonalWobbleStrength = DEFAULT_DIAGONAL_WOBBLE_STRENGTH,
+  stabilizerAlgorithm = DEFAULT_STABILIZER_ALGORITHM,
   baseJitterFilter = null,
   diagonalWobbleFilter = null,
   stabilizer = null,
@@ -44,6 +50,7 @@ export function createLiveFilter({
   committedPoints = null
 } = {}) {
   const activeCoordSpace = coordSpace === 'screen' ? 'screen' : 'page';
+  const defaultStabilizerAlgorithm = normalizeStabilizerAlgorithm(stabilizerAlgorithm);
   if (!initialPoint) {
     throw new Error('createLiveFilter requires an initialPoint');
   }
@@ -67,6 +74,11 @@ export function createLiveFilter({
     physicalDensityRatio,
     strength: defaultDiagonalWobbleStrength
   });
+  const springModeler = createPositionModeler(initialPoint, {
+    dtMsHint: hintDt
+  });
+  const _springScratch = { x: initialPoint.x, y: initialPoint.y, vx: 0, vy: 0 };
+  const _springInputScratch = { x: initialPoint.x, y: initialPoint.y, timeStamp: initialPoint.timeStamp || 0 };
   const pSmooth = pressureSmoother || createPressureSmoother(initialPoint.pressure, {
     initialTimeStamp: initialPoint.timeStamp,
     dtMsHint: hintDt
@@ -136,6 +148,7 @@ export function createLiveFilter({
   let _accumAcceptDtMs = 0;
   let _lastFlushScale = 1.0;
   let _lastFlushStab = 0.30;
+  let _lastFlushStabilizerAlgo = defaultStabilizerAlgorithm;
   let _lastFlushDecoupleZoom = true;
   let _lastFlushPhysicalDensity = physicalDensityRatio;
 
@@ -202,6 +215,7 @@ export function createLiveFilter({
 
     ingestSample(rawPoint, {
       stabilization = 0.30,
+      stabilizerAlgorithm: overrideStabilizerAlgo = undefined,
       pressureSmoothing = 0,
       scale = 1.0,
       lazyString = false,
@@ -216,6 +230,11 @@ export function createLiveFilter({
       const effStab = cfg.enableLiveSpatialFilter
         ? (stabilization == null ? 0.30 : stabilization)
         : 0;
+      const effStabAlgo = overrideStabilizerAlgo !== undefined
+        ? normalizeStabilizerAlgorithm(overrideStabilizerAlgo)
+        : defaultStabilizerAlgorithm;
+      const useSpring = cfg.enableLiveSpatialFilter && effStabAlgo === 'spring' && effStab >= 0.005;
+      const useOneEuro = cfg.enableLiveSpatialFilter && effStabAlgo === 'one-euro';
       const effScale = Math.max(0.25, Number.isFinite(scale) ? scale : 1.0);
       const decoupleZoom = cfg.decoupleZoom !== false;
       const filterScale = activeCoordSpace === 'screen' ? 1.0 : effScale;
@@ -229,6 +248,7 @@ export function createLiveFilter({
         : defaultDiagonalWobbleStrength;
       _lastFlushScale = effScale;
       _lastFlushStab = effStab;
+      _lastFlushStabilizerAlgo = effStabAlgo;
       _lastFlushDecoupleZoom = decoupleZoom;
       _lastFlushPhysicalDensity = effDensity;
 
@@ -243,10 +263,10 @@ export function createLiveFilter({
         : rawPoint;
 
       const filt = stab.filterPoint(stage25Point, {
-        stabilization: effStab,
+        stabilization: useOneEuro ? effStab : 0,
         scale: filterScale,
         decoupleZoom: filterDecouple,
-        lazyString: cfg.enableLiveSpatialFilter ? !!lazyString : false,
+        lazyString: useOneEuro ? !!lazyString : false,
         diagonalWobbleFilter: false,
         physicalDensityRatio: effDensity,
         out: _stabScratch
@@ -288,9 +308,25 @@ export function createLiveFilter({
       const acceptedDtMs = _accumAcceptDtMs > 0 ? _accumAcceptDtMs : dtMs;
       _accumAcceptDtMs = 0;
 
+      let stage3aX = filt.x;
+      let stage3aY = filt.y;
+      _springInputScratch.x = useSpring ? stage25Point.x : filt.x;
+      _springInputScratch.y = useSpring ? stage25Point.y : filt.y;
+      _springInputScratch.timeStamp = rawPoint.timeStamp || 0;
+      const springOut = springModeler.update(_springInputScratch, {
+        enabled: useSpring,
+        stabilization: effStab,
+        dtMs: acceptedDtMs,
+        out: _springScratch
+      });
+      if (useSpring) {
+        stage3aX = springOut.x;
+        stage3aY = springOut.y;
+      }
+
       const effPointer = rawPoint.pointerType || pointerType || 'pen';
-      _diagInputScratch.x = filt.x;
-      _diagInputScratch.y = filt.y;
+      _diagInputScratch.x = stage3aX;
+      _diagInputScratch.y = stage3aY;
       _diagInputScratch.pointerType = effPointer;
       _diagInputScratch.timeStamp = rawPoint.timeStamp || 0;
       const diagOut = diagWobble.filterPoint(_diagInputScratch, {
@@ -315,7 +351,7 @@ export function createLiveFilter({
       const isConfirmedStandardDesktop = platform === 'desktop' && caps?.refreshTier === 'standard';
       const isHighHzSample = isHighHzDevice ||
         (!isConfirmedStandardDesktop && dtMs > 0 && dtMs <= 9.5 && acceptedDtMs <= 9.5);
-      if (cfg.enableLiveSpatialFilter && effStab >= 0.005 && isHighHzSample && lastCommitted && prevCommitted) {
+      if (cfg.enableLiveFoldbackGuard !== false && isHighHzSample && lastCommitted && prevCommitted) {
         const l1x = lastCommitted.x - prevCommitted.x;
         const l1y = lastCommitted.y - prevCommitted.y;
         const l2x = outX - lastCommitted.x;
@@ -365,6 +401,7 @@ export function createLiveFilter({
     flushPending({
       lazyString = false,
       stabilization = null,
+      stabilizerAlgorithm: overrideStabilizerAlgo = undefined,
       scale = null,
       decoupleZoom = null,
       physicalDensityRatio: overrideDensity = undefined,
@@ -372,6 +409,9 @@ export function createLiveFilter({
       pipelineConfig = null
     } = {}) {
       const cfg = pipelineConfig ? pipelineConfig : getInkPipelineConfig();
+      const effStabAlgo = overrideStabilizerAlgo !== undefined
+        ? normalizeStabilizerAlgorithm(overrideStabilizerAlgo)
+        : _lastFlushStabilizerAlgo;
       const effStab = cfg.enableLiveSpatialFilter
         ? (stabilization != null ? stabilization : _lastFlushStab)
         : 0;
@@ -379,7 +419,7 @@ export function createLiveFilter({
       const effDecouple = decoupleZoom != null ? !!decoupleZoom : _lastFlushDecoupleZoom;
       const effDensity = overrideDensity !== undefined ? overrideDensity : _lastFlushPhysicalDensity;
       const n = _getCommittedCount();
-      if (!cfg.enableLiveSpatialFilter || !lazyString || n < 2 || typeof stab.flushTail !== 'function') {
+      if (!cfg.enableLiveSpatialFilter || effStabAlgo === 'spring' || !lazyString || n < 2 || typeof stab.flushTail !== 'function') {
         return [];
       }
 

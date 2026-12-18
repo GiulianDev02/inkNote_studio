@@ -59,6 +59,9 @@ function _releaseOverviewEntry(entry) {
     releaseCanvasSurface(entry.hlBitmap);
     entry.hlBitmap = null;
   }
+  if (entry._staleView) {
+    entry._staleView = null;
+  }
 }
 
 function _isOverviewEntrySurfaceValid(entry) {
@@ -110,7 +113,18 @@ export function getCachedPageOverview(pageData, inkDark, { allowStale = true } =
   }
   _overviewCache.delete(meta.pageKey);
   _overviewCache.set(meta.pageKey, entry);
-  return exact ? entry : { ...entry, isStale: true };
+  if (exact) return entry;
+  if (!entry._staleView) {
+    Object.defineProperty(entry, '_staleView', {
+      value: Object.create(entry, {
+        isStale: { value: true, enumerable: true }
+      }),
+      writable: true,
+      configurable: true,
+      enumerable: false
+    });
+  }
+  return entry._staleView;
 }
 
 export function shouldRenderPageOverviewInWorker(pageData, inkDark) {

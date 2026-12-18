@@ -48,10 +48,11 @@ test('sanitizeToolbarSettingsForCloud strips undefined and preserves paperColor/
     patternColor: null,
     lineAngleOrigin: 'y',
     tools: {
-      pen: { color: '#112233', width: 5, opacity: undefined, style: 'dashed', stabilization: 65, lazyString: true, smoothing: 20, smoothingAlgorithm: 'polynomial' }
+      pen: { color: '#112233', width: 5, opacity: undefined, style: 'dashed', stabilization: 65, stabilizerAlgorithm: 'spring', lazyString: true, smoothing: 20, smoothingAlgorithm: 'polynomial' }
     },
     text: { fontFamily: 'mono', fontSize: 99, color: undefined },
     stabilization: 40,
+    stabilizerAlgorithm: 'one-euro',
     lazyString: false,
     smoothing: 75,
     smoothingAlgorithm: 'gaussian',
@@ -67,15 +68,18 @@ test('sanitizeToolbarSettingsForCloud strips undefined and preserves paperColor/
   assert.equal(cleaned.tools.pen.opacity, 1.0);
   assert.equal(cleaned.tools.pen.style, 'dashed');
   assert.equal(cleaned.tools.pen.stabilization, 65);
+  assert.equal(cleaned.tools.pen.stabilizerAlgorithm, 'spring');
   assert.equal(cleaned.tools.pen.lazyString, true);
   assert.equal(cleaned.tools.pen.smoothing, 20);
   assert.equal(cleaned.tools.pen.smoothingAlgorithm, 'polynomial');
   assert.equal(cleaned.stabilization, 40);
+  assert.equal(cleaned.stabilizerAlgorithm, 'one-euro');
   assert.equal(cleaned.lazyString, false);
   assert.equal(cleaned.smoothing, 75);
   assert.equal(cleaned.smoothingAlgorithm, 'gaussian');
   assert.equal(cleaned.tools.marker.opacity, 1.0);
   assert.equal(cleaned.tools.marker.stabilization, 40);
+  assert.equal(cleaned.tools.marker.stabilizerAlgorithm, 'one-euro');
   assert.equal(cleaned.tools.marker.lazyString, false);
   assert.equal(cleaned.tools.marker.smoothing, 75);
   assert.equal(cleaned.tools.marker.smoothingAlgorithm, 'gaussian');
@@ -91,6 +95,8 @@ test('sanitizeToolbarSettingsForCloud strips undefined and preserves paperColor/
   assert.equal('extraUnknownProp' in cleaned, false);
 
   assert.equal(sanitizeToolbarSettingsForCloud({ lineAngleOrigin: 'invalid' }).lineAngleOrigin, 'x');
+  assert.equal(sanitizeToolbarSettingsForCloud({ stabilizerAlgorithm: 'invalid' }).stabilizerAlgorithm, 'one-euro');
+  assert.equal(sanitizeToolbarSettingsForCloud({ stabilizerAlgorithm: 'spring' }).stabilizerAlgorithm, 'spring');
   assert.equal(sanitizeToolbarSettingsForCloud({ smoothingAlgorithm: 'invalid' }).smoothingAlgorithm, 'auto');
   assert.equal(sanitizeToolbarSettingsForCloud({ smoothingAlgorithm: 'auto' }).smoothingAlgorithm, 'auto');
   assert.equal(sanitizeToolbarSettingsForCloud({ lazyString: 1 }).tools.pencil.lazyString, true);

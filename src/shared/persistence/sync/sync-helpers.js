@@ -16,6 +16,7 @@ export const SYNC_VALID_TOOLS = ['pen', 'pencil', 'marker', 'highlighter', 'eras
 export const SYNC_VALID_STYLES = ['solid', 'dashed', 'dashed-large', 'dotted', 'dash-dot'];
 export const SYNC_VALID_TEXT_FONTS = ['sans', 'serif', 'mono', 'hand'];
 export const SYNC_VALID_TEXT_ALIGNS = ['left', 'center', 'right'];
+export const SYNC_VALID_STABILIZER_ALGORITHMS = ['one-euro', 'spring'];
 export const SYNC_VALID_SMOOTHING_ALGORITHMS = ['auto', 'hybrid', 'polynomial', 'gaussian'];
 
 export const SYNC_MAX_PAGES_PER_NOTEBOOK = 500;
@@ -166,6 +167,9 @@ export function sanitizeToolbarSettingsForCloud(raw) {
     : 'auto';
   const topStabFallback = src.smoothing === 0 ? 0 : 30;
   const topStabilization = _clampInt(src.stabilization, 0, 100, topStabFallback);
+  const topStabilizerAlgorithm = SYNC_VALID_STABILIZER_ALGORITHMS.includes(src.stabilizerAlgorithm)
+    ? src.stabilizerAlgorithm
+    : 'one-euro';
   const topLazyString = !!src.lazyString;
 
   const sanitizeTool = (name, defaultColor, defaultOpacity) => {
@@ -191,6 +195,9 @@ export function sanitizeToolbarSettingsForCloud(raw) {
         cumulativeOverlap: typeof t.cumulativeOverlap === 'boolean' ? t.cumulativeOverlap : false
       } : {}),
       stabilization: _clampInt(t.stabilization, 0, 100, toolStabFallback),
+      stabilizerAlgorithm: SYNC_VALID_STABILIZER_ALGORITHMS.includes(t.stabilizerAlgorithm)
+        ? t.stabilizerAlgorithm
+        : topStabilizerAlgorithm,
       lazyString: toolLazyString,
       smoothing: toolSmoothing,
       smoothingAlgorithm: toolSmoothingAlgorithm
@@ -249,6 +256,7 @@ export function sanitizeToolbarSettingsForCloud(raw) {
     snapMathSymbols,
     snapGreekLetters,
     stabilization: topStabilization,
+    stabilizerAlgorithm: topStabilizerAlgorithm,
     lazyString: topLazyString,
     smoothing: topSmoothing,
     smoothingAlgorithm: topSmoothingAlgorithm,

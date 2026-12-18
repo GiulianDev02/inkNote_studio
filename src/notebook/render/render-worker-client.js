@@ -261,15 +261,22 @@ export function getPrewarmCancelGen() {
   return _cancelGen;
 }
 
+function _releaseResultItemBitmaps(item) {
+  if (!item || typeof item !== 'object') return;
+  if (item.bitmap) releaseCanvasSurface(item.bitmap);
+  if (item.inkBitmap) releaseCanvasSurface(item.inkBitmap);
+  if (item.hlBitmap) releaseCanvasSurface(item.hlBitmap);
+}
+
 function _releaseResultBitmaps(result) {
-  if (!Array.isArray(result)) return;
-  for (let i = 0; i < result.length; i++) {
-    const item = result[i];
-    if (!item) continue;
-    if (item.bitmap) releaseCanvasSurface(item.bitmap);
-    if (item.inkBitmap) releaseCanvasSurface(item.inkBitmap);
-    if (item.hlBitmap) releaseCanvasSurface(item.hlBitmap);
+  if (!result) return;
+  if (Array.isArray(result)) {
+    for (let i = 0; i < result.length; i++) {
+      _releaseResultItemBitmaps(result[i]);
+    }
+    return;
   }
+  _releaseResultItemBitmaps(result);
 }
 
 function _callWorker(type, payload, requireOffscreen = true, transfer = undefined) {
@@ -659,11 +666,11 @@ async function _processTileJobBatch(job) {
       continue;
     }
 
-    delta.commit();
-
     if (!Array.isArray(results)) {
       return { done: true, applied: 0 };
     }
+
+    delta.commit();
 
     if (job.pruned || job.cancelGen !== _cancelGen) {
       _releaseResultBitmaps(results);
@@ -778,9 +785,9 @@ async function _processOverviewJob(job) {
       continue;
     }
 
-    delta.commit();
-
     if (!res) return { done: true, applied: 0 };
+
+    delta.commit();
 
     if (job.superseded || job.cancelGen !== _cancelGen) {
       if (res.inkBitmap) releaseCanvasSurface(res.inkBitmap);

@@ -17,7 +17,7 @@ import { signInWithGoogle } from '../../shared/auth/firebase.js';
 import {
   setMainMenu, setTool, selectColor, updateStrokeWidth, updateOpacity,
   updateCumulativeOverlap,
-  updateStabilization, updateLazyString, updatePressureSmoothing,
+  updateStabilization, updateStabilizerAlgorithm, updateLazyString, updatePressureSmoothing,
   updateSmoothing, updateSmoothingAlgorithm,
   updateEraserMode, toggleCompactMode, initCompactFullscreenSync,
   applySnapTogglesToUI, applyEraserLevelToUI,
@@ -134,6 +134,9 @@ export function bindEditorUI() {
 
   document.getElementById('stabilizationSlider')
     ?.addEventListener('input', (e) => updateStabilization(e.target.value));
+
+  document.getElementById('stabilizerAlgoSelect')
+    ?.addEventListener('change', (e) => updateStabilizerAlgorithm(e.target.value));
 
   document.getElementById('lazyStringToggle')
     ?.addEventListener('change', (e) => updateLazyString(e.target.checked));

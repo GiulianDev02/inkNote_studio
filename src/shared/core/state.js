@@ -143,6 +143,8 @@ export const state = {
   snapShapes: true,
   /** @type {number} 0..1 (frazione dello slider 0..100 stabilizzazione live anti-tremolio) */
   stabilization: 0.30,
+  /** @type {'one-euro'|'spring'} algoritmo stabilizzatore live (esclusivo Stage 3a) */
+  stabilizerAlgorithm: 'one-euro',
   /** @type {boolean} effetto cordino / lazy string opzionale sullo stabilizzatore live */
   lazyString: false,
   /** @type {number} 0..1 (frazione dello slider 0..100 smorzamento temporale pressione) */

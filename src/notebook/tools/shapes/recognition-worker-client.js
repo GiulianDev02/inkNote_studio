@@ -85,6 +85,17 @@ export function recognizeReleaseStrokeInWorker(payload) {
   });
 }
 
+function _collectTransferables(...objs) {
+  const list = [];
+  for (let i = 0; i < objs.length; i++) {
+    const buf = objs[i]?.packedPoints;
+    if (buf instanceof Float32Array && buf.byteLength > 0 && !list.includes(buf.buffer)) {
+      list.push(buf.buffer);
+    }
+  }
+  return list.length > 0 ? list : undefined;
+}
+
 export function smoothStrokeInFastWorker(payload) {
   const worker = _getWorker();
   if (!worker) return Promise.resolve(null);
@@ -92,7 +103,12 @@ export function smoothStrokeInFastWorker(payload) {
     const id = _nextId++;
     _pending.set(id, { resolve, reject });
     try {
-      worker.postMessage({ id, type: 'smoothStroke', payload });
+      const transfer = _collectTransferables(payload);
+      if (transfer) {
+        worker.postMessage({ id, type: 'smoothStroke', payload }, transfer);
+      } else {
+        worker.postMessage({ id, type: 'smoothStroke', payload });
+      }
     } catch (err) {
       _pending.delete(id);
       reject(err);
@@ -107,7 +123,12 @@ export function recognizeAndSmoothInWorker(payload, smoothPayload = null) {
     const id = _nextId++;
     _pending.set(id, { resolve, reject });
     try {
-      worker.postMessage({ id, type: 'recognizeAndSmooth', payload, smoothPayload });
+      const transfer = _collectTransferables(payload, smoothPayload);
+      if (transfer) {
+        worker.postMessage({ id, type: 'recognizeAndSmooth', payload, smoothPayload }, transfer);
+      } else {
+        worker.postMessage({ id, type: 'recognizeAndSmooth', payload, smoothPayload });
+      }
     } catch (err) {
       _pending.delete(id);
       reject(err);
