@@ -281,7 +281,7 @@ export function buildGaussianSmoothedPoints(pts, smoothness, platform = null, op
           outPressure = curr.pressure + (gp - curr.pressure) * pWeight;
         }
 
-        out[i] = {
+        const outPt = {
           x: curr.x + shiftX * scale,
           y: curr.y + shiftY * scale,
           pressure: outPressure,
@@ -291,6 +291,10 @@ export function buildGaussianSmoothedPoints(pts, smoothness, platform = null, op
           pointerType: curr.pointerType,
           timeStamp: curr.timeStamp
         };
+        if (Number.isFinite(curr.twist) && curr.twist !== 0) {
+          outPt.twist = curr.twist;
+        }
+        out[i] = outPt;
       }
       src = out;
     }
@@ -328,17 +332,29 @@ function _computeCumArc(pts) {
  * normalizzato [0..1] per preservare esattamente l'espressività della penna anche quando
  * le coordinate XY vengono riparametrizzate da curve di Bézier o polinomi.
  */
+function _lerpTwistDeg(aTwist, bTwist, u) {
+  const a = (Number.isFinite(aTwist) && aTwist !== 0) ? (((aTwist % 360) + 360) % 360) : 0;
+  const b = (Number.isFinite(bTwist) && bTwist !== 0) ? (((bTwist % 360) + 360) % 360) : 0;
+  if (a === 0 && b === 0) return 0;
+  const delta = ((b - a + 540) % 360) - 180;
+  return (a + delta * u + 360) % 360;
+}
+
 function _sampleAttributesAtArc(srcPts, srcArc, outArcRatio, fallbackPt) {
   const n = srcPts.length;
   const total = srcArc[n - 1];
   if (total <= 1e-6 || n === 1) {
-    return {
+    const out = {
       pressure: fallbackPt.pressure,
       tiltX: fallbackPt.tiltX || 0,
       tiltY: fallbackPt.tiltY || 0,
       speed: fallbackPt.speed || 0,
       pointerType: fallbackPt.pointerType || 'pen'
     };
+    if (Number.isFinite(fallbackPt.twist) && fallbackPt.twist !== 0) {
+      out.twist = fallbackPt.twist;
+    }
+    return out;
   }
   const targetS = clamp01(outArcRatio) * total;
   let lo = 0;
@@ -352,7 +368,7 @@ function _sampleAttributesAtArc(srcPts, srcArc, outArcRatio, fallbackPt) {
   const u = span > 1e-6 ? clamp01((targetS - srcArc[lo]) / span) : 0;
   const a = srcPts[lo];
   const b = srcPts[hi];
-  return {
+  const out = {
     pressure: (a.pressure != null && b.pressure != null)
       ? a.pressure + (b.pressure - a.pressure) * u
       : (a.pressure != null ? a.pressure : 0.5),
@@ -361,6 +377,9 @@ function _sampleAttributesAtArc(srcPts, srcArc, outArcRatio, fallbackPt) {
     speed: (a.speed || 0) + ((b.speed || 0) - (a.speed || 0)) * u,
     pointerType: a.pointerType || 'pen'
   };
+  const twist = _lerpTwistDeg(a.twist, b.twist, u);
+  if (twist !== 0) out.twist = twist;
+  return out;
 }
 
 /**
@@ -450,7 +469,7 @@ function _densifySparseSegments(pts, maxStepPx = 9, captureScale = 1.0, relPhys 
         const h10 = t3 - 2 * t2 + t;
         const h01 = -2 * t3 + 3 * t2;
         const h11 = t3 - t2;
-        out.push({
+        const outPt = {
           x: h00 * p1.x + h10 * m1x + h01 * p2.x + h11 * m2x,
           y: h00 * p1.y + h10 * m1y + h01 * p2.y + h11 * m2y,
           pressure: (p1.pressure != null && p2.pressure != null) ? p1.pressure + (p2.pressure - p1.pressure) * t : (p1.pressure ?? 0.5),
@@ -459,7 +478,10 @@ function _densifySparseSegments(pts, maxStepPx = 9, captureScale = 1.0, relPhys 
           speed: (p1.speed || 0) + ((p2.speed || 0) - (p1.speed || 0)) * t,
           pointerType: p1.pointerType || 'pen',
           timeStamp: hasTs ? p1.timeStamp + (p2.timeStamp - p1.timeStamp) * t : p1.timeStamp
-        });
+        };
+        const twist = _lerpTwistDeg(p1.twist, p2.twist, t);
+        if (twist !== 0) outPt.twist = twist;
+        out.push(outPt);
       }
     }
     out.push(p2);
@@ -958,7 +980,7 @@ function _sampleCubicBezierChains(origPts, origArc, curves, captureScale = 1.0) 
     : Math.max(1.0, cs);
   const maxSteps = isZoomOut ? 30 : 24;
   const totalOrigArc = Math.max(1e-6, origArc[origPts.length - 1]);
-  const out = [{
+  const firstOut = {
     x: origPts[0].x,
     y: origPts[0].y,
     pressure: origPts[0].pressure,
@@ -966,7 +988,11 @@ function _sampleCubicBezierChains(origPts, origArc, curves, captureScale = 1.0) 
     tiltY: origPts[0].tiltY || 0,
     speed: origPts[0].speed || 0,
     pointerType: origPts[0].pointerType || 'pen'
-  }];
+  };
+  if (Number.isFinite(origPts[0].twist) && origPts[0].twist !== 0) {
+    firstOut.twist = origPts[0].twist;
+  }
+  const out = [firstOut];
 
   let accCurveArc = 0;
   const curveLens = new Float64Array(curves.length);
@@ -998,7 +1024,7 @@ function _sampleCubicBezierChains(origPts, origArc, curves, captureScale = 1.0) 
       const q = _evalBezier(p0, p1, p2, p3, t);
       const ratio = clamp01((accCurveArc + estLen * t) / safeTotal);
       const attr = _sampleAttributesAtArc(origPts, origArc, ratio, origPts[origPts.length - 1]);
-      out.push({
+      const pt = {
         x: q.x,
         y: q.y,
         pressure: attr.pressure,
@@ -1006,7 +1032,9 @@ function _sampleCubicBezierChains(origPts, origArc, curves, captureScale = 1.0) 
         tiltY: attr.tiltY,
         speed: attr.speed,
         pointerType: attr.pointerType
-      });
+      };
+      if (attr.twist) pt.twist = attr.twist;
+      out.push(pt);
     }
     accCurveArc += estLen;
   }
@@ -1019,6 +1047,11 @@ function _sampleCubicBezierChains(origPts, origArc, curves, captureScale = 1.0) 
   lastOut.tiltX = lastOrig.tiltX || 0;
   lastOut.tiltY = lastOrig.tiltY || 0;
   lastOut.speed = lastOrig.speed || 0;
+  if (Number.isFinite(lastOrig.twist) && lastOrig.twist !== 0) {
+    lastOut.twist = lastOrig.twist;
+  } else if ('twist' in lastOut) {
+    delete lastOut.twist;
+  }
   return out;
 }
 
@@ -1402,7 +1435,7 @@ export function fitPolynomialStroke(pts, smoothness, captureScale = 1.0, platfor
 
   const origArc = _computeCumArc(pts);
   const totalOrigArc = Math.max(1e-6, origArc[pts.length - 1]);
-  const out = [{
+  const firstOut = {
     x: pts[0].x,
     y: pts[0].y,
     pressure: pts[0].pressure,
@@ -1410,7 +1443,11 @@ export function fitPolynomialStroke(pts, smoothness, captureScale = 1.0, platfor
     tiltY: pts[0].tiltY || 0,
     speed: pts[0].speed || 0,
     pointerType: pts[0].pointerType || 'pen'
-  }];
+  };
+  if (Number.isFinite(pts[0].twist) && pts[0].twist !== 0) {
+    firstOut.twist = pts[0].twist;
+  }
+  const out = [firstOut];
 
   const polySampleScale = cs < 0.90
     ? Math.max(1.0, Math.min(1.85, 0.78 / Math.max(0.42, cs)))
@@ -1445,7 +1482,7 @@ export function fitPolynomialStroke(pts, smoothness, captureScale = 1.0, platfor
 
       const ratio = clamp01((accArc + spanLen * u) / totalOrigArc);
       const attr = _sampleAttributesAtArc(pts, origArc, ratio, pts[pts.length - 1]);
-      out.push({
+      const pt = {
         x: qx,
         y: qy,
         pressure: attr.pressure,
@@ -1453,7 +1490,9 @@ export function fitPolynomialStroke(pts, smoothness, captureScale = 1.0, platfor
         tiltY: attr.tiltY,
         speed: attr.speed,
         pointerType: attr.pointerType
-      });
+      };
+      if (attr.twist) pt.twist = attr.twist;
+      out.push(pt);
     }
     accArc += spanLen;
   }
@@ -1466,6 +1505,11 @@ export function fitPolynomialStroke(pts, smoothness, captureScale = 1.0, platfor
   lastOut.tiltX = lastOrig.tiltX || 0;
   lastOut.tiltY = lastOrig.tiltY || 0;
   lastOut.speed = lastOrig.speed || 0;
+  if (Number.isFinite(lastOrig.twist) && lastOrig.twist !== 0) {
+    lastOut.twist = lastOrig.twist;
+  } else if ('twist' in lastOut) {
+    delete lastOut.twist;
+  }
   return out;
 }
 

@@ -393,7 +393,6 @@ export async function buildPdfDocumentCore(payload, onProgress = null) {
         legacySmoothingStrength,
         ...(inkPipeline
           ? {
-              enableSplineCurves: inkPipeline.enableSplineCurves !== false,
               enablePostSmoothing: inkPipeline.enablePostSmoothing !== false,
               enableZoomOutPostSmoothing: inkPipeline.enableZoomOutPostSmoothing !== false,
               enableDiagonalWobbleFilter: inkPipeline.enableDiagonalWobbleFilter !== false,

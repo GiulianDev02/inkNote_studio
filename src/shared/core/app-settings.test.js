@@ -126,9 +126,9 @@ describe('app-settings: updateSettings & resetSettings', () => {
     assert.equal(updated.inkPipeline.enableZoomOutPostSmoothing, false);
     assert.equal(updated.inkPipeline.enablePostSmoothing, false);
     assert.equal(updated.inkPipeline.enablePostCompaction, false);
-    assert.equal(updated.inkPipeline.enableLiveSpatialFilter, true);
-    assert.equal(updated.inkPipeline.enablePressureSmoothing, true);
-    assert.equal(updated.inkPipeline.enableSplineCurves, true);
+    assert.equal('enableLiveSpatialFilter' in updated.inkPipeline, false);
+    assert.equal('enablePressureSmoothing' in updated.inkPipeline, false);
+    assert.equal('enableSplineCurves' in updated.inkPipeline, false);
 
     // Migrazione retrocompatibile: vecchio enableSplineCurves=false senza curveInterpolation -> linear
     const migrated = updateSettings({
@@ -140,9 +140,9 @@ describe('app-settings: updateSettings & resetSettings', () => {
       }
     }, { persist: false });
     assert.equal(migrated.curveInterpolation, 'linear');
-    assert.equal(migrated.inkPipeline.enableSplineCurves, true);
-    assert.equal(migrated.inkPipeline.enableLiveSpatialFilter, true);
-    assert.equal(migrated.inkPipeline.enablePressureSmoothing, true);
+    assert.equal('enableSplineCurves' in migrated.inkPipeline, false);
+    assert.equal('enableLiveSpatialFilter' in migrated.inkPipeline, false);
+    assert.equal('enablePressureSmoothing' in migrated.inkPipeline, false);
 
     const invalidFallback = updateSettings({
       palmRejectionLevel: 'invalid-mode',

@@ -259,7 +259,6 @@ export function stampStrokeOntoCachedPageOverview(
           renderDpr: entry.dpr,
           ...(renderContext.inkPipeline
             ? {
-                enableSplineCurves: renderContext.inkPipeline.enableSplineCurves !== false,
                 enablePostSmoothing: renderContext.inkPipeline.enablePostSmoothing !== false,
                 enableZoomOutPostSmoothing: renderContext.inkPipeline.enableZoomOutPostSmoothing !== false,
                 enableDiagonalWobbleFilter: renderContext.inkPipeline.enableDiagonalWobbleFilter !== false,

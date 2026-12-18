@@ -2,15 +2,30 @@
 // NON modificare manualmente: viene rigenerato ad ogni `npm run build`.
 
 export const RELEASE_INFO = Object.freeze({
-  "version": "0.8.2",
-  "builtAt": "2026-12-18T19:33:24.211Z",
+  "version": "0.8.4",
+  "builtAt": "2026-12-18T19:45:25.991Z",
   "date": "2026-12-18",
   "currentNotes": [
-    "**Menu strumento più chiaro**: l'opzione «Effetto cordino» viene ora disattivata automaticamente quando è scelto il metodo di stabilizzazione «Massa-molla» (mantenendo salvata la preferenza per «One Euro 2D»)."
+    "**Stilografica fedele alla rotazione della penna**: per gli stili con sensore di rotazione (come Apple Pencil Pro), l'orientamento del pennino viene ora mantenuto intatto anche dopo la rifinitura automatica di fine tratto, evitando cambi improvvisi allo stacco."
   ],
-  "notesSourceVersion": "0.8.2",
+  "notesSourceVersion": "0.8.4",
   "hasExactChangelog": true,
   "releases": [
+    {
+      "version": "0.8.4",
+      "date": "2026-12-18",
+      "items": [
+        "**Stilografica fedele alla rotazione della penna**: per gli stili con sensore di rotazione (come Apple Pencil Pro), l'orientamento del pennino viene ora mantenuto intatto anche dopo la rifinitura automatica di fine tratto, evitando cambi improvvisi allo stacco."
+      ]
+    },
+    {
+      "version": "0.8.3",
+      "date": "2026-12-18",
+      "items": [
+        "**Stabilizzazione «Massa-molla» completa e più precisa allo stacco**: quando si solleva la penna in movimento con «Massa-molla», il tratto si chiude ora dolcemente fino al punto reale di distacco senza restare indietro e senza rimbalzi.",
+        "**Scrittura più leggera e filtri completamente separati**: «One Euro 2D» e «Massa-molla» lavorano ora in totale autonomia (senza eseguire alcun calcolo dell'algoritmo non scelto) e sono state rimosse opzioni obsolete e codice duplicato."
+      ]
+    },
     {
       "version": "0.8.2",
       "date": "2026-12-18",

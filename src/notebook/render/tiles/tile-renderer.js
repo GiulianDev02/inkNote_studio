@@ -425,7 +425,6 @@ export function renderTileLayersToSurfaces({
     clipRect: tile,
     ...(renderContext?.inkPipeline
       ? {
-          enableSplineCurves: renderContext.inkPipeline.enableSplineCurves !== false,
           enablePostSmoothing: renderContext.inkPipeline.enablePostSmoothing !== false,
           enableZoomOutPostSmoothing: renderContext.inkPipeline.enableZoomOutPostSmoothing !== false,
           enableDiagonalWobbleFilter: renderContext.inkPipeline.enableDiagonalWobbleFilter !== false,
@@ -601,7 +600,6 @@ export function renderTileTransientOntoContext(
     clipRect: tile,
     ...(renderContext?.inkPipeline
       ? {
-          enableSplineCurves: renderContext.inkPipeline.enableSplineCurves !== false,
           enablePostSmoothing: renderContext.inkPipeline.enablePostSmoothing !== false,
           enableZoomOutPostSmoothing: renderContext.inkPipeline.enableZoomOutPostSmoothing !== false,
           enableDiagonalWobbleFilter: renderContext.inkPipeline.enableDiagonalWobbleFilter !== false,
@@ -801,7 +799,6 @@ export function stampStrokeOntoCachedTiles(
         caps: renderContext.caps || null,
         ...(renderContext.inkPipeline
           ? {
-              enableSplineCurves: renderContext.inkPipeline.enableSplineCurves !== false,
               enablePostSmoothing: renderContext.inkPipeline.enablePostSmoothing !== false,
               enableZoomOutPostSmoothing: renderContext.inkPipeline.enableZoomOutPostSmoothing !== false,
               enableDiagonalWobbleFilter: renderContext.inkPipeline.enableDiagonalWobbleFilter !== false,

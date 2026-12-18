@@ -1,12 +1,12 @@
 /**
  * @module notebook/tools/filters/packed-stroke-points
  *
- * Codifica/decodifica compatta e trasferibile (`Float32Array`, stride 8)
+ * Codifica/decodifica compatta e trasferibile (`Float32Array`, stride 9)
  * dei punti di un tratto per evitare la serializzazione di array di oggetti JS
  * nei messaggi verso i Web Worker (`recognition.worker.js`).
  */
 
-export const PACKED_WORKER_POINT_STRIDE = 8;
+export const PACKED_WORKER_POINT_STRIDE = 9;
 
 const PT_PEN = 0;
 const PT_TOUCH = 1;
@@ -64,6 +64,10 @@ export function packStrokePointsToFloat32(points) {
     packedPoints[o + 6] = _pointerTypeToInt(p?.pointerType);
     const ts = p?.timeStamp;
     packedPoints[o + 7] = (baseTsMs > 0 && Number.isFinite(ts) && ts > 0) ? (ts - baseTsMs) : NaN;
+    const twist = p?.twist;
+    packedPoints[o + 8] = (Number.isFinite(twist) && twist !== 0)
+      ? (((twist % 360) + 360) % 360)
+      : 0;
   }
 
   return {
@@ -82,7 +86,8 @@ export function unpackStrokePointsFromFloat32(packedPoints, pointCount = 0, base
   for (let i = 0; i < count; i++) {
     const o = i * PACKED_WORKER_POINT_STRIDE;
     const dt = packedPoints[o + 7];
-    out[i] = {
+    const twist = packedPoints[o + 8];
+    const pt = {
       x: packedPoints[o],
       y: packedPoints[o + 1],
       pressure: packedPoints[o + 2],
@@ -92,6 +97,10 @@ export function unpackStrokePointsFromFloat32(packedPoints, pointCount = 0, base
       pointerType: _intToPointerType(packedPoints[o + 6]),
       timeStamp: (baseTsMs > 0 && Number.isFinite(dt)) ? (baseTsMs + dt) : 0
     };
+    if (Number.isFinite(twist) && twist !== 0) {
+      pt.twist = twist;
+    }
+    out[i] = pt;
   }
   return out;
 }

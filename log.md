@@ -1,5 +1,12 @@
 # InkNote Studio — Changelog
 
+## v0.8.4 — 2026-12-18
+- **Stilografica fedele alla rotazione della penna**: per gli stili con sensore di rotazione (come Apple Pencil Pro), l'orientamento del pennino viene ora mantenuto intatto anche dopo la rifinitura automatica di fine tratto, evitando cambi improvvisi allo stacco.
+
+## v0.8.3 — 2026-12-18
+- **Stabilizzazione «Massa-molla» completa e più precisa allo stacco**: quando si solleva la penna in movimento con «Massa-molla», il tratto si chiude ora dolcemente fino al punto reale di distacco senza restare indietro e senza rimbalzi.
+- **Scrittura più leggera e filtri completamente separati**: «One Euro 2D» e «Massa-molla» lavorano ora in totale autonomia (senza eseguire alcun calcolo dell'algoritmo non scelto) e sono state rimosse opzioni obsolete e codice duplicato.
+
 ## v0.8.2 — 2026-12-18
 - **Menu strumento più chiaro**: l'opzione «Effetto cordino» viene ora disattivata automaticamente quando è scelto il metodo di stabilizzazione «Massa-molla» (mantenendo salvata la preferenza per «One Euro 2D»).
 

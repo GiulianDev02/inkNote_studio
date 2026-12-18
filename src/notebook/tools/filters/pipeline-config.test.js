@@ -11,11 +11,15 @@ import { state } from '../../../shared/core/state.js';
 
 describe('tools/filters/pipeline-config: flags & normalization', () => {
   it('enables core pipeline stages and low-latency prediction by default', () => {
-    assert.equal(INK_PIPELINE_KEYS.length, 16);
+    assert.equal(INK_PIPELINE_KEYS.length, 14);
     assert.equal(INK_PIPELINE_KEYS.includes('enableBaseMicroJitterFilter'), true);
+    assert.equal(INK_PIPELINE_KEYS.includes('enableLiveFoldbackGuard'), true);
     assert.equal(INK_PIPELINE_KEYS.includes('enableDiagonalWobbleFilter'), true);
     assert.equal(INK_PIPELINE_KEYS.includes('enableZoomOutPostSmoothing'), true);
     assert.equal(INK_PIPELINE_KEYS.includes('disableVisualFilters'), true);
+    assert.equal(INK_PIPELINE_KEYS.includes('enableLiveSpatialFilter'), false);
+    assert.equal(INK_PIPELINE_KEYS.includes('enablePressureSmoothing'), false);
+    assert.equal(INK_PIPELINE_KEYS.includes('enableSplineCurves'), false);
     assert.ok(
       INK_PIPELINE_KEYS.indexOf('enableBaseMicroJitterFilter') > INK_PIPELINE_KEYS.indexOf('enableCentroidMerge') &&
       INK_PIPELINE_KEYS.indexOf('enableBaseMicroJitterFilter') < INK_PIPELINE_KEYS.indexOf('enableLandingFix'),
@@ -63,15 +67,15 @@ describe('tools/filters/pipeline-config: flags & normalization', () => {
       state.settings = {
         ...prevSettings,
         inkPipeline: normalizeInkPipelineConfig({
-          enableLiveSpatialFilter: false,
-          enableSplineCurves: false,
+          enableLiveFoldbackGuard: false,
+          enableTiltSmoothing: false,
           enableHoverPrediction: false,
           disableVisualFilters: true
         })
       };
       const cfg = getInkPipelineConfig({ enablePostSmoothing: false, enablePostCompaction: false });
-      assert.equal(cfg.enableLiveSpatialFilter, false);
-      assert.equal(cfg.enableSplineCurves, false);
+      assert.equal(cfg.enableLiveFoldbackGuard, false);
+      assert.equal(cfg.enableTiltSmoothing, false);
       assert.equal(cfg.enableHoverPrediction, false);
       assert.equal(cfg.disableVisualFilters, true);
       assert.equal(cfg.enablePostSmoothing, false);

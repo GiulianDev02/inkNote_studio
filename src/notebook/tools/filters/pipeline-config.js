@@ -20,16 +20,13 @@ export const DEFAULT_INK_PIPELINE_CONFIG = Object.freeze({
   decoupleZoom: true,
 
   // Stage 3: Live filtering (zero lookahead)
-  enableLiveSpatialFilter: true,
   enableLiveFoldbackGuard: true,
   enableDiagonalWobbleFilter: true,
-  enablePressureSmoothing: true,
   enableTiltSmoothing: true,
 
   // Rendering live & finale
   enablePrediction: true,
   enableHoverPrediction: true,
-  enableSplineCurves: true,
 
   // Stage 4: Post-writing smoothing (solo tratti precedenti / legacy & zoom-out) & collinear compaction
   enablePostSmoothing: true,
@@ -50,14 +47,11 @@ export function normalizeInkPipelineConfig(raw) {
     enableBaseMicroJitterFilter: src.enableBaseMicroJitterFilter !== false,
     enableLandingFix: src.enableLandingFix !== false,
     decoupleZoom: src.decoupleZoom !== false,
-    enableLiveSpatialFilter: src.enableLiveSpatialFilter !== false,
     enableLiveFoldbackGuard: src.enableLiveFoldbackGuard !== false,
     enableDiagonalWobbleFilter: src.enableDiagonalWobbleFilter !== false,
-    enablePressureSmoothing: src.enablePressureSmoothing !== false,
     enableTiltSmoothing: src.enableTiltSmoothing !== false,
     enablePrediction: src.enablePrediction !== false,
     enableHoverPrediction: src.enableHoverPrediction !== false,
-    enableSplineCurves: src.enableSplineCurves !== false,
     enablePostSmoothing: src.enablePostSmoothing !== false,
     enableZoomOutPostSmoothing: src.enableZoomOutPostSmoothing !== false,
     enablePostCompaction: src.enablePostCompaction !== false,

@@ -612,7 +612,7 @@ export function applyDiagonalWobblePostFilter(pts, platform = null, opts = null)
       }
 
       anyChanged = true;
-      out[i] = {
+      const outPt = {
         x: curr.x + nx * clampedPerp,
         y: curr.y + ny * clampedPerp,
         pressure: curr.pressure,
@@ -622,6 +622,10 @@ export function applyDiagonalWobblePostFilter(pts, platform = null, opts = null)
         pointerType: curr.pointerType,
         timeStamp: curr.timeStamp
       };
+      if (Number.isFinite(curr.twist) && curr.twist !== 0) {
+        outPt.twist = curr.twist;
+      }
+      out[i] = outPt;
     }
 
     return anyChanged ? out : pts;

@@ -190,7 +190,7 @@ describe('filters/live-stabilizer: One Euro FOH, progressive ramp, bypass 0%, an
     const euroDeviations45 = [];
     const euroDeviations75 = [];
     for (let i = 1; i < slowPts.length; i++) {
-      const r0 = slowZeroStab.filterPoint(slowPts[i], { stabilization: 0, scale: 1, diagonalWobbleFilter: false });
+      const r0 = slowZeroStab.filterPoint(slowPts[i], { stabilization: 0, scale: 1 });
       assert.equal(r0.accepted, true);
       zeroMaxErr = Math.max(zeroMaxErr, Math.hypot(r0.x - slowPts[i].x, r0.y - slowPts[i].y));
 
@@ -574,51 +574,14 @@ describe('filters/live-stabilizer: One Euro FOH, progressive ramp, bypass 0%, an
       });
     }
 
-    const measureDiagErr = (opts) => {
-      const stab = createStrokeStabilizer(diagTrace[0], { platform: opts.platform || 'desktop' });
-      const errs = [];
-      for (let i = 1; i < diagTrace.length; i++) {
-        const res = stab.filterPoint(diagTrace[i], opts);
-        if (res.accepted) {
-          // Perpendicular distance to y = x diagonal
-          errs.push(Math.abs(res.y - res.x) * Math.SQRT1_2);
-        }
-      }
-      return errs.reduce((a, b) => a + b, 0) / Math.max(1, errs.length);
-    };
-
-    const errWobbleOn = measureDiagErr({ stabilization: 0.35, scale: 1.0, diagonalWobbleFilter: true });
-    const errWobbleOff = measureDiagErr({ stabilization: 0.35, scale: 1.0, diagonalWobbleFilter: false });
-    assert.ok(
-      errWobbleOn < errWobbleOff * 0.90,
-      `diagonal wobble filter must damp slow 45° desktop oscillation (${errWobbleOn} vs ${errWobbleOff})`
-    );
-
-    // 0% stabilization remains strict 1:1 bypass when diagonalWobbleFilter=false,
-    // and actively suppresses slow diagonal wobble when diagonalWobbleFilter=true
-    const errZeroOff = measureDiagErr({ stabilization: 0, scale: 1.0, diagonalWobbleFilter: false });
-    const errZeroOn = measureDiagErr({ stabilization: 0, scale: 1.0, diagonalWobbleFilter: true });
-    assert.ok(errZeroOn < errZeroOff * 0.90, `0% with diagonalWobbleFilter=true must clean slow diagonal wobble (${errZeroOn} vs ${errZeroOff})`);
-
+    // stabilization=0 is always a pure 1:1 bypass inside live-stabilizer.js
+    // (diagonal wobble filtering runs solely in Stage 3b diagonal-wobble-filter.js)
     const stabBypass = createStrokeStabilizer(diagTrace[0], { platform: 'desktop' });
-    const p1Bypass = stabBypass.filterPoint(diagTrace[1], { stabilization: 0, diagonalWobbleFilter: false });
-    assert.equal(p1Bypass.x, diagTrace[1].x);
-    assert.equal(p1Bypass.y, diagTrace[1].y);
-
-    // Pure horizontal pen stroke must receive identical output regardless of diagonalWobbleFilter
-    const horizOn = createStrokeStabilizer({ x: 10, y: 50, pressure: 0.5, pointerType: 'pen', timeStamp: 1000 }, { platform: 'desktop' });
-    const horizOff = createStrokeStabilizer({ x: 10, y: 50, pressure: 0.5, pointerType: 'pen', timeStamp: 1000 }, { platform: 'desktop' });
-    for (let i = 1; i <= 15; i++) {
-      const pt = { x: 10 + i * 1.2, y: 50, pressure: 0.5, pointerType: 'pen', timeStamp: 1000 + i * 16.67 };
-      const a = horizOn.filterPoint(pt, { stabilization: 0.35, diagonalWobbleFilter: true });
-      const b = horizOff.filterPoint(pt, { stabilization: 0.35, diagonalWobbleFilter: false });
-      assert.ok(Math.abs(a.x - b.x) < 1e-9 && Math.abs(a.y - b.y) < 1e-9, 'horizontal stroke must stay unaffected');
+    for (let i = 1; i < diagTrace.length; i++) {
+      const p = stabBypass.filterPoint(diagTrace[i], { stabilization: 0 });
+      assert.equal(p.x, diagTrace[i].x);
+      assert.equal(p.y, diagTrace[i].y);
     }
-
-    // iOS platform does not apply Surface MPP diagonal filter
-    const errIosOn = measureDiagErr({ platform: 'ios', stabilization: 0.35, scale: 1.0, diagonalWobbleFilter: true });
-    const errIosOff = measureDiagErr({ platform: 'ios', stabilization: 0.35, scale: 1.0, diagonalWobbleFilter: false });
-    assert.ok(Math.abs(errIosOn - errIosOff) < 1e-9, 'iOS must remain unaffected by desktop Surface diagonal filter');
   });
 
   it('calibrates stabilizer radii and physical velocities using physicalDensityRatio', () => {

@@ -1203,7 +1203,7 @@ function _syncToolConfigPopoverControls(toolName) {
   const lazyVal = typeof conf.lazyString === 'boolean' ? conf.lazyString : !!settings.lazyString;
   const lazyToggle = document.getElementById('lazyStringToggle');
   if (lazyToggle) lazyToggle.checked = !!lazyVal;
-  _syncLazyStringToggleState(stabilizerAlgo);
+  syncLazyStringToggleState(stabilizerAlgo);
 
   const pressureSmoothingVal = typeof conf.pressureSmoothing === 'number'
     ? conf.pressureSmoothing
@@ -1702,7 +1702,7 @@ export function updateSmoothing(val) {
   if (label) label.innerText = intVal;
 }
 
-function _syncLazyStringToggleState(stabilizerAlgo) {
+export function syncLazyStringToggleState(stabilizerAlgo) {
   const lazyToggle = document.getElementById('lazyStringToggle');
   if (!lazyToggle) return;
   const disabled = normalizeStabilizerAlgorithm(stabilizerAlgo) === 'spring';
@@ -1739,7 +1739,7 @@ export function updateStabilizerAlgorithm(algo) {
   _activateToolFromConfigPopover();
   const select = document.getElementById('stabilizerAlgoSelect');
   if (select) select.value = nextAlgo;
-  _syncLazyStringToggleState(nextAlgo);
+  syncLazyStringToggleState(nextAlgo);
 }
 
 export function updateSmoothingAlgorithm(algo) {

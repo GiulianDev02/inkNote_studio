@@ -888,5 +888,49 @@ describe('filters/post-smoothing: Automatico (Ibrido), Scrittura, e Disegno (Flu
     }
     assert.equal(reversals, 0, `expected 0 spine reversals on noisy 240Hz iOS cursive stroke, got ${reversals}`);
   });
+
+  it('preserves barrel-roll twist across Gaussian, hybrid, and polynomial post-smoothing with shortest-arc interpolation', () => {
+    const pts = [];
+    for (let i = 0; i <= 16; i++) {
+      const t = i / 16;
+      pts.push({
+        x: 30 + t * 160,
+        y: 100 + Math.sin(t * Math.PI) * 24,
+        pressure: 0.5,
+        tiltX: 12,
+        tiltY: 4,
+        speed: 2.0,
+        twist: (350 + t * 20) % 360,
+        pointerType: 'pen',
+        timeStamp: 1000 + i * 16.67
+      });
+    }
+
+    const gOut = buildGaussianSmoothedPoints(pts, 0.55, 'ios');
+    assert.equal(gOut[0].twist, 350);
+    assert.equal(gOut[gOut.length - 1].twist, 10);
+    assert.equal('twist' in gOut[8], false, 'exact 0° twist is omitted per convention');
+    assert.equal(gOut[6].twist, 357.5);
+    assert.equal(gOut[10].twist, 2.5);
+
+    for (const out of [
+      fitHybridGoodNotesStroke(pts, 0.55, 'ios', 1.0),
+      fitPolynomialStroke(pts, 0.55, 'ios', 1.0)
+    ]) {
+      assert.equal(out[0].twist, 350);
+      assert.equal(out[out.length - 1].twist, 10);
+      const beforeWrap = out[Math.floor(out.length * 0.35)];
+      const afterWrap = out[Math.floor(out.length * 0.65)];
+      assert.ok(
+        Number.isFinite(beforeWrap.twist) && beforeWrap.twist >= 349 && beforeWrap.twist < 360,
+        `expected shortest-arc twist just below 360° (got ${beforeWrap.twist})`
+      );
+      assert.ok(
+        Number.isFinite(afterWrap.twist) && afterWrap.twist > 0 && afterWrap.twist <= 11,
+        `expected shortest-arc twist just above 0° (got ${afterWrap.twist})`
+      );
+    }
+  });
 });
+
 

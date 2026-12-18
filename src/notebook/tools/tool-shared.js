@@ -66,7 +66,10 @@ import {
 } from './filters/preprocess.js';
 import { createLiveFilter } from './filters/live-filter.js';
 import { getHoldMoveTolerancePx } from './shapes/line-snap.js';
-import { shouldSuspendPredictionForLazyString } from './filters/live-stabilizer.js';
+import {
+  shouldSuspendPredictionForLazyString,
+  normalizeStabilizerAlgorithm
+} from './filters/live-stabilizer.js';
 import {
   getCanvasRect,
   getPageSurfaceElement,
@@ -178,6 +181,7 @@ function _ensureStrokeLivePipeline(stroke, rawPoint, preloadedProfile = null, pr
     coordSpace,
     baseJitterStrength: state.settings?.baseJitterStrength,
     diagonalWobbleStrength: state.settings?.diagonalWobbleStrength,
+    stabilizerAlgorithm: normalizeStabilizerAlgorithm(stroke._stabilizerAlgorithm || state.stabilizerAlgorithm),
     committedPoints: committedTarget
   });
   setNonEnumerable(stroke, '_pipeline', filter);
@@ -186,8 +190,7 @@ function _ensureStrokeLivePipeline(stroke, rawPoint, preloadedProfile = null, pr
 
 function _appendCommittedPoint(stroke, committedPt, pageData, profile, pipelineCfg, rect = null) {
   const isScreenSpace = stroke._coordSpace === 'screen';
-  const stabLevel = stroke.stabilization != null ? stroke.stabilization : (state.stabilization ?? 0);
-  const effStab = pipelineCfg?.enableLiveSpatialFilter !== false ? stabLevel : 0;
+  const effStab = stroke.stabilization != null ? stroke.stabilization : (state.stabilization ?? 0);
 
   let pagePt;
   let holdAnchorX;

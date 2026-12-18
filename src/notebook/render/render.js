@@ -258,7 +258,6 @@ export function renderTilesTransientOntoContext(
 
   const rc = renderContext || buildTileRenderContext();
   const effectiveRenderOpts = {
-    enableSplineCurves: rc.inkPipeline.enableSplineCurves !== false,
     enablePostSmoothing: rc.inkPipeline.enablePostSmoothing !== false,
     enableZoomOutPostSmoothing: rc.inkPipeline.enableZoomOutPostSmoothing !== false,
     enableDiagonalWobbleFilter: rc.inkPipeline.enableDiagonalWobbleFilter !== false,

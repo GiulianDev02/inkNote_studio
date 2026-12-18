@@ -242,7 +242,6 @@ export function createStrokeStabilizer(initialPoint = null, {
       decoupleZoom = true,
       platform: overridePlat = null,
       lazyString = false,
-      diagonalWobbleFilter = true,
       physicalDensityRatio: overrideDensity = undefined,
       out = null
     } = {}) {
@@ -323,15 +322,11 @@ export function createStrokeStabilizer(initialPoint = null, {
       if (Number.isFinite(rawPoint.tiltY)) lastTiltY = rawPoint.tiltY;
       if (rawPoint.pointerType) lastPointerType = rawPoint.pointerType;
 
-      // Fascia 0 (stabilization=0): tracciamento puro 1:1, ma mantiene attivo il filtro chirurgico
-      // contro l'ondulazione diagonale lenta (MPP / N-trig desktop pen) se abilitato.
+      // Fascia 0 (stabilization=0): tracciamento puro 1:1 senza filtri né lag.
       if (cfg.mode === 'bypass') {
-        const prevInputX0 = lastInputX;
-        const prevInputY0 = lastInputY;
-        const inputDx0 = rawPoint.x - prevInputX0;
-        const inputDy0 = rawPoint.y - prevInputY0;
-        const stepInput0 = Math.hypot(inputDx0, inputDy0);
-        cumArc += stepInput0;
+        const inputDx0 = rawPoint.x - lastInputX;
+        const inputDy0 = rawPoint.y - lastInputY;
+        cumArc += Math.hypot(inputDx0, inputDy0);
         lastInputX = rawPoint.x;
         lastInputY = rawPoint.y;
         anchorX = rawPoint.x;
@@ -353,63 +348,8 @@ export function createStrokeStabilizer(initialPoint = null, {
         }
 
         const passPressure = _resolveRawPressure(rawPoint);
-        let outX = rawPoint.x;
-        let outY = rawPoint.y;
-
-        if (
-          diagonalWobbleFilter !== false &&
-          effPlat === 'desktop' &&
-          lastPointerType === 'pen' &&
-          moveCount >= 3
-        ) {
-          const speedPhys0 = Math.hypot(edx, edy) / (cfg.relPhysical || 1.0);
-          if (speedPhys0 >= 4.0 && speedPhys0 < 210.0) {
-            let dirX = edx;
-            let dirY = edy;
-            if (ringLen >= 4) {
-              const spanOff = Math.min(ringLen - 1, 6);
-              const spanSlot = (ringHead - spanOff + RING_CAP) % RING_CAP;
-              const cdx = rawPoint.x - ringX[spanSlot];
-              const cdy = rawPoint.y - ringY[spanSlot];
-              if (cdx * cdx + cdy * cdy > 1.0 / (geomScale * geomScale)) {
-                dirX = cdx;
-                dirY = cdy;
-              }
-            }
-            const dNormSq = dirX * dirX + dirY * dirY;
-            if (dNormSq > 1e-6) {
-              const diagRatio = (2 * Math.abs(dirX * dirY)) / dNormSq;
-              if (diagRatio > 0.28) {
-                const diagWeight = Math.pow((diagRatio - 0.28) / 0.72, 1.15);
-                const slowBand = clamp01(1 - Math.max(0, speedPhys0 - 75) / 135);
-                const blend0 = clamp01(diagWeight * slowBand * 0.90);
-                if (blend0 > 1e-4) {
-                  const targetFc0 = 15.0 + 0.035 * speedPhys0;
-                  const a0 = dtSec0 * 2 * Math.PI * targetFc0;
-                  const e0 = Math.exp(-a0);
-                  const phi0 = a0 < 1e-4 ? (1 - 0.5 * a0 + (a0 * a0) / 6) : ((1 - e0) / a0);
-                  const fx = e0 * lastFilteredX + (1 - phi0) * rawPoint.x + (phi0 - e0) * prevInputX0;
-                  const fy = e0 * lastFilteredY + (1 - phi0) * rawPoint.y + (phi0 - e0) * prevInputY0;
-                  const candX = rawPoint.x + (fx - rawPoint.x) * blend0;
-                  const candY = rawPoint.y + (fy - rawPoint.y) * blend0;
-                  const maxShift0 = (0.65 * (cfg.relPhysical || 1.0)) / geomScale;
-                  const sdx = candX - rawPoint.x;
-                  const sdy = candY - rawPoint.y;
-                  const smag = Math.hypot(sdx, sdy);
-                  if (smag > maxShift0 && smag > 1e-6) {
-                    const k0 = maxShift0 / smag;
-                    outX = rawPoint.x + sdx * k0;
-                    outY = rawPoint.y + sdy * k0;
-                  } else {
-                    outX = candX;
-                    outY = candY;
-                  }
-                }
-              }
-            }
-          }
-        }
-
+        const outX = rawPoint.x;
+        const outY = rawPoint.y;
         lastFilteredX = outX;
         lastFilteredY = outY;
 
@@ -514,45 +454,7 @@ export function createStrokeStabilizer(initialPoint = null, {
 
       const speedScreenPxS = Math.hypot(edx, edy);
       const speedPhysPxS = speedScreenPxS / (cfg.relPhysical || 1.0);
-      let fc = cfg.minCutoff + cfg.beta * speedPhysPxS + (cfg.fastSlope || 0) * Math.max(0, speedPhysPxS - 140);
-
-      // Riduzione opzionale dell'ondulazione diagonale lenta (MPP / N-trig su Windows / Surface):
-      // attenua selettivamente (in scala logaritmica) la frequenza di taglio lungo le diagonali
-      // a bassa/media velocità, lasciando inalterati tratti orizzontali/verticali, archi rapidi e iOS/Android.
-      if (
-        diagonalWobbleFilter !== false &&
-        effPlat === 'desktop' &&
-        lastPointerType === 'pen' &&
-        speedPhysPxS >= 6.0 &&
-        speedPhysPxS < 240.0
-      ) {
-        let dirX = edx;
-        let dirY = edy;
-        if (ringLen >= 4) {
-          const spanOff = Math.min(ringLen - 1, 6);
-          const spanSlot = (ringHead - spanOff + RING_CAP) % RING_CAP;
-          const cdx = inputX - ringX[spanSlot];
-          const cdy = inputY - ringY[spanSlot];
-          if (cdx * cdx + cdy * cdy > 1.0 / (geomScale * geomScale)) {
-            dirX = cdx;
-            dirY = cdy;
-          }
-        }
-        const dNormSq = dirX * dirX + dirY * dirY;
-        if (dNormSq > 1e-6) {
-          const diagRatio = (2 * Math.abs(dirX * dirY)) / dNormSq;
-          if (diagRatio > 0.25) {
-            const diagWeight = Math.pow((diagRatio - 0.25) / 0.75, 1.15);
-            const slowBand = clamp01(1 - Math.max(0, speedPhysPxS - 90) / 150);
-            const stabRamp = 0.55 + 0.45 * Math.min(1, cfg.s / 0.20);
-            const blendToDiag = clamp01(diagWeight * slowBand * (0.86 + 0.12 * clamp01(cfg.s)) * stabRamp);
-            const targetDiagFc = (10.5 - 4.5 * clamp01(cfg.s)) + 0.025 * speedPhysPxS;
-            if (fc > targetDiagFc && blendToDiag > 1e-4) {
-              fc = fc * Math.pow(targetDiagFc / fc, blendToDiag);
-            }
-          }
-        }
-      }
+      const fc = cfg.minCutoff + cfg.beta * speedPhysPxS + (cfg.fastSlope || 0) * Math.max(0, speedPhysPxS - 140);
 
       const a = dtSec * 2 * Math.PI * fc;
       const e = Math.exp(-a);

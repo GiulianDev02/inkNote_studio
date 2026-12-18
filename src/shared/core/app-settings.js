@@ -182,9 +182,6 @@ function _normalizeSettings(raw) {
   out.legacySmoothingStrength = normalizeLegacySmoothingStrength(out.legacySmoothingStrength);
   out.adaptivePressure = out.adaptivePressure !== false;
   out.inkPipeline = normalizeInkPipelineConfig(out.inkPipeline);
-  out.inkPipeline.enableLiveSpatialFilter = true;
-  out.inkPipeline.enablePressureSmoothing = true;
-  out.inkPipeline.enableSplineCurves = true;
 
   const validSorts = ['updatedAt', 'createdAt', 'title', 'pageCount'];
   if (!validSorts.includes(out.librarySortBy)) out.librarySortBy = 'updatedAt';

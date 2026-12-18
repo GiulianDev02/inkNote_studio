@@ -385,8 +385,6 @@ export function resolveStrokeCurveOpts(stroke, pipeCfg = null, opts = null) {
     mode = 'linear';
   } else if (stroke && stroke.curveInterpolation != null) {
     mode = normalizeCurveInterpolation(stroke.curveInterpolation);
-  } else if (pipeCfg && pipeCfg.enableSplineCurves === false) {
-    mode = 'linear';
   } else {
     mode = DEFAULT_CURVE_INTERPOLATION;
   }

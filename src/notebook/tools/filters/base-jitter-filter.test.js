@@ -172,7 +172,7 @@ describe('tools/filters/base-jitter-filter: Stage 2.5 2-pole critically damped F
       return { att: 1 - outErr / rawErr, maxOffset };
     };
 
-    // Previously WobbleSmoother AMPLIFIED 180 px/s @ 12 Hz wobble (-18.5% attenuation)
+    // Verify positive attenuation of 180 px/s @ 12 Hz wobble (no amplification)
     const w12FastMid = measureAttenuation(180, 12, 1.0, 50);
     const w12FastHigh = measureAttenuation(180, 12, 1.0, 100);
     const w20Mid = measureAttenuation(180, 20, 0.75, 50);

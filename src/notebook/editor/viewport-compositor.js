@@ -1268,7 +1268,6 @@ class ViewportCompositor {
           caps: renderContext.caps || null,
           renderDpr: tileTargetDpr,
           skipPostSmooth: true,
-          enableSplineCurves: renderContext.inkPipeline.enableSplineCurves !== false,
           enableZoomOutPostSmoothing: renderContext.inkPipeline.enableZoomOutPostSmoothing !== false,
           enableDiagonalWobbleFilter: renderContext.inkPipeline.enableDiagonalWobbleFilter !== false
         };
@@ -1629,7 +1628,6 @@ class ViewportCompositor {
         caps: renderContext.caps || null,
         renderDpr: tileTargetDpr,
         skipPostSmooth: true,
-        enableSplineCurves: renderContext.inkPipeline.enableSplineCurves !== false,
         enableZoomOutPostSmoothing: renderContext.inkPipeline.enableZoomOutPostSmoothing !== false,
         enableDiagonalWobbleFilter: renderContext.inkPipeline.enableDiagonalWobbleFilter !== false
       };

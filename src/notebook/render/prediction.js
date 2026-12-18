@@ -13,7 +13,6 @@ import {
   getAdaptivePredictionDpr
 } from '../platform/profiles/index.js';
 import { getPressureParams, computePredictionWidth } from '../tools/ink/pen-style.js';
-import { getInkPipelineConfig } from '../tools/filters/pipeline-config.js';
 import { predictKalman2DFromTrail } from './kalman-predictor.js';
 
 export const PREDICTION_ALPHA = 0.80;
@@ -1083,10 +1082,8 @@ export function drawPredictions(pageData, events, rect, bridgePoints = null, opt
   const minTipW = 0.35 * wsFloorScale;
   const wBase = Math.max(minPredW, Number.isFinite(strokeW) ? strokeW : 1);
 
-  const pipeCfg = getInkPipelineConfig();
   const useLinearPrediction = (stroke.curveInterpolation === 'linear') ||
-    (opts?.enableSplineCurves === false) ||
-    !pipeCfg.enableSplineCurves;
+    (opts?.enableSplineCurves === false);
 
   if (useLinearPrediction) {
     ctx.lineWidth = wBase;
