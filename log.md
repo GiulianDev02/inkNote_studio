@@ -1,5 +1,9 @@
 # InkNote Studio — Changelog
 
+## v0.7.43 — 2026-12-18
+- **Estremità dei tratti rapidi sempre integre su Surface e Windows**: risolto il problema per cui nei movimenti veloci o brevi a 60 Hz alcune punte iniziali o finali venivano accorciate al sollevamento della stilo, mantenendo invariata la precisione su iPad Pro e Android.
+- **Tratti più uniformi e filtro anti-tremolio adattivo alla velocità**: l'app uniforma ora i campioni lungo il movimento prima del filtraggio e utilizza uno smorzamento anti-tremolio adattivo alla velocità della mano, eliminando il tremolio sui tratti lenti senza rallentare né alterare i gesti rapidi o gli angoli vivi.
+
 ## v0.7.42 — 2026-12-17
 - **Guida ai filtri completa e più chiara nelle Impostazioni**: la scheda «Filtri e tratto» accessibile dal pulsante `?` nelle Impostazioni spiega ora ogni singolo controllo del menu strumento e delle impostazioni penna — inclusi effetto cordino, smorzamento pressione, scurisci al ripasso, risposta uniforme allo zoom, inclinazione, predizione pre-contatto, inchiostro delegato e modalità punti grezzi — chiarendo subito l'effetto pratico di ciascuno. Aprendo il `?` da «Input & Penna» o «Inchiostro», la guida si apre direttamente sulla scheda filtri.
 

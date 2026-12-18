@@ -2,15 +2,24 @@
 // NON modificare manualmente: viene rigenerato ad ogni `npm run build`.
 
 export const RELEASE_INFO = Object.freeze({
-  "version": "0.7.42",
-  "builtAt": "2026-12-18T07:48:59.212Z",
-  "date": "2026-12-17",
+  "version": "0.7.43",
+  "builtAt": "2026-12-18T15:24:14.471Z",
+  "date": "2026-12-18",
   "currentNotes": [
-    "**Guida ai filtri completa e più chiara nelle Impostazioni**: la scheda «Filtri e tratto» accessibile dal pulsante `?` nelle Impostazioni spiega ora ogni singolo controllo del menu strumento e delle impostazioni penna — inclusi effetto cordino, smorzamento pressione, scurisci al ripasso, risposta uniforme allo zoom, inclinazione, predizione pre-contatto, inchiostro delegato e modalità punti grezzi — chiarendo subito l'effetto pratico di ciascuno. Aprendo il `?` da «Input & Penna» o «Inchiostro», la guida si apre direttamente sulla scheda filtri."
+    "**Estremità dei tratti rapidi sempre integre su Surface e Windows**: risolto il problema per cui nei movimenti veloci o brevi a 60 Hz alcune punte iniziali o finali venivano accorciate al sollevamento della stilo, mantenendo invariata la precisione su iPad Pro e Android.",
+    "**Tratti più uniformi e filtro anti-tremolio adattivo alla velocità**: l'app uniforma ora i campioni lungo il movimento prima del filtraggio e utilizza uno smorzamento anti-tremolio adattivo alla velocità della mano, eliminando il tremolio sui tratti lenti senza rallentare né alterare i gesti rapidi o gli angoli vivi."
   ],
-  "notesSourceVersion": "0.7.42",
+  "notesSourceVersion": "0.7.43",
   "hasExactChangelog": true,
   "releases": [
+    {
+      "version": "0.7.43",
+      "date": "2026-12-18",
+      "items": [
+        "**Estremità dei tratti rapidi sempre integre su Surface e Windows**: risolto il problema per cui nei movimenti veloci o brevi a 60 Hz alcune punte iniziali o finali venivano accorciate al sollevamento della stilo, mantenendo invariata la precisione su iPad Pro e Android.",
+        "**Tratti più uniformi e filtro anti-tremolio adattivo alla velocità**: l'app uniforma ora i campioni lungo il movimento prima del filtraggio e utilizza uno smorzamento anti-tremolio adattivo alla velocità della mano, eliminando il tremolio sui tratti lenti senza rallentare né alterare i gesti rapidi o gli angoli vivi."
+      ]
+    },
     {
       "version": "0.7.42",
       "date": "2026-12-17",

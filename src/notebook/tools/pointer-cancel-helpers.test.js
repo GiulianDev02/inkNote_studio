@@ -102,7 +102,19 @@ describe('pointercancel & contextmenu guard helpers', () => {
       now: 580
     }), 'ink-commit');
 
-    // Desktop micro-taps (< 4 pts or < 16px) or non-pressure strokes remain discarded
+    // Intentional ultra-quick 60Hz desktop pen flicks (e.g. dots/accents ~18ms, >= 2 pts, >= 12px) commit safely
+    assert.equal(classifyPointerCancelAction({
+      pointerId: 1,
+      currentPointerId: 1,
+      pointerType: 'pen',
+      isDrawing: true,
+      activeTool: 'pen',
+      platform: 'desktop',
+      currentStroke: { points: new Array(2).fill({ x: 1, y: 1 }), _hasSeenRealPressure: true, startTime: 500, _pathLen: 24 },
+      now: 518
+    }), 'ink-commit');
+
+    // Desktop micro-taps (< 2 pts or < 12px) or non-pressure strokes remain discarded
     assert.equal(classifyPointerCancelAction({
       pointerId: 1,
       currentPointerId: 1,

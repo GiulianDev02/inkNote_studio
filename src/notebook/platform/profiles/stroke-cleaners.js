@@ -421,7 +421,9 @@ export function shouldCaptureDesktopPointerUpEndpoint(e, prevPt, lastPt, upPt, o
   const recentStepPhys = prevPt
     ? Math.hypot(lastPt.x - prevPt.x, lastPt.y - prevPt.y) * physScale
     : 0;
-  const maxDistPhys = Math.max(10.0, Math.min(20.0, recentStepPhys * 1.85));
+  const maxDistPhys = prevPt
+    ? Math.max(24.0, Math.min(110.0, recentStepPhys * 2.6 + 12.0))
+    : 48.0;
   if (distPhys <= 0.5 || distPhys > maxDistPhys) return false;
 
   let anchorPt = prevPt;
@@ -445,7 +447,8 @@ export function shouldCaptureDesktopPointerUpEndpoint(e, prevPt, lastPt, upPt, o
     const pLenPhys = pLen * physScale;
     if (pLenPhys >= 2.0 && dist > 1e-6 && pLen > 1e-6) {
       const dot = (dx * pdx + dy * pdy) / (dist * pLen);
-      if (dot < 0.45) return false;
+      const minDot = distPhys <= 6.0 ? 0.20 : -0.25;
+      if (dot < minDot) return false;
     }
   }
   return true;

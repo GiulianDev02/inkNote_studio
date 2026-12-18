@@ -62,6 +62,7 @@ import {
   resolvePreprocessDedupThreshold,
   resolvePreprocessReboundThreshold,
   preprocessInputBatch,
+  resamplePreFilterBatch,
   applyLandingHookFix
 } from './filters/preprocess.js';
 import { createLiveFilter } from './filters/live-filter.js';
@@ -146,6 +147,7 @@ function _armShapeHoldTimer(pageData, stroke, delayMs) {
 }
 
 const _preprocessedBatchScratch = [];
+const _resampledBatchScratch = [];
 
 function _ensureStrokeLivePipeline(stroke, rawPoint, preloadedProfile = null, preloadedCaps = null, rect = null) {
   const coordSpace = stroke._coordSpace === 'screen' ? 'screen' : 'page';
@@ -327,7 +329,9 @@ function _processPointerPoint(rawPoint, pageData, preloadedProfile = null, prelo
   }
   if (rawPoint.timeStamp > 0) stroke._lastPointTs = rawPoint.timeStamp;
 
-  copyRawAnchorPoint(stroke._lastRawAcceptedPt, rawPoint);
+  if (!rawPoint._isResampled) {
+    copyRawAnchorPoint(stroke._lastRawAcceptedPt, rawPoint);
+  }
 
   const cfg = pipelineCfg || getInkPipelineConfig();
   const committed = filter.ingestSample(rawPoint, {
@@ -572,11 +576,24 @@ function _processFlushedBatch(pageData, batch) {
     out: _preprocessedBatchScratch
   });
 
-  for (let i = 0; i < preprocessed.length; i++) {
+  const resampled = resamplePreFilterBatch(preprocessed, {
+    prevPoint: stroke._lastRawAcceptedPt || null,
+    targetRateHz: 180,
+    scale: viewport.scale,
+    decoupleZoom: pipelineCfg.decoupleZoom,
+    coordSpace,
+    physicalDensityRatio: state.platform?.physicalDensityRatio ?? null,
+    platform: batchProfile.family,
+    enabled: !pipelineCfg.disableVisualFilters,
+    out: _resampledBatchScratch
+  });
+
+  for (let i = 0; i < resampled.length; i++) {
     if (state.pendingShape) break;
     if (!state.currentStroke || !state.isDrawing) break;
-    _processPointerPoint(preprocessed[i], pageData, batchProfile, batchCaps, pipelineCfg, rect);
+    _processPointerPoint(resampled[i], pageData, batchProfile, batchCaps, pipelineCfg, rect);
   }
+  _resampledBatchScratch.length = 0;
   _preprocessedBatchScratch.length = 0;
 
   _flushOverlayForActiveStroke(pageData, drawnIdx);

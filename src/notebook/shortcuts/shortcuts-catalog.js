@@ -178,7 +178,7 @@ export function getFilterGuideSections() {
         },
         {
           title: 'Filtro base anti-jitter micro-tremolii (0–100)',
-          description: 'Attivo anche con Stabilizzazione live allo 0%: ripulisce il seghettamento e i micro-zig-zag fini del digitalizzatore prima del filtro live, mantenendo nitidi angoli e lettere piccole (0 = completamente spento).'
+          description: 'Attivo anche con Stabilizzazione live allo 0%: uniforma i punti del tratto e smorza in modo adattivo il tremolio della mano sui passaggi lenti senza introdurre ritardi né deformare i gesti rapidi o gli angoli vivi (0 = completamente spento).'
         },
         {
           title: 'Correzione atterraggio punta',

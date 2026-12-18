@@ -590,7 +590,13 @@ export function handlePointerUp(e, pageData) {
 
   emit('editor:dock-drawing-hidden', { hidden: false });
 
+  state._penEraserActive = false;
+  syncBodyInkCursorClass();
+  if (!isPenLike) hidePenCursor();
+  const keepEraserCursor = state.activeTool === 'eraser' || e.pointerType === 'eraser';
+  if (!keepEraserCursor) hideEraserCursor();
   if (upAction !== 'eraser') {
+    forceFlushNow(pageData);
     const profile = getDeviceProfile(state.platform?.family);
     if (profile.input.capturePointerUpEndpoint &&
         state.isDrawing &&
@@ -624,17 +630,9 @@ export function handlePointerUp(e, pageData) {
           ? getScreenCanvasCoords(e, surfaceEl, e.pointerType)
           : upPagePt;
         pushPointsToBatch([batchPt]);
+        forceFlushNow(pageData);
       }
     }
-  }
-
-  state._penEraserActive = false;
-  syncBodyInkCursorClass();
-  if (!isPenLike) hidePenCursor();
-  const keepEraserCursor = state.activeTool === 'eraser' || e.pointerType === 'eraser';
-  if (!keepEraserCursor) hideEraserCursor();
-  if (upAction !== 'eraser') {
-    forceFlushNow(pageData);
   }
   clearPredictions(pageData, true);
 

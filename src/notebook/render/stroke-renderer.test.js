@@ -1833,7 +1833,52 @@ describe('dynamic exit taper on fountain pen strokes', () => {
     }
     assert.ok(maxStepDelta < 0.35, `fountain pen dense 240Hz width step delta should stay smooth (got ${maxStepDelta})`);
   });
+
+  it('preserves start and end cap extremities cleanly on short fast 60Hz desktop ink-ribbon strokes', () => {
+    const shortFastPts = [
+      { x: 40, y: 120, pressure: 0.15 },
+      { x: 78, y: 122, pressure: 0.80 },
+      { x: 118, y: 127, pressure: 0.72 },
+      { x: 152, y: 136, pressure: 0.18 }
+    ];
+    const widths = new Float32Array([1.2, 7.2, 6.8, 1.4]);
+    const geom = buildContinuousInkRibbonGeometry(shortFastPts, widths, 0, 'desktop', 0);
+    assert.ok(geom && geom.outline && geom.outline.length >= 12);
+
+    // Outline must preserve full reach to both startCap (near x=40, y=120) and endCap (near x=152, y=136)
+    let minDistStart = Infinity;
+    let minDistEnd = Infinity;
+    for (const pt of geom.outline) {
+      minDistStart = Math.min(minDistStart, Math.hypot(pt.x - 40, pt.y - 120));
+      minDistEnd = Math.min(minDistEnd, Math.hypot(pt.x - 152, pt.y - 136));
+    }
+    assert.ok(minDistStart <= 1.2, `startCap apex must stay near first point (minDist=${minDistStart})`);
+    assert.ok(minDistEnd <= 1.2, `endCap apex must stay near last point (minDist=${minDistEnd})`);
+
+    // Zero self-intersections
+    let hits = 0;
+    const n = geom.outline.length;
+    for (let i = 0; i < n; i++) {
+      const a = geom.outline[i], b = geom.outline[(i + 1) % n];
+      const abx = b.x - a.x, aby = b.y - a.y;
+      if (abx * abx + aby * aby < 1e-6) continue;
+      for (let j = i + 2; j < n; j++) {
+        if (i === 0 && j === n - 1) continue;
+        const c = geom.outline[j], d = geom.outline[(j + 1) % n];
+        const cdx = d.x - c.x, cdy = d.y - c.y;
+        if (cdx * cdx + cdy * cdy < 1e-6) continue;
+        const den = abx * cdy - aby * cdx;
+        if (Math.abs(den) <= 1e-9) continue;
+        const acx = c.x - a.x, acy = c.y - a.y;
+        const u = (acx * cdy - acy * cdx) / den;
+        const v = (acx * aby - acy * abx) / den;
+        if (u > 1e-4 && u < 1 - 1e-4 && v > 1e-4 && v < 1 - 1e-4) hits++;
+      }
+    }
+    assert.equal(hits, 0, `short fast 60Hz stroke must stay free of contour knots (hits=${hits})`);
+  });
 });
+
 
 
 

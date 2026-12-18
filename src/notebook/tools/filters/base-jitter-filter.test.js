@@ -135,4 +135,40 @@ describe('tools/filters/base-jitter-filter: Stage 2.5 pre-live micro-jitter atte
     const resZero = fZero.filterSample(sample, { scale: 1.0, enabled: true });
     assert.equal(resZero, sample);
   });
+
+  it('keeps longitudinal lag near zero at normal writing speed and fades smoothing to 0 at fast flick velocity', () => {
+    // Velocita normale di scrittura (~180 px/s) lungo X: zero ritardo longitudinale apprezzabile
+    const fWrite = createBaseJitterFilter({ x: 20, y: 100, pressure: 0.5, timeStamp: 1000 }, {
+      platform: 'desktop',
+      physicalDensityRatio: 1.0,
+      strength: 50
+    });
+    const out = {};
+    let maxLagX = 0;
+    for (let i = 1; i <= 24; i++) {
+      const s = { x: 20 + i * 1.5, y: 100 + (i % 2 === 0 ? 0.35 : -0.35), pressure: 0.5, timeStamp: 1000 + i * 8.33 };
+      const r = fWrite.filterSample(s, { scale: 1.0, out });
+      if (i >= 8) {
+        maxLagX = Math.max(maxLagX, Math.abs(r.x - s.x));
+      }
+    }
+    assert.ok(maxLagX <= 0.10, `normal handwriting longitudinal lag must stay <= 0.10px (got ${maxLagX})`);
+
+    // Gesto rapido (~540 px/s > speedCeilingPxS=410): WobbleSmoother passa il tracciato praticamente grezzo
+    const fFast = createBaseJitterFilter({ x: 20, y: 100, pressure: 0.5, timeStamp: 1000 }, {
+      platform: 'desktop',
+      physicalDensityRatio: 1.0,
+      strength: 50
+    });
+    let maxFastShift = 0;
+    for (let i = 1; i <= 18; i++) {
+      const s = { x: 20 + i * 9.0, y: 100 + (i % 2 === 0 ? 0.45 : -0.45), pressure: 0.5, timeStamp: 1000 + i * 16.67 };
+      const r = fFast.filterSample(s, { scale: 1.0, out });
+      if (i >= 6) {
+        maxFastShift = Math.max(maxFastShift, Math.hypot(r.x - s.x, r.y - s.y));
+      }
+    }
+    assert.ok(maxFastShift < 0.08, `fast flick (>= speedCeiling) must preserve raw trajectory (got shift=${maxFastShift})`);
+  });
 });
+

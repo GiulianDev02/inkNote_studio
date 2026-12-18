@@ -298,20 +298,26 @@ function _trimLocalContourLoops(
   maxMinorSpan = maxLoopSpan,
   maxMajorSpan = maxLoopSpan,
   maxLoopArc = Infinity,
-  owners = null
+  owners = null,
+  protectedIdx = -1
 ) {
   if (len < 4) return len;
   let outLen = 2;
+  let activeProtected = protectedIdx;
   for (let k = 2; k < len; k++) {
     const px = xs[k];
     const py = ys[k];
     const ownerK = owners ? owners[k] : 0;
     const isLast = k === len - 1;
+    const isProtectedK = activeProtected >= 0 && k === protectedIdx;
     const cx = xs[outLen - 1];
     const cy = ys[outLen - 1];
     const ddx = px - cx;
     const ddy = py - cy;
-    if (!isLast && ddx * ddx + ddy * ddy < 1e-6) continue;
+    if (!isLast && !isProtectedK && ddx * ddx + ddy * ddy < 1e-6) {
+      if (activeProtected > k) activeProtected--;
+      continue;
+    }
 
     let trimmed = true;
     let guard = 0;
@@ -349,6 +355,10 @@ function _trimLocalContourLoops(
         const incH = incMaxY - incMinY;
         if (incW > maxMajorSpan || incH > maxMajorSpan || (incW > maxLoopSpan && incH > maxLoopSpan)) break;
 
+        if (activeProtected >= j + 1 && activeProtected <= outLen - 1) {
+          continue;
+        }
+
         const ax = xs[j];
         const ay = ys[j];
         const aMinX = ax < bx ? ax : bx;
@@ -380,12 +390,14 @@ function _trimLocalContourLoops(
         const minDim = bW < bH ? bW : bH;
         const maxDim = bW > bH ? bW : bH;
         if (maxDim <= maxLoopSpan || (minDim <= maxMinorSpan && maxDim <= maxMajorSpan)) {
+          const removedVerts = (outLen - 1) - (j + 1);
           xs[j + 1] = ix;
           ys[j + 1] = iy;
           if (owners) {
             const cutOwner = owners[outLen - 1];
             if (cutOwner > owners[j + 1]) owners[j + 1] = cutOwner;
           }
+          if (activeProtected > outLen - 1) activeProtected -= removedVerts;
           outLen = j + 2;
           trimmed = true;
           break;
@@ -893,10 +905,7 @@ function _buildOutlineFromSpine(m, tangentSmoothMaxPx = 3.5, ribbonCfg = null) {
     ? 0
     : _assembleClosedOutline(
         _ribbonRes,
-        maxLoopSpan,
-        maxMinorSpan,
-        maxMajorSpan,
-        maxLoopArc,
+        physFloor,
         disableVisualFilters
       );
   return _ribbonRes;
@@ -904,10 +913,7 @@ function _buildOutlineFromSpine(m, tangentSmoothMaxPx = 3.5, ribbonCfg = null) {
 
 function _assembleClosedOutline(
   res,
-  maxLoopSpan,
-  maxMinorSpan = maxLoopSpan,
-  maxMajorSpan = maxLoopSpan,
-  maxLoopArc = Infinity,
+  physFloor = 1.0,
   disableVisualFilters = false
 ) {
   const capVerts = CAP_STEPS - 1;
@@ -938,13 +944,14 @@ function _assembleClosedOutline(
     outIdx++;
   }
 
+  const rightStart = outIdx;
   for (let i = res.rightLen - 1; i >= 0; i--) {
     _closedX[outIdx] = _rightX[i];
     _closedY[outIdx] = _rightY[i];
     outIdx++;
   }
 
-  const startCapStart = outIdx;
+  let startCapStart = outIdx;
   const capTx = res.capStartTx || res.startTx;
   const capTy = res.capStartTy || res.startTy;
   const n0x = -capTy;
@@ -957,19 +964,40 @@ function _assembleClosedOutline(
     outIdx++;
   }
 
-  // Rimuove eventuali nodi locali tra cap finale/iniziale e i bordi adiacenti (senza intaccare occhielli/lettere)
-  if (!disableVisualFilters && outIdx >= 6) {
-    // 1) Finestra continua attorno a endCap (left tail + endCap + right head)
-    const wStart = Math.max(0, endCapStart - 24);
-    const wEnd = Math.min(startCapStart, endCapStart + capVerts + 24);
+  // Rimuove eventuali micro-nodi adiacenti a endCap/startCap usando il raggio locale
+  // del rispettivo estremo e proteggendo il vertice apicale del cap (zero wrap sui tratti corti).
+  if (!disableVisualFilters && res.leftLen >= 4 && res.rightLen >= 4 && outIdx >= capVerts * 2 + 8) {
+    const sideMargin = 10;
+    const capApexOffset = Math.floor(capVerts * 0.5);
+
+    // 1) Finestra strettamente locale attorno a endCap (left tail + endCap + right head)
+    const endLeftTake = Math.min(sideMargin, Math.max(0, res.leftLen - 2));
+    const endRightTake = Math.min(sideMargin, Math.max(0, res.rightLen - 2));
+    const wStart = endCapStart - endLeftTake;
+    const wEnd = endCapStart + capVerts + endRightTake;
     const wCount = wEnd - wStart;
-    if (wCount >= 4 && wCount <= _capWinX.length) {
+    if (wCount >= capVerts + 4 && wCount <= _capWinX.length) {
       for (let i = 0; i < wCount; i++) {
         _capWinX[i] = _closedX[wStart + i];
         _capWinY[i] = _closedY[wStart + i];
       }
-      const trimmed = _trimLocalContourLoops(_capWinX, _capWinY, wCount, maxLoopSpan, maxMinorSpan, maxMajorSpan, maxLoopArc);
-      if (trimmed < wCount) {
+      const endLocalR = Math.max(0.25, res.endR || 0.25);
+      const endLoopSpan = Math.max(1.4 * physFloor, endLocalR * 2.4);
+      const endMinorSpan = Math.max(1.1 * physFloor, endLocalR * 1.8);
+      const endMajorSpan = Math.max(2.0 * physFloor, endLocalR * 3.2);
+      const endLoopArc = Math.max(2.4 * physFloor, endLocalR * 5.2);
+      const trimmed = _trimLocalContourLoops(
+        _capWinX,
+        _capWinY,
+        wCount,
+        endLoopSpan,
+        endMinorSpan,
+        endMajorSpan,
+        endLoopArc,
+        null,
+        endLeftTake + capApexOffset
+      );
+      if (trimmed < wCount && trimmed >= capVerts + 2) {
         for (let i = 0; i < trimmed; i++) {
           _closedX[wStart + i] = _capWinX[i];
           _closedY[wStart + i] = _capWinY[i];
@@ -980,38 +1008,54 @@ function _assembleClosedOutline(
           _closedY[i - delta] = _closedY[i];
         }
         outIdx -= delta;
+        startCapStart -= delta;
       }
     }
 
-    // 2) Finestra di chiusura attorno a startCap (right tail + startCap + left head)
-    if (outIdx >= 8) {
-      const tailTake = Math.min(24 + capVerts, outIdx - 1);
-      const headTake = Math.min(24, outIdx - tailTake);
-      const totalWrap = tailTake + headTake;
-      if (totalWrap >= 4 && totalWrap <= _capWinX.length) {
-        const tailBase = outIdx - tailTake;
-        for (let i = 0; i < tailTake; i++) {
-          _capWinX[i] = _closedX[tailBase + i];
-          _capWinY[i] = _closedY[tailBase + i];
-        }
-        for (let i = 0; i < headTake; i++) {
-          _capWinX[tailTake + i] = _closedX[i];
-          _capWinY[tailTake + i] = _closedY[i];
-        }
-        const trimmedWrap = _trimLocalContourLoops(_capWinX, _capWinY, totalWrap, maxLoopSpan, maxMinorSpan, maxMajorSpan, maxLoopArc);
-        if (trimmedWrap < totalWrap && trimmedWrap >= 2) {
-          const midLen = tailBase - headTake;
-          if (midLen >= 0) {
-            for (let i = headTake; i < tailBase; i++) {
-              _closedX[i - headTake] = _closedX[i];
-              _closedY[i - headTake] = _closedY[i];
-            }
-            for (let i = 0; i < trimmedWrap; i++) {
-              _closedX[midLen + i] = _capWinX[i];
-              _closedY[midLen + i] = _capWinY[i];
-            }
-            outIdx = midLen + trimmedWrap;
+    // 2) Finestra strettamente locale attorno a startCap (right tail + startCap + left head)
+    const remainingRight = Math.max(0, startCapStart - (rightStart - (wCount ? 0 : 0)));
+    const startRightTake = Math.min(sideMargin, Math.max(0, res.rightLen - 2), Math.max(0, remainingRight - 2));
+    const startLeftTake = Math.min(sideMargin, Math.max(0, res.leftLen - 2), Math.max(0, endCapStart - 2));
+    const tailTake = startRightTake + capVerts;
+    const totalWrap = tailTake + startLeftTake;
+    if (totalWrap >= capVerts + 4 && totalWrap <= _capWinX.length && (outIdx - tailTake) > (startLeftTake + capVerts)) {
+      const tailBase = outIdx - tailTake;
+      for (let i = 0; i < tailTake; i++) {
+        _capWinX[i] = _closedX[tailBase + i];
+        _capWinY[i] = _closedY[tailBase + i];
+      }
+      for (let i = 0; i < startLeftTake; i++) {
+        _capWinX[tailTake + i] = _closedX[i];
+        _capWinY[tailTake + i] = _closedY[i];
+      }
+      const startLocalR = Math.max(0.25, res.startR || 0.25);
+      const startLoopSpan = Math.max(1.4 * physFloor, startLocalR * 2.4);
+      const startMinorSpan = Math.max(1.1 * physFloor, startLocalR * 1.8);
+      const startMajorSpan = Math.max(2.0 * physFloor, startLocalR * 3.2);
+      const startLoopArc = Math.max(2.4 * physFloor, startLocalR * 5.2);
+      const trimmedWrap = _trimLocalContourLoops(
+        _capWinX,
+        _capWinY,
+        totalWrap,
+        startLoopSpan,
+        startMinorSpan,
+        startMajorSpan,
+        startLoopArc,
+        null,
+        startRightTake + capApexOffset
+      );
+      if (trimmedWrap < totalWrap && trimmedWrap >= capVerts + 2) {
+        const midLen = tailBase - startLeftTake;
+        if (midLen >= capVerts + 2) {
+          for (let i = startLeftTake; i < tailBase; i++) {
+            _closedX[i - startLeftTake] = _closedX[i];
+            _closedY[i - startLeftTake] = _closedY[i];
           }
+          for (let i = 0; i < trimmedWrap; i++) {
+            _closedX[midLen + i] = _capWinX[i];
+            _closedY[midLen + i] = _capWinY[i];
+          }
+          outIdx = midLen + trimmedWrap;
         }
       }
     }

@@ -496,8 +496,14 @@ export function moveInkStroke(pageData, e) {
       ? (subEv) => {
           const ptrType = subEv.pointerType || fallbackType;
           if (ptrType !== 'pen') return true;
-          const subButtons = subEv.buttons != null ? subEv.buttons : e.buttons;
-          const subPressure = subEv.pressure != null ? subEv.pressure : e.pressure;
+          const parentPressed = (typeof e.buttons === 'number' && (e.buttons & 1) !== 0) ||
+            (Number.isFinite(e.pressure) && e.pressure > 0);
+          const subButtons = subEv.buttons != null && subEv.buttons !== 0
+            ? subEv.buttons
+            : (parentPressed ? (e.buttons || 1) : (subEv.buttons ?? e.buttons));
+          const subPressure = (subEv.pressure != null && subEv.pressure > 0)
+            ? subEv.pressure
+            : (parentPressed && Number.isFinite(e.pressure) && e.pressure > 0 ? e.pressure : (subEv.pressure ?? e.pressure));
           const subPointerId = subEv.pointerId != null ? subEv.pointerId : e.pointerId;
           return !shouldCheckSubEvent(
             {

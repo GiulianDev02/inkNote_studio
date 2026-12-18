@@ -115,16 +115,41 @@ describe('platform profiles registry & Surface/iPadOS/Android separation', () =>
     assert.equal(iosProfile.input.shouldIgnoreUnpressedPenMove(zeroMoveOtherPen, activeState), true);
 
     // Desktop fast 60Hz pointerup capture accepts Chromium buttons=0/pressure=0 after real contact,
-    // including fast ~11px forward liftoff tails, while still rejecting unpressed hover taps and hooks
+    // including fast ~11px and rapid ~32px liftoff tails, single-point strokes, and curved fast ends,
+    // while still rejecting unpressed hover taps and short backward hooks.
     const deskPrev = { x: 100, y: 100 };
-    const deskLast = { x: 100, y: 109 };
+    const deskLast = { x: 100, y: 112 };
     const fastLiftoff = { pointerType: 'pen', buttons: 0, pressure: 0 };
     assert.equal(
-      desktopProfile.input.shouldCapturePointerUpEndpoint(fastLiftoff, deskPrev, deskLast, { x: 100, y: 120 }, {
+      desktopProfile.input.shouldCapturePointerUpEndpoint(fastLiftoff, deskPrev, deskLast, { x: 100, y: 124 }, {
         hasSeenRealPressure: true,
         points: [deskPrev, deskLast]
       }),
       true
+    );
+    assert.equal(
+      desktopProfile.input.shouldCapturePointerUpEndpoint(fastLiftoff, deskPrev, deskLast, { x: 100, y: 144 }, {
+        hasSeenRealPressure: true,
+        points: [deskPrev, deskLast]
+      }),
+      true,
+      'fast 60Hz stroke liftoff leap (32px) must be captured cleanly'
+    );
+    assert.equal(
+      desktopProfile.input.shouldCapturePointerUpEndpoint(fastLiftoff, deskPrev, deskLast, { x: 112, y: 110 }, {
+        hasSeenRealPressure: true,
+        points: [deskPrev, deskLast]
+      }),
+      true,
+      'curved fast stroke ending turning slightly backward/sideways (> 6px) must be captured'
+    );
+    assert.equal(
+      desktopProfile.input.shouldCapturePointerUpEndpoint(fastLiftoff, null, { x: 100, y: 100 }, { x: 128, y: 112 }, {
+        hasSeenRealPressure: true,
+        points: [{ x: 100, y: 100 }]
+      }),
+      true,
+      'single-point ultra-fast stroke endpoint must be captured on pointerup'
     );
     assert.equal(
       desktopProfile.input.shouldCapturePointerUpEndpoint(fastLiftoff, null, { x: 100, y: 100 }, { x: 100, y: 105 }, {
@@ -134,11 +159,12 @@ describe('platform profiles registry & Surface/iPadOS/Android separation', () =>
       false
     );
     assert.equal(
-      desktopProfile.input.shouldCapturePointerUpEndpoint(fastLiftoff, deskPrev, deskLast, { x: 100, y: 105 }, {
+      desktopProfile.input.shouldCapturePointerUpEndpoint(fastLiftoff, deskPrev, deskLast, { x: 100, y: 108 }, {
         hasSeenRealPressure: true,
         points: [deskPrev, deskLast]
       }),
-      false
+      false,
+      'short <= 6px backward liftoff hook must remain blocked'
     );
   });
 

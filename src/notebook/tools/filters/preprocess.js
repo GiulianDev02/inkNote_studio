@@ -323,3 +323,159 @@ export function applyLandingHookFix(points, profile, stabilization = 0.30, {
   p0.pressure = p1.pressure;
   return true;
 }
+
+const _resamplePool = [];
+
+function _borrowResampleSlot(usePool, poolCursor) {
+  if (!usePool) {
+    return {
+      x: 0,
+      y: 0,
+      pressure: 0.5,
+      tiltX: 0,
+      tiltY: 0,
+      twist: 0,
+      pointerType: 'pen',
+      timeStamp: 0,
+      _pressureFallback: false,
+      _clusterCount: 1,
+      _isResampled: true
+    };
+  }
+  let slot = _resamplePool[poolCursor];
+  if (!slot) {
+    slot = {
+      x: 0,
+      y: 0,
+      pressure: 0.5,
+      tiltX: 0,
+      tiltY: 0,
+      twist: 0,
+      pointerType: 'pen',
+      timeStamp: 0,
+      _pressureFallback: false,
+      _clusterCount: 1,
+      _isResampled: true
+    };
+    _resamplePool[poolCursor] = slot;
+  }
+  return slot;
+}
+
+function _lerpTwistAngle(aTwist, bTwist, t) {
+  const hasA = Number.isFinite(aTwist) && aTwist !== 0;
+  const hasB = Number.isFinite(bTwist) && bTwist !== 0;
+  if (!hasA && !hasB) return 0;
+  if (!hasA) return bTwist;
+  if (!hasB) return aTwist;
+  const diff = ((bTwist - aTwist + 540) % 360) - 180;
+  return (((aTwist + diff * t) % 360) + 360) % 360;
+}
+
+/**
+ * STAGE 2.25 — Uniform Resampling pre-filtro (ispirato a Google ink-stroke-modeler):
+ * Interpone campioni intermedi lungo la corda grezza tra i punti accettati dallo Stage 2
+ * quando l'intervallo temporale (> ~7.5 ms, tipico di 60 Hz su Surface Go 1) o la distanza
+ * spaziale (> ~10 px fisici su movimenti rapidi) risultano radi, preservando al 100% i
+ * vertici reali ai capi del segmento e limitando le suddivisioni (`maxSubSteps = 5`).
+ */
+export function resamplePreFilterBatch(batch, {
+  prevPoint = null,
+  targetRateHz = 180,
+  scale = 1.0,
+  decoupleZoom = true,
+  coordSpace = 'page',
+  physicalDensityRatio = null,
+  platform = 'desktop',
+  maxSubSteps = 5,
+  maxDtGapMs = 60,
+  enabled = true,
+  out = null
+} = {}) {
+  const usePool = Array.isArray(out);
+  const result = usePool ? out : [];
+  result.length = 0;
+  if (!Array.isArray(batch) || batch.length === 0) return result;
+
+  if (enabled === false) {
+    for (let i = 0; i < batch.length; i++) {
+      if (batch[i]) result.push(batch[i]);
+    }
+    return result;
+  }
+
+  const vpScale = Math.max(0.25, Number.isFinite(scale) ? scale : 1.0);
+  const geomScale = coordSpace === 'screen' ? 1.0 : (decoupleZoom !== false ? vpScale : 1.0);
+  const relPhys = resolveRelativePhysicalDensity(platform || 'desktop', physicalDensityRatio);
+  const effUnit = relPhys / geomScale;
+  const minDistToSubdivide = 2.2 * effUnit;
+  const maxStepPx = 10.0 * effUnit;
+  const safeRate = Math.max(60, Math.min(360, Number.isFinite(targetRateHz) ? targetRateHz : 180));
+  const targetDtMs = 1000 / safeRate;
+  const maxSteps = Math.max(1, Math.min(8, Math.round(maxSubSteps || 5)));
+
+  let poolCursor = 0;
+  let prev = prevPoint && Number.isFinite(prevPoint.x) && Number.isFinite(prevPoint.y)
+    ? prevPoint
+    : null;
+
+  for (let i = 0; i < batch.length; i++) {
+    const pt = batch[i];
+    if (!pt || !Number.isFinite(pt.x) || !Number.isFinite(pt.y)) continue;
+
+    if (prev) {
+      const dx = pt.x - prev.x;
+      const dy = pt.y - prev.y;
+      const dist = fastHypot(dx, dy);
+      const ta = Number.isFinite(prev.timeStamp) ? prev.timeStamp : 0;
+      const tb = Number.isFinite(pt.timeStamp) ? pt.timeStamp : 0;
+      const dtMs = (ta > 0 && tb > ta) ? (tb - ta) : 0;
+
+      let stepsByDt = 1;
+      if (dtMs > targetDtMs * 1.35 && dtMs <= maxDtGapMs && dist >= minDistToSubdivide) {
+        stepsByDt = Math.floor(dtMs / targetDtMs);
+      }
+
+      let stepsByDist = 1;
+      if (dist > maxStepPx && dist <= maxStepPx * 24) {
+        stepsByDist = Math.ceil(dist / maxStepPx);
+      }
+
+      const steps = Math.min(maxSteps, Math.max(stepsByDt, stepsByDist));
+      if (steps > 1) {
+        const pA = Number.isFinite(prev.pressure) ? prev.pressure : 0.5;
+        const pB = Number.isFinite(pt.pressure) ? pt.pressure : pA;
+        const txA = prev.tiltX || 0;
+        const txB = pt.tiltX || 0;
+        const tyA = prev.tiltY || 0;
+        const tyB = pt.tiltY || 0;
+        const hasBothTs = ta > 0 && tb > ta;
+        const ptrType = pt.pointerType || prev.pointerType || 'pen';
+        const isFallback = Boolean(prev._pressureFallback || pt._pressureFallback);
+
+        for (let s = 1; s < steps; s++) {
+          const t = s / steps;
+          const slot = _borrowResampleSlot(usePool, poolCursor++);
+          slot.x = prev.x + dx * t;
+          slot.y = prev.y + dy * t;
+          slot.pressure = pA + (pB - pA) * t;
+          slot.tiltX = txA + (txB - txA) * t;
+          slot.tiltY = tyA + (tyB - tyA) * t;
+          slot.twist = _lerpTwistAngle(prev.twist, pt.twist, t);
+          slot.pointerType = ptrType;
+          slot.timeStamp = hasBothTs ? (ta + (tb - ta) * t) : (tb || ta || 0);
+          slot._pressureFallback = isFallback;
+          slot._clusterCount = 1;
+          slot._isResampled = true;
+          result.push(slot);
+        }
+      }
+    }
+
+    result.push(pt);
+    prev = pt;
+  }
+
+  return result;
+}
+
