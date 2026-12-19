@@ -2,16 +2,22 @@
 // NON modificare manualmente: viene rigenerato ad ogni `npm run build`.
 
 export const RELEASE_INFO = Object.freeze({
-  "version": "0.8.9",
-  "builtAt": "2026-12-19T09:11:20.990Z",
+  "version": "0.8.10",
+  "builtAt": "2026-12-19T09:43:02.431Z",
   "date": "2026-12-19",
   "currentNotes": [
-    "**Scrittura più fluida e leggera su Surface Go e tablet**: ridotti i ricalcoli grafici e di memoria durante il movimento della penna, evitati ridisegni ridondanti della predizione e dell'anteprima matita, e spenti i controlli inutili quando lo strumento o il filtro non sono attivi.",
-    "**Migliore fedeltà a fine tratto**: mantenuta la rotazione della penna (es. Apple Pencil Pro) fino all'ultimo punto, completate correttamente le inversioni strette a `V` anche con la modalità *Massa-molla*, ed evitati aggiornamenti involontari della pressione al sollevamento dello stilo."
+    "**Puntatore gomma di nuovo fluido durante la cancellazione**: corretto il problema per cui il cerchio della gomma rimaneva fermo sul punto iniziale sia usando il retro della penna sia selezionando lo strumento gomma con la punta."
   ],
-  "notesSourceVersion": "0.8.9",
+  "notesSourceVersion": "0.8.10",
   "hasExactChangelog": true,
   "releases": [
+    {
+      "version": "0.8.10",
+      "date": "2026-12-19",
+      "items": [
+        "**Puntatore gomma di nuovo fluido durante la cancellazione**: corretto il problema per cui il cerchio della gomma rimaneva fermo sul punto iniziale sia usando il retro della penna sia selezionando lo strumento gomma con la punta."
+      ]
+    },
     {
       "version": "0.8.9",
       "date": "2026-12-19",

@@ -416,6 +416,9 @@ export function handlePointerMove(e, pageData) {
     return;
   }
 
+  const isEraserGestureActive = Boolean(
+    state._penEraserActive || _gestureUsedEraser || state.activeTool === 'eraser'
+  );
   if (!state.isDrawing) {
     if (shouldShowEraserCursor(e)) {
       hidePenCursor();
@@ -426,6 +429,8 @@ export function handlePointerMove(e, pageData) {
       if (shouldShowPenCursor(e)) updatePenCursor(e, pageData);
       else hidePenCursor();
     }
+  } else if (isEraserGestureActive && !state.scribbleMode && e.pointerId === state.currentPointerId) {
+    updateEraserCursor(e, pageData);
   }
 
   const isPenEraserEvent = isPenEraser(e);
