@@ -933,17 +933,32 @@ export function drawPredictions(pageData, events, rect, bridgePoints = null, opt
   const rawRing = opts?.rawRing || stroke._rawPredRing || null;
 
   const last = stroke.points[stroke.points.length - 1];
+  const drawnIdx = (Number.isFinite(stroke._drawnIdx) && stroke._drawnIdx > 0) ? (stroke._drawnIdx | 0) : stroke.points.length;
+  const anchorIdx = drawnIdx < stroke.points.length ? Math.max(0, drawnIdx - 1) : (stroke.points.length - 1);
+  const uncommittedCount = (stroke.points.length - 1) - anchorIdx;
+  const anchorPt = stroke.points[anchorIdx];
   const bridgeLen = Array.isArray(bridgePoints) ? bridgePoints.length : 0;
   const predLen = hasNativePredicted ? events.length : 0;
-  _ensurePredCapacity(2 + bridgeLen + predLen + 3);
+  _ensurePredCapacity(2 + uncommittedCount + bridgeLen + predLen + 3);
 
-  _predPtsX[0] = last.x;
-  _predPtsY[0] = last.y;
+  _predPtsX[0] = anchorPt.x;
+  _predPtsY[0] = anchorPt.y;
   let ptsCount = 1;
-  let minX = last.x;
-  let maxX = last.x;
-  let minY = last.y;
-  let maxY = last.y;
+  let minX = anchorPt.x;
+  let maxX = anchorPt.x;
+  let minY = anchorPt.y;
+  let maxY = anchorPt.y;
+  for (let i = anchorIdx + 1; i < stroke.points.length; i++) {
+    const up = stroke.points[i];
+    if (!up || !Number.isFinite(up.x) || !Number.isFinite(up.y)) continue;
+    _predPtsX[ptsCount] = up.x;
+    _predPtsY[ptsCount] = up.y;
+    ptsCount++;
+    if (up.x < minX) minX = up.x;
+    if (up.x > maxX) maxX = up.x;
+    if (up.y < minY) minY = up.y;
+    if (up.y > maxY) maxY = up.y;
+  }
   let lastRealTs = Number.isFinite(last.timeStamp) && last.timeStamp > 0 ? last.timeStamp : 0;
 
   if (bridgeLen > 0) {

@@ -1385,15 +1385,18 @@ export function drawIncrementalBatch(ctx, stroke, fromIdx, dpr = 1, offsetX = 0,
     }
     if (!stroke.isShape && n >= 6) {
       const sLo = Math.max(2, startIdx);
-      const sHi = n - 2;
+      const sHi = Math.min(sliceEnd - 1, n - 4);
       if (sLo <= sHi) {
-        let prevW = styled[sLo - 1];
-        for (let i = sLo; i <= sHi; i++) {
-          const currW = styled[i];
-          const nextW = styled[i + 1];
-          const sw = prevW * 0.15 + currW * 0.70 + nextW * 0.15;
-          styled[i] = sw > minRenderWidth ? sw : minRenderWidth;
-          prevW = currW;
+        const widthPasses = captureScale < 0.90 ? 2 : 1;
+        for (let wp = 0; wp < widthPasses; wp++) {
+          let prevW = styled[sLo - 1];
+          for (let i = sLo; i <= sHi; i++) {
+            const currW = styled[i];
+            const nextW = styled[i + 1];
+            const sw = prevW * 0.15 + currW * 0.70 + nextW * 0.15;
+            styled[i] = sw > minRenderWidth ? sw : minRenderWidth;
+            prevW = currW;
+          }
         }
       }
     }

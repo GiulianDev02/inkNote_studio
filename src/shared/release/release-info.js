@@ -2,15 +2,24 @@
 // NON modificare manualmente: viene rigenerato ad ogni `npm run build`.
 
 export const RELEASE_INFO = Object.freeze({
-  "version": "0.8.17",
-  "builtAt": "2026-12-19T20:44:28.418Z",
+  "version": "0.8.18",
+  "builtAt": "2026-12-19T21:25:33.148Z",
   "date": "2026-12-19",
   "currentNotes": [
-    "**Primo tratto subito reattivo all'apertura del quaderno**: subito dopo il caricamento della pagina, l'area di scrittura attiva, l'anteprima della punta e la grana della matita (quando è lo strumento selezionato) vengono preparate in background, eliminando il piccolo ritardo iniziale sul primo segno senza rallentare l'apertura del quaderno."
+    "**Scrittura molto più stabile e senza flickering**: penna ed evidenziatore/pennarello solidi non cancellano né ridisegnano più continuamente il tratto già tracciato mentre scrivi, riducendo drasticamente i lampeggi e le micro-deformazioni nelle curve e nelle lettere con occhielli. La punta resta comunque reattiva senza ritardo percepito e il passaggio al tratto definitivo è sincronizzato al fotogramma successivo.",
+    "**Curve strette più naturali e nitidezza coerente su Android**: ammorbidita la risposta del filtro anti-tremolio nelle curve strette mantenendo intatti gli spigoli netti, allineato il calcolo dello spessore tra tratto dal vivo e tratto finale, e uniformata la risoluzione di disegno dal vivo su smartphone e tablet Android."
   ],
-  "notesSourceVersion": "0.8.17",
+  "notesSourceVersion": "0.8.18",
   "hasExactChangelog": true,
   "releases": [
+    {
+      "version": "0.8.18",
+      "date": "2026-12-19",
+      "items": [
+        "**Scrittura molto più stabile e senza flickering**: penna ed evidenziatore/pennarello solidi non cancellano né ridisegnano più continuamente il tratto già tracciato mentre scrivi, riducendo drasticamente i lampeggi e le micro-deformazioni nelle curve e nelle lettere con occhielli. La punta resta comunque reattiva senza ritardo percepito e il passaggio al tratto definitivo è sincronizzato al fotogramma successivo.",
+        "**Curve strette più naturali e nitidezza coerente su Android**: ammorbidita la risposta del filtro anti-tremolio nelle curve strette mantenendo intatti gli spigoli netti, allineato il calcolo dello spessore tra tratto dal vivo e tratto finale, e uniformata la risoluzione di disegno dal vivo su smartphone e tablet Android."
+      ]
+    },
     {
       "version": "0.8.17",
       "date": "2026-12-19",

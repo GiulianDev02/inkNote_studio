@@ -277,7 +277,7 @@ export function createBaseJitterFilter(initialPoint = null, {
         }
       }
 
-      if (cornerGain <= 0.15) {
+      if (cornerGain <= 0.001) {
         _resetPoles(rawPoint.x, rawPoint.y);
         return _copyOutput(out, rawPoint, rawPoint.x, rawPoint.y);
       }
@@ -324,9 +324,13 @@ export function createBaseJitterFilter(initialPoint = null, {
       if (cornerGain < 1.0) {
         outX = rawPoint.x + (x2 - rawPoint.x) * cornerGain;
         outY = rawPoint.y + (y2 - rawPoint.y) * cornerGain;
-        if (cornerGain < 0.65) {
-          _resetPoles(outX, outY);
-        }
+        const pull = 1.0 - cornerGain;
+        x1 += (outX - x1) * pull;
+        y1 += (outY - y1) * pull;
+        x2 += (outX - x2) * pull;
+        y2 += (outY - y2) * pull;
+        prevX1 += (outX - prevX1) * pull;
+        prevY1 += (outY - prevY1) * pull;
       }
 
       return _copyOutput(out, rawPoint, outX, outY);

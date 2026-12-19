@@ -463,7 +463,7 @@ function _runPostBatchChecks(pageData) {
   }
 }
 
-function _renderBatchTarget(pageData, drawnIdx, { clipPixelRect = null, dirtyFromIdx = null, clipRect = null, rollingTailRedraw = false, clipRanges = null } = {}) {
+function _renderBatchTarget(pageData, drawnIdx, { clipPixelRect = null, dirtyFromIdx = null, clipRect = null, rollingTailRedraw = false, clipRanges = null, endIdx = null } = {}) {
   if (!state.currentStroke || !pageData) return;
 
   const stroke = state.currentStroke;
@@ -482,6 +482,10 @@ function _renderBatchTarget(pageData, drawnIdx, { clipPixelRect = null, dirtyFro
       : '';
     applyLiveOverlayStrokeStyles(_overlayStyleScratch);
 
+    const commitEnd = (Number.isFinite(endIdx) && endIdx > drawnIdx && endIdx < stroke.points.length)
+      ? (endIdx | 0)
+      : stroke.points.length;
+
     markOverlayDirty(pageData);
     const dirtyStart = dirtyFromIdx != null ? dirtyFromIdx : drawnIdx;
     _dirtyTrackOptsScratch.fromIdx = Math.max(0, dirtyStart - 1);
@@ -499,13 +503,43 @@ function _renderBatchTarget(pageData, drawnIdx, { clipPixelRect = null, dirtyFro
       }
       _batchDrawOptsScratch.endIdx = null;
     } else {
-      _batchDrawOptsScratch.endIdx = null;
+      _batchDrawOptsScratch.endIdx = commitEnd < stroke.points.length ? commitEnd : null;
       drawIncrementalBatch(tx.ctx, stroke, drawnIdx, effDpr, 0, 0, _batchDrawOptsScratch);
+      _batchDrawOptsScratch.endIdx = null;
     }
-    stroke._drawnIdx = stroke.points.length;
+    stroke._drawnIdx = commitEnd;
   } finally {
     endViewportLivePageTransform(tx);
   }
+}
+
+function _shouldHoldBackLiveTipForPrediction(stroke, pageData, pipeCfg) {
+  if (!stroke || !pipeCfg?.enablePrediction || state.scribbleMode || state.pendingShape) return false;
+  const isPenStroke = stroke._lastRawPointerEvent?.pointerType === 'pen' ||
+    stroke.points?.[0]?.pointerType === 'pen';
+  if (!isPenStroke) return false;
+  const presentationArea = pageData ? getPageSurfaceElement(pageData) : null;
+  if (state.settings?.delegatedInk === true &&
+      presentationArea &&
+      isDelegatedInkReady(presentationArea) &&
+      shouldUseDelegatedInk({
+        enabled: true,
+        tool: stroke.tool,
+        scribbleMode: !!state.scribbleMode,
+        hasPendingShape: !!state.pendingShape
+      })) {
+    return false;
+  }
+  const activeStabAlgo = stroke._stabilizerAlgorithm || state.stabilizerAlgorithm;
+  if (stroke.lazyString &&
+      activeStabAlgo !== 'spring' &&
+      shouldSuspendPredictionForLazyString(
+        stroke.stabilization != null ? stroke.stabilization : state.stabilization,
+        viewport.scale
+      )) {
+    return false;
+  }
+  return true;
 }
 
 function _flushOverlayForActiveStroke(pageData, drawnIdx) {
@@ -515,18 +549,24 @@ function _flushOverlayForActiveStroke(pageData, drawnIdx) {
   if (stroke.points.length >= 2) {
     const pipeCfg = getInkPipelineConfig();
     const curveCfg = resolveStrokeCurveOpts(stroke, pipeCfg);
-    const maxRebasePts = isCumulHl ? 120 : (stroke.tool === 'pencil' ? 8 : 12);
-    const isSolidRollingTool = (stroke.tool === 'pen' || stroke.tool === 'marker' || stroke.tool === 'pencil') &&
+    const isPencil = stroke.tool === 'pencil';
+    const isSolidPenOrMarker = (stroke.tool === 'pen' || stroke.tool === 'marker') &&
       (!stroke.style || stroke.style === 'solid') &&
       !stroke.isShape;
+    const isSolidAppendOnly = isSolidPenOrMarker && !pipeCfg.disableVisualFilters;
+    const maxRebasePts = isCumulHl ? 120 : (isPencil ? 8 : 12);
     const needsFullRebaseFlag = Boolean(stroke._needsOverlayRebase || stroke._initialDotDirty);
-    if (!needsFullRebaseFlag && drawnIdx >= stroke.points.length) {
+    const targetEnd = (isSolidAppendOnly && _shouldHoldBackLiveTipForPrediction(stroke, pageData, pipeCfg))
+      ? Math.max(1, stroke.points.length - 1)
+      : stroke.points.length;
+
+    if (!needsFullRebaseFlag && drawnIdx >= targetEnd) {
       return;
     }
 
     const profile = stroke._deviceProfile || getDeviceProfile(state.platform?.family);
     let displayPts = stroke.points;
-    if (isSolidRollingTool && !pipeCfg.disableVisualFilters) {
+    if ((isSolidPenOrMarker || isPencil) && !pipeCfg.disableVisualFilters && (needsFullRebaseFlag || !isSolidAppendOnly)) {
       _liveSyncOptsScratch.tool = stroke.tool;
       _liveSyncOptsScratch.style = stroke.style || 'solid';
       _liveSyncOptsScratch.isShape = false;
@@ -539,26 +579,48 @@ function _flushOverlayForActiveStroke(pageData, drawnIdx) {
       displayPts = syncLiveOverlayStrokeDisplayPoints(stroke, _liveSyncOptsScratch);
     }
 
+    if (needsFullRebaseFlag) {
+      stroke._needsOverlayRebase = false;
+      stroke._initialDotDirty = false;
+      stroke._dashOffset = null;
+      clearActiveOverlayDirtyRect(pageData, stroke, { resetStyles: false });
+      _renderBatchTarget(pageData, 0, {
+        rollingTailRedraw: true,
+        endIdx: targetEnd < stroke.points.length ? targetEnd : null
+      });
+      return;
+    }
+
+    // Opzione 1: per pen/marker solidi evitiamo clearRect/rebase continui sul canvas
+    // desynchronized. Ogni segmento scritto ha già il vicino p3 reale (ritardo di 1 solo
+    // vertice nascosto dal ponte in .prediction-canvas).
+    if (isSolidAppendOnly) {
+      if (targetEnd < stroke.points.length && drawnIdx === 0 && targetEnd === 1) {
+        stroke._drawnIdx = 1;
+        return;
+      }
+      _renderBatchTarget(pageData, drawnIdx, {
+        endIdx: targetEnd < stroke.points.length ? targetEnd : null
+      });
+      return;
+    }
+
     const canLiveSplineRebase = drawnIdx > 0 &&
       stroke.points.length <= maxRebasePts &&
       (stroke.tool !== 'highlighter' || isCumulHl) &&
       (!stroke.style || stroke.style === 'solid') &&
       !stroke.isShape &&
-      (curveCfg.enableSplineCurves || stroke.tool === 'pencil' || isCumulHl);
-    if (needsFullRebaseFlag || canLiveSplineRebase) {
-      stroke._needsOverlayRebase = false;
-      stroke._initialDotDirty = false;
+      (curveCfg.enableSplineCurves || isPencil || isCumulHl);
+    if (canLiveSplineRebase) {
       stroke._dashOffset = null;
       clearActiveOverlayDirtyRect(pageData, stroke, { resetStyles: false });
       _renderBatchTarget(pageData, 0, { rollingTailRedraw: true });
       return;
     }
 
-    if (isSolidRollingTool && !pipeCfg.disableVisualFilters && drawnIdx > 0 && drawnIdx < stroke.points.length) {
+    if (isPencil && !pipeCfg.disableVisualFilters && drawnIdx > 0 && drawnIdx < stroke.points.length) {
       const baseMaxLoopPts = profile.rendering?.redrawActiveMaxPoints || 220;
-      const maxLoopRedrawPoints = stroke.tool === 'pencil'
-        ? Math.min(baseMaxLoopPts, 160)
-        : baseMaxLoopPts;
+      const maxLoopRedrawPoints = Math.min(baseMaxLoopPts, 160);
       _rollingPlanOptsScratch.displayPts = displayPts;
       _rollingPlanOptsScratch.drawnIdx = drawnIdx;
       _rollingPlanOptsScratch.maxRebasePts = maxRebasePts;
@@ -574,7 +636,7 @@ function _flushOverlayForActiveStroke(pageData, drawnIdx) {
             dirtyFromIdx: drawnIdx,
             clipRect: plan.dirtyBBox,
             rollingTailRedraw: true,
-            clipRanges: plan.mode === 'tail-clip-full' ? plan.clipRanges : null
+            clipRanges: null
           });
           return;
         }

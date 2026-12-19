@@ -27,6 +27,8 @@ import {
   shouldRebaseAfterInitialDot,
   trackOverlayDirtyPoints,
   clearCommittedStrokeOverlay,
+  scheduleDeferredCommittedStrokeOverlayClear,
+  flushDeferredCommittedStrokeOverlayClear,
   beginViewportLivePageTransform,
   endViewportLivePageTransform,
   applyLiveOverlayStrokeStyles,
@@ -220,6 +222,7 @@ function _computeStrokeCommitDirtyRect(stroke, extraStrokes = null) {
 
 export function beginInkStroke(point, pageData = null, rawEvent = null) {
   clearLineHoldTimer();
+  flushDeferredCommittedStrokeOverlayClear();
   resetLastValidPenPressure();
   const hasSyntheticInitial = point.pointerType === 'pen' && !!point._pressureFallback;
   if (point.pointerType === 'pen' && !hasSyntheticInitial) {
@@ -1138,7 +1141,12 @@ export function endInkStroke(pageData, opts = null) {
   });
 
   if (!state.pendingShape && !(state.selectedStrokes && state.selectedStrokes.length > 0)) {
-    clearCommittedStrokeOverlay(pageData, stroke, extraStrokes);
+    const isOpaqueNonHl = (stroke.opacity == null || stroke.opacity >= 0.999) && stroke.tool !== 'highlighter';
+    if (isOpaqueNonHl) {
+      scheduleDeferredCommittedStrokeOverlayClear(pageData, stroke, extraStrokes);
+    } else {
+      clearCommittedStrokeOverlay(pageData, stroke, extraStrokes);
+    }
   }
   clearPredictions(pageData, true);
   scheduleSave({ pageId: pageData.pageId });

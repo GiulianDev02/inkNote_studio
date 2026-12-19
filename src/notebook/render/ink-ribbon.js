@@ -1486,7 +1486,7 @@ function _computeBatchRibbonBuffers(pts, firstSegEnd, n, widthSource, minRenderW
       const prevSteps = computePlatformSegmentSteps(rawLen, smoothness, platform, batchCaps, opts);
       if (prevSteps > 1) {
         const pp0 = pts[startIdx >= 2 ? startIdx - 2 : 0];
-        const pp3 = (opts && opts.rollingTailRedraw && startIdx + 1 < n)
+        const pp3 = (startIdx + 1 < pts.length)
           ? pts[startIdx + 1]
           : startP;
         const prevSegOpts = (opts && opts.platform) ? opts : { ...(opts || {}), platform };
@@ -1520,7 +1520,7 @@ function _computeBatchRibbonBuffers(pts, firstSegEnd, n, widthSource, minRenderW
       const p0 = pts[i >= 2 ? i - 2 : 0];
       const p1 = pts[i - 1];
       const p2 = pts[i];
-      const p3 = pts[i + 1 < n ? i + 1 : n - 1];
+      const p3 = pts[i + 1 < pts.length ? i + 1 : pts.length - 1];
       const w1 = isFn ? widthSource(i - 1) : widthSource[i - 1];
       const w2 = isFn ? widthSource(i) : widthSource[i];
       const segLen = fastHypot(p2.x - p1.x, p2.y - p1.y);

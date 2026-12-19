@@ -22,7 +22,9 @@ import {
   clearOverlay,
   acquireViewportLiveContext,
   prewarmViewportLiveCanvas,
-  disposeViewportLiveCanvas
+  disposeViewportLiveCanvas,
+  scheduleDeferredCommittedStrokeOverlayClear,
+  flushDeferredCommittedStrokeOverlayClear
 } from './canvas-overlay.js';
 
 function createMockLiveSurface({
@@ -321,5 +323,76 @@ describe('canvas-overlay unified #viewportLiveCanvas & dirty bbox clearing', () 
     disposeViewportLiveCanvas();
     assert.equal(prewarmViewportLiveCanvas(), true);
     assert.equal(surface.ctx.clearCalls.length, 2);
+  });
+
+  it('defers opaque stroke overlay clear to next rAF and flushes synchronously on demand', () => {
+    const surface = createMockLiveSurface({
+      vpRect: { left: 0, top: 0, right: 1000, bottom: 800, width: 1000, height: 800 },
+      backingDpr: 2
+    });
+    setTestViewportLiveSurface(surface);
+
+    const origRaf = globalThis.requestAnimationFrame;
+    const origCancel = globalThis.cancelAnimationFrame;
+    const queued = [];
+    const cancelled = [];
+    globalThis.requestAnimationFrame = (fn) => {
+      queued.push(fn);
+      return queued.length;
+    };
+    globalThis.cancelAnimationFrame = (id) => {
+      cancelled.push(id);
+    };
+
+    try {
+      const pageData = {
+        _testPageRect: {
+          left: 50,
+          top: 20,
+          width: PAGE_WIDTH,
+          height: PAGE_HEIGHT
+        }
+      };
+      const stroke = {
+        tool: 'pen',
+        size: 3,
+        points: [
+          { x: 200, y: 200, pressure: 0.5 },
+          { x: 250, y: 220, pressure: 0.6 }
+        ]
+      };
+      trackOverlayDirtyPoints(stroke, stroke.points);
+      markOverlayDirty(pageData);
+
+      assert.equal(scheduleDeferredCommittedStrokeOverlayClear(pageData, stroke), true);
+      assert.equal(surface.ctx.clearCalls.length, 0);
+      assert.equal(queued.length, 1);
+
+      // Flush synchronously (e.g. next stroke touchdown before next rAF)
+      assert.equal(flushDeferredCommittedStrokeOverlayClear(), true);
+      assert.equal(surface.ctx.clearCalls.length, 1);
+      assert.deepEqual(cancelled, [1]);
+      assert.equal(pageData._overlayDirty, false);
+
+      // Late rAF callback is safely ignored
+      queued[0]();
+      assert.equal(surface.ctx.clearCalls.length, 1);
+
+      // Executing via rAF clears on next frame
+      const stroke2 = {
+        tool: 'pen',
+        size: 3,
+        points: [{ x: 300, y: 240, pressure: 0.5 }]
+      };
+      trackOverlayDirtyPoints(stroke2, stroke2.points);
+      markOverlayDirty(pageData);
+      scheduleDeferredCommittedStrokeOverlayClear(pageData, stroke2);
+      queued[1]();
+      assert.equal(surface.ctx.clearCalls.length, 2);
+      assert.equal(pageData._overlayDirty, false);
+    } finally {
+      globalThis.requestAnimationFrame = origRaf;
+      globalThis.cancelAnimationFrame = origCancel;
+    }
   });
 });

@@ -37,6 +37,7 @@ let _cachedStyleOpacity = null;
 let _cachedStyleBlendMode = null;
 let _cachedPageEl = null;
 let _cachedPageRect = null;
+let _pendingDeferredClear = null;
 
 function _invalidateOverlayLayoutCache() {
   _cachedVpRect = null;
@@ -165,7 +166,9 @@ export function getViewportLiveSurface({ createIfNeeded = true } = {}) {
       _cachedVpRect.height !== vpRect.height ||
       !_cachedCtx) {
     const isIOS = family === 'ios';
-    const tierCfg = getTierPipelineConfig({ perfTier, deviceDpr, isIOS });
+    const isAndroid = family === 'android';
+    const isPhone = state.platform?.viewportClass === 'phone';
+    const tierCfg = getTierPipelineConfig({ perfTier, deviceDpr, isIOS, isAndroid, isPhone });
     backingDpr = computeViewportBackingDpr({
       deviceDpr,
       perfTier,
@@ -227,6 +230,7 @@ export function prewarmViewportLiveCanvas() {
 }
 
 export function disposeViewportLiveCanvas() {
+  _cancelPendingDeferredClear();
   if (_testLiveSurface) {
     _cachedPrewarmedCanvas = null;
     return;
@@ -476,9 +480,41 @@ export function clearActiveOverlayDirtyRect(pageData, stroke, { resetStyles = fa
   }
 }
 
-export function clearCommittedStrokeOverlay(pageData, stroke, extraStrokes = null) {
-  if (!pageData) return;
+function _cancelPendingDeferredClear() {
+  if (!_pendingDeferredClear) return;
+  const pending = _pendingDeferredClear;
+  _pendingDeferredClear = null;
+  if (pending.rafId !== null && typeof cancelAnimationFrame === 'function') {
+    try { cancelAnimationFrame(pending.rafId); } catch {}
+  }
+}
 
+function _executeDeferredClearEntry(pending) {
+  if (!pending) return;
+  const { pageData, dirtyBBox } = pending;
+  const skipStyleReset = Boolean(state.isDrawing || state.pendingShape || (state.selectedStrokes && state.selectedStrokes.length > 0));
+  if (dirtyBBox) {
+    clearOverlayBBox(pageData, dirtyBBox, { resetStyles: !skipStyleReset });
+    if (pageData) pageData._overlayDirty = false;
+  } else if (!skipStyleReset) {
+    clearOverlay(pageData);
+  } else if (pageData) {
+    pageData._overlayDirty = false;
+  }
+}
+
+export function flushDeferredCommittedStrokeOverlayClear() {
+  if (!_pendingDeferredClear) return false;
+  const pending = _pendingDeferredClear;
+  _pendingDeferredClear = null;
+  if (pending.rafId !== null && typeof cancelAnimationFrame === 'function') {
+    try { cancelAnimationFrame(pending.rafId); } catch {}
+  }
+  _executeDeferredClearEntry(pending);
+  return true;
+}
+
+function _computeCommittedOverlayDirtyBBox(stroke, extraStrokes = null) {
   let dirtyBBox = stroke?._overlayDirtyBBox
     ? { ...stroke._overlayDirtyBBox }
     : null;
@@ -504,7 +540,36 @@ export function clearCommittedStrokeOverlay(pageData, stroke, extraStrokes = nul
       mergeStrokeRaw(extraStrokes[i]);
     }
   }
+  return dirtyBBox;
+}
 
+export function scheduleDeferredCommittedStrokeOverlayClear(pageData, stroke, extraStrokes = null) {
+  if (!pageData) return false;
+  flushDeferredCommittedStrokeOverlayClear();
+  const dirtyBBox = _computeCommittedOverlayDirtyBBox(stroke, extraStrokes);
+  if (stroke) {
+    setNonEnumerable(stroke, '_overlayDirtyBBox', null);
+  }
+  if (typeof requestAnimationFrame !== 'function') {
+    _executeDeferredClearEntry({ pageData, dirtyBBox });
+    return true;
+  }
+  const entry = { pageData, dirtyBBox, rafId: null };
+  _pendingDeferredClear = entry;
+  entry.rafId = requestAnimationFrame(() => {
+    if (_pendingDeferredClear !== entry) return;
+    _pendingDeferredClear = null;
+    entry.rafId = null;
+    _executeDeferredClearEntry(entry);
+  });
+  return true;
+}
+
+export function clearCommittedStrokeOverlay(pageData, stroke, extraStrokes = null) {
+  if (!pageData) return;
+  flushDeferredCommittedStrokeOverlayClear();
+
+  const dirtyBBox = _computeCommittedOverlayDirtyBBox(stroke, extraStrokes);
   if (dirtyBBox) {
     clearOverlayBBox(pageData, dirtyBBox, { resetStyles: true });
   } else {
@@ -518,6 +583,7 @@ export function clearCommittedStrokeOverlay(pageData, stroke, extraStrokes = nul
 }
 
 export function clearOverlay(pageData = null) {
+  _cancelPendingDeferredClear();
   const surface = getViewportLiveSurface({ createIfNeeded: false });
   if (surface && surface.ctx && surface.canvas) {
     const { ctx, canvas } = surface;
