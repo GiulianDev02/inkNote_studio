@@ -2,15 +2,24 @@
 // NON modificare manualmente: viene rigenerato ad ogni `npm run build`.
 
 export const RELEASE_INFO = Object.freeze({
-  "version": "0.8.5",
-  "builtAt": "2026-12-19T01:08:39.822Z",
+  "version": "0.8.6",
+  "builtAt": "2026-12-19T01:19:04.007Z",
   "date": "2026-12-18",
   "currentNotes": [
-    "**Anti-tremolio più efficace anche ai valori bassi su Surface Go e schermi a 60 Hz**: il cursore del filtro base anti-tremolio ora si adatta automaticamente alla frequenza reale della penna, rendendo subito più sensibile e utile la prima metà del cursore sui dispositivi a 60 Hz senza cambiare la risposta su iPad Pro e schermi ad alta frequenza né lo spegnimento completo allo 0%."
+    "**Raccolta del tratto più pulita su tutti i dispositivi**: sistemato l'ordinamento dei campioni privi di orario, evitato che i movimenti di stacco della Apple Pencil vengano letti come tocco reale e aggiornata la pressione valida solo sui punti effettivamente accettati.",
+    "**Nuova opzione di test A/B «Trapezi + cerchi in tracciato unico»**: nelle Impostazioni (sezione visualizzazione grafica) è ora possibile confrontare direttamente il nastro chiuso attuale con il riempimento unico a trapezi e dischi su penna e stilografica, senza nodi né occhielli."
   ],
-  "notesSourceVersion": "0.8.5",
+  "notesSourceVersion": "0.8.6",
   "hasExactChangelog": true,
   "releases": [
+    {
+      "version": "0.8.6",
+      "date": "2026-12-18",
+      "items": [
+        "**Raccolta del tratto più pulita su tutti i dispositivi**: sistemato l'ordinamento dei campioni privi di orario, evitato che i movimenti di stacco della Apple Pencil vengano letti come tocco reale e aggiornata la pressione valida solo sui punti effettivamente accettati.",
+        "**Nuova opzione di test A/B «Trapezi + cerchi in tracciato unico»**: nelle Impostazioni (sezione visualizzazione grafica) è ora possibile confrontare direttamente il nastro chiuso attuale con il riempimento unico a trapezi e dischi su penna e stilografica, senza nodi né occhielli."
+      ]
+    },
     {
       "version": "0.8.5",
       "date": "2026-12-18",

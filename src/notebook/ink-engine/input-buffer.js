@@ -71,8 +71,8 @@ export function capturePointerEventBatchToBuffer(e, canvas, {
       continue;
     }
     const pt = useScreen
-      ? getScreenCanvasCoords(subEv, canvas, fallbackType, pressureCtx)
-      : getCanvasCoords(subEv, canvas, fallbackType, pressureCtx);
+      ? getScreenCanvasCoords(subEv, canvas, fallbackType, pressureCtx, false)
+      : getCanvasCoords(subEv, canvas, fallbackType, pressureCtx, false);
     if (timestamps[i] > 0) {
       pt.timeStamp = timestamps[i];
     }

@@ -126,7 +126,7 @@ function _getSharedPressureCtx() {
   });
 }
 
-function _fillPointerCoords(e, canvas, fallbackPointerType, pressureCtx, coordSpace) {
+function _fillPointerCoords(e, canvas, fallbackPointerType, pressureCtx, coordSpace, updateLastValidPenPressure = true) {
   const rect = getCanvasRect(canvas);
 
   let p;
@@ -165,7 +165,7 @@ function _fillPointerCoords(e, canvas, fallbackPointerType, pressureCtx, coordSp
       state.isDrawing ? _lastValidPenPressure : 0
     );
     p._pressureFallback = isFallback;
-    if (state.isDrawing && !isFallback) {
+    if (updateLastValidPenPressure && state.isDrawing && !isFallback) {
       _lastValidPenPressure = norm;
     }
     p.pressure = norm;
@@ -193,12 +193,12 @@ function _fillPointerCoords(e, canvas, fallbackPointerType, pressureCtx, coordSp
   return p;
 }
 
-export function getCanvasCoords(e, canvas, fallbackPointerType = null, pressureCtx = null) {
-  return _fillPointerCoords(e, canvas, fallbackPointerType, pressureCtx, 'page');
+export function getCanvasCoords(e, canvas, fallbackPointerType = null, pressureCtx = null, updateLastValidPenPressure = true) {
+  return _fillPointerCoords(e, canvas, fallbackPointerType, pressureCtx, 'page', updateLastValidPenPressure);
 }
 
-export function getScreenCanvasCoords(e, canvas, fallbackPointerType = null, pressureCtx = null) {
-  return _fillPointerCoords(e, canvas, fallbackPointerType, pressureCtx, 'screen');
+export function getScreenCanvasCoords(e, canvas, fallbackPointerType = null, pressureCtx = null, updateLastValidPenPressure = true) {
+  return _fillPointerCoords(e, canvas, fallbackPointerType, pressureCtx, 'screen', updateLastValidPenPressure);
 }
 
 export function screenPointToPage(pt, rect = null, dst = null) {

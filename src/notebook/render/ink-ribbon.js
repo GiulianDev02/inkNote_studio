@@ -1664,6 +1664,200 @@ export function fillContinuousBatchRibbon(targetCtx, pts, firstSegEnd, n, widthS
 }
 
 /**
+ * Emette un unico `beginPath()` + `fill()` ('nonzero') con quadrilateri rastremati
+ * e dischi di giunzione aventi lo stesso verso di avvolgimento orario (Y-down).
+ * Impossibile formare nodi, occhielli o fori di cancellazione anche su micro-backtrack
+ * o linee rette rumorose, evitando sanitizzazione, smoothing tangenti e loop trimming.
+ */
+function _fillSpineWithQuadsAndCircles(targetCtx, m, minRenderWidth = 0.22) {
+  if (!targetCtx || m <= 0) return;
+  const minR = Math.max(0.10, minRenderWidth * 0.5);
+
+  if (m === 1) {
+    const cr = Math.max(_spineR[0], Math.max(minR, 0.45));
+    targetCtx.beginPath();
+    targetCtx.moveTo(_spineX[0] + cr, _spineY[0]);
+    targetCtx.arc(_spineX[0], _spineY[0], cr, 0, Math.PI * 2, false);
+    targetCtx.fill();
+    return;
+  }
+
+  targetCtx.beginPath();
+  for (let i = 0; i < m; i++) {
+    const cx = _spineX[i];
+    const cy = _spineY[i];
+    const cr = Math.max(minR, _spineR[i]);
+    targetCtx.moveTo(cx + cr, cy);
+    targetCtx.arc(cx, cy, cr, 0, Math.PI * 2, false);
+  }
+  for (let i = 0; i < m - 1; i++) {
+    const x0 = _spineX[i];
+    const y0 = _spineY[i];
+    const r0 = Math.max(minR, _spineR[i]);
+    const x1 = _spineX[i + 1];
+    const y1 = _spineY[i + 1];
+    const r1 = Math.max(minR, _spineR[i + 1]);
+    const dx = x1 - x0;
+    const dy = y1 - y0;
+    const len = fastHypot(dx, dy);
+    if (len < 0.01) continue;
+    // Se un cerchio contiene già interamente l'altro, il quadrilatero è ridondante
+    if (Math.abs(r1 - r0) >= len) continue;
+    const nx = -dy / len;
+    const ny = dx / len;
+    // Ordine (+n0 -> -n0 -> -n1 -> +n1): avvolgimento positivo in Y-down, identico a arc(..., false)
+    targetCtx.moveTo(x0 + nx * r0, y0 + ny * r0);
+    targetCtx.lineTo(x0 - nx * r0, y0 - ny * r0);
+    targetCtx.lineTo(x1 - nx * r1, y1 - ny * r1);
+    targetCtx.lineTo(x1 + nx * r1, y1 + ny * r1);
+    targetCtx.closePath();
+  }
+  targetCtx.fill();
+}
+
+export function buildQuadCircleInkRibbonGeometry(renderPts, widths, smoothness, platform, minRenderWidth = 0.22, capsOverride = null, opts = null) {
+  const prep = _populateContinuousSpineBuffers(renderPts, widths, smoothness, platform, minRenderWidth, capsOverride, opts);
+  if (!prep) return { circles: [], quads: [] };
+
+  const minR = Math.max(0.10, minRenderWidth * 0.5);
+  const m = _spineLen;
+  if (m < 2) {
+    const cx = m > 0 ? _spineX[0] : prep.fallbackX;
+    const cy = m > 0 ? _spineY[0] : prep.fallbackY;
+    const cr = Math.max(m > 0 ? _spineR[0] : prep.fallbackR, Math.max(minR, 0.45));
+    return { circles: [{ x: cx, y: cy, r: cr }], quads: [] };
+  }
+
+  const circles = new Array(m);
+  for (let i = 0; i < m; i++) {
+    circles[i] = { x: _spineX[i], y: _spineY[i], r: Math.max(minR, _spineR[i]) };
+  }
+  const quads = [];
+  for (let i = 0; i < m - 1; i++) {
+    const c0 = circles[i];
+    const c1 = circles[i + 1];
+    const dx = c1.x - c0.x;
+    const dy = c1.y - c0.y;
+    const len = fastHypot(dx, dy);
+    if (len < 0.01 || Math.abs(c1.r - c0.r) >= len) continue;
+    const nx = -dy / len;
+    const ny = dx / len;
+    quads.push([
+      { x: c0.x + nx * c0.r, y: c0.y + ny * c0.r },
+      { x: c0.x - nx * c0.r, y: c0.y - ny * c0.r },
+      { x: c1.x - nx * c1.r, y: c1.y - ny * c1.r },
+      { x: c1.x + nx * c1.r, y: c1.y + ny * c1.r }
+    ]);
+  }
+  return { circles, quads };
+}
+
+export function fillQuadCircleInkRibbon(targetCtx, renderPts, widths, smoothness, platform, minRenderWidth = 0.22, capsOverride = null, opts = null) {
+  const prep = _populateContinuousSpineBuffers(renderPts, widths, smoothness, platform, minRenderWidth, capsOverride, opts);
+  if (!prep) return;
+  const m = _spineLen;
+  if (m < 2) {
+    const cx = m > 0 ? _spineX[0] : prep.fallbackX;
+    const cy = m > 0 ? _spineY[0] : prep.fallbackY;
+    const cr = Math.max(m > 0 ? _spineR[0] : prep.fallbackR, 0.45);
+    targetCtx.beginPath();
+    targetCtx.moveTo(cx + cr, cy);
+    targetCtx.arc(cx, cy, cr, 0, Math.PI * 2, false);
+    targetCtx.fill();
+    return;
+  }
+  _fillSpineWithQuadsAndCircles(targetCtx, m, minRenderWidth);
+}
+
+export function fillQuadCircleBatchRibbon(targetCtx, pts, firstSegEnd, n, widthSource, minRenderWidth = 0.22, opts = null) {
+  if (!targetCtx || !pts || firstSegEnd >= n) return;
+  const startIdx = Math.max(firstSegEnd - 1, 0);
+  const minR = Math.max(0.10, minRenderWidth * 0.5);
+  const isFn = typeof widthSource === 'function';
+  _spineLen = 0;
+
+  const platform = (opts && opts.platform) || 'desktop';
+  const cs = (opts && Number.isFinite(opts.captureScale) && opts.captureScale > 0) ? opts.captureScale : 1.0;
+  const relPhys = resolveRelativePhysicalDensity(
+    platform,
+    opts && opts.physicalDensityRatio != null ? opts.physicalDensityRatio : null
+  );
+  const disableVisualFilters = Boolean(opts && opts.disableVisualFilters);
+  const isLinearMode = disableVisualFilters ||
+    (opts && (opts.enableSplineCurves === false || opts.curveInterpolation === 'linear'));
+  const spineMinDist = disableVisualFilters ? 0 : (0.40 * relPhys / (cs > 1.0 ? cs : 1.0));
+  const spineMinDistSq = spineMinDist * spineMinDist;
+  const batchCaps = (opts && opts.caps) || getPenCapabilities();
+  const smoothness = (opts && Number.isFinite(opts.smoothness)) ? opts.smoothness : 0;
+  const useSpline = !isLinearMode && !(opts && opts.disableZeroSparseCurve);
+
+  if (useSpline) {
+    const wStart = isFn ? widthSource(startIdx) : widthSource[startIdx];
+    _pushSpineNode(pts[startIdx].x, pts[startIdx].y, Math.max(minR, wStart * 0.5), spineMinDistSq);
+    for (let i = startIdx + 1; i < n; i++) {
+      const p0 = pts[i >= 2 ? i - 2 : 0];
+      const p1 = pts[i - 1];
+      const p2 = pts[i];
+      const p3 = pts[i + 1 < n ? i + 1 : n - 1];
+      const w1 = isFn ? widthSource(i - 1) : widthSource[i - 1];
+      const w2 = isFn ? widthSource(i) : widthSource[i];
+      const segLen = fastHypot(p2.x - p1.x, p2.y - p1.y);
+      const steps = computePlatformSegmentSteps(segLen, smoothness, platform, batchCaps, opts);
+      if (steps === 1) {
+        _pushSpineNode(p2.x, p2.y, Math.max(minR, w2 * 0.5), spineMinDistSq);
+        continue;
+      }
+      const segOpts = (i === startIdx + 1 && startIdx > 0 && opts && opts.curveInterpolation === 'quadratic')
+        ? { ...opts, platform, quadStartAtVertex: true }
+        : (opts && opts.platform ? opts : { ...(opts || {}), platform });
+      prepareSegmentCurve(_ribbonSegCurve, p0, p1, p2, p3, segLen, smoothness, segOpts);
+      for (let s = 0; s < steps; s++) {
+        const t1 = (s + 1) / steps;
+        const wb = w1 + (w2 - w1) * t1;
+        evalSegmentCurveInto(_ribbonPtB, p1, p2, _ribbonSegCurve, t1);
+        _pushSpineNode(_ribbonPtB.x, _ribbonPtB.y, Math.max(minR, wb * 0.5), spineMinDistSq);
+      }
+    }
+  } else {
+    for (let i = startIdx; i < n; i++) {
+      const wVal = isFn ? widthSource(i) : widthSource[i];
+      _pushSpineNode(pts[i].x, pts[i].y, Math.max(minR, wVal * 0.5), spineMinDistSq);
+    }
+  }
+
+  const lastP = pts[n - 1];
+  const lastW = isFn ? widthSource(n - 1) : widthSource[n - 1];
+  const lastR = Math.max(minR, lastW * 0.5);
+  if (_spineLen >= 2) {
+    const tailIdx = _spineLen - 1;
+    if (!disableVisualFilters && fastHypot(lastP.x - _spineX[tailIdx], lastP.y - _spineY[tailIdx]) < spineMinDist) {
+      _spineX[tailIdx] = lastP.x;
+      _spineY[tailIdx] = lastP.y;
+      _spineR[tailIdx] = lastR;
+    } else if (_spineX[tailIdx] !== lastP.x || _spineY[tailIdx] !== lastP.y) {
+      if (_spineLen >= _spineCap) _growSpine(_spineLen + 1);
+      _spineX[_spineLen] = lastP.x;
+      _spineY[_spineLen] = lastP.y;
+      _spineR[_spineLen] = lastR;
+      _spineLen++;
+    }
+  }
+
+  if (_spineLen === 0) return;
+  if (_spineLen === 1) {
+    if (fastHypot(lastP.x - _spineX[0], lastP.y - _spineY[0]) >= 0.02) {
+      const cr = Math.max(lastR, 0.25);
+      targetCtx.beginPath();
+      targetCtx.moveTo(lastP.x + cr, lastP.y);
+      targetCtx.arc(lastP.x, lastP.y, cr, 0, Math.PI * 2, false);
+      targetCtx.fill();
+    }
+    return;
+  }
+  _fillSpineWithQuadsAndCircles(targetCtx, _spineLen, minRenderWidth);
+}
+
+/**
  * Disegna una passata a spessore costante lungo `pts[startIdx .. endIdx]`
  * con terminazioni arrotondate selettive (`roundStart`, `roundEnd`).
  */

@@ -33,6 +33,9 @@ export const DEFAULT_INK_PIPELINE_CONFIG = Object.freeze({
   enableZoomOutPostSmoothing: true,
   enablePostCompaction: true,
 
+  // Test A/B rendering: riempimento unico trapezi + cerchi invece del nastro chiuso
+  useQuadCircleFill: false,
+
   // Diagnostica A/B: disabilita tutti i filtri grafici mostrando i punti grezzi salvati
   disableVisualFilters: false
 });
@@ -55,6 +58,7 @@ export function normalizeInkPipelineConfig(raw) {
     enablePostSmoothing: src.enablePostSmoothing !== false,
     enableZoomOutPostSmoothing: src.enableZoomOutPostSmoothing !== false,
     enablePostCompaction: src.enablePostCompaction !== false,
+    useQuadCircleFill: src.useQuadCircleFill === true,
     disableVisualFilters: src.disableVisualFilters === true
   };
 }

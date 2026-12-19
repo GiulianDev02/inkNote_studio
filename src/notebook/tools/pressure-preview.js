@@ -26,6 +26,7 @@ import {
   createPressureSmoother
 } from './ink/pen-style.js';
 import { createStrokeStabilizer } from './filters/live-stabilizer.js';
+import { extractPointerEventsBatch } from './raw-pointer-helpers.js';
 
 const PRESSURE_KEYS = new Set([
   'pressureSensitivity',
@@ -128,8 +129,8 @@ function _onPressureTestMove(e) {
   if (!canvas) return;
   const rect = canvas.getBoundingClientRect();
   const params = getPressureParams();
-  const coalesced = typeof e.getCoalescedEvents === 'function' ? e.getCoalescedEvents() : null;
-  const events = (coalesced && coalesced.length > 0) ? coalesced : [e];
+  const events = extractPointerEventsBatch(e);
+  if (events.length === 0) return;
   let added = false;
 
   recordPenCapabilityEvent(e);

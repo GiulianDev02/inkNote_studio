@@ -25,7 +25,10 @@ import {
 } from './stroke-geometry.js';
 import {
   buildContinuousInkRibbonGeometry,
-  fillContinuousInkRibbon
+  fillContinuousInkRibbon,
+  buildQuadCircleInkRibbonGeometry,
+  fillQuadCircleInkRibbon,
+  fillQuadCircleBatchRibbon
 } from './ink-ribbon.js';
 
 describe('stroke-geometry: bbox cache & non-enumerability', () => {
@@ -817,5 +820,73 @@ describe('stroke-geometry: broad-phase polygon & selection bbox', () => {
     assert.equal(rawOpts.enableSplineCurves, false);
     assert.equal(rawOpts.curveInterpolation, 'linear');
     assert.equal(rawOpts.physicalDensityRatio, 1.4);
+  });
+
+  it('emits single-fill same-winding quads and joint circles in both full and live batch modes', () => {
+    const pts = [
+      { x: 10, y: 10 },
+      { x: 30, y: 10 },
+      { x: 24, y: 10 }, // straight-line backtrack simulating noisy iPadOS coalesced sample
+      { x: 55, y: 10 },
+      { x: 80, y: 26 }
+    ];
+    const widths = [3, 6, 4.5, 8, 2.5];
+    const geom = buildQuadCircleInkRibbonGeometry(pts, widths, 0, 'ios', 0.22, null, { enableSplineCurves: false });
+    assert.equal(geom.circles.length, pts.length);
+    assert.ok(geom.quads.length >= 1);
+
+    // Every quad must share positive signed area in Y-down coordinates to match arc(..., false)
+    for (const q of geom.quads) {
+      let signedArea2 = 0;
+      for (let i = 0; i < q.length; i++) {
+        const a = q[i];
+        const b = q[(i + 1) % q.length];
+        signedArea2 += a.x * b.y - b.x * a.y;
+      }
+      assert.ok(signedArea2 > 0, `expected positive Y-down winding matching arc(..., false), got ${signedArea2}`);
+    }
+
+    // Enclosed smaller circle skips redundant quad
+    const enclosed = buildQuadCircleInkRibbonGeometry(
+      [{ x: 10, y: 10 }, { x: 11, y: 10 }],
+      [20, 2],
+      0,
+      'desktop',
+      0.22,
+      null,
+      { enableSplineCurves: false }
+    );
+    assert.equal(enclosed.circles.length, 2);
+    assert.equal(enclosed.quads.length, 0);
+
+    // Both full and batch render emit exactly one beginPath() and one fill() with clockwise arcs
+    const makeCtx = () => {
+      const log = { begins: 0, fills: 0, arcs: 0, ccwArcs: 0, closes: 0 };
+      return {
+        log,
+        beginPath() { log.begins++; },
+        moveTo() {},
+        lineTo() {},
+        arc(_x, _y, _r, _s, _e, ccw) { log.arcs++; if (ccw) log.ccwArcs++; },
+        closePath() { log.closes++; },
+        fill() { log.fills++; }
+      };
+    };
+
+    const fullCtx = makeCtx();
+    fillQuadCircleInkRibbon(fullCtx, pts, widths, 0.35, 'ios', 0.22, null, { enableSplineCurves: true });
+    assert.equal(fullCtx.log.begins, 1);
+    assert.equal(fullCtx.log.fills, 1);
+    assert.ok(fullCtx.log.arcs >= pts.length);
+    assert.equal(fullCtx.log.ccwArcs, 0);
+    assert.ok(fullCtx.log.closes >= 1);
+
+    const batchCtx = makeCtx();
+    fillQuadCircleBatchRibbon(batchCtx, pts, 2, pts.length, widths, 0.22, { platform: 'ios', enableSplineCurves: true });
+    assert.equal(batchCtx.log.begins, 1);
+    assert.equal(batchCtx.log.fills, 1);
+    assert.ok(batchCtx.log.arcs >= 2);
+    assert.equal(batchCtx.log.ccwArcs, 0);
+    assert.ok(batchCtx.log.closes >= 1);
   });
 });

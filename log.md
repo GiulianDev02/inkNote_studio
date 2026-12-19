@@ -1,5 +1,9 @@
 # InkNote Studio — Changelog
 
+## v0.8.6 — 2026-12-18
+- **Raccolta del tratto più pulita su tutti i dispositivi**: sistemato l'ordinamento dei campioni privi di orario, evitato che i movimenti di stacco della Apple Pencil vengano letti come tocco reale e aggiornata la pressione valida solo sui punti effettivamente accettati.
+- **Nuova opzione di test A/B «Trapezi + cerchi in tracciato unico»**: nelle Impostazioni (sezione visualizzazione grafica) è ora possibile confrontare direttamente il nastro chiuso attuale con il riempimento unico a trapezi e dischi su penna e stilografica, senza nodi né occhielli.
+
 ## v0.8.5 — 2026-12-18
 - **Anti-tremolio più efficace anche ai valori bassi su Surface Go e schermi a 60 Hz**: il cursore del filtro base anti-tremolio ora si adatta automaticamente alla frequenza reale della penna, rendendo subito più sensibile e utile la prima metà del cursore sui dispositivi a 60 Hz senza cambiare la risposta su iPad Pro e schermi ad alta frequenza né lo spegnimento completo allo 0%.
 

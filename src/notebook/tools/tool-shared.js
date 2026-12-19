@@ -296,6 +296,7 @@ function _processPointerPoint(rawPoint, pageData, preloadedProfile = null, prelo
 
   if (rawPoint.pointerType === 'pen' && !rawPoint._pressureFallback) {
     stroke._hasSeenRealPressure = true;
+    seedLastValidPenPressure(rawPoint.pressure);
   }
 
   // iPadOS Apple Pencil a volte emette pressure=0 sul pointerdown iniziale prima

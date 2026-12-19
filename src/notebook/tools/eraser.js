@@ -23,6 +23,7 @@ import {
   resetPointPool
 } from './pointer-utils.js';
 import { replaceArrayInPlace } from './eraser-helpers.js';
+import { extractPointerEventsBatch } from './raw-pointer-helpers.js';
 import { cloneInkParams } from './ink/pen-style.js';
 import { distSqPointToSegment } from './shapes/arrow-recognition.js';
 
@@ -157,8 +158,8 @@ export function beginEraserStroke(point, pageData) {
 }
 
 export function moveEraserStroke(pageData, e) {
-  const coalesced = typeof e.getCoalescedEvents === 'function' ? e.getCoalescedEvents() : null;
-  const evs = (coalesced && coalesced.length > 0) ? coalesced : [e];
+  const evs = extractPointerEventsBatch(e);
+  if (evs.length === 0) return;
   resetPointPool();
   const surfaceEl = getPageSurfaceElement(pageData);
   if (!surfaceEl) return;

@@ -1269,7 +1269,8 @@ class ViewportCompositor {
           renderDpr: tileTargetDpr,
           skipPostSmooth: true,
           enableZoomOutPostSmoothing: renderContext.inkPipeline.enableZoomOutPostSmoothing !== false,
-          enableDiagonalWobbleFilter: renderContext.inkPipeline.enableDiagonalWobbleFilter !== false
+          enableDiagonalWobbleFilter: renderContext.inkPipeline.enableDiagonalWobbleFilter !== false,
+          useQuadCircleFill: Boolean(renderContext.inkPipeline.useQuadCircleFill)
         };
         for (let p = 0; p < pendingStrokes.length; p++) {
           const ps = pendingStrokes[p];
@@ -1629,7 +1630,8 @@ class ViewportCompositor {
         renderDpr: tileTargetDpr,
         skipPostSmooth: true,
         enableZoomOutPostSmoothing: renderContext.inkPipeline.enableZoomOutPostSmoothing !== false,
-        enableDiagonalWobbleFilter: renderContext.inkPipeline.enableDiagonalWobbleFilter !== false
+        enableDiagonalWobbleFilter: renderContext.inkPipeline.enableDiagonalWobbleFilter !== false,
+        useQuadCircleFill: Boolean(renderContext.inkPipeline.useQuadCircleFill)
       };
       for (let p = 0; p < pendingStrokes.length; p++) {
         const ps = pendingStrokes[p];

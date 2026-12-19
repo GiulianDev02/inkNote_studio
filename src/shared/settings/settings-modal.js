@@ -61,6 +61,7 @@ const PIPE_CHECK_FIELDS = Object.freeze([
   ['settingPipeZoomOutPostSmooth', 'enableZoomOutPostSmoothing'],
   ['settingPipePostSmooth', 'enablePostSmoothing'],
   ['settingPipePostCompaction', 'enablePostCompaction'],
+  ['settingPipeQuadCircleFill', 'useQuadCircleFill'],
   ['settingPipeDisableVisualFilters', 'disableVisualFilters']
 ]);
 

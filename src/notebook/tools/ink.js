@@ -103,6 +103,7 @@ import {
 } from './filters/live-stabilizer.js';
 import { getInkPipelineConfig } from './filters/pipeline-config.js';
 import { capturePointerEventBatchToBuffer } from '../ink-engine/input-buffer.js';
+import { resolveSubEventContactState } from './raw-pointer-helpers.js';
 import { copyRawAnchorPoint } from './filters/preprocess.js';
 import { createLiveFilter } from './filters/live-filter.js';
 import { consumeHoverPreContactTrail, clearHoverBuffer } from '../ink-engine/hover-buffer.js';
@@ -498,26 +499,12 @@ export function moveInkStroke(pageData, e) {
     stepDtMs: stepDtHint,
     filterEvent: shouldCheckSubEvent
       ? (subEv) => {
-          const ptrType = subEv.pointerType || fallbackType;
-          if (ptrType !== 'pen') return true;
-          const parentPressed = (typeof e.buttons === 'number' && (e.buttons & 1) !== 0) ||
-            (Number.isFinite(e.pressure) && e.pressure > 0);
-          const subButtons = subEv.buttons != null && subEv.buttons !== 0
-            ? subEv.buttons
-            : (parentPressed ? (e.buttons || 1) : (subEv.buttons ?? e.buttons));
-          const subPressure = (subEv.pressure != null && subEv.pressure > 0)
-            ? subEv.pressure
-            : (parentPressed && Number.isFinite(e.pressure) && e.pressure > 0 ? e.pressure : (subEv.pressure ?? e.pressure));
-          const subPointerId = subEv.pointerId != null ? subEv.pointerId : e.pointerId;
-          return !shouldCheckSubEvent(
-            {
-              pointerType: ptrType,
-              buttons: subButtons,
-              pressure: subPressure,
-              pointerId: subPointerId
-            },
-            state
-          );
+          const contact = resolveSubEventContactState(subEv, e, {
+            fallbackPointerType: fallbackType,
+            hasRealPressure: Boolean(stroke._hasSeenRealPressure)
+          });
+          if (contact.pointerType !== 'pen') return true;
+          return !shouldCheckSubEvent(contact, state);
         }
       : null,
     onPoint: (pt) => {

@@ -50,6 +50,8 @@ import {
   drawTaperedSegment,
   fillContinuousInkRibbon,
   fillContinuousBatchRibbon,
+  fillQuadCircleInkRibbon,
+  fillQuadCircleBatchRibbon,
   fillConstantWidthRibbonPass
 } from './ink-ribbon.js';
 import { computeCumulativeOverlapPasses } from './overlap-passes.js';
@@ -983,18 +985,34 @@ export function renderFullStroke(ctx, stroke, forceTargetDark, overrideColor = n
   }
 
   const unified = overrideColor != null || canUnifyFill(stroke.tool);
+  const useQuadCircleFill = opts?.useQuadCircleFill !== undefined
+    ? Boolean(opts.useQuadCircleFill)
+    : Boolean(pipeCfg.useQuadCircleFill);
   if (unified) {
     const _fillUnifiedPath = (targetCtx) => {
-      fillContinuousInkRibbon(
-        targetCtx,
-        renderPts,
-        widths,
-        smoothness,
-        platformFamily,
-        minRenderWidth,
-        renderCaps,
-        curveOpts
-      );
+      if (useQuadCircleFill && !disableVisualFilters) {
+        fillQuadCircleInkRibbon(
+          targetCtx,
+          renderPts,
+          widths,
+          smoothness,
+          platformFamily,
+          minRenderWidth,
+          renderCaps,
+          curveOpts
+        );
+      } else {
+        fillContinuousInkRibbon(
+          targetCtx,
+          renderPts,
+          widths,
+          smoothness,
+          platformFamily,
+          minRenderWidth,
+          renderCaps,
+          curveOpts
+        );
+      }
     };
 
     if (!overrideColor && !opaqueStroke && opacity < 0.999) {
@@ -1352,7 +1370,10 @@ export function drawIncrementalBatch(ctx, stroke, fromIdx, dpr = 1, offsetX = 0,
     batchWidths = styled;
   }
 
-  // Scrittura live: nastro continuo curvo (Catmull-Rom / Cardinal / Quadratica o lineare)
+  // Scrittura live: nastro continuo curvo oppure riempimento unico trapezi + cerchi (test A/B)
+  const useQuadCircleFill = opts?.useQuadCircleFill !== undefined
+    ? Boolean(opts.useQuadCircleFill)
+    : Boolean(pipeCfg.useQuadCircleFill);
   if (unified) {
     const batchCurveOpts = {
       smoothness,
@@ -1360,7 +1381,11 @@ export function drawIncrementalBatch(ctx, stroke, fromIdx, dpr = 1, offsetX = 0,
       caps: opts?.caps || getPenCapabilities(),
       ...baseCurveOpts
     };
-    fillContinuousBatchRibbon(ctx, displayPts, firstSegEnd, n, batchWidths, minRenderWidth, batchCurveOpts);
+    if (useQuadCircleFill && !disableVisualFilters) {
+      fillQuadCircleBatchRibbon(ctx, displayPts, firstSegEnd, n, batchWidths, minRenderWidth, batchCurveOpts);
+    } else {
+      fillContinuousBatchRibbon(ctx, displayPts, firstSegEnd, n, batchWidths, minRenderWidth, batchCurveOpts);
+    }
   } else {
     let w1 = Math.max(minRenderWidth, batchWidths[firstSegEnd - 1]);
     for (let i = firstSegEnd; i < n; i++) {

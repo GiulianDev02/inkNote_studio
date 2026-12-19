@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 
 import {
   extractPointerEventsBatch,
+  resolveSubEventContactState,
   resolveBatchEventTimestamps
 } from './raw-pointer-helpers.js';
 
@@ -103,5 +104,58 @@ describe('raw-pointer-helpers (coalesced pointermove extraction)', () => {
     const res = resolveBatchEventTimestamps(zeroBatch, null, { prevTimeStamp: 200, stepDtMs: 5 });
     assert.equal(res.length, 3);
     assert.ok(res[0] > 200 && res[1] > res[0] && res[2] > res[1]);
+  });
+
+  it('keeps missing or zero timestamps in relative position when sorting out-of-order coalesced events', () => {
+    const mixed = [
+      { id: 'a', timeStamp: 100 },
+      { id: 'b-missing', timeStamp: 0 },
+      { id: 'c', timeStamp: 108 },
+      { id: 'd', timeStamp: 104 }
+    ];
+    const sorted = extractPointerEventsBatch({ getCoalescedEvents: () => mixed });
+    assert.deepEqual(sorted.map((e) => e.id), ['a', 'b-missing', 'd', 'c']);
+    assert.deepEqual(mixed.map((e) => e.id), ['a', 'b-missing', 'c', 'd'], 'input remains unmutated');
+  });
+
+  it('rejects iPadOS lift-off hover sub-events while preserving Windows/Surface stale buttons with real pressure', () => {
+    const parent = { pointerType: 'pen', buttons: 1, pressure: 0.45, pointerId: 7 };
+
+    // Real lift-off hover after real pressure was already seen on the stroke
+    const liftHover = resolveSubEventContactState(
+      { pointerType: 'pen', buttons: 0, pressure: 0, pointerId: 7 },
+      parent,
+      { hasRealPressure: true }
+    );
+    assert.equal(liftHover.buttons, 0);
+    assert.equal(liftHover.pressure, 0);
+
+    // Pre-contact zero-pressure sample before any real pressure keeps zero fields
+    const preContact = resolveSubEventContactState(
+      { pointerType: 'pen', buttons: 0, pressure: 0 },
+      parent,
+      { hasRealPressure: false }
+    );
+    assert.equal(preContact.buttons, 0);
+    assert.equal(preContact.pressure, 0);
+    assert.equal(preContact.pointerId, 7);
+
+    // Windows/Surface stale buttons===0 while sub-event reports real pressure>0
+    const staleBtn = resolveSubEventContactState(
+      { pointerType: 'pen', buttons: 0, pressure: 0.32, pointerId: 7 },
+      parent,
+      { hasRealPressure: true }
+    );
+    assert.equal(staleBtn.buttons, 1);
+    assert.equal(staleBtn.pressure, 0.32);
+
+    // Explicitly missing fields inherit from pressed parent
+    const missingFields = resolveSubEventContactState(
+      { pointerType: 'pen' },
+      parent,
+      { hasRealPressure: true }
+    );
+    assert.equal(missingFields.buttons, 1);
+    assert.equal(missingFields.pressure, 0.45);
   });
 });
