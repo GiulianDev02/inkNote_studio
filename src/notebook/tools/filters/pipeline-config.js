@@ -63,10 +63,19 @@ export function normalizeInkPipelineConfig(raw) {
   };
 }
 
+let _cachedBaseRef = null;
+let _cachedNormalized = null;
+
 export function getInkPipelineConfig(override = null) {
   const base = state.settings?.inkPipeline || DEFAULT_INK_PIPELINE_CONFIG;
   if (!override || typeof override !== 'object') {
-    return normalizeInkPipelineConfig(base);
+    if (base === _cachedBaseRef && _cachedNormalized) {
+      return _cachedNormalized;
+    }
+    const normalized = Object.freeze(normalizeInkPipelineConfig(base));
+    _cachedBaseRef = base;
+    _cachedNormalized = normalized;
+    return normalized;
   }
   return normalizeInkPipelineConfig({ ...base, ...override });
 }

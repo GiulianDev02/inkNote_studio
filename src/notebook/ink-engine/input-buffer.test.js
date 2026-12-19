@@ -49,4 +49,41 @@ describe('ink-engine/input-buffer: Stage 1 coalesced capture & filterEvent guard
     assert.equal(batch[1].x, 104);
     assert.equal(batch[2].x, 109);
   });
+
+  it('skips already-processed raw pointer samples when minExclusiveTs is provided', () => {
+    takePendingBatch();
+    invalidateStrokeRect();
+    const mockCanvas = {
+      getBoundingClientRect: () => ({ left: 0, top: 0, width: PAGE_WIDTH, height: PAGE_HEIGHT })
+    };
+
+    const coalesced = [
+      { pointerType: 'pen', clientX: 50, clientY: 50, pressure: 0.4, buttons: 1, timeStamp: 200 },
+      { pointerType: 'pen', clientX: 55, clientY: 52, pressure: 0.45, buttons: 1, timeStamp: 204 },
+      { pointerType: 'pen', clientX: 60, clientY: 54, pressure: 0.5, buttons: 1, timeStamp: 208 }
+    ];
+    const parentEvent = {
+      pointerType: 'pen',
+      clientX: 60,
+      clientY: 54,
+      pressure: 0.5,
+      buttons: 1,
+      timeStamp: 208,
+      getCoalescedEvents: () => coalesced
+    };
+
+    const queued = capturePointerEventBatchToBuffer(parentEvent, mockCanvas, {
+      fallbackPointerType: 'pen',
+      prevTimeStamp: 204,
+      minExclusiveTs: 204
+    });
+
+    const batch = takePendingBatch();
+    invalidateStrokeRect();
+
+    assert.equal(queued, 1);
+    assert.equal(batch.length, 1);
+    assert.equal(batch[0].x, 60);
+    assert.equal(batch[0].timeStamp, 208);
+  });
 });

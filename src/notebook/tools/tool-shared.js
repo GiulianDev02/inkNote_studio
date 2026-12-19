@@ -160,6 +160,66 @@ const _ingestOptsScratch = {
   diagonalWobbleStrength: 65,
   pipelineConfig: null
 };
+const _overlayStyleScratch = { opacity: 1, blendMode: '' };
+const _dirtyTrackOptsScratch = { fromIdx: 0 };
+const _batchDrawOptsScratch = {
+  preserveTransform: true,
+  liveSegment: true,
+  rollingTailRedraw: false,
+  clipRect: null
+};
+const _txOptsScratch = { clipPixelRect: null };
+const _liveSyncOptsScratch = {
+  tool: 'pen',
+  style: 'solid',
+  isShape: false,
+  smoothness: 0,
+  captureScale: 1,
+  platformFamily: 'desktop',
+  physicalDensityRatio: null,
+  enableZoomOutPostSmoothing: true,
+  forceRebuild: false
+};
+const _rollingPlanScratch = { mode: 'incremental', fromIdx: 0, dirtyBBox: null, clipRanges: null };
+const _rollingDirtyBBoxScratch = { minX: 0, maxX: 0, minY: 0, maxY: 0 };
+const _rollingClipRangesScratch = [];
+const _rollingPlanOptsScratch = {
+  displayPts: null,
+  drawnIdx: 0,
+  maxRebasePts: 12,
+  maxLoopRedrawPoints: 220,
+  pad: 24,
+  prevRawTip: null,
+  out: _rollingPlanScratch,
+  dirtyBBoxOut: _rollingDirtyBBoxScratch,
+  clipRangesOut: _rollingClipRangesScratch
+};
+const _rafPredOptsScratch = {
+  profile: null,
+  caps: null,
+  pressureCtx: null,
+  scale: 1,
+  hoverTrail: null,
+  bridgeCoordSpace: 'page',
+  rawRing: null,
+  eventTimeStamp: 0,
+  nowTs: null
+};
+const _emptyArrScratch = [];
+const _delegatedOptsScratch = {
+  enabled: true,
+  tool: 'pen',
+  color: '#000000',
+  strokeWidth: 3,
+  widthScale: null,
+  lastPointWidth: null,
+  isDarkMode: false,
+  paperColor: null,
+  scale: 1.0,
+  scribbleMode: false,
+  hasPendingShape: false,
+  presentationArea: null
+};
 
 function _ensureStrokeLivePipeline(stroke, rawPoint, preloadedProfile = null, preloadedCaps = null, rect = null) {
   const coordSpace = stroke._coordSpace === 'screen' ? 'screen' : 'page';
@@ -403,7 +463,7 @@ function _runPostBatchChecks(pageData) {
   }
 }
 
-function _renderBatchTarget(pageData, drawnIdx, { clipPixelRect = null, dirtyFromIdx = null, clipRect = null, rollingTailRedraw = false } = {}) {
+function _renderBatchTarget(pageData, drawnIdx, { clipPixelRect = null, dirtyFromIdx = null, clipRect = null, rollingTailRedraw = false, clipRanges = null } = {}) {
   if (!state.currentStroke || !pageData) return;
 
   const stroke = state.currentStroke;
@@ -411,28 +471,37 @@ function _renderBatchTarget(pageData, drawnIdx, { clipPixelRect = null, dirtyFro
   const isCumulHl = stroke.tool === 'highlighter' && !!stroke.cumulativeOverlap;
   const inkDark = isPaperDark(state.isDarkMode, state.paperColor);
 
-  const tx = beginViewportLivePageTransform(pageData, { clipPixelRect });
+  _txOptsScratch.clipPixelRect = clipPixelRect;
+  const tx = beginViewportLivePageTransform(pageData, _txOptsScratch);
   if (!tx || !tx.ctx) return;
 
   try {
-    applyLiveOverlayStrokeStyles({
-      opacity: (!isCumulHl && opacity < 1.0) ? opacity : 1,
-      blendMode: stroke.tool === 'highlighter'
-        ? (inkDark ? 'screen' : 'multiply')
-        : ''
-    });
+    _overlayStyleScratch.opacity = (!isCumulHl && opacity < 1.0) ? opacity : 1;
+    _overlayStyleScratch.blendMode = stroke.tool === 'highlighter'
+      ? (inkDark ? 'screen' : 'multiply')
+      : '';
+    applyLiveOverlayStrokeStyles(_overlayStyleScratch);
 
     markOverlayDirty(pageData);
     const dirtyStart = dirtyFromIdx != null ? dirtyFromIdx : drawnIdx;
-    trackOverlayDirtyPoints(stroke, stroke.points, {
-      fromIdx: Math.max(0, dirtyStart - 1)
-    });
-    drawIncrementalBatch(tx.ctx, stroke, drawnIdx, tx.effectiveDpr || 1, 0, 0, {
-      preserveTransform: true,
-      liveSegment: true,
-      rollingTailRedraw,
-      clipRect
-    });
+    _dirtyTrackOptsScratch.fromIdx = Math.max(0, dirtyStart - 1);
+    trackOverlayDirtyPoints(stroke, stroke.points, _dirtyTrackOptsScratch);
+    _batchDrawOptsScratch.preserveTransform = true;
+    _batchDrawOptsScratch.liveSegment = true;
+    _batchDrawOptsScratch.rollingTailRedraw = rollingTailRedraw;
+    _batchDrawOptsScratch.clipRect = clipRect;
+    const effDpr = tx.effectiveDpr || 1;
+    if (Array.isArray(clipRanges) && clipRanges.length > 0) {
+      for (let i = 0; i < clipRanges.length; i++) {
+        const range = clipRanges[i];
+        _batchDrawOptsScratch.endIdx = range.toIdx;
+        drawIncrementalBatch(tx.ctx, stroke, range.fromIdx, effDpr, 0, 0, _batchDrawOptsScratch);
+      }
+      _batchDrawOptsScratch.endIdx = null;
+    } else {
+      _batchDrawOptsScratch.endIdx = null;
+      drawIncrementalBatch(tx.ctx, stroke, drawnIdx, effDpr, 0, 0, _batchDrawOptsScratch);
+    }
     stroke._drawnIdx = stroke.points.length;
   } finally {
     endViewportLivePageTransform(tx);
@@ -458,17 +527,16 @@ function _flushOverlayForActiveStroke(pageData, drawnIdx) {
     const profile = stroke._deviceProfile || getDeviceProfile(state.platform?.family);
     let displayPts = stroke.points;
     if (isSolidRollingTool && !pipeCfg.disableVisualFilters) {
-      displayPts = syncLiveOverlayStrokeDisplayPoints(stroke, {
-        tool: stroke.tool,
-        style: stroke.style || 'solid',
-        isShape: false,
-        smoothness: getStrokeSmoothness(stroke),
-        captureScale: (Number.isFinite(stroke.captureScale) && stroke.captureScale > 0) ? stroke.captureScale : 1.0,
-        platformFamily: profile.family,
-        physicalDensityRatio: state.platform?.physicalDensityRatio ?? null,
-        enableZoomOutPostSmoothing: pipeCfg.enableZoomOutPostSmoothing !== false,
-        forceRebuild: needsFullRebaseFlag
-      });
+      _liveSyncOptsScratch.tool = stroke.tool;
+      _liveSyncOptsScratch.style = stroke.style || 'solid';
+      _liveSyncOptsScratch.isShape = false;
+      _liveSyncOptsScratch.smoothness = getStrokeSmoothness(stroke);
+      _liveSyncOptsScratch.captureScale = (Number.isFinite(stroke.captureScale) && stroke.captureScale > 0) ? stroke.captureScale : 1.0;
+      _liveSyncOptsScratch.platformFamily = profile.family;
+      _liveSyncOptsScratch.physicalDensityRatio = state.platform?.physicalDensityRatio ?? null;
+      _liveSyncOptsScratch.enableZoomOutPostSmoothing = pipeCfg.enableZoomOutPostSmoothing !== false;
+      _liveSyncOptsScratch.forceRebuild = needsFullRebaseFlag;
+      displayPts = syncLiveOverlayStrokeDisplayPoints(stroke, _liveSyncOptsScratch);
     }
 
     const canLiveSplineRebase = drawnIdx > 0 &&
@@ -491,14 +559,13 @@ function _flushOverlayForActiveStroke(pageData, drawnIdx) {
       const maxLoopRedrawPoints = stroke.tool === 'pencil'
         ? Math.min(baseMaxLoopPts, 160)
         : baseMaxLoopPts;
-      const plan = planRollingLiveTailRedraw({
-        displayPts,
-        drawnIdx,
-        maxRebasePts,
-        maxLoopRedrawPoints,
-        pad: computeCompactOverlayStrokeDirtyPad(stroke),
-        prevRawTip: stroke.points[drawnIdx - 1] || null
-      });
+      _rollingPlanOptsScratch.displayPts = displayPts;
+      _rollingPlanOptsScratch.drawnIdx = drawnIdx;
+      _rollingPlanOptsScratch.maxRebasePts = maxRebasePts;
+      _rollingPlanOptsScratch.maxLoopRedrawPoints = maxLoopRedrawPoints;
+      _rollingPlanOptsScratch.pad = computeCompactOverlayStrokeDirtyPad(stroke);
+      _rollingPlanOptsScratch.prevRawTip = stroke.points[drawnIdx - 1] || null;
+      const plan = planRollingLiveTailRedraw(_rollingPlanOptsScratch);
       if ((plan.mode === 'tail-clip-slice' || plan.mode === 'tail-clip-full') && plan.dirtyBBox) {
         const clipPixelRect = clearOverlayBBox(pageData, plan.dirtyBBox, { resetStyles: false });
         if (clipPixelRect) {
@@ -506,7 +573,8 @@ function _flushOverlayForActiveStroke(pageData, drawnIdx) {
             clipPixelRect,
             dirtyFromIdx: drawnIdx,
             clipRect: plan.dirtyBBox,
-            rollingTailRedraw: true
+            rollingTailRedraw: true,
+            clipRanges: plan.mode === 'tail-clip-full' ? plan.clipRanges : null
           });
           return;
         }
@@ -602,39 +670,47 @@ function _onRafFlushBatch(pageData, batch) {
   if (!state.currentStroke || !state.isDrawing) return;
   if (state.pendingShape) return;
   cancelPredictionIdleClear();
-  clearPredictions(pageData);
   _processFlushedBatch(pageData, batch);
 
   const stroke = state.currentStroke;
   const presentationArea = getPageSurfaceElement(pageData);
-  if (stroke &&
-      stroke._lastRawPointerEvent &&
-      state.settings?.delegatedInk === true &&
-      isDelegatedInkReady(presentationArea) &&
-      shouldUseDelegatedInk({
-        enabled: true,
-        tool: stroke.tool,
-        scribbleMode: !!state.scribbleMode,
-        hasPendingShape: !!state.pendingShape
-      })) {
-    updateDelegatedInkTrail(stroke._lastRawPointerEvent, {
+  const delegatedActive = Boolean(
+    stroke &&
+    state.settings?.delegatedInk === true &&
+    isDelegatedInkReady(presentationArea) &&
+    shouldUseDelegatedInk({
       enabled: true,
       tool: stroke.tool,
-      color: stroke.color,
-      strokeWidth: stroke.size,
-      widthScale: stroke.widthScale,
-      isDarkMode: state.isDarkMode,
-      paperColor: state.paperColor,
-      scale: viewport.scale || 1.0,
       scribbleMode: !!state.scribbleMode,
-      hasPendingShape: !!state.pendingShape,
-      presentationArea
-    });
+      hasPendingShape: !!state.pendingShape
+    })
+  );
+  if (delegatedActive && stroke._lastRawPointerEvent) {
+    const ptsLen = stroke.points?.length || 0;
+    const liveWidths = stroke._liveWidths;
+    const lastW = (ptsLen > 0 && liveWidths?.baseWidths && liveWidths.len >= ptsLen)
+      ? liveWidths.baseWidths[ptsLen - 1]
+      : null;
+    _delegatedOptsScratch.tool = stroke.tool;
+    _delegatedOptsScratch.color = stroke.color;
+    _delegatedOptsScratch.strokeWidth = stroke.size;
+    _delegatedOptsScratch.widthScale = stroke.widthScale;
+    _delegatedOptsScratch.lastPointWidth = (Number.isFinite(lastW) && lastW > 0) ? lastW : null;
+    _delegatedOptsScratch.isDarkMode = state.isDarkMode;
+    _delegatedOptsScratch.paperColor = state.paperColor;
+    _delegatedOptsScratch.scale = viewport.scale || 1.0;
+    _delegatedOptsScratch.scribbleMode = !!state.scribbleMode;
+    _delegatedOptsScratch.hasPendingShape = !!state.pendingShape;
+    _delegatedOptsScratch.presentationArea = presentationArea;
+    updateDelegatedInkTrail(stroke._lastRawPointerEvent, _delegatedOptsScratch);
   }
 
-  // Elimina il vuoto di frame sul rAF: rigenera subito l'anteprima dal punto filtrato
-  // verso l'ultima posizione grezza reale + proiezione cinematica (sospesa solo da Cordino).
-  if (stroke &&
+  // Con Delegated Ink attivo e pronto sul compositore OS, evitiamo la doppia scia
+  // software su `.prediction-canvas` (che resta invece fallback trasparente in tutti
+  // gli altri casi). `drawPredictions` pulisce atomicamente il precedente `_lastPredBBox`.
+  let drewPrediction = false;
+  if (!delegatedActive &&
+      stroke &&
       state.isDrawing &&
       !state.pendingShape &&
       !state.scribbleMode &&
@@ -647,8 +723,7 @@ function _onRafFlushBatch(pageData, batch) {
       (stroke._stabilizerAlgorithm || state.stabilizerAlgorithm) !== 'spring' &&
       shouldSuspendPredictionForLazyString(
         stroke.stabilization != null ? stroke.stabilization : state.stabilization,
-        viewport.scale,
-        state.platform?.family
+        viewport.scale
       )
     );
     if (isPenStroke && pipelineCfg.enablePrediction && !lazySuspended) {
@@ -659,20 +734,29 @@ function _onRafFlushBatch(pageData, batch) {
       const hoverTrail = (stroke.points.length < 3 && pipelineCfg.enableHoverPrediction && stroke._hoverPredSeed)
         ? stroke._hoverPredSeed
         : null;
-      drawPredictions(pageData, [], rect, [], {
-        profile,
-        caps,
-        pressureCtx: stroke._pressureNormCtx || null,
-        scale: viewport.scale,
-        hoverTrail,
-        bridgeCoordSpace: stroke._coordSpace === 'screen' ? 'screen' : 'page',
-        rawRing: stroke._rawPredRing || null
-      });
+      _rafPredOptsScratch.profile = profile;
+      _rafPredOptsScratch.caps = caps;
+      _rafPredOptsScratch.pressureCtx = stroke._pressureNormCtx || null;
+      _rafPredOptsScratch.scale = viewport.scale;
+      _rafPredOptsScratch.hoverTrail = hoverTrail;
+      _rafPredOptsScratch.bridgeCoordSpace = stroke._coordSpace === 'screen' ? 'screen' : 'page';
+      _rafPredOptsScratch.rawRing = stroke._rawPredRing || null;
+      _rafPredOptsScratch.eventTimeStamp = Number.isFinite(stroke._lastRawPointerEvent?.timeStamp)
+        ? stroke._lastRawPointerEvent.timeStamp
+        : 0;
+      _rafPredOptsScratch.nowTs = (typeof performance !== 'undefined' && typeof performance.now === 'function')
+        ? performance.now()
+        : null;
+      drawPredictions(pageData, _emptyArrScratch, rect, _emptyArrScratch, _rafPredOptsScratch);
+      drewPrediction = true;
       if (pageData._lastPredBBox) {
         const frameDt = Number.isFinite(caps.frameMedianDtMs) ? caps.frameMedianDtMs : 16.67;
         _armPredictionIdleClear(pageData, Math.max(36, Math.min(64, Math.round(frameDt * 2.8))));
       }
     }
+  }
+  if (!drewPrediction && pageData._lastPredBBox) {
+    clearPredictions(pageData);
   }
 
   _runPostBatchChecks(pageData);
@@ -700,6 +784,16 @@ export function cancelFlush() {
 export function forceFlushNow(pageData) {
   cancelPredictionIdleClear();
   forceInputFlushNow(pageData, _onForceFlushBatch);
+}
+
+/**
+ * Flush immediato per il test A/B `pointerrawupdate`: esegue il percorso live completo
+ * (filtri + drawIncrementalBatch sul canvas desynchronized + Delegated Ink / predizione)
+ * senza attendere il tick `requestAnimationFrame`.
+ */
+export function flushRawPointerBatchNow(pageData) {
+  cancelPredictionIdleClear();
+  forceInputFlushNow(pageData, _onRafFlushBatch);
 }
 
 on('settings:changed', ({ settings }) => {

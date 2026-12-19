@@ -36,6 +36,7 @@ import {
   isDelegatedInkSupported,
   clearDelegatedInkPresenter
 } from '../../notebook/render/delegated-ink.js';
+import { isRawPointerUpdateSupported } from '../../notebook/tools/raw-pointer-helpers.js';
 
 import settingsHtml from './settings-modal.html?raw';
 
@@ -229,6 +230,8 @@ function _syncModalControlsFromSettings(s) {
   if (screenConstWidthEl) screenConstWidthEl.checked = !!s.screenConstantWidth;
   const delegatedInkEl = document.getElementById('delegatedInkCheck');
   if (delegatedInkEl) delegatedInkEl.checked = !!s.delegatedInk;
+  const rawPtrEl = document.getElementById('rawPointerUpdateCheck');
+  if (rawPtrEl) rawPtrEl.checked = !!s.useRawPointerUpdate;
   const pipe = s.inkPipeline || DEFAULT_SETTINGS.inkPipeline || {};
   for (let i = 0; i < PIPE_CHECK_FIELDS.length; i++) {
     const [elId, key] = PIPE_CHECK_FIELDS[i];
@@ -246,7 +249,7 @@ function _syncModalControlsFromSettings(s) {
   _syncDiagonalWobbleStrengthState(pipe.enableDiagonalWobbleFilter !== false);
   _setValue('legacySmoothingStrengthSlider', s.legacySmoothingStrength != null ? s.legacySmoothingStrength : DEFAULT_SETTINGS.legacySmoothingStrength);
   _syncLegacySmoothingStrengthState(pipe.enablePostSmoothing !== false);
-  _syncHoverPredictionState(Boolean(pipe.enablePrediction));
+  _syncPredictionControlsState(Boolean(pipe.enablePrediction), !!s.delegatedInk);
 
   _setValue('curveInterpolationSelect',  s.curveInterpolation || 'catmull-rom');
   _setValue('curveTensionSlider',        Math.round((s.curveTension != null ? s.curveTension : 0.5) * 100));
@@ -289,8 +292,15 @@ export function openSettingsModal() {
   const delegatedHint = document.getElementById('delegatedInkSupportHint');
   if (delegatedHint) {
     delegatedHint.textContent = isDelegatedInkSupported()
-      ? 'Supportato da questo browser/dispositivo.'
-      : 'Non supportato da questo browser/dispositivo (resterà inattivo).';
+      ? 'Supportato su questo browser/dispositivo. Quando attivo, sostituisce la predizione software per penna e stilografica.'
+      : 'Non supportato da questo browser/dispositivo: resterà attiva la predizione software dell\'app.';
+  }
+
+  const rawPtrHint = document.getElementById('rawPointerUpdateSupportHint');
+  if (rawPtrHint) {
+    rawPtrHint.textContent = isRawPointerUpdateSupported()
+      ? 'Supportato su questo browser/dispositivo. Quando spento, la scrittura resta sul solo pointermove + VSync.'
+      : 'Non supportato da questo browser/dispositivo: resterà attivo solo pointermove + VSync.';
   }
 
   const winTipBox = document.getElementById('windowsTouchTipBox');
@@ -354,6 +364,8 @@ export function confirmSettings() {
   const screenConstantWidth = screenConstWidthEl ? !!screenConstWidthEl.checked : !!s.screenConstantWidth;
   const delegatedInkEl = document.getElementById('delegatedInkCheck');
   const delegatedInk = delegatedInkEl ? !!delegatedInkEl.checked : !!s.delegatedInk;
+  const rawPtrEl = document.getElementById('rawPointerUpdateCheck');
+  const useRawPointerUpdate = rawPtrEl ? !!rawPtrEl.checked : !!s.useRawPointerUpdate;
   const inkPipeline  = _readInkPipelineFromModal(s.inkPipeline);
 
   const baseJitterStrength     = _getIntValue('baseJitterStrengthSlider', s.baseJitterStrength);
@@ -389,6 +401,7 @@ export function confirmSettings() {
     showPenCursor,
     screenConstantWidth,
     delegatedInk,
+    useRawPointerUpdate,
     curveInterpolation,
     curveTension,
     baseJitterStrength,
@@ -453,21 +466,45 @@ function _syncPalmRejectionCardState(enabled, handedness = 'right') {
     }
   }
 }
-function _syncHoverPredictionState(enabled) {
+function _syncHoverPredictionState(enabled, { overriddenByDelegatedInk = false } = {}) {
   const row = document.getElementById('settingPipeHoverPredictionRow');
   const cb = document.getElementById('settingPipeHoverPrediction');
   const desc = document.getElementById('settingPipeHoverPredictionDesc');
+  const active = enabled && !overriddenByDelegatedInk;
   if (row) {
-    row.classList.toggle('opacity-50', !enabled);
-    row.classList.toggle('cursor-not-allowed', !enabled);
-    row.classList.toggle('cursor-pointer', enabled);
+    row.classList.toggle('opacity-50', !active);
+    row.classList.toggle('cursor-not-allowed', !active);
+    row.classList.toggle('cursor-pointer', active);
   }
-  if (cb) cb.disabled = !enabled;
+  if (cb) cb.disabled = !active;
   if (desc) {
-    desc.textContent = enabled
-      ? 'Usa la traiettoria in avvicinamento prima del tocco per anticipare l\'attacco (solo anteprima, mai salvata).'
-      : 'Disattivata perché dipende da "Predizione punta a schermo" (la tua scelta resta salvata).';
+    if (overriddenByDelegatedInk) {
+      desc.textContent = 'Sospesa per penna e stilografica perché è attivo «Inchiostro delegato di sistema» (la tua scelta resta salvata).';
+    } else if (enabled) {
+      desc.textContent = 'Usa la traiettoria in avvicinamento prima del tocco per anticipare l\'attacco (solo anteprima, mai salvata).';
+    } else {
+      desc.textContent = 'Disattivata perché dipende da "Predizione punta a schermo" (la tua scelta resta salvata).';
+    }
   }
+}
+
+function _syncPredictionControlsState(predictionEnabled, delegatedInkEnabled = false) {
+  const overriddenByDelegatedInk = Boolean(delegatedInkEnabled && isDelegatedInkSupported());
+  const predRow = document.getElementById('settingPipePredictionRow');
+  const predCb = document.getElementById('settingPipePrediction');
+  const predDesc = document.getElementById('settingPipePredictionDesc');
+  if (predRow) {
+    predRow.classList.toggle('opacity-50', overriddenByDelegatedInk);
+    predRow.classList.toggle('cursor-not-allowed', overriddenByDelegatedInk);
+    predRow.classList.toggle('cursor-pointer', !overriddenByDelegatedInk);
+  }
+  if (predCb) predCb.disabled = overriddenByDelegatedInk;
+  if (predDesc) {
+    predDesc.textContent = overriddenByDelegatedInk
+      ? 'Sospesa automaticamente per penna e stilografica perché è attivo «Inchiostro delegato di sistema» (la tua scelta resta salvata e torna attiva con la matita o disattivandolo).'
+      : 'Anticipa graficamente i prossimi millimetri per ridurre la latenza percepita (solo anteprima).';
+  }
+  _syncHoverPredictionState(predictionEnabled, { overriddenByDelegatedInk });
 }
 
 function _refreshLabels() {
@@ -568,12 +605,20 @@ function _bindAll() {
     ?.addEventListener('change', (e) => {
       const enabled = !!e.target.checked;
       if (!enabled) clearDelegatedInkPresenter();
-      updateSettings({ delegatedInk: enabled }, { persist: false });
+      const next = updateSettings({ delegatedInk: enabled }, { persist: false });
+      const pipe = next.inkPipeline || DEFAULT_SETTINGS.inkPipeline || {};
+      _syncPredictionControlsState(pipe.enablePrediction !== false, enabled);
+    });
+
+  document.getElementById('rawPointerUpdateCheck')
+    ?.addEventListener('change', (e) => {
+      updateSettings({ useRawPointerUpdate: !!e.target.checked }, { persist: false });
     });
 
   PIPE_CHECK_FIELDS.forEach(([elId, key]) => {
     document.getElementById(elId)?.addEventListener('change', (e) => {
       const checked = !!e.target.checked;
+      const curSettings = getSettings();
       if (key === 'enableBaseMicroJitterFilter') {
         _syncBaseJitterStrengthState(checked);
       } else if (key === 'enableDiagonalWobbleFilter') {
@@ -581,9 +626,9 @@ function _bindAll() {
       } else if (key === 'enablePostSmoothing') {
         _syncLegacySmoothingStrengthState(checked);
       } else if (key === 'enablePrediction') {
-        _syncHoverPredictionState(checked);
+        _syncPredictionControlsState(checked, !!curSettings.delegatedInk);
       }
-      const current = getSettings().inkPipeline || DEFAULT_SETTINGS.inkPipeline;
+      const current = curSettings.inkPipeline || DEFAULT_SETTINGS.inkPipeline;
       updateSettings({
         inkPipeline: { ...current, [key]: checked }
       }, { persist: false });

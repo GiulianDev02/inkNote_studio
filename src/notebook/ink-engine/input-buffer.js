@@ -10,7 +10,11 @@
 
 import { recordDisplayFrameInterval } from '../platform/profiles/index.js';
 import { getCanvasCoords, getScreenCanvasCoords, resetPointPool } from '../tools/pointer-utils.js';
-import { extractPointerEventsBatch, resolveBatchEventTimestamps } from '../tools/raw-pointer-helpers.js';
+import {
+  extractPointerEventsBatch,
+  filterUnseenPointerMoveEvents,
+  resolveBatchEventTimestamps
+} from '../tools/raw-pointer-helpers.js';
 
 const _bufferA = [];
 const _bufferB = [];
@@ -51,10 +55,15 @@ export function capturePointerEventBatchToBuffer(e, canvas, {
   filterEvent = null,
   coordSpace = 'page',
   prevTimeStamp = 0,
-  stepDtMs = 8.33
+  stepDtMs = 8.33,
+  minExclusiveTs = 0
 } = {}) {
   if (!e || !canvas) return 0;
-  const events = extractPointerEventsBatch(e);
+  const rawEvents = extractPointerEventsBatch(e);
+  if (rawEvents.length === 0) return 0;
+  const events = minExclusiveTs > 0
+    ? filterUnseenPointerMoveEvents(rawEvents, minExclusiveTs)
+    : rawEvents;
   if (events.length === 0) return 0;
 
   const timestamps = resolveBatchEventTimestamps(events, e, {

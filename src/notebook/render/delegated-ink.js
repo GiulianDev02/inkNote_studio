@@ -66,6 +66,15 @@ export function isDelegatedInkReady(presentationArea = null) {
   return true;
 }
 
+export function needsDelegatedInkSync(presentationArea = null) {
+  if (!presentationArea) return false;
+  if (!isDelegatedInkSupported()) return false;
+  if (_presenterEl === presentationArea && (_status === 'ready' || _status === 'pending' || _status === 'unsupported' || _status === 'error')) {
+    return false;
+  }
+  return true;
+}
+
 export function clearDelegatedInkPresenter() {
   _pendingToken++;
   _presenter = null;

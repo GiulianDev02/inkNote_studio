@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 
 import {
   extractPointerEventsBatch,
+  shouldHandleRawPointerUpdate,
+  filterUnseenPointerMoveEvents,
   resolveSubEventContactState,
   resolveBatchEventTimestamps
 } from './raw-pointer-helpers.js';
@@ -157,5 +159,52 @@ describe('raw-pointer-helpers (coalesced pointermove extraction)', () => {
     );
     assert.equal(missingFields.buttons, 1);
     assert.equal(missingFields.pressure, 0.45);
+  });
+
+  it('gates pointerrawupdate strictly to enabled stylus freehand ink strokes', () => {
+    const base = {
+      enabled: true,
+      supported: true,
+      isDrawing: true,
+      hasCurrentStroke: true,
+      hasPendingShape: false,
+      pointerType: 'pen',
+      pointerId: 7,
+      currentPointerId: 7,
+      activeTool: 'pen',
+      penEraserActive: false,
+      gestureUsedEraser: false
+    };
+    assert.equal(shouldHandleRawPointerUpdate(base), true);
+    assert.equal(shouldHandleRawPointerUpdate({ ...base, activeTool: 'marker' }), true);
+    assert.equal(shouldHandleRawPointerUpdate({ ...base, activeTool: 'pencil' }), true);
+    assert.equal(shouldHandleRawPointerUpdate({ ...base, activeTool: 'highlighter' }), true);
+
+    assert.equal(shouldHandleRawPointerUpdate({ ...base, enabled: false }), false);
+    assert.equal(shouldHandleRawPointerUpdate({ ...base, supported: false }), false);
+    assert.equal(shouldHandleRawPointerUpdate({ ...base, isDrawing: false }), false);
+    assert.equal(shouldHandleRawPointerUpdate({ ...base, hasPendingShape: true }), false);
+    assert.equal(shouldHandleRawPointerUpdate({ ...base, pointerType: 'touch' }), false);
+    assert.equal(shouldHandleRawPointerUpdate({ ...base, pointerId: 8 }), false);
+    assert.equal(shouldHandleRawPointerUpdate({ ...base, activeTool: 'eraser' }), false);
+    assert.equal(shouldHandleRawPointerUpdate({ ...base, activeTool: 'lasso' }), false);
+    assert.equal(shouldHandleRawPointerUpdate({ ...base, penEraserActive: true }), false);
+    assert.equal(shouldHandleRawPointerUpdate({ ...base, gestureUsedEraser: true }), false);
+  });
+
+  it('filters already-processed timestamps cleanly without mutating or cloning unseen batches', () => {
+    const batch = [
+      { id: 1, timeStamp: 100 },
+      { id: 2, timeStamp: 104 },
+      { id: 3, timeStamp: 108 }
+    ];
+    assert.equal(filterUnseenPointerMoveEvents(batch, 0), batch);
+    assert.equal(filterUnseenPointerMoveEvents(batch, 95), batch);
+    assert.deepEqual(filterUnseenPointerMoveEvents(batch, 108), []);
+    assert.deepEqual(filterUnseenPointerMoveEvents(batch, 104).map((e) => e.id), [3]);
+    assert.deepEqual(
+      filterUnseenPointerMoveEvents([{ id: 1, timeStamp: 100 }, { id: 2, timeStamp: 0 }, { id: 3, timeStamp: 108 }], 104).map((e) => e.id),
+      [2, 3]
+    );
   });
 });

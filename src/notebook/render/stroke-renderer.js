@@ -68,6 +68,26 @@ const _ptA = { x: 0, y: 0 };
 const _ptB = { x: 0, y: 0 };
 const _segCurve = { linear: false, m1x: 0, m1y: 0, m2x: 0, m2y: 0 };
 const _widthCtxScratch = {};
+const _batchCurveOptsScratch = {
+  smoothness: 0,
+  platform: 'desktop',
+  caps: null,
+  enableSplineCurves: true,
+  curveInterpolation: 'cardinal',
+  curveTension: 0.5,
+  captureScale: 1,
+  physicalDensityRatio: null,
+  disableVisualFilters: false,
+  disableZeroSparseCurve: false,
+  rollingTailRedraw: false
+};
+const _curveResolveOverrideScratch = {
+  physicalDensityRatio: null,
+  enableSplineCurves: undefined,
+  curveInterpolation: undefined,
+  curveTension: undefined,
+  disableVisualFilters: undefined
+};
 let _batchPenWidths = new Float32Array(256);
 
 function _ensureBatchPenWidthsCap(needed) {
@@ -1131,6 +1151,10 @@ export function drawIncrementalBatch(ctx, stroke, fromIdx, dpr = 1, offsetX = 0,
   if (n < 2) return;
   const firstSegEnd = Math.max(fromIdx || 0, 1);
   if (firstSegEnd >= n) return;
+  const rawEndIdx = opts?.endIdx;
+  const sliceEnd = (Number.isFinite(rawEndIdx) && rawEndIdx > firstSegEnd && rawEndIdx < n)
+    ? (rawEndIdx | 0)
+    : n;
 
   ctx.save();
   if (!opts?.preserveTransform) {
@@ -1253,10 +1277,12 @@ export function drawIncrementalBatch(ctx, stroke, fromIdx, dpr = 1, offsetX = 0,
   const captureScale = _resolveCaptureScale(stroke);
   const physicalDensityRatio = opts?.physicalDensityRatio ?? state.platform?.physicalDensityRatio ?? null;
 
-  const baseCurveOpts = resolveStrokeCurveOpts(stroke, pipeCfg, {
-    ...(opts || {}),
-    physicalDensityRatio
-  });
+  _curveResolveOverrideScratch.physicalDensityRatio = physicalDensityRatio;
+  _curveResolveOverrideScratch.enableSplineCurves = opts?.enableSplineCurves;
+  _curveResolveOverrideScratch.curveInterpolation = opts?.curveInterpolation;
+  _curveResolveOverrideScratch.curveTension = opts?.curveTension;
+  _curveResolveOverrideScratch.disableVisualFilters = opts?.disableVisualFilters;
+  const baseCurveOpts = resolveStrokeCurveOpts(stroke, pipeCfg, _curveResolveOverrideScratch);
 
   const profile = stroke?._deviceProfile || getDeviceProfile(state.platform?.family);
   const minRenderWidth = profile.pressure.minRenderWidthPx * minFloorScale;
@@ -1305,8 +1331,13 @@ export function drawIncrementalBatch(ctx, stroke, fromIdx, dpr = 1, offsetX = 0,
         const rp = displayPts[i]?.pressure;
         sumP += rp != null ? (rp < 0 ? 0 : (rp > 1 ? 1 : rp)) : 0.5;
       }
-      setNonEnumerable(stroke, '_pencilPressureSum', sumP);
-      setNonEnumerable(stroke, '_pencilPressureSumCount', n);
+      if (Object.prototype.hasOwnProperty.call(stroke, '_pencilPressureSum')) {
+        stroke._pencilPressureSum = sumP;
+        stroke._pencilPressureSumCount = n;
+      } else {
+        setNonEnumerable(stroke, '_pencilPressureSum', sumP);
+        setNonEnumerable(stroke, '_pencilPressureSumCount', n);
+      }
       strokeAvgPressure = sumP / Math.max(1, n);
     }
     const basePencilOpts = {
@@ -1318,13 +1349,13 @@ export function drawIncrementalBatch(ctx, stroke, fromIdx, dpr = 1, offsetX = 0,
       ...(strokeAvgPressure !== undefined ? { strokeAvgPressure } : {}),
       ...baseCurveOpts
     };
-    if (firstSegEnd === 1) {
+    if (firstSegEnd === 1 && sliceEnd === n) {
       _renderPencilGraphiteStroke(ctx, stroke, displayPts, clampedWidths, smoothness, resolved, 1.0, {
         ...basePencilOpts,
         liveSegment: Boolean(opts?.liveSegment)
       });
     } else {
-      _renderPencilIncrementalSegment(ctx, stroke, displayPts, clampedWidths, firstSegEnd, n, smoothness, resolved, {
+      _renderPencilIncrementalSegment(ctx, stroke, displayPts, clampedWidths, firstSegEnd, sliceEnd, smoothness, resolved, {
         ...basePencilOpts,
         liveSegment: opts?.liveSegment !== false
       });
@@ -1374,16 +1405,21 @@ export function drawIncrementalBatch(ctx, stroke, fromIdx, dpr = 1, offsetX = 0,
     ? Boolean(opts.useQuadCircleFill)
     : Boolean(pipeCfg.useQuadCircleFill);
   if (unified) {
-    const batchCurveOpts = {
-      smoothness,
-      platform: profile.family,
-      caps: opts?.caps || getPenCapabilities(),
-      ...baseCurveOpts
-    };
+    _batchCurveOptsScratch.smoothness = smoothness;
+    _batchCurveOptsScratch.platform = profile.family;
+    _batchCurveOptsScratch.caps = opts?.caps || getPenCapabilities();
+    _batchCurveOptsScratch.enableSplineCurves = baseCurveOpts.enableSplineCurves;
+    _batchCurveOptsScratch.curveInterpolation = baseCurveOpts.curveInterpolation;
+    _batchCurveOptsScratch.curveTension = baseCurveOpts.curveTension;
+    _batchCurveOptsScratch.captureScale = baseCurveOpts.captureScale;
+    _batchCurveOptsScratch.physicalDensityRatio = baseCurveOpts.physicalDensityRatio;
+    _batchCurveOptsScratch.disableVisualFilters = baseCurveOpts.disableVisualFilters;
+    _batchCurveOptsScratch.disableZeroSparseCurve = Boolean(baseCurveOpts.disableZeroSparseCurve);
+    _batchCurveOptsScratch.rollingTailRedraw = Boolean(opts?.rollingTailRedraw);
     if (useQuadCircleFill && !disableVisualFilters) {
-      fillQuadCircleBatchRibbon(ctx, displayPts, firstSegEnd, n, batchWidths, minRenderWidth, batchCurveOpts);
+      fillQuadCircleBatchRibbon(ctx, displayPts, firstSegEnd, sliceEnd, batchWidths, minRenderWidth, _batchCurveOptsScratch);
     } else {
-      fillContinuousBatchRibbon(ctx, displayPts, firstSegEnd, n, batchWidths, minRenderWidth, batchCurveOpts);
+      fillContinuousBatchRibbon(ctx, displayPts, firstSegEnd, sliceEnd, batchWidths, minRenderWidth, _batchCurveOptsScratch);
     }
   } else {
     let w1 = Math.max(minRenderWidth, batchWidths[firstSegEnd - 1]);

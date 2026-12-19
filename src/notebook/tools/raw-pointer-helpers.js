@@ -62,6 +62,70 @@ export function extractPointerEventsBatch(e) {
   return sorted;
 }
 
+const RAW_POINTER_INK_TOOLS = new Set(['pen', 'marker', 'pencil', 'highlighter']);
+
+/**
+ * Ritorna true se il browser espone l'evento Pointer Events Level 2 `pointerrawupdate`.
+ */
+export function isRawPointerUpdateSupported() {
+  return typeof window !== 'undefined' && 'onpointerrawupdate' in window;
+}
+
+/**
+ * Valida se un evento `pointerrawupdate` deve essere instradato alla pipeline di inchiostro.
+ * Attivo solo con flag A/B abilitato, tratto libero attivo e stilo (`pointerType === 'pen'`).
+ */
+export function shouldHandleRawPointerUpdate({
+  enabled = false,
+  supported = true,
+  isDrawing = false,
+  hasCurrentStroke = false,
+  hasPendingShape = false,
+  pointerType = '',
+  pointerId = null,
+  currentPointerId = null,
+  activeTool = '',
+  penEraserActive = false,
+  gestureUsedEraser = false
+} = {}) {
+  if (!enabled || !supported) return false;
+  if (!isDrawing || !hasCurrentStroke || hasPendingShape) return false;
+  if (pointerType !== 'pen') return false;
+  if (currentPointerId != null && pointerId != null && pointerId !== currentPointerId) return false;
+  if (penEraserActive || gestureUsedEraser) return false;
+  return RAW_POINTER_INK_TOOLS.has(activeTool);
+}
+
+/**
+ * Scarta da un batch ordinato i campioni già elaborati (`timeStamp <= minExclusiveTs`).
+ * Zero allocazioni quando tutti i campioni sono nuovi oppure tutti già visti.
+ */
+export function filterUnseenPointerMoveEvents(events, minExclusiveTs = 0) {
+  if (!Array.isArray(events) || events.length === 0) return _emptyEventBatch;
+  if (!Number.isFinite(minExclusiveTs) || minExclusiveTs <= 0) return events;
+
+  let firstNewIdx = -1;
+  for (let i = 0; i < events.length; i++) {
+    const ts = events[i]?.timeStamp;
+    if (!Number.isFinite(ts) || ts <= 0 || ts > minExclusiveTs) {
+      firstNewIdx = i;
+      break;
+    }
+  }
+  if (firstNewIdx === -1) return _emptyEventBatch;
+  if (firstNewIdx === 0) return events;
+
+  const filtered = [];
+  for (let i = firstNewIdx; i < events.length; i++) {
+    const ev = events[i];
+    const ts = ev?.timeStamp;
+    if (!Number.isFinite(ts) || ts <= 0 || ts > minExclusiveTs) {
+      filtered.push(ev);
+    }
+  }
+  return filtered.length > 0 ? filtered : _emptyEventBatch;
+}
+
 /**
  * Normalizza lo stato di contatto (`buttons`, `pressure`, `pointerId`, `pointerType`)
  * di un sottocampione coalesced rispetto all'evento padre:

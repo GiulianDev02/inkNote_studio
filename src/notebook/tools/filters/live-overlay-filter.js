@@ -175,9 +175,15 @@ export function syncLiveOverlayStrokeDisplayPoints(stroke, {
   }
   _copyPointInto(cache[n - 1], pts[n - 1]);
 
-  setNonEnumerable(stroke, '_liveDisplaySyncedCount', n);
-  setNonEnumerable(stroke, '_liveDisplayAlphaQ', alphaQ);
-  setNonEnumerable(stroke, '_liveDisplayMaxShiftQ', maxShiftQ);
+  if (Object.prototype.hasOwnProperty.call(stroke, '_liveDisplaySyncedCount')) {
+    stroke._liveDisplaySyncedCount = n;
+    stroke._liveDisplayAlphaQ = alphaQ;
+    stroke._liveDisplayMaxShiftQ = maxShiftQ;
+  } else {
+    setNonEnumerable(stroke, '_liveDisplaySyncedCount', n);
+    setNonEnumerable(stroke, '_liveDisplayAlphaQ', alphaQ);
+    setNonEnumerable(stroke, '_liveDisplayMaxShiftQ', maxShiftQ);
+  }
   return cache;
 }
 
@@ -190,6 +196,64 @@ export function syncLiveOverlayStrokeDisplayPoints(stroke, {
  *   - `'tail-clip-full'`: pulisce solo `dirtyBBox` e clippa `0..n-1` dentro `dirtyBBox` quando un
  *     occhiello precedente rientra nella regione di coda (fino a `maxLoopRedrawPoints`)
  */
+function _writePlanResult(out, mode, fromIdx, dirtyBBox, clipRanges = null) {
+  if (!out) return { mode, fromIdx, dirtyBBox, clipRanges };
+  out.mode = mode;
+  out.fromIdx = fromIdx;
+  out.dirtyBBox = dirtyBBox;
+  out.clipRanges = clipRanges;
+  return out;
+}
+
+function _buildCompactClipRanges(displayPts, minX, maxX, minY, maxY, n, tailFromIdx, outRanges = null) {
+  const ranges = Array.isArray(outRanges) ? outRanges : [];
+  ranges.length = 0;
+  const segMargin = 2;
+  const tailSegStart = Math.max(1, Math.min(n - 1, tailFromIdx));
+  let covered = 0;
+  let curStart = -1;
+  let curEnd = -1;
+
+  for (let i = 1; i < n; i++) {
+    let hit = i >= tailSegStart;
+    if (!hit) {
+      const a = displayPts[i - 1];
+      const b = displayPts[i];
+      if (a && b) {
+        const segMinX = a.x < b.x ? a.x : b.x;
+        const segMaxX = a.x > b.x ? a.x : b.x;
+        const segMinY = a.y < b.y ? a.y : b.y;
+        const segMaxY = a.y > b.y ? a.y : b.y;
+        hit = segMaxX >= minX && segMinX <= maxX && segMaxY >= minY && segMinY <= maxY;
+      }
+    }
+    if (!hit) continue;
+    const s = Math.max(1, i - segMargin);
+    const e = Math.min(n, i + segMargin + 1);
+    if (curStart < 0) {
+      curStart = s;
+      curEnd = e;
+    } else if (s <= curEnd + 2) {
+      if (e > curEnd) curEnd = e;
+    } else {
+      ranges.push({ fromIdx: curStart === 1 ? 0 : curStart, toIdx: curEnd });
+      covered += (curEnd - (curStart === 1 ? 0 : curStart));
+      curStart = s;
+      curEnd = e;
+    }
+  }
+  if (curStart >= 0) {
+    const rf = curStart === 1 ? 0 : curStart;
+    ranges.push({ fromIdx: rf, toIdx: curEnd });
+    covered += (curEnd - rf);
+  }
+  if (ranges.length === 0 || covered >= Math.floor(n * 0.65)) {
+    ranges.length = 0;
+    return null;
+  }
+  return ranges;
+}
+
 export function planRollingLiveTailRedraw({
   displayPts,
   drawnIdx = 0,
@@ -197,14 +261,17 @@ export function planRollingLiveTailRedraw({
   maxLoopRedrawPoints = 220,
   pad = 24,
   prevRawTip = null,
-  lookbackPoints = 4
+  lookbackPoints = 4,
+  out = null,
+  dirtyBBoxOut = null,
+  clipRangesOut = null
 } = {}) {
   const n = Array.isArray(displayPts) ? displayPts.length : 0;
   if (n < 2 || drawnIdx <= 0 || drawnIdx >= n) {
-    return { mode: 'incremental', fromIdx: drawnIdx, dirtyBBox: null };
+    return _writePlanResult(out, 'incremental', drawnIdx, null, null);
   }
   if (n <= maxRebasePts) {
-    return { mode: 'full-rebase', fromIdx: 0, dirtyBBox: null };
+    return _writePlanResult(out, 'full-rebase', 0, null, null);
   }
 
   const safePad = Number.isFinite(pad) && pad > 0 ? pad : 24;
@@ -229,10 +296,19 @@ export function planRollingLiveTailRedraw({
     if (prevRawTip.y + safePad > maxY) maxY = prevRawTip.y + safePad;
   }
   if (!Number.isFinite(minX)) {
-    return { mode: 'incremental', fromIdx: drawnIdx, dirtyBBox: null };
+    return _writePlanResult(out, 'incremental', drawnIdx, null, null);
   }
 
-  const dirtyBBox = { minX, maxX, minY, maxY };
+  let dirtyBBox;
+  if (dirtyBBoxOut) {
+    dirtyBBoxOut.minX = minX;
+    dirtyBBoxOut.maxX = maxX;
+    dirtyBBoxOut.minY = minY;
+    dirtyBBoxOut.maxY = maxY;
+    dirtyBBox = dirtyBBoxOut;
+  } else {
+    dirtyBBox = { minX, maxX, minY, maxY };
+  }
 
   // Arretra `drawStart` finché esce con margine da `dirtyBBox` (evita il startCap dentro la clip)
   let drawStart = tailAnchorIdx;
@@ -257,9 +333,9 @@ export function planRollingLiveTailRedraw({
 
   if (drawStart <= 0) {
     if (n <= maxLoopRedrawPoints) {
-      return { mode: 'tail-clip-full', fromIdx: 0, dirtyBBox };
+      return _writePlanResult(out, 'tail-clip-full', 0, dirtyBBox, null);
     }
-    return { mode: 'incremental', fromIdx: drawnIdx, dirtyBBox: null };
+    return _writePlanResult(out, 'incremental', drawnIdx, null, null);
   }
 
   let hasEarlierOverlap = false;
@@ -279,12 +355,22 @@ export function planRollingLiveTailRedraw({
 
   if (hasEarlierOverlap) {
     if (n <= maxLoopRedrawPoints) {
-      return { mode: 'tail-clip-full', fromIdx: 0, dirtyBBox };
+      const clipRanges = _buildCompactClipRanges(
+        displayPts,
+        minX - exitMargin,
+        maxX + exitMargin,
+        minY - exitMargin,
+        maxY + exitMargin,
+        n,
+        drawStart + 1,
+        clipRangesOut
+      );
+      return _writePlanResult(out, 'tail-clip-full', 0, dirtyBBox, clipRanges);
     }
-    return { mode: 'incremental', fromIdx: drawnIdx, dirtyBBox: null };
+    return _writePlanResult(out, 'incremental', drawnIdx, null, null);
   }
 
-  return { mode: 'tail-clip-slice', fromIdx: drawStart + 1, dirtyBBox };
+  return _writePlanResult(out, 'tail-clip-slice', drawStart + 1, dirtyBBox, null);
 }
 
 /**

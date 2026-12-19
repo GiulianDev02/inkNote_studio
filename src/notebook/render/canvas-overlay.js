@@ -85,6 +85,22 @@ export function redrawActiveLiveOverlays() {
   return true;
 }
 
+export function acquireViewportLiveContext(canvas, { family = 'desktop', isSafari = false } = {}) {
+  if (!canvas || typeof canvas.getContext !== 'function') return null;
+  const allowDesync = family === 'desktop' && !isSafari;
+  if (allowDesync) {
+    try {
+      const desyncCtx = canvas.getContext('2d', { desynchronized: true });
+      if (desyncCtx) return desyncCtx;
+    } catch {}
+  }
+  try {
+    return canvas.getContext('2d') || null;
+  } catch {
+    return null;
+  }
+}
+
 export function getViewportLiveSurface({ createIfNeeded = true } = {}) {
   if (_testLiveSurface) return _testLiveSurface;
   if (typeof document === 'undefined') return null;
@@ -136,6 +152,7 @@ export function getViewportLiveSurface({ createIfNeeded = true } = {}) {
 
   const deviceDpr = state.platform?.dpr || (typeof window !== 'undefined' ? window.devicePixelRatio : 1) || 1;
   const family = state.platform?.family || 'desktop';
+  const isSafari = Boolean(state.platform?.isSafari);
   const perfTier = getStartupDevicePerfTier();
   let backingDpr = _cachedBackingDpr;
   if (_cachedVpEl !== vpEl ||
@@ -172,7 +189,7 @@ export function getViewportLiveSurface({ createIfNeeded = true } = {}) {
 
   const ctx = (_cachedCanvas === canvas && _cachedCtx)
     ? _cachedCtx
-    : (canvas.getContext?.('2d') || null);
+    : acquireViewportLiveContext(canvas, { family, isSafari });
   if (!ctx) return null;
 
   _cachedVpEl = vpEl;
@@ -258,15 +275,28 @@ export function beginViewportLivePageTransform(pageData, { clipToPage = true, cl
   const ox = pageRect.left - vpRect.left;
   const oy = pageRect.top - vpRect.top;
 
+  const pagePxLeft = ox * backingDpr;
+  const pagePxTop = oy * backingDpr;
+  const pagePxRight = (ox + pageRect.width) * backingDpr;
+  const pagePxBottom = (oy + pageRect.height) * backingDpr;
+  let needPageClip = Boolean(clipToPage);
+
   ctx.save();
   if (clipPixelRect && clipPixelRect.w > 0 && clipPixelRect.h > 0) {
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.beginPath();
     ctx.rect(clipPixelRect.x, clipPixelRect.y, clipPixelRect.w, clipPixelRect.h);
     ctx.clip();
+    if (needPageClip &&
+        clipPixelRect.x >= pagePxLeft &&
+        clipPixelRect.y >= pagePxTop &&
+        clipPixelRect.x + clipPixelRect.w <= pagePxRight &&
+        clipPixelRect.y + clipPixelRect.h <= pagePxBottom) {
+      needPageClip = false;
+    }
   }
-  ctx.setTransform(backingDpr * sx, 0, 0, backingDpr * sy, ox * backingDpr, oy * backingDpr);
-  if (clipToPage) {
+  ctx.setTransform(backingDpr * sx, 0, 0, backingDpr * sy, pagePxLeft, pagePxTop);
+  if (needPageClip) {
     ctx.beginPath();
     ctx.rect(0, 0, PAGE_WIDTH, PAGE_HEIGHT);
     ctx.clip();
@@ -366,7 +396,11 @@ export function trackOverlayDirtyPoints(stroke, points, { fromIdx = 0 } = {}) {
   const pad = computeOverlayStrokeDirtyPad(stroke);
   const next = _expandDirtyBoxWithPoints(stroke._overlayDirtyBBox || null, points, pad, fromIdx);
   if (next && stroke._overlayDirtyBBox !== next) {
-    setNonEnumerable(stroke, '_overlayDirtyBBox', next);
+    if (Object.prototype.hasOwnProperty.call(stroke, '_overlayDirtyBBox')) {
+      stroke._overlayDirtyBBox = next;
+    } else {
+      setNonEnumerable(stroke, '_overlayDirtyBBox', next);
+    }
   }
   return next;
 }

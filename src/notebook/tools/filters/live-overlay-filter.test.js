@@ -193,11 +193,11 @@ describe('tools/filters/live-overlay-filter', () => {
     const shortPts = makeStraightZigzag(12, 12, 0.5);
     assert.deepEqual(
       planRollingLiveTailRedraw({ displayPts: shortPts, drawnIdx: 9, maxRebasePts: 12 }),
-      { mode: 'full-rebase', fromIdx: 0, dirtyBBox: null }
+      { mode: 'full-rebase', fromIdx: 0, dirtyBBox: null, clipRanges: null }
     );
     assert.deepEqual(
       planRollingLiveTailRedraw({ displayPts: shortPts, drawnIdx: 12, maxRebasePts: 12 }),
-      { mode: 'incremental', fromIdx: 12, dirtyBBox: null }
+      { mode: 'incremental', fromIdx: 12, dirtyBBox: null, clipRanges: null }
     );
 
     // Forward-moving stroke of 40 points: tail region must use O(1) tail-clip-slice
@@ -234,6 +234,27 @@ describe('tools/filters/live-overlay-filter', () => {
     assert.equal(loopPlan.fromIdx, 0);
     assert.ok(loopPlan.dirtyBBox !== null);
 
+    // Long stroke with a single distant crossing emits compact clipRanges (< 65% of points)
+    const crossPts = [];
+    for (let i = 0; i < 120; i++) {
+      const a = (i / 119) * Math.PI * 2;
+      crossPts.push({ x: 300 + Math.cos(a) * 180, y: 300 + Math.sin(a) * 180, pressure: 0.5 });
+    }
+    const clipRangesOut = [];
+    const crossPlan = planRollingLiveTailRedraw({
+      displayPts: crossPts,
+      drawnIdx: 116,
+      maxRebasePts: 12,
+      maxLoopRedrawPoints: 220,
+      pad: 20,
+      clipRangesOut
+    });
+    assert.equal(crossPlan.mode, 'tail-clip-full');
+    assert.equal(crossPlan.clipRanges, clipRangesOut);
+    assert.ok(crossPlan.clipRanges && crossPlan.clipRanges.length >= 2);
+    const coveredPts = crossPlan.clipRanges.reduce((sum, r) => sum + (r.toIdx - r.fromIdx), 0);
+    assert.ok(coveredPts < crossPts.length * 0.65, `expected compact slices, covered ${coveredPts}/${crossPts.length}`);
+
     // Self-loop exceeding maxLoopRedrawPoints falls back safely to incremental
     const cappedLoopPlan = planRollingLiveTailRedraw({
       displayPts: loopPts,
@@ -242,7 +263,32 @@ describe('tools/filters/live-overlay-filter', () => {
       maxLoopRedrawPoints: 30,
       pad: 24
     });
-    assert.deepEqual(cappedLoopPlan, { mode: 'incremental', fromIdx: 37, dirtyBBox: null });
+    assert.deepEqual(cappedLoopPlan, { mode: 'incremental', fromIdx: 37, dirtyBBox: null, clipRanges: null });
+
+    // Caller-supplied scratch objects avoid per-frame allocations
+    const planOut = { mode: '', fromIdx: -1, dirtyBBox: null, clipRanges: null };
+    const bboxOut = { minX: 0, maxX: 0, minY: 0, maxY: 0 };
+    const reused = planRollingLiveTailRedraw({
+      displayPts: forwardPts,
+      drawnIdx: 36,
+      maxRebasePts: 12,
+      pad: 24,
+      prevRawTip: forwardPts[35],
+      out: planOut,
+      dirtyBBoxOut: bboxOut
+    });
+    assert.equal(reused, planOut);
+    assert.equal(reused.dirtyBBox, bboxOut);
+    assert.equal(reused.mode, 'tail-clip-slice');
+    const reusedInc = planRollingLiveTailRedraw({
+      displayPts: shortPts,
+      drawnIdx: 12,
+      maxRebasePts: 12,
+      out: planOut,
+      dirtyBBoxOut: bboxOut
+    });
+    assert.equal(reusedInc, planOut);
+    assert.equal(reusedInc.dirtyBBox, null);
   });
 
   it('supports pencil strokes incrementally in syncLiveOverlayStrokeDisplayPoints past 400 points', () => {

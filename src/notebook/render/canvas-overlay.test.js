@@ -19,7 +19,8 @@ import {
   clearOverlayBBox,
   clearActiveOverlayDirtyRect,
   clearCommittedStrokeOverlay,
-  clearOverlay
+  clearOverlay,
+  acquireViewportLiveContext
 } from './canvas-overlay.js';
 
 function createMockLiveSurface({
@@ -133,6 +134,24 @@ describe('canvas-overlay unified #viewportLiveCanvas & dirty bbox clearing', () 
     endViewportLivePageTransform(tx);
     assert.equal(surface.ctx.saveCount, 1);
     assert.equal(surface.ctx.restoreCount, 1);
+
+    // clipPixelRect strictly inside page bounds skips the redundant A4 page clip
+    surface.ctx.clips.length = 0;
+    const txInner = beginViewportLivePageTransform(pageData, {
+      clipPixelRect: { x: 240, y: 120, w: 300, h: 200 }
+    });
+    assert.equal(surface.ctx.clips.length, 1);
+    assert.deepEqual(surface.ctx.clips[0], [240, 120, 300, 200]);
+    endViewportLivePageTransform(txInner);
+
+    // clipPixelRect extending past page bounds retains the A4 page clip
+    surface.ctx.clips.length = 0;
+    const txEdge = beginViewportLivePageTransform(pageData, {
+      clipPixelRect: { x: 100, y: 120, w: 300, h: 200 }
+    });
+    assert.equal(surface.ctx.clips.length, 2);
+    assert.deepEqual(surface.ctx.clips[1], [0, 0, PAGE_WIDTH, PAGE_HEIGHT]);
+    endViewportLivePageTransform(txEdge);
   });
 
   it('clears only the clamped dirty rect on #viewportLiveCanvas and preserves CSS styles during rebase', () => {
@@ -244,5 +263,38 @@ describe('canvas-overlay unified #viewportLiveCanvas & dirty bbox clearing', () 
     state.isDrawing = false;
     assert.equal(redrawActiveLiveOverlays(), true);
     assert.equal(count, 1);
+  });
+
+  it('requests desynchronized 2D context only on non-Safari desktop and falls back cleanly', () => {
+    const record = () => {
+      const calls = [];
+      const canvas = {
+        getContext(type, opts) {
+          calls.push({ type, opts });
+          return { kind: opts?.desynchronized ? 'desync' : 'sync' };
+        }
+      };
+      return { calls, canvas };
+    };
+
+    const win = record();
+    assert.deepEqual(acquireViewportLiveContext(win.canvas, { family: 'desktop', isSafari: false }), { kind: 'desync' });
+    assert.deepEqual(win.calls, [{ type: '2d', opts: { desynchronized: true } }]);
+
+    const safari = record();
+    assert.deepEqual(acquireViewportLiveContext(safari.canvas, { family: 'desktop', isSafari: true }), { kind: 'sync' });
+    assert.deepEqual(safari.calls, [{ type: '2d', opts: undefined }]);
+
+    const ios = record();
+    assert.deepEqual(acquireViewportLiveContext(ios.canvas, { family: 'ios', isSafari: true }), { kind: 'sync' });
+    assert.deepEqual(ios.calls, [{ type: '2d', opts: undefined }]);
+
+    const throwing = {
+      getContext(type, opts) {
+        if (opts?.desynchronized) throw new Error('unsupported');
+        return { kind: 'fallback' };
+      }
+    };
+    assert.deepEqual(acquireViewportLiveContext(throwing, { family: 'desktop', isSafari: false }), { kind: 'fallback' });
   });
 });

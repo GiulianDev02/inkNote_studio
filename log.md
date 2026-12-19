@@ -1,5 +1,16 @@
 # InkNote Studio — Changelog
 
+## v0.8.16 — 2026-12-19
+- **Nuova opzione di test A/B per la reattività della penna**: aggiunta in Impostazioni → Input & Penna un'opzione facoltativa (spenta di default) che su browser compatibili disegna subito i tratti di penna, stilografica, matita ed evidenziatore man mano che arrivano dalla punta, così da poter valutare dal vivo l'eventuale riduzione del ritardo senza alterare il comportamento standard.
+
+## v0.8.15 — 2026-12-19
+- **Scrittura ancora più immediata e leggera**: su desktop compatibili il tratto attivo salta un passaggio intermedio del browser per ridurre il ritardo, l'anteprima della punta usa una piccola area mobile che segue lo stilo invece dell'intero foglio e le lettere con occhielli ridisegnano solo i tratti effettivamente toccati.
+- **Inchiostro delegato di sistema più coerente e chiaro**: quando è attivo e supportato dal dispositivo, sostituisce automaticamente la predizione software per penna e stilografica utilizzando lo spessore reale della punta (con indicazione chiara nelle Impostazioni e ritorno automatico sulla matita o sui browser non compatibili).
+
+## v0.8.14 — 2026-12-19
+- **Scrittura ancora più reattiva e fluida**: ridotti i micro-rallentamenti e il lavoro ripetuto durante il movimento rapido della penna su dispositivi come Surface Go e tablet ad alta frequenza, senza cambiare l'aspetto dei tratti.
+- **Anteprima della punta e ridisegno più leggeri**: eliminati passaggi di pulizia superflui tra un fotogramma e l'altro, accorpati i tratti di predizione molto sottili e snellito il ritaglio grafico dell'area di disegno attiva.
+
 ## v0.8.13 — 2026-12-19
 - **Rotazione della penna preservata ovunque**: i tratti realizzati con stili che supportano la rotazione del fusto (come Apple Pencil Pro) mantengono ora l'angolo esatto anche dopo salvataggio, ricaricamento, annullamento/ripristino e ottimizzazione automatica di fine tratto, senza appesantire i tratti privi di rotazione.
 - **Fine tratto più naturale**: ammorbidita la pressione sull'ultimo punto di sollevamento della penna e resa più coerente la chiusura dei tratti quando si cambia rapidamente strumento.

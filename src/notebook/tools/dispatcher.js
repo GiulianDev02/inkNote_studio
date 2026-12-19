@@ -73,6 +73,10 @@ import {
 } from '../render/render-worker-client.js';
 import { getInkPipelineConfig } from './filters/pipeline-config.js';
 import { recordPenHoverSample, clearHoverBuffer } from '../ink-engine/hover-buffer.js';
+import {
+  isRawPointerUpdateSupported,
+  shouldHandleRawPointerUpdate
+} from './raw-pointer-helpers.js';
 
 const LASSO_LONG_PRESS_PASTE_MS = 480;
 const LASSO_LONG_PRESS_MOVE_PX = 8;
@@ -162,6 +166,14 @@ export function attachPointerListeners(pageData) {
     if (!getPageSurfaceElement(pageData)) return;
     handlePointerMove(e, pageData);
   }, { passive: false });
+
+  if (isRawPointerUpdateSupported()) {
+    target.addEventListener('pointerrawupdate', (e) => {
+      if (state.settings?.useRawPointerUpdate !== true) return;
+      if (!getPageSurfaceElement(pageData)) return;
+      handlePointerRawUpdate(e, pageData);
+    }, { passive: true });
+  }
 
   target.addEventListener('pointerup', (e) => {
     _markPenActivity(e);
@@ -600,6 +612,33 @@ export function handlePointerMove(e, pageData) {
   if (moveAction === 'lasso') {
     moveLasso(pageData, e);
   }
+}
+
+export function handlePointerRawUpdate(e, pageData) {
+  if (!shouldHandleRawPointerUpdate({
+    enabled: state.settings?.useRawPointerUpdate === true,
+    supported: true,
+    isDrawing: state.isDrawing,
+    hasCurrentStroke: Boolean(state.currentStroke),
+    hasPendingShape: Boolean(state.pendingShape),
+    pointerType: e?.pointerType || '',
+    pointerId: e?.pointerId ?? null,
+    currentPointerId: state.currentPointerId ?? null,
+    activeTool: state.activeTool,
+    penEraserActive: Boolean(state._penEraserActive),
+    gestureUsedEraser: Boolean(_gestureUsedEraser)
+  })) {
+    return;
+  }
+  if (viewport.isPanning || viewport.isPinching) return;
+  if (e.target && e.target.closest &&
+      e.target.closest('.text-box-editor-wrap, #textSelectionMenu')) {
+    return;
+  }
+  if (state.palmRejection && e.pointerType !== 'pen') return;
+  const profile = getDeviceProfile(state.platform?.family);
+  if (profile.input.shouldIgnoreUnpressedPenMove(e, state)) return;
+  moveInkStroke(pageData, e, { fromRawUpdate: true });
 }
 
 export function handlePointerUp(e, pageData) {

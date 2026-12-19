@@ -84,6 +84,19 @@ describe('tools/filters/pipeline-config: flags & normalization', () => {
       assert.equal(cfg.enablePostSmoothing, false);
       assert.equal(cfg.enablePostCompaction, false);
       assert.equal(cfg.enableDedup, true);
+
+      const refA = getInkPipelineConfig();
+      const refB = getInkPipelineConfig();
+      assert.equal(refA, refB, 'returns cached reference when settings.inkPipeline is unchanged');
+      assert.equal(Object.isFrozen(refA), true);
+
+      state.settings = {
+        ...prevSettings,
+        inkPipeline: normalizeInkPipelineConfig({ enableDedup: false })
+      };
+      const refC = getInkPipelineConfig();
+      assert.notEqual(refC, refA);
+      assert.equal(refC.enableDedup, false);
     } finally {
       state.settings = prevSettings;
     }

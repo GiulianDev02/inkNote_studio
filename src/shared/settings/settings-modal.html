@@ -297,9 +297,21 @@
             <span>
               <span class="block font-semibold text-slate-800 dark:text-slate-200">Inchiostro delegato di sistema (bassa latenza)</span>
               <span class="block text-[10px] text-slate-500 dark:text-slate-400 mt-0.5 leading-relaxed">
-                Usa la predizione hardware diretta del browser/OS per penna e stilografica insieme alla nostra anteprima per confronto diretto. Può mostrare un lieve scarto visivo rispetto ai filtri di stabilizzazione.
+                Usa la predizione hardware diretta del browser/OS per penna e stilografica, sostituendo automaticamente la predizione software dell'app quando supportata (con ritorno automatico sulla matita o su dispositivi non compatibili).
               </span>
               <span id="delegatedInkSupportHint" class="block text-[10px] text-slate-400 dark:text-slate-500 mt-0.5"></span>
+            </span>
+          </label>
+
+          <label class="flex items-start gap-2.5 cursor-pointer pt-2 border-t border-slate-200/80 dark:border-slate-700/60">
+            <input type="checkbox" id="rawPointerUpdateCheck"
+                   class="mt-0.5 shrink-0">
+            <span>
+              <span class="block font-semibold text-slate-800 dark:text-slate-200">Input grezzo immediato — pointerrawupdate (test A/B)</span>
+              <span class="block text-[10px] text-slate-500 dark:text-slate-400 mt-0.5 leading-relaxed">
+                Solo per penna, stilografica, matita ed evidenziatore con stilo: disegna i campioni appena arrivano dal driver senza attendere il refresh dello schermo (può ridurre il lag su Chromium/Surface, ma aumenta leggermente il carico CPU). Spento di default.
+              </span>
+              <span id="rawPointerUpdateSupportHint" class="block text-[10px] text-slate-400 dark:text-slate-500 mt-0.5"></span>
             </span>
           </label>
         </div>
@@ -479,11 +491,11 @@
                 </span>
               </label>
 
-              <label class="flex items-start gap-2.5 cursor-pointer">
+              <label id="settingPipePredictionRow" class="flex items-start gap-2.5 cursor-pointer">
                 <input type="checkbox" id="settingPipePrediction" checked class="mt-0.5 shrink-0">
                 <span>
                   <span class="block font-medium text-slate-800 dark:text-slate-200">Predizione punta a schermo</span>
-                  <span class="block text-[10px] text-slate-500 dark:text-slate-400">Anticipa graficamente i prossimi millimetri per ridurre la latenza percepita (solo anteprima).</span>
+                  <span id="settingPipePredictionDesc" class="block text-[10px] text-slate-500 dark:text-slate-400">Anticipa graficamente i prossimi millimetri per ridurre la latenza percepita (solo anteprima).</span>
                 </span>
               </label>
 

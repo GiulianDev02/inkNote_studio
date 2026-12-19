@@ -85,20 +85,32 @@ export function recordPredictionRawPoint(
   return true;
 }
 
+export const COMPACT_PRED_MIN_CSS_PX = 192;
+export const COMPACT_PRED_STEP_CSS_PX = 64;
+
 /**
  * Calcola dinamicamente l'orizzonte temporale (ms) della predizione cinematica
  * calibrato per la scrittura fluida senza sovraelongazioni (~17 ms a 60Hz,
- * ~9.4 ms a 120Hz, ~7 ms a 240Hz) con leggero compenso ai livelli alti di stabilizzazione.
+ * ~9.4 ms a 120Hz, ~7 ms a 240Hz) con leggero compenso ad alti livelli di
+ * stabilizzazione e opzionale ancoraggio alla fase VSync (`eventTimeStamp`/`nowTs`).
  */
 export function computeDynamicPredictionHorizonMs({
   frameMedianDtMs = null,
   defaultDtMs = 16.67,
-  stabilization = 0.30
+  stabilization = 0.30,
+  eventTimeStamp = null,
+  nowTs = null
 } = {}) {
   const baseFrameDt = (Number.isFinite(frameMedianDtMs) && frameMedianDtMs >= 3.5 && frameMedianDtMs <= 34)
     ? frameMedianDtMs
     : (Number.isFinite(defaultDtMs) && defaultDtMs >= 3.5 && defaultDtMs <= 34 ? defaultDtMs : 16.67);
   let horizon = Math.min(18, Math.max(7.0, baseFrameDt * 0.95 + 1.5));
+  if (Number.isFinite(eventTimeStamp) && eventTimeStamp > 0 &&
+      Number.isFinite(nowTs) && nowTs >= eventTimeStamp && (nowTs - eventTimeStamp) <= 80) {
+    const sampleAgeMs = Math.min(baseFrameDt * 1.25, nowTs - eventTimeStamp);
+    const maxVsyncHorizon = Math.min(26, baseFrameDt * 1.45 + 3.0);
+    horizon = Math.min(maxVsyncHorizon, Math.max(7.0, baseFrameDt * 0.95 + sampleAgeMs * 0.65 + 1.0));
+  }
   const stab = Math.max(0, Math.min(1, Number.isFinite(stabilization) ? stabilization : 0));
   if (stab > 0.35) {
     const extraFrac = (stab - 0.35) / 0.65;
@@ -646,6 +658,53 @@ function _attachPredictionContextLossHandlers(canvas) {
   });
 }
 
+function _quantizeCompactPredSize(needed, maxDim) {
+  const stepped = Math.ceil(Math.max(COMPACT_PRED_MIN_CSS_PX, needed) / COMPACT_PRED_STEP_CSS_PX) * COMPACT_PRED_STEP_CSS_PX;
+  return Math.min(maxDim, stepped);
+}
+
+function _applyCompactCanvasStyle(canvas, ox, oy, cssW, cssH) {
+  if (!canvas || !canvas.style) return;
+  canvas.style.width = `${cssW}px`;
+  canvas.style.height = `${cssH}px`;
+  canvas.style.transform = `translate3d(${ox}px, ${oy}px, 0)`;
+}
+
+function _ensureCompactPredBacking(pageData, reqCssW, reqCssH, dpr, { allowShrink = false } = {}) {
+  const canvas = pageData._predCanvas;
+  if (!canvas) return null;
+  const targetCssW = _quantizeCompactPredSize(reqCssW, PAGE_WIDTH);
+  const targetCssH = _quantizeCompactPredSize(reqCssH, PAGE_HEIGHT);
+  const curCssW = pageData._predCssW || 0;
+  const curCssH = pageData._predCssH || 0;
+  const grow = targetCssW > curCssW || targetCssH > curCssH;
+  const shrink = allowShrink && (targetCssW * 2 < curCssW || targetCssH * 2 < curCssH);
+  const dprChanged = pageData._predDpr !== dpr;
+
+  if (grow || shrink || dprChanged || !pageData._predCtx || canvas.width === 0 || canvas.height === 0) {
+    const nextCssW = grow || shrink ? targetCssW : Math.max(COMPACT_PRED_MIN_CSS_PX, curCssW || targetCssW);
+    const nextCssH = grow || shrink ? targetCssH : Math.max(COMPACT_PRED_MIN_CSS_PX, curCssH || targetCssH);
+    const reqPxW = Math.max(1, Math.floor(nextCssW * dpr));
+    const reqPxH = Math.max(1, Math.floor(nextCssH * dpr));
+    if (canvas.width !== reqPxW || canvas.height !== reqPxH) {
+      canvas.width = reqPxW;
+      canvas.height = reqPxH;
+      if (_sharedPredCanvas === canvas) {
+        _sharedPredCtx = acquirePredictionContext(canvas);
+        _sharedPredDpr = dpr;
+      }
+      pageData._predCtx = _sharedPredCanvas === canvas ? _sharedPredCtx : acquirePredictionContext(canvas);
+    } else if (!pageData._predCtx) {
+      pageData._predCtx = acquirePredictionContext(canvas);
+    }
+    pageData._predCssW = nextCssW;
+    pageData._predCssH = nextCssH;
+    pageData._predDpr = dpr;
+    pageData._lastPredBBox = null;
+  }
+  return pageData._predCtx;
+}
+
 export function releasePredictionCanvasForPage(pageData) {
   if (!pageData) return;
   const c = pageData._predCanvas;
@@ -668,6 +727,11 @@ export function releasePredictionCanvasForPage(pageData) {
   pageData._predCanvas = null;
   pageData._predCtx = null;
   pageData._predDpr = 0;
+  pageData._predCompact = false;
+  pageData._predOriginX = 0;
+  pageData._predOriginY = 0;
+  pageData._predCssW = 0;
+  pageData._predCssH = 0;
   pageData._lastPredBBox = null;
   pageData._lastPredTipX = NaN;
   pageData._lastPredTipY = NaN;
@@ -700,8 +764,6 @@ export function disposeSharedPredictionCanvas() {
 export function ensurePredictionCanvas(pageData, opts = null) {
   if (!pageData || !pageData.wrapper) return null;
   const dpr = _getPredictionDpr(opts?.profile, opts?.caps);
-  const reqW = Math.floor(PAGE_WIDTH * dpr);
-  const reqH = Math.floor(PAGE_HEIGHT * dpr);
 
   if (pageData._predCanvas && pageData._predCanvas !== _sharedPredCanvas) {
     if ('parentNode' in pageData._predCanvas &&
@@ -709,6 +771,11 @@ export function ensurePredictionCanvas(pageData, opts = null) {
         typeof pageData.wrapper.appendChild === 'function') {
       pageData.wrapper.appendChild(pageData._predCanvas);
     }
+    if (pageData._predCompact) {
+      return _ensureCompactPredBacking(pageData, pageData._predCssW || COMPACT_PRED_MIN_CSS_PX, pageData._predCssH || COMPACT_PRED_MIN_CSS_PX, dpr);
+    }
+    const reqW = Math.floor(PAGE_WIDTH * dpr);
+    const reqH = Math.floor(PAGE_HEIGHT * dpr);
     if (pageData._predDpr !== dpr || pageData._predCanvas.width !== reqW || pageData._predCanvas.height !== reqH) {
       pageData._predCanvas.width = reqW;
       pageData._predCanvas.height = reqH;
@@ -739,38 +806,25 @@ export function ensurePredictionCanvas(pageData, opts = null) {
     pageData.wrapper.appendChild(_sharedPredCanvas);
   }
 
-  if (_sharedPredDpr !== dpr || _sharedPredCanvas.width !== reqW || _sharedPredCanvas.height !== reqH) {
-    _sharedPredCanvas.width = reqW;
-    _sharedPredCanvas.height = reqH;
-    _sharedPredCtx = acquirePredictionContext(_sharedPredCanvas);
-    _sharedPredDpr = dpr;
-    pageData._lastPredBBox = null;
-    pageData._lastPredTipX = NaN;
-    pageData._lastPredTipY = NaN;
-    pageData._lastPredStroke = null;
-  } else if (!_sharedPredCtx) {
-    _sharedPredCtx = acquirePredictionContext(_sharedPredCanvas);
-  }
-
   _sharedPredOwnerPage = pageData;
   pageData._predCanvas = _sharedPredCanvas;
-  pageData._predCtx = _sharedPredCtx;
-  pageData._predDpr = _sharedPredDpr;
-  return pageData._predCtx;
+  pageData._predCompact = true;
+  if (!Number.isFinite(pageData._predOriginX)) pageData._predOriginX = 0;
+  if (!Number.isFinite(pageData._predOriginY)) pageData._predOriginY = 0;
+  const initW = Math.max(COMPACT_PRED_MIN_CSS_PX, pageData._predCssW || COMPACT_PRED_MIN_CSS_PX);
+  const initH = Math.max(COMPACT_PRED_MIN_CSS_PX, pageData._predCssH || COMPACT_PRED_MIN_CSS_PX);
+  const ctx = _ensureCompactPredBacking(pageData, initW, initH, dpr);
+  _applyCompactCanvasStyle(_sharedPredCanvas, pageData._predOriginX, pageData._predOriginY, pageData._predCssW, pageData._predCssH);
+  return ctx;
 }
 
 /**
  * Pulisce le predizioni precedenti.
  *
  * Se pageData._lastPredBBox è null, significa che non c'è nulla da
- * pulire (canvas appena creato o appena pulito). Il vecchio fallback
- * a clearRect full-canvas (794×1123 = ~890k px) costava 5-10ms su
- * Surface Go 1, ed era chiamato ad ogni flush quando la penna non
- * emetteva predizioni (o con touch). Ora è O(1).
- *
- * NOTA: pageData._lastPredBBox è PER-PAGE. Prima era una variabile
- * module-level condivisa, con rischio di clearRect su coordinate
- * sbagliate quando si cambiava pagina.
+ * pulire (O(1)). Sui canvas compatti mobili, azzera le coordinate in spazio
+ * locale rispetto a `_predOriginX`/`_predOriginY` e comprime il buffer
+ * quando `forceFull` viene chiamato a fine tratto.
  */
 export function clearPredictions(pageData, forceFull = false) {
   if (!pageData || !pageData._predCtx) return;
@@ -780,6 +834,13 @@ export function clearPredictions(pageData, forceFull = false) {
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.clearRect(0, 0, pageData._predCanvas.width, pageData._predCanvas.height);
     ctx.restore();
+    if (pageData._predCompact && (pageData._predCssW > COMPACT_PRED_MIN_CSS_PX || pageData._predCssH > COMPACT_PRED_MIN_CSS_PX)) {
+      const dpr = pageData._predDpr || _getPredictionDpr();
+      _ensureCompactPredBacking(pageData, COMPACT_PRED_MIN_CSS_PX, COMPACT_PRED_MIN_CSS_PX, dpr, { allowShrink: true });
+      _applyCompactCanvasStyle(pageData._predCanvas, 0, 0, pageData._predCssW, pageData._predCssH);
+      pageData._predOriginX = 0;
+      pageData._predOriginY = 0;
+    }
     pageData._lastPredBBox = null;
     pageData._lastPredTipX = NaN;
     pageData._lastPredTipY = NaN;
@@ -789,12 +850,14 @@ export function clearPredictions(pageData, forceFull = false) {
   }
   if (!pageData._lastPredBBox) return;
   const dpr = pageData._predDpr || _getPredictionDpr();
+  const originX = pageData._predCompact ? (pageData._predOriginX || 0) : 0;
+  const originY = pageData._predCompact ? (pageData._predOriginY || 0) : 0;
   const pad = 12;
   const b = pageData._lastPredBBox;
-  const x = Math.max(0, Math.floor((b.x - pad) * dpr));
-  const y = Math.max(0, Math.floor((b.y - pad) * dpr));
-  const r = Math.min(pageData._predCanvas.width, Math.ceil((b.x + b.w + pad) * dpr));
-  const bt = Math.min(pageData._predCanvas.height, Math.ceil((b.y + b.h + pad) * dpr));
+  const x = Math.max(0, Math.floor((b.x - originX - pad) * dpr));
+  const y = Math.max(0, Math.floor((b.y - originY - pad) * dpr));
+  const r = Math.min(pageData._predCanvas.width, Math.ceil((b.x + b.w - originX + pad) * dpr));
+  const bt = Math.min(pageData._predCanvas.height, Math.ceil((b.y + b.h - originY + pad) * dpr));
   if (r > x && bt > y) {
     ctx.save();
     ctx.setTransform(1, 0, 0, 1, 0, 0);
@@ -913,10 +976,15 @@ export function drawPredictions(pageData, events, rect, bridgePoints = null, opt
 
   const stabLevel = stroke.stabilization != null ? stroke.stabilization : (state.stabilization ?? 0.30);
   const hoverTrail = opts?.hoverTrail || null;
+  const vsyncNowTs = Number.isFinite(opts?.nowTs)
+    ? opts.nowTs
+    : (evTimeStamp > 0 && typeof performance !== 'undefined' && typeof performance.now === 'function' ? performance.now() : null);
   const horizonMs = computeDynamicPredictionHorizonMs({
     frameMedianDtMs: caps.frameMedianDtMs,
     defaultDtMs: profile.stabilizer.defaultDtMs,
-    stabilization: stabLevel
+    stabilization: stabLevel,
+    eventTimeStamp: lastRealTs > 0 ? lastRealTs : evTimeStamp,
+    nowTs: vsyncNowTs
   });
 
   let predAdded = 0;
@@ -1076,26 +1144,82 @@ export function drawPredictions(pageData, events, rect, bridgePoints = null, opt
   const inkDark = isPaperDark(state.isDarkMode, state.paperColor);
   const strokeOpacity = stroke.opacity != null ? stroke.opacity : 1.0;
 
-  ctx.save();
-  if (pageData._lastPredBBox) {
-    const pad = 12;
-    const b = pageData._lastPredBBox;
-    const cx = Math.max(0, Math.floor((b.x - pad) * dpr));
-    const cy = Math.max(0, Math.floor((b.y - pad) * dpr));
-    const cr = Math.min(pageData._predCanvas.width, Math.ceil((b.x + b.w + pad) * dpr));
-    const cb = Math.min(pageData._predCanvas.height, Math.ceil((b.y + b.h + pad) * dpr));
-    if (cr > cx && cb > cy) {
-      ctx.setTransform(1, 0, 0, 1, 0, 0);
-      ctx.clearRect(cx, cy, cr - cx, cb - cy);
+  const bboxPad = Math.max(12, strokeW + 6);
+  const bx = minX - bboxPad;
+  const by = minY - bboxPad;
+  const bw = (maxX - minX) + bboxPad * 2;
+  const bh = (maxY - minY) + bboxPad * 2;
+
+  let drawCtx = ctx;
+  let originX = 0;
+  let originY = 0;
+  if (pageData._predCompact) {
+    const prevOriginX = pageData._predOriginX || 0;
+    const prevOriginY = pageData._predOriginY || 0;
+    const prevCssW = pageData._predCssW || COMPACT_PRED_MIN_CSS_PX;
+    const prevCssH = pageData._predCssH || COMPACT_PRED_MIN_CSS_PX;
+    const fitsExisting = bx >= prevOriginX + 4 &&
+      by >= prevOriginY + 4 &&
+      (bx + bw) <= prevOriginX + prevCssW - 4 &&
+      (by + bh) <= prevOriginY + prevCssH - 4;
+    if (fitsExisting) {
+      originX = prevOriginX;
+      originY = prevOriginY;
+      if (pageData._lastPredBBox) {
+        drawCtx.save();
+        const pad = 12;
+        const b = pageData._lastPredBBox;
+        const cx = Math.max(0, Math.floor((b.x - originX - pad) * dpr));
+        const cy = Math.max(0, Math.floor((b.y - originY - pad) * dpr));
+        const cr = Math.min(pageData._predCanvas.width, Math.ceil((b.x + b.w - originX + pad) * dpr));
+        const cb = Math.min(pageData._predCanvas.height, Math.ceil((b.y + b.h - originY + pad) * dpr));
+        if (cr > cx && cb > cy) {
+          drawCtx.setTransform(1, 0, 0, 1, 0, 0);
+          drawCtx.clearRect(cx, cy, cr - cx, cb - cy);
+        }
+      } else {
+        drawCtx.save();
+      }
+    } else {
+      const nextCssW = Math.max(prevCssW, _quantizeCompactPredSize(bw + 48, PAGE_WIDTH));
+      const nextCssH = Math.max(prevCssH, _quantizeCompactPredSize(bh + 48, PAGE_HEIGHT));
+      const ensuredCtx = _ensureCompactPredBacking(pageData, nextCssW, nextCssH, dpr);
+      if (!ensuredCtx) return;
+      drawCtx = ensuredCtx;
+      const cssW = pageData._predCssW;
+      const cssH = pageData._predCssH;
+      originX = Math.max(0, Math.min(PAGE_WIDTH - cssW, Math.round(bx + bw * 0.5 - cssW * 0.5)));
+      originY = Math.max(0, Math.min(PAGE_HEIGHT - cssH, Math.round(by + bh * 0.5 - cssH * 0.5)));
+      pageData._predOriginX = originX;
+      pageData._predOriginY = originY;
+      _applyCompactCanvasStyle(pageData._predCanvas, originX, originY, cssW, cssH);
+      drawCtx.save();
+      drawCtx.setTransform(1, 0, 0, 1, 0, 0);
+      drawCtx.clearRect(0, 0, pageData._predCanvas.width, pageData._predCanvas.height);
     }
+    drawCtx.setTransform(dpr, 0, 0, dpr, -originX * dpr, -originY * dpr);
+  } else {
+    drawCtx.save();
+    if (pageData._lastPredBBox) {
+      const pad = 12;
+      const b = pageData._lastPredBBox;
+      const cx = Math.max(0, Math.floor((b.x - pad) * dpr));
+      const cy = Math.max(0, Math.floor((b.y - pad) * dpr));
+      const cr = Math.min(pageData._predCanvas.width, Math.ceil((b.x + b.w + pad) * dpr));
+      const cb = Math.min(pageData._predCanvas.height, Math.ceil((b.y + b.h + pad) * dpr));
+      if (cr > cx && cb > cy) {
+        drawCtx.setTransform(1, 0, 0, 1, 0, 0);
+        drawCtx.clearRect(cx, cy, cr - cx, cb - cy);
+      }
+    }
+    drawCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
   }
 
-  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-  ctx.lineCap = 'round';
-  ctx.lineJoin = 'round';
-  ctx.globalCompositeOperation = 'source-over';
-  ctx.globalAlpha = PREDICTION_ALPHA * strokeOpacity;
-  ctx.strokeStyle = getEffectiveColor(stroke.color || state.currentColor, inkDark);
+  drawCtx.lineCap = 'round';
+  drawCtx.lineJoin = 'round';
+  drawCtx.globalCompositeOperation = 'source-over';
+  drawCtx.globalAlpha = PREDICTION_ALPHA * strokeOpacity;
+  drawCtx.strokeStyle = getEffectiveColor(stroke.color || state.currentColor, inkDark);
 
   const tipRatio = tool === 'highlighter' ? 1.0 : (tool === 'pen' ? 0.50 : 0.84);
   const wsFloorScale = Math.min(1, resolveStrokeWidthScale(stroke));
@@ -1107,42 +1231,42 @@ export function drawPredictions(pageData, events, rect, bridgePoints = null, opt
     (opts?.enableSplineCurves === false);
 
   if (useLinearPrediction) {
-    ctx.lineWidth = wBase;
-    ctx.beginPath();
-    ctx.moveTo(_predPtsX[0], _predPtsY[0]);
+    drawCtx.lineWidth = wBase;
+    drawCtx.beginPath();
+    drawCtx.moveTo(_predPtsX[0], _predPtsY[0]);
     for (let i = 1; i < ptsCount; i++) {
-      ctx.lineTo(_predPtsX[i], _predPtsY[i]);
+      drawCtx.lineTo(_predPtsX[i], _predPtsY[i]);
     }
-    ctx.stroke();
-  } else if (tipRatio >= 0.999) {
-    ctx.lineWidth = wBase;
-    ctx.beginPath();
+    drawCtx.stroke();
+  } else if (tipRatio >= 0.999 || (wBase * (1 - tipRatio)) < 0.35) {
+    drawCtx.lineWidth = wBase;
+    drawCtx.beginPath();
     if (ptsCount === 2) {
       const ax = _predPtsX[0], ay = _predPtsY[0];
       const bx = _predPtsX[1], by = _predPtsY[1];
       const mx = (ax + bx) * 0.5;
       const my = (ay + by) * 0.5;
-      ctx.moveTo(ax, ay);
-      ctx.quadraticCurveTo((ax + mx) * 0.5, (ay + my) * 0.5, mx, my);
-      ctx.quadraticCurveTo((mx + bx) * 0.5, (my + by) * 0.5, bx, by);
+      drawCtx.moveTo(ax, ay);
+      drawCtx.quadraticCurveTo((ax + mx) * 0.5, (ay + my) * 0.5, mx, my);
+      drawCtx.quadraticCurveTo((mx + bx) * 0.5, (my + by) * 0.5, bx, by);
     } else {
       let curX = _predPtsX[0];
       let curY = _predPtsY[0];
-      ctx.moveTo(curX, curY);
+      drawCtx.moveTo(curX, curY);
       for (let i = 1; i < ptsCount - 1; i++) {
         const cpX = _predPtsX[i];
         const cpY = _predPtsY[i];
         const nextMidX = (cpX + _predPtsX[i + 1]) * 0.5;
         const nextMidY = (cpY + _predPtsY[i + 1]) * 0.5;
-        ctx.quadraticCurveTo(cpX, cpY, nextMidX, nextMidY);
+        drawCtx.quadraticCurveTo(cpX, cpY, nextMidX, nextMidY);
         curX = nextMidX;
         curY = nextMidY;
       }
       const lastX = _predPtsX[ptsCount - 1];
       const lastY = _predPtsY[ptsCount - 1];
-      ctx.quadraticCurveTo((curX + lastX) * 0.5, (curY + lastY) * 0.5, lastX, lastY);
+      drawCtx.quadraticCurveTo((curX + lastX) * 0.5, (curY + lastY) * 0.5, lastX, lastY);
     }
-    ctx.stroke();
+    drawCtx.stroke();
   } else {
     const segCount = ptsCount === 2 ? 2 : ptsCount - 1;
     if (ptsCount === 2) {
@@ -1150,17 +1274,17 @@ export function drawPredictions(pageData, events, rect, bridgePoints = null, opt
       const bx = _predPtsX[1], by = _predPtsY[1];
       const mx = (ax + bx) * 0.5;
       const my = (ay + by) * 0.5;
-      ctx.lineWidth = Math.max(minTipW, wBase);
-      ctx.beginPath();
-      ctx.moveTo(ax, ay);
-      ctx.quadraticCurveTo((ax + mx) * 0.5, (ay + my) * 0.5, mx, my);
-      ctx.stroke();
+      drawCtx.lineWidth = Math.max(minTipW, wBase);
+      drawCtx.beginPath();
+      drawCtx.moveTo(ax, ay);
+      drawCtx.quadraticCurveTo((ax + mx) * 0.5, (ay + my) * 0.5, mx, my);
+      drawCtx.stroke();
 
-      ctx.lineWidth = Math.max(minTipW, wBase * tipRatio);
-      ctx.beginPath();
-      ctx.moveTo(mx, my);
-      ctx.quadraticCurveTo((mx + bx) * 0.5, (my + by) * 0.5, bx, by);
-      ctx.stroke();
+      drawCtx.lineWidth = Math.max(minTipW, wBase * tipRatio);
+      drawCtx.beginPath();
+      drawCtx.moveTo(mx, my);
+      drawCtx.quadraticCurveTo((mx + bx) * 0.5, (my + by) * 0.5, bx, by);
+      drawCtx.stroke();
     } else {
       let curX = _predPtsX[0];
       let curY = _predPtsY[0];
@@ -1170,31 +1294,35 @@ export function drawPredictions(pageData, events, rect, bridgePoints = null, opt
         const nextMidX = (cpX + _predPtsX[i + 1]) * 0.5;
         const nextMidY = (cpY + _predPtsY[i + 1]) * 0.5;
         const t = (i - 1) / (segCount - 1);
-        ctx.lineWidth = Math.max(minTipW, wBase * (1 - (1 - tipRatio) * t));
-        ctx.beginPath();
-        ctx.moveTo(curX, curY);
-        ctx.quadraticCurveTo(cpX, cpY, nextMidX, nextMidY);
-        ctx.stroke();
+        drawCtx.lineWidth = Math.max(minTipW, wBase * (1 - (1 - tipRatio) * t));
+        drawCtx.beginPath();
+        drawCtx.moveTo(curX, curY);
+        drawCtx.quadraticCurveTo(cpX, cpY, nextMidX, nextMidY);
+        drawCtx.stroke();
         curX = nextMidX;
         curY = nextMidY;
       }
       const lastX = _predPtsX[ptsCount - 1];
       const lastY = _predPtsY[ptsCount - 1];
-      ctx.lineWidth = Math.max(minTipW, wBase * tipRatio);
-      ctx.beginPath();
-      ctx.moveTo(curX, curY);
-      ctx.quadraticCurveTo((curX + lastX) * 0.5, (curY + lastY) * 0.5, lastX, lastY);
-      ctx.stroke();
+      drawCtx.lineWidth = Math.max(minTipW, wBase * tipRatio);
+      drawCtx.beginPath();
+      drawCtx.moveTo(curX, curY);
+      drawCtx.quadraticCurveTo((curX + lastX) * 0.5, (curY + lastY) * 0.5, lastX, lastY);
+      drawCtx.stroke();
     }
   }
-  ctx.restore();
-
-  const bboxPad = Math.max(12, strokeW + 6);
-  pageData._lastPredBBox = {
-    x: minX - bboxPad, y: minY - bboxPad,
-    w: (maxX - minX) + bboxPad * 2,
-    h: (maxY - minY) + bboxPad * 2
-  };
+  drawCtx.restore();
+  let bbox = pageData._lastPredBBoxPool;
+  if (bbox) {
+    bbox.x = bx;
+    bbox.y = by;
+    bbox.w = bw;
+    bbox.h = bh;
+  } else {
+    bbox = { x: bx, y: by, w: bw, h: bh };
+    pageData._lastPredBBoxPool = bbox;
+  }
+  pageData._lastPredBBox = bbox;
   pageData._lastPredStroke = stroke;
   pageData._lastPredEventTs = evTimeStamp;
   if (!hasNativePredicted && bridgeLen > 0) {

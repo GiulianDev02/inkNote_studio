@@ -258,6 +258,28 @@ describe('prediction context & polyline bridging', () => {
       drawPredictions(pageData, [], rect, [{ x: 78, y: 56, timeStamp: 2016 }], { scale: 1 });
       const strokeOps = ops.filter((o) => o.op === 'stroke');
       assert.ok(strokeOps.length >= 2, 'tapered pen draws progressive tapered quadratic segments');
+
+      // 5. Reuses _lastPredBBox object across consecutive redraws (zero GC churn)
+      const firstBBoxRef = pageData._lastPredBBox;
+      drawPredictions(pageData, [], rect, [{ x: 86, y: 60, timeStamp: 2024 }], { scale: 1 });
+      assert.equal(pageData._lastPredBBox, firstBBoxRef);
+
+      // 6. Thin marker (taper delta < 0.35 px) collapses into a single quadratic stroke()
+      clearPredictions(pageData);
+      ops.length = 0;
+      state.currentStroke = {
+        tool: 'marker',
+        size: 1,
+        color: '#000000',
+        opacity: 1.0,
+        stabilization: 0.30,
+        points: [
+          { x: 50, y: 50, pressure: 0.4, timeStamp: 3000 },
+          { x: 64, y: 52, pressure: 0.4, timeStamp: 3008 }
+        ]
+      };
+      drawPredictions(pageData, [], rect, [{ x: 78, y: 56, timeStamp: 3016 }], { scale: 1 });
+      assert.equal(ops.filter((o) => o.op === 'stroke').length, 1);
       assert.ok(strokeOps[0].width > strokeOps[strokeOps.length - 1].width, 'pen tip tapers progressively');
       assert.equal(ops.filter((o) => o.op === 'save').length, 1);
       assert.equal(ops.filter((o) => o.op === 'restore').length, 1);
@@ -705,6 +727,84 @@ describe('prediction context & polyline bridging', () => {
       const decelTip = decelQuads.length ? decelQuads[decelQuads.length - 1] : { x: 140, y: 100 };
       const decelAdv = decelTip.x - 140;
       assert.ok(decelAdv >= 0 && decelAdv < 11, `decelerating stroke must contract lookahead safely (got ${decelAdv})`);
+    } finally {
+      state.currentStroke = prevStroke;
+    }
+  });
+
+  it('anchors prediction horizon to VSync event age and repositions compact floating prediction canvas in local coordinates', () => {
+    const hFresh = computeDynamicPredictionHorizonMs({
+      frameMedianDtMs: 16.67,
+      stabilization: 0.30,
+      eventTimeStamp: 1000,
+      nowTs: 1001
+    });
+    const hDelayed = computeDynamicPredictionHorizonMs({
+      frameMedianDtMs: 16.67,
+      stabilization: 0.30,
+      eventTimeStamp: 1000,
+      nowTs: 1009
+    });
+    const hStaleIgnored = computeDynamicPredictionHorizonMs({
+      frameMedianDtMs: 16.67,
+      stabilization: 0.30,
+      eventTimeStamp: 1000,
+      nowTs: 5000
+    });
+    assert.ok(hDelayed > hFresh + 3.5, `delayed sample should widen horizon (${hFresh} -> ${hDelayed})`);
+    assert.equal(hStaleIgnored, computeDynamicPredictionHorizonMs({ frameMedianDtMs: 16.67, stabilization: 0.30 }));
+
+    const prevStroke = state.currentStroke;
+    try {
+      const { ops, pageData } = createMockPredPage();
+      pageData._predCompact = true;
+      pageData._predOriginX = 0;
+      pageData._predOriginY = 0;
+      pageData._predCssW = 192;
+      pageData._predCssH = 192;
+      pageData._predCanvas.width = 192;
+      pageData._predCanvas.height = 192;
+      pageData._predCanvas.style = { width: '192px', height: '192px', transform: 'translate3d(0px, 0px, 0)' };
+
+      const rect = { left: 0, top: 0, width: PAGE_WIDTH, height: PAGE_HEIGHT };
+      state.currentStroke = {
+        tool: 'pen',
+        size: 3,
+        color: '#000000',
+        opacity: 1.0,
+        stabilization: 0.30,
+        points: [
+          { x: 500, y: 700, pressure: 0.5, timeStamp: 1000 },
+          { x: 512, y: 704, pressure: 0.5, timeStamp: 1016 }
+        ]
+      };
+      drawPredictions(pageData, [], rect, [{ x: 524, y: 708, timeStamp: 1024 }], { scale: 1 });
+      assert.ok(pageData._predOriginX > 300, 'floating canvas shifts near active tip X');
+      assert.ok(pageData._predOriginY > 500, 'floating canvas shifts near active tip Y');
+      assert.equal(pageData._predCanvas.style.transform, `translate3d(${pageData._predOriginX}px, ${pageData._predOriginY}px, 0)`);
+      assert.ok(pageData._predCssW <= 256 && pageData._predCssH <= 256);
+
+      const drawTx = ops.filter((o) => o.op === 'setTransform');
+      const lastTx = drawTx[drawTx.length - 1].args;
+      assert.equal(lastTx[4], -pageData._predOriginX);
+      assert.equal(lastTx[5], -pageData._predOriginY);
+
+      // Clearing uses local coordinates relative to _predOriginX/_predOriginY
+      ops.length = 0;
+      clearPredictions(pageData);
+      const clr = ops.find((o) => o.op === 'clearRect');
+      assert.ok(clr && clr.x >= 0 && clr.y >= 0 && clr.x < pageData._predCanvas.width && clr.y < pageData._predCanvas.height);
+
+      // Expanded compact backing shrinks back down on forceFull clear
+      pageData._predCssW = 512;
+      pageData._predCssH = 512;
+      pageData._predCanvas.width = 512;
+      pageData._predCanvas.height = 512;
+      clearPredictions(pageData, true);
+      assert.equal(pageData._predCssW, 192);
+      assert.equal(pageData._predCssH, 192);
+      assert.equal(pageData._predOriginX, 0);
+      assert.equal(pageData._predOriginY, 0);
     } finally {
       state.currentStroke = prevStroke;
     }

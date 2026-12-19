@@ -2,17 +2,38 @@
 // NON modificare manualmente: viene rigenerato ad ogni `npm run build`.
 
 export const RELEASE_INFO = Object.freeze({
-  "version": "0.8.13",
-  "builtAt": "2026-12-19T18:35:08.784Z",
+  "version": "0.8.16",
+  "builtAt": "2026-12-19T19:47:40.614Z",
   "date": "2026-12-19",
   "currentNotes": [
-    "**Rotazione della penna preservata ovunque**: i tratti realizzati con stili che supportano la rotazione del fusto (come Apple Pencil Pro) mantengono ora l'angolo esatto anche dopo salvataggio, ricaricamento, annullamento/ripristino e ottimizzazione automatica di fine tratto, senza appesantire i tratti privi di rotazione.",
-    "**Fine tratto più naturale**: ammorbidita la pressione sull'ultimo punto di sollevamento della penna e resa più coerente la chiusura dei tratti quando si cambia rapidamente strumento.",
-    "**Codice più pulito e leggero**: rimossi buffer inutilizzati e funzioni duplicate o obsolete nell'engine di disegno, filtri e archiviazione, riducendo l'overhead interno."
+    "**Nuova opzione di test A/B per la reattività della penna**: aggiunta in Impostazioni → Input & Penna un'opzione facoltativa (spenta di default) che su browser compatibili disegna subito i tratti di penna, stilografica, matita ed evidenziatore man mano che arrivano dalla punta, così da poter valutare dal vivo l'eventuale riduzione del ritardo senza alterare il comportamento standard."
   ],
-  "notesSourceVersion": "0.8.13",
+  "notesSourceVersion": "0.8.16",
   "hasExactChangelog": true,
   "releases": [
+    {
+      "version": "0.8.16",
+      "date": "2026-12-19",
+      "items": [
+        "**Nuova opzione di test A/B per la reattività della penna**: aggiunta in Impostazioni → Input & Penna un'opzione facoltativa (spenta di default) che su browser compatibili disegna subito i tratti di penna, stilografica, matita ed evidenziatore man mano che arrivano dalla punta, così da poter valutare dal vivo l'eventuale riduzione del ritardo senza alterare il comportamento standard."
+      ]
+    },
+    {
+      "version": "0.8.15",
+      "date": "2026-12-19",
+      "items": [
+        "**Scrittura ancora più immediata e leggera**: su desktop compatibili il tratto attivo salta un passaggio intermedio del browser per ridurre il ritardo, l'anteprima della punta usa una piccola area mobile che segue lo stilo invece dell'intero foglio e le lettere con occhielli ridisegnano solo i tratti effettivamente toccati.",
+        "**Inchiostro delegato di sistema più coerente e chiaro**: quando è attivo e supportato dal dispositivo, sostituisce automaticamente la predizione software per penna e stilografica utilizzando lo spessore reale della punta (con indicazione chiara nelle Impostazioni e ritorno automatico sulla matita o sui browser non compatibili)."
+      ]
+    },
+    {
+      "version": "0.8.14",
+      "date": "2026-12-19",
+      "items": [
+        "**Scrittura ancora più reattiva e fluida**: ridotti i micro-rallentamenti e il lavoro ripetuto durante il movimento rapido della penna su dispositivi come Surface Go e tablet ad alta frequenza, senza cambiare l'aspetto dei tratti.",
+        "**Anteprima della punta e ridisegno più leggeri**: eliminati passaggi di pulizia superflui tra un fotogramma e l'altro, accorpati i tratti di predizione molto sottili e snellito il ritaglio grafico dell'area di disegno attiva."
+      ]
+    },
     {
       "version": "0.8.13",
       "date": "2026-12-19",

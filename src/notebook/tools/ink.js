@@ -83,6 +83,7 @@ import {
   shouldUseDelegatedInk,
   syncDelegatedInkPresenter,
   isDelegatedInkReady,
+  needsDelegatedInkSync,
   updateDelegatedInkTrail
 } from '../render/delegated-ink.js';
 import {
@@ -129,7 +130,7 @@ import {
 } from './pointer-utils.js';
 import { fastHypot } from '../../shared/core/helpers.js';
 import {
-  getPendingBatchPoints, scheduleFlush,
+  getPendingBatchPoints, scheduleFlush, flushRawPointerBatchNow,
   isPredictionSupported, drawPredictions, clearLineHoldTimer,
   cancelPredictionIdleClear
 } from './tool-shared.js';
@@ -343,6 +344,14 @@ export function beginInkStroke(point, pageData = null, rawEvent = null) {
   setNonEnumerable(state.currentStroke, '_lastRawAcceptedPt', copyRawAnchorPoint({}, initialScreenPt || initialPt));
   setNonEnumerable(state.currentStroke, '_lastRawPointerEvent', rawEvent || null);
   setNonEnumerable(state.currentStroke, '_lastCapturedTs', point.timeStamp || 0);
+  setNonEnumerable(state.currentStroke, '_lastRawUpdateTs', 0);
+  setNonEnumerable(state.currentStroke, '_overlayDirtyBBox', null);
+  setNonEnumerable(state.currentStroke, '_liveDisplayPts', null);
+  setNonEnumerable(state.currentStroke, '_liveDisplaySyncedCount', 0);
+  setNonEnumerable(state.currentStroke, '_liveDisplayAlphaQ', -1);
+  setNonEnumerable(state.currentStroke, '_liveDisplayMaxShiftQ', -1);
+  setNonEnumerable(state.currentStroke, '_pencilPressureSum', 0);
+  setNonEnumerable(state.currentStroke, '_pencilPressureSumCount', 0);
   setNonEnumerable(
     state.currentStroke,
     '_hoverPredSeed',
@@ -365,9 +374,12 @@ export function beginInkStroke(point, pageData = null, rawEvent = null) {
       hasPendingShape: !!state.pendingShape
     })
   );
+  const delegatedActive = Boolean(delegatedWanted && isDelegatedInkReady(presentationArea));
   if (delegatedWanted && presentationArea) {
-    syncDelegatedInkPresenter(presentationArea, { enabled: true });
-    if (rawEvent && isDelegatedInkReady(presentationArea)) {
+    if (needsDelegatedInkSync(presentationArea)) {
+      syncDelegatedInkPresenter(presentationArea, { enabled: true });
+    }
+    if (rawEvent && delegatedActive) {
       updateDelegatedInkTrail(rawEvent, {
         enabled: true,
         tool: state.activeTool,
@@ -384,13 +396,13 @@ export function beginInkStroke(point, pageData = null, rawEvent = null) {
     }
   }
 
-  // Anche con Inchiostro Delegato attivo manteniamo attiva la nostra anteprima
-  // per consentire il confronto diretto con il compositore hardware di sistema.
-  if (pageData && point.pointerType === 'pen' && !state.scribbleMode && startPipelineCfg.enablePrediction) {
+  // Con Inchiostro Delegato attivo e pronto sul compositore OS evitiamo la doppia scia
+  // software su `.prediction-canvas`; in caso contrario resta fallback trasparente.
+  if (pageData && !delegatedActive && point.pointerType === 'pen' && !state.scribbleMode && startPipelineCfg.enablePrediction) {
     ensurePredictionCanvas(pageData, { profile: startProfile, caps: startCaps });
     const seed = state.currentStroke._hoverPredSeed;
     if (seed && seed.length >= 2 &&
-        !(state.lazyString && startStabilizerAlgorithm !== 'spring' && shouldSuspendPredictionForLazyString(state.stabilization, viewport.scale, state.platform?.family))) {
+        !(state.lazyString && startStabilizerAlgorithm !== 'spring' && shouldSuspendPredictionForLazyString(state.stabilization, viewport.scale))) {
       const predRect = rect || (surfaceEl ? getCanvasRect(surfaceEl) : null);
       drawPredictions(pageData, [], predRect, [], {
         profile: startProfile,
@@ -464,7 +476,8 @@ const _movePredOpts = {
   hoverTrail: null,
   bridgeCoordSpace: 'page',
   rawRing: null,
-  eventTimeStamp: 0
+  eventTimeStamp: 0,
+  nowTs: null
 };
 
 function _moveFilterSubEvent(subEv) {
@@ -497,9 +510,10 @@ function _moveOnCapturedPoint(pt) {
   }
 }
 
-export function moveInkStroke(pageData, e) {
+export function moveInkStroke(pageData, e, opts = null) {
   const surfaceEl = getPageSurfaceElement(pageData);
   if (!surfaceEl) return;
+  const fromRawUpdate = opts?.fromRawUpdate === true;
   if (state.pendingShape) {
     const rawPoint = getCanvasCoords(e, surfaceEl);
     const ps = state.pendingShape;
@@ -536,7 +550,14 @@ export function moveInkStroke(pageData, e) {
 
   const stroke = state.currentStroke;
   if (!stroke) return;
-  setNonEnumerable(stroke, '_lastRawPointerEvent', e);
+  const useRawMode = state.settings?.useRawPointerUpdate === true;
+  if (!useRawMode) {
+    if (Object.prototype.hasOwnProperty.call(stroke, '_lastRawPointerEvent')) {
+      stroke._lastRawPointerEvent = e;
+    } else {
+      setNonEnumerable(stroke, '_lastRawPointerEvent', e);
+    }
+  }
 
   let cachedProfile = stroke._deviceProfile || null;
   if (!cachedProfile) {
@@ -566,11 +587,20 @@ export function moveInkStroke(pageData, e) {
   _moveState.rectScaleX = rect?.scaleX || 1;
   _moveState.rectScaleY = rect?.scaleY || 1;
 
+  const minExclusiveTs = useRawMode
+    ? (fromRawUpdate
+        ? (stroke._lastRawUpdateTs > 0
+            ? Math.max(stroke._lastRawUpdateTs, stroke._lastCapturedTs || 0)
+            : 0)
+        : (stroke._lastRawUpdateTs > 0 ? stroke._lastRawUpdateTs : 0))
+    : 0;
+
   _moveCaptureOpts.fallbackPointerType = _moveState.fallbackType;
   _moveCaptureOpts.pressureCtx = cachedPressureCtx;
   _moveCaptureOpts.coordSpace = coordSpace;
   _moveCaptureOpts.prevTimeStamp = _moveState.lastBatchTs;
   _moveCaptureOpts.stepDtMs = stepDtHint;
+  _moveCaptureOpts.minExclusiveTs = minExclusiveTs;
   _moveCaptureOpts.filterEvent = _moveState.shouldCheckSubEvent ? _moveFilterSubEvent : null;
   _moveCaptureOpts.onPoint = _moveOnCapturedPoint;
 
@@ -579,8 +609,35 @@ export function moveInkStroke(pageData, e) {
   _moveState.parentEvent = null;
   _moveState.stroke = null;
   _moveState.rawRing = null;
+  if (queuedCount === 0 && (fromRawUpdate || (useRawMode && stroke._lastRawUpdateTs > 0))) {
+    return;
+  }
+  if (useRawMode && queuedCount > 0) {
+    if (Object.prototype.hasOwnProperty.call(stroke, '_lastRawPointerEvent')) {
+      stroke._lastRawPointerEvent = e;
+    } else {
+      setNonEnumerable(stroke, '_lastRawPointerEvent', e);
+    }
+  }
   if (lastBatchTs > (stroke._lastCapturedTs || 0)) {
-    setNonEnumerable(stroke, '_lastCapturedTs', lastBatchTs);
+    if (Object.prototype.hasOwnProperty.call(stroke, '_lastCapturedTs')) {
+      stroke._lastCapturedTs = lastBatchTs;
+    } else {
+      setNonEnumerable(stroke, '_lastCapturedTs', lastBatchTs);
+    }
+  }
+  if (fromRawUpdate) {
+    if (lastBatchTs > (stroke._lastRawUpdateTs || 0)) {
+      if (Object.prototype.hasOwnProperty.call(stroke, '_lastRawUpdateTs')) {
+        stroke._lastRawUpdateTs = lastBatchTs;
+      } else {
+        setNonEnumerable(stroke, '_lastRawUpdateTs', lastBatchTs);
+      }
+    }
+    if (queuedCount > 0) {
+      flushRawPointerBatchNow(pageData);
+    }
+    return;
   }
   if (queuedCount > 0) {
     cancelPredictionIdleClear();
@@ -596,12 +653,14 @@ export function moveInkStroke(pageData, e) {
       scribbleMode: !!state.scribbleMode,
       hasPendingShape: !!state.pendingShape
     });
-    if (delegatedWanted && presentationArea) {
+    if (delegatedWanted && needsDelegatedInkSync(presentationArea)) {
       syncDelegatedInkPresenter(presentationArea, { enabled: true });
     }
+    const delegatedActive = delegatedWanted && isDelegatedInkReady(presentationArea);
 
     const activeStabAlgo = state.currentStroke._stabilizerAlgorithm || state.stabilizerAlgorithm;
-    if (!pipelineCfg.enablePrediction ||
+    if (delegatedActive ||
+        !pipelineCfg.enablePrediction ||
         (state.lazyString && activeStabAlgo !== 'spring' && shouldSuspendPredictionForLazyString(state.stabilization, viewport.scale))) {
       if (pageData._lastPredBBox) {
         clearPredictions(pageData);
@@ -650,6 +709,9 @@ export function moveInkStroke(pageData, e) {
       _movePredOpts.bridgeCoordSpace = coordSpace;
       _movePredOpts.rawRing = rawRing;
       _movePredOpts.eventTimeStamp = Number.isFinite(e.timeStamp) ? e.timeStamp : 0;
+      _movePredOpts.nowTs = (typeof performance !== 'undefined' && typeof performance.now === 'function')
+        ? performance.now()
+        : null;
       drawPredictions(pageData, hasPredicted ? predicted : _emptyPredArr, rect, bridgePoints, _movePredOpts);
     } else if (pageData._lastPredBBox) {
       clearPredictions(pageData);
