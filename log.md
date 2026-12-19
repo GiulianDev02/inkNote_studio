@@ -1,5 +1,8 @@
 # InkNote Studio — Changelog
 
+## v0.8.5 — 2026-12-18
+- **Anti-tremolio più efficace anche ai valori bassi su Surface Go e schermi a 60 Hz**: il cursore del filtro base anti-tremolio ora si adatta automaticamente alla frequenza reale della penna, rendendo subito più sensibile e utile la prima metà del cursore sui dispositivi a 60 Hz senza cambiare la risposta su iPad Pro e schermi ad alta frequenza né lo spegnimento completo allo 0%.
+
 ## v0.8.4 — 2026-12-18
 - **Stilografica fedele alla rotazione della penna**: per gli stili con sensore di rotazione (come Apple Pencil Pro), l'orientamento del pennino viene ora mantenuto intatto anche dopo la rifinitura automatica di fine tratto, evitando cambi improvvisi allo stacco.
 

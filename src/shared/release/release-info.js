@@ -2,15 +2,22 @@
 // NON modificare manualmente: viene rigenerato ad ogni `npm run build`.
 
 export const RELEASE_INFO = Object.freeze({
-  "version": "0.8.4",
-  "builtAt": "2026-12-18T19:45:25.991Z",
+  "version": "0.8.5",
+  "builtAt": "2026-12-19T01:08:39.822Z",
   "date": "2026-12-18",
   "currentNotes": [
-    "**Stilografica fedele alla rotazione della penna**: per gli stili con sensore di rotazione (come Apple Pencil Pro), l'orientamento del pennino viene ora mantenuto intatto anche dopo la rifinitura automatica di fine tratto, evitando cambi improvvisi allo stacco."
+    "**Anti-tremolio più efficace anche ai valori bassi su Surface Go e schermi a 60 Hz**: il cursore del filtro base anti-tremolio ora si adatta automaticamente alla frequenza reale della penna, rendendo subito più sensibile e utile la prima metà del cursore sui dispositivi a 60 Hz senza cambiare la risposta su iPad Pro e schermi ad alta frequenza né lo spegnimento completo allo 0%."
   ],
-  "notesSourceVersion": "0.8.4",
+  "notesSourceVersion": "0.8.5",
   "hasExactChangelog": true,
   "releases": [
+    {
+      "version": "0.8.5",
+      "date": "2026-12-18",
+      "items": [
+        "**Anti-tremolio più efficace anche ai valori bassi su Surface Go e schermi a 60 Hz**: il cursore del filtro base anti-tremolio ora si adatta automaticamente alla frequenza reale della penna, rendendo subito più sensibile e utile la prima metà del cursore sui dispositivi a 60 Hz senza cambiare la risposta su iPad Pro e schermi ad alta frequenza né lo spegnimento completo allo 0%."
+      ]
+    },
     {
       "version": "0.8.4",
       "date": "2026-12-18",

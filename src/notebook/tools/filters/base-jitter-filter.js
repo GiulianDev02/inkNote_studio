@@ -5,9 +5,10 @@
  * First-Order Hold (FOH), parametrizzato dallo slider `0..100`:
  *   - Allo `0%` è completamente spento (bypass 1:1 puro, zero spostamento).
  *   - Tra `1%` e `100%` abbassa con continuità la frequenza per polo `cutoffHz`
- *     (`~49 Hz` → `14 Hz`) e allarga progressivamente il tetto morbido asintotico
- *     `maxShiftPx` (`~0.31 px` → `1.00 px` al `50%` → `1.80 px` al `100%`, scalato
- *     in mm fisici su schermo tramite `relPhys / geomScale`).
+ *     da `min(50 Hz, 0.45 * fs)` (es. `27 Hz` a `60 Hz` sotto Nyquist `30 Hz`,
+ *     `50 Hz` a `120/240 Hz`) fino a `14 Hz`, e allarga progressivamente il tetto
+ *     morbido asintotico `maxShiftPx` (`~0.31 px` → `1.00 px` al `50%` → `1.80 px`
+ *     al `100%`, scalato in mm fisici su schermo tramite `relPhys / geomScale`).
  *   - Puramente isotropico (assi X/Y indipendenti, guadagno |H(f)| <= 1 a ogni
  *     frequenza): non può mai amplificare il tremolio e non introduce proiezioni
  *     tangente-normale né soglie di spegnimento legate alla velocità.
@@ -21,6 +22,9 @@ import { clamp, clamp01 } from '../../../shared/core/helpers.js';
 import { getDeviceProfile, resolveRelativePhysicalDensity } from '../../platform/profiles/index.js';
 
 export const DEFAULT_BASE_JITTER_STRENGTH = 50;
+const BASE_JITTER_MAX_CUTOFF_HZ = 50.0;
+const BASE_JITTER_MIN_CUTOFF_HZ = 14.0;
+const BASE_JITTER_NYQUIST_RATIO = 0.45;
 
 export function normalizeBaseJitterStrength(value) {
   if (typeof value !== 'number' || !Number.isFinite(value)) {
@@ -29,7 +33,7 @@ export function normalizeBaseJitterStrength(value) {
   return clamp(Math.round(value), 0, 100);
 }
 
-export function resolveBaseJitterParams(strength = DEFAULT_BASE_JITTER_STRENGTH) {
+export function resolveBaseJitterParams(strength = DEFAULT_BASE_JITTER_STRENGTH, sampleDtMs = null) {
   const s = normalizeBaseJitterStrength(strength);
   if (s <= 0) {
     return {
@@ -39,8 +43,17 @@ export function resolveBaseJitterParams(strength = DEFAULT_BASE_JITTER_STRENGTH)
       maxShiftPx: 0
     };
   }
+  let maxCutoffHz = BASE_JITTER_MAX_CUTOFF_HZ;
+  if (Number.isFinite(sampleDtMs) && sampleDtMs > 0) {
+    const safeDtMs = clamp(sampleDtMs, 3.0, 33.34);
+    const fsHz = 1000.0 / safeDtMs;
+    maxCutoffHz = Math.max(
+      BASE_JITTER_MIN_CUTOFF_HZ,
+      Math.min(BASE_JITTER_MAX_CUTOFF_HZ, fsHz * BASE_JITTER_NYQUIST_RATIO)
+    );
+  }
   const t = s / 100;
-  const cutoffHz = 50.0 * Math.pow(14.0 / 50.0, Math.pow(t, 0.85));
+  const cutoffHz = maxCutoffHz * Math.pow(BASE_JITTER_MIN_CUTOFF_HZ / maxCutoffHz, Math.pow(t, 0.85));
   const maxShiftPx = t <= 0.5
     ? 0.30 + 1.40 * t
     : 1.00 + 1.60 * (t - 0.5);
@@ -162,9 +175,6 @@ export function createBaseJitterFilter(initialPoint = null, {
         return out ? _copyOutput(out, rawPoint, rawPoint.x, rawPoint.y) : rawPoint;
       }
 
-      const params = resolveBaseJitterParams(
-        overrideStrength !== undefined ? overrideStrength : defaultStrength
-      );
       const rawTs = Number.isFinite(rawPoint.timeStamp) ? rawPoint.timeStamp : 0;
 
       if (!hasInit) {
@@ -191,6 +201,11 @@ export function createBaseJitterFilter(initialPoint = null, {
       }
       if (rawTs > 0) lastRawTs = rawTs;
       const stepDtMs = clamp(rawDtMs, 0.5, 48.0);
+
+      const params = resolveBaseJitterParams(
+        overrideStrength !== undefined ? overrideStrength : defaultStrength,
+        observedDtMs
+      );
 
       const dx = rawPoint.x - lastRawX;
       const dy = rawPoint.y - lastRawY;

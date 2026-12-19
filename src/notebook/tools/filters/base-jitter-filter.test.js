@@ -184,4 +184,55 @@ describe('tools/filters/base-jitter-filter: Stage 2.5 2-pole critically damped F
     assert.ok(w12FastMid.maxOffset <= 1.00 + 1e-6);
     assert.ok(w12FastHigh.maxOffset <= 1.80 + 1e-6);
   });
+
+  it('caps cutoffHz below the real stylus Nyquist limit at 60Hz while keeping 120/240Hz unchanged', () => {
+    const p60Zero = resolveBaseJitterParams(0, 16.67);
+    assert.equal(p60Zero.active, false);
+    assert.equal(p60Zero.cutoffHz, Infinity);
+    assert.equal(p60Zero.maxShiftPx, 0);
+
+    const p60Low = resolveBaseJitterParams(1, 16.67);
+    const p60Mid = resolveBaseJitterParams(50, 16.67);
+    const p60High = resolveBaseJitterParams(100, 16.67);
+    assert.ok(p60Low.cutoffHz <= 27.05 && p60Low.cutoffHz < 30.0, `60Hz cutoff at 1% must stay below Nyquist 30Hz (got ${p60Low.cutoffHz})`);
+    assert.ok(p60High.cutoffHz < p60Mid.cutoffHz && p60Mid.cutoffHz < p60Low.cutoffHz, '60Hz cutoff must decrease monotonically');
+    assert.ok(Math.abs(p60High.cutoffHz - 14.0) < 1e-9);
+
+    const p120Low = resolveBaseJitterParams(1, 8.33);
+    const p240Low = resolveBaseJitterParams(1, 4.17);
+    const pDefaultLow = resolveBaseJitterParams(1);
+    assert.ok(Math.abs(p120Low.cutoffHz - pDefaultLow.cutoffHz) < 1e-9, '120Hz must preserve 50->14Hz ceiling');
+    assert.ok(Math.abs(p240Low.cutoffHz - pDefaultLow.cutoffHz) < 1e-9, '240Hz must preserve 50->14Hz ceiling');
+    assert.ok(p60Mid.cutoffHz < resolveBaseJitterParams(50, 8.33).cutoffHz, '60Hz mid slider must be smoother than 120Hz uncapped');
+
+    // Low slider (strength=10) at 60Hz meaningfully damps 20Hz sub-Nyquist tremor and stays within maxShiftPx
+    const f60 = createBaseJitterFilter({ x: 0, y: 100, pressure: 0.5, timeStamp: 1000 }, {
+      platform: 'desktop',
+      dtMsHint: 16.67,
+      physicalDensityRatio: 1.0,
+      strength: 10
+    });
+    const out = {};
+    let rawErr = 0;
+    let outErr = 0;
+    let maxOffset = 0;
+    const cap10 = resolveBaseJitterParams(10, 16.67).maxShiftPx;
+    for (let i = 1; i <= 36; i++) {
+      const dt = i * 16.67;
+      const s = {
+        x: i * 1.4,
+        y: 100 + 0.65 * Math.sin((2 * Math.PI * 20 * dt) / 1000),
+        pressure: 0.5,
+        timeStamp: 1000 + dt
+      };
+      const r = f60.filterSample(s, { scale: 1.0, out });
+      if (i >= 8) {
+        rawErr += Math.abs(s.y - 100);
+        outErr += Math.abs(r.y - 100);
+        maxOffset = Math.max(maxOffset, Math.hypot(r.x - s.x, r.y - s.y));
+      }
+    }
+    assert.ok(outErr < rawErr * 0.85, `strength=10 at 60Hz must clearly damp 20Hz tremor (${outErr} vs ${rawErr})`);
+    assert.ok(maxOffset <= cap10 + 1e-6, `offset must respect soft cap (${maxOffset} vs ${cap10})`);
+  });
 });
