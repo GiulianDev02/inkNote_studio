@@ -102,7 +102,7 @@ function _markPenActivity(e) {
 
 function _scheduleEraserTileRebuild(pageData) {
   if (!pageData || !Array.isArray(pageData.strokes) || pageData.strokes.length === 0) return;
-  viewportCompositor.scheduleDeferredWorkerRefresh(pageData, 560);
+  viewportCompositor.scheduleDeferredWorkerRefresh(pageData, 180);
 }
 
 function _cancelLassoLongPress() {
@@ -313,7 +313,7 @@ export function handlePointerDown(e, pageData) {
       } else if (_gestureUsedEraser || state._penEraserActive) {
         flushEraserFrame(orphanPage);
         if (consumeEraserModified()) {
-          pushHistory();
+          pushHistory({ delayMs: 260 });
           scheduleSave({ pageId: orphanPage.pageId });
           _scheduleEraserTileRebuild(orphanPage);
         }
@@ -748,7 +748,7 @@ export function handlePointerUp(e, pageData) {
     if (upAction === 'eraser') {
       flushEraserFrame(pageData);
       if (consumeEraserModified()) {
-        pushHistory();
+        pushHistory({ delayMs: 260 });
         scheduleSave({ pageId: pageData.pageId });
         _scheduleEraserTileRebuild(pageData);
       }
@@ -897,7 +897,7 @@ export function handlePointerCancel(e, pageData) {
       clearPredictions(pageData, true);
       clearOverlay(pageData);
       if (consumeEraserModified()) {
-        pushHistory();
+        pushHistory({ delayMs: 260 });
         scheduleSave({ pageId: pageData.pageId });
         _scheduleEraserTileRebuild(pageData);
       }

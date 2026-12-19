@@ -2,7 +2,10 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 
 import {
+  applyStrokeDiffToLiveArray,
   arePackedStrokesEqual,
+  computeIncrementalRestoreInfo,
+  computePackedStrokeBBox,
   computeStrokeArrayDiff,
   createDeltaHistoryEntry,
   materializeHistorySnapshotAt,
@@ -94,5 +97,29 @@ describe('history/history-delta: compact per-stroke delta Undo/Redo storage', ()
     assert.equal(diff.removed.length, 0);
     assert.equal(diff.added.length, 1);
     assert.equal(arePackedStrokesEqual(base[0], _stroke(0)), true);
+  });
+
+  it('computes surgical dirtyRect and preserves unchanged live stroke references during incremental Undo/Redo', () => {
+    const s0 = _stroke(10);
+    const s1 = _stroke(100);
+    const s2 = _stroke(250);
+    const prevSnap = _snap([s0, s1, s2]);
+    const nextSnap = _snap([s0, s2]);
+
+    const info = computeIncrementalRestoreInfo(prevSnap, nextSnap);
+    assert.equal(info.canApplyIncrementally, true);
+    assert.equal(info.strokesChanged, true);
+    assert.equal(info.textBoxesChanged, false);
+    assert.equal(info.dirtyRect.minX < 100, true);
+    assert.equal(info.dirtyRect.maxX > 102, true);
+    assert.deepEqual(computePackedStrokeBBox(s1), { minX: 100, maxX: 102, minY: 1, maxY: 3 });
+
+    const live0 = { id: 'live0' };
+    const live1 = { id: 'live1' };
+    const live2 = { id: 'live2' };
+    const patched = applyStrokeDiffToLiveArray([live0, live1, live2], info.diff, (p) => ({ unpacked: p.packed[0] }));
+    assert.equal(patched.length, 2);
+    assert.equal(patched[0], live0);
+    assert.equal(patched[1], live2);
   });
 });

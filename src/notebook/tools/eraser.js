@@ -448,7 +448,8 @@ function performEraserBatch(pageData, points) {
       allowSyncTransient: true,
       allowDuringDrawing: true,
       invalidateOverview: true,
-      scheduleWorkerRefetch: false
+      scheduleWorkerRefetch: false,
+      preserveWorkerEpoch: true
     });
     if (pageData.pageId) markPageDirty(pageData.pageId);
   }

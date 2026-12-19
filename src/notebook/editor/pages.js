@@ -20,7 +20,9 @@ import { clearOverlay } from '../render/canvas-overlay.js';
 import { releasePredictionCanvasForPage } from '../render/prediction.js';
 import { attachPointerListeners } from '../tools/dispatcher.js';
 import { pushHistory, syncHistoryToPage, dropPageHistory } from '../history/history.js';
+import { applyStrokeDiffToLiveArray } from '../history/history-delta.js';
 import { shouldClearSelectionOnRestore } from '../history/history-helpers.js';
+import { invalidateSpatialIndex } from '../ink-engine/spatial-index.js';
 import { scheduleSave } from '../../shared/persistence/autosave.js';
 import {
   getCurrentNotebook, markPageDirty, markPageDeleted, markOrderDirty
@@ -737,7 +739,34 @@ function restorePageFromSnapshot(snap) {
   }
   hidePasteContextMenu();
 
-  page.strokes = unpackStrokes(snap.strokes || []);
+  let usedIncremental = false;
+  if (
+    snap._incrementalStrokes &&
+    Array.isArray(page.strokes) &&
+    (snap._strokesChanged === false ||
+      (snap._strokeDiff && page.strokes.length === snap._expectedPrevLength))
+  ) {
+    if (snap._strokesChanged === false) {
+      usedIncremental = true;
+    } else {
+      const patched = applyStrokeDiffToLiveArray(
+        page.strokes,
+        snap._strokeDiff,
+        (packedStroke) => unpackStrokes([packedStroke])[0]
+      );
+      if (patched) {
+        page.strokes = patched;
+        syncPageTileMetaStrokesRef(page, patched);
+        invalidateSpatialIndex(page);
+        usedIncremental = true;
+      }
+    }
+  }
+  if (!usedIncremental) {
+    page.strokes = unpackStrokes(snap.strokes || []);
+    invalidateSpatialIndex(page);
+  }
+
   page.textBoxes = normalizeTextBoxes(snap.textBoxes || []);
   markPageDirty(page.pageId);
   clearOverlay(page);
@@ -757,7 +786,25 @@ function restorePageFromSnapshot(snap) {
 
   emit('editor:page-count-changed');
   invalidateClampCache();
-  viewportCompositor.invalidateAndRender(page, null, { allowSyncTransient: true });
+  const canUseDirtyRect = Boolean(
+    usedIncremental &&
+    snap._dirtyRect &&
+    !snap.patternChanged &&
+    !snap.paperAppearanceChanged &&
+    !snap._textBoxesChanged
+  );
+  if (usedIncremental && snap._strokesChanged === false && !snap._textBoxesChanged && !snap.patternChanged && !snap.paperAppearanceChanged) {
+    viewportCompositor.scheduleRender({ pageData: page });
+  } else {
+    viewportCompositor.invalidateAndRender(
+      page,
+      canUseDirtyRect ? snap._dirtyRect : null,
+      {
+        allowSyncTransient: true,
+        preserveWorkerEpoch: canUseDirtyRect
+      }
+    );
+  }
 }
 
 on('history:restore', restorePageFromSnapshot);

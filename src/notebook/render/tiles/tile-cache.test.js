@@ -735,5 +735,20 @@ describe('tile-cache & tile-renderer', () => {
     assert.equal(missTargetRes.invalidated, 0);
     assert.ok(getCachedTile(pageData, 0, 0, 1.0, false, { allowFallbackDpr: false }), 'patched fallback lod1 tile must stay warm in cache');
   });
+
+  it('preserves workerEpoch on surgical invalidations with preserveWorkerEpoch and lazily bumps at 64 ops', () => {
+    const pageData = { pageId: 'eraser-epoch-page', strokes: [makeStroke(10, 10, 40, 40)] };
+    const meta = ensurePageTileMeta(pageData);
+    const startEpoch = meta.workerEpoch;
+
+    for (let i = 0; i < 63; i++) {
+      invalidatePageTiles(pageData, { minX: 0, minY: 0, maxX: 40, maxY: 40 }, { preserveWorkerEpoch: true });
+      assert.equal(meta.workerEpoch, startEpoch);
+    }
+
+    invalidatePageTiles(pageData, { minX: 0, minY: 0, maxX: 40, maxY: 40 }, { preserveWorkerEpoch: true });
+    assert.equal(meta.workerEpoch, startEpoch + 1);
+    assert.equal(meta.workerDirtyOps, 0);
+  });
 });
 

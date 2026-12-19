@@ -691,11 +691,12 @@ class ViewportCompositor {
       invalidateOverview = true,
       scheduleWorkerRefetch = true,
       delayWorkerMs = 0,
-      immediate = true
+      immediate = true,
+      preserveWorkerEpoch = false
     } = {}
   ) {
     if (pageData) {
-      invalidatePageTiles(pageData, dirtyRect);
+      invalidatePageTiles(pageData, dirtyRect, { preserveWorkerEpoch });
       if (invalidateOverview) {
         invalidatePageOverview(pageData);
       }

@@ -1,5 +1,9 @@
 # InkNote Studio — Changelog
 
+## v0.8.19 — 2026-12-19
+- **Ripresa fluida dopo la gomma**: quando torni a scrivere subito dopo aver cancellato, la pagina non resta più frenata per qualche istante; il sistema ricostruisce rapidamente solo la zona toccata senza dover ricaricare ogni volta l'intera pagina in memoria, e cronologia e salvataggio automatico aspettano che tu abbia finito il tratto prima di attivarsi.
+- **Annulla/Ripristina più rapidi ed estesi**: i pulsanti Annulla e Ripristina aggiornano ora solo la porzione di pagina interessata mantenendo intatto il resto, con una cronologia più ampia (fino a 50 passaggi per pagina) e gesti della gomma separati in modo più pulito dalla scrittura.
+
 ## v0.8.18 — 2026-12-19
 - **Scrittura molto più stabile e senza flickering**: penna ed evidenziatore/pennarello solidi non cancellano né ridisegnano più continuamente il tratto già tracciato mentre scrivi, riducendo drasticamente i lampeggi e le micro-deformazioni nelle curve e nelle lettere con occhielli. La punta resta comunque reattiva senza ritardo percepito e il passaggio al tratto definitivo è sincronizzato al fotogramma successivo.
 - **Curve strette più naturali e nitidezza coerente su Android**: ammorbidita la risposta del filtro anti-tremolio nelle curve strette mantenendo intatti gli spigoli netti, allineato il calcolo dello spessore tra tratto dal vivo e tratto finale, e uniformata la risoluzione di disegno dal vivo su smartphone e tablet Android.

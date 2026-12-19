@@ -12,6 +12,7 @@ import { normalizeTextBoxes } from '../tools/text-helpers.js';
 import { isAnyModalOpen } from '../../shared/ui-components/modal.js';
 import { computeHistoryStateHash } from './history-helpers.js';
 import {
+  computeIncrementalRestoreInfo,
   createDeltaHistoryEntry,
   materializeHistorySnapshotAt,
   pushDeltaHistorySnapshot,
@@ -27,14 +28,18 @@ export function registerHistoryTextAdapters({ commitActiveTextBox, resetTextTool
   if (typeof resetTextToolState === 'function') _resetTextToolState = resetTextToolState;
 }
 
-const MAX_HISTORY_STEPS = 20;
+const MAX_HISTORY_STEPS = 50;
 const MAX_CACHED_PAGES_BY_TIER = {
   low: 20,
   balanced: 40,
   high: 64
 };
 const _pageHistories = new Map(); // pageId -> { base: Snapshot, stack: DeltaStep[], index: number }
+const _packedStrokeCache = new WeakMap(); // strokeObj -> { ref metadata + packed }
 let _activeHistoryPageId = null;
+let _cachedHeadSnap = null;
+let _cachedHeadPageId = null;
+let _cachedHeadIndex = -1;
 
 export function getMaxCachedHistoryPages(perfTier = 'balanced') {
   return MAX_CACHED_PAGES_BY_TIER[perfTier] || MAX_CACHED_PAGES_BY_TIER.balanced;
@@ -42,10 +47,37 @@ export function getMaxCachedHistoryPages(perfTier = 'balanced') {
 
 const historyState = { base: null, stack: [], index: -1, maxSteps: MAX_HISTORY_STEPS, isRestoring: false };
 
-function _syncActiveFromEntry(entry) {
+function _invalidateCachedHead() {
+  _cachedHeadSnap = null;
+  _cachedHeadPageId = null;
+  _cachedHeadIndex = -1;
+}
+
+function _setCachedHead(pageId, index, snap) {
+  _cachedHeadPageId = pageId || null;
+  _cachedHeadIndex = index;
+  _cachedHeadSnap = snap || null;
+}
+
+function _getCachedHead(entry, pageId) {
+  if (
+    _cachedHeadSnap &&
+    entry &&
+    _cachedHeadPageId === (pageId || null) &&
+    _cachedHeadIndex === entry.index
+  ) {
+    return _cachedHeadSnap;
+  }
+  return null;
+}
+
+function _syncActiveFromEntry(entry, pageId = _activeHistoryPageId) {
   historyState.base = entry ? entry.base : null;
   historyState.stack = entry ? entry.stack : [];
   historyState.index = entry ? entry.index : -1;
+  if (!entry || _cachedHeadPageId !== (pageId || null) || _cachedHeadIndex !== entry.index) {
+    _invalidateCachedHead();
+  }
 }
 
 function _getActiveEntry() {
@@ -56,6 +88,7 @@ function _getActiveEntry() {
 }
 
 const HISTORY_DEBOUNCE_MS = 1000;
+const HISTORY_DRAWING_DEFER_MS = 320;
 const MAX_CONTINUOUS_DRAW_MS = 8000;
 
 let _pushHistoryTimer = null;
@@ -75,6 +108,9 @@ function _cancelIdlePush() {
   _idlePushIsRic = false;
 }
 
+function _isUserActivelyDrawing() {
+  return Boolean(state.isDrawing || state.currentStroke);
+}
 
 function _resolveHistoryPage(targetPageId = _activeHistoryPageId) {
   if (targetPageId) {
@@ -105,9 +141,89 @@ function _computeStateHash(page = _resolveHistoryPage()) {
   });
 }
 
+function _packStrokeCached(s) {
+  if (!s || typeof s !== 'object') return s;
+  const pts = s.points;
+  if (!Array.isArray(pts)) {
+    return packStroke(s);
+  }
+  const len = pts.length;
+  const p0 = len > 0 ? pts[0] : null;
+  const pMid = len > 2 ? pts[len >> 1] : null;
+  const pL = len > 1 ? pts[len - 1] : p0;
+  const ip = s.inkParams || null;
+  const cached = _packedStrokeCache.get(s);
+  if (
+    cached &&
+    cached.pointsRef === pts &&
+    cached.pointsLen === len &&
+    cached.x0 === (p0 ? p0.x : NaN) &&
+    cached.y0 === (p0 ? p0.y : NaN) &&
+    cached.xMid === (pMid ? pMid.x : NaN) &&
+    cached.yMid === (pMid ? pMid.y : NaN) &&
+    cached.xL === (pL ? pL.x : NaN) &&
+    cached.yL === (pL ? pL.y : NaN) &&
+    cached.tool === s.tool &&
+    cached.color === s.color &&
+    cached.size === s.size &&
+    cached.opacity === s.opacity &&
+    cached.style === s.style &&
+    cached.postBaked === Boolean(s.postBaked) &&
+    cached.isShape === Boolean(s.isShape) &&
+    cached.cumulativeOverlap === Boolean(s.cumulativeOverlap) &&
+    cached.smoothing === s.smoothing &&
+    cached.smoothingAlgorithm === s.smoothingAlgorithm &&
+    cached.curveInterpolation === s.curveInterpolation &&
+    cached.curveTension === s.curveTension &&
+    cached.captureScale === s.captureScale &&
+    cached.widthScale === s.widthScale &&
+    cached.inkLight === (ip ? ip.lightMul : undefined) &&
+    cached.inkHeavy === (ip ? ip.heavyMul : undefined) &&
+    cached.inkCurve === (ip ? ip.curve : undefined) &&
+    cached.inkSpeed === (ip ? ip.speedWeight : undefined)
+  ) {
+    return cached.packed;
+  }
+  const packed = packStroke(s);
+  _packedStrokeCache.set(s, {
+    pointsRef: pts,
+    pointsLen: len,
+    x0: p0 ? p0.x : NaN,
+    y0: p0 ? p0.y : NaN,
+    xMid: pMid ? pMid.x : NaN,
+    yMid: pMid ? pMid.y : NaN,
+    xL: pL ? pL.x : NaN,
+    yL: pL ? pL.y : NaN,
+    tool: s.tool,
+    color: s.color,
+    size: s.size,
+    opacity: s.opacity,
+    style: s.style,
+    postBaked: Boolean(s.postBaked),
+    isShape: Boolean(s.isShape),
+    cumulativeOverlap: Boolean(s.cumulativeOverlap),
+    smoothing: s.smoothing,
+    smoothingAlgorithm: s.smoothingAlgorithm,
+    curveInterpolation: s.curveInterpolation,
+    curveTension: s.curveTension,
+    captureScale: s.captureScale,
+    widthScale: s.widthScale,
+    inkLight: ip ? ip.lightMul : undefined,
+    inkHeavy: ip ? ip.heavyMul : undefined,
+    inkCurve: ip ? ip.curve : undefined,
+    inkSpeed: ip ? ip.speedWeight : undefined,
+    packed
+  });
+  return packed;
+}
+
 function captureSnapshot(page = _resolveHistoryPage()) {
   if (!page) return null;
-  const strokesClone = page.strokes.map(packStroke);
+  const strokes = Array.isArray(page.strokes) ? page.strokes : [];
+  const strokesClone = new Array(strokes.length);
+  for (let i = 0; i < strokes.length; i++) {
+    strokesClone[i] = _packStrokeCached(strokes[i]);
+  }
   const textBoxesClone = normalizeTextBoxes(page.textBoxes || []);
   return {
     pageId: page.pageId,
@@ -121,7 +237,7 @@ function captureSnapshot(page = _resolveHistoryPage()) {
   };
 }
 
-export function pushHistory() {
+export function pushHistory(opts = null) {
   if (historyState.isRestoring) return;
   if (_pushHistoryTimer) clearTimeout(_pushHistoryTimer);
 
@@ -138,11 +254,26 @@ export function pushHistory() {
     return;
   }
 
+  const delayMs = (opts && Number.isFinite(opts.delayMs) && opts.delayMs >= 0)
+    ? opts.delayMs
+    : HISTORY_DEBOUNCE_MS;
   _pushHistoryTimer = setTimeout(() => {
     _pushHistoryTimer = null;
+    if (_isUserActivelyDrawing()) {
+      _pushHistoryTimer = setTimeout(() => {
+        _pushHistoryTimer = null;
+        if (_isUserActivelyDrawing()) {
+          pushHistory({ delayMs: HISTORY_DRAWING_DEFER_MS });
+          return;
+        }
+        _batchStartTime = 0;
+        _doPushHistory();
+      }, HISTORY_DRAWING_DEFER_MS);
+      return;
+    }
     _batchStartTime = 0;
     _doPushHistory();
-  }, HISTORY_DEBOUNCE_MS);
+  }, delayMs);
 }
 
 function _scheduleIdlePush() {
@@ -150,6 +281,10 @@ function _scheduleIdlePush() {
   const run = () => {
     _idlePushId = null;
     _idlePushIsRic = false;
+    if (_isUserActivelyDrawing()) {
+      pushHistory({ delayMs: HISTORY_DRAWING_DEFER_MS });
+      return;
+    }
     _doPushHistory();
   };
   if ('requestIdleCallback' in window) {
@@ -177,8 +312,11 @@ function _doPushHistory() {
   if (!newSnap) return;
   newSnap._hash = newHash;
 
-  const entry = pushDeltaHistorySnapshot(_getActiveEntry(), newSnap, historyState.maxSteps);
-  _syncActiveFromEntry(entry);
+  const activeEntry = _getActiveEntry();
+  const prevSnap = _getCachedHead(activeEntry, page.pageId);
+  const entry = pushDeltaHistorySnapshot(activeEntry, newSnap, historyState.maxSteps, prevSnap);
+  _setCachedHead(page.pageId, entry.index, newSnap);
+  _syncActiveFromEntry(entry, page.pageId);
 
   _touchPageEntry(page.pageId, entry);
   _lastSnapshotTime = performance.now();
@@ -228,7 +366,7 @@ export function coalescePostBakeHistory(pageId = null) {
     return false;
   }
 
-  const prevSnap = materializeHistorySnapshotAt(targetEntry, targetIndex);
+  const prevSnap = _getCachedHead(targetEntry, page.pageId) || materializeHistorySnapshotAt(targetEntry, targetIndex);
   const updatedSnap = captureSnapshot(page);
   if (!updatedSnap) return false;
 
@@ -251,7 +389,8 @@ export function coalescePostBakeHistory(pageId = null) {
     return false;
   }
   if (isActivePage) {
-    _syncActiveFromEntry(targetEntry);
+    _setCachedHead(page.pageId, targetIndex, updatedSnap);
+    _syncActiveFromEntry(targetEntry, page.pageId);
     _lastSnapshotTime = performance.now();
   }
   return true;
@@ -260,12 +399,13 @@ export function coalescePostBakeHistory(pageId = null) {
 export function dropPageHistory(pageId) {
   if (!pageId) return;
   _pageHistories.delete(pageId);
+  if (_cachedHeadPageId === pageId) _invalidateCachedHead();
   if (_activeHistoryPageId === pageId) {
     if (_pushHistoryTimer) { clearTimeout(_pushHistoryTimer); _pushHistoryTimer = null; }
     _cancelIdlePush();
     _batchStartTime = 0;
     _activeHistoryPageId = null;
-    _syncActiveFromEntry(null);
+    _syncActiveFromEntry(null, null);
   }
 }
 
@@ -275,7 +415,8 @@ export function syncHistoryToPage() {
   const activePage = state.pages[state.activePageIndex];
   if (!activePage) {
     _activeHistoryPageId = null;
-    _syncActiveFromEntry(null);
+    _invalidateCachedHead();
+    _syncActiveFromEntry(null, null);
     updateUndoRedoUI();
     return;
   }
@@ -287,18 +428,21 @@ export function syncHistoryToPage() {
   if (entry && entry.base && entry.stack.length > 0) {
     entry.index = Math.min(entry.index, entry.stack.length - 1);
     _touchPageEntry(pageId, entry);
-    _syncActiveFromEntry(entry);
+    _invalidateCachedHead();
+    _syncActiveFromEntry(entry, pageId);
   } else {
     const snap = captureSnapshot(activePage);
     if (!snap) {
-      _syncActiveFromEntry(null);
+      _invalidateCachedHead();
+      _syncActiveFromEntry(null, pageId);
       updateUndoRedoUI();
       return;
     }
     snap._hash = _computeStateHash(activePage);
     entry = createDeltaHistoryEntry(snap);
     _touchPageEntry(pageId, entry);
-    _syncActiveFromEntry(entry);
+    _setCachedHead(pageId, 0, snap);
+    _syncActiveFromEntry(entry, pageId);
   }
 
   _lastSnapshotTime = performance.now();
@@ -311,14 +455,16 @@ export function resetHistory() {
   _batchStartTime = 0;
   _pageHistories.clear();
   _activeHistoryPageId = null;
-  _syncActiveFromEntry(null);
+  _invalidateCachedHead();
+  _syncActiveFromEntry(null, null);
   const activePage = state.pages[state.activePageIndex];
   const snap = captureSnapshot(activePage);
   _lastSnapshotTime = performance.now();
   if (!snap || !activePage) { updateUndoRedoUI(); return; }
   snap._hash = _computeStateHash(activePage);
   const entry = createDeltaHistoryEntry(snap);
-  _syncActiveFromEntry(entry);
+  _setCachedHead(activePage.pageId, 0, snap);
+  _syncActiveFromEntry(entry, activePage.pageId);
   _activeHistoryPageId = activePage.pageId;
   _touchPageEntry(activePage.pageId, entry);
   updateUndoRedoUI();
@@ -330,11 +476,15 @@ export function undo() {
   }
   flushHistory();
   if (historyState.index <= 0) return;
-  historyState.index--;
   const entry = _getActiveEntry();
   const pageId = _activeHistoryPageId || state.pages[state.activePageIndex]?.pageId;
+  const prevSnap = _getCachedHead(entry, pageId) || materializeHistorySnapshotAt(entry, historyState.index);
+  historyState.index--;
+  if (entry) entry.index = historyState.index;
+  const nextSnap = materializeHistorySnapshotAt(entry, historyState.index);
   if (pageId && entry) _touchPageEntry(pageId, entry);
-  _applySnapshot(materializeHistorySnapshotAt(entry, historyState.index));
+  _setCachedHead(pageId, historyState.index, nextSnap);
+  _applySnapshot(nextSnap, prevSnap);
 }
 
 export function redo() {
@@ -343,14 +493,18 @@ export function redo() {
   }
   flushHistory();
   if (historyState.index >= historyState.stack.length - 1) return;
-  historyState.index++;
   const entry = _getActiveEntry();
   const pageId = _activeHistoryPageId || state.pages[state.activePageIndex]?.pageId;
+  const prevSnap = _getCachedHead(entry, pageId) || materializeHistorySnapshotAt(entry, historyState.index);
+  historyState.index++;
+  if (entry) entry.index = historyState.index;
+  const nextSnap = materializeHistorySnapshotAt(entry, historyState.index);
   if (pageId && entry) _touchPageEntry(pageId, entry);
-  _applySnapshot(materializeHistorySnapshotAt(entry, historyState.index));
+  _setCachedHead(pageId, historyState.index, nextSnap);
+  _applySnapshot(nextSnap, prevSnap);
 }
 
-function _applySnapshot(snap) {
+function _applySnapshot(snap, prevSnap = null) {
   if (!snap) return;
   const activePage = state.pages[state.activePageIndex];
   const matchesPage = activePage && (
@@ -390,7 +544,18 @@ function _applySnapshot(snap) {
     nextPatternColor !== prevPatternColor ||
     nextShowMargins !== prevShowMargins;
 
-  emit('history:restore', { ...snap, patternChanged, paperAppearanceChanged });
+  const patch = computeIncrementalRestoreInfo(prevSnap, snap);
+  emit('history:restore', {
+    ...snap,
+    patternChanged,
+    paperAppearanceChanged,
+    _incrementalStrokes: patch.canApplyIncrementally,
+    _expectedPrevLength: patch.expectedPrevLength,
+    _strokesChanged: patch.strokesChanged,
+    _strokeDiff: patch.diff,
+    _dirtyRect: (!patternChanged && !paperAppearanceChanged) ? patch.dirtyRect : null,
+    _textBoxesChanged: patch.textBoxesChanged
+  });
 
   if (
     (state.selectedStrokes && state.selectedStrokes.length > 0) ||

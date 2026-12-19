@@ -99,9 +99,17 @@ export function forceSave() {
 function _commit() {
   _timer = null;
   if (!getCurrentNotebook()) return;
+  if (state.isDrawing || state.currentStroke) {
+    _timer = setTimeout(_commit, 400);
+    return;
+  }
   const run = () => {
     _idleId = null;
     _idleIsRic = false;
+    if (state.isDrawing || state.currentStroke) {
+      _timer = setTimeout(_commit, 400);
+      return;
+    }
     _commitSync().catch(() => {});
   };
   if ('requestIdleCallback' in window) {

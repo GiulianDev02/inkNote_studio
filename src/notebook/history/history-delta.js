@@ -185,14 +185,14 @@ export function materializeHistorySnapshotAt(entry, targetIndex) {
   return snap;
 }
 
-export function pushDeltaHistorySnapshot(entry, nextSnap, maxSteps = 20) {
+export function pushDeltaHistorySnapshot(entry, nextSnap, maxSteps = 50, prevSnapOverride = null) {
   if (!entry || !entry.base) {
     return createDeltaHistoryEntry(nextSnap);
   }
   if (entry.index < entry.stack.length - 1) {
     entry.stack = entry.stack.slice(0, entry.index + 1);
   }
-  const prevSnap = materializeHistorySnapshotAt(entry, entry.index);
+  const prevSnap = prevSnapOverride || materializeHistorySnapshotAt(entry, entry.index);
   const delta = createHistoryDeltaStep(prevSnap, nextSnap);
   entry.stack.push(delta);
   while (entry.stack.length > Math.max(1, maxSteps) && entry.stack.length > 1) {
@@ -215,4 +215,117 @@ export function replaceDeltaHistorySnapshotAt(entry, targetIndex, updatedSnap) {
   const prevSnap = materializeHistorySnapshotAt(entry, targetIndex - 1);
   entry.stack[targetIndex] = createHistoryDeltaStep(prevSnap, updatedSnap);
   return true;
+}
+
+const DEFAULT_PACKED_STRIDE = 7;
+const MAX_INCREMENTAL_DIRTY_STROKES = 64;
+
+export function computePackedStrokeBBox(packedStroke, stride = DEFAULT_PACKED_STRIDE) {
+  const packed = packedStroke?.packed;
+  const count = packedStroke?.count != null
+    ? (packedStroke.count | 0)
+    : (packed ? ((packed.length / stride) | 0) : 0);
+  if (!packed || count <= 0 || packed.length < count * stride) return null;
+
+  let minX = Infinity;
+  let maxX = -Infinity;
+  let minY = Infinity;
+  let maxY = -Infinity;
+  for (let i = 0; i < count; i++) {
+    const off = i * stride;
+    const x = packed[off];
+    const y = packed[off + 1];
+    if (!Number.isFinite(x) || !Number.isFinite(y)) continue;
+    if (x < minX) minX = x;
+    if (x > maxX) maxX = x;
+    if (y < minY) minY = y;
+    if (y > maxY) maxY = y;
+  }
+  if (!Number.isFinite(minX)) return null;
+  return { minX, maxX, minY, maxY };
+}
+
+function _defaultStrokePad(stroke) {
+  const size = Number.isFinite(stroke?.size) && stroke.size > 0 ? stroke.size : 3;
+  return stroke?.tool === 'highlighter'
+    ? Math.max(28, size * 3 + 12)
+    : Math.max(28, size * 4.5 + 16);
+}
+
+export function computeStrokePatchDirtyRect(
+  removedStrokes,
+  addedStrokes,
+  { stride = DEFAULT_PACKED_STRIDE, padFn = null, maxChangedStrokes = MAX_INCREMENTAL_DIRTY_STROKES } = {}
+) {
+  const rem = Array.isArray(removedStrokes) ? removedStrokes : [];
+  const add = Array.isArray(addedStrokes) ? addedStrokes : [];
+  const total = rem.length + add.length;
+  if (total === 0 || total > maxChangedStrokes) return null;
+
+  let minX = Infinity;
+  let maxX = -Infinity;
+  let minY = Infinity;
+  let maxY = -Infinity;
+  const resolvePad = typeof padFn === 'function' ? padFn : _defaultStrokePad;
+
+  const mergeList = (list) => {
+    for (let i = 0; i < list.length; i++) {
+      const s = list[i];
+      const box = computePackedStrokeBBox(s, stride);
+      if (!box) return false;
+      const pad = resolvePad(s);
+      if (box.minX - pad < minX) minX = box.minX - pad;
+      if (box.maxX + pad > maxX) maxX = box.maxX + pad;
+      if (box.minY - pad < minY) minY = box.minY - pad;
+      if (box.maxY + pad > maxY) maxY = box.maxY + pad;
+    }
+    return true;
+  };
+
+  if (!mergeList(rem) || !mergeList(add)) return null;
+  if (!Number.isFinite(minX)) return null;
+  return { minX, maxX, minY, maxY };
+}
+
+export function applyStrokeDiffToLiveArray(liveStrokes, diff, unpackFn) {
+  const prev = Array.isArray(liveStrokes) ? liveStrokes : [];
+  if (!diff) return prev.slice();
+  const tailStart = prev.length - diff.suffixLen;
+  if (diff.prefixLen < 0 || diff.suffixLen < 0 || tailStart < diff.prefixLen) {
+    return null;
+  }
+  const out = new Array(diff.prefixLen + diff.added.length + diff.suffixLen);
+  let w = 0;
+  for (let i = 0; i < diff.prefixLen; i++) out[w++] = prev[i];
+  for (let i = 0; i < diff.added.length; i++) out[w++] = unpackFn(diff.added[i]);
+  for (let i = tailStart; i < prev.length; i++) out[w++] = prev[i];
+  return out;
+}
+
+export function computeIncrementalRestoreInfo(prevSnap, nextSnap, { stride = DEFAULT_PACKED_STRIDE, padFn = null } = {}) {
+  if (!prevSnap || !nextSnap) {
+    return { canApplyIncrementally: false, strokesChanged: true, diff: null, dirtyRect: null, textBoxesChanged: true };
+  }
+  const diff = computeStrokeArrayDiff(prevSnap.strokes, nextSnap.strokes);
+  const textBoxesChanged = !_sameTextBoxes(prevSnap.textBoxes || [], nextSnap.textBoxes || []);
+  if (!diff) {
+    return {
+      canApplyIncrementally: true,
+      strokesChanged: false,
+      diff: null,
+      dirtyRect: null,
+      textBoxesChanged
+    };
+  }
+  const dirtyRect = textBoxesChanged
+    ? null
+    : computeStrokePatchDirtyRect(diff.removed, diff.added, { stride, padFn });
+  return {
+    canApplyIncrementally: true,
+    expectedPrevLength: Array.isArray(prevSnap.strokes) ? prevSnap.strokes.length : 0,
+    strokesChanged: true,
+    diff,
+    dirtyRect,
+    textBoxesChanged
+  };
 }

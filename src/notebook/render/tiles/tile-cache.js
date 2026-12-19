@@ -228,11 +228,15 @@ export function getTileRevisionTokens(pageData, tx, ty) {
   };
 }
 
+const WORKER_DIRTY_OPS_GC_THRESHOLD = 64;
+
 /**
  * Invalida tutte le tile (intera pagina) oppure le sole tile che intersecano `rect`
  * su tutte le bande piramidali (`lod0`, `lod1`, `lod2`).
+ * Con `preserveWorkerEpoch: true` evita di svuotare la cache tratti del Render Worker
+ * sui batch locali (es. gomma), eseguendo GC pigro solo ogni `WORKER_DIRTY_OPS_GC_THRESHOLD` operazioni.
  */
-export function invalidatePageTiles(pageData, rect = null) {
+export function invalidatePageTiles(pageData, rect = null, { preserveWorkerEpoch = false } = {}) {
   if (!pageData || typeof pageData !== 'object') return 0;
 
   if (!rect) {
@@ -240,6 +244,7 @@ export function invalidatePageTiles(pageData, rect = null) {
     if (!meta) return 0;
     meta.pageRev++;
     meta.workerEpoch = (meta.workerEpoch || 1) + 1;
+    meta.workerDirtyOps = 0;
     meta.overviewVersion = (meta.overviewVersion || 1) + 1;
     meta.tileRevs = Object.create(null);
     meta.strokesRef = Array.isArray(pageData.strokes) ? pageData.strokes : null;
@@ -258,7 +263,18 @@ export function invalidatePageTiles(pageData, rect = null) {
 
   const meta = _ensurePageTileMetaForExplicitSync(pageData);
   if (!meta) return 0;
-  meta.workerEpoch = (meta.workerEpoch || 1) + 1;
+  if (preserveWorkerEpoch) {
+    const nextOps = (meta.workerDirtyOps || 0) + 1;
+    if (nextOps >= WORKER_DIRTY_OPS_GC_THRESHOLD) {
+      meta.workerEpoch = (meta.workerEpoch || 1) + 1;
+      meta.workerDirtyOps = 0;
+    } else {
+      meta.workerDirtyOps = nextOps;
+    }
+  } else {
+    meta.workerEpoch = (meta.workerEpoch || 1) + 1;
+    meta.workerDirtyOps = 0;
+  }
   meta.overviewVersion = (meta.overviewVersion || 1) + 1;
 
   const touched = getTilesIntersectingRect(rect, PAGE_WIDTH, PAGE_HEIGHT, TILE_SIZE);
