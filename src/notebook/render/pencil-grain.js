@@ -418,6 +418,13 @@ function _getGraphiteTileEntry(hexColor, tier = 1) {
   return entry;
 }
 
+export function prewarmPencilGrainCache(hexColor = null) {
+  if (typeof document === 'undefined') return false;
+  const color = hexColor || state.currentColor || '#000000';
+  _getPaperHeightField();
+  return Boolean(_getGraphiteTileEntry(color, 1));
+}
+
 function _graphitePatternFor(ctx, resolvedColor, tier = 1) {
   if (!ctx || typeof ctx.createPattern !== 'function') return null;
   const safeTier = tier < 0 ? 0 : (tier >= GRAPHITE_DENSITY_TIERS ? GRAPHITE_DENSITY_TIERS - 1 : (tier | 0));

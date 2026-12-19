@@ -818,6 +818,24 @@ export function ensurePredictionCanvas(pageData, opts = null) {
   return ctx;
 }
 
+export function prewarmPredictionCanvas(pageData, opts = null) {
+  if (!pageData || !pageData.wrapper || state.isDrawing) return false;
+  const wasReady = Boolean(pageData._predCanvas && pageData._predCtx && pageData._predCanvas.width > 0 && pageData._predCanvas.height > 0);
+  const ctx = ensurePredictionCanvas(pageData, opts);
+  if (!ctx) return false;
+  if (!wasReady) {
+    try {
+      ctx.save();
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.clearRect(0, 0, 1, 1);
+      ctx.restore();
+    } catch {
+      return false;
+    }
+  }
+  return true;
+}
+
 /**
  * Pulisce le predizioni precedenti.
  *

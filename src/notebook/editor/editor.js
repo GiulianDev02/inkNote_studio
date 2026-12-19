@@ -4,7 +4,7 @@
 
 import { state, viewport } from '../../shared/core/state.js';
 import { emit, on } from '../../shared/core/events.js';
-import { PAGE_WIDTH } from '../render/canvas-helpers.js';
+import { PAGE_WIDTH, isPaperDark, getEffectiveColor } from '../render/canvas-helpers.js';
 import { showToast } from '../../shared/ui-components/toast.js';
 import {
   loadNotebookWithPages, saveNotebookToDB, CURRENT_NOTEBOOK_FORMAT
@@ -37,9 +37,12 @@ import { clearTileCache } from '../render/tiles/tile-cache.js';
 import { clearPageOverviewCache } from '../render/tiles/page-overview-cache.js';
 import { releaseHighlighterLayerSurface } from '../render/highlighter-layer.js';
 import { releaseStrokeScratchSurface } from '../render/ink-ribbon.js';
-import { releasePencilGrainCaches } from '../render/pencil-grain.js';
-import { disposeViewportLiveCanvas } from '../render/canvas-overlay.js';
-import { disposeSharedPredictionCanvas } from '../render/prediction.js';
+import { releasePencilGrainCaches, prewarmPencilGrainCache } from '../render/pencil-grain.js';
+import { disposeViewportLiveCanvas, prewarmViewportLiveCanvas } from '../render/canvas-overlay.js';
+import { disposeSharedPredictionCanvas, prewarmPredictionCanvas } from '../render/prediction.js';
+import { getInkPipelineConfig } from '../tools/filters/pipeline-config.js';
+import { getDeviceProfile, getPenCapabilities } from '../platform/profiles/index.js';
+import { isDelegatedInkReady } from '../render/delegated-ink.js';
 import { releaseRenderWorkerMemory, releaseRenderWorkerScratch } from '../render/render-worker-client.js';
 import { releasePostSmoothingScratch } from '../tools/filters/post-smoothing.js';
 import { releaseDiagonalWobbleScratch } from '../tools/filters/diagonal-wobble-filter.js';
@@ -81,6 +84,42 @@ import {
 const _openGuard = createOpenGuard();
 let _returningPromise = null;
 let _activeOpenDialog = null;
+let _firstStrokePrewarmTimer = null;
+
+function _cancelFirstStrokePrewarm() {
+  if (_firstStrokePrewarmTimer !== null) {
+    clearTimeout(_firstStrokePrewarmTimer);
+    _firstStrokePrewarmTimer = null;
+  }
+}
+
+function _scheduleFirstStrokePrewarm(targetPage, openToken) {
+  _cancelFirstStrokePrewarm();
+  if (typeof window === 'undefined' || typeof document === 'undefined' || document.hidden) return;
+  _firstStrokePrewarmTimer = setTimeout(() => {
+    _firstStrokePrewarmTimer = null;
+    if (!_openGuard.isCurrent(openToken) || !getCurrentNotebook() || state.isDrawing) return;
+    if (typeof document !== 'undefined' && document.hidden) return;
+    prewarmViewportLiveCanvas();
+    const activePage = targetPage && targetPage.wrapper?.isConnected
+      ? targetPage
+      : state.pages[state.activePageIndex];
+    const pipeCfg = getInkPipelineConfig();
+    if (activePage && activePage.wrapper && pipeCfg.enablePrediction) {
+      const delegatedActive = state.settings?.delegatedInk === true && isDelegatedInkReady(activePage.wrapper);
+      if (!delegatedActive) {
+        prewarmPredictionCanvas(activePage, {
+          profile: getDeviceProfile(state.platform?.family),
+          caps: getPenCapabilities()
+        });
+      }
+    }
+    if (state.activeTool === 'pencil') {
+      const inkDark = isPaperDark(state.isDarkMode, state.paperColor);
+      prewarmPencilGrainCache(getEffectiveColor(state.currentColor, inkDark));
+    }
+  }, 16);
+}
 
 function _yieldToUI() {
   return new Promise(resolve => setTimeout(resolve, 0));
@@ -160,6 +199,7 @@ export function initEditorHandlers() {
 }
 
 function _resetEditorWorkspace({ keepNotebook = false } = {}) {
+  _cancelFirstStrokePrewarm();
   closeAllEditorMenus();
   hidePasteContextMenu();
   cancelPendingPageTimers();
@@ -492,6 +532,8 @@ export async function openNotebook(id) {
     refreshPageCounter();
     resetHistory();
     if (!_openGuard.isCurrent(myToken)) return;
+
+    _scheduleFirstStrokePrewarm(targetPage, myToken);
 
     if (wasRepaired) {
       showToast(`Quaderno "${nb.title}" riparato automaticamente`, '🛠️');

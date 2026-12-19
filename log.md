@@ -1,5 +1,8 @@
 # InkNote Studio — Changelog
 
+## v0.8.17 — 2026-12-19
+- **Primo tratto subito reattivo all'apertura del quaderno**: subito dopo il caricamento della pagina, l'area di scrittura attiva, l'anteprima della punta e la grana della matita (quando è lo strumento selezionato) vengono preparate in background, eliminando il piccolo ritardo iniziale sul primo segno senza rallentare l'apertura del quaderno.
+
 ## v0.8.16 — 2026-12-19
 - **Nuova opzione di test A/B per la reattività della penna**: aggiunta in Impostazioni → Input & Penna un'opzione facoltativa (spenta di default) che su browser compatibili disegna subito i tratti di penna, stilografica, matita ed evidenziatore man mano che arrivano dalla punta, così da poter valutare dal vivo l'eventuale riduzione del ritardo senza alterare il comportamento standard.
 

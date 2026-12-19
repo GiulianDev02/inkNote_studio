@@ -20,7 +20,9 @@ import {
   clearActiveOverlayDirtyRect,
   clearCommittedStrokeOverlay,
   clearOverlay,
-  acquireViewportLiveContext
+  acquireViewportLiveContext,
+  prewarmViewportLiveCanvas,
+  disposeViewportLiveCanvas
 } from './canvas-overlay.js';
 
 function createMockLiveSurface({
@@ -296,5 +298,28 @@ describe('canvas-overlay unified #viewportLiveCanvas & dirty bbox clearing', () 
       }
     };
     assert.deepEqual(acquireViewportLiveContext(throwing, { family: 'desktop', isSafari: false }), { kind: 'fallback' });
+  });
+
+  it('prewarms #viewportLiveCanvas once outside drawing and resets warm state on dispose', () => {
+    const surface = createMockLiveSurface({
+      vpRect: { left: 0, top: 0, right: 800, bottom: 600, width: 800, height: 600 },
+      backingDpr: 1
+    });
+    setTestViewportLiveSurface(surface);
+
+    state.isDrawing = true;
+    assert.equal(prewarmViewportLiveCanvas(), false);
+    assert.equal(surface.ctx.clearCalls.length, 0);
+
+    state.isDrawing = false;
+    assert.equal(prewarmViewportLiveCanvas(), true);
+    assert.deepEqual(surface.ctx.clearCalls, [{ x: 0, y: 0, w: 1, h: 1 }]);
+
+    assert.equal(prewarmViewportLiveCanvas(), true);
+    assert.equal(surface.ctx.clearCalls.length, 1);
+
+    disposeViewportLiveCanvas();
+    assert.equal(prewarmViewportLiveCanvas(), true);
+    assert.equal(surface.ctx.clearCalls.length, 2);
   });
 });

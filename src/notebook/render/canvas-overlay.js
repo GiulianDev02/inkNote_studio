@@ -22,6 +22,7 @@ let _lastVpScaleHint = 0;
 let _cachedVpEl = null;
 let _cachedCanvas = null;
 let _cachedCtx = null;
+let _cachedPrewarmedCanvas = null;
 let _cachedVpRect = null;
 let _cachedBackingDpr = 1;
 let _cachedDeviceDpr = 0;
@@ -185,6 +186,7 @@ export function getViewportLiveSurface({ createIfNeeded = true } = {}) {
   if (createIfNeeded && (canvas.width !== pxW || canvas.height !== pxH)) {
     canvas.width = pxW;
     canvas.height = pxH;
+    _cachedPrewarmedCanvas = null;
   }
 
   const ctx = (_cachedCanvas === canvas && _cachedCtx)
@@ -207,8 +209,28 @@ export function getViewportLiveSurface({ createIfNeeded = true } = {}) {
   };
 }
 
+export function prewarmViewportLiveCanvas() {
+  if (state.isDrawing) return false;
+  const surface = getViewportLiveSurface({ createIfNeeded: true });
+  if (!surface || !surface.canvas || !surface.ctx) return false;
+  if (_cachedPrewarmedCanvas === surface.canvas) return true;
+  try {
+    surface.ctx.save();
+    surface.ctx.setTransform(1, 0, 0, 1, 0, 0);
+    surface.ctx.clearRect(0, 0, 1, 1);
+    surface.ctx.restore();
+  } catch {
+    return false;
+  }
+  _cachedPrewarmedCanvas = surface.canvas;
+  return true;
+}
+
 export function disposeViewportLiveCanvas() {
-  if (_testLiveSurface) return;
+  if (_testLiveSurface) {
+    _cachedPrewarmedCanvas = null;
+    return;
+  }
   if (typeof document === 'undefined') return;
   const canvas = (_cachedCanvas && _cachedCanvas.isConnected)
     ? _cachedCanvas
@@ -216,6 +238,7 @@ export function disposeViewportLiveCanvas() {
   _cachedVpEl = null;
   _cachedCanvas = null;
   _cachedCtx = null;
+  _cachedPrewarmedCanvas = null;
   _cachedStyleOpacity = null;
   _cachedStyleBlendMode = null;
   _invalidateOverlayLayoutCache();
