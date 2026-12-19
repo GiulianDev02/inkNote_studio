@@ -373,13 +373,6 @@ export function renderStrokeDot(ctx, dpr, stroke, inkDark, {
   ctx.restore();
 }
 
-export function drawDotOnly(pageData, stroke) {
-  if (!pageData || !pageData.ctx) return;
-  const dpr = pageData.dpr || 1;
-  const inkDark = isPaperDark(state.isDarkMode, state.paperColor);
-  renderStrokeDot(pageData.ctx, dpr, stroke, inkDark, { applyHighlighterComposite: true });
-}
-
 export function computeStrokePointWidth(stroke, pt) {
   const baseSize = getStrokeBaseSize(stroke);
   const inkParams = stroke.inkParams || LEGACY_PRESSURE_PARAMS;

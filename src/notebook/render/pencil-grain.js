@@ -29,7 +29,7 @@ import {
 import { createCanvasSurface, releaseCanvasSurface } from './canvas-factory.js';
 
 const IS_BROWSER_MAIN = typeof window !== 'undefined' && typeof document !== 'undefined';
-const MAIN_SCRATCH_IDLE_MS = 45000;
+const MAIN_SCRATCH_IDLE_MS = 15000;
 
 export const GRAPHITE_TILE_SIZE = 192;
 export const GRAPHITE_DENSITY_TIERS = 4;
@@ -351,7 +351,10 @@ function _getGraphiteTileEntry(hexColor, tier = 1) {
   const canvas = createCanvasSurface(size, size);
   if (!canvas) return null;
   const gctx = canvas.getContext('2d');
-  if (!gctx) return null;
+  if (!gctx) {
+    releaseCanvasSurface(canvas);
+    return null;
+  }
 
   const rgb = parseHexRgb(colorKey) || { r: 15, g: 23, b: 42 };
   const field = _getPaperHeightField();

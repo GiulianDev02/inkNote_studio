@@ -70,21 +70,6 @@ function _getWorker() {
   }
 }
 
-export function recognizeReleaseStrokeInWorker(payload) {
-  const worker = _getWorker();
-  if (!worker) return Promise.resolve(null);
-  return new Promise((resolve, reject) => {
-    const id = _nextId++;
-    _pending.set(id, { resolve, reject });
-    try {
-      worker.postMessage({ id, type: 'recognizeRelease', payload });
-    } catch (err) {
-      _pending.delete(id);
-      reject(err);
-    }
-  });
-}
-
 function _collectTransferables(...objs) {
   const list = [];
   for (let i = 0; i < objs.length; i++) {

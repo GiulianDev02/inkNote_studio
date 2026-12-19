@@ -416,31 +416,6 @@ export function analyzeArrowShaftCandidate(points, opts = {}) {
   };
 }
 
-/**
- * Verifica che uno stroke esistente sia una linea dritta valida come asta freccia.
- * Esclude lettere curve ("d", "u", "o", "c") e tratti troppo corti.
- */
-export function analyzeStraightShaftCandidate(points, {
-  minLength = 42,
-  maxRmsBase = 3.5,
-  maxRmsFactor = 0.032,
-  minPathRatio = 0.92,
-  scale = 1.0,
-  platform = 'desktop',
-  physicalDensityRatio = null
-} = {}) {
-  return analyzeArrowShaftCandidate(points, {
-    minLength,
-    maxRmsBase,
-    maxRmsFactor,
-    minPathRatio,
-    allowCurved: false,
-    scale,
-    platform,
-    physicalDensityRatio
-  });
-}
-
 function _parseChevronTipCore(tipPoints) {
   if (!Array.isArray(tipPoints) || tipPoints.length < 3) return null;
 
@@ -519,24 +494,6 @@ function _parseChevronTipCore(tipPoints) {
     avgWing: (w1 + w2) * 0.5,
     bisX: midX / midLen,
     bisY: midY / midLen
-  };
-}
-
-export function parseChevronTip(tipPoints, opts = {}) {
-  const physScale = resolveRecognitionPhysScale(opts);
-  const needScale = Math.abs(physScale - 1.0) >= 1e-4;
-  const scaledPts = needScale ? scalePointsToRecognitionSpace(tipPoints, physScale) : tipPoints;
-  const res = _parseChevronTipCore(scaledPts);
-  if (!res || !needScale) return res;
-  const inv = 1 / physScale;
-  return {
-    ...res,
-    pStart: unscalePointFromRecognitionSpace(res.pStart, physScale),
-    pEnd: unscalePointFromRecognitionSpace(res.pEnd, physScale),
-    tip: unscalePointFromRecognitionSpace(res.tip, physScale),
-    w1: res.w1 * inv,
-    w2: res.w2 * inv,
-    avgWing: res.avgWing * inv
   };
 }
 

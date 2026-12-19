@@ -40,7 +40,9 @@ import { releaseStrokeScratchSurface } from '../render/ink-ribbon.js';
 import { releasePencilGrainCaches } from '../render/pencil-grain.js';
 import { disposeViewportLiveCanvas } from '../render/canvas-overlay.js';
 import { disposeSharedPredictionCanvas } from '../render/prediction.js';
-import { releaseRenderWorkerMemory } from '../render/render-worker-client.js';
+import { releaseRenderWorkerMemory, releaseRenderWorkerScratch } from '../render/render-worker-client.js';
+import { releasePostSmoothingScratch } from '../tools/filters/post-smoothing.js';
+import { releaseDiagonalWobbleScratch } from '../tools/filters/diagonal-wobble-filter.js';
 import {
   setThumbnailMemoryCacheLimit,
   EDITOR_THUMBNAIL_MEMORY_CACHE_LIMIT,
@@ -172,6 +174,8 @@ function _resetEditorWorkspace({ keepNotebook = false } = {}) {
   releaseStrokeScratchSurface();
   releasePencilGrainCaches();
   disposeSharedPredictionCanvas();
+  releasePostSmoothingScratch();
+  releaseDiagonalWobbleScratch();
   releaseRenderWorkerMemory();
   const container = document.getElementById('canvasContainer');
   if (container) container.innerHTML = '';
@@ -188,6 +192,20 @@ function _resetEditorWorkspace({ keepNotebook = false } = {}) {
   setDockDrawingHidden(false, { immediate: true });
   resetToolbarSettings();
   resetHistory();
+}
+
+/**
+ * Rilascia i buffer scratch GPU/RAM e la cache temporanea del Render Worker
+ * quando la scheda/app va in background, senza chiudere il quaderno aperto.
+ */
+export function releaseBackgroundMemory() {
+  releaseHighlighterLayerSurface();
+  releaseStrokeScratchSurface();
+  releasePencilGrainCaches();
+  disposeSharedPredictionCanvas();
+  releasePostSmoothingScratch();
+  releaseDiagonalWobbleScratch();
+  releaseRenderWorkerScratch();
 }
 
 export function getActiveOrOpeningNotebookId() {

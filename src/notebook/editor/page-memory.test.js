@@ -43,6 +43,13 @@ function makeStroke(x = 40, y = 60, pending = false, postBaked = false) {
   setNonEnumerable(stroke, '_hlPtsLen', 1);
   setNonEnumerable(stroke, '_jitterOffsets', new Float32Array([1, 2]));
   setNonEnumerable(stroke, '_postSmoothCache', { key: 'ps', points: stroke.points });
+  setNonEnumerable(stroke, '_liveDisplayPts', [{ x, y }]);
+  setNonEnumerable(stroke, '_liveDisplaySyncedCount', 1);
+  setNonEnumerable(stroke, '_liveDisplayKey', 'k');
+  setNonEnumerable(stroke, '_rawPredRing', [{ x, y }]);
+  setNonEnumerable(stroke, '_screenPoints', [{ x, y }]);
+  setNonEnumerable(stroke, '_coordRect', { left: 0, top: 0, width: 100, height: 100 });
+  setNonEnumerable(stroke, '_pressureNormCtx', { min: 0.1, max: 0.9 });
   if (pending) {
     setNonEnumerable(stroke, '_postSmoothPending', true);
   }
@@ -132,6 +139,13 @@ describe('page-memory offscreen pruning & lossless re-compaction', () => {
     assert.equal(mid.strokes[0]._styleCache, null);
     assert.equal(mid.strokes[0]._hlPts, null);
     assert.equal(mid.strokes[0]._jitterOffsets, null);
+    assert.equal(mid.strokes[0]._liveDisplayPts, null);
+    assert.equal(mid.strokes[0]._liveDisplaySyncedCount, 0);
+    assert.equal(mid.strokes[0]._liveDisplayKey, null);
+    assert.equal(mid.strokes[0]._rawPredRing, null);
+    assert.equal(mid.strokes[0]._screenPoints, null);
+    assert.equal(mid.strokes[0]._coordRect, null);
+    assert.equal(mid.strokes[0]._pressureNormCtx, null);
     assert.ok(mid.strokes[0]._postSmoothCache, 'unbaked stroke retains _postSmoothCache to avoid Stage 4 recompute on scroll back');
     assert.equal(pages[6].strokes[1]._postSmoothCache, null, 'postBaked stroke evicts redundant _postSmoothCache');
     assert.ok(mid.strokes[0]._bbox, '_bbox remains available');

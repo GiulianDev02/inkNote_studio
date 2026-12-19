@@ -17,6 +17,7 @@ import {
   pushDeltaHistorySnapshot,
   replaceDeltaHistorySnapshotAt
 } from './history-delta.js';
+import { getStartupDevicePerfTier } from '../platform/profiles/index.js';
 
 let _commitActiveTextBox = () => false;
 let _resetTextToolState = () => {};
@@ -27,9 +28,17 @@ export function registerHistoryTextAdapters({ commitActiveTextBox, resetTextTool
 }
 
 const MAX_HISTORY_STEPS = 20;
-const MAX_CACHED_PAGES = 64;
+const MAX_CACHED_PAGES_BY_TIER = {
+  low: 20,
+  balanced: 40,
+  high: 64
+};
 const _pageHistories = new Map(); // pageId -> { base: Snapshot, stack: DeltaStep[], index: number }
 let _activeHistoryPageId = null;
+
+export function getMaxCachedHistoryPages(perfTier = 'balanced') {
+  return MAX_CACHED_PAGES_BY_TIER[perfTier] || MAX_CACHED_PAGES_BY_TIER.balanced;
+}
 
 const historyState = { base: null, stack: [], index: -1, maxSteps: MAX_HISTORY_STEPS, isRestoring: false };
 
@@ -79,7 +88,8 @@ function _touchPageEntry(pageId, entry) {
   if (!pageId) return;
   if (_pageHistories.has(pageId)) _pageHistories.delete(pageId);
   _pageHistories.set(pageId, entry);
-  while (_pageHistories.size > MAX_CACHED_PAGES) {
+  const maxCachedPages = getMaxCachedHistoryPages(getStartupDevicePerfTier());
+  while (_pageHistories.size > maxCachedPages) {
     const oldestKey = _pageHistories.keys().next().value;
     if (oldestKey === pageId) break;
     _pageHistories.delete(oldestKey);

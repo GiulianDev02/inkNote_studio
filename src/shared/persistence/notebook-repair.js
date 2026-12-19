@@ -279,6 +279,46 @@ export function repairStrokeRecord(stroke) {
     if (stroke.postBaked) out.postBaked = true;
     if (stroke.cumulativeOverlap) out.cumulativeOverlap = true;
     if (meta.inkParams) out.inkParams = meta.inkParams;
+    if (stroke.twist instanceof Float32Array && stroke.twist.length >= rawCount) {
+      if (!needsDataRewrite) {
+        let twistValid = stroke.twist.length === validCount;
+        if (twistValid) {
+          for (let i = 0; i < validCount; i++) {
+            const tw = stroke.twist[i];
+            if (!Number.isFinite(tw)) { twistValid = false; break; }
+          }
+        }
+        if (twistValid) {
+          out.twist = stroke.twist;
+        } else {
+          const nextTwist = new Float32Array(validCount);
+          let hasAnyTwist = false;
+          for (let i = 0; i < validCount; i++) {
+            const tw = stroke.twist[i];
+            if (Number.isFinite(tw) && tw !== 0) {
+              nextTwist[i] = ((tw % 360) + 360) % 360;
+              hasAnyTwist = true;
+            }
+          }
+          if (hasAnyTwist) out.twist = nextTwist;
+        }
+      } else {
+        const nextTwist = new Float32Array(validCount);
+        let dstTw = 0;
+        let hasAnyTwist = false;
+        for (let i = 0; i < rawCount; i++) {
+          const o = i * PACKED_STRIDE;
+          if (!isValidPageCoord(buf[o]) || !isValidPageCoord(buf[o + 1])) continue;
+          const tw = stroke.twist[i];
+          if (Number.isFinite(tw) && tw !== 0) {
+            nextTwist[dstTw] = ((tw % 360) + 360) % 360;
+            hasAnyTwist = true;
+          }
+          dstTw++;
+        }
+        if (hasAnyTwist) out.twist = nextTwist;
+      }
+    }
     return { stroke: out, changed: true, dropped: false };
   }
 
@@ -346,6 +386,9 @@ export function repairStrokeRecord(stroke) {
       };
       if (typeof pt.timeStamp === 'number' && Number.isFinite(pt.timeStamp) && pt.timeStamp >= 0) {
         nextPt.timeStamp = pt.timeStamp;
+      }
+      if (typeof pt.twist === 'number' && Number.isFinite(pt.twist) && pt.twist !== 0) {
+        nextPt.twist = ((pt.twist % 360) + 360) % 360;
       }
       nextPts.push(nextPt);
     }

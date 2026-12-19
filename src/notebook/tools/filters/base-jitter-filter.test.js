@@ -235,4 +235,28 @@ describe('tools/filters/base-jitter-filter: Stage 2.5 2-pole critically damped F
     assert.ok(outErr < rawErr * 0.85, `strength=10 at 60Hz must clearly damp 20Hz tremor (${outErr} vs ${rawErr})`);
     assert.ok(maxOffset <= cap10 + 1e-6, `offset must respect soft cap (${maxOffset} vs ${cap10})`);
   });
+
+  it('clears stale twist property from reused scratch output object when twist returns to 0 or is omitted', () => {
+    const f = createBaseJitterFilter({ x: 0, y: 0, pressure: 0.5, twist: 45, timeStamp: 1000 }, {
+      platform: 'desktop',
+      strength: 50
+    });
+    const scratch = {};
+
+    const r1 = f.filterSample({ x: 2, y: 0, pressure: 0.5, twist: 45, timeStamp: 1008 }, { scale: 1.0, out: scratch });
+    assert.equal(r1, scratch);
+    assert.equal(r1.twist, 45);
+
+    const r2 = f.filterSample({ x: 4, y: 0, pressure: 0.5, twist: 0, timeStamp: 1016 }, { scale: 1.0, out: scratch });
+    assert.equal(r2, scratch);
+    assert.equal('twist' in r2, false);
+
+    f.filterSample({ x: 6, y: 0, pressure: 0.5, twist: 120, timeStamp: 1024 }, { scale: 1.0, out: scratch });
+    assert.equal(scratch.twist, 120);
+
+    const r4 = f.filterSample({ x: 8, y: 0, pressure: 0.5, timeStamp: 1032 }, { scale: 1.0, out: scratch });
+    assert.equal(r4, scratch);
+    assert.equal('twist' in r4, false);
+  });
 });
+

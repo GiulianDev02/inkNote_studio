@@ -25,6 +25,7 @@ import { scheduleSave } from '../../shared/persistence/autosave.js';
 import {
   getCurrentNotebook, markPageDirty, markPageDeleted, markOrderDirty
 } from '../../shared/persistence/session.js';
+import { invalidatePageThumbnail } from '../../shared/persistence/thumbnail-service.js';
 import {
   clearSelection,
   hasLassoSelection,
@@ -548,6 +549,11 @@ export function deletePage(index) {
 
   invalidatePageTiles(page, null);
   invalidatePageOverview(page);
+  invalidatePageThumbnail(getCurrentNotebook()?.id, page.pageId, {
+    persistDelete: false,
+    purgeMetadata: true
+  });
+  viewportCompositor.forgetPage(page);
   releasePredictionCanvasForPage(page);
 
   page.wrapper.remove();

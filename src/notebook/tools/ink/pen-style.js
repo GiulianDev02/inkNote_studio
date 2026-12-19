@@ -282,6 +282,8 @@ export function normalizePenPressureFast(rawPressure, ctx, isDrawing = false, la
  *   - slider Sensibilità utente (0..100, 50 = calibrato)
  *   - soft-knee dolce sopra 0.80 per evitare saturazione brusca
  */
+const _compatPressureCtx = {};
+
 export function normalizePenPressure(rawPressure, {
   platform = 'desktop',
   sensitivity = DEFAULT_PRESSURE_SENSITIVITY,
@@ -292,72 +294,16 @@ export function normalizePenPressure(rawPressure, {
   observedPressureMax = null,
   adaptivePressure = true
 } = {}) {
-  const sens = clamp(Number.isFinite(sensitivity) ? sensitivity : DEFAULT_PRESSURE_SENSITIVITY, 0, 100);
-  const userGain = _getUserGain(sens);
-  const profile = getDeviceProfile(platform);
-  const raw = Number.isFinite(rawPressure) ? rawPressure : 0;
-
-  // Stilo a pressione costante (es. Apple Pencil USB-C / capacitivo senza sensore)
-  if (hasDynamicPressure === false && raw > 0) {
-    const neutral = clamp(0.38 * (userGain === 1.0 ? 1.0 : Math.pow(userGain, 0.35)), 0.16, 0.72);
-    return neutral;
-  }
-
-  let effectiveRaw = raw;
-  let platformBaseGain = profile.pressure.baseGain;
-
-  if (adaptivePressure !== false && hasDynamicPressure === true && raw > 0) {
-    const minObs = Number.isFinite(observedPressureMin) ? observedPressureMin : null;
-    const maxObs = Number.isFinite(observedPressureMax) ? observedPressureMax : null;
-    const validSpan = maxObs === null || minObs === null || (maxObs - minObs) >= 0.22;
-    let effectiveFloor = 0;
-    if (minObs !== null && minObs >= 0.045 && minObs <= 0.24 && validSpan) {
-      const rawFloor = minObs * 0.45;
-      const halfMinObs = minObs * 0.70;
-      if (raw >= minObs) {
-        effectiveFloor = rawFloor;
-      } else if (raw > halfMinObs) {
-        const span = Math.max(1e-6, minObs - halfMinObs);
-        const t = (raw - halfMinObs) / span;
-        effectiveFloor = rawFloor * t;
-      }
-    }
-    if (effectiveFloor > 0) {
-      effectiveRaw = Math.max(raw * 0.80, raw - effectiveFloor);
-    }
-
-    const effectiveMax = maxObs !== null ? Math.max(0.25, maxObs - effectiveFloor) : 1.0;
-
-    if (profile.family === 'ios') {
-      if (maxObs !== null && maxObs >= 0.25 && maxObs <= 0.95) {
-        const adaptiveGain = clamp(0.82 / Math.max(0.32, effectiveMax), 1.05, 1.85);
-        platformBaseGain = platformBaseGain * 0.55 + adaptiveGain * 0.45;
-      }
-    } else if ((maxObs !== null && maxObs >= 0.28 && maxObs <= 0.93) || effectiveFloor > 0) {
-      const maxGain = profile.family === 'android' ? 1.55 : 1.45;
-      const adaptiveGain = clamp(0.90 / Math.max(0.32, effectiveMax), profile.pressure.baseGain, maxGain);
-      platformBaseGain = platformBaseGain * 0.50 + adaptiveGain * 0.50;
-    }
-  }
-
-  const totalGain = platformBaseGain * userGain;
-
-  if (effectiveRaw > 0) {
-    const scaled = effectiveRaw * totalGain;
-    let shaped = scaled <= 0.80
-      ? scaled
-      : 0.80 + (scaled - 0.80) / (1 + (scaled - 0.80) * 1.4);
-    const gamma = profile.pressure.responseGamma;
-    if (Number.isFinite(gamma) && gamma > 0 && gamma !== 1) {
-      shaped = Math.pow(clamp01(shaped), gamma);
-    }
-    return clamp(shaped, 0.005, 1.0);
-  }
-
-  if (isDrawing && lastValidPressure > 0) {
-    return clamp(lastValidPressure, 0.005, 1.0);
-  }
-  return profile.pressure.zeroPressureFallback;
+  const ctx = resolvePressureNormalizationContext({
+    platform,
+    sensitivity,
+    hasDynamicPressure,
+    observedPressureMin,
+    observedPressureMax,
+    adaptivePressure,
+    target: _compatPressureCtx
+  });
+  return normalizePenPressureFast(rawPressure, ctx, isDrawing, lastValidPressure);
 }
 
 /**

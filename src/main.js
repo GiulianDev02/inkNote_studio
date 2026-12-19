@@ -65,7 +65,7 @@ import {
 import {
   initEditorHandlers, returnToLibrary, isEditorActive,
   openNotebook, closeNotebookIfOpen, flushActiveEditorBeforeLeave,
-  getActiveOrOpeningNotebookId
+  getActiveOrOpeningNotebookId, releaseBackgroundMemory
 } from './notebook/editor/editor.js';
 import { bindEditorUI } from './notebook/editor/ui-bindings.js';
 import { mountLibraryPage } from './library/library-page.js';
@@ -439,6 +439,7 @@ function _dismissTopTransientUI() {
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'hidden') {
     flushActiveEditorBeforeLeave({ deselect: false });
+    releaseBackgroundMemory();
   }
 });
 

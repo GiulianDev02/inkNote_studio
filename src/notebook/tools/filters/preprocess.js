@@ -123,6 +123,15 @@ export function resolvePreprocessReboundThreshold(profile, caps = null, {
   return Math.round((screenDist / safeScale) * 1000) / 1000;
 }
 
+function _isMicroRebound(prevX, prevY, prevLen, nextPt, nextLen, dotPrevNext, minDist, safeRebound) {
+  if (!(safeRebound > 0) || !(prevLen > 1e-6) || !(nextLen > 1e-6) || nextLen > safeRebound || dotPrevNext >= -0.32) {
+    return false;
+  }
+  const distToPrev = fastHypot(nextPt.x - prevX, nextPt.y - prevY);
+  return distToPrev <= Math.max(minDist * 1.45, safeRebound * 1.05) &&
+    nextLen <= Math.max(prevLen * 1.35, minDist * 1.25);
+}
+
 /**
  * Applica deduplica, soppressione micro-rimbalzi 240Hz e/o fusione centroide a un batch
  * di punti grezzi del frame rAF rispetto all'ultimo punto grezzo accettato (`lastRawAnchor`)
@@ -236,18 +245,10 @@ export function preprocessInputBatch(batch, {
 
       // Isteresi direzionale 240Hz: scarta micro-rimbalzi entro `safeRebound` che tornano
       // sopra la traccia appena percorsa (a differenza delle vere punte a 'V' che proseguono).
-      if (safeRebound > 0 &&
-          !isInitialRealPressureRecovery &&
-          prevAnchor &&
-          prevLen > 1e-6 &&
-          nextLen > 1e-6 &&
-          nextLen <= safeRebound &&
-          dotPrevNext < -0.32) {
-        const distToPrev = fastHypot(pt.x - prevAnchor.x, pt.y - prevAnchor.y);
-        if (distToPrev <= Math.max(minDist * 1.45, safeRebound * 1.05) && nextLen <= Math.max(prevLen * 1.35, minDist * 1.25)) {
-          if (allowMerge) mergeLocalAttributesOnly(targetPt, pt);
-          continue;
-        }
+      if (!isInitialRealPressureRecovery && prevAnchor &&
+          _isMicroRebound(prevAnchor.x, prevAnchor.y, prevLen, pt, nextLen, dotPrevNext, minDist, safeRebound)) {
+        if (allowMerge) mergeLocalAttributesOnly(targetPt, pt);
+        continue;
       }
     } else if (lastRawAnchor && !isInitialRealPressureRecovery) {
       // L'ancora appartiene già a frame precedenti committati: non mutarla retroattivamente
@@ -267,14 +268,9 @@ export function preprocessInputBatch(batch, {
         const wx = pt.x - lastRawAnchor.x;
         const wy = pt.y - lastRawAnchor.y;
         const nextLen = fastHypot(wx, wy);
-        if (nextLen > 1e-6 && nextLen <= safeRebound) {
-          const dotPrevNext = (vx * wx + vy * wy) / (prevLen * nextLen);
-          if (dotPrevNext < -0.32) {
-            const distToPrev = fastHypot(pt.x - lastRawAnchor._prevX, pt.y - lastRawAnchor._prevY);
-            if (distToPrev <= Math.max(minDist * 1.45, safeRebound * 1.05) && nextLen <= Math.max(prevLen * 1.35, minDist * 1.25)) {
-              continue;
-            }
-          }
+        const dotPrevNext = nextLen > 1e-6 ? (vx * wx + vy * wy) / (prevLen * nextLen) : 1;
+        if (_isMicroRebound(lastRawAnchor._prevX, lastRawAnchor._prevY, prevLen, pt, nextLen, dotPrevNext, minDist, safeRebound)) {
+          continue;
         }
       }
     }

@@ -1,5 +1,14 @@
 # InkNote Studio — Changelog
 
+## v0.8.13 — 2026-12-19
+- **Rotazione della penna preservata ovunque**: i tratti realizzati con stili che supportano la rotazione del fusto (come Apple Pencil Pro) mantengono ora l'angolo esatto anche dopo salvataggio, ricaricamento, annullamento/ripristino e ottimizzazione automatica di fine tratto, senza appesantire i tratti privi di rotazione.
+- **Fine tratto più naturale**: ammorbidita la pressione sull'ultimo punto di sollevamento della penna e resa più coerente la chiusura dei tratti quando si cambia rapidamente strumento.
+- **Codice più pulito e leggero**: rimossi buffer inutilizzati e funzioni duplicate o obsolete nell'engine di disegno, filtri e archiviazione, riducendo l'overhead interno.
+
+## v0.8.12 — 2026-12-19
+- **Gestione memoria più leggera e pulizia automatica**: quando l'app va in background o dopo una breve pausa, libera subito la memoria temporanea di disegno, grafica ed esportazione PDF, riducendo l'occupazione di RAM sui dispositivi meno potenti.
+- **Cronologia, pagine eliminate e tratti più puliti**: adattata la dimensione della cronologia di annullamento alla potenza del dispositivo, rimossi immediatamente i residui delle pagine eliminate e ripuliti i dati temporanei dei tratti fuori schermo e a fine scrittura.
+
 ## v0.8.11 — 2026-12-19
 - **Schermo intero su app desktop macOS sempre sincronizzato**: usando il pulsante verde della finestra di sistema, l'icona dedicata dell'app si aggiorna ora immediatamente e permette di tornare a modalità finestra con un solo clic o una sola pressione del tasto `Esc`, evitando la doppia apertura a tutto schermo.
 

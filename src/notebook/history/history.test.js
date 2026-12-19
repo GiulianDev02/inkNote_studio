@@ -9,6 +9,7 @@ import {
   pushHistory,
   flushHistory,
   coalescePostBakeHistory,
+  getMaxCachedHistoryPages,
   undo,
   redo
 } from './history.js';
@@ -136,5 +137,13 @@ describe('history: coalescePostBakeHistory prevents double Undo steps', () => {
     const updated = coalescePostBakeHistory('page_hist_test_1');
     assert.equal(updated, false);
     assert.equal(redoDisabled, false);
+  });
+
+  it('scales max cached history pages by device perf tier with balanced fallback', () => {
+    assert.equal(getMaxCachedHistoryPages('low'), 20);
+    assert.equal(getMaxCachedHistoryPages('balanced'), 40);
+    assert.equal(getMaxCachedHistoryPages('high'), 64);
+    assert.equal(getMaxCachedHistoryPages('unknown'), 40);
+    assert.equal(getMaxCachedHistoryPages(), 40);
   });
 });

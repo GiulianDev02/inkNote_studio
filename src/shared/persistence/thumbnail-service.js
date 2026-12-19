@@ -312,7 +312,10 @@ export async function decodeThumbnailBlobToSurface(blob, width = PAGE_THUMB_W, h
       });
       const surface = createCanvasSurface(width, height);
       const ctx = surface?.getContext('2d');
-      if (!ctx) return null;
+      if (!ctx) {
+        releaseCanvasSurface(surface);
+        return null;
+      }
       ctx.drawImage(img, 0, 0, width, height);
       return surface;
     } catch {

@@ -128,16 +128,12 @@ const BASE_SEG_CAP = 1024;
 const BASE_CONTOUR_CAP = 3072;
 const BASE_CLOSED_CAP = 6400;
 const BASE_SHARP_CAP = 512;
-const BASE_FULL_SPINE_CAP = 1024;
-const BASE_ALL_SHARP_CAP = 256;
 
 const MAX_RETAINED_SPINE_CAP = 4096;
 const MAX_RETAINED_SEG_CAP = 4096;
 const MAX_RETAINED_CONTOUR_CAP = 12288;
 const MAX_RETAINED_CLOSED_CAP = 25600;
 const MAX_RETAINED_SHARP_CAP = 2048;
-const MAX_RETAINED_FULL_SPINE_CAP = 4096;
-const MAX_RETAINED_ALL_SHARP_CAP = 1024;
 
 let _spineCap = BASE_SPINE_CAP;
 let _spineX = new Float64Array(_spineCap);
@@ -169,16 +165,6 @@ let _sharpCap = BASE_SHARP_CAP;
 let _sharpX = new Float64Array(_sharpCap);
 let _sharpY = new Float64Array(_sharpCap);
 let _sharpR = new Float64Array(_sharpCap);
-
-let _fullSpineCap = BASE_FULL_SPINE_CAP;
-let _fullSpineX = new Float64Array(_fullSpineCap);
-let _fullSpineY = new Float64Array(_fullSpineCap);
-let _fullSpineR = new Float64Array(_fullSpineCap);
-
-let _allSharpCap = BASE_ALL_SHARP_CAP;
-let _allSharpX = new Float64Array(_allSharpCap);
-let _allSharpY = new Float64Array(_allSharpCap);
-let _allSharpR = new Float64Array(_allSharpCap);
 
 function _trimRibbonScratchIfOversized() {
   if (_spineCap > MAX_RETAINED_SPINE_CAP) {
@@ -215,18 +201,6 @@ function _trimRibbonScratchIfOversized() {
     _sharpX = new Float64Array(_sharpCap);
     _sharpY = new Float64Array(_sharpCap);
     _sharpR = new Float64Array(_sharpCap);
-  }
-  if (_fullSpineCap > MAX_RETAINED_FULL_SPINE_CAP) {
-    _fullSpineCap = BASE_FULL_SPINE_CAP;
-    _fullSpineX = new Float64Array(_fullSpineCap);
-    _fullSpineY = new Float64Array(_fullSpineCap);
-    _fullSpineR = new Float64Array(_fullSpineCap);
-  }
-  if (_allSharpCap > MAX_RETAINED_ALL_SHARP_CAP) {
-    _allSharpCap = BASE_ALL_SHARP_CAP;
-    _allSharpX = new Float64Array(_allSharpCap);
-    _allSharpY = new Float64Array(_allSharpCap);
-    _allSharpR = new Float64Array(_allSharpCap);
   }
 }
 
@@ -272,32 +246,6 @@ function _growSpine(minCap) {
   _spineY = ny;
   _spineR = nr;
   _spineCap = nextCap;
-}
-
-function _ensureFullSpineCap(minCap) {
-  if (minCap <= _fullSpineCap) return;
-  let nextCap = _fullSpineCap;
-  while (nextCap < minCap) nextCap *= 2;
-  _fullSpineX = new Float64Array(nextCap);
-  _fullSpineY = new Float64Array(nextCap);
-  _fullSpineR = new Float64Array(nextCap);
-  _fullSpineCap = nextCap;
-}
-
-function _ensureAllSharpCap(minCap) {
-  if (minCap <= _allSharpCap) return;
-  let nextCap = _allSharpCap;
-  while (nextCap < minCap) nextCap *= 2;
-  const nx = new Float64Array(nextCap);
-  const ny = new Float64Array(nextCap);
-  const nr = new Float64Array(nextCap);
-  nx.set(_allSharpX);
-  ny.set(_allSharpY);
-  nr.set(_allSharpR);
-  _allSharpX = nx;
-  _allSharpY = ny;
-  _allSharpR = nr;
-  _allSharpCap = nextCap;
 }
 
 function _ensureSegCap(minCap) {

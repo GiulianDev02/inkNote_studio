@@ -100,17 +100,6 @@ export function applyStrokeDiffForward(prevStrokes, diff) {
   return out;
 }
 
-export function applyStrokeDiffBackward(nextStrokes, diff) {
-  const next = Array.isArray(nextStrokes) ? nextStrokes : [];
-  if (!diff) return next.slice();
-  const tailStart = next.length - diff.suffixLen;
-  const out = [];
-  for (let i = 0; i < diff.prefixLen; i++) out.push(next[i]);
-  for (let i = 0; i < diff.removed.length; i++) out.push(diff.removed[i]);
-  for (let i = tailStart; i < next.length; i++) out.push(next[i]);
-  return out;
-}
-
 function _cloneAppearance(snap) {
   return {
     bgPattern: snap.bgPattern,

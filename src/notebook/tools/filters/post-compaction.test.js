@@ -144,4 +144,40 @@ describe('tools/filters/post-compaction: collinear & attribute-aware reduction',
     assert.equal(thickOut[0], subtleWobble[0]);
     assert.equal(thickOut[thickOut.length - 1], subtleWobble[subtleWobble.length - 1]);
   });
+
+  it('preserves barrel rotation (twist) changes and shortest-arc wrap-around on straight strokes', () => {
+    // 1. Intermediate twist spike on a perfectly collinear stroke
+    const twistSpike = [];
+    for (let i = 0; i <= 10; i++) {
+      twistSpike.push({
+        x: i * 2,
+        y: 10,
+        pressure: 0.5,
+        tiltX: 0,
+        tiltY: 0,
+        twist: i === 5 ? 60 : 10
+      });
+    }
+    const spikeOut = compactStrokePointsPostWrite(twistSpike);
+    assert.ok(spikeOut.some((p) => p.x === 10 && p.twist === 60), 'twist peak must be preserved');
+
+    // 2. Smooth 350° -> 10° wrap-around (20° shortest arc) compacts cleanly
+    const wrapSmooth = [];
+    for (let i = 0; i <= 10; i++) {
+      const ang = (350 + i * 2) % 360;
+      wrapSmooth.push({
+        x: i * 2,
+        y: 20,
+        pressure: 0.5,
+        tiltX: 0,
+        tiltY: 0,
+        twist: ang
+      });
+    }
+    const wrapOut = compactStrokePointsPostWrite(wrapSmooth);
+    assert.ok(wrapOut.length < wrapSmooth.length, `smooth 350°->10° twist wrap should compact (got ${wrapOut.length})`);
+    assert.equal(wrapOut[0], wrapSmooth[0]);
+    assert.equal(wrapOut[wrapOut.length - 1], wrapSmooth[wrapSmooth.length - 1]);
+  });
 });
+

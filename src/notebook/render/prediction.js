@@ -107,7 +107,9 @@ export function computeDynamicPredictionHorizonMs({
   return Math.round(horizon * 100) / 100;
 }
 
-let _predCap = 64;
+const BASE_PRED_CAP = 64;
+const MAX_RETAINED_PRED_CAP = 256;
+let _predCap = BASE_PRED_CAP;
 let _predPtsX = new Float64Array(_predCap);
 let _predPtsY = new Float64Array(_predCap);
 const _KIN_TRAIL_CAP = 20;
@@ -141,6 +143,14 @@ function _ensurePredCapacity(needed) {
   nextY.set(_predPtsY);
   _predPtsX = nextX;
   _predPtsY = nextY;
+}
+
+function _trimPredBuffersIfOversized() {
+  if (_predCap > MAX_RETAINED_PRED_CAP) {
+    _predCap = BASE_PRED_CAP;
+    _predPtsX = new Float64Array(BASE_PRED_CAP);
+    _predPtsY = new Float64Array(BASE_PRED_CAP);
+  }
 }
 
 function _populateKinematicTrail({
@@ -684,6 +694,7 @@ export function disposeSharedPredictionCanvas() {
   _sharedPredCtx = null;
   _sharedPredDpr = 0;
   _sharedPredOwnerPage = null;
+  _trimPredBuffersIfOversized();
 }
 
 export function ensurePredictionCanvas(pageData, opts = null) {

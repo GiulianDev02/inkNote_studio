@@ -256,6 +256,22 @@ class ViewportCompositor {
     this._scheduledOverviewJobs = new WeakMap();
   }
 
+  forgetPage(pageData) {
+    if (!pageData) return;
+    this._scheduledJobs.delete(pageData);
+    this._scheduledJobKeys.delete(pageData);
+    this._scheduledPrefetchJobs.delete(pageData);
+    this._scheduledOverviewJobs.delete(pageData);
+    this._pendingOverlayStrokes.delete(pageData);
+    this._pendingSyncTransientPages.delete(pageData);
+    this._pendingDeferredWorkerPages.delete(pageData);
+    if (this._pendingDirtyPage === pageData) {
+      this._pendingDirtyPage = null;
+      this._pendingDirtyRect = null;
+      this._pendingDirtyForceFull = true;
+    }
+  }
+
   _isViewportMoving() {
     return Boolean(
       viewport?.isPinching ||

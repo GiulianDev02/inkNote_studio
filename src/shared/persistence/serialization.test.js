@@ -128,5 +128,60 @@ describe('serialization: _packedCache & immutable snapshot safety', () => {
     assert.equal(packedUniform.cumulativeOverlap, undefined);
     assert.equal(unpackStroke(packedUniform).cumulativeOverlap, undefined);
   });
-});
 
+  it('persists optional barrel rotation (twist) losslessly without allocating for non-twist strokes', () => {
+    const plain = {
+      tool: 'pen',
+      color: '#1e293b',
+      size: 4,
+      opacity: 1,
+      style: 'solid',
+      points: [
+        { x: 0, y: 0, pressure: 0.5, tiltX: 0, tiltY: 0, speed: 1, pointerType: 'pen' },
+        { x: 20, y: 10, pressure: 0.6, tiltX: 0, tiltY: 0, speed: 1, pointerType: 'pen', twist: 0 }
+      ]
+    };
+    const packedPlain = packStroke(plain);
+    assert.equal(packedPlain.twist, undefined);
+    assert.equal(unpackStroke(packedPlain).points[0].twist, undefined);
+
+    const twisted = {
+      tool: 'pen',
+      color: '#1e293b',
+      size: 4,
+      opacity: 1,
+      style: 'solid',
+      points: [
+        { x: 0, y: 0, pressure: 0.5, tiltX: 0, tiltY: 0, speed: 1, pointerType: 'pen', twist: -15 },
+        { x: 20, y: 10, pressure: 0.6, tiltX: 0, tiltY: 0, speed: 1, pointerType: 'pen', twist: 390 },
+        { x: 40, y: 20, pressure: 0.7, tiltX: 0, tiltY: 0, speed: 1, pointerType: 'pen', twist: 0 }
+      ]
+    };
+    const packedTw = packStroke(twisted);
+    assert.ok(packedTw.twist instanceof Float32Array);
+    assert.equal(packedTw.twist.length, 3);
+    assert.equal(packedTw.packed.length, 3 * 7);
+    assert.ok(Math.abs(packedTw.twist[0] - 345) < 1e-4);
+    assert.ok(Math.abs(packedTw.twist[1] - 30) < 1e-4);
+    assert.equal(packedTw.twist[2], 0);
+
+    const restored = unpackStroke(packedTw);
+    assert.ok(Math.abs(restored.points[0].twist - 345) < 1e-4);
+    assert.ok(Math.abs(restored.points[1].twist - 30) < 1e-4);
+    assert.equal(restored.points[2].twist, undefined);
+
+    // Twist survives repairStrokeRecord when another metadata field is clamped
+    const repairedRestored = unpackStroke({ ...packedTw, opacity: 2.0 });
+    assert.equal(repairedRestored.opacity, 1.0);
+    assert.ok(Math.abs(repairedRestored.points[0].twist - 345) < 1e-4);
+    assert.ok(Math.abs(repairedRestored.points[1].twist - 30) < 1e-4);
+
+    // Cache invalidation when a point's twist mutates
+    const cachedTw = packStroke(twisted);
+    assert.equal(cachedTw, packedTw);
+    twisted.points[1].twist = 95;
+    const packedTw2 = packStroke(twisted);
+    assert.notEqual(packedTw2, packedTw);
+    assert.ok(Math.abs(packedTw2.twist[1] - 95) < 1e-4);
+  });
+});

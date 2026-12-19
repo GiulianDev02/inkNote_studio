@@ -1520,10 +1520,6 @@ export function fitPolynomialStroke(pts, smoothness, captureScale = 1.0, platfor
 
 export { hasSlowDesktopPenDiagonal };
 
-export function buildDiagonalWobblePass(pts, platform = null, opts = null) {
-  return applyDiagonalWobblePostFilter(pts, platform, opts);
-}
-
 // ============================================================
 // ENTRY POINT + NON-ENUMERABLE CACHE (`_postSmoothCache`)
 // ============================================================

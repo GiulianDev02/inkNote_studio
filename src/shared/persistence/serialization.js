@@ -109,6 +109,7 @@ export function packStroke(s) {
     if (s.postBaked) out.postBaked = true;
     if (s.cumulativeOverlap) out.cumulativeOverlap = true;
     if (inkParams) out.inkParams = inkParams;
+    if (s.twist instanceof Float32Array && s.twist.length > 0) out.twist = s.twist;
     return out;
   }
   const pts = s.points;
@@ -118,6 +119,26 @@ export function packStroke(s) {
   const isShape = !!s.isShape;
 
   const cached = s._packedCache;
+  let hasTwist = false;
+  for (let i = 0; i < n; i++) {
+    const tw = pts[i]?.twist;
+    if (Number.isFinite(tw) && tw !== 0) {
+      hasTwist = true;
+      break;
+    }
+  }
+  const sameTwist = (() => {
+    const cTwist = cached?.twist;
+    if (!hasTwist) return !cTwist;
+    if (!(cTwist instanceof Float32Array) || cTwist.length !== n) return false;
+    for (let i = 0; i < n; i++) {
+      const tw = pts[i]?.twist;
+      const normTw = (Number.isFinite(tw) && tw !== 0) ? (((tw % 360) + 360) % 360) : 0;
+      if (Math.abs(cTwist[i] - normTw) > 1e-3) return false;
+    }
+    return true;
+  })();
+
   if (cached &&
       cached.count === n &&
       cached.tool === s.tool &&
@@ -134,11 +155,13 @@ export function packStroke(s) {
       Boolean(cached.isShape) === isShape &&
       Boolean(cached.postBaked) === Boolean(s.postBaked) &&
       Boolean(cached.cumulativeOverlap) === Boolean(s.cumulativeOverlap) &&
-      _sameInkParams(cached.inkParams, inkParams)) {
+      _sameInkParams(cached.inkParams, inkParams) &&
+      sameTwist) {
     return cached;
   }
 
   const buf = new Float32Array(n * PACKED_STRIDE);
+  const twistBuf = hasTwist ? new Float32Array(n) : null;
   for (let i = 0; i < n; i++) {
     const p = pts[i];
     const o = i * PACKED_STRIDE;
@@ -149,6 +172,10 @@ export function packStroke(s) {
     buf[o + 4] = p.tiltY || 0;
     buf[o + 5] = p.speed || 0;
     buf[o + 6] = _pointerTypeToInt(p.pointerType);
+    if (twistBuf) {
+      const tw = p.twist;
+      twistBuf[i] = (Number.isFinite(tw) && tw !== 0) ? (((tw % 360) + 360) % 360) : 0;
+    }
   }
   const packed = {
     tool: s.tool,
@@ -159,6 +186,7 @@ export function packStroke(s) {
     packed: buf,
     count: n
   };
+  if (twistBuf) packed.twist = twistBuf;
   if (smoothing !== undefined) packed.smoothing = smoothing;
   if (smoothingAlgorithm !== undefined) packed.smoothingAlgorithm = smoothingAlgorithm;
   if (curveInterpolation !== undefined) packed.curveInterpolation = curveInterpolation;
@@ -224,10 +252,13 @@ export function unpackStroke(rawStroke) {
   const n = (Number.isFinite(s.count) && s.count >= 0)
     ? Math.min(s.count | 0, maxFromBuf)
     : maxFromBuf;
+  const twistBuf = (s.twist instanceof Float32Array && s.twist.length >= n)
+    ? s.twist
+    : null;
   const pts = new Array(n);
   for (let i = 0; i < n; i++) {
     const o = i * PACKED_STRIDE;
-    pts[i] = {
+    const pt = {
       x: buf[o],
       y: buf[o + 1],
       pressure: buf[o + 2],
@@ -236,6 +267,13 @@ export function unpackStroke(rawStroke) {
       speed: buf[o + 5],
       pointerType: _intToPointerType(buf[o + 6])
     };
+    if (twistBuf) {
+      const tw = twistBuf[i];
+      if (Number.isFinite(tw) && tw !== 0) {
+        pt.twist = ((tw % 360) + 360) % 360;
+      }
+    }
+    pts[i] = pt;
   }
 
   const out = { tool: s.tool, color, size: s.size, opacity, style, points: pts };
@@ -258,6 +296,7 @@ export function unpackStroke(rawStroke) {
     packed: buf,
     count: n
   };
+  if (twistBuf) packedRef.twist = twistBuf;
   if (smoothing !== undefined) packedRef.smoothing = smoothing;
   if (smoothingAlgorithm !== undefined) packedRef.smoothingAlgorithm = smoothingAlgorithm;
   if (curveInterpolation !== undefined) packedRef.curveInterpolation = curveInterpolation;

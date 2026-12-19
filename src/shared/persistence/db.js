@@ -1291,24 +1291,6 @@ export function getThumbnailsBatchFromDB(keys = []) {
   });
 }
 
-export function putThumbnailInDB(record) {
-  return new Promise((resolve) => {
-    if (!record || !record.key || !db || !db.objectStoreNames.contains('thumbnails')) {
-      resolve(false);
-      return;
-    }
-    try {
-      const tx = db.transaction('thumbnails', 'readwrite');
-      tx.objectStore('thumbnails').put(record);
-      tx.oncomplete = () => resolve(true);
-      tx.onerror = () => resolve(false);
-      tx.onabort = () => resolve(false);
-    } catch {
-      resolve(false);
-    }
-  });
-}
-
 export function putThumbnailsBatchInDB(records = []) {
   return new Promise((resolve) => {
     const valid = (Array.isArray(records) ? records : []).filter((r) => r && r.key);
@@ -1356,24 +1338,6 @@ export function updateThumbnailStampInDB(notebookId, pageId, stamp) {
       tx.onabort = () => resolve(updatedCount);
     } catch {
       resolve(0);
-    }
-  });
-}
-
-export function deleteThumbnailFromDB(key) {
-  return new Promise((resolve) => {
-    if (!key || !db || !db.objectStoreNames.contains('thumbnails')) {
-      resolve(false);
-      return;
-    }
-    try {
-      const tx = db.transaction('thumbnails', 'readwrite');
-      tx.objectStore('thumbnails').delete(key);
-      tx.oncomplete = () => resolve(true);
-      tx.onerror = () => resolve(false);
-      tx.onabort = () => resolve(false);
-    } catch {
-      resolve(false);
     }
   });
 }

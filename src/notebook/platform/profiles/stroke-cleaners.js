@@ -19,7 +19,7 @@ function _pathLength(pts) {
   return len;
 }
 
-export function trimClusterHead(points, maxClusterRadius = 5.0, { preserveCorners = false } = {}) {
+function trimClusterHead(points, maxClusterRadius = 5.0, { preserveCorners = false } = {}) {
   if (!Array.isArray(points) || points.length < 6) return points;
   const head = points[0];
   let headCut = 0;
@@ -45,7 +45,7 @@ export function trimClusterHead(points, maxClusterRadius = 5.0, { preserveCorner
   return points.slice(headCut);
 }
 
-export function trimClusterTail(points, maxClusterRadius = 6.5, { preserveCorners = false } = {}) {
+function trimClusterTail(points, maxClusterRadius = 6.5, { preserveCorners = false } = {}) {
   if (!Array.isArray(points) || points.length < 6) return points;
   const n = points.length;
   const tip = points[n - 1];
@@ -76,7 +76,7 @@ export function trimClusterTail(points, maxClusterRadius = 6.5, { preserveCorner
  * Rimuove da 1 a 3 micro-punti di scatto da sollevamento (<= maxHookPx totali)
  * quando deviano bruscamente dalla tangente di uscita del tratto.
  */
-export function trimLiftOffHook(points, maxHookPx = 15, minDot = 0.58, { preserveCorners = false } = {}) {
+function trimLiftOffHook(points, maxHookPx = 15, minDot = 0.58, { preserveCorners = false } = {}) {
   if (!Array.isArray(points) || points.length < 6) return points;
   let pts = points;
   for (let iter = 0; iter < 3 && pts.length >= 6; iter++) {
@@ -125,7 +125,7 @@ export function trimLiftOffHook(points, maxHookPx = 15, minDot = 0.58, { preserv
  * Rimuove da 1 a 3 micro-punti di atterraggio iniziale (<= maxHookPx totali)
  * quando deviano bruscamente dalla direzione d'ingresso del tratto.
  */
-export function trimLandingHook(points, maxHookPx = 14, minDot = 0.55, { preserveCorners = false } = {}) {
+function trimLandingHook(points, maxHookPx = 14, minDot = 0.55, { preserveCorners = false } = {}) {
   if (!Array.isArray(points) || points.length < 6) return points;
   let pts = points;
   for (let iter = 0; iter < 3 && pts.length >= 6; iter++) {

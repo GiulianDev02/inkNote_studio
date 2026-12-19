@@ -327,42 +327,6 @@ export function computeCompactOverlayStrokeDirtyPad(stroke) {
   return Math.max(20, Math.ceil(baseSize * Math.max(3.0, heavyMul * 1.85) + 12));
 }
 
-export function computeLiveTailDirtyBBox(points, tailStartIdx, pad, extraPoint = null, out = null) {
-  if (!Array.isArray(points) || points.length === 0) return null;
-  const start = Math.max(0, Math.min(points.length - 1, tailStartIdx | 0));
-  const safePad = Number.isFinite(pad) && pad > 0 ? pad : 20;
-  let minX = Infinity;
-  let maxX = -Infinity;
-  let minY = Infinity;
-  let maxY = -Infinity;
-
-  for (let i = start; i < points.length; i++) {
-    const p = points[i];
-    if (!p || !Number.isFinite(p.x) || !Number.isFinite(p.y)) continue;
-    if (p.x - safePad < minX) minX = p.x - safePad;
-    if (p.x + safePad > maxX) maxX = p.x + safePad;
-    if (p.y - safePad < minY) minY = p.y - safePad;
-    if (p.y + safePad > maxY) maxY = p.y + safePad;
-  }
-
-  if (extraPoint && Number.isFinite(extraPoint.x) && Number.isFinite(extraPoint.y)) {
-    if (extraPoint.x - safePad < minX) minX = extraPoint.x - safePad;
-    if (extraPoint.x + safePad > maxX) maxX = extraPoint.x + safePad;
-    if (extraPoint.y - safePad < minY) minY = extraPoint.y - safePad;
-    if (extraPoint.y + safePad > maxY) maxY = extraPoint.y + safePad;
-  }
-
-  if (!Number.isFinite(minX)) return null;
-  if (out) {
-    out.minX = minX;
-    out.maxX = maxX;
-    out.minY = minY;
-    out.maxY = maxY;
-    return out;
-  }
-  return { minX, maxX, minY, maxY };
-}
-
 function _expandDirtyBoxWithPoints(acc, points, pad, fromIdx = 0) {
   if (!Array.isArray(points) || points.length === 0) return acc;
   const start = Math.max(0, fromIdx | 0);

@@ -602,7 +602,7 @@ export function moveInkStroke(pageData, e) {
 
     const activeStabAlgo = state.currentStroke._stabilizerAlgorithm || state.stabilizerAlgorithm;
     if (!pipelineCfg.enablePrediction ||
-        (state.lazyString && activeStabAlgo !== 'spring' && shouldSuspendPredictionForLazyString(state.stabilization, viewport.scale, state.platform?.family))) {
+        (state.lazyString && activeStabAlgo !== 'spring' && shouldSuspendPredictionForLazyString(state.stabilization, viewport.scale))) {
       if (pageData._lastPredBBox) {
         clearPredictions(pageData);
       }
@@ -790,12 +790,19 @@ export function endInkStroke(pageData, opts = null) {
     if (!lastPagePt || fastHypot(epPagePt.x - lastPagePt.x, epPagePt.y - lastPagePt.y) >= minDistPage) {
       if (!Number.isFinite(epPagePt.pressure) || epPagePt.pressure <= 0) {
         epPagePt.pressure = lastPagePt?.pressure ?? 0.28;
+      } else if (lastPagePt && Number.isFinite(lastPagePt.pressure) && lastPagePt.pressure > 0) {
+        const pSmoothLevel = stroke.pressureSmoothing != null ? stroke.pressureSmoothing : (state.pressureSmoothing ?? 0);
+        if (pSmoothLevel > 0.005) {
+          const blend = Math.max(0.2, 1 - Math.min(0.8, pSmoothLevel * 0.8));
+          epPagePt.pressure = lastPagePt.pressure + (epPagePt.pressure - lastPagePt.pressure) * blend;
+        }
       }
       pts.push(epPagePt);
     }
   }
   setNonEnumerable(stroke, '_screenPoints', null);
   setNonEnumerable(stroke, '_coordRect', null);
+  setNonEnumerable(stroke, '_pressureNormCtx', null);
   setNonEnumerable(stroke, '_liveDisplayPts', null);
   setNonEnumerable(stroke, '_liveDisplaySyncedCount', 0);
   setNonEnumerable(stroke, '_liveDisplayKey', null);
@@ -803,7 +810,8 @@ export function endInkStroke(pageData, opts = null) {
 
   const extraStrokes = [];
   let snapped = false;
-  const isHighlighter = state.activeTool === 'highlighter';
+  const strokeTool = stroke.tool || state.activeTool;
+  const isHighlighter = strokeTool === 'highlighter';
   const strokeSmoothness = getStrokeSmoothness(stroke);
   const diagWobbleStrength = state.settings?.diagonalWobbleStrength;
   const workerAvail = isSmoothWorkerAvailable();
@@ -818,7 +826,7 @@ export function endInkStroke(pageData, opts = null) {
         showToast('Evidenziatore raddrizzato', '🖍️');
         snapped = true;
       }
-    } else if (SHAPE_CAPABLE_TOOLS.includes(state.activeTool)) {
+    } else if (SHAPE_CAPABLE_TOOLS.includes(strokeTool)) {
       const prepared = collectReleaseRecognitionPayload(stroke, pageData);
       if (prepared) {
         const cands = prepared.payload?.candidates;

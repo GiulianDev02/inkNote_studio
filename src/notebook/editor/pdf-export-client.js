@@ -5,10 +5,31 @@
  * automatico su main thread se i Web Worker / OffscreenCanvas non sono supportati.
  */
 
+const PDF_WORKER_IDLE_MS = 10000;
+
 let _worker = null;
 let _workerFailed = false;
 let _nextId = 1;
+let _idleTerminateTimer = null;
 const _pending = new Map();
+
+function _clearIdleTerminateTimer() {
+  if (_idleTerminateTimer !== null) {
+    clearTimeout(_idleTerminateTimer);
+    _idleTerminateTimer = null;
+  }
+}
+
+function _scheduleIdleTerminate() {
+  _clearIdleTerminateTimer();
+  if (!_worker || _pending.size > 0) return;
+  _idleTerminateTimer = setTimeout(() => {
+    _idleTerminateTimer = null;
+    if (_pending.size === 0) {
+      terminatePdfExportWorker();
+    }
+  }, PDF_WORKER_IDLE_MS);
+}
 
 function _supportsPdfWorker() {
   return (
@@ -61,6 +82,7 @@ async function _getWorker() {
 }
 
 export async function generatePdfBytesOffThread(payload, onProgress = null) {
+  _clearIdleTerminateTimer();
   const worker = await _getWorker();
   if (worker) {
     try {
@@ -76,6 +98,8 @@ export async function generatePdfBytesOffThread(payload, onProgress = null) {
       });
     } catch {
       // Fallback trasparente al main thread se il worker fallisce in runtime
+    } finally {
+      _scheduleIdleTerminate();
     }
   }
   const { buildPdfDocumentCore } = await import('./pdf-export-core.js');
@@ -83,6 +107,7 @@ export async function generatePdfBytesOffThread(payload, onProgress = null) {
 }
 
 export function terminatePdfExportWorker() {
+  _clearIdleTerminateTimer();
   if (_worker) {
     try { _worker.terminate(); } catch {}
     _worker = null;

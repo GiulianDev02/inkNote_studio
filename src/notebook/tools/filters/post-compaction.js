@@ -12,12 +12,20 @@
 export const DEFAULT_POST_COMPACTION_POS_TOL_PX = 0.18;
 export const DEFAULT_POST_COMPACTION_PRESSURE_TOL = 0.015;
 export const DEFAULT_POST_COMPACTION_TILT_TOL_DEG = 2.0;
+export const DEFAULT_POST_COMPACTION_TWIST_TOL_DEG = 3.0;
 export const DEFAULT_POST_COMPACTION_MAX_SPAN_PX = 22;
+
+function _shortestAngleDeltaDeg(a, b) {
+  let d = ((b - a) % 360 + 540) % 360 - 180;
+  if (d === -180) d = 180;
+  return d;
+}
 
 function _isSpanCollapsible(points, anchorIdx, endIdx, {
   posTolPx,
   pressureTol,
   tiltTolDeg,
+  twistTolDeg,
   maxSpanPx
 }) {
   const a = points[anchorIdx];
@@ -35,6 +43,9 @@ function _isSpanCollapsible(points, anchorIdx, endIdx, {
   const cTx = Number.isFinite(c.tiltX) ? c.tiltX : 0;
   const aTy = Number.isFinite(a.tiltY) ? a.tiltY : 0;
   const cTy = Number.isFinite(c.tiltY) ? c.tiltY : 0;
+  const aTw = Number.isFinite(a.twist) ? a.twist : 0;
+  const cTw = Number.isFinite(c.twist) ? c.twist : 0;
+  const acTwDelta = _shortestAngleDeltaDeg(aTw, cTw);
 
   if (lenSq <= 1e-8) {
     for (let k = anchorIdx + 1; k < endIdx; k++) {
@@ -47,6 +58,7 @@ function _isSpanCollapsible(points, anchorIdx, endIdx, {
       if (Math.abs(bP - aP) > pressureTol) return false;
       if (Math.abs((b.tiltX || 0) - aTx) > tiltTolDeg) return false;
       if (Math.abs((b.tiltY || 0) - aTy) > tiltTolDeg) return false;
+      if (Math.abs(_shortestAngleDeltaDeg(aTw, Number.isFinite(b.twist) ? b.twist : 0)) > twistTolDeg) return false;
     }
     return true;
   }
@@ -77,6 +89,10 @@ function _isSpanCollapsible(points, anchorIdx, endIdx, {
     const expTy = aTy + (cTy - aTy) * u;
     if (Math.abs((b.tiltX || 0) - expTx) > tiltTolDeg) return false;
     if (Math.abs((b.tiltY || 0) - expTy) > tiltTolDeg) return false;
+
+    const bTw = Number.isFinite(b.twist) ? b.twist : 0;
+    const expTw = aTw + acTwDelta * u;
+    if (Math.abs(_shortestAngleDeltaDeg(expTw, bTw)) > twistTolDeg) return false;
   }
 
   return true;
@@ -86,6 +102,7 @@ export function compactStrokePointsPostWrite(points, {
   posTolPx = DEFAULT_POST_COMPACTION_POS_TOL_PX,
   pressureTol = DEFAULT_POST_COMPACTION_PRESSURE_TOL,
   tiltTolDeg = DEFAULT_POST_COMPACTION_TILT_TOL_DEG,
+  twistTolDeg = DEFAULT_POST_COMPACTION_TWIST_TOL_DEG,
   maxSpanPx = DEFAULT_POST_COMPACTION_MAX_SPAN_PX,
   minPoints = 6,
   captureScale = 1.0,
@@ -105,6 +122,7 @@ export function compactStrokePointsPostWrite(points, {
     posTolPx: Math.max(0.02, effPosTolPx / cs),
     pressureTol: Math.max(0.002, pressureTol),
     tiltTolDeg: Math.max(0.2, tiltTolDeg),
+    twistTolDeg: Math.max(0.5, twistTolDeg),
     maxSpanPx: Math.max(4, maxSpanPx / cs)
   };
 

@@ -152,6 +152,7 @@ export function createBaseJitterFilter(initialPoint = null, {
     out._pressureFallback = Boolean(src._pressureFallback);
     if (src._clusterCount != null) out._clusterCount = src._clusterCount;
     if (Number.isFinite(src.twist) && src.twist !== 0) out.twist = src.twist;
+    else if ('twist' in out) delete out.twist;
     return out;
   };
 

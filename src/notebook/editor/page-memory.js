@@ -65,6 +65,32 @@ export function evictStrokeRenderCaches(stroke) {
     setNonEnumerable(stroke, '_postSmoothCache', null);
     cleared = true;
   }
+  if (stroke._liveDisplayPts !== undefined && stroke._liveDisplayPts !== null) {
+    setNonEnumerable(stroke, '_liveDisplayPts', null);
+    cleared = true;
+  }
+  if (stroke._liveDisplaySyncedCount) {
+    setNonEnumerable(stroke, '_liveDisplaySyncedCount', 0);
+  }
+  if (stroke._liveDisplayKey !== undefined && stroke._liveDisplayKey !== null) {
+    setNonEnumerable(stroke, '_liveDisplayKey', null);
+  }
+  if (stroke._rawPredRing !== undefined && stroke._rawPredRing !== null) {
+    setNonEnumerable(stroke, '_rawPredRing', null);
+    cleared = true;
+  }
+  if (stroke._screenPoints !== undefined && stroke._screenPoints !== null) {
+    setNonEnumerable(stroke, '_screenPoints', null);
+    cleared = true;
+  }
+  if (stroke._coordRect !== undefined && stroke._coordRect !== null) {
+    setNonEnumerable(stroke, '_coordRect', null);
+    cleared = true;
+  }
+  if (stroke._pressureNormCtx !== undefined && stroke._pressureNormCtx !== null) {
+    setNonEnumerable(stroke, '_pressureNormCtx', null);
+    cleared = true;
+  }
   return cleared;
 }
 

@@ -352,6 +352,7 @@ export function cancelBackgroundPagePrewarm() {
   if (_activePrewarmJob) {
     _activePrewarmJob.superseded = true;
     _activePrewarmJob.onComplete = null;
+    _activePrewarmJob.onTileBatch = null;
   }
   _prewarmQueue.length = 0;
 }
@@ -662,6 +663,9 @@ async function _processTileJobBatch(job) {
     }, true, transfer);
 
     if (results && results.cacheMiss === true) {
+      if (job.superseded || job.pruned || job.cancelGen !== _cancelGen) {
+        return { cancelled: true, applied: 0 };
+      }
       _workerSyncedPages.delete(page);
       continue;
     }
@@ -781,6 +785,9 @@ async function _processOverviewJob(job) {
     }, true, transfer);
 
     if (res && res.cacheMiss === true) {
+      if (job.superseded || job.cancelGen !== _cancelGen) {
+        return { cancelled: true, applied: 0 };
+      }
       _workerSyncedPages.delete(page);
       continue;
     }
@@ -850,6 +857,11 @@ async function _drainPrewarmQueue() {
           }
         }
         if (res.cancelled || job.superseded || job.cancelGen !== _cancelGen) {
+          job.onComplete = null;
+          job.onTileBatch = null;
+          job.page = null;
+          job.tiles = null;
+          job.renderContext = null;
           continue;
         }
         if (res.paused) {
@@ -858,9 +870,15 @@ async function _drainPrewarmQueue() {
         }
         if (res.done) {
           const cb = job.onComplete;
+          const donePage = job.page;
+          const doneApplied = job._applied || 0;
           job.onComplete = null;
+          job.onTileBatch = null;
+          job.page = null;
+          job.tiles = null;
+          job.renderContext = null;
           if (cb) {
-            try { cb(job.page, job._applied || 0); } catch {}
+            try { cb(donePage, doneApplied); } catch {}
           }
         } else {
           requeueTileJobFront(_prewarmQueue, job);
