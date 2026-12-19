@@ -146,4 +146,114 @@ describe('history: coalescePostBakeHistory prevents double Undo steps', () => {
     assert.equal(getMaxCachedHistoryPages('unknown'), 40);
     assert.equal(getMaxCachedHistoryPages(), 40);
   });
+
+  it('records one Undo/Redo step per rapid stroke when using immediate mode', () => {
+    const mk = (x) => ({
+      tool: 'pen',
+      color: '#000000',
+      size: 3,
+      opacity: 1,
+      style: 'solid',
+      points: [
+        { x, y: 10, pressure: 0.5 },
+        { x: x + 20, y: 20, pressure: 0.5 }
+      ]
+    });
+
+    state.pages[0].strokes.push(mk(10));
+    pushHistory({ immediate: true });
+    state.pages[0].strokes.push(mk(50));
+    pushHistory({ immediate: true });
+    state.pages[0].strokes.push(mk(90));
+    pushHistory({ immediate: true });
+
+    assert.equal(state.pages[0].strokes.length, 3);
+
+    undo();
+    assert.equal(state.pages[0].strokes.length, 2);
+    undo();
+    assert.equal(state.pages[0].strokes.length, 1);
+    undo();
+    assert.equal(state.pages[0].strokes.length, 0);
+    assert.equal(undoDisabled, true);
+
+    redo();
+    assert.equal(state.pages[0].strokes.length, 1);
+    redo();
+    assert.equal(state.pages[0].strokes.length, 2);
+    redo();
+    assert.equal(state.pages[0].strokes.length, 3);
+    assert.equal(redoDisabled, true);
+  });
+
+  it('flushes a pending debounced edit separately before committing an immediate stroke', () => {
+    const s1 = {
+      tool: 'pen',
+      color: '#000000',
+      size: 3,
+      opacity: 1,
+      style: 'solid',
+      points: [
+        { x: 10, y: 10, pressure: 0.5 },
+        { x: 20, y: 20, pressure: 0.5 }
+      ]
+    };
+    const s2 = {
+      tool: 'pen',
+      color: '#111111',
+      size: 3,
+      opacity: 1,
+      style: 'solid',
+      points: [
+        { x: 40, y: 10, pressure: 0.5 },
+        { x: 50, y: 20, pressure: 0.5 }
+      ]
+    };
+
+    // Primo tratto immediato
+    state.pages[0].strokes.push(s1);
+    pushHistory({ immediate: true });
+
+    // Simula cancellazione gomma (debounced) seguita subito dal passaggio a penna e nuovo tratto
+    state.pages[0].strokes.pop();
+    pushHistory({ delayMs: 260 });
+    flushHistory();
+    state.pages[0].strokes.push(s2);
+    pushHistory({ immediate: true });
+
+    assert.equal(state.pages[0].strokes.length, 1);
+    undo();
+    assert.equal(state.pages[0].strokes.length, 0);
+    undo();
+    assert.equal(state.pages[0].strokes.length, 1);
+    assert.equal(state.pages[0].strokes[0].color, '#000000');
+  });
+
+  it('detects in-place stroke coordinate edits with the WeakMap stroke hash cache', () => {
+    const stroke = {
+      tool: 'pen',
+      color: '#000000',
+      size: 3,
+      opacity: 1,
+      style: 'solid',
+      points: [
+        { x: 10, y: 10, pressure: 0.5 },
+        { x: 30, y: 30, pressure: 0.5 }
+      ]
+    };
+    state.pages[0].strokes.push(stroke);
+    pushHistory({ immediate: true });
+
+    // Simula spostamento lazo in-place sui punti (+ invalidateStrokeBBox che azzera _packedCache)
+    stroke.points[0].x += 50;
+    stroke.points[1].x += 50;
+    stroke._packedCache = null;
+    pushHistory({ immediate: true });
+
+    undo();
+    assert.equal(state.pages[0].strokes.length, 1);
+    assert.equal(state.pages[0].strokes[0].points[0].x, 10);
+    redo();
+    assert.equal(state.pages[0].strokes[0].points[0].x, 60);
+  });
 });

@@ -13,7 +13,27 @@ export function hashString(h, str) {
   return out | 0;
 }
 
-export function computeHistoryStateHash(page, appearance = {}) {
+export function computeStrokeHash(s) {
+  if (!s) return 0;
+  const pts = Array.isArray(s.points) ? s.points : [];
+  let h = hashString(0, s.tool || 'pen');
+  h = ((h * 31) + (pts.length | 0)) | 0;
+  h = ((h * 31) + (s.size | 0)) | 0;
+  h = ((h * 31) + (((s.opacity != null ? s.opacity : 1.0) * 1000) | 0)) | 0;
+  h = hashString(h, s.style || 'solid');
+  h = hashString(h, s.color || '#000000');
+
+  for (let k = 0; k < pts.length; k++) {
+    const pt = pts[k];
+    if (!pt) continue;
+    h = ((h * 31) + Math.round((pt.x || 0) * 100)) | 0;
+    h = ((h * 31) + Math.round((pt.y || 0) * 100)) | 0;
+    h = ((h * 31) + Math.round(((pt.pressure != null ? pt.pressure : 0.5)) * 1000)) | 0;
+  }
+  return h | 0;
+}
+
+export function computeHistoryStateHash(page, appearance = {}, getStrokeHash = computeStrokeHash) {
   const bgPattern = appearance?.bgPattern || '';
   const paperColor = appearance?.paperColor || '';
   const patternColor = appearance?.patternColor || '';
@@ -29,25 +49,12 @@ export function computeHistoryStateHash(page, appearance = {}) {
 
   const strokes = Array.isArray(page.strokes) ? page.strokes : [];
   let h = strokes.length | 0;
+  const hashFn = typeof getStrokeHash === 'function' ? getStrokeHash : computeStrokeHash;
 
   for (let i = 0; i < strokes.length; i++) {
     const s = strokes[i];
     if (!s) continue;
-    const pts = Array.isArray(s.points) ? s.points : [];
-    h = hashString(h, s.tool || 'pen');
-    h = ((h * 31) + (pts.length | 0)) | 0;
-    h = ((h * 31) + (s.size | 0)) | 0;
-    h = ((h * 31) + (((s.opacity != null ? s.opacity : 1.0) * 1000) | 0)) | 0;
-    h = hashString(h, s.style || 'solid');
-    h = hashString(h, s.color || '#000000');
-
-    for (let k = 0; k < pts.length; k++) {
-      const pt = pts[k];
-      if (!pt) continue;
-      h = ((h * 31) + Math.round((pt.x || 0) * 100)) | 0;
-      h = ((h * 31) + Math.round((pt.y || 0) * 100)) | 0;
-      h = ((h * 31) + Math.round(((pt.pressure != null ? pt.pressure : 0.5)) * 1000)) | 0;
-    }
+    h = ((h * 31) + hashFn(s)) | 0;
   }
 
   const textBoxes = Array.isArray(page.textBoxes) ? page.textBoxes : [];

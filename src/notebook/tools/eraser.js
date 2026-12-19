@@ -85,6 +85,7 @@ export function hideEraserCursor() {
     cancelAnimationFrame(_eraserCursorRaf);
     _eraserCursorRaf = null;
   }
+  _eraserCursorPageData = null;
   if (_eraserCursorEl) _eraserCursorEl.classList.remove('visible');
 }
 
@@ -101,6 +102,10 @@ document.addEventListener('inknote:tool-changed', () => {
     hideEraserCursor();
   }
 });
+
+if (typeof window !== 'undefined') {
+  window.addEventListener('inknote:notebook-closed', hideEraserCursor);
+}
 
 // ============================================================
 // TOOL ERASER

@@ -10,7 +10,7 @@ import { scheduleSave } from '../../shared/persistence/autosave.js';
 import { packStroke } from '../../shared/persistence/serialization.js';
 import { normalizeTextBoxes } from '../tools/text-helpers.js';
 import { isAnyModalOpen } from '../../shared/ui-components/modal.js';
-import { computeHistoryStateHash } from './history-helpers.js';
+import { computeHistoryStateHash, computeStrokeHash } from './history-helpers.js';
 import {
   computeIncrementalRestoreInfo,
   createDeltaHistoryEntry,
@@ -35,7 +35,8 @@ const MAX_CACHED_PAGES_BY_TIER = {
   high: 64
 };
 const _pageHistories = new Map(); // pageId -> { base: Snapshot, stack: DeltaStep[], index: number }
-const _packedStrokeCache = new WeakMap(); // strokeObj -> { ref metadata + packed }
+let _packedStrokeCache = new WeakMap(); // strokeObj -> { ref metadata + packed }
+let _strokeHashCache = new WeakMap(); // strokeObj -> { ref metadata + hash }
 let _activeHistoryPageId = null;
 let _cachedHeadSnap = null;
 let _cachedHeadPageId = null;
@@ -132,13 +133,71 @@ function _touchPageEntry(pageId, entry) {
   }
 }
 
+function _getStrokeHashCached(s) {
+  if (!s || typeof s !== 'object') return 0;
+  const pts = s.points;
+  if (!Array.isArray(pts)) {
+    return computeStrokeHash(s);
+  }
+  const len = pts.length;
+  const p0 = len > 0 ? pts[0] : null;
+  const pMid = len > 2 ? pts[len >> 1] : null;
+  const pL = len > 1 ? pts[len - 1] : p0;
+  const cached = _strokeHashCache.get(s);
+  const p0p = p0 && p0.pressure != null ? p0.pressure : 0.5;
+  const pMp = pMid && pMid.pressure != null ? pMid.pressure : 0.5;
+  const pLp = pL && pL.pressure != null ? pL.pressure : 0.5;
+  if (
+    cached &&
+    cached.pointsRef === pts &&
+    cached.pointsLen === len &&
+    cached.x0 === (p0 ? p0.x : NaN) &&
+    cached.y0 === (p0 ? p0.y : NaN) &&
+    cached.p0 === p0p &&
+    cached.xMid === (pMid ? pMid.x : NaN) &&
+    cached.yMid === (pMid ? pMid.y : NaN) &&
+    cached.pMid === pMp &&
+    cached.xL === (pL ? pL.x : NaN) &&
+    cached.yL === (pL ? pL.y : NaN) &&
+    cached.pL === pLp &&
+    cached.tool === s.tool &&
+    cached.color === s.color &&
+    cached.size === s.size &&
+    cached.opacity === s.opacity &&
+    cached.style === s.style
+  ) {
+    return cached.hash;
+  }
+  const hash = computeStrokeHash(s);
+  _strokeHashCache.set(s, {
+    pointsRef: pts,
+    pointsLen: len,
+    x0: p0 ? p0.x : NaN,
+    y0: p0 ? p0.y : NaN,
+    p0: p0p,
+    xMid: pMid ? pMid.x : NaN,
+    yMid: pMid ? pMid.y : NaN,
+    pMid: pMp,
+    xL: pL ? pL.x : NaN,
+    yL: pL ? pL.y : NaN,
+    pL: pLp,
+    tool: s.tool,
+    color: s.color,
+    size: s.size,
+    opacity: s.opacity,
+    style: s.style,
+    hash
+  });
+  return hash;
+}
+
 function _computeStateHash(page = _resolveHistoryPage()) {
   return computeHistoryStateHash(page, {
     bgPattern: state.bgPattern,
     paperColor: state.paperColor || null,
     patternColor: state.patternColor || null,
     showMargins: state.showMargins !== false
-  });
+  }, _getStrokeHashCached);
 }
 
 function _packStrokeCached(s) {
@@ -239,6 +298,11 @@ function captureSnapshot(page = _resolveHistoryPage()) {
 
 export function pushHistory(opts = null) {
   if (historyState.isRestoring) return;
+  if (opts && opts.immediate) {
+    flushHistory();
+    _doPushHistory();
+    return;
+  }
   if (_pushHistoryTimer) clearTimeout(_pushHistoryTimer);
 
   const now = performance.now();
@@ -380,7 +444,7 @@ export function coalescePostBakeHistory(pageId = null) {
       paperColor: prevSnap.paperColor || null,
       patternColor: prevSnap.patternColor || null,
       showMargins: prevSnap.showMargins !== false
-    });
+    }, _getStrokeHashCached);
   } else {
     updatedSnap._hash = _computeStateHash(page);
   }
@@ -454,6 +518,8 @@ export function resetHistory() {
   _cancelIdlePush();
   _batchStartTime = 0;
   _pageHistories.clear();
+  _packedStrokeCache = new WeakMap();
+  _strokeHashCache = new WeakMap();
   _activeHistoryPageId = null;
   _invalidateCachedHead();
   _syncActiveFromEntry(null, null);

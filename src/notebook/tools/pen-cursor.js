@@ -130,6 +130,7 @@ export function hidePenCursor() {
     cancelAnimationFrame(_penCursorRaf);
     _penCursorRaf = null;
   }
+  _penCursorPageData = null;
   if (_penCursorEl) _penCursorEl.classList.remove('visible');
 }
 

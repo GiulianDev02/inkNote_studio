@@ -341,7 +341,7 @@ export function handlePointerDown(e, pageData) {
   }
 
   const isEraserGesture = penEraser || state.activeTool === 'eraser';
-  if (isEraserGesture && !_lastGestureWasEraser) flushHistory();
+  if (isEraserGesture !== _lastGestureWasEraser) flushHistory();
   _gestureUsedEraser = false;
 
   resetPointPool();

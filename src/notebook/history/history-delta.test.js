@@ -122,4 +122,22 @@ describe('history/history-delta: compact per-stroke delta Undo/Redo storage', ()
     assert.equal(patched[0], live0);
     assert.equal(patched[1], live2);
   });
+
+  it('detects unchanged and changed flat textBoxes without JSON.stringify mismatches', () => {
+    const baseSnap = {
+      ..._snap([_stroke(10)]),
+      textBoxes: [{ id: 'tb1', text: 'Ciao', x: 10, y: 20, width: 100, height: 40, color: '#000000' }]
+    };
+    const sameTextSnap = {
+      ..._snap([_stroke(10), _stroke(30)]),
+      textBoxes: [{ id: 'tb1', text: 'Ciao', x: 10, y: 20, width: 100, height: 40, color: '#000000' }]
+    };
+    const editedTextSnap = {
+      ...sameTextSnap,
+      textBoxes: [{ id: 'tb1', text: 'Ciao mondo', x: 10, y: 20, width: 100, height: 40, color: '#000000' }]
+    };
+
+    assert.equal(computeIncrementalRestoreInfo(baseSnap, sameTextSnap).textBoxesChanged, false);
+    assert.equal(computeIncrementalRestoreInfo(sameTextSnap, editedTextSnap).textBoxesChanged, true);
+  });
 });

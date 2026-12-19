@@ -118,10 +118,33 @@ function _sameAppearance(a, b) {
   );
 }
 
+function _sameTextBoxItem(a, b) {
+  if (a === b) return true;
+  if (!a || !b || typeof a !== 'object' || typeof b !== 'object') return false;
+  const keysA = Object.keys(a);
+  const keysB = Object.keys(b);
+  if (keysA.length !== keysB.length) return false;
+  for (let i = 0; i < keysA.length; i++) {
+    const k = keysA[i];
+    const va = a[k];
+    const vb = b[k];
+    if (va === vb) continue;
+    if (va && vb && typeof va === 'object' && typeof vb === 'object') {
+      if (JSON.stringify(va) !== JSON.stringify(vb)) return false;
+      continue;
+    }
+    return false;
+  }
+  return true;
+}
+
 function _sameTextBoxes(a, b) {
   if (a === b) return true;
   if (!Array.isArray(a) || !Array.isArray(b) || a.length !== b.length) return false;
-  return JSON.stringify(a) === JSON.stringify(b);
+  for (let i = 0; i < a.length; i++) {
+    if (!_sameTextBoxItem(a[i], b[i])) return false;
+  }
+  return true;
 }
 
 export function createHistoryDeltaStep(prevSnap, nextSnap) {

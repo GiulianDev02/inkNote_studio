@@ -207,6 +207,7 @@ function _resetEditorWorkspace({ keepNotebook = false } = {}) {
   clearSelection({ dismissPinnedPaste: true });
   viewportCompositor.reset();
   disposeViewportLiveCanvas();
+  invalidateStrokeRect();
   invalidatePageLayoutCache();
   clearTileCache();
   clearPageOverviewCache();

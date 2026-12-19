@@ -48,6 +48,8 @@ import { computeDockTopClearance } from './hud-layout.js';
 import { viewportCompositor } from './viewport-compositor.js';
 import { getVisiblePageCenterSearchData, invalidatePageLayoutCache } from './page-layout-geometry.js';
 import { invalidateStrokeRect } from '../tools/pointer-utils.js';
+import { hideEraserCursor } from '../tools/eraser.js';
+import { hidePenCursor } from '../tools/pen-cursor.js';
 import { unpackStrokes } from '../../shared/persistence/serialization.js';
 import { attachLazyStrokes } from '../../shared/persistence/lazy-strokes.js';
 import { evictPageRenderCaches } from './page-memory.js';
@@ -557,6 +559,9 @@ export function deletePage(index) {
   });
   viewportCompositor.forgetPage(page);
   releasePredictionCanvasForPage(page);
+  hideEraserCursor();
+  hidePenCursor();
+  invalidateStrokeRect();
 
   page.wrapper.remove();
   state.pages.splice(index, 1);

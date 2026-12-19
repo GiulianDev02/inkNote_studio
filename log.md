@@ -1,5 +1,12 @@
 # InkNote Studio — Changelog
 
+## v0.8.21 — 2026-12-19
+- **Un Annulla per ogni singolo tratto**: scrivendo velocemente senza pause, ogni tratto completato viene ora salvato come passaggio separato nella cronologia (come nelle app di appunti più diffuse), così il pulsante Annulla rimuove esattamente un tratto alla volta senza cancellare intere parole o frasi insieme.
+- **Cronologia leggera anche su tablet datati**: ottimizzato il controllo delle modifiche e dei riquadri di testo per registrare ogni tratto in modo rapido e leggero, mantenendo la gomma separata dalla scrittura.
+
+## v0.8.20 — 2026-12-19
+- **Pulizia memoria ancora più puntuale**: chiudendo un quaderno o eliminando una pagina vengono ora rilasciati subito anche i riferimenti temporanei dei cursori di scrittura e cancellazione, delle coordinate pagina e della cache di annullamento/ripristino, evitando che vecchie pagine restino occupate in memoria.
+
 ## v0.8.19 — 2026-12-19
 - **Ripresa fluida dopo la gomma**: quando torni a scrivere subito dopo aver cancellato, la pagina non resta più frenata per qualche istante; il sistema ricostruisce rapidamente solo la zona toccata senza dover ricaricare ogni volta l'intera pagina in memoria, e cronologia e salvataggio automatico aspettano che tu abbia finito il tratto prima di attivarsi.
 - **Annulla/Ripristina più rapidi ed estesi**: i pulsanti Annulla e Ripristina aggiornano ora solo la porzione di pagina interessata mantenendo intatto il resto, con una cronologia più ampia (fino a 50 passaggi per pagina) e gesti della gomma separati in modo più pulito dalla scrittura.

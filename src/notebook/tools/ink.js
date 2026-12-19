@@ -1150,7 +1150,7 @@ export function endInkStroke(pageData, opts = null) {
   }
   clearPredictions(pageData, true);
   scheduleSave({ pageId: pageData.pageId });
-  pushHistory();
+  pushHistory({ immediate: true });
   emit('ink:color-used', { color: stroke.color, tool: stroke.tool });
   state.currentStroke = null;
 
