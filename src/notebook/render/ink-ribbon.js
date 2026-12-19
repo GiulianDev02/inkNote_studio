@@ -490,6 +490,36 @@ function _trimLocalContourLoops(
   return outLen;
 }
 
+function _isTrueReversalApex(writeIdx, i, currLen, abx, aby, abLen, bcx, bcy, bcLen) {
+  const hasPrev = writeIdx >= 2;
+  const hasNext = i + 2 < currLen;
+  if (hasPrev && hasNext) {
+    const pax = _spineX[writeIdx - 1] - _spineX[writeIdx - 2];
+    const pay = _spineY[writeIdx - 1] - _spineY[writeIdx - 2];
+    const cdx = _spineX[i + 2] - _spineX[i + 1];
+    const cdy = _spineY[i + 2] - _spineY[i + 1];
+    const paLen = fastHypot(pax, pay);
+    const cdLen = fastHypot(cdx, cdy);
+    // Se la direzione entrante e quella uscente girano >= ~75° (es. asta ripassata P/R/B o V stretta),
+    // il vertice B e una punta reale e non un ago di rumore.
+    return paLen > 1e-4 && cdLen > 1e-4 && (pax * cdx + pay * cdy) < 0.25 * paLen * cdLen;
+  }
+  if (hasNext) {
+    const cdx = _spineX[i + 2] - _spineX[i + 1];
+    const cdy = _spineY[i + 2] - _spineY[i + 1];
+    const cdLen = fastHypot(cdx, cdy);
+    return abLen > 1e-4 && cdLen > 1e-4 && (abx * cdx + aby * cdy) < 0.25 * abLen * cdLen;
+  }
+  if (hasPrev) {
+    const pax = _spineX[writeIdx - 1] - _spineX[writeIdx - 2];
+    const pay = _spineY[writeIdx - 1] - _spineY[writeIdx - 2];
+    const paLen = fastHypot(pax, pay);
+    return paLen > 1e-4 && bcLen > 1e-4 && (pax * bcx + pay * bcy) < 0.25 * paLen * bcLen;
+  }
+  // Tratto a 3 vertici (A -> B -> C) senza contesto esterno: conserva sempre l'apice B.
+  return true;
+}
+
 function _sanitizeSpineMicroBacktracks(m, maxNeedlePx = 1.55) {
   let currLen = m;
   for (let pass = 0; pass < 4; pass++) {
@@ -512,18 +542,22 @@ function _sanitizeSpineMicroBacktracks(m, maxNeedlePx = 1.55) {
       const minLeg = abLen < bcLen ? abLen : bcLen;
       const maxLeg = abLen > bcLen ? abLen : bcLen;
       const dotProd = abx * bcx + aby * bcy;
+      if (abLen < 1e-4 || bcLen < 1e-4) {
+        removed++;
+        continue;
+      }
       if (abLen <= maxNeedlePx && bcLen <= maxNeedlePx) {
-        if (abLen < 1e-4 || bcLen < 1e-4 || dotProd < -0.30 * abLen * bcLen) {
+        if (dotProd < -0.30 * abLen * bcLen && !_isTrueReversalApex(writeIdx, i, currLen, abx, aby, abLen, bcx, bcy, bcLen)) {
           removed++;
           continue;
         }
       } else if (minLeg <= maxNeedlePx && maxLeg <= maxNeedlePx * 3.4) {
-        if (minLeg < 1e-4 || dotProd < -0.40 * abLen * bcLen) {
+        if (dotProd < -0.40 * abLen * bcLen && !_isTrueReversalApex(writeIdx, i, currLen, abx, aby, abLen, bcx, bcy, bcLen)) {
           removed++;
           continue;
         }
       }
-      // Collapsa micro zig-zag S-fold a 2 vertici (A->B->C->D) rimasti dopo suddivisione spline
+      // Collapsa micro zig-zag S-fold a 2 vertici (A->B->C->D) solo quando la direzione riprende in avanti
       if (i + 2 < currLen && abLen <= maxNeedlePx * 1.4 && bcLen <= maxNeedlePx * 1.4) {
         const dx = _spineX[i + 2];
         const dy = _spineY[i + 2];
@@ -533,7 +567,8 @@ function _sanitizeSpineMicroBacktracks(m, maxNeedlePx = 1.55) {
         if (cdLen > 1e-4 && cdLen <= maxNeedlePx * 1.8) {
           const arcSum = abLen + bcLen + cdLen;
           const netLen = fastHypot(dx - ax, dy - ay);
-          if (netLen < arcSum * 0.55 && dotProd < 0.20 * abLen * bcLen && (bcx * cdx + bcy * cdy) < 0.20 * bcLen * cdLen) {
+          const continuesForward = (abx * cdx + aby * cdy) >= 0.25 * abLen * cdLen;
+          if (continuesForward && netLen < arcSum * 0.55 && dotProd < 0.20 * abLen * bcLen && (bcx * cdx + bcy * cdy) < 0.20 * bcLen * cdLen) {
             removed += 2;
             i++;
             continue;

@@ -1,5 +1,8 @@
 # InkNote Studio — Changelog
 
+## v0.8.8 — 2026-12-19
+- **Lunghezza completa delle lettere anche con il nastro chiuso**: risolto il difetto per cui le aste ripassate e gli angoli molto stretti (come in `P`, `R`, `B`, `V`) venivano accorciati alla punta durante il disegno, mantenendo comunque puliti i piccoli tremolii isolati lungo le linee dritte e curve.
+
 ## v0.8.7 — 2026-12-18
 - **Tratti più completi sfiorando lo schermo su Surface Go e schermi a 60 Hz**: recuperati i micro-cali di contatto a metà tratto quando la penna sfiora il vetro (senza creare code fantasma allo stacco), chiusi sempre i finali di tratto fino al punto reale di sollevamento e preservati anche gli angoli stretti nei cambi rapidi di direzione.
 

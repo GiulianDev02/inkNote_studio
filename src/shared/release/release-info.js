@@ -2,15 +2,22 @@
 // NON modificare manualmente: viene rigenerato ad ogni `npm run build`.
 
 export const RELEASE_INFO = Object.freeze({
-  "version": "0.8.7",
-  "builtAt": "2026-12-19T01:36:58.489Z",
-  "date": "2026-12-18",
+  "version": "0.8.8",
+  "builtAt": "2026-12-19T08:58:05.690Z",
+  "date": "2026-12-19",
   "currentNotes": [
-    "**Tratti più completi sfiorando lo schermo su Surface Go e schermi a 60 Hz**: recuperati i micro-cali di contatto a metà tratto quando la penna sfiora il vetro (senza creare code fantasma allo stacco), chiusi sempre i finali di tratto fino al punto reale di sollevamento e preservati anche gli angoli stretti nei cambi rapidi di direzione."
+    "**Lunghezza completa delle lettere anche con il nastro chiuso**: risolto il difetto per cui le aste ripassate e gli angoli molto stretti (come in `P`, `R`, `B`, `V`) venivano accorciati alla punta durante il disegno, mantenendo comunque puliti i piccoli tremolii isolati lungo le linee dritte e curve."
   ],
-  "notesSourceVersion": "0.8.7",
+  "notesSourceVersion": "0.8.8",
   "hasExactChangelog": true,
   "releases": [
+    {
+      "version": "0.8.8",
+      "date": "2026-12-19",
+      "items": [
+        "**Lunghezza completa delle lettere anche con il nastro chiuso**: risolto il difetto per cui le aste ripassate e gli angoli molto stretti (come in `P`, `R`, `B`, `V`) venivano accorciati alla punta durante il disegno, mantenendo comunque puliti i piccoli tremolii isolati lungo le linee dritte e curve."
+      ]
+    },
     {
       "version": "0.8.7",
       "date": "2026-12-18",

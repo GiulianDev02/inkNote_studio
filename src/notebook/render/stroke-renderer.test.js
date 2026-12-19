@@ -1877,6 +1877,66 @@ describe('dynamic exit taper on fountain pen strokes', () => {
     }
     assert.equal(hits, 0, `short fast 60Hz stroke must stay free of contour knots (hits=${hits})`);
   });
+
+  it('preserves full stem length on retraced P, narrow V, and end-rebound strokes in closed ink ribbon while removing isolated spikes', () => {
+    const geomMaxY = (geom) => Math.max(
+      ...(geom.outline || []).map((p) => p.y),
+      ...(geom.sharpCaps || []).map((c) => c.y + c.r)
+    );
+
+    // 1) Retraced P stems across dense and coarse point spacings (desktop + Surface Go relPhys)
+    for (const step of [0.5, 1, 1.5, 2, 3, 4, 5]) {
+      const p = [];
+      for (let y = 0; y <= 20; y += step) p.push({ x: 0, y });
+      for (let y = 20 - step; y >= 0; y -= step) p.push({ x: 0.2, y });
+      for (let a = -Math.PI / 2; a <= Math.PI / 2; a += 0.35) p.push({ x: Math.cos(a) * 8, y: 5 + Math.sin(a) * 5 });
+      const expectedMaxY = Math.max(...p.map((pt) => pt.y)) + 1.2;
+      const w = new Float32Array(p.length).fill(2.4);
+      const geom = buildContinuousInkRibbonGeometry(p, w, 0.35, 'desktop', 0.22, null, { physicalDensityRatio: 1.16 });
+      const maxY = geomMaxY(geom);
+      assert.ok(maxY >= expectedMaxY - 0.15, `retraced P (step=${step}) must not shorten (got maxY=${maxY.toFixed(2)}, expected>=${expectedMaxY.toFixed(2)})`);
+    }
+
+    // 2) Long retraced P through chunked fillContinuousInkRibbon (m > 48)
+    const pLong = [];
+    for (let y = 0; y <= 40; y += 1.5) pLong.push({ x: 0, y });
+    for (let y = 38.5; y >= 0; y -= 1.5) pLong.push({ x: 0.3, y });
+    for (let a = -Math.PI / 2; a <= Math.PI / 2; a += 0.25) pLong.push({ x: Math.cos(a) * 14, y: 10 + Math.sin(a) * 10 });
+    const expectedLongMaxY = Math.max(...pLong.map((pt) => pt.y)) + 1.2;
+    let chunkMaxY = -Infinity;
+    const chunkCtx = {
+      beginPath() {},
+      moveTo(_x, y) { if (y > chunkMaxY) chunkMaxY = y; },
+      lineTo(_x, y) { if (y > chunkMaxY) chunkMaxY = y; },
+      arc(_cx, cy, r) { if (cy + r > chunkMaxY) chunkMaxY = cy + r; },
+      closePath() {},
+      fill() {}
+    };
+    fillContinuousInkRibbon(chunkCtx, pLong, new Float32Array(pLong.length).fill(2.4), 0.35, 'desktop', 0.22);
+    assert.ok(chunkMaxY >= expectedLongMaxY - 0.15, `chunked long P must preserve full bottom reach (got ${chunkMaxY.toFixed(2)}, expected>=${expectedLongMaxY.toFixed(2)})`);
+
+    // 3) Narrow V hairpin tip
+    const vPts = [];
+    for (let y = 0; y <= 20; y += 1) vPts.push({ x: y * 0.1, y });
+    for (let y = 19; y >= 0; y -= 1) vPts.push({ x: 4 - y * 0.1, y });
+    const vGeom = buildContinuousInkRibbonGeometry(vPts, new Float32Array(vPts.length).fill(2.4), 0.35, 'desktop', 0.22);
+    assert.ok(geomMaxY(vGeom) >= 21.05, `narrow V apex must remain intact (got ${geomMaxY(vGeom).toFixed(2)})`);
+
+    // 4) Vertical stem with 1.2px rebound at end
+    const rebPts = [
+      { x: 0, y: 0 }, { x: 0, y: 4 }, { x: 0, y: 8 }, { x: 0, y: 12 },
+      { x: 0, y: 15 }, { x: 0, y: 18 }, { x: 0, y: 20 }, { x: 0.1, y: 18.8 }
+    ];
+    const rebGeom = buildContinuousInkRibbonGeometry(rebPts, new Float32Array(rebPts.length).fill(2.4), 0.35, 'desktop', 0.22);
+    assert.ok(geomMaxY(rebGeom) >= 21.05, `stem with short end rebound must keep full bottom reach (got ${geomMaxY(rebGeom).toFixed(2)})`);
+
+    // 5) Isolated single-sample micro-jitter spike on a straight line is still removed
+    const spikePts = [
+      { x: 0, y: 10 }, { x: 3, y: 10 }, { x: 3.1, y: 11.1 }, { x: 3.2, y: 10 }, { x: 6.2, y: 10 }, { x: 9.2, y: 10 }
+    ];
+    const spikeGeom = buildContinuousInkRibbonGeometry(spikePts, new Float32Array(spikePts.length).fill(2.0), 0, 'desktop', 0.22, null, { enableSplineCurves: false });
+    assert.ok(geomMaxY(spikeGeom) <= 11.2, `isolated micro-jitter spike along straight line must still be sanitized (got ${geomMaxY(spikeGeom).toFixed(2)})`);
+  });
 });
 
 
