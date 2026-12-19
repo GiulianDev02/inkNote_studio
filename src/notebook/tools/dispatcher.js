@@ -25,7 +25,7 @@ import {
   resetLastValidPenPressure, setCanvasCursor
 } from './pointer-utils.js';
 import {
-  pushPointsToBatch, forceFlushNow, cancelFlush, clearLineHoldTimer
+  forceFlushNow, cancelFlush, clearLineHoldTimer
 } from './tool-shared.js';
 import {
   classifyPointerCancelAction,
@@ -63,7 +63,7 @@ import {
   showPasteContextMenu, hidePasteContextMenu, isPasteContextMenuOpen
 } from './selection/lazo.js';
 import { clearOverlay, resetLiveOverlayStrokeStyles } from '../render/canvas-overlay.js';
-import { beginInkStroke, moveInkStroke, endInkStroke } from './ink.js';
+import { beginInkStroke, moveInkStroke, appendRecoveredDipPoints, endInkStroke } from './ink.js';
 import {
   beginTextPointer, moveTextPointer, endTextPointer,
   commitActiveTextBox, canStartTextDragOnTouch, updateCursorForText
@@ -81,6 +81,13 @@ let _gestureUsedEraser = false;
 let _lastGestureWasEraser = false;
 let _lassoLongPress = null;
 let _lastPenActivityTs = 0;
+const _pendingUnpressedMoves = [];
+const MAX_PENDING_UNPRESSED_MOVES = 2;
+const PENDING_UNPRESSED_MAX_AGE_MS = 80;
+
+function _clearPendingUnpressedMoves() {
+  _pendingUnpressedMoves.length = 0;
+}
 
 function _markPenActivity(e) {
   if (!e) return;
@@ -327,6 +334,7 @@ export function handlePointerDown(e, pageData) {
 
   resetPointPool();
   invalidateStrokeRect();
+  _clearPendingUnpressedMoves();
 
   const pageChanged = state.activePageIndex !== pageData.index;
   if (pageChanged && hasLassoSelection()) clearSelection();
@@ -441,7 +449,34 @@ export function handlePointerMove(e, pageData) {
   }
   // Fix A.1: ignora hover durante stroke attivo secondo il profilo dispositivo
   const profile = getDeviceProfile(state.platform?.family);
-  if (state.isDrawing && profile.input.shouldIgnoreUnpressedPenMove(e, state)) return;
+  if (state.isDrawing && profile.input.shouldIgnoreUnpressedPenMove(e, state)) {
+    if (profile.family === 'desktop' &&
+        state.currentStroke &&
+        e.pointerType === 'pen' &&
+        e.pointerId === state.currentPointerId &&
+        Number.isFinite(e.clientX) &&
+        Number.isFinite(e.clientY)) {
+      const snap = {
+        pointerType: 'pen',
+        pointerId: e.pointerId,
+        clientX: e.clientX,
+        clientY: e.clientY,
+        timeStamp: Number.isFinite(e.timeStamp) ? e.timeStamp : 0,
+        tiltX: e.tiltX || 0,
+        tiltY: e.tiltY || 0,
+        altitudeAngle: e.altitudeAngle,
+        azimuthAngle: e.azimuthAngle,
+        twist: e.twist || 0,
+        buttons: 0,
+        pressure: 0
+      };
+      if (_pendingUnpressedMoves.length >= MAX_PENDING_UNPRESSED_MOVES) {
+        _pendingUnpressedMoves.shift();
+      }
+      _pendingUnpressedMoves.push(snap);
+    }
+    return;
+  }
 
   if (!state.isDrawing && e.pointerType !== 'touch') {
     const hoverMode = resolveHoverCursorMode({
@@ -529,6 +564,21 @@ export function handlePointerMove(e, pageData) {
     return;
   }
   if (moveAction === 'pending-shape' || moveAction === 'ink') {
+    if (moveAction === 'ink' && _pendingUnpressedMoves.length > 0 && state.currentStroke) {
+      const nowTs = Number.isFinite(e.timeStamp) ? e.timeStamp : 0;
+      const toReplay = [];
+      for (let i = 0; i < _pendingUnpressedMoves.length; i++) {
+        const snap = _pendingUnpressedMoves[i];
+        const age = (nowTs > 0 && snap.timeStamp > 0) ? (nowTs - snap.timeStamp) : 0;
+        if (age >= -5 && age <= PENDING_UNPRESSED_MAX_AGE_MS && snap.pointerId === e.pointerId) {
+          toReplay.push(snap);
+        }
+      }
+      _clearPendingUnpressedMoves();
+      if (toReplay.length > 0) {
+        appendRecoveredDipPoints(pageData, toReplay);
+      }
+    }
     moveInkStroke(pageData, e);
     return;
   }
@@ -595,6 +645,8 @@ export function handlePointerUp(e, pageData) {
   if (!isPenLike) hidePenCursor();
   const keepEraserCursor = state.activeTool === 'eraser' || e.pointerType === 'eraser';
   if (!keepEraserCursor) hideEraserCursor();
+  _clearPendingUnpressedMoves();
+  let capturedEndpointPt = null;
   if (upAction !== 'eraser') {
     forceFlushNow(pageData);
     const profile = getDeviceProfile(state.platform?.family);
@@ -626,11 +678,20 @@ export function handlePointerUp(e, pageData) {
         ? profile.input.shouldCapturePointerUpEndpoint(e, prevPt, lastPt, upPagePt, captureOpts)
         : (!lastPt || Math.hypot(upPagePt.x - lastPt.x, upPagePt.y - lastPt.y) * resolveRecognitionPhysScale(captureOpts) > 0.5);
       if (shouldCapture) {
-        const batchPt = state.currentStroke._coordSpace === 'screen'
-          ? getScreenCanvasCoords(e, surfaceEl, e.pointerType)
+        const srcPt = state.currentStroke._coordSpace === 'screen'
+          ? getScreenCanvasCoords(e, surfaceEl, e.pointerType, null, false)
           : upPagePt;
-        pushPointsToBatch([batchPt]);
-        forceFlushNow(pageData);
+        capturedEndpointPt = {
+          x: srcPt.x,
+          y: srcPt.y,
+          pressure: srcPt.pressure,
+          tiltX: srcPt.tiltX || 0,
+          tiltY: srcPt.tiltY || 0,
+          speed: 0,
+          pointerType: srcPt.pointerType || 'pen',
+          timeStamp: srcPt.timeStamp || 0,
+          ...(srcPt.twist ? { twist: srcPt.twist } : {})
+        };
       }
     }
   }
@@ -707,7 +768,7 @@ export function handlePointerUp(e, pageData) {
       return;
     }
 
-    endInkStroke(pageData);
+    endInkStroke(pageData, capturedEndpointPt ? { endpointPt: capturedEndpointPt } : null);
     resetSelectionDragState(); resetPointPool(); invalidateStrokeRect();
   } finally {
     setRenderWorkerDrawingPaused(false);
@@ -733,6 +794,7 @@ export function handlePointerUp(e, pageData) {
 }
 
 export function handlePointerCancel(e, pageData) {
+  _clearPendingUnpressedMoves();
   clearHoverBuffer();
   _cancelLassoLongPress();
   if (!getPageSurfaceElement(pageData)) return;
@@ -850,6 +912,7 @@ export function handlePointerCancel(e, pageData) {
 }
 
 export function abortCurrentDrawing() {
+  _clearPendingUnpressedMoves();
   clearHoverBuffer();
   _cancelLassoLongPress();
   hidePasteContextMenu();

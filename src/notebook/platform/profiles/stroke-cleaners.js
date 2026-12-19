@@ -447,7 +447,7 @@ export function shouldCaptureDesktopPointerUpEndpoint(e, prevPt, lastPt, upPt, o
     const pLenPhys = pLen * physScale;
     if (pLenPhys >= 2.0 && dist > 1e-6 && pLen > 1e-6) {
       const dot = (dx * pdx + dy * pdy) / (dist * pLen);
-      const minDot = distPhys <= 6.0 ? 0.20 : -0.25;
+      const minDot = distPhys <= 6.0 ? -0.15 : -0.25;
       if (dot < minDot) return false;
     }
   }

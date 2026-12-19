@@ -459,6 +459,55 @@ describe('tools/filters: Stage 3 pure live filter (zero lookahead) & Stage 4 pos
       { stabilization: 0.30, scale: 1.0, physicalDensityRatio: 1.0, pipelineConfig: cfgOnlySpatial }
     );
     assert.ok(coalTurn, 'confirmed 60Hz desktop must not drop tight turns on intra-frame 2ms coalesced samples');
+
+    // Even if pointerMedianDtMs <= 9.5 from bursts, confirmed 60Hz desktop must keep sharp turns intact
+    const burstDeskPts = [{ ...p0 }];
+    const burstDeskPipe = createLiveFilter({
+      initialPoint: p0,
+      platform: 'desktop',
+      caps: { refreshTier: 'standard', pointerMedianDtMs: 4.17, frameMedianDtMs: 16.67 },
+      physicalDensityRatio: 1.16,
+      committedPoints: burstDeskPts
+    });
+    const bp1 = burstDeskPipe.ingestSample(
+      { x: 106.0, y: 100.0, pressure: 0.5, tiltX: 0, tiltY: 0, pointerType: 'pen', timeStamp: 1004 },
+      { stabilization: 0.30, scale: 1.0, physicalDensityRatio: 1.16, pipelineConfig: cfgOnlySpatial }
+    );
+    burstDeskPts.push(bp1);
+    const burstTurn = burstDeskPipe.ingestSample(
+      { x: bp1.x - 1.15, y: bp1.y + 1.55, pressure: 0.5, tiltX: 0, tiltY: 0, pointerType: 'pen', timeStamp: 1008 },
+      { stabilization: 0.30, scale: 1.0, physicalDensityRatio: 1.16, pipelineConfig: cfgOnlySpatial }
+    );
+    assert.ok(burstTurn, 'confirmed 60Hz desktop with burst pointerMedianDtMs must keep tight turn intact');
+  });
+
+  it('closes residual lag on pointerup via flushPending even for non-lazy One Euro strokes', () => {
+    const p0 = { x: 40, y: 100, pressure: 0.4, tiltX: 0, tiltY: 0, pointerType: 'pen', timeStamp: 1000 };
+    const committed = [{ ...p0 }];
+    const pipe = createLiveFilter({
+      initialPoint: p0,
+      platform: 'desktop',
+      caps: { refreshTier: 'standard', pointerMedianDtMs: 16.67, frameMedianDtMs: 16.67 },
+      physicalDensityRatio: 1.16,
+      committedPoints: committed
+    });
+    const cfg = normalizeInkPipelineConfig({ enableBaseMicroJitterFilter: false, enableDiagonalWobbleFilter: false });
+    const trace = [
+      { x: 48, y: 100, pressure: 0.42, tiltX: 0, tiltY: 0, pointerType: 'pen', timeStamp: 1016.67 },
+      { x: 56, y: 100, pressure: 0.44, tiltX: 0, tiltY: 0, pointerType: 'pen', timeStamp: 1033.34 },
+      { x: 55.2, y: 101.1, pressure: 0.35, tiltX: 0, tiltY: 0, pointerType: 'pen', timeStamp: 1050.01 }
+    ];
+    for (const s of trace) {
+      const out = pipe.ingestSample(s, { stabilization: 0.85, lazyString: false, scale: 1.0, pipelineConfig: cfg });
+      if (out) committed.push(out);
+    }
+    const lastRaw = trace[trace.length - 1];
+    const beforeFlush = committed[committed.length - 1];
+    assert.ok(Math.hypot(lastRaw.x - beforeFlush.x, lastRaw.y - beforeFlush.y) > 0.75, 'slow final turn leaves residual gap before flush');
+    const tail = pipe.flushPending({ lazyString: false, stabilization: 0.85, scale: 1.0 });
+    assert.equal(tail.length, 1, 'non-lazy One Euro flushPending must emit final catch-up point');
+    assert.equal(tail[0].x, lastRaw.x);
+    assert.equal(tail[0].y, lastRaw.y);
   });
 
   it('preserves fast 60Hz stroke extremities across Stage 2.5 2-pole FOH + Stage 3 live filter on raw samples', () => {

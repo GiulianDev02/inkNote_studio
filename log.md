@@ -1,5 +1,8 @@
 # InkNote Studio — Changelog
 
+## v0.8.7 — 2026-12-18
+- **Tratti più completi sfiorando lo schermo su Surface Go e schermi a 60 Hz**: recuperati i micro-cali di contatto a metà tratto quando la penna sfiora il vetro (senza creare code fantasma allo stacco), chiusi sempre i finali di tratto fino al punto reale di sollevamento e preservati anche gli angoli stretti nei cambi rapidi di direzione.
+
 ## v0.8.6 — 2026-12-18
 - **Raccolta del tratto più pulita su tutti i dispositivi**: sistemato l'ordinamento dei campioni privi di orario, evitato che i movimenti di stacco della Apple Pencil vengano letti come tocco reale e aggiornata la pressione valida solo sui punti effettivamente accettati.
 - **Nuova opzione di test A/B «Trapezi + cerchi in tracciato unico»**: nelle Impostazioni (sezione visualizzazione grafica) è ora possibile confrontare direttamente il nastro chiuso attuale con il riempimento unico a trapezi e dischi su penna e stilografica, senza nodi né occhielli.

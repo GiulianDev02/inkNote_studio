@@ -502,7 +502,10 @@ export function createStrokeStabilizer(initialPoint = null, {
       lastPressure = null,
       physicalDensityRatio: overrideDensity = undefined
     } = {}) {
-      if (!hasInit || !hasLazyUsed || !lazyString || stabilization < 0.005) return [];
+      if (!hasInit || stabilization < 0.005) return [];
+      const isLazyCatchup = Boolean(lazyString);
+      if (isLazyCatchup && !hasLazyUsed) return [];
+
       const relPhys = resolveRelativePhysicalDensity(
         defaultPlatform,
         overrideDensity !== undefined ? overrideDensity : defaultPhysicalDensity
@@ -512,6 +515,34 @@ export function createStrokeStabilizer(initialPoint = null, {
       const gapLen = Math.hypot(gx, gy);
       const vpScale = Math.max(0.25, Number.isFinite(scale) ? scale : 1.0);
       const geomScale = decoupleZoom !== false ? vpScale : 1.0;
+
+      if (!isLazyCatchup) {
+        const minGap = (0.75 * relPhys) / geomScale;
+        if (moveCount < 1 || gapLen < minGap) return [];
+        if (prevPoint) {
+          const dx = lastAcceptX - prevPoint.x;
+          const dy = lastAcceptY - prevPoint.y;
+          const tLen = Math.hypot(dx, dy);
+          if (tLen > (0.5 * relPhys) / geomScale) {
+            const dot = (dx * gx + dy * gy) / (tLen * gapLen);
+            if (dot < -0.80 && gapLen <= (2.2 * relPhys) / geomScale) return [];
+          }
+        }
+        const baseSpeed = Number.isFinite(speedPx) ? speedPx : (Math.hypot(edx, edy) / (60 * geomScale));
+        const basePressure = Number.isFinite(lastPressure) ? lastPressure : lastRawPressure;
+        lastAcceptX = lastRawX;
+        lastAcceptY = lastRawY;
+        return [{
+          x: lastRawX,
+          y: lastRawY,
+          pressure: clamp(basePressure, 0.005, 1.0),
+          tiltX: lastTiltX,
+          tiltY: lastTiltY,
+          speed: baseSpeed,
+          pointerType: lastPointerType
+        }];
+      }
+
       if (gapLen < (1.25 * relPhys) / geomScale) return [];
 
       const velScale = geomScale;

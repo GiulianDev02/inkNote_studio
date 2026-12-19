@@ -357,9 +357,9 @@ export function createLiveFilter({
 
       const lastCommitted = _getLastCommittedPoint();
       const prevCommitted = _getPrevCommittedPoint();
-      const isHighHzDevice = platform === 'ios' || caps?.refreshTier === 'promotion' ||
-        (Number.isFinite(hintDt) && hintDt > 0 && hintDt <= 9.5);
       const isConfirmedStandardDesktop = platform === 'desktop' && caps?.refreshTier === 'standard';
+      const isHighHzDevice = platform === 'ios' || caps?.refreshTier === 'promotion' ||
+        (!isConfirmedStandardDesktop && Number.isFinite(hintDt) && hintDt > 0 && hintDt <= 9.5);
       const isHighHzSample = isHighHzDevice ||
         (!isConfirmedStandardDesktop && dtMs > 0 && dtMs <= 9.5 && acceptedDtMs <= 9.5);
       if (cfg.enableLiveFoldbackGuard !== false && isHighHzSample && lastCommitted && prevCommitted) {
@@ -449,11 +449,12 @@ export function createLiveFilter({
           lastPressure: lastP
         });
       } else {
-        if (!stab || !lazyString || n < 2 || typeof stab.flushTail !== 'function') {
+        const isLazyCatchup = Boolean(lazyString);
+        if (!stab || typeof stab.flushTail !== 'function' || (isLazyCatchup ? n < 2 : effStab < 0.005)) {
           return [];
         }
         tailPts = stab.flushTail({
-          lazyString: true,
+          lazyString: isLazyCatchup,
           stabilization: effStab,
           scale: tailScale,
           decoupleZoom: tailDecouple,

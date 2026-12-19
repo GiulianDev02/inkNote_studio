@@ -166,6 +166,14 @@ describe('platform profiles registry & Surface/iPadOS/Android separation', () =>
       false,
       'short <= 6px backward liftoff hook must remain blocked'
     );
+    assert.equal(
+      desktopProfile.input.shouldCapturePointerUpEndpoint(fastLiftoff, deskPrev, deskLast, { x: 104, y: 112 }, {
+        hasSeenRealPressure: true,
+        points: [deskPrev, deskLast]
+      }),
+      true,
+      'short <= 6px crisp 90-degree corner at desktop pointerup must be captured'
+    );
   });
 
   it('configures iOS unified incremental live rendering, safe pointerup filtering, and anti-smudge cleaners', () => {

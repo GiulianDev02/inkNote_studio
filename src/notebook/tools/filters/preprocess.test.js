@@ -157,6 +157,7 @@ describe('tools/filters/preprocess: Stage 2 dedup, zoom decoupling, centroid mer
     assert.equal(resolvePreprocessReboundThreshold(iosProfile, null, { scale: 1.0, enableDedup: false }), 0);
     assert.equal(resolvePreprocessReboundThreshold(desktopProfile, null, { scale: 1.0, enableDedup: true }), 0);
     assert.equal(resolvePreprocessReboundThreshold(desktopProfile, { refreshTier: 'standard', pointerMedianDtMs: 16.67 }, { scale: 1.0, enableDedup: true }), 0);
+    assert.equal(resolvePreprocessReboundThreshold(desktopProfile, { refreshTier: 'standard', pointerMedianDtMs: 4.17 }, { scale: 1.0, enableDedup: true }), 0, 'confirmed 60Hz desktop must not enable rebound hysteresis on coalesced bursts');
 
     // High-Hz digitizers (120/240/360Hz S Pen on Android or Windows ProMotion/Slim Pen 2) activate rebound hysteresis automatically
     const promoDesktopRebound = resolvePreprocessReboundThreshold(desktopProfile, { refreshTier: 'promotion' }, { scale: 1.0, enableDedup: true });

@@ -100,8 +100,11 @@ export function resolvePreprocessReboundThreshold(profile, caps = null, {
   if (!enableDedup) return 0;
   const refreshTier = caps?.refreshTier || 'unknown';
   const pointerDt = caps?.pointerMedianDtMs;
-  const isHighHzInput = refreshTier === 'promotion' ||
-    (Number.isFinite(pointerDt) && pointerDt > 0 && pointerDt <= 9.5);
+  const isConfirmedStandardDesktop = profile?.family === 'desktop' && refreshTier === 'standard';
+  const isHighHzInput = !isConfirmedStandardDesktop && (
+    refreshTier === 'promotion' ||
+    (Number.isFinite(pointerDt) && pointerDt > 0 && pointerDt <= 9.5)
+  );
   const profileRebound = Number.isFinite(profile?.input?.reboundHysteresisPx)
     ? profile.input.reboundHysteresisPx
     : 0;

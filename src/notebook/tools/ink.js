@@ -491,6 +491,9 @@ export function moveInkStroke(pageData, e) {
   let lastBatchTs = stroke._lastCapturedTs || 0;
   const fallbackType = e.pointerType || '';
   const shouldCheckSubEvent = cachedProfile?.input?.shouldIgnoreUnpressedPenMove;
+  const parentIsPressed = (typeof e.buttons === 'number' && (e.buttons & 1) !== 0) ||
+    (Number.isFinite(e.pressure) && e.pressure > 0);
+  const keepDesktopIntraBatchDip = cachedProfile?.family === 'desktop' && parentIsPressed;
   const queuedCount = capturePointerEventBatchToBuffer(e, surfaceEl, {
     fallbackPointerType: fallbackType,
     pressureCtx: cachedPressureCtx,
@@ -504,6 +507,9 @@ export function moveInkStroke(pageData, e) {
             hasRealPressure: Boolean(stroke._hasSeenRealPressure)
           });
           if (contact.pointerType !== 'pen') return true;
+          if (keepDesktopIntraBatchDip && contact.buttons === 0 && !(contact.pressure > 0)) {
+            return true;
+          }
           return !shouldCheckSubEvent(contact, state);
         }
       : null,
@@ -597,7 +603,56 @@ export function moveInkStroke(pageData, e) {
   }
 }
 
-export function endInkStroke(pageData) {
+export function appendRecoveredDipPoints(pageData, dipEvents) {
+  if (!pageData || !Array.isArray(dipEvents) || dipEvents.length === 0) return 0;
+  const surfaceEl = getPageSurfaceElement(pageData);
+  const stroke = state.currentStroke;
+  if (!surfaceEl || !stroke) return 0;
+
+  let cachedProfile = stroke._deviceProfile || null;
+  if (!cachedProfile) {
+    cachedProfile = getDeviceProfile(state.platform?.family);
+    setNonEnumerable(stroke, '_deviceProfile', cachedProfile);
+  }
+  const cachedCaps = getPenCapabilities();
+  const cachedPressureCtx = _ensureStrokePressureContext(stroke, null, cachedCaps);
+  const coordSpace = stroke._coordSpace === 'screen' ? 'screen' : 'page';
+  const rect = getCanvasRect(surfaceEl);
+  const rawRing = stroke._rawPredRing || null;
+  const isScreenSpace = coordSpace === 'screen';
+  const stepDtHint = cachedCaps?.pointerMedianDtMs || cachedCaps?.frameMedianDtMs || cachedProfile?.stabilizer?.defaultDtMs || 16.67;
+  let lastBatchTs = stroke._lastCapturedTs || 0;
+  let queuedTotal = 0;
+
+  for (let i = 0; i < dipEvents.length; i++) {
+    const ev = dipEvents[i];
+    if (!ev) continue;
+    const queued = capturePointerEventBatchToBuffer(ev, surfaceEl, {
+      fallbackPointerType: 'pen',
+      pressureCtx: cachedPressureCtx,
+      coordSpace,
+      prevTimeStamp: lastBatchTs,
+      stepDtMs: stepDtHint,
+      filterEvent: null,
+      onPoint: (pt) => {
+        if (pt.timeStamp > 0) lastBatchTs = pt.timeStamp;
+        if (rawRing && pt.pointerType === 'pen') {
+          recordPredictionRawPoint(rawRing, pt, isScreenSpace, rect?.scaleX || 1, rect?.scaleY || 1);
+        }
+      }
+    });
+    queuedTotal += queued;
+  }
+  if (lastBatchTs > (stroke._lastCapturedTs || 0)) {
+    setNonEnumerable(stroke, '_lastCapturedTs', lastBatchTs);
+  }
+  if (queuedTotal > 0) {
+    scheduleFlush(pageData);
+  }
+  return queuedTotal;
+}
+
+export function endInkStroke(pageData, opts = null) {
   clearLineHoldTimer();
 
   const surfaceEl = getPageSurfaceElement(pageData);
@@ -654,6 +709,36 @@ export function endInkStroke(pageData) {
       }
     }
     setNonEnumerable(stroke, '_pipeline', null);
+  }
+  const rawEndpoint = opts && opts.endpointPt ? opts.endpointPt : null;
+  if (rawEndpoint && pts.length > 0) {
+    const isScreenSpace = stroke._coordSpace === 'screen';
+    const rect = isScreenSpace
+      ? (surfaceEl ? getCanvasRect(surfaceEl) : (stroke._coordRect || null))
+      : null;
+    const epPagePt = isScreenSpace
+      ? screenPointToPage(rawEndpoint, rect, {})
+      : {
+          x: rawEndpoint.x,
+          y: rawEndpoint.y,
+          pressure: rawEndpoint.pressure,
+          tiltX: rawEndpoint.tiltX || 0,
+          tiltY: rawEndpoint.tiltY || 0,
+          speed: rawEndpoint.speed || 0,
+          pointerType: rawEndpoint.pointerType || 'pen',
+          timeStamp: rawEndpoint.timeStamp || 0,
+          ...(rawEndpoint.twist ? { twist: rawEndpoint.twist } : {})
+        };
+    const lastPagePt = pts[pts.length - 1];
+    const minDistPage = isScreenSpace
+      ? Math.max(0.15, 0.35 * (rect?.scaleX || 1))
+      : 0.35 / Math.max(0.25, stroke.captureScale || 1.0);
+    if (!lastPagePt || fastHypot(epPagePt.x - lastPagePt.x, epPagePt.y - lastPagePt.y) >= minDistPage) {
+      if (!Number.isFinite(epPagePt.pressure) || epPagePt.pressure <= 0) {
+        epPagePt.pressure = lastPagePt?.pressure ?? 0.28;
+      }
+      pts.push(epPagePt);
+    }
   }
   setNonEnumerable(stroke, '_screenPoints', null);
   setNonEnumerable(stroke, '_coordRect', null);

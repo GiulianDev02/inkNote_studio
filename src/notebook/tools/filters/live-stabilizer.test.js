@@ -473,6 +473,39 @@ describe('filters/live-stabilizer: One Euro FOH, progressive ramp, bypass 0%, an
       prevPoint: slowPrev
     });
     assert.equal(slowTail.length, 0, 'Stationary slow lift-off must not jump across cord radius');
+
+    // Non-lazy One Euro closes measurable lag to lastRaw without triggering on stationary tremor
+    const stdStab = createStrokeStabilizer({ x: 100, y: 100, pressure: 0.5, timeStamp: 1000 }, { platform: 'desktop' });
+    let stdPrev = { x: 100, y: 100 };
+    let stdLast = { x: 100, y: 100 };
+    const stdTrace = [
+      { x: 108, y: 100, pressure: 0.5, timeStamp: 1016.67 },
+      { x: 116, y: 100, pressure: 0.5, timeStamp: 1033.34 },
+      { x: 115.2, y: 101.1, pressure: 0.45, timeStamp: 1050.01 }
+    ];
+    for (const s of stdTrace) {
+      const r = stdStab.filterPoint(s, { stabilization: 0.85, scale: 1.0, lazyString: false });
+      if (r.accepted) {
+        stdPrev = stdLast;
+        stdLast = { x: r.x, y: r.y };
+      }
+    }
+    const stdTail = stdStab.flushTail({
+      lazyString: false,
+      stabilization: 0.85,
+      scale: 1.0,
+      prevPoint: stdPrev,
+      lastPressure: 0.45
+    });
+    assert.equal(stdTail.length, 1);
+    assert.equal(stdTail[0].x, 115.2);
+    assert.equal(stdTail[0].y, 101.1);
+
+    const restStab = createStrokeStabilizer({ x: 100, y: 100, pressure: 0.5, timeStamp: 1000 }, { platform: 'desktop' });
+    restStab.filterPoint({ x: 100.3, y: 100.2, pressure: 0.5, timeStamp: 1016.67 }, {
+      stabilization: 0.85, scale: 1.0, lazyString: false
+    });
+    assert.equal(restStab.flushTail({ lazyString: false, stabilization: 0.85, scale: 1.0 }).length, 0);
   });
 
   it('memoizes stabilizer cfg across constant samples and updates immediately when level, scale, platform, or lazyString changes', () => {

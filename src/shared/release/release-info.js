@@ -2,16 +2,22 @@
 // NON modificare manualmente: viene rigenerato ad ogni `npm run build`.
 
 export const RELEASE_INFO = Object.freeze({
-  "version": "0.8.6",
-  "builtAt": "2026-12-19T01:19:04.007Z",
+  "version": "0.8.7",
+  "builtAt": "2026-12-19T01:36:58.489Z",
   "date": "2026-12-18",
   "currentNotes": [
-    "**Raccolta del tratto più pulita su tutti i dispositivi**: sistemato l'ordinamento dei campioni privi di orario, evitato che i movimenti di stacco della Apple Pencil vengano letti come tocco reale e aggiornata la pressione valida solo sui punti effettivamente accettati.",
-    "**Nuova opzione di test A/B «Trapezi + cerchi in tracciato unico»**: nelle Impostazioni (sezione visualizzazione grafica) è ora possibile confrontare direttamente il nastro chiuso attuale con il riempimento unico a trapezi e dischi su penna e stilografica, senza nodi né occhielli."
+    "**Tratti più completi sfiorando lo schermo su Surface Go e schermi a 60 Hz**: recuperati i micro-cali di contatto a metà tratto quando la penna sfiora il vetro (senza creare code fantasma allo stacco), chiusi sempre i finali di tratto fino al punto reale di sollevamento e preservati anche gli angoli stretti nei cambi rapidi di direzione."
   ],
-  "notesSourceVersion": "0.8.6",
+  "notesSourceVersion": "0.8.7",
   "hasExactChangelog": true,
   "releases": [
+    {
+      "version": "0.8.7",
+      "date": "2026-12-18",
+      "items": [
+        "**Tratti più completi sfiorando lo schermo su Surface Go e schermi a 60 Hz**: recuperati i micro-cali di contatto a metà tratto quando la penna sfiora il vetro (senza creare code fantasma allo stacco), chiusi sempre i finali di tratto fino al punto reale di sollevamento e preservati anche gli angoli stretti nei cambi rapidi di direzione."
+      ]
+    },
     {
       "version": "0.8.6",
       "date": "2026-12-18",
