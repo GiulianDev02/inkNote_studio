@@ -15,6 +15,7 @@ struct DesktopBridgeState {
     approved_save_paths: Mutex<HashSet<String>>,
     oauth_slots: Arc<(Mutex<HashMap<String, OAuthSlot>>, Condvar)>,
     oauth_popup_states: Mutex<HashMap<String, String>>,
+    last_main_fullscreen: Mutex<Option<bool>>,
 }
 
 #[derive(Default)]
@@ -363,6 +364,76 @@ fn desktop_open_external_url(app: tauri::AppHandle, url: String) -> Result<(), S
         .map_err(|e| e.to_string())
 }
 
+fn format_native_fullscreen_event_script(is_fullscreen: bool) -> String {
+    format!(
+        "if (typeof window.__INKNOTE_ON_NATIVE_FULLSCREEN__ === 'function') {{ window.__INKNOTE_ON_NATIVE_FULLSCREEN__({}); }}",
+        if is_fullscreen { "true" } else { "false" }
+    )
+}
+
+fn sync_main_window_fullscreen_state(window: &tauri::Window) {
+    if window.label() != "main" {
+        return;
+    }
+    let Ok(is_fs) = window.is_fullscreen() else {
+        return;
+    };
+    let changed = {
+        let bridge = window.state::<DesktopBridgeState>();
+        let mut last = bridge.last_main_fullscreen.lock().unwrap();
+        if *last == Some(is_fs) {
+            false
+        } else {
+            *last = Some(is_fs);
+            true
+        }
+    };
+    if changed {
+        if let Some(wv) = window.app_handle().get_webview_window("main") {
+            let _ = wv.eval(format_native_fullscreen_event_script(is_fs));
+        }
+    }
+}
+
+#[tauri::command]
+fn desktop_get_window_fullscreen(
+    app: tauri::AppHandle,
+    bridge: State<'_, DesktopBridgeState>,
+) -> Result<bool, String> {
+    let win = app
+        .get_webview_window("main")
+        .ok_or_else(|| "Finestra principale non disponibile".to_string())?;
+    let is_fs = win.is_fullscreen().map_err(|e| e.to_string())?;
+    *bridge.last_main_fullscreen.lock().unwrap() = Some(is_fs);
+    Ok(is_fs)
+}
+
+#[tauri::command]
+fn desktop_set_window_fullscreen(
+    app: tauri::AppHandle,
+    bridge: State<'_, DesktopBridgeState>,
+    fullscreen: bool,
+) -> Result<bool, String> {
+    let win = app
+        .get_webview_window("main")
+        .ok_or_else(|| "Finestra principale non disponibile".to_string())?;
+    let current = win.is_fullscreen().unwrap_or(false);
+    if current != fullscreen {
+        win.set_fullscreen(fullscreen).map_err(|e| e.to_string())?;
+    }
+    let actual = win.is_fullscreen().unwrap_or(fullscreen);
+    if actual == fullscreen {
+        *bridge.last_main_fullscreen.lock().unwrap() = Some(actual);
+    }
+    // Su macOS la transizione dello Space nativo (toggleFullScreen) è asincrona:
+    // restituire lo stato richiesto evita falsi rollback prima che termini l'animazione.
+    Ok(if cfg!(target_os = "macos") {
+        fullscreen
+    } else {
+        actual
+    })
+}
+
 fn close_oauth_popup_windows(app: &tauri::AppHandle, bridge: &DesktopBridgeState) {
     let labels: Vec<String> = {
         let mut popups = bridge.oauth_popup_states.lock().unwrap();
@@ -583,6 +654,18 @@ pub fn run() {
         .plugin(tauri_plugin_opener::init())
         .on_window_event(|window, event| {
             let label = window.label();
+            if label == "main" {
+                if matches!(
+                    event,
+                    WindowEvent::Resized(_)
+                        | WindowEvent::Moved(_)
+                        | WindowEvent::ScaleFactorChanged { .. }
+                        | WindowEvent::Focused(_)
+                ) {
+                    sync_main_window_fullscreen_state(window);
+                }
+                return;
+            }
             if !label.starts_with(OAUTH_POPUP_LABEL_PREFIX) {
                 return;
             }
@@ -608,6 +691,8 @@ pub fn run() {
             desktop_pick_save_path,
             desktop_write_file,
             desktop_open_external_url,
+            desktop_get_window_fullscreen,
+            desktop_set_window_fullscreen,
             desktop_oauth_start,
             desktop_oauth_open_popup,
             desktop_oauth_wait,
@@ -652,5 +737,17 @@ mod tests {
         assert!(is_allowed_cors_origin("http://127.0.0.1:5173"));
         assert!(!is_allowed_cors_origin("http://evil.example.com"));
         assert!(!is_allowed_cors_origin("file://"));
+    }
+
+    #[test]
+    fn formats_native_fullscreen_event_script_safely() {
+        assert_eq!(
+            format_native_fullscreen_event_script(true),
+            "if (typeof window.__INKNOTE_ON_NATIVE_FULLSCREEN__ === 'function') { window.__INKNOTE_ON_NATIVE_FULLSCREEN__(true); }"
+        );
+        assert_eq!(
+            format_native_fullscreen_event_script(false),
+            "if (typeof window.__INKNOTE_ON_NATIVE_FULLSCREEN__ === 'function') { window.__INKNOTE_ON_NATIVE_FULLSCREEN__(false); }"
+        );
     }
 }

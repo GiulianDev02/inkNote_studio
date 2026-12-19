@@ -1,5 +1,8 @@
 # InkNote Studio — Changelog
 
+## v0.8.11 — 2026-12-19
+- **Schermo intero su app desktop macOS sempre sincronizzato**: usando il pulsante verde della finestra di sistema, l'icona dedicata dell'app si aggiorna ora immediatamente e permette di tornare a modalità finestra con un solo clic o una sola pressione del tasto `Esc`, evitando la doppia apertura a tutto schermo.
+
 ## v0.8.10 — 2026-12-19
 - **Puntatore gomma di nuovo fluido durante la cancellazione**: corretto il problema per cui il cerchio della gomma rimaneva fermo sul punto iniziale sia usando il retro della penna sia selezionando lo strumento gomma con la punta.
 

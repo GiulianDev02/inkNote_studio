@@ -38,6 +38,33 @@ export function getTauriInvoke(win = typeof window !== 'undefined' ? window : nu
   return null;
 }
 
+export async function getDesktopWindowFullscreen({
+  runtimeWin = typeof window !== 'undefined' ? window : null,
+  tauriInvokeFn = null
+} = {}) {
+  const invoke = typeof tauriInvokeFn === 'function' ? tauriInvokeFn : getTauriInvoke(runtimeWin);
+  if (!invoke || (!isTauriRuntime(runtimeWin) && typeof tauriInvokeFn !== 'function')) {
+    return null;
+  }
+  const active = await invoke('desktop_get_window_fullscreen');
+  return Boolean(active);
+}
+
+export async function setDesktopWindowFullscreen(
+  fullscreen,
+  {
+    runtimeWin = typeof window !== 'undefined' ? window : null,
+    tauriInvokeFn = null
+  } = {}
+) {
+  const invoke = typeof tauriInvokeFn === 'function' ? tauriInvokeFn : getTauriInvoke(runtimeWin);
+  if (!invoke || (!isTauriRuntime(runtimeWin) && typeof tauriInvokeFn !== 'function')) {
+    return { handled: false, isFullscreen: null };
+  }
+  const active = await invoke('desktop_set_window_fullscreen', { fullscreen: Boolean(fullscreen) });
+  return { handled: true, isFullscreen: Boolean(active) };
+}
+
 export async function normalizeExportBytes(data) {
   if (data instanceof Uint8Array) {
     return data;

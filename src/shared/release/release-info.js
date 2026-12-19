@@ -2,15 +2,22 @@
 // NON modificare manualmente: viene rigenerato ad ogni `npm run build`.
 
 export const RELEASE_INFO = Object.freeze({
-  "version": "0.8.10",
-  "builtAt": "2026-12-19T09:43:02.431Z",
+  "version": "0.8.11",
+  "builtAt": "2026-12-19T10:09:15.439Z",
   "date": "2026-12-19",
   "currentNotes": [
-    "**Puntatore gomma di nuovo fluido durante la cancellazione**: corretto il problema per cui il cerchio della gomma rimaneva fermo sul punto iniziale sia usando il retro della penna sia selezionando lo strumento gomma con la punta."
+    "**Schermo intero su app desktop macOS sempre sincronizzato**: usando il pulsante verde della finestra di sistema, l'icona dedicata dell'app si aggiorna ora immediatamente e permette di tornare a modalità finestra con un solo clic o una sola pressione del tasto `Esc`, evitando la doppia apertura a tutto schermo."
   ],
-  "notesSourceVersion": "0.8.10",
+  "notesSourceVersion": "0.8.11",
   "hasExactChangelog": true,
   "releases": [
+    {
+      "version": "0.8.11",
+      "date": "2026-12-19",
+      "items": [
+        "**Schermo intero su app desktop macOS sempre sincronizzato**: usando il pulsante verde della finestra di sistema, l'icona dedicata dell'app si aggiorna ora immediatamente e permette di tornare a modalità finestra con un solo clic o una sola pressione del tasto `Esc`, evitando la doppia apertura a tutto schermo."
+      ]
+    },
     {
       "version": "0.8.10",
       "date": "2026-12-19",
