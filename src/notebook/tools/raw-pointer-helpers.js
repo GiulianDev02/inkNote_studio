@@ -5,13 +5,19 @@
  * dagli eventi `pointermove` e normalizzazione temporale anti-clumping.
  */
 
+const _singleEventBatch = [null];
+const _emptyEventBatch = [];
+
 /**
- * Estrae i sotto-eventi coalesced se disponibili, altrimenti ritorna `[e]`.
+ * Estrae i sotto-eventi coalesced se disponibili, altrimenti ritorna un wrapper riusabile `[e]`.
  */
 export function extractPointerEventsBatch(e) {
-  if (!e) return [];
+  if (!e) return _emptyEventBatch;
   const coalesced = typeof e.getCoalescedEvents === 'function' ? e.getCoalescedEvents() : null;
-  if (!Array.isArray(coalesced) || coalesced.length === 0) return [e];
+  if (!Array.isArray(coalesced) || coalesced.length === 0) {
+    _singleEventBatch[0] = e;
+    return _singleEventBatch;
+  }
   if (coalesced.length === 1) return coalesced;
 
   let outOfOrder = false;
@@ -66,7 +72,8 @@ export function extractPointerEventsBatch(e) {
  */
 export function resolveSubEventContactState(subEv, parentEvent = null, {
   fallbackPointerType = '',
-  hasRealPressure = false
+  hasRealPressure = false,
+  out = null
 } = {}) {
   const ptrType = subEv?.pointerType || fallbackPointerType || parentEvent?.pointerType || '';
   const parentButtons = typeof parentEvent?.buttons === 'number' ? parentEvent.buttons : 0;
@@ -103,11 +110,19 @@ export function resolveSubEventContactState(subEv, parentEvent = null, {
       : (!hasExplicitSubPressure && parentPressed && parentPressure > 0 ? parentPressure : (subEv?.pressure ?? parentEvent?.pressure));
   }
 
+  const pointerId = subEv?.pointerId != null ? subEv.pointerId : parentEvent?.pointerId;
+  if (out) {
+    out.pointerType = ptrType;
+    out.buttons = buttons;
+    out.pressure = pressure;
+    out.pointerId = pointerId;
+    return out;
+  }
   return {
     pointerType: ptrType,
     buttons,
     pressure,
-    pointerId: subEv?.pointerId != null ? subEv.pointerId : parentEvent?.pointerId
+    pointerId
   };
 }
 

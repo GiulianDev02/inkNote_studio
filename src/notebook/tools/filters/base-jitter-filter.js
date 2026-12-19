@@ -18,7 +18,7 @@
  *     con reset completo di entrambi i poli sul vertice.
  */
 
-import { clamp, clamp01 } from '../../../shared/core/helpers.js';
+import { clamp, clamp01, fastHypot } from '../../../shared/core/helpers.js';
 import { getDeviceProfile, resolveRelativePhysicalDensity } from '../../platform/profiles/index.js';
 
 export const DEFAULT_BASE_JITTER_STRENGTH = 50;
@@ -65,10 +65,14 @@ export function resolveBaseJitterParams(strength = DEFAULT_BASE_JITTER_STRENGTH,
   };
 }
 
+let _cachedBJStrength = -1;
+let _cachedBJDtQ = -1;
+let _cachedBJParams = null;
+
 function _applySoftRadialCap(px, py, refX, refY, maxRadius) {
   const dx = px - refX;
   const dy = py - refY;
-  const mag = Math.hypot(dx, dy);
+  const mag = fastHypot(dx, dy);
   if (mag <= 1e-6 || maxRadius <= 1e-6) return 1.0;
   const u = mag / maxRadius;
   const u2 = u * u;
@@ -85,6 +89,9 @@ export function createBaseJitterFilter(initialPoint = null, {
   const defaultPlatform = defaultProfile.family;
   const defaultDensity = physicalDensityRatio;
   const defaultStrength = normalizeBaseJitterStrength(strength);
+  let _cachedPlat = defaultPlatform;
+  let _cachedDensity = defaultDensity;
+  let _cachedRelPhys = resolveRelativePhysicalDensity(defaultPlatform, defaultDensity);
 
   // Ring preallocato per la protezione geometrica degli spigoli netti
   const RING_CAP = 12;
@@ -202,14 +209,22 @@ export function createBaseJitterFilter(initialPoint = null, {
       if (rawTs > 0) lastRawTs = rawTs;
       const stepDtMs = clamp(rawDtMs, 0.5, 48.0);
 
-      const params = resolveBaseJitterParams(
-        overrideStrength !== undefined ? overrideStrength : defaultStrength,
-        observedDtMs
-      );
+      const effStrengthRaw = overrideStrength !== undefined ? overrideStrength : defaultStrength;
+      const effStrength = effStrengthRaw === defaultStrength ? defaultStrength : normalizeBaseJitterStrength(effStrengthRaw);
+      const dtQ = Math.round(clamp(observedDtMs, 3.0, 33.34) * 4);
+      let params;
+      if (_cachedBJParams && _cachedBJStrength === effStrength && _cachedBJDtQ === dtQ) {
+        params = _cachedBJParams;
+      } else {
+        params = resolveBaseJitterParams(effStrength, dtQ * 0.25);
+        _cachedBJStrength = effStrength;
+        _cachedBJDtQ = dtQ;
+        _cachedBJParams = params;
+      }
 
       const dx = rawPoint.x - lastRawX;
       const dy = rawPoint.y - lastRawY;
-      cumArc += Math.hypot(dx, dy);
+      cumArc += fastHypot(dx, dy);
       lastRawX = rawPoint.x;
       lastRawY = rawPoint.y;
       _pushCornerRing(rawPoint.x, rawPoint.y, cumArc);
@@ -220,10 +235,13 @@ export function createBaseJitterFilter(initialPoint = null, {
       }
 
       const effPlat = overridePlatform || defaultPlatform;
-      const relPhys = resolveRelativePhysicalDensity(
-        effPlat,
-        overrideDensity !== undefined ? overrideDensity : defaultDensity
-      );
+      const effDensity = overrideDensity !== undefined ? overrideDensity : defaultDensity;
+      if (effPlat !== _cachedPlat || effDensity !== _cachedDensity) {
+        _cachedPlat = effPlat;
+        _cachedDensity = effDensity;
+        _cachedRelPhys = resolveRelativePhysicalDensity(effPlat, effDensity);
+      }
+      const relPhys = _cachedRelPhys;
       const vpScale = Math.max(0.25, Number.isFinite(scale) ? scale : 1.0);
       const geomScale = decoupleZoom !== false ? vpScale : 1.0;
 
@@ -248,8 +266,8 @@ export function createBaseJitterFilter(initialPoint = null, {
         const v1y = ringY[midSlot] - ringY[farSlot];
         const v2x = rawPoint.x - ringX[midSlot];
         const v2y = rawPoint.y - ringY[midSlot];
-        const l1 = Math.hypot(v1x, v1y);
-        const l2 = Math.hypot(v2x, v2y);
+        const l1 = fastHypot(v1x, v1y);
+        const l2 = fastHypot(v2x, v2y);
         if (l1 > 1e-5 && l2 > 1e-5) {
           const cos = (v1x * v2x + v1y * v2y) / (l1 * l2);
           if (cos < 0.45) {

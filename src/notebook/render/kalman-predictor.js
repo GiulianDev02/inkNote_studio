@@ -7,6 +7,8 @@
 // iPad Pro (120/240 Hz), ispirato a Google ink-stroke-modeler KalmanPredictor.
 // ============================================================
 
+import { fastHypot } from '../../shared/core/helpers.js';
+
 export const KALMAN_TAU_ACC_MS = 40.0;
 export const KALMAN_MIN_DT_MS = 2.0;
 export const KALMAN_MAX_DT_MS = 56.0;
@@ -285,7 +287,7 @@ export function predictKalman2DFromTrail(xs, ys, ts, count, horizonMs, opts = nu
   res.vy = _scratchY.v;
   res.ax = _scratchX.a;
   res.ay = _scratchY.a;
-  res.speed = Math.hypot(_scratchX.v, _scratchY.v);
+  res.speed = fastHypot(_scratchX.v, _scratchY.v);
 
   const effHorizon = Math.max(0, Number.isFinite(horizonMs) ? horizonMs : defaultDtMs);
   res.advX = projectDampedDisplacement(_scratchX.v, _scratchX.a, effHorizon, tauAccMs, accGain);

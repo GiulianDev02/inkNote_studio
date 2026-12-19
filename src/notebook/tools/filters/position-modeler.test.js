@@ -94,15 +94,57 @@ describe('tools/filters/position-modeler: critically damped spring-damper', () =
     }
     assert.ok(Math.abs(rawEndX - tail[tail.length - 1].x) < 1.0, `flushTail must settle onto lift endpoint (${tail[tail.length - 1].x})`);
 
-    // Reverse-direction guard prevents backwards hook when tail opposes previous segment
+    // Reverse-direction guard blocks micro-rebounds (<= 2.2px) opposing the previous segment
     const rev = createPositionModeler({ x: 0, y: 0, pressure: 0.5, pointerType: 'pen', timeStamp: 1000 });
     rev.filterPoint({ x: 40, y: 0, pressure: 0.5, pointerType: 'pen', timeStamp: 1016 }, { stabilization: 0.9 });
-    rev.filterPoint({ x: 10, y: 0, pressure: 0.5, pointerType: 'pen', timeStamp: 1032 }, { stabilization: 0.9 });
+    const revMid = rev.filterPoint({ x: 25, y: 0, pressure: 0.5, pointerType: 'pen', timeStamp: 1032 }, { stabilization: 0.9 });
+    rev.filterPoint({ x: revMid.x - 1.5, y: 0, pressure: 0.5, pointerType: 'pen', timeStamp: 1048 }, { stabilization: 0.9 });
     const revTail = rev.flushTail({
       stabilization: 0.9,
       prevPoint: { x: 0, y: 0 }
     });
     assert.deepEqual(revTail, []);
   });
+
+  it('preserves pen twist and completes sharp ~120-degree V-turns in flushTail', () => {
+    // 1. Sharp ~120° V-turn with non-zero twist
+    const vTurn = createPositionModeler(
+      { x: 0, y: 0, pressure: 0.5, tiltX: 10, tiltY: -5, twist: 42, pointerType: 'pen', timeStamp: 1000 },
+      { platform: 'desktop' }
+    );
+    let last = { x: 0, y: 0 };
+    let prev = { x: 0, y: 0 };
+    // First leg going down-right
+    for (let i = 1; i <= 5; i++) {
+      const r = vTurn.filterPoint(
+        { x: i * 10, y: i * 12, pressure: 0.55, tiltX: 10, tiltY: -5, twist: 42, pointerType: 'pen', timeStamp: 1000 + i * 12 },
+        { stabilization: 0.85, scale: 1.0 }
+      );
+      if (r.accepted) {
+        prev = { ...last };
+        last = { x: r.x, y: r.y };
+      }
+    }
+    // Second leg sharply reversing ~120° upward-right / back
+    const rTurn = vTurn.filterPoint(
+      { x: 18, y: 40, pressure: 0.55, tiltX: 10, tiltY: -5, twist: 42, pointerType: 'pen', timeStamp: 1072 },
+      { stabilization: 0.85, scale: 1.0 }
+    );
+    if (rTurn.accepted) {
+      prev = { ...last };
+      last = { x: rTurn.x, y: rTurn.y };
+    }
+    const tail = vTurn.flushTail({
+      stabilization: 0.85,
+      scale: 1.0,
+      prevPoint: prev,
+      lastPressure: 0.55
+    });
+    assert.ok(tail.length >= 1, 'flushTail must complete sharp ~120-degree V-turn rather than dropping tail');
+    for (const pt of tail) {
+      assert.equal(pt.twist, 42, 'flushTail must preserve pen twist');
+    }
+  });
 });
+
 

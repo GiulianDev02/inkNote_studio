@@ -2,15 +2,24 @@
 // NON modificare manualmente: viene rigenerato ad ogni `npm run build`.
 
 export const RELEASE_INFO = Object.freeze({
-  "version": "0.8.8",
-  "builtAt": "2026-12-19T08:58:05.690Z",
+  "version": "0.8.9",
+  "builtAt": "2026-12-19T09:11:20.990Z",
   "date": "2026-12-19",
   "currentNotes": [
-    "**Lunghezza completa delle lettere anche con il nastro chiuso**: risolto il difetto per cui le aste ripassate e gli angoli molto stretti (come in `P`, `R`, `B`, `V`) venivano accorciati alla punta durante il disegno, mantenendo comunque puliti i piccoli tremolii isolati lungo le linee dritte e curve."
+    "**Scrittura più fluida e leggera su Surface Go e tablet**: ridotti i ricalcoli grafici e di memoria durante il movimento della penna, evitati ridisegni ridondanti della predizione e dell'anteprima matita, e spenti i controlli inutili quando lo strumento o il filtro non sono attivi.",
+    "**Migliore fedeltà a fine tratto**: mantenuta la rotazione della penna (es. Apple Pencil Pro) fino all'ultimo punto, completate correttamente le inversioni strette a `V` anche con la modalità *Massa-molla*, ed evitati aggiornamenti involontari della pressione al sollevamento dello stilo."
   ],
-  "notesSourceVersion": "0.8.8",
+  "notesSourceVersion": "0.8.9",
   "hasExactChangelog": true,
   "releases": [
+    {
+      "version": "0.8.9",
+      "date": "2026-12-19",
+      "items": [
+        "**Scrittura più fluida e leggera su Surface Go e tablet**: ridotti i ricalcoli grafici e di memoria durante il movimento della penna, evitati ridisegni ridondanti della predizione e dell'anteprima matita, e spenti i controlli inutili quando lo strumento o il filtro non sono attivi.",
+        "**Migliore fedeltà a fine tratto**: mantenuta la rotazione della penna (es. Apple Pencil Pro) fino all'ultimo punto, completate correttamente le inversioni strette a `V` anche con la modalità *Massa-molla*, ed evitati aggiornamenti involontari della pressione al sollevamento dello stilo."
+      ]
+    },
     {
       "version": "0.8.8",
       "date": "2026-12-19",

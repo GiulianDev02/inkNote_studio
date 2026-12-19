@@ -432,6 +432,71 @@ export function beginInkStroke(point, pageData = null, rawEvent = null) {
   }
 }
 
+const _emptyPredArr = [];
+const _moveSubContactScratch = { pointerType: '', buttons: 0, pressure: 0, pointerId: null };
+const _moveSubContactOpts = { fallbackPointerType: '', hasRealPressure: false, out: _moveSubContactScratch };
+const _moveState = {
+  parentEvent: null,
+  stroke: null,
+  fallbackType: '',
+  shouldCheckSubEvent: null,
+  keepDesktopIntraBatchDip: false,
+  lastBatchTs: 0,
+  rawRing: null,
+  isScreenSpace: false,
+  rectScaleX: 1,
+  rectScaleY: 1
+};
+const _moveCaptureOpts = {
+  fallbackPointerType: '',
+  pressureCtx: null,
+  coordSpace: 'page',
+  prevTimeStamp: 0,
+  stepDtMs: 8.33,
+  filterEvent: null,
+  onPoint: null
+};
+const _movePredOpts = {
+  profile: null,
+  caps: null,
+  pressureCtx: null,
+  scale: 1,
+  hoverTrail: null,
+  bridgeCoordSpace: 'page',
+  rawRing: null,
+  eventTimeStamp: 0
+};
+
+function _moveFilterSubEvent(subEv) {
+  const stroke = _moveState.stroke;
+  _moveSubContactOpts.fallbackPointerType = _moveState.fallbackType;
+  _moveSubContactOpts.hasRealPressure = Boolean(stroke?._hasSeenRealPressure);
+  const contact = resolveSubEventContactState(subEv, _moveState.parentEvent, _moveSubContactOpts);
+  if (contact.pointerType !== 'pen') return true;
+  if (_moveState.keepDesktopIntraBatchDip && contact.buttons === 0 && !(contact.pressure > 0)) {
+    return true;
+  }
+  return !_moveState.shouldCheckSubEvent(contact, state);
+}
+
+function _moveOnCapturedPoint(pt) {
+  if (pt.timeStamp > 0) {
+    _moveState.lastBatchTs = pt.timeStamp;
+  }
+  if (pt.pointerType === 'pen' && !pt._pressureFallback && _moveState.stroke) {
+    _moveState.stroke._hasSeenRealPressure = true;
+  }
+  if (_moveState.rawRing && pt.pointerType === 'pen') {
+    recordPredictionRawPoint(
+      _moveState.rawRing,
+      pt,
+      _moveState.isScreenSpace,
+      _moveState.rectScaleX,
+      _moveState.rectScaleY
+    );
+  }
+}
+
 export function moveInkStroke(pageData, e) {
   const surfaceEl = getPageSurfaceElement(pageData);
   if (!surfaceEl) return;
@@ -488,43 +553,32 @@ export function moveInkStroke(pageData, e) {
 
   // STAGE 1: cattura coalesced puramente sincrona nel buffer rAF (zero dedup o filtri su pointermove)
   const stepDtHint = cachedCaps?.pointerMedianDtMs || cachedCaps?.frameMedianDtMs || cachedProfile?.stabilizer?.defaultDtMs || 8.33;
-  let lastBatchTs = stroke._lastCapturedTs || 0;
-  const fallbackType = e.pointerType || '';
-  const shouldCheckSubEvent = cachedProfile?.input?.shouldIgnoreUnpressedPenMove;
+  _moveState.parentEvent = e;
+  _moveState.stroke = stroke;
+  _moveState.fallbackType = e.pointerType || '';
+  _moveState.shouldCheckSubEvent = cachedProfile?.input?.shouldIgnoreUnpressedPenMove || null;
   const parentIsPressed = (typeof e.buttons === 'number' && (e.buttons & 1) !== 0) ||
     (Number.isFinite(e.pressure) && e.pressure > 0);
-  const keepDesktopIntraBatchDip = cachedProfile?.family === 'desktop' && parentIsPressed;
-  const queuedCount = capturePointerEventBatchToBuffer(e, surfaceEl, {
-    fallbackPointerType: fallbackType,
-    pressureCtx: cachedPressureCtx,
-    coordSpace,
-    prevTimeStamp: lastBatchTs,
-    stepDtMs: stepDtHint,
-    filterEvent: shouldCheckSubEvent
-      ? (subEv) => {
-          const contact = resolveSubEventContactState(subEv, e, {
-            fallbackPointerType: fallbackType,
-            hasRealPressure: Boolean(stroke._hasSeenRealPressure)
-          });
-          if (contact.pointerType !== 'pen') return true;
-          if (keepDesktopIntraBatchDip && contact.buttons === 0 && !(contact.pressure > 0)) {
-            return true;
-          }
-          return !shouldCheckSubEvent(contact, state);
-        }
-      : null,
-    onPoint: (pt) => {
-      if (pt.timeStamp > 0) {
-        lastBatchTs = pt.timeStamp;
-      }
-      if (pt.pointerType === 'pen' && !pt._pressureFallback) {
-        stroke._hasSeenRealPressure = true;
-      }
-      if (rawRing && pt.pointerType === 'pen') {
-        recordPredictionRawPoint(rawRing, pt, isScreenSpace, rect?.scaleX || 1, rect?.scaleY || 1);
-      }
-    }
-  });
+  _moveState.keepDesktopIntraBatchDip = cachedProfile?.family === 'desktop' && parentIsPressed;
+  _moveState.lastBatchTs = stroke._lastCapturedTs || 0;
+  _moveState.rawRing = rawRing;
+  _moveState.isScreenSpace = isScreenSpace;
+  _moveState.rectScaleX = rect?.scaleX || 1;
+  _moveState.rectScaleY = rect?.scaleY || 1;
+
+  _moveCaptureOpts.fallbackPointerType = _moveState.fallbackType;
+  _moveCaptureOpts.pressureCtx = cachedPressureCtx;
+  _moveCaptureOpts.coordSpace = coordSpace;
+  _moveCaptureOpts.prevTimeStamp = _moveState.lastBatchTs;
+  _moveCaptureOpts.stepDtMs = stepDtHint;
+  _moveCaptureOpts.filterEvent = _moveState.shouldCheckSubEvent ? _moveFilterSubEvent : null;
+  _moveCaptureOpts.onPoint = _moveOnCapturedPoint;
+
+  const queuedCount = capturePointerEventBatchToBuffer(e, surfaceEl, _moveCaptureOpts);
+  const lastBatchTs = _moveState.lastBatchTs;
+  _moveState.parentEvent = null;
+  _moveState.stroke = null;
+  _moveState.rawRing = null;
   if (lastBatchTs > (stroke._lastCapturedTs || 0)) {
     setNonEnumerable(stroke, '_lastCapturedTs', lastBatchTs);
   }
@@ -588,15 +642,15 @@ export function moveInkStroke(pageData, e) {
       (stroke.points.length + bridgePoints.length) >= 2
     );
     if (hasPredicted || hasVisibleBridge || activeHoverSeed || canKinematic) {
-      drawPredictions(pageData, hasPredicted ? predicted : [], rect, bridgePoints, {
-        profile: cachedProfile,
-        caps: cachedCaps,
-        pressureCtx: cachedPressureCtx,
-        scale: viewport.scale,
-        hoverTrail: activeHoverSeed,
-        bridgeCoordSpace: coordSpace,
-        rawRing
-      });
+      _movePredOpts.profile = cachedProfile;
+      _movePredOpts.caps = cachedCaps;
+      _movePredOpts.pressureCtx = cachedPressureCtx;
+      _movePredOpts.scale = viewport.scale;
+      _movePredOpts.hoverTrail = activeHoverSeed;
+      _movePredOpts.bridgeCoordSpace = coordSpace;
+      _movePredOpts.rawRing = rawRing;
+      _movePredOpts.eventTimeStamp = Number.isFinite(e.timeStamp) ? e.timeStamp : 0;
+      drawPredictions(pageData, hasPredicted ? predicted : _emptyPredArr, rect, bridgePoints, _movePredOpts);
     } else if (pageData._lastPredBBox) {
       clearPredictions(pageData);
     }

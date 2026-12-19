@@ -630,5 +630,62 @@ describe('filters/live-stabilizer: One Euro FOH, progressive ramp, bypass 0%, an
     assert.equal(ipadStd.lazyRadius, ipadDefault.lazyRadius, 'standard iPad density matches iOS profile baseline');
     assert.ok(ipadMini.lazyRadius > ipadStd.lazyRadius, 'compact iPad Mini scales CSS px radius up to match physical mm');
   });
+
+  it('preserves pen twist in flushTail for both non-lazy and lazy-string modes', () => {
+    const runMode = (useLazy) => {
+      const stab = createStrokeStabilizer(
+        { x: 0, y: 0, pressure: 0.5, tiltX: 12, tiltY: -4, twist: 42, pointerType: 'pen', timeStamp: 1000 },
+        { platform: 'desktop' }
+      );
+      let prev = { x: 0, y: 0 };
+      let last = { x: 0, y: 0 };
+      if (useLazy) {
+        for (let i = 1; i <= 8; i++) {
+          const res = stab.filterPoint(
+            { x: i * 14, y: 0, pressure: 0.5, tiltX: 12, tiltY: -4, twist: 42, pointerType: 'pen', timeStamp: 1000 + i * 12 },
+            { stabilization: 1.0, scale: 1.0, lazyString: true }
+          );
+          if (res.accepted) {
+            prev = { ...last };
+            last = { x: res.x, y: res.y };
+          }
+        }
+      } else {
+        for (let i = 1; i <= 5; i++) {
+          const res = stab.filterPoint(
+            { x: i * 1.5, y: 0, pressure: 0.5, tiltX: 12, tiltY: -4, twist: 42, pointerType: 'pen', timeStamp: 1000 + i * 16 },
+            { stabilization: 1.0, scale: 1.0, lazyString: false }
+          );
+          if (res.accepted) {
+            prev = { ...last };
+            last = { x: res.x, y: res.y };
+          }
+        }
+        const finalRes = stab.filterPoint(
+          { x: 10, y: 0, pressure: 0.5, tiltX: 12, tiltY: -4, twist: 42, pointerType: 'pen', timeStamp: 1096 },
+          { stabilization: 1.0, scale: 1.0, lazyString: false }
+        );
+        if (finalRes.accepted) {
+          prev = { ...last };
+          last = { x: finalRes.x, y: finalRes.y };
+        }
+      }
+      const tail = stab.flushTail({
+        stabilization: 1.0,
+        scale: 1.0,
+        lazyString: useLazy,
+        speedPx: 16,
+        prevPoint: prev,
+        lastPressure: 0.5
+      });
+      assert.ok(tail.length >= 1, `flushTail must emit tail points (lazy=${useLazy})`);
+      for (const pt of tail) {
+        assert.equal(pt.twist, 42, `flushTail must preserve twist (lazy=${useLazy})`);
+      }
+    };
+
+    runMode(false);
+    runMode(true);
+  });
 });
 

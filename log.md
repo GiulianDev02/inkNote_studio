@@ -1,5 +1,9 @@
 # InkNote Studio — Changelog
 
+## v0.8.9 — 2026-12-19
+- **Scrittura più fluida e leggera su Surface Go e tablet**: ridotti i ricalcoli grafici e di memoria durante il movimento della penna, evitati ridisegni ridondanti della predizione e dell'anteprima matita, e spenti i controlli inutili quando lo strumento o il filtro non sono attivi.
+- **Migliore fedeltà a fine tratto**: mantenuta la rotazione della penna (es. Apple Pencil Pro) fino all'ultimo punto, completate correttamente le inversioni strette a `V` anche con la modalità *Massa-molla*, ed evitati aggiornamenti involontari della pressione al sollevamento dello stilo.
+
 ## v0.8.8 — 2026-12-19
 - **Lunghezza completa delle lettere anche con il nastro chiuso**: risolto il difetto per cui le aste ripassate e gli angoli molto stretti (come in `P`, `R`, `B`, `V`) venivano accorciati alla punta durante il disegno, mantenendo comunque puliti i piccoli tremolii isolati lungo le linee dritte e curve.
 

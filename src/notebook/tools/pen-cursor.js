@@ -97,13 +97,14 @@ function _applyPenCursorFrame() {
     paperColor: state.paperColor
   });
 
-  el.style.width = `${diameter}px`;
-  el.style.height = `${diameter}px`;
-  el.style.left = `${_penCursorLastX}px`;
-  el.style.top = `${_penCursorLastY}px`;
-  el.style.backgroundColor = appearance.background;
-  el.style.borderColor = appearance.borderColor;
-  el.style.boxShadow = appearance.boxShadow;
+  const sizeStr = `${diameter}px`;
+  if (el.style.width !== sizeStr) el.style.width = sizeStr;
+  if (el.style.height !== sizeStr) el.style.height = sizeStr;
+  const tfm = `translate3d(${_penCursorLastX}px, ${_penCursorLastY}px, 0) translate(-50%, -50%)`;
+  if (el.style.transform !== tfm) el.style.transform = tfm;
+  if (el.style.backgroundColor !== appearance.background) el.style.backgroundColor = appearance.background;
+  if (el.style.borderColor !== appearance.borderColor) el.style.borderColor = appearance.borderColor;
+  if (el.style.boxShadow !== appearance.boxShadow) el.style.boxShadow = appearance.boxShadow;
   el.classList.add('visible');
 }
 

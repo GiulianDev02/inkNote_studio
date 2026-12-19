@@ -14,7 +14,7 @@
  * Garantisce assenza di overshoot e invarianza tra 60 Hz, 120 Hz e 240 Hz.
  */
 
-import { clamp, clamp01 } from '../../../shared/core/helpers.js';
+import { clamp, clamp01, fastHypot } from '../../../shared/core/helpers.js';
 import { getDeviceProfile, resolveRelativePhysicalDensity } from '../../platform/profiles/index.js';
 
 export function resolveSpringNaturalFreqHz(stabilization = 0.30) {
@@ -68,6 +68,7 @@ export function createPositionModeler(initialPoint, {
   let _lastRawPressure = initialPoint?.pressure != null ? initialPoint.pressure : 0.5;
   let _lastTiltX = initialPoint?.tiltX || 0;
   let _lastTiltY = initialPoint?.tiltY || 0;
+  let _lastTwist = (Number.isFinite(initialPoint?.twist) && initialPoint.twist !== 0) ? initialPoint.twist : 0;
   let _lastPointerType = initialPoint?.pointerType || 'pen';
   let _lastTs = initTs;
   let _observedDtMs = defaultDtMs;
@@ -131,6 +132,7 @@ export function createPositionModeler(initialPoint, {
       _lastRawPressure = pt?.pressure != null ? pt.pressure : 0.5;
       _lastTiltX = pt?.tiltX || 0;
       _lastTiltY = pt?.tiltY || 0;
+      _lastTwist = (Number.isFinite(pt?.twist) && pt.twist !== 0) ? pt.twist : 0;
       _lastPointerType = pt?.pointerType || 'pen';
       _lastTs = Number.isFinite(pt?.timeStamp) && pt.timeStamp > 0 ? pt.timeStamp : 0;
       _observedDtMs = defaultDtMs;
@@ -166,7 +168,7 @@ export function createPositionModeler(initialPoint, {
 
       const moveX = tx - _lastTargetX;
       const moveY = ty - _lastTargetY;
-      const moveLen = Math.hypot(moveX, moveY);
+      const moveLen = fastHypot(moveX, moveY);
       _lastTargetX = tx;
       _lastTargetY = ty;
       _hasInit = true;
@@ -241,6 +243,7 @@ export function createPositionModeler(initialPoint, {
 
       if (Number.isFinite(rawPoint?.tiltX)) _lastTiltX = rawPoint.tiltX;
       if (Number.isFinite(rawPoint?.tiltY)) _lastTiltY = rawPoint.tiltY;
+      if (Number.isFinite(rawPoint?.twist)) _lastTwist = rawPoint.twist !== 0 ? rawPoint.twist : 0;
       if (rawPoint?.pointerType) _lastPointerType = rawPoint.pointerType;
 
       if (!_hasInit) {
@@ -260,7 +263,7 @@ export function createPositionModeler(initialPoint, {
 
       const moveX = tx - _lastTargetX;
       const moveY = ty - _lastTargetY;
-      const moveLen = Math.hypot(moveX, moveY);
+      const moveLen = fastHypot(moveX, moveY);
       _lastTargetX = tx;
       _lastTargetY = ty;
       _moveCount++;
@@ -275,7 +278,7 @@ export function createPositionModeler(initialPoint, {
           _dirX = moveX / moveLen;
           _dirY = moveY / moveLen;
         }
-        const dist = Math.hypot(_x - _lastAcceptX, _y - _lastAcceptY);
+        const dist = fastHypot(_x - _lastAcceptX, _y - _lastAcceptY);
         if (dist < deadzone) {
           return _emitFilterResult(out, false, _lastAcceptX, _lastAcceptY, passPressure, dist, stepDtMs);
         }
@@ -302,7 +305,7 @@ export function createPositionModeler(initialPoint, {
       const omega = Math.PI * 2 * resolveSpringNaturalFreqHz(effStab);
       _stepSpringAnalytical(tx, ty, stepDtMs * 0.001, omega);
 
-      const dist = Math.hypot(_x - _lastAcceptX, _y - _lastAcceptY);
+      const dist = fastHypot(_x - _lastAcceptX, _y - _lastAcceptY);
       if (dist < deadzone) {
         return _emitFilterResult(out, false, _lastAcceptX, _lastAcceptY, passPressure, dist, stepDtMs);
       }
@@ -338,20 +341,21 @@ export function createPositionModeler(initialPoint, {
 
       const gx = _lastTargetX - _lastAcceptX;
       const gy = _lastTargetY - _lastAcceptY;
-      const gapLen = Math.hypot(gx, gy);
+      const gapLen = fastHypot(gx, gy);
       const minGap = (0.75 * relPhys) / geomScale;
       if (gapLen < minGap) return [];
 
       // Protezione anti-gancio inverso rispetto all'ultimo segmento committato
+      // (allineata a One Euro: consente inversioni strette a V/P/R e blocca solo micro-rimbalzi).
       const dirX = gx / gapLen;
       const dirY = gy / gapLen;
       if (prevPoint) {
         const dx = _lastAcceptX - prevPoint.x;
         const dy = _lastAcceptY - prevPoint.y;
-        const tLen = Math.hypot(dx, dy);
+        const tLen = fastHypot(dx, dy);
         if (tLen > (0.5 * relPhys) / geomScale) {
           const dot = (dx / tLen) * dirX + (dy / tLen) * dirY;
-          if (dot < -0.15) return [];
+          if (dot < -0.80 && gapLen <= (2.2 * relPhys) / geomScale) return [];
         }
       }
 
@@ -365,12 +369,12 @@ export function createPositionModeler(initialPoint, {
 
       for (let k = 1; k <= maxSteps; k++) {
         _stepSpringAnalytical(_lastTargetX, _lastTargetY, stepDtSec, omega);
-        const stepDist = Math.hypot(_x - _lastAcceptX, _y - _lastAcceptY);
+        const stepDist = fastHypot(_x - _lastAcceptX, _y - _lastAcceptY);
         const u = k / (maxSteps + 1);
         if (stepDist >= stepSpacingMin) {
           _lastAcceptX = _x;
           _lastAcceptY = _y;
-          out.push({
+          const tailPt = {
             x: _x,
             y: _y,
             pressure: clamp(basePressure * (1 - 0.10 * u), 0.005, 1.0),
@@ -378,14 +382,18 @@ export function createPositionModeler(initialPoint, {
             tiltY: _lastTiltY,
             speed: baseSpeed * (1 - 0.12 * u),
             pointerType: _lastPointerType
-          });
+          };
+          if (_lastTwist !== 0 && _lastPointerType === 'pen') {
+            tailPt.twist = _lastTwist;
+          }
+          out.push(tailPt);
         }
       }
 
       // Chiude l'eventuale coda residua sub-percentuale fino al punto reale di stacco
       const remX = _lastTargetX - _lastAcceptX;
       const remY = _lastTargetY - _lastAcceptY;
-      const remLen = Math.hypot(remX, remY);
+      const remLen = fastHypot(remX, remY);
       if (remLen >= stepSpacingMin) {
         const align = (remX * dirX + remY * dirY) / remLen;
         if (align >= 0.25 && remLen <= gapLen * 0.45) {
@@ -395,7 +403,7 @@ export function createPositionModeler(initialPoint, {
           _vy = 0;
           _lastAcceptX = _x;
           _lastAcceptY = _y;
-          out.push({
+          const tailPt = {
             x: _x,
             y: _y,
             pressure: clamp(basePressure * 0.88, 0.005, 1.0),
@@ -403,7 +411,11 @@ export function createPositionModeler(initialPoint, {
             tiltY: _lastTiltY,
             speed: baseSpeed * 0.85,
             pointerType: _lastPointerType
-          });
+          };
+          if (_lastTwist !== 0 && _lastPointerType === 'pen') {
+            tailPt.twist = _lastTwist;
+          }
+          out.push(tailPt);
         }
       }
       return out;

@@ -11,7 +11,7 @@
  * sull'estremità sotto la punta né alterare spigoli netti o forme.
  */
 
-import { clamp, clamp01, setNonEnumerable } from '../../../shared/core/helpers.js';
+import { clamp, clamp01, fastHypot, setNonEnumerable } from '../../../shared/core/helpers.js';
 import { resolveRelativePhysicalDensity, resolveProfileFamily } from '../../platform/profiles/index.js';
 
 const _overlayPool = [];
@@ -60,8 +60,8 @@ function _computeSmoothedVertexInto(dst, pPrev, pCurr, pNext, alpha, maxShift) {
   const v1y = pCurr.y - pPrev.y;
   const v2x = pNext.x - pCurr.x;
   const v2y = pNext.y - pCurr.y;
-  const l1 = Math.hypot(v1x, v1y);
-  const l2 = Math.hypot(v2x, v2y);
+  const l1 = fastHypot(v1x, v1y);
+  const l2 = fastHypot(v2x, v2y);
 
   let localAlpha = alpha;
   if (l1 > 1e-4 && l2 > 1e-4) {
@@ -74,7 +74,7 @@ function _computeSmoothedVertexInto(dst, pPrev, pCurr, pNext, alpha, maxShift) {
   if (localAlpha > 0.005) {
     let dx = (0.5 * (pPrev.x + pNext.x) - pCurr.x) * localAlpha;
     let dy = (0.5 * (pPrev.y + pNext.y) - pCurr.y) * localAlpha;
-    const shiftMag = Math.hypot(dx, dy);
+    const shiftMag = fastHypot(dx, dy);
     if (shiftMag > maxShift && shiftMag > 1e-6) {
       const k = maxShift / shiftMag;
       dx *= k;
@@ -146,12 +146,15 @@ export function syncLiveOverlayStrokeDisplayPoints(stroke, {
   const relPhys = resolveRelativePhysicalDensity(resolveProfileFamily(platformFamily), physicalDensityRatio);
   const maxShift = (0.65 * relPhys) / safeScale;
 
+  const alphaQ = Math.round(alpha * 1000);
+  const maxShiftQ = Math.round(maxShift * 1000);
   const prevSynced = (!forceRebuild &&
     Number.isFinite(stroke._liveDisplaySyncedCount) &&
     stroke._liveDisplaySyncedCount >= 2 &&
     stroke._liveDisplaySyncedCount <= n &&
     cache.length >= stroke._liveDisplaySyncedCount &&
-    stroke._liveDisplayKey === `${Math.round(alpha * 1000)}|${Math.round(maxShift * 1000)}`)
+    stroke._liveDisplayAlphaQ === alphaQ &&
+    stroke._liveDisplayMaxShiftQ === maxShiftQ)
     ? (stroke._liveDisplaySyncedCount | 0)
     : 0;
 
@@ -173,7 +176,8 @@ export function syncLiveOverlayStrokeDisplayPoints(stroke, {
   _copyPointInto(cache[n - 1], pts[n - 1]);
 
   setNonEnumerable(stroke, '_liveDisplaySyncedCount', n);
-  setNonEnumerable(stroke, '_liveDisplayKey', `${Math.round(alpha * 1000)}|${Math.round(maxShift * 1000)}`);
+  setNonEnumerable(stroke, '_liveDisplayAlphaQ', alphaQ);
+  setNonEnumerable(stroke, '_liveDisplayMaxShiftQ', maxShiftQ);
   return cache;
 }
 
@@ -239,7 +243,7 @@ export function planRollingLiveTailRedraw({
     const pCurr = displayPts[drawStart];
     const pPrev = displayPts[drawStart - 1];
     if (!pCurr || !pPrev) break;
-    backArc += Math.hypot(pCurr.x - pPrev.x, pCurr.y - pPrev.y);
+    backArc += fastHypot(pCurr.x - pPrev.x, pCurr.y - pPrev.y);
     drawStart--;
     const outsideBox =
       pPrev.x < minX - exitMargin ||

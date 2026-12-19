@@ -10,7 +10,7 @@
  *   5. Larghezza dinamica per l'anteprima predittiva e campionamento SVG della curva in Impostazioni
  */
 
-import { clamp, clamp01 } from '../../../shared/core/helpers.js';
+import { clamp, clamp01, fastHypot } from '../../../shared/core/helpers.js';
 import { state } from '../../../shared/core/state.js';
 import { getDeviceProfile } from '../../platform/profiles/index.js';
 
@@ -61,7 +61,11 @@ export function derivePressureParams(settings = {}) {
 }
 
 let _pressureCache = null;
-let _pressureCacheKey = '';
+let _pCacheSens = NaN;
+let _pCacheLight = NaN;
+let _pCacheHeavy = NaN;
+let _pCacheCurve = NaN;
+let _pCacheSpeed = NaN;
 
 /**
  * Legge i parametri di pressione correnti direttamente da `state.settings`
@@ -74,11 +78,21 @@ export function getPressureParams() {
   const heavy = typeof s.pressureHeavy       === 'number' ? s.pressureHeavy       : 340;
   const curve = typeof s.pressureCurve       === 'number' ? s.pressureCurve       : 34;
   const speed = typeof s.pressureSpeedWeight === 'number' ? s.pressureSpeedWeight : DEFAULT_PRESSURE_SPEED_WEIGHT;
-  const key = `${sens}|${light}|${heavy}|${curve}|${speed}`;
-  if (_pressureCacheKey === key && _pressureCache) return _pressureCache;
+  if (_pressureCache &&
+      _pCacheSens === sens &&
+      _pCacheLight === light &&
+      _pCacheHeavy === heavy &&
+      _pCacheCurve === curve &&
+      _pCacheSpeed === speed) {
+    return _pressureCache;
+  }
 
   _pressureCache = derivePressureParams(s);
-  _pressureCacheKey = key;
+  _pCacheSens = sens;
+  _pCacheLight = light;
+  _pCacheHeavy = heavy;
+  _pCacheCurve = curve;
+  _pCacheSpeed = speed;
   return _pressureCache;
 }
 
@@ -506,25 +520,35 @@ export function createTiltSmoother(initialTiltX = 0, initialTiltY = 0, {
  * Estrae tiltX/tiltY in gradi da un PointerEvent, con fallback a
  * `altitudeAngle`/`azimuthAngle` (iPadOS WebKit / alcuni stili Android).
  */
-export function extractEventTilt(e) {
-  if (!e) return { tiltX: 0, tiltY: 0 };
+export function extractEventTilt(e, out = null) {
+  const dst = out || { tiltX: 0, tiltY: 0 };
+  if (!e) {
+    dst.tiltX = 0;
+    dst.tiltY = 0;
+    return dst;
+  }
   const rawX = Number.isFinite(e.tiltX) ? e.tiltX : 0;
   const rawY = Number.isFinite(e.tiltY) ? e.tiltY : 0;
   if (rawX !== 0 || rawY !== 0) {
-    return { tiltX: rawX, tiltY: rawY };
+    dst.tiltX = rawX;
+    dst.tiltY = rawY;
+    return dst;
   }
   if (Number.isFinite(e.altitudeAngle) && e.altitudeAngle >= 0 && e.altitudeAngle < Math.PI / 2) {
     const deg = Math.max(0, Math.min(90, 90 - (e.altitudeAngle * 180) / Math.PI));
     if (deg > 0.5) {
       const az = Number.isFinite(e.azimuthAngle) ? e.azimuthAngle : 0;
-      return {
-        tiltX: Math.round(deg * Math.cos(az) * 100) / 100,
-        tiltY: Math.round(deg * Math.sin(az) * 100) / 100
-      };
+      dst.tiltX = Math.round(deg * Math.cos(az) * 100) / 100;
+      dst.tiltY = Math.round(deg * Math.sin(az) * 100) / 100;
+      return dst;
     }
   }
-  return { tiltX: 0, tiltY: 0 };
+  dst.tiltX = 0;
+  dst.tiltY = 0;
+  return dst;
 }
+
+const _predTiltScratch = { tiltX: 0, tiltY: 0 };
 
 /**
  * Normalizza l'inclinazione della penna in [0..1] con una deadzone
@@ -533,7 +557,7 @@ export function extractEventTilt(e) {
  */
 export function computeTiltNorm(pt) {
   if (!pt || (!pt.tiltX && !pt.tiltY)) return 0;
-  const deg = Math.hypot(pt.tiltX || 0, pt.tiltY || 0);
+  const deg = fastHypot(pt.tiltX || 0, pt.tiltY || 0);
   if (deg <= TILT_DEADZONE_DEG) return 0;
   return clamp01((deg - TILT_DEADZONE_DEG) / (TILT_MAX_DEG - TILT_DEADZONE_DEG));
 }
@@ -649,7 +673,7 @@ export function computeInkStrokeWidth(
  */
 export function computeDirectionalNibFactor(dx, dy, tool = 'pen', twistDeg = 0) {
   if (tool !== 'pen') return 1.0;
-  const len = Math.hypot(dx || 0, dy || 0);
+  const len = fastHypot(dx || 0, dy || 0);
   if (len < 0.05) return 1.0;
   const ux = dx / len;
   const uy = dy / len;
@@ -723,7 +747,7 @@ export function computePredictionWidth({
           observedPressureMax,
           adaptivePressure
         });
-    const evTilt = extractEventTilt(latestPred);
+    const evTilt = extractEventTilt(latestPred, _predTiltScratch);
     const predTilt = (evTilt.tiltX !== 0 || evTilt.tiltY !== 0) ? computeTiltNorm(evTilt) : lastTilt;
     const predW = computeInkStrokeWidth(tool, bSize, normPredP, predTilt, lastSpeed, 1.0, inkParams);
     return Math.max(minPredW, lastW * 0.45 + predW * 0.55);

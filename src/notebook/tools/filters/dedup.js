@@ -10,6 +10,7 @@
  * i micro-cluster nel centroide locale (`mergeLocalCentroidPoint`) a zero allocazioni.
  */
 
+import { fastHypot } from '../../../shared/core/helpers.js';
 import {
   mergeLocalCentroidPoint,
   resolveRelativePhysicalDensity
@@ -55,7 +56,7 @@ export function getHardOverlapDistPx(minDist) {
  */
 export function shouldDiscardDedupPoint(prevPt, nextPt, minDist, maxPressureDelta = Infinity, hardMinDist = 0) {
   if (!prevPt || !nextPt || !(minDist > 0)) return false;
-  const d = Math.hypot(nextPt.x - prevPt.x, nextPt.y - prevPt.y);
+  const d = fastHypot(nextPt.x - prevPt.x, nextPt.y - prevPt.y);
   if (hardMinDist > 0 && d < hardMinDist) return true;
   if (d >= minDist) return false;
   if (maxPressureDelta === Infinity) return true;

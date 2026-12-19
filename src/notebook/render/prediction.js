@@ -6,6 +6,7 @@
 // ============================================================
 
 import { state } from '../../shared/core/state.js';
+import { fastHypot } from '../../shared/core/helpers.js';
 import { PAGE_WIDTH, PAGE_HEIGHT, getStrokeBaseSize, resolveStrokeWidthScale, getEffectiveColor, isPaperDark } from './canvas-helpers.js';
 import {
   getDeviceProfile,
@@ -222,7 +223,7 @@ function _populateKinematicTrail({
       if (n > 0) {
         const lastX = _kinTrailX[n - 1];
         const lastY = _kinTrailY[n - 1];
-        if (Math.hypot(bx - lastX, by - lastY) < 0.12 * invScale) {
+        if (fastHypot(bx - lastX, by - lastY) < 0.12 * invScale) {
           continue;
         }
       }
@@ -244,12 +245,12 @@ function _resolveTailChordTangent(n, invScale = 1.0) {
   let refIdx = n - 2;
   let dx = currX - _kinTrailX[refIdx];
   let dy = currY - _kinTrailY[refIdx];
-  let dist = Math.hypot(dx, dy);
+  let dist = fastHypot(dx, dy);
   while (dist < minChordPx && refIdx > 0) {
     refIdx--;
     dx = currX - _kinTrailX[refIdx];
     dy = currY - _kinTrailY[refIdx];
-    dist = Math.hypot(dx, dy);
+    dist = fastHypot(dx, dy);
   }
   if (dist < 0.6 * invScale) return null;
   return { ux: dx / dist, uy: dy / dist, dist, refIdx };
@@ -289,13 +290,13 @@ function _computeKinematicAdvance(
   let refIdx = n - 2;
   let dx = currX - _kinTrailX[refIdx];
   let dy = currY - _kinTrailY[refIdx];
-  let stepDist = Math.hypot(dx, dy);
+  let stepDist = fastHypot(dx, dy);
 
   while (stepDist < minChordPx && refIdx > 0) {
     refIdx--;
     dx = currX - _kinTrailX[refIdx];
     dy = currY - _kinTrailY[refIdx];
-    stepDist = Math.hypot(dx, dy);
+    stepDist = fastHypot(dx, dy);
   }
   if (stepDist < effMinStepPx) {
     resetFilterState();
@@ -317,12 +318,12 @@ function _computeKinematicAdvance(
     let prevIdx = refIdx - 1;
     let pdx = _kinTrailX[refIdx] - _kinTrailX[prevIdx];
     let pdy = _kinTrailY[refIdx] - _kinTrailY[prevIdx];
-    let prevDist = Math.hypot(pdx, pdy);
+    let prevDist = fastHypot(pdx, pdy);
     while (prevDist < prevChordPx && prevIdx > 0) {
       prevIdx--;
       pdx = _kinTrailX[refIdx] - _kinTrailX[prevIdx];
       pdy = _kinTrailY[refIdx] - _kinTrailY[prevIdx];
-      prevDist = Math.hypot(pdx, pdy);
+      prevDist = fastHypot(pdx, pdy);
     }
 
     if (prevDist >= 0.75 * invScale) {
@@ -340,12 +341,12 @@ function _computeKinematicAdvance(
         let p2Idx = prevIdx - 1;
         let p2dx = _kinTrailX[prevIdx] - _kinTrailX[p2Idx];
         let p2dy = _kinTrailY[prevIdx] - _kinTrailY[p2Idx];
-        let prev2Dist = Math.hypot(p2dx, p2dy);
+        let prev2Dist = fastHypot(p2dx, p2dy);
         while (prev2Dist < prevChordPx && p2Idx > 0) {
           p2Idx--;
           p2dx = _kinTrailX[prevIdx] - _kinTrailX[p2Idx];
           p2dy = _kinTrailY[prevIdx] - _kinTrailY[p2Idx];
-          prev2Dist = Math.hypot(p2dx, p2dy);
+          prev2Dist = fastHypot(p2dx, p2dy);
         }
         if (prev2Dist >= 0.75 * invScale) {
           const dot3 = (dx * p2dx + dy * p2dy) / (stepDist * prev2Dist);
@@ -396,7 +397,7 @@ function _computeKinematicAdvance(
     advY = dy * projScale * dirScale * accelScale;
   }
 
-  let advLen = Math.hypot(advX, advY);
+  let advLen = fastHypot(advX, advY);
   if (advLen < 0.75 * invScale) {
     resetFilterState();
     return null;
@@ -426,7 +427,7 @@ function _computeKinematicAdvance(
         const dirBlend = 0.36 + 0.30 * dirScale;
         const bx = st.dirX + (ux - st.dirX) * dirBlend;
         const by = st.dirY + (uy - st.dirY) * dirBlend;
-        const bLen = Math.hypot(bx, by);
+        const bLen = fastHypot(bx, by);
         if (bLen > 1e-4) {
           ux = bx / bLen;
           uy = by / bLen;
@@ -534,14 +535,14 @@ function _appendNativePredictedContinuation(
   const prevY = _predPtsY[ptsCount - 2];
   const tdx = tailX - prevX;
   const tdy = tailY - prevY;
-  const tDist = Math.hypot(tdx, tdy);
-  const nativeDist = Math.hypot(tailX - startAnchorX, tailY - startAnchorY);
+  const tDist = fastHypot(tdx, tdy);
+  const nativeDist = fastHypot(tailX - startAnchorX, tailY - startAnchorY);
   const remainingBudget = Math.max(0, kin.effMaxAdvance - nativeDist);
   if (remainingBudget < 1.5 * invScale) return ptsCount;
 
   let dirX = kin.advX;
   let dirY = kin.advY;
-  const kinLen = Math.hypot(dirX, dirY);
+  const kinLen = fastHypot(dirX, dirY);
   if (kinLen <= 1e-4) return ptsCount;
 
   if (tDist >= 0.4 * invScale) {
@@ -553,20 +554,20 @@ function _appendNativePredictedContinuation(
     const uyK = dirY / kinLen;
     const bx = uxT * 0.6 + uxK * 0.4;
     const by = uyT * 0.6 + uyK * 0.4;
-    const bLen = Math.hypot(bx, by);
+    const bLen = fastHypot(bx, by);
     if (bLen > 1e-4) {
       dirX = (bx / bLen) * kinLen;
       dirY = (by / bLen) * kinLen;
     }
   }
 
-  const extLen = Math.hypot(dirX, dirY);
+  const extLen = fastHypot(dirX, dirY);
   if (extLen > remainingBudget) {
     const s = remainingBudget / extLen;
     dirX *= s;
     dirY *= s;
   }
-  if (Math.hypot(dirX, dirY) < 1.2 * invScale) return ptsCount;
+  if (fastHypot(dirX, dirY) < 1.2 * invScale) return ptsCount;
 
   _ensurePredCapacity(ptsCount + 1);
   _predPtsX[ptsCount] = tailX + dirX;
@@ -772,6 +773,7 @@ export function clearPredictions(pageData, forceFull = false) {
     pageData._lastPredTipX = NaN;
     pageData._lastPredTipY = NaN;
     pageData._lastPredStroke = null;
+    pageData._lastPredEventTs = 0;
     return;
   }
   if (!pageData._lastPredBBox) return;
@@ -792,6 +794,7 @@ export function clearPredictions(pageData, forceFull = false) {
   pageData._lastPredTipX = NaN;
   pageData._lastPredTipY = NaN;
   pageData._lastPredStroke = null;
+  pageData._lastPredEventTs = 0;
 }
 
 /**
@@ -813,6 +816,13 @@ export function drawPredictions(pageData, events, rect, bridgePoints = null, opt
   const bridgeCoordSpace = opts?.bridgeCoordSpace === 'screen' ? 'screen' : 'page';
   const hasNativePredicted = Array.isArray(events) && events.length > 0;
   if (shouldSkipSubpixelPredictionRedraw(pageData, stroke, bridgePoints, hasNativePredicted, opts?.scale, bridgeCoordSpace)) {
+    return;
+  }
+  const evTimeStamp = Number.isFinite(opts?.eventTimeStamp) && opts.eventTimeStamp > 0 ? opts.eventTimeStamp : 0;
+  if (evTimeStamp > 0 &&
+      pageData._lastPredStroke === stroke &&
+      pageData._lastPredEventTs === evTimeStamp &&
+      pageData._lastPredBBox) {
     return;
   }
 
@@ -868,7 +878,7 @@ export function drawPredictions(pageData, events, rect, bridgePoints = null, opt
     const rawTipTs = rawRing.ts[rawIdx];
     if (rawTipTs > 0) lastRealTs = rawTipTs;
     if (Number.isFinite(rawTipX) && Number.isFinite(rawTipY)) {
-      const lagDist = Math.hypot(rawTipX - last.x, rawTipY - last.y);
+      const lagDist = fastHypot(rawTipX - last.x, rawTipY - last.y);
       if (lagDist >= PREDICTION_SUBPIXEL_SKIP_PX * invScale && lagDist <= 80 * invScale) {
         _predPtsX[ptsCount] = rawTipX;
         _predPtsY[ptsCount] = rawTipY;
@@ -926,7 +936,7 @@ export function drawPredictions(pageData, events, rect, bridgePoints = null, opt
       let y = (ev.clientY - r.top) * rectScaleY;
       const segDx = x - _predPtsX[ptsCount - 1];
       const segDy = y - _predPtsY[ptsCount - 1];
-      const segDist = Math.hypot(segDx, segDy);
+      const segDist = fastHypot(segDx, segDy);
       if (segDist < minSegPx) continue;
 
       const ux = segDx / segDist;
@@ -941,7 +951,7 @@ export function drawPredictions(pageData, events, rect, bridgePoints = null, opt
 
       const advDx = x - anchorTipX;
       const advDy = y - anchorTipY;
-      const advDist = Math.hypot(advDx, advDy);
+      const advDist = fastHypot(advDx, advDy);
       let hitBudgetCap = false;
       if (advDist > maxNativeAdv && advDist > 1e-4) {
         const s = maxNativeAdv / advDist;
@@ -1175,6 +1185,7 @@ export function drawPredictions(pageData, events, rect, bridgePoints = null, opt
     h: (maxY - minY) + bboxPad * 2
   };
   pageData._lastPredStroke = stroke;
+  pageData._lastPredEventTs = evTimeStamp;
   if (!hasNativePredicted && bridgeLen > 0) {
     const tip = bridgePoints[bridgeLen - 1];
     pageData._lastPredTipX = tip && Number.isFinite(tip.x) ? tip.x : NaN;

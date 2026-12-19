@@ -32,6 +32,7 @@ import {
 } from './live-stabilizer.js';
 import { createPositionModeler } from './position-modeler.js';
 import { createPressureSmoother, createTiltSmoother } from '../ink/pen-style.js';
+import { fastHypot } from '../../../shared/core/helpers.js';
 import { getInkPipelineConfig } from './pipeline-config.js';
 import { resolveRelativePhysicalDensity } from '../../platform/profiles/capabilities.js';
 
@@ -159,6 +160,45 @@ export function createLiveFilter({
     timeStamp: initialPoint.timeStamp || 0
   };
 
+  const _baseJitterOpts = {
+    scale: 1.0,
+    decoupleZoom: true,
+    strength: defaultBaseJitterStrength,
+    physicalDensityRatio,
+    out: _baseJitterScratch
+  };
+  const _springOpts = {
+    stabilization: 0.30,
+    scale: 1.0,
+    decoupleZoom: true,
+    platform,
+    physicalDensityRatio,
+    out: _stage3aScratch
+  };
+  const _oneEuroOpts = {
+    stabilization: 0.30,
+    scale: 1.0,
+    decoupleZoom: true,
+    lazyString: false,
+    physicalDensityRatio,
+    out: _stage3aScratch
+  };
+  const _diagOpts = {
+    enabled: true,
+    strength: defaultDiagonalWobbleStrength,
+    platform,
+    pointerType: initialPoint.pointerType || pointerType || 'pen',
+    scale: 1.0,
+    decoupleZoom: true,
+    dtMs: 16.67,
+    physicalDensityRatio,
+    out: _diagWobbleScratch
+  };
+  const _pressureOpts = { pressureSmoothing: 0, dtMs: 16.67 };
+  const _tiltOpts = { dtMs: 16.67 };
+  let _cachedFoldDensity = physicalDensityRatio;
+  let _cachedFoldRelPhys = resolveRelativePhysicalDensity(platform, physicalDensityRatio);
+
   let _standaloneCount = 1;
   let _lastStandalonePrev = {
     x: initialPoint.x,
@@ -281,48 +321,48 @@ export function createLiveFilter({
       _lastFlushDecoupleZoom = decoupleZoom;
       _lastFlushPhysicalDensity = effDensity;
 
-      const stage25Point = (cfg.enableBaseMicroJitterFilter !== false && baseJitter)
-        ? baseJitter.filterSample(rawPoint, {
-            scale: filterScale,
-            decoupleZoom: filterDecouple,
-            strength: effBaseJitterStrength,
-            physicalDensityRatio: effDensity,
-            out: _baseJitterScratch
-          })
-        : rawPoint;
+      let stage25Point = rawPoint;
+      if (cfg.enableBaseMicroJitterFilter !== false && baseJitter) {
+        _baseJitterOpts.scale = filterScale;
+        _baseJitterOpts.decoupleZoom = filterDecouple;
+        _baseJitterOpts.strength = effBaseJitterStrength;
+        _baseJitterOpts.physicalDensityRatio = effDensity;
+        stage25Point = baseJitter.filterSample(rawPoint, _baseJitterOpts);
+      }
 
-      const filt = useSpring
-        ? _ensureSpring(stage25Point).filterPoint(stage25Point, {
-            stabilization: effStab,
-            scale: filterScale,
-            decoupleZoom: filterDecouple,
-            platform,
-            physicalDensityRatio: effDensity,
-            out: _stage3aScratch
-          })
-        : _ensureOneEuro(stage25Point).filterPoint(stage25Point, {
-            stabilization: effStab,
-            scale: filterScale,
-            decoupleZoom: filterDecouple,
-            lazyString: !!lazyString,
-            physicalDensityRatio: effDensity,
-            out: _stage3aScratch
-          });
+      let filt;
+      if (useSpring) {
+        _springOpts.stabilization = effStab;
+        _springOpts.scale = filterScale;
+        _springOpts.decoupleZoom = filterDecouple;
+        _springOpts.physicalDensityRatio = effDensity;
+        filt = _ensureSpring(stage25Point).filterPoint(stage25Point, _springOpts);
+      } else {
+        _oneEuroOpts.stabilization = effStab;
+        _oneEuroOpts.scale = filterScale;
+        _oneEuroOpts.decoupleZoom = filterDecouple;
+        _oneEuroOpts.lazyString = !!lazyString;
+        _oneEuroOpts.physicalDensityRatio = effDensity;
+        filt = _ensureOneEuro(stage25Point).filterPoint(stage25Point, _oneEuroOpts);
+      }
 
       const dtMs = filt.dtMs || _resolveDtMs(rawPoint);
       _accumAcceptDtMs += dtMs;
 
-      const outPressure = rawPoint.pointerType === 'pen'
-        ? pSmooth.filterPressure(rawPoint, {
-            pressureSmoothing: pressureSmoothing ?? 0,
-            dtMs
-          })
-        : rawPoint.pressure;
+      let outPressure;
+      if (rawPoint.pointerType === 'pen') {
+        _pressureOpts.pressureSmoothing = pressureSmoothing ?? 0;
+        _pressureOpts.dtMs = dtMs;
+        outPressure = pSmooth.filterPressure(rawPoint, _pressureOpts);
+      } else {
+        outPressure = rawPoint.pressure;
+      }
 
       let outTiltX;
       let outTiltY;
       if (cfg.enableTiltSmoothing) {
-        const smoothedTilt = tSmooth.filterTilt(rawPoint, { dtMs });
+        _tiltOpts.dtMs = dtMs;
+        const smoothedTilt = tSmooth.filterTilt(rawPoint, _tiltOpts);
         outTiltX = smoothedTilt.tiltX;
         outTiltY = smoothedTilt.tiltY;
       } else {
@@ -340,17 +380,14 @@ export function createLiveFilter({
       _diagInputScratch.y = filt.y;
       _diagInputScratch.pointerType = effPointer;
       _diagInputScratch.timeStamp = rawPoint.timeStamp || 0;
-      const diagOut = diagWobble.filterPoint(_diagInputScratch, {
-        enabled: cfg.enableDiagonalWobbleFilter !== false,
-        strength: effDiagWobbleStrength,
-        platform,
-        pointerType: effPointer,
-        scale: filterScale,
-        decoupleZoom: filterDecouple,
-        dtMs: acceptedDtMs,
-        physicalDensityRatio: effDensity,
-        out: _diagWobbleScratch
-      });
+      _diagOpts.enabled = cfg.enableDiagonalWobbleFilter !== false;
+      _diagOpts.strength = effDiagWobbleStrength;
+      _diagOpts.pointerType = effPointer;
+      _diagOpts.scale = filterScale;
+      _diagOpts.decoupleZoom = filterDecouple;
+      _diagOpts.dtMs = acceptedDtMs;
+      _diagOpts.physicalDensityRatio = effDensity;
+      const diagOut = diagWobble.filterPoint(_diagInputScratch, _diagOpts);
 
       const outX = diagOut.x;
       const outY = diagOut.y;
@@ -367,9 +404,13 @@ export function createLiveFilter({
         const l1y = lastCommitted.y - prevCommitted.y;
         const l2x = outX - lastCommitted.x;
         const l2y = outY - lastCommitted.y;
-        const l1 = Math.hypot(l1x, l1y);
-        const l2 = Math.hypot(l2x, l2y);
-        const relPhys = resolveRelativePhysicalDensity(platform, effDensity);
+        const l1 = fastHypot(l1x, l1y);
+        const l2 = fastHypot(l2x, l2y);
+        if (effDensity !== _cachedFoldDensity) {
+          _cachedFoldDensity = effDensity;
+          _cachedFoldRelPhys = resolveRelativePhysicalDensity(platform, effDensity);
+        }
+        const relPhys = _cachedFoldRelPhys;
         const geomDiv = filterDecouple ? filterScale : 1.0;
         const effUnit = relPhys / geomDiv;
         const maxFoldPx = (platform === 'ios' ? 2.4 : 2.15) * effUnit;
@@ -377,7 +418,7 @@ export function createLiveFilter({
         if (l1 > 1e-4 && l2 > 1e-4 && l2 <= maxFoldPx && l2 <= maxFoldRatio) {
           const dot = (l1x * l2x + l1y * l2y) / (l1 * l2);
           if (dot < -0.45) {
-            const foldDist = Math.hypot(outX - prevCommitted.x, outY - prevCommitted.y);
+            const foldDist = fastHypot(outX - prevCommitted.x, outY - prevCommitted.y);
             if (foldDist <= Math.max(l1, 1.55 * effUnit)) {
               return null;
             }
@@ -386,7 +427,7 @@ export function createLiveFilter({
       }
 
       if (lastCommitted) {
-        const dist = Math.hypot(outX - lastCommitted.x, outY - lastCommitted.y);
+        const dist = fastHypot(outX - lastCommitted.x, outY - lastCommitted.y);
         const instantSpeed = (dist / Math.max(2, acceptedDtMs)) * 16.67;
         _emaSpeed = _hasEmaSpeed ? (_emaSpeed * 0.65 + instantSpeed * 0.35) : instantSpeed;
         _hasEmaSpeed = true;

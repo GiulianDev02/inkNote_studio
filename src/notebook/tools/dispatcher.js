@@ -20,7 +20,7 @@ import {
 } from '../platform/profiles/index.js';
 import { emit } from '../../shared/core/events.js';
 import {
-  getCanvasCoords, getScreenCanvasCoords, getPageSurfaceElement,
+  getCanvasCoords, getCanvasRect, getPageSurfaceElement,
   invalidateStrokeRect, resetPointPool, isPenEraser,
   resetLastValidPenPressure, setCanvasCursor
 } from './pointer-utils.js';
@@ -416,14 +416,16 @@ export function handlePointerMove(e, pageData) {
     return;
   }
 
-  if (shouldShowEraserCursor(e)) {
-    hidePenCursor();
-    setCanvasCursor(pageData, 'none');
-    updateEraserCursor(e, pageData);
-  } else {
-    hideEraserCursor();
-    if (shouldShowPenCursor(e)) updatePenCursor(e, pageData);
-    else hidePenCursor();
+  if (!state.isDrawing) {
+    if (shouldShowEraserCursor(e)) {
+      hidePenCursor();
+      setCanvasCursor(pageData, 'none');
+      updateEraserCursor(e, pageData);
+    } else {
+      hideEraserCursor();
+      if (shouldShowPenCursor(e)) updatePenCursor(e, pageData);
+      else hidePenCursor();
+    }
   }
 
   const isPenEraserEvent = isPenEraser(e);
@@ -660,7 +662,7 @@ export function handlePointerUp(e, pageData) {
         state.activeTool !== 'lasso' &&
         Number.isFinite(e.clientX) &&
         Number.isFinite(e.clientY)) {
-      const upPagePt = getCanvasCoords(e, surfaceEl, e.pointerType);
+      const upPagePt = getCanvasCoords(e, surfaceEl, e.pointerType, null, false);
       const pts = state.currentStroke.points;
       const lastPt = pts && pts.length > 0 ? pts[pts.length - 1] : null;
       const prevPt = pts && pts.length > 1 ? pts[pts.length - 2] : null;
@@ -678,19 +680,20 @@ export function handlePointerUp(e, pageData) {
         ? profile.input.shouldCapturePointerUpEndpoint(e, prevPt, lastPt, upPagePt, captureOpts)
         : (!lastPt || Math.hypot(upPagePt.x - lastPt.x, upPagePt.y - lastPt.y) * resolveRecognitionPhysScale(captureOpts) > 0.5);
       if (shouldCapture) {
-        const srcPt = state.currentStroke._coordSpace === 'screen'
-          ? getScreenCanvasCoords(e, surfaceEl, e.pointerType, null, false)
-          : upPagePt;
+        const isScreen = state.currentStroke._coordSpace === 'screen';
+        const srcRect = isScreen ? getCanvasRect(surfaceEl) : null;
+        const srcX = isScreen && srcRect && srcRect.scaleX > 0 ? (upPagePt.x / srcRect.scaleX) : upPagePt.x;
+        const srcY = isScreen && srcRect && srcRect.scaleY > 0 ? (upPagePt.y / srcRect.scaleY) : upPagePt.y;
         capturedEndpointPt = {
-          x: srcPt.x,
-          y: srcPt.y,
-          pressure: srcPt.pressure,
-          tiltX: srcPt.tiltX || 0,
-          tiltY: srcPt.tiltY || 0,
+          x: srcX,
+          y: srcY,
+          pressure: upPagePt.pressure,
+          tiltX: upPagePt.tiltX || 0,
+          tiltY: upPagePt.tiltY || 0,
           speed: 0,
-          pointerType: srcPt.pointerType || 'pen',
-          timeStamp: srcPt.timeStamp || 0,
-          ...(srcPt.twist ? { twist: srcPt.twist } : {})
+          pointerType: upPagePt.pointerType || 'pen',
+          timeStamp: upPagePt.timeStamp || 0,
+          ...(upPagePt.twist ? { twist: upPagePt.twist } : {})
         };
       }
     }

@@ -14,7 +14,7 @@
  *     eseguita PRIMA della classificazione e del fitting Bézier/Chebyshev dello Stage 4.
  */
 
-import { clamp, clamp01 } from '../../../shared/core/helpers.js';
+import { clamp, clamp01, fastHypot } from '../../../shared/core/helpers.js';
 import { getDeviceProfile, resolveRelativePhysicalDensity } from '../../platform/profiles/index.js';
 
 export const DEFAULT_DIAGONAL_WOBBLE_STRENGTH = 65;
@@ -38,6 +38,10 @@ export function createDiagonalWobbleLiveFilter(initialPoint = null, {
   const defaultProfile = getDeviceProfile(platform);
   const defaultPlat = defaultProfile.family;
   const defaultStrength = normalizeDiagonalWobbleStrength(strength);
+  let cachedPlatInput = defaultPlat;
+  let cachedPlatFamily = defaultPlat;
+  let cachedDensityInput = physicalDensityRatio;
+  let cachedRelPhys = resolveRelativePhysicalDensity(defaultPlat, physicalDensityRatio);
 
   const RING_CAP = 20;
   const ringRawX = new Float64Array(RING_CAP);
@@ -137,28 +141,52 @@ export function createDiagonalWobbleLiveFilter(initialPoint = null, {
 
       const px = point.x;
       const py = point.y;
-      const effPlat = platOverride ? getDeviceProfile(platOverride).family : defaultPlat;
-      const effDensity = densityOverride !== undefined ? densityOverride : physicalDensityRatio;
-      const relPhys = resolveRelativePhysicalDensity(effPlat, effDensity);
+      let effPlat = defaultPlat;
+      if (platOverride !== undefined && platOverride !== cachedPlatInput) {
+        cachedPlatInput = platOverride;
+        cachedPlatFamily = getDeviceProfile(platOverride).family;
+        effPlat = cachedPlatFamily;
+        cachedRelPhys = resolveRelativePhysicalDensity(effPlat, cachedDensityInput);
+      } else if (platOverride !== undefined) {
+        effPlat = cachedPlatFamily;
+      }
       const effStrength = strengthOverride !== undefined
-        ? normalizeDiagonalWobbleStrength(strengthOverride)
+        ? (strengthOverride === defaultStrength ? defaultStrength : normalizeDiagonalWobbleStrength(strengthOverride))
         : defaultStrength;
       const effPointerType = pointerType || point.pointerType || 'pen';
+
+      target.x = px;
+      target.y = py;
+      target.shiftX = 0;
+      target.shiftY = 0;
+      target.applied = false;
+
+      if (
+        enabled === false ||
+        effStrength <= 0 ||
+        effPlat !== 'desktop' ||
+        effPointerType !== 'pen'
+      ) {
+        emaPerpBias *= 0.5;
+        return target;
+      }
+
+      const effDensity = densityOverride !== undefined ? densityOverride : physicalDensityRatio;
+      if (effDensity !== cachedDensityInput) {
+        cachedDensityInput = effDensity;
+        cachedRelPhys = resolveRelativePhysicalDensity(effPlat, effDensity);
+      }
+      const relPhys = cachedRelPhys;
       const geomScale = decoupleZoom !== false ? clamp(scale || 1.0, 0.25, 4.5) : 1.0;
 
       if (ringLen === 0) {
         reset(point);
-        target.x = px;
-        target.y = py;
-        target.shiftX = 0;
-        target.shiftY = 0;
-        target.applied = false;
         return target;
       }
 
       const stepDx = px - lastInX;
       const stepDy = py - lastInY;
-      const stepDist = Math.hypot(stepDx, stepDy);
+      const stepDist = fastHypot(stepDx, stepDy);
       cumArc += stepDist;
       lastInX = px;
       lastInY = py;
@@ -184,24 +212,12 @@ export function createDiagonalWobbleLiveFilter(initialPoint = null, {
         edy += (vy - edy) * alphaV;
       }
 
-      target.x = px;
-      target.y = py;
-      target.shiftX = 0;
-      target.shiftY = 0;
-      target.applied = false;
-
-      if (
-        enabled === false ||
-        effStrength <= 0 ||
-        effPlat !== 'desktop' ||
-        effPointerType !== 'pen' ||
-        ringLen < 3
-      ) {
+      if (ringLen < 3) {
         emaPerpBias *= 0.5;
         return target;
       }
 
-      const speedPhys = Math.hypot(edx, edy) / (relPhys || 1.0);
+      const speedPhys = fastHypot(edx, edy) / (relPhys || 1.0);
       if (speedPhys < 4.0 || speedPhys >= 240.0) {
         emaPerpBias *= 0.65;
         return target;
@@ -249,8 +265,8 @@ export function createDiagonalWobbleLiveFilter(initialPoint = null, {
       const leg1Y = ringRawY[midSlot] - ringRawY[farSlot];
       const leg2X = px - ringRawX[midSlot];
       const leg2Y = py - ringRawY[midSlot];
-      const len1 = Math.hypot(leg1X, leg1Y);
-      const len2 = Math.hypot(leg2X, leg2Y);
+      const len1 = fastHypot(leg1X, leg1Y);
+      const len2 = fastHypot(leg2X, leg2Y);
       const minLegPage = (2.2 * relPhys) / geomScale;
       if (Math.min(len1, len2) > minLegPage) {
         const cosAng = (leg1X * leg2X + leg1Y * leg2Y) / (len1 * len2);
@@ -371,7 +387,7 @@ export function hasSlowDesktopPenDiagonal(pts, platform = null, opts = null) {
   try {
     _diagArc[0] = 0;
     for (let i = 1; i < n; i++) {
-      _diagArc[i] = _diagArc[i - 1] + Math.hypot(pts[i].x - pts[i - 1].x, pts[i].y - pts[i - 1].y);
+      _diagArc[i] = _diagArc[i - 1] + fastHypot(pts[i].x - pts[i - 1].x, pts[i].y - pts[i - 1].y);
     }
 
     const cornerSpan = 8.0 * relPhys * invCs;
@@ -392,8 +408,8 @@ export function hasSlowDesktopPenDiagonal(pts, platform = null, opts = null) {
       const vy1 = curr.y - pts[backIdx].y;
       const vx2 = pts[fwdIdx].x - curr.x;
       const vy2 = pts[fwdIdx].y - curr.y;
-      const len1 = Math.hypot(vx1, vy1);
-      const len2 = Math.hypot(vx2, vy2);
+      const len1 = fastHypot(vx1, vy1);
+      const len2 = fastHypot(vx2, vy2);
       if (Math.min(len1, len2) > minCornerLeg) {
         const cosAng = (vx1 * vx2 + vy1 * vy2) / (len1 * len2);
         if (cosAng < 0.38) continue;
@@ -445,7 +461,7 @@ export function applyDiagonalWobblePostFilter(pts, platform = null, opts = null)
   try {
     _diagArc[0] = 0;
     for (let i = 1; i < n; i++) {
-      _diagArc[i] = _diagArc[i - 1] + Math.hypot(pts[i].x - pts[i - 1].x, pts[i].y - pts[i - 1].y);
+      _diagArc[i] = _diagArc[i - 1] + fastHypot(pts[i].x - pts[i - 1].x, pts[i].y - pts[i - 1].y);
     }
 
     let hasTimestamps = true;
@@ -468,13 +484,13 @@ export function applyDiagonalWobblePostFilter(pts, platform = null, opts = null)
     const baseSigmaArc = Math.max(0.9 * invCs, (1.4 + 2.4 * s01) * relPhys * invCs);
     const baseSigmaTime = 18.0 + 18.0 * s01;
     if (hasTimestamps) {
-      const d0 = Math.hypot((_diagArc[1] - _diagArc[0]) / baseSigmaArc, (_diagTime[1] - _diagTime[0]) / baseSigmaTime);
+      const d0 = fastHypot((_diagArc[1] - _diagArc[0]) / baseSigmaArc, (_diagTime[1] - _diagTime[0]) / baseSigmaTime);
       _diagCell[0] = Math.max(0.15, 0.5 * d0);
-      const dN = Math.hypot((_diagArc[n - 1] - _diagArc[n - 2]) / baseSigmaArc, (_diagTime[n - 1] - _diagTime[n - 2]) / baseSigmaTime);
+      const dN = fastHypot((_diagArc[n - 1] - _diagArc[n - 2]) / baseSigmaArc, (_diagTime[n - 1] - _diagTime[n - 2]) / baseSigmaTime);
       _diagCell[n - 1] = Math.max(0.15, 0.5 * dN);
       for (let i = 1; i < n - 1; i++) {
-        const uL = Math.hypot((_diagArc[i] - _diagArc[i - 1]) / baseSigmaArc, (_diagTime[i] - _diagTime[i - 1]) / baseSigmaTime);
-        const uR = Math.hypot((_diagArc[i + 1] - _diagArc[i]) / baseSigmaArc, (_diagTime[i + 1] - _diagTime[i]) / baseSigmaTime);
+        const uL = fastHypot((_diagArc[i] - _diagArc[i - 1]) / baseSigmaArc, (_diagTime[i] - _diagTime[i - 1]) / baseSigmaTime);
+        const uR = fastHypot((_diagArc[i + 1] - _diagArc[i]) / baseSigmaArc, (_diagTime[i + 1] - _diagTime[i]) / baseSigmaTime);
         _diagCell[i] = Math.max(0.15, 0.5 * (uL + uR));
       }
     } else {
@@ -516,8 +532,8 @@ export function applyDiagonalWobblePostFilter(pts, platform = null, opts = null)
       const vy1 = curr.y - pts[backIdx].y;
       const vx2 = pts[fwdIdx].x - curr.x;
       const vy2 = pts[fwdIdx].y - curr.y;
-      const len1 = Math.hypot(vx1, vy1);
-      const len2 = Math.hypot(vx2, vy2);
+      const len1 = fastHypot(vx1, vy1);
+      const len2 = fastHypot(vx2, vy2);
       const minLeg = Math.min(len1, len2);
       if (minLeg > minCornerLeg) {
         const cosAng = (vx1 * vx2 + vy1 * vy2) / (len1 * len2);

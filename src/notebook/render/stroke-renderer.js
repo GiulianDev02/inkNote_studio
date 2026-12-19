@@ -1302,12 +1302,18 @@ export function drawIncrementalBatch(ctx, stroke, fromIdx, dpr = 1, offsetX = 0,
     const resolved = getEffectiveColor(stroke.color, inkDark);
     let strokeAvgPressure;
     if (opts?.rollingTailRedraw && firstSegEnd > 1) {
-      let sumP = 0;
-      for (let i = 0; i < n; i++) {
-        const rp = displayPts[i]?.pressure;
-        const p = rp != null ? (rp < 0 ? 0 : (rp > 1 ? 1 : rp)) : 0.5;
-        sumP += p;
+      let sumP = Number.isFinite(stroke._pencilPressureSum) ? stroke._pencilPressureSum : 0;
+      let sumCount = Number.isFinite(stroke._pencilPressureSumCount) ? (stroke._pencilPressureSumCount | 0) : 0;
+      if (sumCount < 0 || sumCount > n) {
+        sumP = 0;
+        sumCount = 0;
       }
+      for (let i = sumCount; i < n; i++) {
+        const rp = displayPts[i]?.pressure;
+        sumP += rp != null ? (rp < 0 ? 0 : (rp > 1 ? 1 : rp)) : 0.5;
+      }
+      setNonEnumerable(stroke, '_pencilPressureSum', sumP);
+      setNonEnumerable(stroke, '_pencilPressureSumCount', n);
       strokeAvgPressure = sumP / Math.max(1, n);
     }
     const basePencilOpts = {

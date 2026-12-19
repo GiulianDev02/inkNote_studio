@@ -14,7 +14,7 @@
  * allo strumento (identici per Penna, Matita e Stilografica).
  */
 
-import { clamp, clamp01 } from '../../../shared/core/helpers.js';
+import { clamp, clamp01, fastHypot } from '../../../shared/core/helpers.js';
 import { getDeviceProfile, resolveRelativePhysicalDensity } from '../../platform/profiles/index.js';
 
 export const DEFAULT_STABILIZER_ALGORITHM = 'one-euro';
@@ -164,6 +164,7 @@ export function createStrokeStabilizer(initialPoint = null, {
   let lastRawPressure = 0.5;
   let lastTiltX = 0;
   let lastTiltY = 0;
+  let lastTwist = 0;
   let lastPointerType = 'pen';
   let lastRawTs = 0;
   let observedDtMs = (Number.isFinite(dtMsHint) && dtMsHint >= 3 && dtMsHint <= 34)
@@ -200,6 +201,7 @@ export function createStrokeStabilizer(initialPoint = null, {
     lastRawPressure = initialPoint.pressure != null ? initialPoint.pressure : 0.5;
     lastTiltX = initialPoint.tiltX || 0;
     lastTiltY = initialPoint.tiltY || 0;
+    lastTwist = (Number.isFinite(initialPoint.twist) && initialPoint.twist !== 0) ? initialPoint.twist : 0;
     lastPointerType = initialPoint.pointerType || 'pen';
     lastRawTs = initTs;
     _pushRing(initialPoint.x, initialPoint.y, 0);
@@ -294,6 +296,7 @@ export function createStrokeStabilizer(initialPoint = null, {
         lastRawPressure = rawPoint.pressure != null ? rawPoint.pressure : 0.5;
         lastTiltX = rawPoint.tiltX || 0;
         lastTiltY = rawPoint.tiltY || 0;
+        lastTwist = (Number.isFinite(rawPoint.twist) && rawPoint.twist !== 0) ? rawPoint.twist : 0;
         lastPointerType = rawPoint.pointerType || 'pen';
         lastRawTs = ts > 0 ? ts : 0;
         _pushRing(rawPoint.x, rawPoint.y, 0);
@@ -320,13 +323,14 @@ export function createStrokeStabilizer(initialPoint = null, {
       lastRawY = rawPoint.y;
       if (Number.isFinite(rawPoint.tiltX)) lastTiltX = rawPoint.tiltX;
       if (Number.isFinite(rawPoint.tiltY)) lastTiltY = rawPoint.tiltY;
+      if (Number.isFinite(rawPoint.twist)) lastTwist = rawPoint.twist !== 0 ? rawPoint.twist : 0;
       if (rawPoint.pointerType) lastPointerType = rawPoint.pointerType;
 
       // Fascia 0 (stabilization=0): tracciamento puro 1:1 senza filtri né lag.
       if (cfg.mode === 'bypass') {
         const inputDx0 = rawPoint.x - lastInputX;
         const inputDy0 = rawPoint.y - lastInputY;
-        cumArc += Math.hypot(inputDx0, inputDy0);
+        cumArc += fastHypot(inputDx0, inputDy0);
         lastInputX = rawPoint.x;
         lastInputY = rawPoint.y;
         anchorX = rawPoint.x;
@@ -353,7 +357,7 @@ export function createStrokeStabilizer(initialPoint = null, {
         lastFilteredX = outX;
         lastFilteredY = outY;
 
-        const dist = Math.hypot(outX - lastAcceptX, outY - lastAcceptY);
+        const dist = fastHypot(outX - lastAcceptX, outY - lastAcceptY);
         if (dist < cfg.deadzone) {
           return _emitResult(out, false, lastAcceptX, lastAcceptY, passPressure, dist, effectiveDtMs);
         }
@@ -370,7 +374,7 @@ export function createStrokeStabilizer(initialPoint = null, {
         hasLazyUsed = true;
         const adx = rawPoint.x - anchorX;
         const ady = rawPoint.y - anchorY;
-        const ad = Math.hypot(adx, ady);
+        const ad = fastHypot(adx, ady);
         if (ad <= cfg.lazyRadius) {
           const slackDtSec = clamp((Number.isFinite(rawDtMs) ? rawDtMs : effectiveDtMs) * 0.001, 0.002, 1.0);
           const alphaDecay = 1 - Math.exp(-slackDtSec * 2 * Math.PI * cfg.dCutoff);
@@ -389,7 +393,7 @@ export function createStrokeStabilizer(initialPoint = null, {
       const prevInputY = lastInputY;
       const inputDx = inputX - prevInputX;
       const inputDy = inputY - prevInputY;
-      const stepInput = Math.hypot(inputDx, inputDy);
+      const stepInput = fastHypot(inputDx, inputDy);
       cumArc += stepInput;
       lastInputX = inputX;
       lastInputY = inputY;
@@ -422,14 +426,14 @@ export function createStrokeStabilizer(initialPoint = null, {
         }
       }
 
-      const distInput = Math.hypot(inputX - lastAcceptX, inputY - lastAcceptY);
+      const distInput = fastHypot(inputX - lastAcceptX, inputY - lastAcceptY);
       let isProgressiveCurve = false;
       if (midSlot >= 0 && farSlot >= 0 && midSlot !== farSlot) {
         const v1x = ringX[midSlot] - ringX[farSlot];
         const v1y = ringY[midSlot] - ringY[farSlot];
         const v2x = inputX - ringX[midSlot];
         const v2y = inputY - ringY[midSlot];
-        const span2 = Math.hypot(inputX - ringX[farSlot], inputY - ringY[farSlot]);
+        const span2 = fastHypot(inputX - ringX[farSlot], inputY - ringY[farSlot]);
         isProgressiveCurve = (v1x * v2x + v1y * v2y > 0) &&
           span2 >= Math.max((1.15 * (cfg.relPhysical || 1.0)) / geomScale, cfg.deadzone * 1.8);
       }
@@ -452,7 +456,7 @@ export function createStrokeStabilizer(initialPoint = null, {
         edy += (vy - edy) * alphaD;
       }
 
-      const speedScreenPxS = Math.hypot(edx, edy);
+      const speedScreenPxS = fastHypot(edx, edy);
       const speedPhysPxS = speedScreenPxS / (cfg.relPhysical || 1.0);
       const fc = cfg.minCutoff + cfg.beta * speedPhysPxS + (cfg.fastSlope || 0) * Math.max(0, speedPhysPxS - 140);
 
@@ -475,7 +479,7 @@ export function createStrokeStabilizer(initialPoint = null, {
         return _emitResult(out, false, filteredX, filteredY, passPressure, distInput, effectiveDtMs);
       }
 
-      const dist = Math.hypot(filteredX - lastAcceptX, filteredY - lastAcceptY);
+      const dist = fastHypot(filteredX - lastAcceptX, filteredY - lastAcceptY);
       if (dist < cfg.deadzone) {
         return _emitResult(out, false, filteredX, filteredY, passPressure, dist, effectiveDtMs);
       }
@@ -512,7 +516,7 @@ export function createStrokeStabilizer(initialPoint = null, {
       );
       const gx = lastRawX - lastAcceptX;
       const gy = lastRawY - lastAcceptY;
-      const gapLen = Math.hypot(gx, gy);
+      const gapLen = fastHypot(gx, gy);
       const vpScale = Math.max(0.25, Number.isFinite(scale) ? scale : 1.0);
       const geomScale = decoupleZoom !== false ? vpScale : 1.0;
 
@@ -522,17 +526,17 @@ export function createStrokeStabilizer(initialPoint = null, {
         if (prevPoint) {
           const dx = lastAcceptX - prevPoint.x;
           const dy = lastAcceptY - prevPoint.y;
-          const tLen = Math.hypot(dx, dy);
+          const tLen = fastHypot(dx, dy);
           if (tLen > (0.5 * relPhys) / geomScale) {
             const dot = (dx * gx + dy * gy) / (tLen * gapLen);
             if (dot < -0.80 && gapLen <= (2.2 * relPhys) / geomScale) return [];
           }
         }
-        const baseSpeed = Number.isFinite(speedPx) ? speedPx : (Math.hypot(edx, edy) / (60 * geomScale));
+        const baseSpeed = Number.isFinite(speedPx) ? speedPx : (fastHypot(edx, edy) / (60 * geomScale));
         const basePressure = Number.isFinite(lastPressure) ? lastPressure : lastRawPressure;
         lastAcceptX = lastRawX;
         lastAcceptY = lastRawY;
-        return [{
+        const tailPt = {
           x: lastRawX,
           y: lastRawY,
           pressure: clamp(basePressure, 0.005, 1.0),
@@ -540,13 +544,17 @@ export function createStrokeStabilizer(initialPoint = null, {
           tiltY: lastTiltY,
           speed: baseSpeed,
           pointerType: lastPointerType
-        }];
+        };
+        if (lastTwist !== 0 && lastPointerType === 'pen') {
+          tailPt.twist = lastTwist;
+        }
+        return [tailPt];
       }
 
       if (gapLen < (1.25 * relPhys) / geomScale) return [];
 
       const velScale = geomScale;
-      const speedFromCord = Math.hypot(edx, edy);
+      const speedFromCord = fastHypot(edx, edy);
       const speedFromEma = (Number.isFinite(speedPx) ? speedPx : 0) * 60 * velScale;
       const vScreen = moveCount >= 2 ? speedFromCord : Math.max(speedFromCord, speedFromEma);
       const vPhys = vScreen / relPhys;
@@ -557,7 +565,7 @@ export function createStrokeStabilizer(initialPoint = null, {
       if (prevPoint) {
         const dx = lastAcceptX - prevPoint.x;
         const dy = lastAcceptY - prevPoint.y;
-        const tLen = Math.hypot(dx, dy);
+        const tLen = fastHypot(dx, dy);
         if (tLen > 0.5 / geomScale) {
           const ux = dx / tLen;
           const uy = dy / tLen;
@@ -565,7 +573,7 @@ export function createStrokeStabilizer(initialPoint = null, {
           if (dot < -0.15) return [];
           tx = ux * 0.65 + tx * 0.35;
           ty = uy * 0.65 + ty * 0.35;
-          const blendLen = Math.hypot(tx, ty) || 1;
+          const blendLen = fastHypot(tx, ty) || 1;
           tx /= blendLen;
           ty /= blendLen;
         }
@@ -587,7 +595,7 @@ export function createStrokeStabilizer(initialPoint = null, {
       for (let k = 1; k <= steps; k++) {
         const u = k / steps;
         const inv = 1 - u;
-        out.push({
+        const tailPt = {
           x: inv * inv * p0x + 2 * inv * u * p1x + u * u * p2x,
           y: inv * inv * p0y + 2 * inv * u * p1y + u * u * p2y,
           pressure: clamp(basePressure * (1 - 0.14 * catchRatio * u), 0.005, 1.0),
@@ -595,7 +603,11 @@ export function createStrokeStabilizer(initialPoint = null, {
           tiltY: lastTiltY,
           speed: baseSpeed * (1 - 0.12 * u),
           pointerType: lastPointerType
-        });
+        };
+        if (lastTwist !== 0 && lastPointerType === 'pen') {
+          tailPt.twist = lastTwist;
+        }
+        out.push(tailPt);
       }
       lastAcceptX = p2x;
       lastAcceptY = p2y;

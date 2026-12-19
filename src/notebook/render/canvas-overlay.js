@@ -8,7 +8,7 @@
  * automatica durante pan/zoom.
  */
 
-import { state } from '../../shared/core/state.js';
+import { state, viewport } from '../../shared/core/state.js';
 import { setNonEnumerable } from '../../shared/core/helpers.js';
 import { getStartupDevicePerfTier, getTierPipelineConfig } from '../platform/profiles/index.js';
 import { PAGE_WIDTH, PAGE_HEIGHT, getStrokeBaseSize } from './canvas-helpers.js';
@@ -18,6 +18,44 @@ import { computeViewportBackingDpr } from '../editor/viewport-compositor-helpers
 const _redrawCallbacks = new Map();
 let _testLiveSurface = null;
 let _lastVpScaleHint = 0;
+
+let _cachedVpEl = null;
+let _cachedCanvas = null;
+let _cachedCtx = null;
+let _cachedVpRect = null;
+let _cachedBackingDpr = 1;
+let _cachedDeviceDpr = 0;
+let _cachedPerfTier = '';
+let _cachedFamily = '';
+let _cachedVpScale = NaN;
+let _cachedVpX = NaN;
+let _cachedVpY = NaN;
+let _cachedWinW = -1;
+let _cachedWinH = -1;
+let _cachedStyleOpacity = null;
+let _cachedStyleBlendMode = null;
+let _cachedPageEl = null;
+let _cachedPageRect = null;
+
+function _invalidateOverlayLayoutCache() {
+  _cachedVpRect = null;
+  _cachedPageEl = null;
+  _cachedPageRect = null;
+}
+
+function _applyStyleIfChanged(canvas, opacity, blendMode) {
+  if (!canvas || !canvas.style) return;
+  const nextOpacity = opacity < 1 ? String(opacity) : '';
+  const nextBlend = blendMode || '';
+  if (_cachedCanvas !== canvas || _cachedStyleOpacity !== nextOpacity) {
+    canvas.style.opacity = nextOpacity;
+    _cachedStyleOpacity = nextOpacity;
+  }
+  if (_cachedCanvas !== canvas || _cachedStyleBlendMode !== nextBlend) {
+    canvas.style.mixBlendMode = nextBlend;
+    _cachedStyleBlendMode = nextBlend;
+  }
+}
 
 /**
  * Solo per test unitari Node senza DOM completo.
@@ -51,26 +89,79 @@ export function getViewportLiveSurface({ createIfNeeded = true } = {}) {
   if (_testLiveSurface) return _testLiveSurface;
   if (typeof document === 'undefined') return null;
 
-  const vpEl = document.getElementById('viewport');
-  const canvas = document.getElementById('viewportLiveCanvas');
-  if (!vpEl || !canvas) return null;
+  const vpEl = (_cachedVpEl && _cachedVpEl.isConnected)
+    ? _cachedVpEl
+    : document.getElementById('viewport');
+  const canvas = (_cachedCanvas && _cachedCanvas.isConnected)
+    ? _cachedCanvas
+    : document.getElementById('viewportLiveCanvas');
+  if (!vpEl || !canvas) {
+    _cachedVpEl = null;
+    _cachedCanvas = null;
+    _cachedCtx = null;
+    _invalidateOverlayLayoutCache();
+    return null;
+  }
 
-  const vpRect = vpEl.getBoundingClientRect();
-  if (!(vpRect.width > 0) || !(vpRect.height > 0)) return null;
+  const isDrawing = Boolean(state.isDrawing && state.currentStroke);
+  const winW = typeof window !== 'undefined' ? window.innerWidth : 0;
+  const winH = typeof window !== 'undefined' ? window.innerHeight : 0;
+  const vpScale = viewport?.scale ?? 1;
+  const vpX = viewport?.x ?? 0;
+  const vpY = viewport?.y ?? 0;
+
+  let vpRect;
+  if (isDrawing &&
+      _cachedVpRect &&
+      _cachedVpEl === vpEl &&
+      _cachedCanvas === canvas &&
+      _cachedVpScale === vpScale &&
+      _cachedVpX === vpX &&
+      _cachedVpY === vpY &&
+      _cachedWinW === winW &&
+      _cachedWinH === winH) {
+    vpRect = _cachedVpRect;
+  } else {
+    vpRect = vpEl.getBoundingClientRect();
+    if (!(vpRect.width > 0) || !(vpRect.height > 0)) return null;
+    _cachedVpRect = vpRect;
+    _cachedVpScale = vpScale;
+    _cachedVpX = vpX;
+    _cachedVpY = vpY;
+    _cachedWinW = winW;
+    _cachedWinH = winH;
+    _cachedPageEl = null;
+    _cachedPageRect = null;
+  }
 
   const deviceDpr = state.platform?.dpr || (typeof window !== 'undefined' ? window.devicePixelRatio : 1) || 1;
+  const family = state.platform?.family || 'desktop';
   const perfTier = getStartupDevicePerfTier();
-  const isIOS = state.platform?.family === 'ios';
-  const tierCfg = getTierPipelineConfig({ perfTier, deviceDpr, isIOS });
-  const backingDpr = computeViewportBackingDpr({
-    deviceDpr,
-    perfTier,
-    isIOS,
-    vpWidth: vpRect.width,
-    vpHeight: vpRect.height,
-    maxPixels: tierCfg.viewportMaxPixels,
-    maxDprOverride: tierCfg.maxOverlayDpr
-  });
+  let backingDpr = _cachedBackingDpr;
+  if (_cachedVpEl !== vpEl ||
+      _cachedCanvas !== canvas ||
+      _cachedDeviceDpr !== deviceDpr ||
+      _cachedPerfTier !== perfTier ||
+      _cachedFamily !== family ||
+      _cachedVpRect.width !== vpRect.width ||
+      _cachedVpRect.height !== vpRect.height ||
+      !_cachedCtx) {
+    const isIOS = family === 'ios';
+    const tierCfg = getTierPipelineConfig({ perfTier, deviceDpr, isIOS });
+    backingDpr = computeViewportBackingDpr({
+      deviceDpr,
+      perfTier,
+      isIOS,
+      vpWidth: vpRect.width,
+      vpHeight: vpRect.height,
+      maxPixels: tierCfg.viewportMaxPixels,
+      maxDprOverride: tierCfg.maxOverlayDpr
+    });
+    _cachedBackingDpr = backingDpr;
+    _cachedDeviceDpr = deviceDpr;
+    _cachedPerfTier = perfTier;
+    _cachedFamily = family;
+  }
 
   const pxW = Math.max(1, Math.round(vpRect.width * backingDpr));
   const pxH = Math.max(1, Math.round(vpRect.height * backingDpr));
@@ -79,8 +170,14 @@ export function getViewportLiveSurface({ createIfNeeded = true } = {}) {
     canvas.height = pxH;
   }
 
-  const ctx = canvas.getContext?.('2d') || null;
+  const ctx = (_cachedCanvas === canvas && _cachedCtx)
+    ? _cachedCtx
+    : (canvas.getContext?.('2d') || null);
   if (!ctx) return null;
+
+  _cachedVpEl = vpEl;
+  _cachedCanvas = canvas;
+  _cachedCtx = ctx;
 
   return {
     vpEl,
@@ -96,7 +193,15 @@ export function getViewportLiveSurface({ createIfNeeded = true } = {}) {
 export function disposeViewportLiveCanvas() {
   if (_testLiveSurface) return;
   if (typeof document === 'undefined') return;
-  const canvas = document.getElementById('viewportLiveCanvas');
+  const canvas = (_cachedCanvas && _cachedCanvas.isConnected)
+    ? _cachedCanvas
+    : document.getElementById('viewportLiveCanvas');
+  _cachedVpEl = null;
+  _cachedCanvas = null;
+  _cachedCtx = null;
+  _cachedStyleOpacity = null;
+  _cachedStyleBlendMode = null;
+  _invalidateOverlayLayoutCache();
   if (!canvas) return;
   canvas.style.opacity = '';
   canvas.style.mixBlendMode = '';
@@ -110,16 +215,14 @@ export function applyLiveOverlayStrokeStyles({ opacity = 1, blendMode = '' } = {
   const surface = getViewportLiveSurface({ createIfNeeded: false });
   const canvas = surface?.canvas;
   if (!canvas) return;
-  canvas.style.opacity = opacity < 1 ? String(opacity) : '';
-  canvas.style.mixBlendMode = blendMode || '';
+  _applyStyleIfChanged(canvas, opacity, blendMode);
 }
 
 export function resetLiveOverlayStrokeStyles() {
   const surface = getViewportLiveSurface({ createIfNeeded: false });
   const canvas = surface?.canvas;
   if (!canvas) return;
-  canvas.style.opacity = '';
-  canvas.style.mixBlendMode = '';
+  _applyStyleIfChanged(canvas, 1, '');
 }
 
 function _resolvePageRect(pageData, surface) {
@@ -128,7 +231,14 @@ function _resolvePageRect(pageData, surface) {
   if (!el || typeof el.getBoundingClientRect !== 'function') {
     return surface?.vpRect || null;
   }
-  return el.getBoundingClientRect();
+  const isDrawing = Boolean(state.isDrawing && state.currentStroke);
+  if (isDrawing && _cachedPageEl === el && _cachedPageRect) {
+    return _cachedPageRect;
+  }
+  const rect = el.getBoundingClientRect();
+  _cachedPageEl = el;
+  _cachedPageRect = rect;
+  return rect;
 }
 
 /**
@@ -328,8 +438,7 @@ export function clearOverlayBBox(pageData, bbox, { resetStyles = true } = {}) {
   }
 
   if (resetStyles && canvas.style) {
-    canvas.style.opacity = '';
-    canvas.style.mixBlendMode = '';
+    _applyStyleIfChanged(canvas, 1, '');
   }
 
   return (w > 0 && h > 0) ? { x, y, w, h } : null;
@@ -396,8 +505,7 @@ export function clearOverlay(pageData = null) {
     ctx.clearRect(0, 0, canvas.width, canvas.height);
     ctx.restore();
     if (canvas.style) {
-      canvas.style.opacity = '';
-      canvas.style.mixBlendMode = '';
+      _applyStyleIfChanged(canvas, 1, '');
     }
   }
   if (pageData) {

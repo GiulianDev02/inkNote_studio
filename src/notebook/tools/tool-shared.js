@@ -149,6 +149,17 @@ function _armShapeHoldTimer(pageData, stroke, delayMs) {
 }
 
 const _preprocessedBatchScratch = [];
+const _ingestOptsScratch = {
+  stabilization: 0,
+  stabilizerAlgorithm: 'one-euro',
+  pressureSmoothing: 0,
+  scale: 1,
+  lazyString: false,
+  physicalDensityRatio: null,
+  baseJitterStrength: 50,
+  diagonalWobbleStrength: 65,
+  pipelineConfig: null
+};
 
 function _ensureStrokeLivePipeline(stroke, rawPoint, preloadedProfile = null, preloadedCaps = null, rect = null) {
   const coordSpace = stroke._coordSpace === 'screen' ? 'screen' : 'page';
@@ -334,19 +345,18 @@ function _processPointerPoint(rawPoint, pageData, preloadedProfile = null, prelo
   copyRawAnchorPoint(stroke._lastRawAcceptedPt, rawPoint);
 
   const cfg = pipelineCfg || getInkPipelineConfig();
-  const committed = filter.ingestSample(rawPoint, {
-    stabilization: stroke.stabilization != null ? stroke.stabilization : state.stabilization,
-    stabilizerAlgorithm: stroke._stabilizerAlgorithm || state.stabilizerAlgorithm,
-    pressureSmoothing: stroke.pressureSmoothing != null
-      ? stroke.pressureSmoothing
-      : (state.pressureSmoothing ?? 0),
-    scale: viewport.scale,
-    lazyString: stroke.lazyString !== undefined ? !!stroke.lazyString : !!state.lazyString,
-    physicalDensityRatio: state.platform?.physicalDensityRatio ?? null,
-    baseJitterStrength: state.settings?.baseJitterStrength,
-    diagonalWobbleStrength: state.settings?.diagonalWobbleStrength,
-    pipelineConfig: cfg
-  });
+  _ingestOptsScratch.stabilization = stroke.stabilization != null ? stroke.stabilization : state.stabilization;
+  _ingestOptsScratch.stabilizerAlgorithm = stroke._stabilizerAlgorithm || state.stabilizerAlgorithm;
+  _ingestOptsScratch.pressureSmoothing = stroke.pressureSmoothing != null
+    ? stroke.pressureSmoothing
+    : (state.pressureSmoothing ?? 0);
+  _ingestOptsScratch.scale = viewport.scale;
+  _ingestOptsScratch.lazyString = stroke.lazyString !== undefined ? !!stroke.lazyString : !!state.lazyString;
+  _ingestOptsScratch.physicalDensityRatio = state.platform?.physicalDensityRatio ?? null;
+  _ingestOptsScratch.baseJitterStrength = state.settings?.baseJitterStrength;
+  _ingestOptsScratch.diagonalWobbleStrength = state.settings?.diagonalWobbleStrength;
+  _ingestOptsScratch.pipelineConfig = cfg;
+  const committed = filter.ingestSample(rawPoint, _ingestOptsScratch);
   if (!committed) return;
 
   if (Array.isArray(committed)) {

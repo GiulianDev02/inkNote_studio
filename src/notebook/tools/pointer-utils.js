@@ -100,6 +100,7 @@ export function getCanvasRect(canvas) {
 
 const _sharedPressureCtx = {};
 let _hasSharedPressureCtx = false;
+const _eventTiltScratch = { tiltX: 0, tiltY: 0 };
 
 function _getSharedPressureCtx() {
   const sens = getPressureParams().sensitivity;
@@ -177,7 +178,7 @@ function _fillPointerCoords(e, canvas, fallbackPointerType, pressureCtx, coordSp
     p.tiltX = e.tiltX || 0;
     p.tiltY = e.tiltY || 0;
   } else if (Number.isFinite(e.altitudeAngle) && e.altitudeAngle < Math.PI / 2) {
-    const t = extractEventTilt(e);
+    const t = extractEventTilt(e, _eventTiltScratch);
     p.tiltX = t.tiltX;
     p.tiltY = t.tiltY;
   } else {
