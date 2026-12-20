@@ -331,11 +331,119 @@ body.dark [data-confirm-checkbox]:checked {
 }
 
 /* Native studio right-rail toggle switches inside #settingsModal */
-#settingsModal label:has(> input[type="checkbox"]) {
+#settingsModal label:not(.hidden):has(> input[type="checkbox"]) {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 0.875rem;
+}
+
+#settingsModal [data-dev-option].hidden {
+  display: none;
+}
+
+#settingsModal [data-dev-option]:not(.hidden) {
+  border-radius: 0.625rem;
+  border: 1px solid rgba(153, 27, 27, 0.22);
+  background: rgba(153, 27, 27, 0.08);
+  padding: 0.5rem 0.625rem;
+}
+
+body.dark #settingsModal [data-dev-option]:not(.hidden) {
+  border-color: rgba(185, 28, 28, 0.28);
+  background: rgba(127, 29, 29, 0.22);
+}
+
+#settingsModal :is(label[data-dev-option]:not(.hidden), [data-dev-option]:not(.hidden) label) > span > span:first-child,
+#settingsModal :is(label[data-dev-option]:not(.hidden), [data-dev-option]:not(.hidden) label) > span > span:first-child > span:first-child,
+#settingsModal [data-dev-option]:not(.hidden) .settings-section-label,
+#settingsModal [data-dev-option]:not(.hidden) span {
+  color: #854d0e;
+}
+
+#settingsModal :is(label[data-dev-option]:not(.hidden), [data-dev-option]:not(.hidden) label) > span > span:not(:first-child),
+#settingsModal :is(label[data-dev-option]:not(.hidden), [data-dev-option]:not(.hidden) label) > span > span:first-child > span:last-child:not(:first-child) {
+  color: rgba(113, 63, 18, 0.80);
+}
+
+body.dark #settingsModal :is(label[data-dev-option]:not(.hidden), [data-dev-option]:not(.hidden) label) > span > span:first-child,
+body.dark #settingsModal :is(label[data-dev-option]:not(.hidden), [data-dev-option]:not(.hidden) label) > span > span:first-child > span:first-child,
+body.dark #settingsModal [data-dev-option]:not(.hidden) .settings-section-label,
+body.dark #settingsModal [data-dev-option]:not(.hidden) span {
+  color: #d4b96a;
+}
+
+body.dark #settingsModal :is(label[data-dev-option]:not(.hidden), [data-dev-option]:not(.hidden) label) > span > span:not(:first-child),
+body.dark #settingsModal :is(label[data-dev-option]:not(.hidden), [data-dev-option]:not(.hidden) label) > span > span:first-child > span:last-child:not(:first-child) {
+  color: rgba(212, 185, 106, 0.72);
+}
+
+#settingsModal [data-dev-option]:not(.hidden) input[type="checkbox"] {
+  border-color: rgba(153, 27, 27, 0.28);
+  background-color: rgba(153, 27, 27, 0.10);
+}
+
+#settingsModal [data-dev-option]:not(.hidden) input[type="checkbox"]:checked {
+  border-color: #854d0e;
+  background-color: #a16207;
+}
+
+#settingsModal [data-dev-option]:not(.hidden) input[type="checkbox"]:checked::after {
+  background-color: #fef9c3;
+}
+
+body.dark #settingsModal [data-dev-option]:not(.hidden) input[type="checkbox"] {
+  border-color: rgba(212, 185, 106, 0.30);
+  background-color: rgba(15, 17, 21, 0.35);
+}
+
+body.dark #settingsModal [data-dev-option]:not(.hidden) input[type="checkbox"]:checked {
+  border-color: #b89c4e;
+  background-color: #9a7f38;
+}
+
+body.dark #settingsModal [data-dev-option]:not(.hidden) input[type="checkbox"]:checked::after {
+  background-color: #1f1a10;
+}
+
+#settingsModal [data-dev-option]:not(.hidden) .settings-divider,
+#settingsModal [data-dev-option]:not(.hidden).settings-divider {
+  border-top-color: rgba(153, 27, 27, 0.16);
+}
+
+body.dark #settingsModal [data-dev-option]:not(.hidden) .settings-divider,
+body.dark #settingsModal [data-dev-option]:not(.hidden).settings-divider {
+  border-top-color: rgba(212, 185, 106, 0.16);
+}
+
+#settingsModal [data-dev-option]:not(.hidden) .settings-card-inner {
+  border-color: rgba(153, 27, 27, 0.18);
+  background: rgba(153, 27, 27, 0.05);
+}
+
+body.dark #settingsModal [data-dev-option]:not(.hidden) .settings-card-inner {
+  border-color: rgba(212, 185, 106, 0.16);
+  background: rgba(15, 17, 21, 0.22);
+}
+
+#settingsModal [data-dev-option]:not(.hidden) > div > span:not(:first-child),
+#settingsModal [data-dev-option]:not(.hidden) .settings-card-inner > span:not(:first-child),
+#settingsModal [data-dev-option]:not(.hidden) p {
+  color: rgba(113, 63, 18, 0.80);
+}
+
+body.dark #settingsModal [data-dev-option]:not(.hidden) > div > span:not(:first-child),
+body.dark #settingsModal [data-dev-option]:not(.hidden) .settings-card-inner > span:not(:first-child),
+body.dark #settingsModal [data-dev-option]:not(.hidden) p {
+  color: rgba(212, 185, 106, 0.72);
+}
+
+#settingsModal [data-dev-option]:not(.hidden) input[type="range"] {
+  accent-color: #a16207;
+}
+
+body.dark #settingsModal [data-dev-option]:not(.hidden) input[type="range"] {
+  accent-color: #b89c4e;
 }
 
 #settingsModal label:has(> input[type="checkbox"]) > span {
@@ -1201,6 +1309,8 @@ body.dark .hud-toast[data-toast-tone="error"] {
   /* Il contenuto del modal è un layer stabile: il browser
      non deve ricalcolare il compositing dei canvas sotto. */
   transform: translateZ(0);
+  max-height: 90vh;
+  max-height: 90dvh;
   border-radius: 12px;
   background: var(--ink-bg-surface);
   border-color: var(--ink-border-strong);
@@ -1256,11 +1366,12 @@ body.dark #settingsModal > div {
 
 .settings-scroll-fade {
   position: sticky;
-  bottom: -1rem;
-  height: 24px;
-  margin: -24px -1.5rem -1rem -1.5rem;
+  bottom: -1.5rem;
+  height: 18px;
+  margin: 0 -1.5rem -1.5rem -1.5rem;
+  flex-shrink: 0;
   pointer-events: none;
-  background: linear-gradient(to top, var(--ink-bg-surface) 18%, transparent);
+  background: linear-gradient(to top, var(--ink-bg-surface) 25%, transparent);
 }
 
 body.dark .hud-undo-redo-btn:focus-visible,

@@ -2,16 +2,61 @@
 // NON modificare manualmente: viene rigenerato ad ogni `npm run build`.
 
 export const RELEASE_INFO = Object.freeze({
-  "version": "0.8.38",
-  "builtAt": "2026-12-20T15:02:23.912Z",
+  "version": "0.8.44",
+  "builtAt": "2026-12-20T15:49:26.598Z",
   "date": "2026-12-20",
   "currentNotes": [
-    "**Cambio menu senza flash**: passando da Forme a Foglio (e viceversa) o dagli altri strumenti verso Forme e Foglio, la barra sottostante (penna o testo) non compare più per un istante dietro al nuovo menu.",
-    "**Animazioni uniformi su tutta la barra**: tutti e cinque i menu (Scrittura, Testo, Selezione, Forme e Foglio) condividono ora la stessa identica durata e scorrevolezza durante il passaggio dall'uno all'altro."
+    "**Correzione diagonali tra le opzioni sviluppatore**: spostati sia l'interruttore sia il cursore «Intensità correzione diagonali» all'interno della modalità sviluppatore nelle Impostazioni «Input & Penna» (con lo stesso stile discreto giallo ocra su sfondo rosso opaco)."
   ],
-  "notesSourceVersion": "0.8.38",
+  "notesSourceVersion": "0.8.44",
   "hasExactChangelog": true,
   "releases": [
+    {
+      "version": "0.8.44",
+      "date": "2026-12-20",
+      "items": [
+        "**Correzione diagonali tra le opzioni sviluppatore**: spostati sia l'interruttore sia il cursore «Intensità correzione diagonali» all'interno della modalità sviluppatore nelle Impostazioni «Input & Penna» (con lo stesso stile discreto giallo ocra su sfondo rosso opaco)."
+      ]
+    },
+    {
+      "version": "0.8.43",
+      "date": "2026-12-20",
+      "items": [
+        "**Sezione filtri post-scrittura unificata**: l'intera scheda «Filtri post-scrittura permanenti» è ora nascosta insieme alle opzioni sviluppatore e, quando mostrata, adotta interamente lo stesso stile discreto giallo ocra su sfondo rosso opaco.",
+        "**Titoli delle sezioni più puliti**: rimossi i numeri davanti ai titoli delle sezioni nelle Impostazioni «Input & Penna»."
+      ]
+    },
+    {
+      "version": "0.8.42",
+      "date": "2026-12-20",
+      "items": [
+        "**Colori sviluppatore più sobri**: ammorbiditi testo giallo e sfondo rosso delle voci sviluppatore nelle Impostazioni «Input & Penna» con tonalità più spente e opache, più riposanti alla vista sia in tema chiaro sia in tema scuro."
+      ]
+    },
+    {
+      "version": "0.8.41",
+      "date": "2026-12-20",
+      "items": [
+        "**Voci sviluppatore evidenziate**: quando attivi «Mostra opzioni sviluppatore» nelle Impostazioni «Input & Penna», tutte le voci riservate allo sviluppo ora appaiono con testo giallo su sfondo rosso per distinguerle immediatamente dalle opzioni normali."
+      ]
+    },
+    {
+      "version": "0.8.40",
+      "date": "2026-12-20",
+      "items": [
+        "**Opzioni sviluppatore davvero nascoste**: corretto un problema di stile che lasciava visibili i filtri avanzati nelle Impostazioni «Input & Penna» anche con la modalità sviluppatore spenta, e inclusa nella stessa sezione anche l'opzione «Inchiostro delegato di sistema» (spenta di default).",
+        "**Scorrimento completo nelle Impostazioni**: sistemato lo spazio finale e la sfumatura in basso della finestra Impostazioni così da poter scorrere e vedere sempre fino all'ultima opzione senza che venga coperta dalla barra Salva/Annulla."
+      ]
+    },
+    {
+      "version": "0.8.39",
+      "date": "2026-12-20",
+      "items": [
+        "**Comportamento dei menu completamente uniforme**: chiudendo Forme o Foglio (ricliccando sul pulsante, premendo la × o toccando fuori) ora resta tutto chiuso esattamente come per Scrittura, Testo e Selezione, senza riaprire la barra precedente.",
+        "**Pulsanti Annulla/Ripristina stabili**: aprendo Forme o Foglio, il pannello Annulla/Ripristina non salta più verso l'alto dietro al menu (e si sposta solo lateralmente se finisce proprio sotto al riquadro aperto).",
+        "**Impostazioni Input & Penna più pulite**: aggiunta l'opzione «Mostra opzioni sviluppatore» (spenta di default) per nascondere i filtri avanzati e di test. Aggiornati anche i valori predefiniti: predizione disattivata e disegno con trapezi e cerchi attivo."
+      ]
+    },
     {
       "version": "0.8.38",
       "date": "2026-12-20",

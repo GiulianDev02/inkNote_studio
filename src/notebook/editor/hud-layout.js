@@ -188,3 +188,70 @@ export function getUndoRedoDimensions(size = 'medium') {
   return { size: 'medium', buttonPx: 44, iconPx: 21, estimatedWidth: 101, estimatedHeight: 54 };
 }
 
+/**
+ * Mantiene stabile `#undoRedoContainer` quando si apre un popover rapido (`Forme` / `Foglio`).
+ * Non sposta mai il pannello in verticale verso l'alto o verso il basso: se il popover non si
+ * sovrappone lo lascia fermo; se si sovrappone tenta uno scostamento orizzontale minimo verso
+ * il lato con spazio sufficiente dentro `viewportRect`.
+ *
+ * @param {object} params
+ * @param {number} params.x
+ * @param {number} params.y
+ * @param {number} params.width
+ * @param {number} params.height
+ * @param {{ left: number, top: number, right: number, bottom: number, width: number, height: number } | null} params.popoverRect
+ * @param {{ left: number, right: number }} params.viewportRect
+ * @param {number} [params.margin=10]
+ * @returns {{ x: number, y: number, nudged: boolean }}
+ */
+export function resolveUndoRedoQuickPopoverPosition({
+  x,
+  y,
+  width,
+  height,
+  popoverRect = null,
+  viewportRect = null,
+  margin = 10
+} = {}) {
+  const safeX = Number.isFinite(x) ? Math.round(x) : 0;
+  const safeY = Number.isFinite(y) ? Math.round(y) : 0;
+  const w = Math.max(0, Number.isFinite(width) ? width : 0);
+  const h = Math.max(0, Number.isFinite(height) ? height : 0);
+
+  if (!popoverRect || popoverRect.width <= 0 || popoverRect.height <= 0 || w <= 0 || h <= 0) {
+    return { x: safeX, y: safeY, nudged: false };
+  }
+
+  const overlapsX = safeX < popoverRect.right + margin && (safeX + w) > popoverRect.left - margin;
+  const overlapsY = safeY < popoverRect.bottom + margin && (safeY + h) > popoverRect.top - margin;
+  if (!overlapsX || !overlapsY) {
+    return { x: safeX, y: safeY, nudged: false };
+  }
+
+  const vpLeft = Number.isFinite(viewportRect?.left) ? viewportRect.left : 0;
+  const vpRight = Number.isFinite(viewportRect?.right) ? viewportRect.right : Number.POSITIVE_INFINITY;
+  const leftCandidate = Math.round(popoverRect.left - margin - w);
+  const rightCandidate = Math.round(popoverRect.right + margin);
+  const fitsLeft = leftCandidate >= vpLeft + margin;
+  const fitsRight = (rightCandidate + w) <= vpRight - margin;
+
+  if (!fitsLeft && !fitsRight) {
+    return { x: safeX, y: safeY, nudged: false };
+  }
+
+  if (fitsLeft && fitsRight) {
+    const leftDist = Math.abs(safeX - leftCandidate);
+    const rightDist = Math.abs(rightCandidate - safeX);
+    return {
+      x: leftDist <= rightDist ? leftCandidate : rightCandidate,
+      y: safeY,
+      nudged: true
+    };
+  }
+
+  return {
+    x: fitsLeft ? leftCandidate : rightCandidate,
+    y: safeY,
+    nudged: true
+  };
+}

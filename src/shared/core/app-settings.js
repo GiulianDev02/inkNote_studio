@@ -76,6 +76,7 @@ export const DEFAULT_SETTINGS = {
   diagonalWobbleStrength: DEFAULT_DIAGONAL_WOBBLE_STRENGTH,
   legacySmoothingStrength: DEFAULT_LEGACY_SMOOTHING_STRENGTH,
   autoHideDock: false,
+  showDeveloperOptions: false,
   inkPipeline: { ...DEFAULT_INK_PIPELINE_CONFIG },
 
   // Sidebar pagine (thumbnails, drag, delete)
@@ -192,6 +193,7 @@ function _normalizeSettings(raw) {
   };
 
   out.autoHideDock = !!out.autoHideDock;
+  out.showDeveloperOptions = out.showDeveloperOptions === true;
   if ('palmRejectionLevel' in out) delete out.palmRejectionLevel;
   out.horizontalScrollLock = out.horizontalScrollLock !== false;
   out.zoomLocked = !!out.zoomLocked;

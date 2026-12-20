@@ -33,6 +33,7 @@ import {
   computeSafeHudViewportRect,
   shouldStartUndoRedoDrag,
   resolveDefaultUndoRedoPosition,
+  resolveUndoRedoQuickPopoverPosition,
   getUndoRedoDimensions
 } from './hud-layout.js';
 import { getSettings, updateSettings, onSettingsChanged } from '../../shared/core/app-settings.js';
@@ -404,7 +405,56 @@ function initUndoRedoDrag() {
     }
   } catch {}
 
+  let lastRenderedPos = null;
+  let prePopoverPos = null;
+  let wasNudgedByPopover = false;
+
+  const getOpenQuickPopoverRect = () => {
+    const shapes = document.getElementById('shapesPopover');
+    if (shapes && !shapes.classList.contains('hidden')) {
+      const r = shapes.getBoundingClientRect();
+      if (r.width > 0 && r.height > 0) return r;
+    }
+    const page = document.getElementById('pagePopover');
+    if (page && !page.classList.contains('hidden')) {
+      const r = page.getBoundingClientRect();
+      if (r.width > 0 && r.height > 0) return r;
+    }
+    return null;
+  };
+
+  const applyQuickPopoverSteadyPos = () => {
+    const fallback = getUndoRedoDimensions(getSettings().undoRedoSize);
+    const w = el.offsetWidth || fallback.estimatedWidth;
+    const h = el.offsetHeight || fallback.estimatedHeight;
+    const baseRect = getSafeBounds().viewportRect;
+    const curRect = el.getBoundingClientRect();
+    if (!prePopoverPos) {
+      prePopoverPos = lastRenderedPos
+        ? { ...lastRenderedPos }
+        : { x: Math.round(curRect.left || preferredPos.x), y: Math.round(curRect.top || preferredPos.y) };
+    }
+    const popoverRect = getOpenQuickPopoverRect();
+    const res = resolveUndoRedoQuickPopoverPosition({
+      x: prePopoverPos.x,
+      y: prePopoverPos.y,
+      width: w,
+      height: h,
+      popoverRect,
+      viewportRect: baseRect,
+      margin: UNDO_REDO_MARGIN
+    });
+    wasNudgedByPopover = res.nudged;
+    lastRenderedPos = { x: res.x, y: res.y };
+    el.style.left = `${res.x}px`;
+    el.style.top = `${res.y}px`;
+  };
+
   const applyClampedPreferredPos = () => {
+    if (document.body.classList.contains('quick-popover-open')) {
+      applyQuickPopoverSteadyPos();
+      return;
+    }
     const { viewportRect, minTop } = getSafeBounds();
     let targetPos = preferredPos;
     if (!hasCustomPos) {
@@ -433,6 +483,7 @@ function initUndoRedoDrag() {
       });
     }
     const pos = clampToViewport(targetPos.x, targetPos.y);
+    lastRenderedPos = { x: pos.x, y: pos.y };
     el.style.left = `${pos.x}px`;
     el.style.top = `${pos.y}px`;
   };
@@ -442,10 +493,28 @@ function initUndoRedoDrag() {
   subscribeViewportChanges(applyClampedPreferredPos);
   window.addEventListener('inknote:pages-sidebar-changed', applyClampedPreferredPos);
   window.addEventListener('inknote:notebook-opened', () => {
+    prePopoverPos = null;
+    wasNudgedByPopover = false;
     requestAnimationFrame(applyClampedPreferredPos);
   });
   on('toolbar:menu-changed', () => {
     requestAnimationFrame(applyClampedPreferredPos);
+  });
+  on('toolbar:quick-popover-changed', ({ open } = {}) => {
+    if (open) {
+      requestAnimationFrame(applyQuickPopoverSteadyPos);
+    } else if (prePopoverPos) {
+      const restore = prePopoverPos;
+      const shouldRestoreX = wasNudgedByPopover;
+      prePopoverPos = null;
+      wasNudgedByPopover = false;
+      if (shouldRestoreX) {
+        const pos = clampToViewport(restore.x, restore.y);
+        lastRenderedPos = { x: pos.x, y: pos.y };
+        el.style.left = `${pos.x}px`;
+        el.style.top = `${pos.y}px`;
+      }
+    }
   });
   onSettingsChanged(({ changed }) => {
     if (changed.includes('pagesSidebar') || changed.includes('dockSize') || changed.includes('undoRedoSize')) {
@@ -521,6 +590,9 @@ function initUndoRedoDrag() {
           x: Math.round(rect.left),
           y: Math.round(rect.top)
         };
+        lastRenderedPos = { ...preferredPos };
+        prePopoverPos = null;
+        wasNudgedByPopover = false;
         hasCustomPos = true;
         localStorage.setItem(UNDO_REDO_POS_KEY, JSON.stringify(preferredPos));
       } catch {}

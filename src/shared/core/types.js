@@ -187,6 +187,7 @@
  * @property {number} scrollSensitivity    0..100
  * @property {boolean} palmRejection
  * @property {boolean} horizontalScrollLock
+ * @property {boolean} [showDeveloperOptions]
  * @property {number} [baseJitterStrength] 0..100
  * @property {number} [diagonalWobbleStrength] 0..100
  * @property {number} [legacySmoothingStrength] 0..100

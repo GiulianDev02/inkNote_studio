@@ -194,9 +194,9 @@ describe('dynamic exit taper on fountain pen strokes', () => {
       fill() {}
     };
 
-    drawIncrementalBatch(ctx, stroke, 1, 1, 0, 0);
+    drawIncrementalBatch(ctx, stroke, 1, 1, 0, 0, { useQuadCircleFill: false });
 
-    // Default live batch emits 1 unified closed curved outline
+    // Closed ribbon live batch emits 1 unified closed curved outline
     assert.ok(paths.length >= 1);
     const polyOps = paths[0];
     const moveCount = polyOps.filter((o) => o.op === 'M').length;
@@ -206,7 +206,7 @@ describe('dynamic exit taper on fountain pen strokes', () => {
 
     // Disabling spline curves drops strictly back to unsubdivided linear outline
     paths.length = 0;
-    drawIncrementalBatch(ctx, stroke, 1, 1, 0, 0, { enableSplineCurves: false });
+    drawIncrementalBatch(ctx, stroke, 1, 1, 0, 0, { enableSplineCurves: false, useQuadCircleFill: false });
     const linearLineCount = paths[0].filter((o) => o.op === 'L').length;
     assert.ok(curvedLineCount > linearLineCount, `live spline batch must subdivide smoothly (${curvedLineCount} > ${linearLineCount})`);
 
@@ -224,7 +224,7 @@ describe('dynamic exit taper on fountain pen strokes', () => {
       ]
     };
     paths.length = 0;
-    drawIncrementalBatch(ctx, straightStroke, 2, 1, 0, 0);
+    drawIncrementalBatch(ctx, straightStroke, 2, 1, 0, 0, { useQuadCircleFill: false });
     assert.equal(paths.length, 1, 'collinear batch continuation needs only 1 closed outline path');
 
     const turningStroke = {
@@ -240,7 +240,7 @@ describe('dynamic exit taper on fountain pen strokes', () => {
       ]
     };
     paths.length = 0;
-    drawIncrementalBatch(ctx, turningStroke, 2, 1, 0, 0);
+    drawIncrementalBatch(ctx, turningStroke, 2, 1, 0, 0, { useQuadCircleFill: false });
     assert.equal(paths.length, 2, 'turning batch boundary emits outline + 1 seam joint circle');
     assert.equal(paths[1][1].op, 'A');
     assert.equal(paths[1][1].x, 40);
@@ -280,7 +280,7 @@ describe('dynamic exit taper on fountain pen strokes', () => {
       fill() {}
     };
 
-    renderFullStroke(ctx, stroke, false, null, { platformFamily: 'desktop', defaultSmoothing: 0 });
+    renderFullStroke(ctx, stroke, false, null, { platformFamily: 'desktop', defaultSmoothing: 0, useQuadCircleFill: false });
     assert.equal(paths.length, 1, 'smooth curve renderFullStroke should emit 1 unified closed polygon');
     assert.equal(paths[0].filter((o) => o.op === 'M').length, 1);
     assert.equal(paths[0][paths[0].length - 1].op, 'Z');
@@ -290,7 +290,7 @@ describe('dynamic exit taper on fountain pen strokes', () => {
     assert.ok(freehandLineCount > 25, `freehand curve at 0% should subdivide smoothly (lineTo=${freehandLineCount})`);
 
     paths.length = 0;
-    renderFullStroke(ctx, stroke, false, null, { platformFamily: 'desktop', defaultSmoothing: 0, enableSplineCurves: false });
+    renderFullStroke(ctx, stroke, false, null, { platformFamily: 'desktop', defaultSmoothing: 0, enableSplineCurves: false, useQuadCircleFill: false });
     const noSplineLineCount = paths[0].filter((o) => o.op === 'L').length;
     assert.ok(noSplineLineCount < freehandLineCount, `enableSplineCurves=false must stay unsubdivided (${noSplineLineCount} < ${freehandLineCount})`);
 
@@ -300,7 +300,7 @@ describe('dynamic exit taper on fountain pen strokes', () => {
       isShape: true,
       points: stroke.points.map((p) => ({ ...p }))
     };
-    renderFullStroke(ctx, shapeStroke, false, null, { platformFamily: 'desktop', defaultSmoothing: 0 });
+    renderFullStroke(ctx, shapeStroke, false, null, { platformFamily: 'desktop', defaultSmoothing: 0, useQuadCircleFill: false });
     const shapeLineCount = paths[0].filter((o) => o.op === 'L').length;
     assert.equal(shapeLineCount, noSplineLineCount, 'snapped shape (isShape=true) matches unsubdivided linear outline');
 
@@ -312,10 +312,10 @@ describe('dynamic exit taper on fountain pen strokes', () => {
       { x: 19, y: 16, pressure: 0.5 }
     ];
     paths.length = 0;
-    renderFullStroke(ctx, { ...stroke, points: densePts }, false, null, { platformFamily: 'desktop', defaultSmoothing: 0, enableSplineCurves: true });
+    renderFullStroke(ctx, { ...stroke, points: densePts }, false, null, { platformFamily: 'desktop', defaultSmoothing: 0, enableSplineCurves: true, useQuadCircleFill: false });
     const denseCurvedCount = paths[0].filter((o) => o.op === 'L').length;
     paths.length = 0;
-    renderFullStroke(ctx, { ...stroke, points: densePts }, false, null, { platformFamily: 'desktop', defaultSmoothing: 0, enableSplineCurves: false });
+    renderFullStroke(ctx, { ...stroke, points: densePts }, false, null, { platformFamily: 'desktop', defaultSmoothing: 0, enableSplineCurves: false, useQuadCircleFill: false });
     const denseLinearCount = paths[0].filter((o) => o.op === 'L').length;
     assert.ok(denseCurvedCount > denseLinearCount, `dense 3px handwriting curves at 0% (${denseCurvedCount} > ${denseLinearCount})`);
 

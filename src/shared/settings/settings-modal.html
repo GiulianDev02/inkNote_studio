@@ -8,8 +8,7 @@
      role="dialog"
      aria-modal="true"
      aria-labelledby="settingsModalTitle">
-  <div class="bg-[var(--ink-bg-surface)] rounded-2xl max-w-md w-full shadow-lg border border-[var(--ink-border)] overflow-hidden flex flex-col"
-       style="max-height: 90vh;">
+  <div class="bg-[var(--ink-bg-surface)] rounded-2xl max-w-md w-full shadow-lg border border-[var(--ink-border)] overflow-hidden flex flex-col">
 
     <div class="settings-modal-header px-6 pt-5 pb-3 shrink-0 flex items-center justify-between gap-3">
       <h3 id="settingsModalTitle" class="text-[15px] font-semibold tracking-tight text-[var(--ink-text-primary)] flex items-center gap-2">
@@ -52,7 +51,7 @@
       </div>
     </div>
 
-    <div class="px-6 py-4 overflow-y-auto flex-1 custom-scrollbar"
+    <div class="px-6 pt-4 pb-6 overflow-y-auto flex-1 min-h-0 custom-scrollbar"
          style="touch-action: pan-y; -webkit-overflow-scrolling: touch; overscroll-behavior: contain;">
 
       <!-- TAB 1: ASPETTO -->
@@ -263,10 +262,23 @@
           </div>
         </div>
 
-        <!-- 1. Filtri live e permanenti -->
+        <!-- Opzioni sviluppatore -->
+        <div class="settings-card">
+          <label class="flex items-start gap-2.5 cursor-pointer">
+            <input type="checkbox" id="showDeveloperOptionsCheck" class="mt-0.5 shrink-0">
+            <span>
+              <span class="block font-medium text-[var(--ink-text-primary)]">Mostra opzioni sviluppatore</span>
+              <span class="block text-[10px] text-[var(--ink-text-muted)] mt-0.5 leading-relaxed">
+                Mostra i filtri avanzati e diagnostici della pipeline di scrittura (calibrazione schermo, deduplica, compattazione, predizione, resa trapezi e vista punti grezzi). Spento di default.
+              </span>
+            </span>
+          </label>
+        </div>
+
+        <!-- Filtri live e permanenti -->
         <div class="settings-card space-y-2.5">
           <div>
-            <span class="block font-semibold text-[var(--ink-text-primary)]">1. Filtri live e permanenti (in ordine di esecuzione)</span>
+            <span class="block font-semibold text-[var(--ink-text-primary)]">Filtri live e permanenti (in ordine di esecuzione)</span>
             <span class="block text-[10px] text-[var(--ink-text-muted)] mt-0.5 leading-relaxed">
               Agiscono mentre scrivi su cattura, coordinate, pressione, inclinazione o spessore: i nuovi tratti vengono salvati già modificati.
             </span>
@@ -275,7 +287,7 @@
           <div class="space-y-2 pt-2 settings-divider">
             <span class="settings-section-label">Cattura e calibrazione iniziale</span>
 
-            <label class="flex items-start gap-2.5 cursor-pointer">
+            <label data-dev-option class="hidden flex items-start gap-2.5 cursor-pointer">
               <input type="checkbox" id="settingPipeDecoupleZoom" checked class="mt-0.5 shrink-0">
               <span>
                 <span class="block font-medium text-[var(--ink-text-primary)]">Uniforma risposta allo schermo (qualsiasi zoom)</span>
@@ -283,7 +295,7 @@
               </span>
             </label>
 
-            <label class="flex items-start gap-2.5 cursor-pointer">
+            <label data-dev-option class="hidden flex items-start gap-2.5 cursor-pointer">
               <input type="checkbox" id="screenConstantWidthCheck" class="mt-0.5 shrink-0">
               <span>
                 <span class="block font-medium text-[var(--ink-text-primary)]">Spessore costante sullo schermo</span>
@@ -291,7 +303,7 @@
               </span>
             </label>
 
-            <label class="flex items-start gap-2.5 cursor-pointer">
+            <label data-dev-option class="hidden flex items-start gap-2.5 cursor-pointer">
               <input type="checkbox" id="adaptivePressureCheck" checked class="mt-0.5 shrink-0">
               <span>
                 <span class="block font-medium text-[var(--ink-text-primary)]">Auto-range pressione stilo</span>
@@ -309,7 +321,7 @@
             </label>
           </div>
 
-          <div class="space-y-2 pt-2 settings-divider">
+          <div data-dev-option class="hidden space-y-2 pt-2 settings-divider">
             <span class="settings-section-label">Pre-processing</span>
 
             <label class="flex items-start gap-2.5 cursor-pointer">
@@ -359,7 +371,7 @@
               </span>
             </label>
 
-            <div class="space-y-1.5">
+            <div data-dev-option class="hidden space-y-1.5">
               <label class="flex items-start gap-2.5 cursor-pointer">
                 <input type="checkbox" id="settingPipeDiagonalWobble" checked class="mt-0.5 shrink-0">
                 <span>
@@ -400,10 +412,10 @@
           </div>
         </div>
 
-        <!-- 2. Filtri post-scrittura permanenti -->
-        <div class="settings-card space-y-2.5">
+        <!-- Filtri post-scrittura permanenti -->
+        <div data-dev-option class="hidden settings-card space-y-2.5">
           <div>
-            <span class="block font-semibold text-[var(--ink-text-primary)]">2. Filtri post-scrittura permanenti (al sollevamento penna)</span>
+            <span class="block font-semibold text-[var(--ink-text-primary)]">Filtri post-scrittura permanenti (al sollevamento penna)</span>
             <span class="block text-[10px] text-[var(--ink-text-muted)] mt-0.5 leading-relaxed">
               Eseguiti una volta sola al sollevamento dello stilo sui nuovi tratti: consolidano la geometria salvata (indipendenti dalle opzioni di rendering).
             </span>
@@ -435,10 +447,10 @@
           </div>
         </div>
 
-        <!-- 3. Solo visualizzazione temporanea -->
+        <!-- Solo visualizzazione temporanea -->
         <div class="settings-card space-y-2.5">
           <div>
-            <span class="block font-semibold text-[var(--ink-text-primary)]">3. Solo visualizzazione temporanea (mentre usi la penna)</span>
+            <span class="block font-semibold text-[var(--ink-text-primary)]">Solo visualizzazione temporanea (mentre usi la penna)</span>
             <span class="block text-[10px] text-[var(--ink-text-muted)] mt-0.5 leading-relaxed">
               Visibili solo in hover o durante il movimento della punta: spariscono a tratto completato e non modificano mai i punti né i tratti salvati.
             </span>
@@ -453,23 +465,23 @@
               </span>
             </label>
 
-            <label id="settingPipePredictionRow" class="flex items-start gap-2.5 cursor-pointer">
-              <input type="checkbox" id="settingPipePrediction" checked class="mt-0.5 shrink-0">
+            <label id="settingPipePredictionRow" data-dev-option class="hidden flex items-start gap-2.5 cursor-pointer">
+              <input type="checkbox" id="settingPipePrediction" class="mt-0.5 shrink-0">
               <span>
                 <span class="block font-medium text-[var(--ink-text-primary)]">Predizione punta a schermo</span>
                 <span id="settingPipePredictionDesc" class="block text-[10px] text-[var(--ink-text-muted)]">Anticipa graficamente i prossimi millimetri per ridurre la latenza percepita (solo anteprima).</span>
               </span>
             </label>
 
-            <label id="settingPipeHoverPredictionRow" class="flex items-start gap-2.5 cursor-pointer">
-              <input type="checkbox" id="settingPipeHoverPrediction" checked class="mt-0.5 shrink-0">
+            <label id="settingPipeHoverPredictionRow" data-dev-option class="hidden flex items-start gap-2.5 cursor-pointer">
+              <input type="checkbox" id="settingPipeHoverPrediction" class="mt-0.5 shrink-0">
               <span>
                 <span class="block font-medium text-[var(--ink-text-primary)]">Predizione pre-contatto da hover</span>
                 <span id="settingPipeHoverPredictionDesc" class="block text-[10px] text-[var(--ink-text-muted)]">Usa la traiettoria in avvicinamento prima del tocco per anticipare l'attacco (solo anteprima, mai salvata).</span>
               </span>
             </label>
 
-            <label class="flex items-start gap-2.5 cursor-pointer pt-2 settings-divider">
+            <label data-dev-option class="hidden flex items-start gap-2.5 cursor-pointer pt-2 settings-divider">
               <input type="checkbox" id="delegatedInkCheck" class="mt-0.5 shrink-0">
               <span>
                 <span class="block font-medium text-[var(--ink-text-primary)]">Inchiostro delegato di sistema (bassa latenza)</span>
@@ -480,10 +492,10 @@
           </div>
         </div>
 
-        <!-- 4. Visualizzazione grafica del tratto -->
+        <!-- Visualizzazione grafica del tratto -->
         <div class="settings-card space-y-2.5">
           <div>
-            <span class="block font-semibold text-[var(--ink-text-primary)]">4. Visualizzazione grafica del tratto (non modificano i punti salvati)</span>
+            <span class="block font-semibold text-[var(--ink-text-primary)]">Visualizzazione grafica del tratto (non modificano i punti salvati)</span>
             <span class="block text-[10px] text-[var(--ink-text-muted)] mt-0.5 leading-relaxed">
               Controllano come curve e spessori vengono disegnati a schermo ed export PDF senza alterare coordinate o pressione salvate. Alcune opzioni agiscono anche sui tratti già disegnati.
             </span>
@@ -529,8 +541,8 @@
                 </span>
               </label>
 
-              <label class="flex items-start gap-2.5 cursor-pointer">
-                <input type="checkbox" id="settingPipeQuadCircleFill" class="mt-0.5 shrink-0">
+              <label data-dev-option class="hidden flex items-start gap-2.5 cursor-pointer">
+                <input type="checkbox" id="settingPipeQuadCircleFill" checked class="mt-0.5 shrink-0">
                 <span class="min-w-0 flex-1">
                   <span class="flex items-baseline justify-between gap-2">
                     <span class="font-medium text-[var(--ink-text-primary)]">Trapezi + cerchi in tracciato unico (test A/B)</span>
@@ -562,15 +574,15 @@
                 </div>
               </div>
 
-              <div class="space-y-1.5 pt-2 settings-divider">
-                <label class="flex items-start gap-2.5 cursor-pointer rounded-lg border border-amber-300/70 dark:border-amber-700/60 bg-amber-50/70 dark:bg-amber-950/25 px-2.5 py-2">
+              <div data-dev-option class="hidden space-y-1.5">
+                <label class="flex items-start gap-2.5 cursor-pointer">
                   <input type="checkbox" id="settingPipeDisableVisualFilters" class="mt-0.5 shrink-0">
                   <span class="min-w-0 flex-1">
                     <span class="flex items-baseline justify-between gap-2">
-                      <span class="font-medium text-amber-900 dark:text-amber-200">Mostra punti grezzi / Disattiva filtri di visualizzazione (test)</span>
-                      <span class="shrink-0 text-[9px] font-medium text-amber-800 dark:text-amber-300">Anche tratti esistenti</span>
+                      <span class="font-medium">Mostra punti grezzi / Disattiva filtri di visualizzazione (test)</span>
+                      <span class="shrink-0 text-[9px] font-medium">Anche tratti esistenti</span>
                     </span>
-                    <span class="block text-[10px] text-amber-800/80 dark:text-amber-300/80 mt-0.5 leading-relaxed">Disabilita spline, smussatura spessore, pulizia nodi, grana bordi e ottimizzazione tratti precedenti: disegna i punti salvati grezzi collegati punto-a-punto con marcatori arancioni sui vertici.</span>
+                    <span class="block text-[10px] mt-0.5 leading-relaxed">Disabilita spline, smussatura spessore, pulizia nodi, grana bordi e ottimizzazione tratti precedenti: disegna i punti salvati grezzi collegati punto-a-punto con marcatori arancioni sui vertici.</span>
                   </span>
                 </label>
               </div>

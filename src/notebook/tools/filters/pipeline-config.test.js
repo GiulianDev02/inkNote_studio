@@ -30,7 +30,12 @@ describe('tools/filters/pipeline-config: flags & normalization', () => {
       'enableBaseMicroJitterFilter sits between CentroidMerge and LandingFix'
     );
     for (const key of INK_PIPELINE_KEYS) {
-      if (key === 'disableVisualFilters' || key === 'useQuadCircleFill' || key === 'enableDynamicEntryTaper') {
+      if (
+        key === 'disableVisualFilters' ||
+        key === 'enableDynamicEntryTaper' ||
+        key === 'enablePrediction' ||
+        key === 'enableHoverPrediction'
+      ) {
         assert.equal(DEFAULT_INK_PIPELINE_CONFIG[key], false, `expected ${key} default false`);
       } else {
         assert.equal(DEFAULT_INK_PIPELINE_CONFIG[key], true, `expected ${key} default true`);
@@ -56,13 +61,17 @@ describe('tools/filters/pipeline-config: flags & normalization', () => {
     assert.equal(normalized.enableHoverPrediction, false);
     assert.equal(normalized.enablePostCompaction, false);
     assert.equal(normalized.disableVisualFilters, true);
-    // Strict !== false coercion keeps undefined/non-false values enabled
+    // Strict !== false coercion keeps undefined/non-false values enabled; opt-in flags require === true
     assert.equal(normalized.enablePostSmoothing, true);
-    assert.equal(normalizeInkPipelineConfig({ enablePrediction: undefined }).enablePrediction, true);
+    assert.equal(normalizeInkPipelineConfig({ enablePrediction: undefined }).enablePrediction, false);
     assert.equal(normalizeInkPipelineConfig({ enablePrediction: true }).enablePrediction, true);
+    assert.equal(normalizeInkPipelineConfig({ enablePrediction: 'yes' }).enablePrediction, false);
+    assert.equal(normalizeInkPipelineConfig({ enableHoverPrediction: undefined }).enableHoverPrediction, false);
+    assert.equal(normalizeInkPipelineConfig({ enableHoverPrediction: true }).enableHoverPrediction, true);
     assert.equal(normalizeInkPipelineConfig({ disableVisualFilters: 'yes' }).disableVisualFilters, false);
-    assert.equal(normalizeInkPipelineConfig({ useQuadCircleFill: true }).useQuadCircleFill, true);
-    assert.equal(normalizeInkPipelineConfig({ useQuadCircleFill: 'yes' }).useQuadCircleFill, false);
+    assert.equal(normalizeInkPipelineConfig({ useQuadCircleFill: undefined }).useQuadCircleFill, true);
+    assert.equal(normalizeInkPipelineConfig({ useQuadCircleFill: false }).useQuadCircleFill, false);
+    assert.equal(normalizeInkPipelineConfig({ useQuadCircleFill: 'yes' }).useQuadCircleFill, true);
     assert.equal(normalizeInkPipelineConfig({ enableDynamicEntryTaper: true }).enableDynamicEntryTaper, true);
     assert.equal(normalizeInkPipelineConfig({ enableDynamicEntryTaper: 'yes' }).enableDynamicEntryTaper, false);
     assert.equal(normalized.enableCentroidMerge, true);
@@ -127,7 +136,7 @@ describe('tools/filters/pipeline-config: flags & normalization', () => {
     const visualChanged = {
       ...base,
       enableDynamicEntryTaper: true,
-      useQuadCircleFill: true
+      useQuadCircleFill: false
     };
     assert.deepEqual(
       getChangedRenderPipelineKeys(base, visualChanged).sort(),

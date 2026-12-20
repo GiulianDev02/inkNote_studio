@@ -94,6 +94,7 @@ describe('app-settings: updateSettings & resetSettings', () => {
       showPenCursor: false,
       delegatedInk: true,
       useRawPointerUpdate: true,
+      showDeveloperOptions: true,
       palmRejectionLevel: 'pen-only',
       screenConstantWidth: true,
       curveInterpolation: 'cardinal',
@@ -115,6 +116,7 @@ describe('app-settings: updateSettings & resetSettings', () => {
     assert.equal(updated.showPenCursor, false);
     assert.equal(updated.delegatedInk, true);
     assert.equal(updated.useRawPointerUpdate, true);
+    assert.equal(updated.showDeveloperOptions, true);
     assert.equal('palmRejectionLevel' in updated, false);
     assert.equal('palmRejectionLevel' in state, false);
     assert.equal(updated.screenConstantWidth, true);
@@ -167,6 +169,7 @@ describe('app-settings: updateSettings & resetSettings', () => {
     assert.equal(restored.showPenCursor, true);
     assert.equal(restored.delegatedInk, false);
     assert.equal(restored.useRawPointerUpdate, false);
+    assert.equal(restored.showDeveloperOptions, false);
     assert.equal(restored.screenConstantWidth, false);
     assert.equal(restored.curveInterpolation, 'catmull-rom');
     assert.equal(restored.curveTension, 0.5);

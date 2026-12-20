@@ -108,13 +108,17 @@ let _hintShownThisSession = false;
 // ============================================================
 // MENU CONTESTUALE (runtime-only)
 // ============================================================
-let _collapsedDockForPopover = false;
 let _submenuSwitchTimer = null;
 const MENU_SWITCH_ORDER = { writing: 0, text: 1, selection: 2, shapes: 3, page: 4 };
 
 function _syncQuickPopoverBodyClass() {
   if (typeof document === 'undefined' || !document.body) return;
-  document.body.classList.toggle('quick-popover-open', isShapesPopoverOpen() || isPagePopoverOpen());
+  const open = isShapesPopoverOpen() || isPagePopoverOpen();
+  const wasOpen = document.body.classList.contains('quick-popover-open');
+  document.body.classList.toggle('quick-popover-open', open);
+  if (open !== wasOpen) {
+    emit('toolbar:quick-popover-changed', { open });
+  }
 }
 
 function _markSubmenuSwitching(durationMs = 220) {
@@ -154,19 +158,6 @@ function _triggerSubmenuEnter(el, targetKey, fromKey = null) {
     el.classList.remove('submenu-enter', 'submenu-enter-left', 'submenu-enter-right');
     el._submenuEnterTimer = null;
   }, 220);
-}
-
-function _scheduleDockRestoreAfterPopoverClose() {
-  queueMicrotask(() => {
-    if (isShapesPopoverOpen() || isPagePopoverOpen()) return;
-    if (!_collapsedDockForPopover) return;
-    _collapsedDockForPopover = false;
-    _secondaryCollapsed = false;
-    _syncQuickPopoverBodyClass();
-    _applyMenuToDOM();
-    _syncMainMenuButtonsUI();
-    _triggerSubmenuEnter(document.getElementById('secondaryToolbar'), _mainMenu, null);
-  });
 }
 
 /** @type {'writing'|'text'|'selection'} */
@@ -773,7 +764,6 @@ const _modeHoverPreview = createHoverPreviewChannel({
     }
     _quickPopoverHoverPreview.dismissNow();
     _toolHoverPreview.dismissNow();
-    _collapsedDockForPopover = false;
     closeAllEditorMenus();
     _previewMainMenu = menu;
     _syncHoverPreviewBodyClasses();
@@ -1209,7 +1199,6 @@ function _setMainMenu(menu, opts = {}) {
   if (state.utilityMode) {
     setUtilityMode(null, { silent: true });
   }
-  _collapsedDockForPopover = false;
   if (switchingFromQuickPopover) {
     _markSubmenuSwitching(220);
   }
@@ -2222,8 +2211,6 @@ export function showShapesPopover({ preview = false } = {}) {
   if (!popover || !trigger) return;
 
   const openKeyBefore = _getCurrentlyOpenMenuKey();
-  const dockWasOpen = !_secondaryCollapsed;
-  _collapsedDockForPopover = _collapsedDockForPopover || dockWasOpen;
   applySnapTogglesToUI();
   // Reveal target popover and lock quick-popover-open BEFORE closing sibling menus so
   // the underlying dock can never restore or flash for a single frame during swaps.
@@ -2263,7 +2250,6 @@ export function hideShapesPopover() {
   }
   _syncMainMenuButtonsUI();
   if (!isPagePopoverOpen()) {
-    _scheduleDockRestoreAfterPopoverClose();
     _modeHoverPreview.scheduleCloseCheck();
   }
 }
@@ -2459,8 +2445,6 @@ export function showPagePopover({ preview = false } = {}) {
   if (!popover || !trigger) return;
 
   const openKeyBefore = _getCurrentlyOpenMenuKey();
-  const dockWasOpen = !_secondaryCollapsed;
-  _collapsedDockForPopover = _collapsedDockForPopover || dockWasOpen;
   _setActivePatternButton(state.bgPattern);
   applyPageColorsToUI();
   applyPageMarginsToUI();
@@ -2504,7 +2488,6 @@ export function hidePagePopover() {
   }
   _syncMainMenuButtonsUI();
   if (!isShapesPopoverOpen()) {
-    _scheduleDockRestoreAfterPopoverClose();
     _modeHoverPreview.scheduleCloseCheck();
   }
 }

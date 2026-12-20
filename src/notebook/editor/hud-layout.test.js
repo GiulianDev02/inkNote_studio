@@ -6,6 +6,7 @@ import {
   computeDockTopClearance,
   shouldStartUndoRedoDrag,
   resolveDefaultUndoRedoPosition,
+  resolveUndoRedoQuickPopoverPosition,
   getUndoRedoDimensions
 } from './hud-layout.js';
 import { normalizeUndoRedoSize } from '../../shared/core/app-settings.js';
@@ -130,5 +131,46 @@ describe('hud-layout pure helpers', () => {
     assert.ok(small.buttonPx < medium.buttonPx && medium.buttonPx < large.buttonPx);
     assert.ok(small.iconPx < medium.iconPx && medium.iconPx < large.iconPx);
     assert.ok(medium.buttonPx >= 44);
+  });
+
+  it('keeps Undo/Redo steady during quick popover and only nudges horizontally if overlapping', () => {
+    // No overlap: stays at exact pre-popover coordinates
+    assert.deepEqual(
+      resolveUndoRedoQuickPopoverPosition({
+        x: 16,
+        y: 140,
+        width: 101,
+        height: 54,
+        popoverRect: { left: 500, top: 68, right: 812, bottom: 328, width: 312, height: 260 },
+        viewportRect: { left: 0, right: 1200 }
+      }),
+      { x: 16, y: 140, nudged: false }
+    );
+
+    // Overlap with room on left: nudges horizontally left, preserving Y
+    assert.deepEqual(
+      resolveUndoRedoQuickPopoverPosition({
+        x: 430,
+        y: 140,
+        width: 101,
+        height: 54,
+        popoverRect: { left: 450, top: 68, right: 762, bottom: 328, width: 312, height: 260 },
+        viewportRect: { left: 0, right: 1200 }
+      }),
+      { x: 339, y: 140, nudged: true }
+    );
+
+    // Narrow screen with no horizontal room: stays steady instead of jumping vertically
+    assert.deepEqual(
+      resolveUndoRedoQuickPopoverPosition({
+        x: 12,
+        y: 140,
+        width: 101,
+        height: 54,
+        popoverRect: { left: 40, top: 68, right: 352, bottom: 328, width: 312, height: 260 },
+        viewportRect: { left: 0, right: 390 }
+      }),
+      { x: 12, y: 140, nudged: false }
+    );
   });
 });

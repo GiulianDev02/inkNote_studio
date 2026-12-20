@@ -25,8 +25,8 @@ export const DEFAULT_INK_PIPELINE_CONFIG = Object.freeze({
   enableTiltSmoothing: true,
 
   // Rendering live & finale
-  enablePrediction: true,
-  enableHoverPrediction: true,
+  enablePrediction: false,
+  enableHoverPrediction: false,
 
   // Stage 4: Post-writing smoothing (solo tratti precedenti / legacy & zoom-out) & collinear compaction
   enablePostSmoothing: true,
@@ -34,7 +34,7 @@ export const DEFAULT_INK_PIPELINE_CONFIG = Object.freeze({
   enablePostCompaction: true,
 
   // Test A/B rendering: riempimento unico trapezi + cerchi invece del nastro chiuso
-  useQuadCircleFill: false,
+  useQuadCircleFill: true,
 
   // Solo visualizzazione: attacco dinamico della penna modulato da velocità e salita pressione
   enableDynamicEntryTaper: false,
@@ -81,12 +81,12 @@ export function normalizeInkPipelineConfig(raw) {
     enableLiveFoldbackGuard: src.enableLiveFoldbackGuard !== false,
     enableDiagonalWobbleFilter: src.enableDiagonalWobbleFilter !== false,
     enableTiltSmoothing: src.enableTiltSmoothing !== false,
-    enablePrediction: src.enablePrediction !== false,
-    enableHoverPrediction: src.enableHoverPrediction !== false,
+    enablePrediction: src.enablePrediction === true,
+    enableHoverPrediction: src.enableHoverPrediction === true,
     enablePostSmoothing: src.enablePostSmoothing !== false,
     enableZoomOutPostSmoothing: src.enableZoomOutPostSmoothing !== false,
     enablePostCompaction: src.enablePostCompaction !== false,
-    useQuadCircleFill: src.useQuadCircleFill === true,
+    useQuadCircleFill: src.useQuadCircleFill !== false,
     enableDynamicEntryTaper: src.enableDynamicEntryTaper === true,
     disableVisualFilters: src.disableVisualFilters === true
   };

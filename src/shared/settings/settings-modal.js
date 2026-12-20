@@ -233,6 +233,10 @@ function _syncModalControlsFromSettings(s) {
   if (delegatedInkEl) delegatedInkEl.checked = !!s.delegatedInk;
   const rawPtrEl = document.getElementById('rawPointerUpdateCheck');
   if (rawPtrEl) rawPtrEl.checked = !!s.useRawPointerUpdate;
+  const devOptsEl = document.getElementById('showDeveloperOptionsCheck');
+  const showDevOpts = s.showDeveloperOptions === true;
+  if (devOptsEl) devOptsEl.checked = showDevOpts;
+  _syncDeveloperOptionsVisibility(showDevOpts);
   const pipe = s.inkPipeline || DEFAULT_SETTINGS.inkPipeline || {};
   for (let i = 0; i < PIPE_CHECK_FIELDS.length; i++) {
     const [elId, key] = PIPE_CHECK_FIELDS[i];
@@ -367,6 +371,8 @@ export function confirmSettings() {
   const delegatedInk = delegatedInkEl ? !!delegatedInkEl.checked : !!s.delegatedInk;
   const rawPtrEl = document.getElementById('rawPointerUpdateCheck');
   const useRawPointerUpdate = rawPtrEl ? !!rawPtrEl.checked : !!s.useRawPointerUpdate;
+  const devOptsEl = document.getElementById('showDeveloperOptionsCheck');
+  const showDeveloperOptions = devOptsEl ? !!devOptsEl.checked : s.showDeveloperOptions === true;
   const inkPipeline  = _readInkPipelineFromModal(s.inkPipeline);
 
   const baseJitterStrength     = _getIntValue('baseJitterStrengthSlider', s.baseJitterStrength);
@@ -403,6 +409,7 @@ export function confirmSettings() {
     screenConstantWidth,
     delegatedInk,
     useRawPointerUpdate,
+    showDeveloperOptions,
     curveInterpolation,
     curveTension,
     baseJitterStrength,
@@ -430,6 +437,12 @@ function _getIntValue(id, fallback) {
   return Number.isFinite(n) ? n : fallback;
 }
 function _setText(id, v)  { const el = document.getElementById(id); if (el) el.innerText = v; }
+function _syncDeveloperOptionsVisibility(enabled) {
+  const show = Boolean(enabled);
+  document.querySelectorAll('#settingsModal [data-dev-option]').forEach((el) => {
+    el.classList.toggle('hidden', !show);
+  });
+}
 function _syncCurveTensionVisibility(mode) {
   const row = document.getElementById('curveTensionRow');
   if (row) row.classList.toggle('hidden', mode !== 'cardinal');
@@ -608,12 +621,19 @@ function _bindAll() {
       if (!enabled) clearDelegatedInkPresenter();
       const next = updateSettings({ delegatedInk: enabled }, { persist: false });
       const pipe = next.inkPipeline || DEFAULT_SETTINGS.inkPipeline || {};
-      _syncPredictionControlsState(pipe.enablePrediction !== false, enabled);
+      _syncPredictionControlsState(Boolean(pipe.enablePrediction), enabled);
     });
 
   document.getElementById('rawPointerUpdateCheck')
     ?.addEventListener('change', (e) => {
       updateSettings({ useRawPointerUpdate: !!e.target.checked }, { persist: false });
+    });
+
+  document.getElementById('showDeveloperOptionsCheck')
+    ?.addEventListener('change', (e) => {
+      const enabled = !!e.target.checked;
+      _syncDeveloperOptionsVisibility(enabled);
+      updateSettings({ showDeveloperOptions: enabled }, { persist: false });
     });
 
   PIPE_CHECK_FIELDS.forEach(([elId, key]) => {
