@@ -928,6 +928,7 @@ export function renderFullStroke(ctx, stroke, forceTargetDark, overrideColor = n
       caps: renderCaps,
       cumulativeOverlap: Boolean(stroke.cumulativeOverlap),
       ...(Number.isFinite(opts?.renderDpr) ? { renderDpr: opts.renderDpr } : {}),
+      ...(opts?.fastTransient ? { fastTransient: true } : {}),
       ...(hasValidClip ? { clipRect: normClip } : {}),
       ...curveOpts
     };

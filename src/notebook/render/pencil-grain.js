@@ -1,15 +1,20 @@
 /**
  * @module features/render/pencil-grain
  *
- * Motore di resa grafite / pastello su carta ruvida:
- *   - Tile di grana carta secca toroidale (seamless 192×192 scalata 0.5× in pagina)
- *     con micro-pori calibrati per restare ben leggibile anche a pressione leggera,
- *     aumentando la compattezza al crescere della pressione.
- *   - Profilo esterno micro-irregolare deterministico lungo la spina (senza particelle
- *     staccate né auto-intersezioni) combinato a 3 fasce concentriche zero-GC:
- *     1. Velo poroso esterno (1.10×) che ammorbidisce i bordi lungo la trama della carta;
- *     2. Corpo granuloso principale (0.94×) pieno e leggibile effetto pastello;
- *     3. Nucleo centrale (0.58×) per nitidezza a penna dritta, sfumato sul tilt per ombreggiare.
+ * Motore di resa grafite realistica stile Apple Pencil / Procreate:
+ *   - Mappa "paper tooth" isotropica ad alto contrasto (192×192 seamless toroidale,
+ *     senza righe diagonali né fondo pastello melmoso): a pressione leggera le valli
+ *     della carta restano completamente bianche (alpha = 0), mentre solo le creste
+ *     trattengono micro-granelli secchi di grafite; aumentando la pressione il deposito
+ *     scende progressivamente nelle valli lasciando comunque respirare micro-pori.
+ *   - Atlante 2×2 di timbri organici di punta grafite (4 varianti 64×64 per colore/tier,
+ *     LRU limitata + promozione asincrona a ImageBitmap): sostituisce i 13–60 fill()
+ *     concentrici precedenti con rapide stampe GPU (`drawImage`) lungo la spina
+ *     curva, con rotazione/jitter deterministici e allungamento ellittico guidato
+ *     dall'inclinazione reale dello stilo (tiltX/tiltY) per ombreggiare col fianco.
+ *   - Modulazione "world-locked" campionata O(1) da `_paperHeightField` alle coordinate
+ *     reali della pagina così anche i tratti sottili da scrittura conservano una grana
+ *     spezzata autentica senza scivolare sul foglio.
  */
 
 import {
@@ -21,7 +26,6 @@ import { state } from '../../shared/core/state.js';
 import { parseHexRgb } from './canvas-helpers.js';
 import { fastHypot } from '../../shared/core/helpers.js';
 import { computeTiltNorm } from '../tools/ink/pen-style.js';
-import { computeCumulativeOverlapPasses } from './overlap-passes.js';
 import {
   getPenCapabilities,
   resolveRelativePhysicalDensity
@@ -30,71 +34,75 @@ import { createCanvasSurface, releaseCanvasSurface } from './canvas-factory.js';
 
 const IS_BROWSER_MAIN = typeof window !== 'undefined' && typeof document !== 'undefined';
 const MAIN_SCRATCH_IDLE_MS = 15000;
+const IDLE_RESCHEDULE_THROTTLE_MS = 3000;
 
 export const GRAPHITE_TILE_SIZE = 192;
 export const GRAPHITE_DENSITY_TIERS = 4;
 const GRAPHITE_TILE_CACHE_MAX = 24;
-const GRAPHITE_SKIRT_OUTSET = 1.10;
-const GRAPHITE_BODY_INSET = 0.94;
-const GRAPHITE_CORE_INSET = 0.58;
-const GRAPHITE_HEART_INSET = 0.36;
 
-// Soglie progressive dry-media sulla stessa altezza carta (monotonicamente decrescenti):
-// a pressione leggera mantiene un velo pastello anche nelle valli (zero buchi vuoti lungo il tratto)
-// con forte contrasto di grana tra creste e avvallamenti, saturando progressivamente con la pressione.
+const STAMP_CELL_SIZE = 64;
+const STAMP_ATLAS_SIZE = STAMP_CELL_SIZE * 2; // 128×128 (4 varianti 2×2)
+const GRAPHITE_STAMP_CACHE_MAX = 16;
+
+// Soglie dry-media autentiche su altezza carta [0..1] (monotonicamente crescenti):
+// a pressione leggera le valli restano pure (valleyFloor = 0 → carta bianca!),
+// con transizioni più morbide tra tier e contrasto deciso tipo mina HB-4B su carta fredda.
 const GRAPHITE_TIER_CURVES = [
-  { cutLow: 0.32, span: 0.34, valleyFloor: 0.20, ceiling: 0.94 }, // Tier 0: sfiorato / leggero (grana pastello evidente ma continua)
-  { cutLow: 0.25, span: 0.35, valleyFloor: 0.34, ceiling: 0.97 }, // Tier 1: medio-leggero (grana equilibrata)
-  { cutLow: 0.18, span: 0.36, valleyFloor: 0.52, ceiling: 1.00 }, // Tier 2: medio-forte (riempimento pastello)
-  { cutLow: 0.10, span: 0.36, valleyFloor: 0.74, ceiling: 1.00 }  // Tier 3: forte / calcato (pastello intenso con micro-grana)
+  { cutLow: 0.50, span: 0.16, valleyFloor: 0.00, ceiling: 0.94 }, // Tier 0: sfiorato / HB leggero leggibile e granuloso
+  { cutLow: 0.41, span: 0.17, valleyFloor: 0.00, ceiling: 0.98 }, // Tier 1: medio-leggero / HB
+  { cutLow: 0.32, span: 0.18, valleyFloor: 0.00, ceiling: 1.00 }, // Tier 2: medio-forte / B-2B
+  { cutLow: 0.23, span: 0.19, valleyFloor: 0.00, ceiling: 1.00 }  // Tier 3: forte / 4B denso con pori bianchi visibili
 ];
 
+// Coefficienti pre-normalizzati per modulazione di alpha/densità per pressione e tilt
 const _pencilPtB = { x: 0, y: 0 };
 const _pencilSegCurve = { linear: false, m1x: 0, m1y: 0, m2x: 0, m2y: 0 };
+
 const _graphiteTileCache = new Map();
+const _graphiteStampCache = new Map();
 let _graphitePatternCache = new WeakMap();
+let _liveDabState = new WeakMap();
 let _paperHeightField = null;
 let _pencilGrainIdleTimer = null;
+let _lastIdleScheduleMs = 0;
 
 function _clearPencilGrainIdleTimer() {
   if (_pencilGrainIdleTimer !== null) {
     clearTimeout(_pencilGrainIdleTimer);
     _pencilGrainIdleTimer = null;
   }
+  _lastIdleScheduleMs = 0;
 }
 
 function _schedulePencilGrainIdleRelease() {
   if (!IS_BROWSER_MAIN) return;
-  _clearPencilGrainIdleTimer();
+  const now = typeof performance !== 'undefined' && typeof performance.now === 'function'
+    ? performance.now()
+    : Date.now();
+  if (_pencilGrainIdleTimer !== null && (now - _lastIdleScheduleMs) < IDLE_RESCHEDULE_THROTTLE_MS) {
+    return;
+  }
+  if (_pencilGrainIdleTimer !== null) {
+    clearTimeout(_pencilGrainIdleTimer);
+  }
+  _lastIdleScheduleMs = now;
   _pencilGrainIdleTimer = setTimeout(() => {
     _pencilGrainIdleTimer = null;
+    _lastIdleScheduleMs = 0;
     releasePencilGrainCaches();
   }, MAIN_SCRATCH_IDLE_MS);
 }
 
-// Buffer SoA riutilizzabili per eliminare allocazioni JS per ogni segmento/tratto Matita
-let _pSpineCap = 512;
+// Buffer SoA leggeri per la spina curva (nessun contorno/miter/loop-collapse pesante)
+let _pSpineCap = 256;
 let _pSpineX = new Float32Array(_pSpineCap);
 let _pSpineY = new Float32Array(_pSpineCap);
 let _pSpineW = new Float32Array(_pSpineCap);
 let _pSpineP = new Float32Array(_pSpineCap);
 let _pSpineT = new Float32Array(_pSpineCap);
+let _pSpineTX = new Float32Array(_pSpineCap);
+let _pSpineTY = new Float32Array(_pSpineCap);
 let _pSpineLen = 0;
-
-let _pContourCap = 512;
-let _pLeftX = new Float32Array(_pContourCap);
-let _pLeftY = new Float32Array(_pContourCap);
-let _pRightX = new Float32Array(_pContourCap);
-let _pRightY = new Float32Array(_pContourCap);
-let _pBaseNX = new Float32Array(_pContourCap);
-let _pBaseNY = new Float32Array(_pContourCap);
-let _pBaseHwL = new Float32Array(_pContourCap);
-let _pBaseHwR = new Float32Array(_pContourCap);
-let _pContourLen = 0;
-let _pContourPhysFloor = 1.0;
-let _pContourMaxBaseHw = 0;
-let _pContourDisableVisualFilters = false;
-let _pActiveInsetScale = NaN;
 
 function _ensurePSpineCap(needed) {
   if (needed <= _pSpineCap) return;
@@ -105,22 +113,28 @@ function _ensurePSpineCap(needed) {
   const nw = new Float32Array(nextCap);
   const np = new Float32Array(nextCap);
   const nt = new Float32Array(nextCap);
+  const ntx = new Float32Array(nextCap);
+  const nty = new Float32Array(nextCap);
   if (_pSpineLen > 0) {
     nx.set(_pSpineX.subarray(0, _pSpineLen));
     ny.set(_pSpineY.subarray(0, _pSpineLen));
     nw.set(_pSpineW.subarray(0, _pSpineLen));
     np.set(_pSpineP.subarray(0, _pSpineLen));
     nt.set(_pSpineT.subarray(0, _pSpineLen));
+    ntx.set(_pSpineTX.subarray(0, _pSpineLen));
+    nty.set(_pSpineTY.subarray(0, _pSpineLen));
   }
   _pSpineX = nx;
   _pSpineY = ny;
   _pSpineW = nw;
   _pSpineP = np;
   _pSpineT = nt;
+  _pSpineTX = ntx;
+  _pSpineTY = nty;
   _pSpineCap = nextCap;
 }
 
-function _pushPSpine(x, y, w, p, t, minDistSq = 0) {
+function _pushPSpine(x, y, w, p, t, tx = 0, ty = 0, minDistSq = 0) {
   if (minDistSq > 0 && _pSpineLen > 0) {
     const dx = x - _pSpineX[_pSpineLen - 1];
     const dy = y - _pSpineY[_pSpineLen - 1];
@@ -133,95 +147,46 @@ function _pushPSpine(x, y, w, p, t, minDistSq = 0) {
   _pSpineW[idx] = w;
   _pSpineP[idx] = p;
   _pSpineT[idx] = t;
+  _pSpineTX[idx] = tx;
+  _pSpineTY[idx] = ty;
 }
 
-function _sanitizePSpineMicroBacktracks(m, maxNeedlePx = 1.55) {
-  let currLen = m;
-  for (let pass = 0; pass < 4; pass++) {
-    if (currLen < 3) break;
-    let writeIdx = 1;
-    let removed = 0;
-    for (let i = 1; i < currLen - 1; i++) {
-      const ax = _pSpineX[writeIdx - 1];
-      const ay = _pSpineY[writeIdx - 1];
-      const bx = _pSpineX[i];
-      const by = _pSpineY[i];
-      const cx = _pSpineX[i + 1];
-      const cy = _pSpineY[i + 1];
-      const abx = bx - ax;
-      const aby = by - ay;
-      const bcx = cx - bx;
-      const bcy = cy - by;
-      const abLen = fastHypot(abx, aby);
-      const bcLen = fastHypot(bcx, bcy);
-      const minLeg = abLen < bcLen ? abLen : bcLen;
-      const maxLeg = abLen > bcLen ? abLen : bcLen;
-      const dotProd = abx * bcx + aby * bcy;
-      if (abLen <= maxNeedlePx && bcLen <= maxNeedlePx) {
-        if (abLen < 1e-4 || bcLen < 1e-4 || dotProd < -0.35 * abLen * bcLen) {
-          removed++;
-          continue;
-        }
-      } else if (minLeg <= maxNeedlePx && maxLeg <= maxNeedlePx * 3.4) {
-        if (minLeg < 1e-4 || dotProd < -0.45 * abLen * bcLen) {
-          removed++;
-          continue;
-        }
-      }
-      if (i + 2 < currLen && abLen <= maxNeedlePx * 1.4 && bcLen <= maxNeedlePx * 1.4) {
-        const dx = _pSpineX[i + 2];
-        const dy = _pSpineY[i + 2];
-        const cdx = dx - cx;
-        const cdy = dy - cy;
-        const cdLen = fastHypot(cdx, cdy);
-        if (cdLen <= maxNeedlePx * 1.8 && abLen > 1e-4 && bcLen > 1e-4 && cdLen > 1e-4) {
-          const dot2 = bcx * cdx + bcy * cdy;
-          if (dotProd < 0.20 * abLen * bcLen && dot2 < 0.20 * bcLen * cdLen) {
-            const netLen = fastHypot(dx - ax, dy - ay);
-            if (netLen < (abLen + bcLen + cdLen) * 0.55) {
-              removed += 2;
-              i++;
-              continue;
-            }
-          }
-        }
-      }
-      if (writeIdx !== i) {
-        _pSpineX[writeIdx] = bx;
-        _pSpineY[writeIdx] = by;
-        _pSpineW[writeIdx] = _pSpineW[i];
-        _pSpineP[writeIdx] = _pSpineP[i];
-        _pSpineT[writeIdx] = _pSpineT[i];
-      }
-      writeIdx++;
-    }
-    const endIdx = currLen - 1;
-    if (writeIdx !== endIdx) {
-      _pSpineX[writeIdx] = _pSpineX[endIdx];
-      _pSpineY[writeIdx] = _pSpineY[endIdx];
-      _pSpineW[writeIdx] = _pSpineW[endIdx];
-      _pSpineP[writeIdx] = _pSpineP[endIdx];
-      _pSpineT[writeIdx] = _pSpineT[endIdx];
-    }
-    currLen = writeIdx + 1;
-    if (removed === 0) break;
+const BASE_P_SPINE_CAP = 256;
+const MAX_RETAINED_P_SPINE_CAP = 4096;
+
+function _trimPencilScratchIfOversized() {
+  if (_pSpineCap > MAX_RETAINED_P_SPINE_CAP) {
+    _pSpineCap = BASE_P_SPINE_CAP;
+    _pSpineX = new Float32Array(BASE_P_SPINE_CAP);
+    _pSpineY = new Float32Array(BASE_P_SPINE_CAP);
+    _pSpineW = new Float32Array(BASE_P_SPINE_CAP);
+    _pSpineP = new Float32Array(BASE_P_SPINE_CAP);
+    _pSpineT = new Float32Array(BASE_P_SPINE_CAP);
+    _pSpineTX = new Float32Array(BASE_P_SPINE_CAP);
+    _pSpineTY = new Float32Array(BASE_P_SPINE_CAP);
+    _pSpineLen = 0;
   }
-  return currLen;
 }
 
-function _ensurePContourCap(m) {
-  if (m <= _pContourCap) return;
-  let nextCap = _pContourCap * 2;
-  while (nextCap < m) nextCap *= 2;
-  _pLeftX = new Float32Array(nextCap);
-  _pLeftY = new Float32Array(nextCap);
-  _pRightX = new Float32Array(nextCap);
-  _pRightY = new Float32Array(nextCap);
-  _pBaseNX = new Float32Array(nextCap);
-  _pBaseNY = new Float32Array(nextCap);
-  _pBaseHwL = new Float32Array(nextCap);
-  _pBaseHwR = new Float32Array(nextCap);
-  _pContourCap = nextCap;
+function _releaseCacheMap(map) {
+  for (const entry of map.values()) {
+    if (!entry) continue;
+    if (entry.bitmap) releaseCanvasSurface(entry.bitmap);
+    if (entry.canvas) releaseCanvasSurface(entry.canvas);
+    entry.bitmap = null;
+    entry.canvas = null;
+  }
+  map.clear();
+}
+
+export function releasePencilGrainCaches() {
+  _clearPencilGrainIdleTimer();
+  _releaseCacheMap(_graphiteTileCache);
+  _releaseCacheMap(_graphiteStampCache);
+  _graphitePatternCache = new WeakMap();
+  _liveDabState = new WeakMap();
+  _paperHeightField = null;
+  _trimPencilScratchIfOversized();
 }
 
 export function computeStrokeSeed(stroke) {
@@ -239,48 +204,11 @@ export function resolvePencilGrainTier(pressure) {
   return 3;
 }
 
-const BASE_P_SPINE_CAP = 512;
-const MAX_RETAINED_P_SPINE_CAP = 4096;
-const BASE_P_CONTOUR_CAP = 512;
-const MAX_RETAINED_P_CONTOUR_CAP = 4096;
-
-function _trimPencilScratchIfOversized() {
-  if (_pSpineCap > MAX_RETAINED_P_SPINE_CAP) {
-    _pSpineCap = BASE_P_SPINE_CAP;
-    _pSpineX = new Float32Array(BASE_P_SPINE_CAP);
-    _pSpineY = new Float32Array(BASE_P_SPINE_CAP);
-    _pSpineW = new Float32Array(BASE_P_SPINE_CAP);
-    _pSpineP = new Float32Array(BASE_P_SPINE_CAP);
-    _pSpineT = new Float32Array(BASE_P_SPINE_CAP);
-    _pSpineLen = 0;
-  }
-  if (_pContourCap > MAX_RETAINED_P_CONTOUR_CAP) {
-    _pContourCap = BASE_P_CONTOUR_CAP;
-    _pLeftX = new Float32Array(BASE_P_CONTOUR_CAP);
-    _pLeftY = new Float32Array(BASE_P_CONTOUR_CAP);
-    _pRightX = new Float32Array(BASE_P_CONTOUR_CAP);
-    _pRightY = new Float32Array(BASE_P_CONTOUR_CAP);
-    _pBaseNX = new Float32Array(BASE_P_CONTOUR_CAP);
-    _pBaseNY = new Float32Array(BASE_P_CONTOUR_CAP);
-    _pBaseHwL = new Float32Array(BASE_P_CONTOUR_CAP);
-    _pBaseHwR = new Float32Array(BASE_P_CONTOUR_CAP);
-    _pContourLen = 0;
-  }
-}
-
-export function releasePencilGrainCaches() {
-  _clearPencilGrainIdleTimer();
-  for (const entry of _graphiteTileCache.values()) {
-    if (!entry) continue;
-    if (entry.bitmap) releaseCanvasSurface(entry.bitmap);
-    if (entry.canvas) releaseCanvasSurface(entry.canvas);
-    entry.bitmap = null;
-    entry.canvas = null;
-  }
-  _graphiteTileCache.clear();
-  _graphitePatternCache = new WeakMap();
-  _paperHeightField = null;
-  _trimPencilScratchIfOversized();
+function _fastHashUint(n) {
+  let h = n >>> 0;
+  h = ((h ^ (h >>> 15)) * 0x2c1b3c6d) >>> 0;
+  h = ((h ^ (h >>> 12)) * 0x297a2d39) >>> 0;
+  return (h ^ (h >>> 15)) >>> 0;
 }
 
 function _periodicHash(ix, iy, gridN, seed) {
@@ -293,7 +221,7 @@ function _periodicHash(ix, iy, gridN, seed) {
 }
 
 function _periodicValueNoise(x, y, size, cellPx, seed) {
-  const gridN = (size / cellPx) | 0;
+  const gridN = Math.max(1, (size / cellPx) | 0);
   const fx = x / cellPx;
   const fy = y / cellPx;
   const ix0 = Math.floor(fx);
@@ -311,30 +239,94 @@ function _periodicValueNoise(x, y, size, cellPx, seed) {
   return nx0 + (nx1 - nx0) * uy;
 }
 
+/**
+ * Genera la mappa altezze carta "cold-press" isotropica (zero hatch diagonale):
+ * combina grana fine tattile, micro-agglomerati di fibra, grana per-pixel secca
+ * e leggera ondulazione organica macro, poi la stiracchia sull'intero range [0..1].
+ */
 function _getPaperHeightField() {
   if (_paperHeightField) return _paperHeightField;
   const size = GRAPHITE_TILE_SIZE;
-  const field = new Float32Array(size * size);
-  const twoPiOverSize = (Math.PI * 2) / size;
+  const total = size * size;
+  const raw = new Float32Array(total);
+  let minV = 10;
+  let maxV = -10;
 
   for (let y = 0; y < size; y++) {
     for (let x = 0; x < size; x++) {
-      // Grana carta pastello toroidale (100% seamless su 192×192, scalata 0.32× in pagina)
-      const macro = _periodicValueNoise(x, y, size, 12, 0x243F6A88);
-      const tooth = _periodicValueNoise(x, y, size, 4, 0x85A308D3);
-      const fiber = _periodicValueNoise(x, y, size, 2, 0x13198A2E);
-      const grit  = _periodicHash(x, y, size, 0x5BF03635);
-      const weave = 0.5
-        + 0.25 * Math.sin(twoPiOverSize * (32 * x + 16 * y))
-        + 0.25 * Math.cos(twoPiOverSize * (16 * x - 32 * y));
-
-      field[y * size + x] = macro * 0.12 + tooth * 0.44 + fiber * 0.30 + grit * 0.08 + weave * 0.06;
+      const macro = _periodicValueNoise(x, y, size, 16, 0x243F6A88);
+      const fiber = _periodicValueNoise(x, y, size, 6, 0x13198A2E);
+      const tooth = _periodicValueNoise(x, y, size, 3, 0x85A308D3);
+      const micro = _periodicValueNoise(x, y, size, 2, 0x7F4A7C15);
+      const grit = _periodicHash(x, y, size, 0x5BF03635);
+      // Picco netto di carta fredda senza onde sinusoidali regolari
+      const v = macro * 0.14 + fiber * 0.24 + tooth * 0.26 + micro * 0.18 + grit * 0.18;
+      raw[y * size + x] = v;
+      if (v < minV) minV = v;
+      if (v > maxV) maxV = v;
     }
   }
-  _paperHeightField = field;
-  return field;
+
+  const invSpan = maxV > minV ? 1 / (maxV - minV) : 1;
+  for (let i = 0; i < total; i++) {
+    let t = (raw[i] - minV) * invSpan;
+    if (t < 0) t = 0;
+    else if (t > 1) t = 1;
+    // Contrasto leggermente più netto tra creste e valli
+    raw[i] = t;
+  }
+
+  _paperHeightField = raw;
+  return raw;
 }
 
+/**
+ * Campionamento O(1) del dente della carta in coordinate pagina ("world-locked").
+ * Restituisce un valore [0..1] deterministico per lo stesso punto del foglio.
+ */
+function _samplePaperToothAt(x, y) {
+  const field = _paperHeightField || _getPaperHeightField();
+  const size = GRAPHITE_TILE_SIZE;
+  // Frequenza ~1.8 px di passo carta: grana nitida e naturale su A4 e zoom
+  const ix = ((Math.floor(x * 1.8) % size) + size) % size;
+  const iy = ((Math.floor(y * 1.8) % size) + size) % size;
+  return field[iy * size + ix];
+}
+
+function _evictLruIfFull(map, maxEntries) {
+  if (map.size < maxEntries) return;
+  const oldest = map.keys().next().value;
+  const evicted = map.get(oldest);
+  map.delete(oldest);
+  if (evicted) {
+    if (evicted.bitmap) releaseCanvasSurface(evicted.bitmap);
+    if (evicted.canvas) releaseCanvasSurface(evicted.canvas);
+    evicted.bitmap = null;
+    evicted.canvas = null;
+  }
+}
+
+function _promoteCanvasToBitmap(map, key, entry) {
+  if (typeof createImageBitmap !== 'function' || !entry?.canvas) return;
+  try {
+    createImageBitmap(entry.canvas).then((bmp) => {
+      if (map.get(key) === entry && bmp) {
+        entry.bitmap = bmp;
+        if (entry.canvas) {
+          releaseCanvasSurface(entry.canvas);
+          entry.canvas = null;
+        }
+      } else if (bmp && typeof bmp.close === 'function') {
+        try { bmp.close(); } catch {}
+      }
+    }).catch(() => {});
+  } catch {}
+}
+
+/**
+ * Tile seamless 192×192 di grana grafite dry-media (mantenuta in cache LRU max 24
+ * per prewarm, fallback senza `drawImage` e test di densità per tier).
+ */
 function _getGraphiteTileEntry(hexColor, tier = 1) {
   const safeTier = tier < 0 ? 0 : (tier >= GRAPHITE_DENSITY_TIERS ? GRAPHITE_DENSITY_TIERS - 1 : (tier | 0));
   const colorKey = (hexColor || '#000000').toLowerCase();
@@ -382,38 +374,127 @@ function _getGraphiteTileEntry(hexColor, tier = 1) {
   }
   gctx.putImageData(img, 0, 0);
 
-  if (_graphiteTileCache.size >= GRAPHITE_TILE_CACHE_MAX) {
-    const oldest = _graphiteTileCache.keys().next().value;
-    const evicted = _graphiteTileCache.get(oldest);
-    _graphiteTileCache.delete(oldest);
-    if (evicted) {
-      if (evicted.bitmap) releaseCanvasSurface(evicted.bitmap);
-      if (evicted.canvas) releaseCanvasSurface(evicted.canvas);
-      evicted.bitmap = null;
-      evicted.canvas = null;
+  _evictLruIfFull(_graphiteTileCache, GRAPHITE_TILE_CACHE_MAX);
+  const entry = { canvas, bitmap: null };
+  _graphiteTileCache.set(key, entry);
+  _promoteCanvasToBitmap(_graphiteTileCache, key, entry);
+  _schedulePencilGrainIdleRelease();
+  return entry;
+}
+
+/**
+ * Atlante 2×2 (128×128) di 4 timbri di punta grafite distinti (64×64 ciascuno).
+ * Ogni timbro combina:
+ *  - sagoma radiale organica con bordo frastagliato (nessun contorno liscio vettoriale);
+ *  - granelli secchi della stessa mappa carta (valli = alpha 0 → effetto Apple Pencil);
+ *  - 4 fasi diverse così lo stamping continuo non presenta mai periodicità visibile.
+ */
+function _getGraphiteStampAtlasEntry(hexColor, tier = 1) {
+  const safeTier = tier < 0 ? 0 : (tier >= GRAPHITE_DENSITY_TIERS ? GRAPHITE_DENSITY_TIERS - 1 : (tier | 0));
+  const colorKey = (hexColor || '#000000').toLowerCase();
+  const key = `${colorKey}|${safeTier}`;
+  const cached = _graphiteStampCache.get(key);
+  if (cached) {
+    _graphiteStampCache.delete(key);
+    _graphiteStampCache.set(key, cached);
+    _schedulePencilGrainIdleRelease();
+    return cached;
+  }
+
+  const atlas = createCanvasSurface(STAMP_ATLAS_SIZE, STAMP_ATLAS_SIZE);
+  if (!atlas) return null;
+  const sctx = atlas.getContext('2d');
+  if (!sctx) {
+    releaseCanvasSurface(atlas);
+    return null;
+  }
+
+  const rgb = parseHexRgb(colorKey) || { r: 15, g: 23, b: 42 };
+  const field = _getPaperHeightField();
+  const fieldSize = GRAPHITE_TILE_SIZE;
+  const curve = GRAPHITE_TIER_CURVES[safeTier];
+  const cutLow = curve.cutLow;
+  const invSpan = 1 / curve.span;
+  const ceiling = curve.ceiling;
+
+  const img = sctx.createImageData(STAMP_ATLAS_SIZE, STAMP_ATLAS_SIZE);
+  const data = img.data;
+  const half = STAMP_CELL_SIZE * 0.5;
+  const invHalf = 1 / half;
+
+  // Offset diversi nel field toroidale per le 4 varianti
+  const offsetsX = [0, 59, 121, 33];
+  const offsetsY = [0, 97, 43, 139];
+
+  for (let v = 0; v < 4; v++) {
+    const cellX = (v & 1) * STAMP_CELL_SIZE;
+    const cellY = ((v >> 1) & 1) * STAMP_CELL_SIZE;
+    const ox = offsetsX[v];
+    const oy = offsetsY[v];
+    const vSeed = _fastHashUint(0x9E3779B9 * (v + 1) + safeTier * 17);
+
+    for (let ly = 0; ly < STAMP_CELL_SIZE; ly++) {
+      const ny = (ly + 0.5 - half) * invHalf;
+      const ay = cellY + ly;
+      // Grana leggermente più grossa (cellule da 2px nel timbro 64×64) così i granelli
+      // restano nitidi e tattili anche quando il timbro è ridotto a 6–14 px su schermo!
+      const fy = (oy + ((ly >> 1) * 3)) % fieldSize;
+      const rowOff = fy * fieldSize;
+
+      for (let lx = 0; lx < STAMP_CELL_SIZE; lx++) {
+        const nx = (lx + 0.5 - half) * invHalf;
+        const rSq = nx * nx + ny * ny;
+        if (rSq >= 1.0) continue;
+
+        const r = Math.sqrt(rSq);
+        // Leggera asimmetria organica del bordo per evitare cerchi perfetti
+        const angNoise = _periodicHash(
+          Math.floor((nx + 1) * 5) + v * 3,
+          Math.floor((ny + 1) * 5) + v * 7,
+          16,
+          vSeed
+        );
+        const effR = r + (angNoise - 0.5) * 0.20;
+        if (effR >= 0.98) continue;
+
+        // Nucleo più deciso per evitare l'effetto "aerografo" sfocato
+        let radial = 1 - Math.max(0, effR - 0.36) / 0.62;
+        if (radial <= 0) continue;
+        if (radial > 1) radial = 1;
+        radial = radial * radial * (3 - 2 * radial);
+
+        // Campiona la mappa carta a passo nitido (cluster visibili dopo downscaling)
+        const fx = (ox + ((lx >> 1) * 3)) % fieldSize;
+        const tooth = field[rowOff + fx];
+
+        // Soglia dry-media più netta: picchi ben definiti e valli pulite = vera grafite
+        const localCut = cutLow + (1 - radial) * 0.30;
+        let t = (tooth - localCut) * invSpan;
+        if (t <= 0) continue;
+        if (t > 1) t = 1;
+        const grain = t * (2 - t); // salita rapida → granelli croccanti, non nebbia morbida
+
+        // Micro-scaglie extra che restano distinte sui bordi e nel corpo
+        const fleck = _periodicHash(lx >> 1, ly >> 1, STAMP_CELL_SIZE >> 1, vSeed ^ 0x517cc1b7);
+        const dryAlpha = grain * ceiling * (0.50 + 0.50 * radial) * (fleck > 0.14 ? 1.0 : 0.22);
+        const aByte = Math.round(Math.min(1, dryAlpha) * 255);
+        if (aByte <= 4) continue;
+
+        const idx = (ay * STAMP_ATLAS_SIZE + cellX + lx) * 4;
+        data[idx] = rgb.r;
+        data[idx + 1] = rgb.g;
+        data[idx + 2] = rgb.b;
+        data[idx + 3] = aByte;
+      }
     }
   }
 
-  const entry = { canvas, bitmap: null };
-  _graphiteTileCache.set(key, entry);
+  sctx.putImageData(img, 0, 0);
 
-  // Promuove in modo asincrono a ImageBitmap GPU-friendly per i pattern futuri
-  if (typeof createImageBitmap === 'function') {
-    try {
-      createImageBitmap(canvas).then((bmp) => {
-        if (_graphiteTileCache.get(key) === entry && bmp) {
-          entry.bitmap = bmp;
-          if (entry.canvas) {
-            releaseCanvasSurface(entry.canvas);
-            entry.canvas = null;
-          }
-        } else if (bmp && typeof bmp.close === 'function') {
-          try { bmp.close(); } catch {}
-        }
-      }).catch(() => {});
-    } catch {}
-  }
-
+  _evictLruIfFull(_graphiteStampCache, GRAPHITE_STAMP_CACHE_MAX);
+  const entry = { canvas: atlas, bitmap: null };
+  _graphiteStampCache.set(key, entry);
+  _promoteCanvasToBitmap(_graphiteStampCache, key, entry);
   _schedulePencilGrainIdleRelease();
   return entry;
 }
@@ -422,7 +503,8 @@ export function prewarmPencilGrainCache(hexColor = null) {
   if (typeof document === 'undefined') return false;
   const color = hexColor || state.currentColor || '#000000';
   _getPaperHeightField();
-  return Boolean(_getGraphiteTileEntry(color, 1));
+  _getGraphiteTileEntry(color, 1);
+  return Boolean(_getGraphiteStampAtlasEntry(color, 1));
 }
 
 function _graphitePatternFor(ctx, resolvedColor, tier = 1) {
@@ -446,7 +528,7 @@ function _graphitePatternFor(ctx, resolvedColor, tier = 1) {
     if (pattern) {
       const MatrixCtor = typeof globalThis !== 'undefined' ? globalThis.DOMMatrix : null;
       if (typeof pattern.setTransform === 'function' && typeof MatrixCtor === 'function') {
-        pattern.setTransform(new MatrixCtor().scale(0.38, 0.38));
+        pattern.setTransform(new MatrixCtor().scale(0.45, 0.45));
       }
       if (!perCtx) {
         perCtx = new Map();
@@ -464,860 +546,97 @@ function _graphitePatternFor(ctx, resolvedColor, tier = 1) {
   }
 }
 
+/**
+ * Calcola le opacità di riferimento per la resa grafite in funzione di pressione e inclinazione.
+ * Valori dry-media realistici: tratti leggeri eterei/granulosi, pressione forte ricca e vellutata.
+ */
 export function computePencilLayerAlphas(pressure, tilt = 0, hasPattern = true) {
   const rawP = Number.isFinite(pressure) ? pressure : 0.5;
   const p = rawP < 0 ? 0 : (rawP > 1 ? 1 : rawP);
   const rawT = Number.isFinite(tilt) ? tilt : 0;
   const t = rawT < 0 ? 0 : (rawT > 1 ? 1 : rawT);
 
-  const tone = Math.pow(p, 0.72);
-  const skirt = hasPattern ? (0.25 + tone * 0.19) : (0.14 + tone * 0.24);
-  const outer = hasPattern ? (0.54 + tone * 0.40) : (0.38 + tone * 0.56);
-
-  const tiltFade = Math.max(0, 1 - t * 1.25);
-  const coreTone = Math.pow(p, 0.68);
-  const core = (hasPattern ? (0.36 + coreTone * 0.48) : (0.24 + coreTone * 0.52)) * tiltFade;
-
-  const heartPressure = p > 0.72 ? (p - 0.72) / 0.28 : 0;
-  const heartTilt = t < 0.45 ? (1 - t / 0.45) : 0;
-  const heart = hasPattern ? (heartPressure * heartTilt * 0.18) : 0;
-
-  return { skirt, outer, core, heart };
-}
-
-function _paperEdgeTooth(x, y, phase) {
-  const s1 = Math.sin(x * 1.55 + y * 0.92 + phase);
-  const s2 = Math.cos(x * 2.90 - y * 2.25 + phase * 1.6);
-  const s3 = Math.sin(x * 4.45 + y * 3.70 - phase * 0.8);
-  return s1 * 0.44 + s2 * 0.34 + s3 * 0.22;
-}
-
-function _collapseLocalPContourLoops(
-  xs,
-  ys,
-  m,
-  maxLoopSpan,
-  maxMinorSpan = maxLoopSpan,
-  maxMajorSpan = maxLoopSpan,
-  maxLoopArc = Infinity
-) {
-  if (m < 4) return;
-  for (let pass = 0; pass < 4; pass++) {
-    let collapsed = 0;
-    for (let k = 2; k < m; k++) {
-      const px = xs[k];
-      const py = ys[k];
-      let guard = 0;
-      let didCollapse = true;
-      while (didCollapse && guard < 12) {
-        didCollapse = false;
-        guard++;
-        const cx = xs[k - 1];
-        const cy = ys[k - 1];
-        const cdx = px - cx;
-        const cdy = py - cy;
-        if (cdx * cdx + cdy * cdy < 1e-6) break;
-
-        const minJ = Math.max(0, k - 240);
-        const minSegX = cx < px ? cx : px;
-        const maxSegX = cx > px ? cx : px;
-        const minSegY = cy < py ? cy : py;
-        const maxSegY = cy > py ? cy : py;
-
-        let incMinX = cx, incMaxX = cx, incMinY = cy, incMaxY = cy;
-        let incArc = 0;
-        let prevArcX = cx;
-        let prevArcY = cy;
-        for (let j = k - 3; j >= minJ; j--) {
-          const bx = xs[j + 1];
-          const by = ys[j + 1];
-          incArc += fastHypot(prevArcX - bx, prevArcY - by);
-          prevArcX = bx;
-          prevArcY = by;
-          if (incArc > maxLoopArc) break;
-
-          if (bx < incMinX) incMinX = bx;
-          if (bx > incMaxX) incMaxX = bx;
-          if (by < incMinY) incMinY = by;
-          if (by > incMaxY) incMaxY = by;
-          const incW = incMaxX - incMinX;
-          const incH = incMaxY - incMinY;
-          if (incW > maxMajorSpan || incH > maxMajorSpan || (incW > maxLoopSpan && incH > maxLoopSpan)) break;
-
-          const ax = xs[j];
-          const ay = ys[j];
-          if ((ax > bx ? ax : bx) < minSegX || (ax < bx ? ax : bx) > maxSegX) continue;
-          if ((ay > by ? ay : by) < minSegY || (ay < by ? ay : by) > maxSegY) continue;
-
-          const abx = bx - ax;
-          const aby = by - ay;
-          const denom = abx * cdy - aby * cdx;
-          if (Math.abs(denom) <= 1e-9) continue;
-
-          const acx = cx - ax;
-          const acy = cy - ay;
-          const u = (acx * cdy - acy * cdx) / denom;
-          const v = (acx * aby - acy * abx) / denom;
-          if (u < 0 || u > 1 || v < 0 || v > 1) continue;
-          if (u > 0.9999 && v < 0.0001) continue;
-
-          const ix = ax + u * abx;
-          const iy = ay + u * aby;
-          const loopArc = incArc + fastHypot(bx - ix, by - iy) + fastHypot(ix - cx, iy - cy);
-          if (loopArc > maxLoopArc) continue;
-
-          const bW = (incMaxX > ix ? incMaxX : ix) - (incMinX < ix ? incMinX : ix);
-          const bH = (incMaxY > iy ? incMaxY : iy) - (incMinY < iy ? incMinY : iy);
-          const minDim = bW < bH ? bW : bH;
-          const maxDim = bW > bH ? bW : bH;
-          if (maxDim <= maxLoopSpan || (minDim <= maxMinorSpan && maxDim <= maxMajorSpan)) {
-            let changed = false;
-            for (let p = j + 1; p < k; p++) {
-              if (Math.abs(xs[p] - ix) > 1e-4 || Math.abs(ys[p] - iy) > 1e-4) {
-                changed = true;
-              }
-              xs[p] = ix;
-              ys[p] = iy;
-            }
-            if (!changed) continue;
-            collapsed++;
-            didCollapse = true;
-            break;
-          }
-        }
-      }
-    }
-    if (collapsed === 0) break;
+  const pCurve = Math.pow(p, 0.85);
+  const tiltShade = 1 - t * 0.46; // lato della mina = densità distribuita su area maggiore
+  if (!hasPattern) {
+    return {
+      skirt: (0.06 + 0.14 * pCurve) * tiltShade,
+      outer: (0.14 + 0.46 * pCurve) * tiltShade,
+      core: (0.08 + 0.42 * pCurve) * (1 - t * 0.68),
+      heart: Math.max(0, (p - 0.58) / 0.42) * 0.28 * (1 - t * 0.85)
+    };
   }
-}
-
-function _computePContour(m, minWidthFloor = 0.8, joinDirX = 0, joinDirY = 0, outerScale = GRAPHITE_SKIRT_OUTSET, contourCfg = null) {
-  _ensurePContourCap(m);
-  const disableVisualFilters = Boolean(contourCfg && contourCfg.disableVisualFilters);
-  const relPhys = (contourCfg && Number.isFinite(contourCfg.relPhys) && contourCfg.relPhys > 0) ? contourCfg.relPhys : 1.0;
-  const cs = (contourCfg && Number.isFinite(contourCfg.cs) && contourCfg.cs > 0) ? contourCfg.cs : 1.0;
-  const physFloor = relPhys / (cs > 1.0 ? cs : 1.0);
-  let lastNx = 0, lastNy = 1;
-  let maxBaseHw = 0;
-  const hasJoinDir = fastHypot(joinDirX, joinDirY) > 0.01;
-  const minTangentSq = 4.0 * physFloor * physFloor;
-  for (let i = 0; i < m; i++) {
-    let tx, ty;
-    if (i === 0 && hasJoinDir) {
-      tx = joinDirX;
-      ty = joinDirY;
-    } else {
-      const iPrev = i > 0 ? i - 1 : 0;
-      const iNext = i < m - 1 ? i + 1 : m - 1;
-      tx = _pSpineX[iNext] - _pSpineX[iPrev];
-      ty = _pSpineY[iNext] - _pSpineY[iPrev];
-      if (!disableVisualFilters && tx * tx + ty * ty < minTangentSq && m > 3) {
-        const iPrev2 = i > 1 ? i - 2 : 0;
-        const iNext2 = i < m - 2 ? i + 2 : m - 1;
-        const tx2 = _pSpineX[iNext2] - _pSpineX[iPrev2];
-        const ty2 = _pSpineY[iNext2] - _pSpineY[iPrev2];
-        const len1Sq = tx * tx + ty * ty;
-        const len2Sq = tx2 * tx2 + ty2 * ty2;
-        if (len2Sq > len1Sq && (len1Sq < 1e-6 || (tx * tx2 + ty * ty2) > 0.25 * Math.sqrt(len1Sq * len2Sq))) {
-          tx = tx2;
-          ty = ty2;
-        }
-      }
-    }
-    const tLen = fastHypot(tx, ty);
-    let nx = lastNx, ny = lastNy;
-    if (tLen > 0.01) {
-      nx = -ty / tLen;
-      ny = tx / tLen;
-      lastNx = nx;
-      lastNy = ny;
-    }
-    const sx = _pSpineX[i];
-    const sy = _pSpineY[i];
-    const baseHw = Math.max(_pSpineW[i], minWidthFloor) * 0.5;
-    if (baseHw > maxBaseHw) maxBaseHw = baseHw;
-
-    // Micro-irregolarità organica asimmetrica sui due bordi (deterministica su (sx, sy)):
-    // memorizzata in forma unitaria per poter collassare gli auto-incroci alla scala esatta di ogni fascia.
-    const toothAmp = disableVisualFilters ? 0 : Math.min(0.14, 0.08 + Math.min(0.06, _pSpineT[i] * 0.06));
-    const baseHwL = baseHw * (1 + _paperEdgeTooth(sx, sy, 0.7) * toothAmp);
-    const baseHwR = baseHw * (1 + _paperEdgeTooth(sx, sy, 4.1) * toothAmp);
-
-    _pBaseNX[i] = nx;
-    _pBaseNY[i] = ny;
-    _pBaseHwL[i] = baseHwL;
-    _pBaseHwR[i] = baseHwR;
-  }
-
-  _pContourLen = m;
-  _pContourPhysFloor = physFloor;
-  _pContourMaxBaseHw = maxBaseHw;
-  _pContourDisableVisualFilters = disableVisualFilters;
-  _pActiveInsetScale = NaN;
-  _materializePContourForInset(outerScale);
-}
-
-function _materializePContourForInset(insetScale) {
-  const m = _pContourLen;
-  if (m <= 0 || Math.abs(_pActiveInsetScale - insetScale) < 1e-4) return;
-  _pActiveInsetScale = insetScale;
-
-  for (let i = 0; i < m; i++) {
-    const sx = _pSpineX[i];
-    const sy = _pSpineY[i];
-    const nx = _pBaseNX[i];
-    const ny = _pBaseNY[i];
-    const lOff = _pBaseHwL[i] * insetScale;
-    const rOff = _pBaseHwR[i] * insetScale;
-    _pLeftX[i] = sx + nx * lOff;
-    _pLeftY[i] = sy + ny * lOff;
-    _pRightX[i] = sx - nx * rOff;
-    _pRightY[i] = sy - ny * rOff;
-  }
-
-  if (!_pContourDisableVisualFilters && m >= 4) {
-    const layerHw = _pContourMaxBaseHw * insetScale;
-    const maxLoopSpan = Math.max(2.0 * _pContourPhysFloor, layerHw * 2.7);
-    const maxMinorSpan = Math.max(1.5 * _pContourPhysFloor, layerHw * 2.0);
-    const maxMajorSpan = Math.max(2.8 * _pContourPhysFloor, layerHw * 3.9);
-    const maxLoopArc = Math.max(3.2 * _pContourPhysFloor, layerHw * 7.8);
-    _collapseLocalPContourLoops(_pLeftX, _pLeftY, m, maxLoopSpan, maxMinorSpan, maxMajorSpan, maxLoopArc);
-    _collapseLocalPContourLoops(_pRightX, _pRightY, m, maxLoopSpan, maxMinorSpan, maxMajorSpan, maxLoopArc);
-  }
-}
-
-function _appendContourSubpath(ctx, startIdx, endIdx, minWidthFloor, roundStart, roundEnd, insetScale = 1.0) {
-  const hwFloor = minWidthFloor * Math.min(1, insetScale);
-  if (startIdx >= endIdx) {
-    const hw = Math.max(_pSpineW[startIdx] * insetScale, hwFloor) * 0.5;
-    ctx.moveTo(_pSpineX[startIdx] + hw, _pSpineY[startIdx]);
-    ctx.arc(_pSpineX[startIdx], _pSpineY[startIdx], hw, 0, Math.PI * 2);
-    ctx.closePath();
-    return;
-  }
-  _materializePContourForInset(insetScale);
-
-  let lastX = _pLeftX[startIdx];
-  let lastY = _pLeftY[startIdx];
-  ctx.moveTo(lastX, lastY);
-  for (let i = startIdx + 1; i <= endIdx; i++) {
-    const lx = _pLeftX[i];
-    const ly = _pLeftY[i];
-    if (Math.abs(lx - lastX) > 1e-3 || Math.abs(ly - lastY) > 1e-3) {
-      ctx.lineTo(lx, ly);
-      lastX = lx;
-      lastY = ly;
-    }
-  }
-  if (roundEnd) {
-    const tailX = _pSpineX[endIdx];
-    const tailY = _pSpineY[endIdx];
-    const tailPrevX = _pSpineX[endIdx - 1];
-    const tailPrevY = _pSpineY[endIdx - 1];
-    const endAng = Math.atan2(tailY - tailPrevY, tailX - tailPrevX);
-    const endHw = Math.max(_pSpineW[endIdx] * insetScale, hwFloor) * 0.5;
-    ctx.arc(tailX, tailY, endHw, endAng + Math.PI * 0.5, endAng - Math.PI * 0.5, true);
-    lastX = _pRightX[endIdx];
-    lastY = _pRightY[endIdx];
-  } else {
-    const rxEnd = _pRightX[endIdx];
-    const ryEnd = _pRightY[endIdx];
-    if (Math.abs(rxEnd - lastX) > 1e-3 || Math.abs(ryEnd - lastY) > 1e-3) {
-      ctx.lineTo(rxEnd, ryEnd);
-      lastX = rxEnd;
-      lastY = ryEnd;
-    }
-  }
-  for (let i = endIdx - (roundEnd ? 1 : 0); i >= startIdx; i--) {
-    const rx = _pRightX[i];
-    const ry = _pRightY[i];
-    if (Math.abs(rx - lastX) > 1e-3 || Math.abs(ry - lastY) > 1e-3) {
-      ctx.lineTo(rx, ry);
-      lastX = rx;
-      lastY = ry;
-    }
-  }
-  if (roundStart) {
-    const headX = _pSpineX[startIdx];
-    const headY = _pSpineY[startIdx];
-    const headNextX = _pSpineX[startIdx + 1];
-    const headNextY = _pSpineY[startIdx + 1];
-    const startAng = Math.atan2(headNextY - headY, headNextX - headX);
-    const startHw = Math.max(_pSpineW[startIdx] * insetScale, hwFloor) * 0.5;
-    ctx.arc(headX, headY, startHw, startAng - Math.PI * 0.5, startAng + Math.PI * 0.5, true);
-  }
-  ctx.closePath();
+  return {
+    skirt: (0.08 + 0.20 * pCurve) * tiltShade,
+    outer: (0.20 + 0.62 * pCurve) * tiltShade,
+    core: (0.12 + 0.54 * pCurve) * (1 - t * 0.65),
+    heart: Math.max(0, (p - 0.55) / 0.45) * 0.26 * (1 - t * 0.82)
+  };
 }
 
 function _normalizePencilClipRect(clipRect) {
-  if (!clipRect || typeof clipRect !== 'object') return null;
+  if (!clipRect) return null;
   const minX = clipRect.minX != null ? clipRect.minX : clipRect.x;
   const minY = clipRect.minY != null ? clipRect.minY : clipRect.y;
-  const maxX = clipRect.maxX != null ? clipRect.maxX : (minX != null && clipRect.w != null ? minX + clipRect.w : null);
-  const maxY = clipRect.maxY != null ? clipRect.maxY : (minY != null && clipRect.h != null ? minY + clipRect.h : null);
-  if (!Number.isFinite(minX) || !Number.isFinite(minY) || !Number.isFinite(maxX) || !Number.isFinite(maxY)) {
-    return null;
-  }
+  const maxX = clipRect.maxX != null ? clipRect.maxX : ((clipRect.x || 0) + (clipRect.w || 0));
+  const maxY = clipRect.maxY != null ? clipRect.maxY : ((clipRect.y || 0) + (clipRect.h || 0));
+  if (!Number.isFinite(minX) || !Number.isFinite(minY) || !Number.isFinite(maxX) || !Number.isFinite(maxY)) return null;
   if (maxX <= minX || maxY <= minY) return null;
   return { minX, minY, maxX, maxY };
 }
 
-function _appendClippedContourSubpaths(ctx, startIdx, endIdx, minWidthFloor, roundStart, roundEnd, normClip, insetScale = 1.0) {
-  if (!normClip) {
-    _appendContourSubpath(ctx, startIdx, endIdx, minWidthFloor, roundStart, roundEnd, insetScale);
-    return true;
-  }
-  if (startIdx >= endIdx) {
-    const hw = Math.max(_pSpineW[startIdx] * insetScale, minWidthFloor * Math.min(1, insetScale)) * 0.5 + 4;
-    const x = _pSpineX[startIdx];
-    const y = _pSpineY[startIdx];
-    if (x + hw < normClip.minX || x - hw > normClip.maxX || y + hw < normClip.minY || y - hw > normClip.maxY) {
-      return false;
-    }
-    _appendContourSubpath(ctx, startIdx, endIdx, minWidthFloor, roundStart, roundEnd, insetScale);
-    return true;
-  }
-
-  let hasSubpath = false;
-  let subStart = -1;
-  let subEnd = -1;
-  for (let i = startIdx; i < endIdx; i++) {
-    const segHw = Math.max(_pSpineW[i], _pSpineW[i + 1], minWidthFloor) * 0.5 * insetScale + 4;
-    const x0 = _pSpineX[i];
-    const x1 = _pSpineX[i + 1];
-    const y0 = _pSpineY[i];
-    const y1 = _pSpineY[i + 1];
-    const sMinX = (x0 < x1 ? x0 : x1) - segHw;
-    const sMaxX = (x0 > x1 ? x0 : x1) + segHw;
-    const sMinY = (y0 < y1 ? y0 : y1) - segHw;
-    const sMaxY = (y0 > y1 ? y0 : y1) + segHw;
-    const overlaps = !(sMaxX < normClip.minX || sMinX > normClip.maxX || sMaxY < normClip.minY || sMinY > normClip.maxY);
-
-    if (overlaps) {
-      if (subStart < 0) subStart = i;
-      subEnd = i + 1;
-    } else if (subStart >= 0) {
-      _appendContourSubpath(
-        ctx,
-        subStart,
-        subEnd,
-        minWidthFloor,
-        subStart === startIdx ? roundStart : false,
-        subEnd === endIdx ? roundEnd : false,
-        insetScale
-      );
-      hasSubpath = true;
-      subStart = -1;
-      subEnd = -1;
-    }
-  }
-  if (subStart >= 0) {
-    _appendContourSubpath(
-      ctx,
-      subStart,
-      subEnd,
-      minWidthFloor,
-      subStart === startIdx ? roundStart : false,
-      subEnd === endIdx ? roundEnd : false,
-      insetScale
-    );
-    hasSubpath = true;
-  }
-  return hasSubpath;
-}
-
-function _fillThresholdSubruns(
-  ctx,
-  startIdx,
-  endIdx,
-  minWidthFloor,
-  roundStart,
-  roundEnd,
-  normClip,
-  insetScale,
-  scoreFn,
-  thresh
-) {
-  let hasThreshRuns = false;
-  let hasVisiblePath = false;
-  let inRun = false;
-  let runStart = startIdx;
-  for (let i = startIdx; i <= endIdx; i++) {
-    if (scoreFn(i) >= thresh) {
-      if (!inRun) {
-        inRun = true;
-        runStart = i;
-      }
-    } else if (inRun) {
-      if (!hasThreshRuns) {
-        ctx.beginPath();
-        hasThreshRuns = true;
-      }
-      const runEnd = i - 1;
-      if (_appendClippedContourSubpaths(
-        ctx,
-        runStart,
-        runEnd,
-        minWidthFloor,
-        runStart === startIdx ? roundStart : true,
-        runEnd === endIdx ? roundEnd : true,
-        normClip,
-        insetScale
-      )) {
-        hasVisiblePath = true;
-      }
-      inRun = false;
-    }
-  }
-  if (inRun) {
-    if (!hasThreshRuns) {
-      ctx.beginPath();
-      hasThreshRuns = true;
-    }
-    if (_appendClippedContourSubpaths(
-      ctx,
-      runStart,
-      endIdx,
-      minWidthFloor,
-      runStart === startIdx ? roundStart : true,
-      roundEnd,
-      normClip,
-      insetScale
-    )) {
-      hasVisiblePath = true;
-    }
-  }
-  return { hasThreshRuns, hasVisiblePath };
-}
-
-function _fillPressureModulatedPencilRibbonRange(
-  ctx,
-  startIdx,
-  endIdx,
-  roundStart,
-  roundEnd,
-  minWidthFloor,
-  hasPattern,
-  resolvedColor,
-  opacity,
-  normClip = null,
-  maxLevels = 6,
-  skirtAvgPressure = null
-) {
-  const count = endIdx - startIdx + 1;
-  if (count <= 0) return;
-
-  const setFillForPressure = (pVal, forceSparseEdge = false) => {
-    if (!hasPattern) {
-      ctx.fillStyle = resolvedColor;
-      return null;
-    }
-    let tier = resolvePencilGrainTier(pVal);
-    if (forceSparseEdge) tier = Math.min(1, Math.max(0, tier - 1));
-    const pat = _graphitePatternFor(ctx, resolvedColor, tier) || resolvedColor;
-    ctx.fillStyle = pat;
-    return pat;
-  };
-
-  if (count === 1) {
-    if (!roundStart && !roundEnd) return;
-    const hw = Math.max(_pSpineW[startIdx], minWidthFloor) * 0.5;
-    if (normClip) {
-      const pad = hw * GRAPHITE_SKIRT_OUTSET + 4;
-      const sx = _pSpineX[startIdx];
-      const sy = _pSpineY[startIdx];
-      if (sx + pad < normClip.minX || sx - pad > normClip.maxX || sy + pad < normClip.minY || sy - pad > normClip.maxY) {
-        return;
-      }
-    }
-    const p0 = _pSpineP[startIdx];
-    const alphas = computePencilLayerAlphas(p0, _pSpineT[startIdx], hasPattern);
-    setFillForPressure(p0, false);
-    ctx.beginPath();
-    ctx.arc(_pSpineX[startIdx], _pSpineY[startIdx], hw * GRAPHITE_SKIRT_OUTSET, 0, Math.PI * 2);
-    ctx.globalAlpha = opacity * alphas.skirt;
-    ctx.fill();
-    ctx.beginPath();
-    ctx.arc(_pSpineX[startIdx], _pSpineY[startIdx], hw * GRAPHITE_BODY_INSET, 0, Math.PI * 2);
-    ctx.globalAlpha = opacity * alphas.outer;
-    ctx.fill();
-    if (alphas.core > 0.03) {
-      ctx.beginPath();
-      ctx.arc(_pSpineX[startIdx], _pSpineY[startIdx], hw * GRAPHITE_CORE_INSET, 0, Math.PI * 2);
-      ctx.globalAlpha = opacity * alphas.core;
-      ctx.fill();
-    }
-    return;
-  }
-
-  let minP = 1;
-  let maxP = 0;
-  let sumP = 0;
-  let minCore = 1;
-  let maxCore = 0;
-  let sumCore = 0;
-  let minCoreP = 0.5;
-  let maxHeart = 0;
-  for (let i = startIdx; i <= endIdx; i++) {
-    const rawP = _pSpineP[i];
-    const p = rawP < 0 ? 0 : (rawP > 1 ? 1 : rawP);
-    const rawT = _pSpineT[i];
-    const t = rawT < 0 ? 0 : (rawT > 1 ? 1 : rawT);
-    if (p < minP) minP = p;
-    if (p > maxP) maxP = p;
-    sumP += p;
-    const layer = computePencilLayerAlphas(p, t, hasPattern);
-    if (layer.core < minCore) {
-      minCore = layer.core;
-      minCoreP = p;
-    }
-    if (layer.core > maxCore) maxCore = layer.core;
-    sumCore += layer.core;
-    if (layer.heart > maxHeart) maxHeart = layer.heart;
-  }
-  const spanP = maxP - minP;
-  const LEVELS = Math.max(1, maxLevels | 0 || 6);
-  const avgP = sumP / count;
-
-  // 1. Velo poroso esterno (1.16×): resta sempre leggermente più rado del corpo
-  //    per spezzare i bordi lungo le creste della carta anche a pressione alta.
-  if (LEVELS > 2) {
-    const skirtP = Number.isFinite(skirtAvgPressure) ? skirtAvgPressure : avgP;
-    const skirtAlpha = computePencilLayerAlphas(skirtP, 0, hasPattern).skirt;
-    setFillForPressure(skirtP, true);
-    ctx.beginPath();
-    if (_appendClippedContourSubpaths(ctx, startIdx, endIdx, minWidthFloor, roundStart, roundEnd, normClip, GRAPHITE_SKIRT_OUTSET)) {
-      ctx.globalAlpha = opacity * skirtAlpha;
-      ctx.fill();
-    }
-  }
-
-  // 2. Corpo granuloso principale (0.84×, o 1.0× sui soli thumbnail LOD bassi):
-  //    la densità della grana segue la pressione locale lungo tutto il tratto.
-  const bodyInset = LEVELS <= 2 ? 1.0 : GRAPHITE_BODY_INSET;
-  if (spanP < 0.06 || count < 3) {
-    const outerAlpha = computePencilLayerAlphas(avgP, 0, hasPattern).outer;
-    setFillForPressure(avgP, false);
-    ctx.beginPath();
-    if (_appendClippedContourSubpaths(ctx, startIdx, endIdx, minWidthFloor, roundStart, roundEnd, normClip, bodyInset)) {
-      ctx.globalAlpha = opacity * outerAlpha;
-      ctx.fill();
-    }
-  } else {
-    let prevTargetEff = opacity * computePencilLayerAlphas(minP, 0, hasPattern).outer;
-    setFillForPressure(minP, false);
-    ctx.beginPath();
-    if (_appendClippedContourSubpaths(ctx, startIdx, endIdx, minWidthFloor, roundStart, roundEnd, normClip, bodyInset)) {
-      ctx.globalAlpha = prevTargetEff;
-      ctx.fill();
-    }
-
-    for (let lvl = 1; lvl <= LEVELS; lvl++) {
-      const thresh = minP + ((lvl - 0.5) / LEVELS) * spanP;
-      const nextP = minP + (lvl / LEVELS) * spanP;
-      const nextTargetEff = opacity * computePencilLayerAlphas(nextP, 0, hasPattern).outer;
-      const delta = nextTargetEff - prevTargetEff;
-      if (delta <= 0.002) continue;
-      const stepAlpha = Math.min(1.0, delta / Math.max(0.02, 1 - prevTargetEff));
-
-      const res = _fillThresholdSubruns(
-        ctx,
-        startIdx,
-        endIdx,
-        minWidthFloor,
-        roundStart,
-        roundEnd,
-        normClip,
-        bodyInset,
-        i => (_pSpineP[i] < 0 ? 0 : (_pSpineP[i] > 1 ? 1 : _pSpineP[i])),
-        thresh
-      );
-      if (res.hasThreshRuns) {
-        if (res.hasVisiblePath) {
-          setFillForPressure(nextP, false);
-          ctx.globalAlpha = stepAlpha;
-          ctx.fill();
-        }
-        prevTargetEff = nextTargetEff;
-      }
-    }
-  }
-
-  if (LEVELS <= 2) return;
-
-  // 3. Nucleo centrale di grafite (0.48×): nitidezza e densità proporzionale alla pressione
-  //    nella scrittura dritta, sfumato progressivamente a 0 con l'inclinazione.
-  const avgCore = sumCore / count;
-  const spanCore = maxCore - minCore;
-  if (maxCore > 0.04) {
-    if (spanCore < 0.06 || count < 3) {
-      if (avgCore > 0.04) {
-        setFillForPressure(avgP, false);
-        ctx.beginPath();
-        if (_appendClippedContourSubpaths(ctx, startIdx, endIdx, minWidthFloor, roundStart, roundEnd, normClip, GRAPHITE_CORE_INSET)) {
-          ctx.globalAlpha = opacity * avgCore;
-          ctx.fill();
-        }
-      }
-    } else {
-      const coreLevels = Math.min(4, LEVELS);
-      let prevCoreEff = opacity * minCore;
-      if (prevCoreEff > 0.015) {
-        setFillForPressure(minCoreP, false);
-        ctx.beginPath();
-        if (_appendClippedContourSubpaths(ctx, startIdx, endIdx, minWidthFloor, roundStart, roundEnd, normClip, GRAPHITE_CORE_INSET)) {
-          ctx.globalAlpha = prevCoreEff;
-          ctx.fill();
-        }
-      } else {
-        prevCoreEff = 0;
-      }
-
-      for (let lvl = 1; lvl <= coreLevels; lvl++) {
-        const thresh = minCore + ((lvl - 0.5) / coreLevels) * spanCore;
-        const nextCore = minCore + (lvl / coreLevels) * spanCore;
-        const nextCoreEff = opacity * nextCore;
-        const delta = nextCoreEff - prevCoreEff;
-        if (delta <= 0.004) continue;
-        const stepAlpha = Math.min(1.0, delta / Math.max(0.02, 1 - prevCoreEff));
-
-        const res = _fillThresholdSubruns(
-          ctx,
-          startIdx,
-          endIdx,
-          minWidthFloor,
-          roundStart,
-          roundEnd,
-          normClip,
-          GRAPHITE_CORE_INSET,
-          i => computePencilLayerAlphas(_pSpineP[i], _pSpineT[i], hasPattern).core,
-          thresh
-        );
-        if (res.hasThreshRuns) {
-          if (res.hasVisiblePath) {
-            const lvlP = minP + (lvl / coreLevels) * spanP;
-            setFillForPressure(lvlP, false);
-            ctx.globalAlpha = stepAlpha;
-            ctx.fill();
-          }
-          prevCoreEff = nextCoreEff;
-        }
-      }
-    }
-  }
-
-  // 4. Leggero rinforzo centrale ad altissima pressione (penna dritta): lascia comunque intravedere la grana
-  if (hasPattern && maxHeart > 0.03) {
-    ctx.fillStyle = resolvedColor;
-    const res = _fillThresholdSubruns(
-      ctx,
-      startIdx,
-      endIdx,
-      minWidthFloor,
-      roundStart,
-      roundEnd,
-      normClip,
-      GRAPHITE_HEART_INSET,
-      i => computePencilLayerAlphas(_pSpineP[i], _pSpineT[i], true).heart,
-      0.03
-    );
-    if (res.hasThreshRuns && res.hasVisiblePath) {
-      ctx.globalAlpha = opacity * Math.min(0.16, maxHeart * 0.85);
-      ctx.fill();
-    }
-  }
-}
-
-function _fillPressureModulatedPencilRibbon(
-  ctx,
-  m,
-  minWidthFloor,
-  hasPattern,
-  resolvedColor,
-  opacity,
-  capStart = true,
-  cumulativeOverlap = false,
-  normClip = null,
-  roundEnd = true,
-  maxLevels = 6,
-  joinDirX = 0,
-  joinDirY = 0,
-  contourCfg = null,
-  skirtAvgPressure = null
-) {
-  if (m === 0) return;
-
-  if (m === 1) {
-    if (!capStart) return;
-    const hw = Math.max(_pSpineW[0], minWidthFloor) * 0.5;
-    if (normClip) {
-      const pad = hw * GRAPHITE_SKIRT_OUTSET + 4;
-      const sx = _pSpineX[0];
-      const sy = _pSpineY[0];
-      if (sx + pad < normClip.minX || sx - pad > normClip.maxX || sy + pad < normClip.minY || sy - pad > normClip.maxY) {
-        return;
-      }
-    }
-    const p0 = _pSpineP[0];
-    const pat0 = hasPattern ? _graphitePatternFor(ctx, resolvedColor, resolvePencilGrainTier(p0)) : null;
-    ctx.fillStyle = pat0 || resolvedColor;
-    const alphas = computePencilLayerAlphas(p0, _pSpineT[0], Boolean(pat0));
-    ctx.beginPath();
-    ctx.arc(_pSpineX[0], _pSpineY[0], hw * GRAPHITE_SKIRT_OUTSET, 0, Math.PI * 2);
-    ctx.globalAlpha = opacity * alphas.skirt;
-    ctx.fill();
-    ctx.beginPath();
-    ctx.arc(_pSpineX[0], _pSpineY[0], hw * GRAPHITE_BODY_INSET, 0, Math.PI * 2);
-    ctx.globalAlpha = opacity * alphas.outer;
-    ctx.fill();
-    if (alphas.core > 0.03) {
-      ctx.beginPath();
-      ctx.arc(_pSpineX[0], _pSpineY[0], hw * GRAPHITE_CORE_INSET, 0, Math.PI * 2);
-      ctx.globalAlpha = opacity * alphas.core;
-      ctx.fill();
-    }
-    return;
-  }
-
-  _computePContour(m, minWidthFloor, joinDirX, joinDirY, GRAPHITE_SKIRT_OUTSET, contourCfg);
-
-  if (!cumulativeOverlap) {
-    _fillPressureModulatedPencilRibbonRange(
-      ctx,
-      0,
-      m - 1,
-      capStart,
-      roundEnd,
-      minWidthFloor,
-      hasPattern,
-      resolvedColor,
-      opacity,
-      normClip,
-      maxLevels,
-      skirtAvgPressure
-    );
-    return;
-  }
-
-  const passes = computeCumulativeOverlapPasses(
-    m,
-    i => _pSpineX[i],
-    i => _pSpineY[i],
-    i => Math.max(_pSpineW[i], minWidthFloor) * 0.5
-  );
-  for (let pIdx = 0; pIdx < passes.length; pIdx++) {
-    const pass = passes[pIdx];
-    const rStart = pIdx === 0 ? capStart : pass.roundStart;
-    const rEnd = pIdx === passes.length - 1 ? roundEnd : pass.roundEnd;
-    _fillPressureModulatedPencilRibbonRange(
-      ctx,
-      pass.start,
-      pass.end,
-      rStart,
-      rEnd,
-      minWidthFloor,
-      hasPattern,
-      resolvedColor,
-      opacity,
-      normClip,
-      maxLevels,
-      skirtAvgPressure
-    );
-  }
-}
-
-export function renderPencilDot(ctx, pt, w, resolvedColor, opacity, _seed, widthScale = 1) {
-  const ws = (Number.isFinite(widthScale) && widthScale > 0 && widthScale < 1) ? widthScale : 1;
-  ctx.save();
-  ctx.globalCompositeOperation = 'source-over';
-  const p = pt.pressure != null ? pt.pressure : 0.5;
-  const pattern = _graphitePatternFor(ctx, resolvedColor, resolvePencilGrainTier(p));
-  const hasPattern = Boolean(pattern);
-  const tilt = (!pt.tiltX && !pt.tiltY) ? 0 : computeTiltNorm(pt);
-  const alphas = computePencilLayerAlphas(p, tilt, hasPattern);
-  const r = Math.max(w * 0.5, 0.85 * ws);
-
-  ctx.fillStyle = pattern || resolvedColor;
-  ctx.globalAlpha = opacity * alphas.skirt;
-  ctx.beginPath();
-  ctx.arc(pt.x, pt.y, r * GRAPHITE_SKIRT_OUTSET, 0, Math.PI * 2);
-  ctx.fill();
-
-  ctx.globalAlpha = opacity * alphas.outer;
-  ctx.beginPath();
-  ctx.arc(pt.x, pt.y, r * GRAPHITE_BODY_INSET, 0, Math.PI * 2);
-  ctx.fill();
-
-  if (alphas.core > 0.03) {
-    ctx.globalAlpha = opacity * alphas.core;
-    ctx.beginPath();
-    ctx.arc(pt.x, pt.y, r * GRAPHITE_CORE_INSET, 0, Math.PI * 2);
-    ctx.fill();
-  }
-  ctx.restore();
-}
-
-function _buildPencilSpineSoA(pts, widths, fromIdx, toIdx, smoothness, opts = null) {
+/**
+ * Calcola la spina curva (Catmull-Rom / quadratic) senza sovra-campionatura aggressiva
+ * sui segmenti dritti: la granularità ora nasce dai timbri e dal dente della carta.
+ */
+function _buildPencilSpineSoA(pts, widths, fromIdx, toIdx, smoothness, opts) {
   _pSpineLen = 0;
-  const caps = opts?.caps || getPenCapabilities();
-  const plat = opts?.platformFamily || state.platform?.family;
-  const renderDpr = opts?.renderDpr;
-  const isLowDprLod = Number.isFinite(renderDpr) && renderDpr > 0 && renderDpr <= 0.75;
+  if (!pts || pts.length < 2 || fromIdx >= pts.length || toIdx < fromIdx) return 0;
+
   const startAt = Math.max(1, fromIdx);
-  let lastSegUsedQuad = false;
+  const plat = opts?.platformFamily || state.platform?.family;
+  const caps = opts?.caps || getPenCapabilities();
+  const disableVisualFilters = Boolean(opts?.disableVisualFilters);
+  const renderDpr = opts?.renderDpr;
+  const isLowDprLod = Boolean(opts?.fastTransient) || (Number.isFinite(renderDpr) && renderDpr > 0 && renderDpr <= 0.75);
   const cs = (opts && Number.isFinite(opts.captureScale) && opts.captureScale > 0) ? opts.captureScale : 1.0;
-  const disableVisualFilters = Boolean(opts && opts.disableVisualFilters);
-  const relPhys = resolveRelativePhysicalDensity(
-    plat,
-    opts && opts.physicalDensityRatio != null ? opts.physicalDensityRatio : null
-  );
-  const physFloor = relPhys / (cs > 1.0 ? cs : 1.0);
-  const spineMinDist = disableVisualFilters ? 0 : (0.28 * physFloor);
-  const spineMinDistSq = spineMinDist * spineMinDist;
-  for (let i = startAt; i <= toIdx; i++) {
-    const p0 = pts[i >= 2 ? i - 2 : 0];
+  const relPhys = resolveRelativePhysicalDensity(plat, opts?.physicalDensityRatio ?? null);
+  const physFloor = relPhys / Math.max(0.25, Math.min(4.5, cs));
+  const spineMinDistSq = disableVisualFilters ? 0 : (isLowDprLod ? (0.45 * physFloor) : (0.18 * physFloor));
+
+  for (let i = startAt; i <= toIdx && i < pts.length; i++) {
     const p1 = pts[i - 1];
     const p2 = pts[i];
-    const p3 = pts[i + 1 < pts.length ? i + 1 : pts.length - 1];
-    const w1 = widths[i - 1], w2 = widths[i];
+    if (!p1 || !p2) continue;
+    const p0 = i > 1 ? pts[i - 2] : p1;
+    const p3 = i + 1 < pts.length ? pts[i + 1] : p2;
+    const w1 = widths[i - 1] != null ? widths[i - 1] : 3;
+    const w2 = widths[i] != null ? widths[i] : 3;
     const pr1 = p1.pressure != null ? p1.pressure : 0.5;
     const pr2 = p2.pressure != null ? p2.pressure : 0.5;
-    const t1Norm = (!p1.tiltX && !p1.tiltY) ? 0 : computeTiltNorm(p1);
-    const t2Norm = (!p2.tiltX && !p2.tiltY) ? 0 : computeTiltNorm(p2);
+    const tx1 = p1.tiltX || 0;
+    const ty1 = p1.tiltY || 0;
+    const tx2 = p2.tiltX || 0;
+    const ty2 = p2.tiltY || 0;
+    const t1Norm = (!tx1 && !ty1) ? 0 : computeTiltNorm(p1);
+    const t2Norm = (!tx2 && !ty2) ? 0 : computeTiltNorm(p2);
     const segLen = fastHypot(p2.x - p1.x, p2.y - p1.y);
-    let steps = disableVisualFilters ? 1 : computePlatformSegmentSteps(segLen, smoothness, plat, caps, opts);
+    const steps = (disableVisualFilters || isLowDprLod)
+      ? Math.min(4, Math.max(1, Math.ceil(segLen / 10)))
+      : computePlatformSegmentSteps(segLen, smoothness, plat, caps, opts);
+
     if (_pSpineLen === 0) {
-      _pushPSpine(p1.x, p1.y, w1, pr1, t1Norm, 0);
+      _pushPSpine(p1.x, p1.y, w1, pr1, t1Norm, tx1, ty1, 0);
     }
-    if (steps === 1) {
-      lastSegUsedQuad = false;
-      // Micro-campionatura regolare sui segmenti dritti per esprimere la grana dei bordi
-      // senza intaccare i segmenti minuscoli o il path LOD a bassa risoluzione.
-      if (!disableVisualFilters && !isLowDprLod && segLen > 3.2) {
-        const subSteps = Math.min(24, Math.ceil(segLen / 2.4));
-        for (let s = 1; s < subSteps; s++) {
-          const f = s / subSteps;
-          _pushPSpine(
-            p1.x + (p2.x - p1.x) * f,
-            p1.y + (p2.y - p1.y) * f,
-            w1 + (w2 - w1) * f,
-            pr1 + (pr2 - pr1) * f,
-            t1Norm + (t2Norm - t1Norm) * f,
-            spineMinDistSq
-          );
-        }
-      }
-      _pushPSpine(p2.x, p2.y, w2, pr2, t2Norm, spineMinDistSq);
+    if (steps <= 1) {
+      _pushPSpine(p2.x, p2.y, w2, pr2, t2Norm, tx2, ty2, spineMinDistSq);
       continue;
     }
+
     const segOpts = (i === startAt && startAt > 1 && opts && opts.curveInterpolation === 'quadratic')
       ? { ...opts, platform: plat, quadStartAtVertex: true }
       : (opts && opts.platform ? opts : { ...(opts || {}), platform: plat });
     prepareSegmentCurve(_pencilSegCurve, p0, p1, p2, p3, segLen, smoothness, segOpts);
-    lastSegUsedQuad = Boolean(!_pencilSegCurve.linear && _pencilSegCurve.isQuad);
-    if (!isLowDprLod && segLen > 3.2 && steps * 2.6 < segLen) {
-      steps = Math.min(24, Math.max(steps, Math.ceil(segLen / 2.4)));
-    }
     for (let s = 0; s < steps; s++) {
       const f = (s + 1) / steps;
       evalSegmentCurveInto(_pencilPtB, p1, p2, _pencilSegCurve, f);
@@ -1327,33 +646,338 @@ function _buildPencilSpineSoA(pts, widths, fromIdx, toIdx, smoothness, opts = nu
         w1 + (w2 - w1) * f,
         pr1 + (pr2 - pr1) * f,
         t1Norm + (t2Norm - t1Norm) * f,
+        tx1 + (tx2 - tx1) * f,
+        ty1 + (ty2 - ty1) * f,
         spineMinDistSq
       );
     }
   }
+
+  // Garantisce sempre l'endpoint esatto
   if (_pSpineLen > 0 && toIdx < pts.length) {
     const endP = pts[toIdx];
-    const distEnd = fastHypot(endP.x - _pSpineX[_pSpineLen - 1], endP.y - _pSpineY[_pSpineLen - 1]);
-    if (lastSegUsedQuad ? distEnd > 0.02 : (distEnd > 0.02 && distEnd < spineMinDist && _pSpineLen >= 2)) {
+    if (endP) {
+      const last = _pSpineLen - 1;
       const prEnd = endP.pressure != null ? endP.pressure : 0.5;
-      const tEndNorm = (!endP.tiltX && !endP.tiltY) ? 0 : computeTiltNorm(endP);
-      if (!lastSegUsedQuad) {
-        const tailIdx = _pSpineLen - 1;
-        _pSpineX[tailIdx] = endP.x;
-        _pSpineY[tailIdx] = endP.y;
-        _pSpineW[tailIdx] = widths[toIdx];
-        _pSpineP[tailIdx] = prEnd;
-        _pSpineT[tailIdx] = tEndNorm;
+      const txEnd = endP.tiltX || 0;
+      const tyEnd = endP.tiltY || 0;
+      const tEndNorm = (!txEnd && !tyEnd) ? 0 : computeTiltNorm(endP);
+      const dx = endP.x - _pSpineX[last];
+      const dy = endP.y - _pSpineY[last];
+      if (dx * dx + dy * dy < 0.04) {
+        _pSpineX[last] = endP.x;
+        _pSpineY[last] = endP.y;
+        _pSpineW[last] = widths[toIdx];
+        _pSpineP[last] = prEnd;
+        _pSpineT[last] = tEndNorm;
+        _pSpineTX[last] = txEnd;
+        _pSpineTY[last] = tyEnd;
       } else {
-        _pushPSpine(endP.x, endP.y, widths[toIdx], prEnd, tEndNorm, 0);
+        _pushPSpine(endP.x, endP.y, widths[toIdx], prEnd, tEndNorm, txEnd, tyEnd, 0);
       }
     }
   }
-  if (!disableVisualFilters) {
-    const isHighHzPlat = plat === 'ios' || caps?.refreshTier === 'promotion';
-    _pSpineLen = _sanitizePSpineMicroBacktracks(_pSpineLen, (isHighHzPlat ? 2.29 : 1.55) * physFloor);
-  }
   return _pSpineLen;
+}
+
+/**
+ * Stampa un singolo timbro organico di grafite dal 2×2 atlas (con modulazione world-locked
+ * del dente carta e allungamento opzionale da inclinazione stilo).
+ */
+function _stampGraphiteDab(
+  ctx,
+  atlasImg,
+  x,
+  y,
+  diameter,
+  pressure,
+  tilt,
+  tiltX,
+  tiltY,
+  baseOpacity,
+  dabIndex,
+  seed,
+  normClip,
+  fastMode
+) {
+  // Allungamento elittico guidato dal fianco della mina quando lo stilo è inclinato
+  const stretch = tilt > 0.22 ? 1.0 + (tilt - 0.22) * 1.85 : 1.0;
+  const minor = Math.max(1.2, diameter * (tilt > 0.22 ? 1.28 : 1.12));
+  const major = minor * stretch;
+  const boundR = major * 0.58;
+
+  if (normClip) {
+    if (
+      x + boundR < normClip.minX ||
+      x - boundR > normClip.maxX ||
+      y + boundR < normClip.minY ||
+      y - boundR > normClip.maxY
+    ) {
+      return;
+    }
+  }
+
+  // Modulazione world-locked sulla mappa altezze della pagina (O(1), zero trig)
+  const tooth = _samplePaperToothAt(x, y);
+  // I tratti sottili (<= 4.5 px) e leggeri risentono di più delle valli → effetto mina reale
+  const thinBoost = diameter <= 4.5 ? 0.58 : 0.34;
+  const pClamped = pressure < 0 ? 0 : (pressure > 1 ? 1 : pressure);
+  const toothGate = 0.26 + 0.74 * (1 - pClamped * 0.62);
+  const toothMod = 1 - thinBoost * toothGate * (1 - tooth);
+
+  // Alpha continua e leggibile anche a sfioramento (stile Apple Notes HB -> 4B)
+  const pFactor = 0.42 + 0.58 * pClamped;
+  const tiltFade = tilt > 0.22 ? (1 / Math.pow(stretch, 0.50)) : 1.0;
+  const dabAlpha = baseOpacity * pFactor * toothMod * tiltFade * (fastMode ? 0.62 : 0.46);
+  if (dabAlpha <= 0.015) return;
+
+  const h = _fastHashUint(((dabIndex * 73856093) ^ seed) >>> 0);
+  const variant = h & 3;
+  const sx = (variant & 1) * STAMP_CELL_SIZE;
+  const sy = ((variant >> 1) & 1) * STAMP_CELL_SIZE;
+
+  // Micro-jitter deterministico (solo < 10% del diametro) per rompere bordi paralleli
+  const jitterAmp = Math.min(0.85, diameter * 0.08);
+  const jx = (((h >>> 2) & 0xFF) / 255 - 0.5) * jitterAmp;
+  const jy = (((h >>> 10) & 0xFF) / 255 - 0.5) * jitterAmp;
+
+  ctx.globalAlpha = dabAlpha > 1 ? 1 : dabAlpha;
+
+  if (fastMode && stretch <= 1.08) {
+    ctx.drawImage(
+      atlasImg,
+      sx,
+      sy,
+      STAMP_CELL_SIZE,
+      STAMP_CELL_SIZE,
+      x + jx - minor * 0.5,
+      y + jy - minor * 0.5,
+      minor,
+      minor
+    );
+    return;
+  }
+
+  // Rotazione deterministica per evitare banding; su tilt segue l'azimuth reale dello stilo
+  let angle;
+  if (stretch > 1.08 && (tiltX !== 0 || tiltY !== 0)) {
+    angle = Math.atan2(tiltY, tiltX) + (((h >>> 18) & 0x3F) / 63 - 0.5) * 0.14;
+  } else {
+    angle = (((h >>> 18) & 0xFF) / 255) * Math.PI * 2;
+  }
+
+  ctx.save();
+  ctx.translate(x + jx, y + jy);
+  ctx.rotate(angle);
+  ctx.drawImage(
+    atlasImg,
+    sx,
+    sy,
+    STAMP_CELL_SIZE,
+    STAMP_CELL_SIZE,
+    -major * 0.5,
+    -minor * 0.5,
+    major,
+    minor
+  );
+  ctx.restore();
+}
+
+function _computeDabSpacing(diameter, fastMode, isLowDprLod) {
+  const baseFrac = fastMode ? 0.42 : (isLowDprLod ? 0.48 : 0.27);
+  const minStep = fastMode ? 1.15 : 0.72;
+  const maxStep = fastMode ? 8.5 : 5.5;
+  const step = diameter * baseFrac;
+  return step < minStep ? minStep : (step > maxStep ? maxStep : step);
+}
+
+/**
+ * Renderizza la spina `_pSpine*[0..m-1]` come sequenza di timbri organici di grafite.
+ * Restituisce il resto di arco e il contatore dab per continuità live incrementale esatta.
+ */
+function _renderStampSpine(
+  ctx,
+  m,
+  minWidthFloor,
+  resolvedColor,
+  opacity,
+  seed,
+  normClip,
+  opts,
+  initialRem = 0,
+  initialDabCount = 0,
+  drawFirstStation = true
+) {
+  const renderDpr = opts?.renderDpr;
+  const isLowDprLod = Number.isFinite(renderDpr) && renderDpr > 0 && renderDpr <= 0.75;
+  const fastMode = Boolean(opts?.fastTransient) || isLowDprLod;
+  const hasDrawImage = typeof ctx.drawImage === 'function';
+
+  // Fallback minimale per mock context senza `drawImage` (mantiene compatibilità test/headless)
+  if (!hasDrawImage) {
+    const pMid = _pSpineP[Math.min(m - 1, m >> 1)];
+    const pat = _graphitePatternFor(ctx, resolvedColor, resolvePencilGrainTier(pMid));
+    ctx.fillStyle = pat || resolvedColor;
+    ctx.globalAlpha = opacity * computePencilLayerAlphas(pMid, _pSpineT[0], Boolean(pat)).outer;
+    ctx.beginPath();
+    const r0 = Math.max(minWidthFloor, _pSpineW[0]) * 0.5;
+    ctx.arc(_pSpineX[0], _pSpineY[0], r0, 0, Math.PI * 2);
+    for (let i = 1; i < m; i++) {
+      const r = Math.max(minWidthFloor, _pSpineW[i]) * 0.5;
+      ctx.moveTo(_pSpineX[i] + r, _pSpineY[i]);
+      ctx.arc(_pSpineX[i], _pSpineY[i], r, 0, Math.PI * 2);
+    }
+    ctx.fill();
+    return { rem: 0, dabCount: initialDabCount + m };
+  }
+
+  // Cache locale per evitare lookup ripetuti su Map ad ogni dab nello stesso tratto
+  const cachedAtlasImgs = [null, null, null, null];
+  const resolveAtlasForTier = (tier) => {
+    const safeT = tier < 0 ? 0 : (tier > 3 ? 3 : tier);
+    const hit = cachedAtlasImgs[safeT];
+    if (hit) return hit;
+    const entry = _getGraphiteStampAtlasEntry(resolvedColor, safeT);
+    const img = entry ? (entry.bitmap || entry.canvas) : null;
+    if (img) cachedAtlasImgs[safeT] = img;
+    return img;
+  };
+
+  // Seleziona il tier in modo continuo con leggero dithering stocastico tra fasce vicine:
+  // elimina completamente gli stacchi netti su rampe di pressione senza doppi drawImage!
+  const pickSmoothTierForPressure = (pVal, dabIdx) => {
+    const cp = pVal < 0 ? 0 : (pVal > 1 ? 1 : pVal);
+    if (cp < 0.24) return 0;
+    if (cp < 0.40) return ((_fastHashUint((dabIdx * 2654435761) ^ seed) & 0xFF) / 255) < ((cp - 0.24) / 0.16) ? 1 : 0;
+    if (cp < 0.46) return 1;
+    if (cp < 0.62) return ((_fastHashUint((dabIdx * 2654435761) ^ seed) & 0xFF) / 255) < ((cp - 0.46) / 0.16) ? 2 : 1;
+    if (cp < 0.68) return 2;
+    if (cp < 0.84) return ((_fastHashUint((dabIdx * 2654435761) ^ seed) & 0xFF) / 255) < ((cp - 0.68) / 0.16) ? 3 : 2;
+    return 3;
+  };
+
+  let rem = initialRem;
+  let dabCount = initialDabCount;
+
+  // Stazione iniziale (solo inizio tratto o render completo)
+  if (drawFirstStation) {
+    const p0 = _pSpineP[0];
+    const w0 = Math.max(minWidthFloor, _pSpineW[0]);
+    const img0 = resolveAtlasForTier(resolvePencilGrainTier(p0));
+    if (img0) {
+      _stampGraphiteDab(
+        ctx, img0,
+        _pSpineX[0], _pSpineY[0], w0, p0,
+        _pSpineT[0], _pSpineTX[0], _pSpineTY[0],
+        opacity, dabCount++, seed, normClip, fastMode
+      );
+    }
+  }
+
+  for (let i = 1; i < m; i++) {
+    const x0 = _pSpineX[i - 1];
+    const y0 = _pSpineY[i - 1];
+    const x1 = _pSpineX[i];
+    const y1 = _pSpineY[i];
+    const dx = x1 - x0;
+    const dy = y1 - y0;
+    const segLen = fastHypot(dx, dy);
+    if (segLen < 0.001) continue;
+
+    const w0 = Math.max(minWidthFloor, _pSpineW[i - 1]);
+    const w1 = Math.max(minWidthFloor, _pSpineW[i]);
+    const p0 = _pSpineP[i - 1];
+    const p1 = _pSpineP[i];
+    const t0 = _pSpineT[i - 1];
+    const t1 = _pSpineT[i];
+    const tx0 = _pSpineTX[i - 1];
+    const ty0 = _pSpineTY[i - 1];
+    const tx1 = _pSpineTX[i];
+    const ty1 = _pSpineTY[i];
+
+    const avgW = (w0 + w1) * 0.5;
+    const spacing = _computeDabSpacing(avgW, fastMode, isLowDprLod);
+
+    // Quick clip reject dell'intero segmento
+    if (normClip) {
+      const segPad = avgW * (1.2 + Math.max(t0, t1) * 1.4) + 2;
+      const minX = (x0 < x1 ? x0 : x1) - segPad;
+      const maxX = (x0 > x1 ? x0 : x1) + segPad;
+      const minY = (y0 < y1 ? y0 : y1) - segPad;
+      const maxY = (y0 > y1 ? y0 : y1) + segPad;
+      if (maxX < normClip.minX || minX > normClip.maxX || maxY < normClip.minY || minY > normClip.maxY) {
+        const total = rem + segLen;
+        const skipped = Math.floor(total / spacing);
+        rem = total - skipped * spacing;
+        dabCount += skipped;
+        continue;
+      }
+    }
+
+    let d = spacing - rem;
+    if (d <= segLen) {
+      const invSeg = 1 / segLen;
+      while (d <= segLen) {
+        const f = d * invSeg;
+        const px = x0 + dx * f;
+        const py = y0 + dy * f;
+        const pw = w0 + (w1 - w0) * f;
+        const pp = p0 + (p1 - p0) * f;
+        const pt = t0 + (t1 - t0) * f;
+        const ptx = tx0 + (tx1 - tx0) * f;
+        const pty = ty0 + (ty1 - ty0) * f;
+        const img = resolveAtlasForTier(pickSmoothTierForPressure(pp, dabCount));
+        if (img) {
+          _stampGraphiteDab(
+            ctx, img, px, py, pw, pp, pt, ptx, pty,
+            opacity, dabCount, seed, normClip, fastMode
+          );
+        }
+        dabCount++;
+        d += spacing;
+      }
+      rem = segLen - (d - spacing);
+    } else {
+      rem += segLen;
+    }
+  }
+
+  return { rem, dabCount };
+}
+
+export function renderPencilDot(ctx, pt, w, resolvedColor, opacity, seed = 0x5F3759DF, widthScale = 1) {
+  const p = pt?.pressure != null ? pt.pressure : 0.5;
+  const tx = pt?.tiltX || 0;
+  const ty = pt?.tiltY || 0;
+  const tilt = (!tx && !ty) ? 0 : computeTiltNorm(pt);
+  const ws = (Number.isFinite(widthScale) && widthScale > 0 && widthScale < 1) ? widthScale : 1.0;
+  const diameter = Math.max(1.2 * ws, w || 2);
+  const tier = resolvePencilGrainTier(p);
+
+  ctx.save();
+  ctx.globalCompositeOperation = 'source-over';
+  if (typeof ctx.drawImage === 'function') {
+    const entry = _getGraphiteStampAtlasEntry(resolvedColor, tier);
+    const img = entry ? (entry.bitmap || entry.canvas) : null;
+    if (img) {
+      // Un singolo punto: doppia stampa sovrapposta leggermente più piena
+      _stampGraphiteDab(ctx, img, pt.x, pt.y, diameter * 1.12, Math.max(0.35, p), tilt, tx, ty, opacity, 0, seed, null, false);
+      _stampGraphiteDab(ctx, img, pt.x, pt.y, diameter * 0.92, Math.max(0.35, p), tilt, tx, ty, opacity, 1, seed ^ 0x359c449b, null, false);
+      ctx.restore();
+      return;
+    }
+  }
+
+  const pattern = _graphitePatternFor(ctx, resolvedColor, tier);
+  const hasPattern = Boolean(pattern);
+  const alphas = computePencilLayerAlphas(p, tilt, hasPattern);
+  const r = diameter * 0.5;
+  ctx.fillStyle = pattern || resolvedColor;
+  ctx.globalAlpha = opacity * Math.min(1, alphas.outer * 1.1);
+  ctx.beginPath();
+  ctx.arc(pt.x, pt.y, r, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
 }
 
 export function renderPencilIncrementalSegment(ctx, stroke, pts, batchWidths, firstSegEnd, n, smoothness, resolvedColor, opts = null) {
@@ -1364,50 +988,36 @@ export function renderPencilIncrementalSegment(ctx, stroke, pts, batchWidths, fi
   if (m === 0) return;
 
   const normClip = _normalizePencilClipRect(opts?.clipRect);
-  const probeP = pts[firstSegEnd - 1]?.pressure != null ? pts[firstSegEnd - 1].pressure : 0.5;
-  const hasPattern = Boolean(ctx && typeof ctx.createPattern === 'function' && _graphitePatternFor(ctx, resolvedColor, resolvePencilGrainTier(probeP)));
-  ctx.globalCompositeOperation = 'source-over';
-  const capStart = firstSegEnd <= 1;
-  const liveSegment = Boolean(opts?.liveSegment);
-  const rollingTailRedraw = Boolean(opts?.rollingTailRedraw);
-  const effectiveLive = liveSegment && !rollingTailRedraw;
   const opacity = (opts && Number.isFinite(opts.opacity)) ? opts.opacity : 1.0;
-  const cumulativeOverlap = Boolean((opts && opts.cumulativeOverlap !== undefined) ? opts.cumulativeOverlap : stroke?.cumulativeOverlap);
-  const skirtAvgPressure = Number.isFinite(opts?.strokeAvgPressure) ? opts.strokeAvgPressure : null;
-  let joinDirX = 0;
-  let joinDirY = 0;
-  if (!capStart && firstSegEnd >= 2 && firstSegEnd - 1 < pts.length) {
-    const j0 = pts[firstSegEnd - 2];
-    const j1 = pts[firstSegEnd - 1];
-    if (j0 && j1) {
-      joinDirX = j1.x - j0.x;
-      joinDirY = j1.y - j0.y;
-    }
-  }
-  const cs = (opts && Number.isFinite(opts.captureScale) && opts.captureScale > 0) ? opts.captureScale : 1.0;
-  const plat = opts?.platformFamily || state.platform?.family;
-  const relPhys = resolveRelativePhysicalDensity(plat, opts?.physicalDensityRatio ?? null);
-  _fillPressureModulatedPencilRibbon(
+  const seed = computeStrokeSeed(stroke);
+  const isStart = firstSegEnd <= 1;
+  const isRolling = Boolean(opts?.rollingTailRedraw);
+
+  // Ripristina/avanza accumulatore dab tramite WeakMap (zero mutazione su stroke serializzato)
+  const prevState = (!isStart && !isRolling && stroke) ? _liveDabState.get(stroke) : null;
+  const initialRem = prevState ? prevState.rem : 0;
+  const initialCount = prevState ? prevState.dabCount : 0;
+
+  ctx.save();
+  ctx.globalCompositeOperation = 'source-over';
+  const res = _renderStampSpine(
     ctx,
     m,
     1.15 * ws,
-    hasPattern,
     resolvedColor,
     opacity,
-    capStart,
-    effectiveLive ? false : cumulativeOverlap,
+    seed,
     normClip,
-    !effectiveLive,
-    effectiveLive ? 3 : 6,
-    joinDirX,
-    joinDirY,
-    {
-      relPhys,
-      cs,
-      disableVisualFilters: Boolean(opts && opts.disableVisualFilters)
-    },
-    skirtAvgPressure
+    opts,
+    initialRem,
+    initialCount,
+    isStart
   );
+  ctx.restore();
+
+  if (stroke && !isRolling) {
+    _liveDabState.set(stroke, res);
+  }
 }
 
 export function renderPencilGraphiteStroke(ctx, stroke, pts, widths, smoothness, resolvedColor, opacity, opts = null) {
@@ -1418,40 +1028,22 @@ export function renderPencilGraphiteStroke(ctx, stroke, pts, widths, smoothness,
   const ws = (stroke && Number.isFinite(stroke.widthScale) && stroke.widthScale > 0 && stroke.widthScale < 1)
     ? stroke.widthScale
     : 1.0;
-  const renderDpr = opts?.renderDpr;
-  const isLowDprLod = Number.isFinite(renderDpr) && renderDpr > 0 && renderDpr <= 0.75;
-  const liveSegment = Boolean(opts?.liveSegment);
-  const rollingTailRedraw = Boolean(opts?.rollingTailRedraw);
-  const effectiveLive = liveSegment && !rollingTailRedraw;
+  const seed = computeStrokeSeed(stroke);
+
   ctx.save();
   ctx.globalCompositeOperation = 'source-over';
-  const probeP = pts[0]?.pressure != null ? pts[0].pressure : 0.5;
-  const hasPattern = Boolean(ctx && typeof ctx.createPattern === 'function' && _graphitePatternFor(ctx, resolvedColor, resolvePencilGrainTier(probeP)));
-  const cumulativeOverlap = Boolean((opts && opts.cumulativeOverlap !== undefined) ? opts.cumulativeOverlap : stroke?.cumulativeOverlap);
-  const effectiveCumul = (isLowDprLod || effectiveLive) ? false : cumulativeOverlap;
-  const maxLevels = isLowDprLod ? 2 : (effectiveLive ? 3 : 6);
-  const cs = (opts && Number.isFinite(opts.captureScale) && opts.captureScale > 0) ? opts.captureScale : 1.0;
-  const plat = opts?.platformFamily || state.platform?.family;
-  const relPhys = resolveRelativePhysicalDensity(plat, opts?.physicalDensityRatio ?? null);
-  _fillPressureModulatedPencilRibbon(
+  _renderStampSpine(
     ctx,
     m,
     1.15 * ws,
-    hasPattern,
     resolvedColor,
     opacity,
-    true,
-    effectiveCumul,
+    seed,
     normClip,
-    !effectiveLive,
-    maxLevels,
+    opts,
     0,
     0,
-    {
-      relPhys,
-      cs,
-      disableVisualFilters: Boolean(opts && opts.disableVisualFilters)
-    }
+    true
   );
   ctx.restore();
 }
@@ -1467,18 +1059,21 @@ export function renderPencilPreviewStroke(ctx, pts, widths, resolvedColor, opaci
   for (let i = 0; i < n; i++) {
     const pt = pts[i];
     const p = pt.pressure != null ? pt.pressure : 0.5;
+    const tx = pt.tiltX || 0;
+    const ty = pt.tiltY || 0;
     _pushPSpine(
       pt.x,
       pt.y,
       widths[i] != null ? widths[i] : 3,
       p,
-      (!pt.tiltX && !pt.tiltY) ? 0 : computeTiltNorm(pt)
+      (!tx && !ty) ? 0 : computeTiltNorm(pt),
+      tx,
+      ty,
+      0
     );
   }
   ctx.save();
   ctx.globalCompositeOperation = 'source-over';
-  const probeP = pts[0]?.pressure != null ? pts[0].pressure : 0.5;
-  const hasPattern = Boolean(ctx && typeof ctx.createPattern === 'function' && _graphitePatternFor(ctx, resolvedColor, resolvePencilGrainTier(probeP)));
-  _fillPressureModulatedPencilRibbon(ctx, n, 1.15, hasPattern, resolvedColor, opacity, true, Boolean(opts && opts.cumulativeOverlap));
+  _renderStampSpine(ctx, n, 1.15, resolvedColor, opacity, 0x5F3759DF, null, opts, 0, 0, true);
   ctx.restore();
 }

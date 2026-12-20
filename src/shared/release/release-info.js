@@ -2,20 +2,29 @@
 // NON modificare manualmente: viene rigenerato ad ogni `npm run build`.
 
 export const RELEASE_INFO = Object.freeze({
-  "version": "0.8.21",
-  "builtAt": "2026-12-19T23:52:38.782Z",
+  "version": "0.8.22",
+  "builtAt": "2026-12-20T00:42:56.727Z",
   "date": "2026-12-19",
   "currentNotes": [
-    "**Un Annulla per ogni singolo tratto**: scrivendo velocemente senza pause, ogni tratto completato viene ora salvato come passaggio separato nella cronologia (come nelle app di appunti più diffuse), così il pulsante Annulla rimuove esattamente un tratto alla volta senza cancellare intere parole o frasi insieme.",
-    "**Cronologia leggera anche su tablet datati**: ottimizzato il controllo delle modifiche e dei riquadri di testo per registrare ogni tratto in modo rapido e leggero, mantenendo la gomma separata dalla scrittura."
+    "**Nuova matita effetto grafite reale su carta**: completamente ridisegnato il tratto a matita ispirandosi alle app di disegno più realistiche. A pressione leggera si appoggia solo sulle creste della carta lasciando intravedere il bianco del foglio, aumenta progressivamente di pienezza premendo di più e si allarga in una sfumatura morbida e granulosa quando inclini la penna.",
+    "**Molto più fluida scrivendo e cancellando**: la matita ora usa rapidi timbri di grafite invece di decine di passate pesanti per ogni tratto, eliminando il rallentamento progressivo durante la scrittura continua e mentre trascini la gomma su pagine piene di segni a matita (mantenendo invariato l'algoritmo di scrittura della `v0.8.21`)."
   ],
-  "notesSourceVersion": "0.8.21",
+  "notesSourceVersion": "0.8.22",
   "hasExactChangelog": true,
   "releases": [
     {
-      "version": "0.8.21",
+      "version": "0.8.22",
       "date": "2026-12-19",
       "items": [
+        "**Nuova matita effetto grafite reale su carta**: completamente ridisegnato il tratto a matita ispirandosi alle app di disegno più realistiche. A pressione leggera si appoggia solo sulle creste della carta lasciando intravedere il bianco del foglio, aumenta progressivamente di pienezza premendo di più e si allarga in una sfumatura morbida e granulosa quando inclini la penna.",
+        "**Molto più fluida scrivendo e cancellando**: la matita ora usa rapidi timbri di grafite invece di decine di passate pesanti per ogni tratto, eliminando il rallentamento progressivo durante la scrittura continua e mentre trascini la gomma su pagine piene di segni a matita (mantenendo invariato l'algoritmo di scrittura della `v0.8.21`)."
+      ]
+    },
+    {
+      "version": "0.8.21",
+      "date": "2026-12-19 *(Riferimento miglior algoritmo di scrittura)*",
+      "items": [
+        "**Versione di riferimento**: questa versione contiene l'algoritmo di scrittura e predizione migliore al momento.",
         "**Un Annulla per ogni singolo tratto**: scrivendo velocemente senza pause, ogni tratto completato viene ora salvato come passaggio separato nella cronologia (come nelle app di appunti più diffuse), così il pulsante Annulla rimuove esattamente un tratto alla volta senza cancellare intere parole o frasi insieme.",
         "**Cronologia leggera anche su tablet datati**: ottimizzato il controllo delle modifiche e dei riquadri di testo per registrare ogni tratto in modo rapido e leggero, mantenendo la gomma separata dalla scrittura."
       ]

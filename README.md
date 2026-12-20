@@ -7,6 +7,8 @@
 - **Forme, testo e lazo**: riconoscimento rapido di linee dritte, cerchi, rettangoli, triangoli e frecce, caselle di testo formattabili, gomma per tratto o precisa e selezione lazo mista (inchiostro + testo) per spostare, ridimensionare, ruotare o cambiare stile.
 - **Libreria, export e condivisione**: gestione di quaderni multipagina e raccolte con ricerca e preferiti, esportazione in **PDF** e backup `.inknote`, più accesso Google opzionale per inviare quaderni agli amici.
 
+> 📌 **Nota di riferimento algoritmo di scrittura**: la versione **`v0.8.21`** è considerata la base di riferimento con il miglior algoritmo di scrittura e predizione al momento.
+
 ## Versione online
 [Apri InkNote Studio](https://inknote-studio.web.app/)
 

@@ -1198,10 +1198,12 @@ class ViewportCompositor {
 
           if (transientTiles.length > 0) {
             if (!renderContext) renderContext = buildTileRenderContext();
+            const useFastTransient = Boolean(isMoving || state.isDrawing || allowDuringDrawing);
             renderTilesTransientOntoContext(ctx, page, transientTiles, tileTargetDpr, inkDark, {
               selectedSet: excludedSetForTransient,
               targetSet,
-              renderContext
+              renderContext,
+              renderOpts: useFastTransient ? { fastTransient: true } : undefined
             });
           }
 
@@ -1287,7 +1289,8 @@ class ViewportCompositor {
           skipPostSmooth: true,
           enableZoomOutPostSmoothing: renderContext.inkPipeline.enableZoomOutPostSmoothing !== false,
           enableDiagonalWobbleFilter: renderContext.inkPipeline.enableDiagonalWobbleFilter !== false,
-          useQuadCircleFill: Boolean(renderContext.inkPipeline.useQuadCircleFill)
+          useQuadCircleFill: Boolean(renderContext.inkPipeline.useQuadCircleFill),
+          ...(pendingStrokes.length >= 6 ? { fastTransient: true } : {})
         };
         for (let p = 0; p < pendingStrokes.length; p++) {
           const ps = pendingStrokes[p];
