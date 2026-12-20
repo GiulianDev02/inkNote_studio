@@ -87,3 +87,22 @@ export function resolvePointerUpAction({
   if (activeTool === 'lasso') return 'lasso';
   return 'ink';
 }
+
+/**
+ * Stabilisce se un `pointermove` di stilo già in contatto con `!state.isDrawing`
+ * debba recuperare l'avvio di un gesto chiamando `handlePointerDown`.
+ * Va disabilitato quando lo strumento attivo è `'text'` (senza retro-penna):
+ * un tap su spazio vuoto crea/conferma/deseleziona la casella impostando
+ * `state.isDrawing = false`, quindi il recupero sul drag successivo
+ * distruggerebbe e ricreerebbe continuamente la casella appena aperta.
+ */
+export function shouldRecoverPressedPenMove({
+  activeTool = 'pen',
+  isPenEraserEvent = false,
+  utilityMode = null
+} = {}) {
+  if (utilityMode === 'hand' || utilityMode === 'laser') return false;
+  if (activeTool === 'text' && !isPenEraserEvent) return false;
+  return true;
+}
+

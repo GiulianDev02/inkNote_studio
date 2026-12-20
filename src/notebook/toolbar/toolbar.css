@@ -346,13 +346,46 @@ body.dark .utility-mode-btn--laser.active {
   min-width: 52px;
 }
 
-@media (max-width: 1199px) {
+.secondary-toolbar-rows {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 3px;
+  width: 100%;
+  min-width: 0;
+}
+
+.secondary-toolbar-row {
+  justify-content: center;
+  width: 100%;
+  padding: 2px 4px;
+}
+
+.secondary-toolbar-row-divider {
+  width: calc(100% - 12px);
+  height: 1px;
+  margin: 0 auto;
+  background: color-mix(in srgb, var(--ink-border) 82%, transparent);
+  pointer-events: none;
+}
+
+body.dark .secondary-toolbar-row-divider {
+  background: color-mix(in srgb, var(--ink-border-strong) 78%, transparent);
+}
+
+@media (max-width: 640px) {
   #textEditBtn > span,
   #textDeleteBtn > span {
     display: none;
   }
-  #secondaryPanel-text .secondary-toolbar-scroll {
-    gap: 0.32rem;
+  #secondaryPanel-text .secondary-toolbar-row {
+    justify-content: flex-start;
+  }
+}
+
+@media (max-width: 768px) {
+  #secondaryPanel-text .secondary-toolbar-row {
+    gap: 0.35rem;
   }
 }
 

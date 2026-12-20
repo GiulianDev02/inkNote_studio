@@ -4,7 +4,8 @@ import assert from 'node:assert/strict';
 import {
   resolveHoverCursorMode,
   resolvePointerMoveAction,
-  resolvePointerUpAction
+  resolvePointerUpAction,
+  shouldRecoverPressedPenMove
 } from './dispatcher-helpers.js';
 
 describe('dispatcher pen-tail eraser priority helpers', () => {
@@ -95,4 +96,32 @@ describe('dispatcher pen-tail eraser priority helpers', () => {
       isDrawing: true
     }), 'lasso');
   });
+
+  it('disables pressed-pen move recovery in text mode unless pen-eraser is active or utility mode is on', () => {
+    assert.equal(shouldRecoverPressedPenMove({
+      activeTool: 'text',
+      isPenEraserEvent: false
+    }), false);
+
+    assert.equal(shouldRecoverPressedPenMove({
+      activeTool: 'text',
+      isPenEraserEvent: true
+    }), true);
+
+    assert.equal(shouldRecoverPressedPenMove({
+      activeTool: 'marker',
+      isPenEraserEvent: false
+    }), true);
+
+    assert.equal(shouldRecoverPressedPenMove({
+      activeTool: 'marker',
+      utilityMode: 'hand'
+    }), false);
+
+    assert.equal(shouldRecoverPressedPenMove({
+      activeTool: 'marker',
+      utilityMode: 'laser'
+    }), false);
+  });
 });
+

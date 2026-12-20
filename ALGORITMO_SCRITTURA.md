@@ -1,4 +1,4 @@
-# Algoritmo e Pipeline di Scrittura — InkNote Studio (`v0.8.31`)
+# Algoritmo e Pipeline di Scrittura — InkNote Studio (`v0.8.32`)
 
 > **Documento tecnico interno per sviluppatori.**  
 > Descrive l'intero flusso della pipeline di scrittura in ordine **sequenziale** e **parallelo**, indicando per ogni operazione il file sorgente, la funzione richiamata, le condizioni di esecuzione e i relativi flag di controllo A/B (`pipeline-config.js`).
@@ -358,3 +358,7 @@ Allo scattare del frame display:
       - `gestures.js`: il listener di prossimità `window.addEventListener('pointerrawupdate', ...)` esce subito se `state.settings?.useRawPointerUpdate !== true`, evitando lavoro inutile quando l'acquisizione A/B ad alta frequenza è disattivata.
       - `dispatcher.js`: estratto l'helper condiviso `_flushPendingUnpressedMoves(pageData, e)` e riutilizzato sia in `handlePointerMove` sia in `handlePointerRawUpdate`, garantendo il drenaggio ordinato di eventuali punti non-pressati pendenti anche nella modalità opzionale `pointerrawupdate`.
       - `paper-pattern-spec.js`: aggiornata `DEFAULT_PAPER_PALETTE.dark` alla palette «Grafite neutra» (`paper: '#23262C'`, `line: '#374152'`, `dot: '#536075'`, `margin: '#7A424C'`).
+    - **`v0.8.32` (`dispatcher.js`, `dispatcher-helpers.js`)**:
+      - `dispatcher-helpers.js :: shouldRecoverPressedPenMove`: blocca il recupero automatico `isPressedPenMove → handlePointerDown` quando `state.activeTool === 'text'` senza retro-penna (`!isPenEraserEvent`) o durante `utilityMode` (`'hand' | 'laser'`), evitando che il trascinamento dello stilo dopo un tap in modalità Testo richiuda e ricrei ripetutamente la casella appena aperta (senza alterare la priorità della gomma hardware).
+      - `dispatcher.js :: handlePointerDown`: invoca `clearHoverBuffer()` anche all'ingresso del ramo `isTextTool` per scartare eventuali campioni di hover residui.
+

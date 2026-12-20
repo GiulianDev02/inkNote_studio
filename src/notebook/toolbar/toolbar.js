@@ -1941,17 +1941,28 @@ function _positionAnchoredPopover(popover, trigger, fallbackWidth, fallbackHeigh
       }
     }
   }
+  const vpRect = getVisualViewportRect();
+  const gap = 8;
+  const margin = 8;
+  if (belowSecondary) {
+    const availHeight = Math.max(160, Math.floor((vpRect.top + vpRect.height) - (anchorRect.bottom + gap) - margin));
+    popover.style.maxHeight = `${availHeight}px`;
+    popover.style.overflowY = 'auto';
+  }
+  const naturalHeight = popover.offsetHeight || fallbackHeight;
   const pos = computeFloatingMenuPosition({
     triggerRect: anchorRect,
     menuWidth: popover.offsetWidth || fallbackWidth,
-    menuHeight: popover.offsetHeight || fallbackHeight,
-    viewportRect: getVisualViewportRect(),
+    menuHeight: belowSecondary
+      ? Math.min(naturalHeight, parseInt(popover.style.maxHeight, 10) || naturalHeight)
+      : naturalHeight,
+    viewportRect: vpRect,
     align: 'center',
-    gap: 8,
-    margin: 8
+    gap,
+    margin
   });
   popover.style.left = `${pos.left}px`;
-  popover.style.top = `${pos.top}px`;
+  popover.style.top = `${belowSecondary ? Math.max(anchorRect.bottom + gap, pos.top) : pos.top}px`;
 }
 
 function _setupToolConfigPopover() {

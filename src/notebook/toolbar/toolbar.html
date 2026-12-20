@@ -297,122 +297,128 @@
       </div>
     </div>
 
-    <!-- MODALITÀ TESTO -->
+    <!-- MODALITÀ TESTO (2 righe compatte centrate) -->
     <div id="secondaryPanel-text" class="secondary-toolbar-panel hidden" data-menu="text">
-      <div class="secondary-toolbar-scroll">
-        <div class="ui-dock-group" title="Carattere">
-          <select id="textFontSelect" class="ui-dock-select" aria-label="Carattere testo">
-            <option value="sans">Sans-serif</option>
-            <option value="serif">Serif</option>
-            <option value="mono">Monospace</option>
-            <option value="hand">Calligrafico</option>
-          </select>
-        </div>
+      <div class="secondary-toolbar-rows">
+        <!-- Riga 1: Carattere e stile -->
+        <div class="secondary-toolbar-scroll secondary-toolbar-row">
+          <div class="ui-dock-group" title="Carattere">
+            <select id="textFontSelect" class="ui-dock-select" aria-label="Carattere testo">
+              <option value="sans">Sans-serif</option>
+              <option value="serif">Serif</option>
+              <option value="mono">Monospace</option>
+              <option value="hand">Calligrafico</option>
+            </select>
+          </div>
 
-        <div class="ui-dock-divider"></div>
+          <div class="ui-dock-divider"></div>
 
-        <div class="ui-dock-group" title="Dimensione testo">
-          <button type="button" id="textSizeDecBtn" class="ui-dock-btn text-dock-btn" title="Riduci dimensione">A-</button>
-          <select id="textSizeSelect" class="ui-dock-select ui-dock-select--compact" aria-label="Dimensione font">
-            <option value="12">12</option>
-            <option value="14">14</option>
-            <option value="16">16</option>
-            <option value="18" selected>18</option>
-            <option value="20">20</option>
-            <option value="24">24</option>
-            <option value="28">28</option>
-            <option value="32">32</option>
-            <option value="36">36</option>
-            <option value="48">48</option>
-            <option value="60">60</option>
-          </select>
-          <button type="button" id="textSizeIncBtn" class="ui-dock-btn text-dock-btn" title="Aumenta dimensione">A+</button>
-        </div>
+          <div class="ui-dock-group" title="Dimensione testo">
+            <button type="button" id="textSizeDecBtn" class="ui-dock-btn text-dock-btn" title="Riduci dimensione">A-</button>
+            <select id="textSizeSelect" class="ui-dock-select ui-dock-select--compact" aria-label="Dimensione font">
+              <option value="12">12</option>
+              <option value="14">14</option>
+              <option value="16">16</option>
+              <option value="18" selected>18</option>
+              <option value="20">20</option>
+              <option value="24">24</option>
+              <option value="28">28</option>
+              <option value="32">32</option>
+              <option value="36">36</option>
+              <option value="48">48</option>
+              <option value="60">60</option>
+            </select>
+            <button type="button" id="textSizeIncBtn" class="ui-dock-btn text-dock-btn" title="Aumenta dimensione">A+</button>
+          </div>
 
-        <div class="ui-dock-divider"></div>
+          <div class="ui-dock-divider"></div>
 
-        <div class="ui-dock-group">
-          <button type="button" id="textBoldBtn" class="ui-dock-btn text-dock-btn font-bold" title="Grassetto" aria-pressed="false">B</button>
-          <button type="button" id="textItalicBtn" class="ui-dock-btn text-dock-btn italic font-serif" title="Corsivo" aria-pressed="false">I</button>
-          <button type="button" id="textUnderlineBtn" class="ui-dock-btn text-dock-btn underline underline-offset-2" title="Sottolineato" aria-label="Sottolineato" aria-pressed="false">U</button>
-          <button type="button" id="textStrikeBtn" class="ui-dock-btn text-dock-btn line-through" title="Barrato" aria-label="Barrato" aria-pressed="false">S</button>
-          <div class="text-highlight-wrap" title="Evidenziazione testo">
-            <button type="button" id="textHighlightBtn" class="ui-dock-btn text-dock-btn text-highlight-btn" title="Attiva o disattiva evidenziazione testo" aria-label="Evidenziazione testo" aria-pressed="false">
-              <span class="text-highlight-glyph">A</span>
-              <span id="textHighlightBar" class="text-highlight-bar" style="background-color:#fef08a;" aria-hidden="true"></span>
-            </button>
-            <label class="text-highlight-chip" title="Colore evidenziazione testo" aria-label="Scegli colore evidenziazione">
-              <span id="textHighlightChipDot" class="text-highlight-chip-dot" style="background-color:#fef08a;"></span>
-              <input type="color" id="textHighlightColorPicker" class="ui-dock-color-native" value="#fef08a" aria-label="Colore evidenziazione testo">
-            </label>
+          <div class="ui-dock-group">
+            <button type="button" id="textBoldBtn" class="ui-dock-btn text-dock-btn font-bold" title="Grassetto" aria-pressed="false">B</button>
+            <button type="button" id="textItalicBtn" class="ui-dock-btn text-dock-btn italic font-serif" title="Corsivo" aria-pressed="false">I</button>
+            <button type="button" id="textUnderlineBtn" class="ui-dock-btn text-dock-btn underline underline-offset-2" title="Sottolineato" aria-label="Sottolineato" aria-pressed="false">U</button>
+            <button type="button" id="textStrikeBtn" class="ui-dock-btn text-dock-btn line-through" title="Barrato" aria-label="Barrato" aria-pressed="false">S</button>
+            <div class="text-highlight-wrap" title="Evidenziazione testo">
+              <button type="button" id="textHighlightBtn" class="ui-dock-btn text-dock-btn text-highlight-btn" title="Attiva o disattiva evidenziazione testo" aria-label="Evidenziazione testo" aria-pressed="false">
+                <span class="text-highlight-glyph">A</span>
+                <span id="textHighlightBar" class="text-highlight-bar" style="background-color:#fef08a;" aria-hidden="true"></span>
+              </button>
+              <label class="text-highlight-chip" title="Colore evidenziazione testo" aria-label="Scegli colore evidenziazione">
+                <span id="textHighlightChipDot" class="text-highlight-chip-dot" style="background-color:#fef08a;"></span>
+                <input type="color" id="textHighlightColorPicker" class="ui-dock-color-native" value="#fef08a" aria-label="Colore evidenziazione testo">
+              </label>
+            </div>
           </div>
         </div>
 
-        <div class="ui-dock-divider"></div>
+        <div class="secondary-toolbar-row-divider" aria-hidden="true"></div>
 
-        <div class="ui-dock-group" title="Allineamento">
-          <button type="button" class="ui-dock-btn text-dock-btn text-align-btn" data-align="left" title="Allinea a sinistra" aria-label="Allinea a sinistra">
-            <svg class="ui-icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="21" x2="3" y1="6" y2="6"/><line x1="15" x2="3" y1="12" y2="12"/><line x1="17" x2="3" y1="18" y2="18"/></svg>
-          </button>
-          <button type="button" class="ui-dock-btn text-dock-btn text-align-btn" data-align="center" title="Centra" aria-label="Centra testo">
-            <svg class="ui-icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="21" x2="3" y1="6" y2="6"/><line x1="17" x2="7" y1="12" y2="12"/><line x1="19" x2="5" y1="18" y2="18"/></svg>
-          </button>
-          <button type="button" class="ui-dock-btn text-dock-btn text-align-btn" data-align="right" title="Allinea a destra" aria-label="Allinea a destra">
-            <svg class="ui-icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="21" x2="3" y1="6" y2="6"/><line x1="21" x2="9" y1="12" y2="12"/><line x1="21" x2="7" y1="18" y2="18"/></svg>
-          </button>
-        </div>
+        <!-- Riga 2: Paragrafo, colore e azioni -->
+        <div class="secondary-toolbar-scroll secondary-toolbar-row">
+          <div class="ui-dock-group" title="Allineamento">
+            <button type="button" class="ui-dock-btn text-dock-btn text-align-btn" data-align="left" title="Allinea a sinistra" aria-label="Allinea a sinistra">
+              <svg class="ui-icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="21" x2="3" y1="6" y2="6"/><line x1="15" x2="3" y1="12" y2="12"/><line x1="17" x2="3" y1="18" y2="18"/></svg>
+            </button>
+            <button type="button" class="ui-dock-btn text-dock-btn text-align-btn" data-align="center" title="Centra" aria-label="Centra testo">
+              <svg class="ui-icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="21" x2="3" y1="6" y2="6"/><line x1="17" x2="7" y1="12" y2="12"/><line x1="19" x2="5" y1="18" y2="18"/></svg>
+            </button>
+            <button type="button" class="ui-dock-btn text-dock-btn text-align-btn" data-align="right" title="Allinea a destra" aria-label="Allinea a destra">
+              <svg class="ui-icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="21" x2="3" y1="6" y2="6"/><line x1="21" x2="9" y1="12" y2="12"/><line x1="21" x2="7" y1="18" y2="18"/></svg>
+            </button>
+          </div>
 
-        <div class="ui-dock-divider"></div>
+          <div class="ui-dock-divider"></div>
 
-        <div class="ui-dock-group" title="Elenchi e interlinea">
-          <button type="button" id="textBulletListBtn" class="ui-dock-btn text-dock-btn" title="Elenco puntato" aria-label="Elenco puntato">
-            <svg class="ui-icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-              <line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="21" y2="18"/>
-              <circle cx="4" cy="6" r="1" fill="currentColor" stroke="none"/><circle cx="4" cy="12" r="1" fill="currentColor" stroke="none"/><circle cx="4" cy="18" r="1" fill="currentColor" stroke="none"/>
-            </svg>
-          </button>
-          <button type="button" id="textNumberListBtn" class="ui-dock-btn text-dock-btn" title="Elenco numerato" aria-label="Elenco numerato">
-            <svg class="ui-icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-              <line x1="10" y1="6" x2="21" y2="6"/><line x1="10" y1="12" x2="21" y2="12"/><line x1="10" y1="18" x2="21" y2="18"/>
-              <path d="M4 6h1v4"/><path d="M4 10h2"/><path d="M6 18H4c0-1 2-2 2-3s-1-1.5-2-1"/>
-            </svg>
-          </button>
-          <select id="textLineHeightSelect" class="ui-dock-select ui-dock-select--compact" title="Interlinea" aria-label="Interlinea">
-            <option value="1.2">1.2</option>
-            <option value="1.35" selected>1.35</option>
-            <option value="1.45">1.45</option>
-            <option value="1.75">1.75</option>
-          </select>
-        </div>
+          <div class="ui-dock-group" title="Elenchi e interlinea">
+            <button type="button" id="textBulletListBtn" class="ui-dock-btn text-dock-btn" title="Elenco puntato" aria-label="Elenco puntato">
+              <svg class="ui-icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="21" y2="18"/>
+                <circle cx="4" cy="6" r="1" fill="currentColor" stroke="none"/><circle cx="4" cy="12" r="1" fill="currentColor" stroke="none"/><circle cx="4" cy="18" r="1" fill="currentColor" stroke="none"/>
+              </svg>
+            </button>
+            <button type="button" id="textNumberListBtn" class="ui-dock-btn text-dock-btn" title="Elenco numerato" aria-label="Elenco numerato">
+              <svg class="ui-icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <line x1="10" y1="6" x2="21" y2="6"/><line x1="10" y1="12" x2="21" y2="12"/><line x1="10" y1="18" x2="21" y2="18"/>
+                <path d="M4 6h1v4"/><path d="M4 10h2"/><path d="M6 18H4c0-1 2-2 2-3s-1-1.5-2-1"/>
+              </svg>
+            </button>
+            <select id="textLineHeightSelect" class="ui-dock-select ui-dock-select--compact" title="Interlinea" aria-label="Interlinea">
+              <option value="1.2">1.2</option>
+              <option value="1.35" selected>1.35</option>
+              <option value="1.45">1.45</option>
+              <option value="1.75">1.75</option>
+            </select>
+          </div>
 
-        <div class="ui-dock-divider"></div>
+          <div class="ui-dock-divider"></div>
 
-        <div id="textColorPalette" class="ui-dock-group">
-          <button type="button" class="text-color-swatch ui-dock-swatch rounded-full bg-slate-900 dark:bg-slate-100 border-2 border-white dark:border-slate-800 ring-2 ring-indigo-600 ring-offset-1 ring-offset-white dark:ring-offset-slate-900" data-color="#000000" title="Nero" aria-label="Testo Nero"></button>
-          <button type="button" class="text-color-swatch ui-dock-swatch rounded-full bg-blue-600 border-2 border-white dark:border-slate-800" data-color="#2563eb" title="Blu" aria-label="Testo Blu"></button>
-          <button type="button" class="text-color-swatch ui-dock-swatch rounded-full bg-emerald-600 border-2 border-white dark:border-slate-800" data-color="#059669" title="Verde" aria-label="Testo Verde"></button>
-          <button type="button" class="text-color-swatch ui-dock-swatch rounded-full bg-rose-600 border-2 border-white dark:border-slate-800" data-color="#e11d48" title="Rosso" aria-label="Testo Rosso"></button>
-          <button type="button" class="text-color-swatch ui-dock-swatch rounded-full bg-amber-500 border-2 border-white dark:border-slate-800" data-color="#d97706" title="Arancio" aria-label="Testo Arancio"></button>
-          <label id="textCustomColorPickerTrigger" class="ui-dock-color-trigger ui-dock-color-trigger--input"
-            title="Colore testo personalizzato" aria-label="Colore testo personalizzato">
-            <span class="ui-dock-color-trigger__inner" id="textCustomColorPickerInner"></span>
-            <input type="color" id="textCustomColorPicker"
-              class="ui-dock-color-native"
-              title="Colore testo personalizzato" aria-label="Colore testo personalizzato" value="#000000">
-          </label>
-        </div>
+          <div id="textColorPalette" class="ui-dock-group">
+            <button type="button" class="text-color-swatch ui-dock-swatch rounded-full bg-slate-900 dark:bg-slate-100 border-2 border-white dark:border-slate-800 ring-2 ring-indigo-600 ring-offset-1 ring-offset-white dark:ring-offset-slate-900" data-color="#000000" title="Nero" aria-label="Testo Nero"></button>
+            <button type="button" class="text-color-swatch ui-dock-swatch rounded-full bg-blue-600 border-2 border-white dark:border-slate-800" data-color="#2563eb" title="Blu" aria-label="Testo Blu"></button>
+            <button type="button" class="text-color-swatch ui-dock-swatch rounded-full bg-emerald-600 border-2 border-white dark:border-slate-800" data-color="#059669" title="Verde" aria-label="Testo Verde"></button>
+            <button type="button" class="text-color-swatch ui-dock-swatch rounded-full bg-rose-600 border-2 border-white dark:border-slate-800" data-color="#e11d48" title="Rosso" aria-label="Testo Rosso"></button>
+            <button type="button" class="text-color-swatch ui-dock-swatch rounded-full bg-amber-500 border-2 border-white dark:border-slate-800" data-color="#d97706" title="Arancio" aria-label="Testo Arancio"></button>
+            <label id="textCustomColorPickerTrigger" class="ui-dock-color-trigger ui-dock-color-trigger--input"
+              title="Colore testo personalizzato" aria-label="Colore testo personalizzato">
+              <span class="ui-dock-color-trigger__inner" id="textCustomColorPickerInner"></span>
+              <input type="color" id="textCustomColorPicker"
+                class="ui-dock-color-native"
+                title="Colore testo personalizzato" aria-label="Colore testo personalizzato" value="#000000">
+            </label>
+          </div>
 
-        <div class="ui-dock-divider"></div>
+          <div class="ui-dock-divider"></div>
 
-        <div class="ui-dock-group">
-          <button type="button" id="textEditBtn" class="ui-dock-btn text-dock-btn" disabled title="Modifica casella selezionata">
-            <svg class="ui-icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z"/><path d="m15 5 4 4"/></svg>
-            <span>Modifica</span>
-          </button>
-          <button type="button" id="textDeleteBtn" class="ui-dock-btn ui-dock-btn--danger text-dock-btn" disabled title="Elimina casella selezionata">
-            <svg class="ui-icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/><line x1="10" x2="10" y1="11" y2="17"/><line x1="14" x2="14" y1="11" y2="17"/></svg>
-            <span>Elimina</span>
-          </button>
+          <div class="ui-dock-group">
+            <button type="button" id="textEditBtn" class="ui-dock-btn text-dock-btn" disabled title="Modifica casella selezionata">
+              <svg class="ui-icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z"/><path d="m15 5 4 4"/></svg>
+              <span>Modifica</span>
+            </button>
+            <button type="button" id="textDeleteBtn" class="ui-dock-btn ui-dock-btn--danger text-dock-btn" disabled title="Elimina casella selezionata">
+              <svg class="ui-icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/><line x1="10" x2="10" y1="11" y2="17"/><line x1="14" x2="14" y1="11" y2="17"/></svg>
+              <span>Elimina</span>
+            </button>
+          </div>
         </div>
       </div>
     </div>

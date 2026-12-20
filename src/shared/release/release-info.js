@@ -2,17 +2,24 @@
 // NON modificare manualmente: viene rigenerato ad ogni `npm run build`.
 
 export const RELEASE_INFO = Object.freeze({
-  "version": "0.8.31",
-  "builtAt": "2026-12-20T11:26:39.596Z",
+  "version": "0.8.32",
+  "builtAt": "2026-12-20T12:21:23.002Z",
   "date": "2026-12-20",
   "currentNotes": [
-    "**Menu Foglio potenziato**: aggiunte anteprime visive per i 7 template di pagina (righe, griglia, punti, bianco, Cornell, isometrico e spartito), regolazione della spaziatura (stretta, media, larga), scelta dell'orientamento verticale o orizzontale e azioni rapide per inserire una pagina prima o dopo, duplicare, svuotare o applicare lo stile a tutto il quaderno.",
-    "**Formattazione Testo completa**: introdotti sottolineato, barrato, evidenziazione del testo con colore personalizzabile, elenchi puntati e numerati rapidi e scelta dell'interlinea (con fedeltà anche nell'esportazione PDF).",
-    "**Modalità Mano e Puntatore Laser**: aggiunti due nuovi comandi rapidi nella barra superiore; «Mano» permette di scorrere e leggere il quaderno anche con la penna senza rischiare di scrivere, mentre «Laser» traccia un puntino luminoso con scia temporanea ideale per spiegare e presentare senza lasciare segni permanenti."
+    "**Barra Testo su due righe**: i controlli di formattazione del testo sono ora organizzati su due righe compatte e centrate (carattere e stile sopra; allineamento, elenchi, interlinea, colore e azioni sotto), così restano tutti comodi e leggibili anche su tablet senza dover scorrere lateralmente.",
+    "**Uso della penna più pulito nello strumento Testo**: trascinare la penna sul foglio vuoto con lo strumento Testo attivo non provoca più chiusure o ricreazioni accidentali del riquadro appena aperto, mantenendo fermo e pronto il campo per scrivere (il retro-penna per cancellare continua a funzionare normalmente)."
   ],
-  "notesSourceVersion": "0.8.31",
+  "notesSourceVersion": "0.8.32",
   "hasExactChangelog": true,
   "releases": [
+    {
+      "version": "0.8.32",
+      "date": "2026-12-20",
+      "items": [
+        "**Barra Testo su due righe**: i controlli di formattazione del testo sono ora organizzati su due righe compatte e centrate (carattere e stile sopra; allineamento, elenchi, interlinea, colore e azioni sotto), così restano tutti comodi e leggibili anche su tablet senza dover scorrere lateralmente.",
+        "**Uso della penna più pulito nello strumento Testo**: trascinare la penna sul foglio vuoto con lo strumento Testo attivo non provoca più chiusure o ricreazioni accidentali del riquadro appena aperto, mantenendo fermo e pronto il campo per scrivere (il retro-penna per cancellare continua a funzionare normalmente)."
+      ]
+    },
     {
       "version": "0.8.31",
       "date": "2026-12-20",

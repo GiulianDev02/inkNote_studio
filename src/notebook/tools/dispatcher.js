@@ -34,7 +34,8 @@ import {
 import {
   resolveHoverCursorMode,
   resolvePointerMoveAction,
-  resolvePointerUpAction
+  resolvePointerUpAction,
+  shouldRecoverPressedPenMove
 } from './dispatcher-helpers.js';
 import {
   updateEraserCursor, hideEraserCursor, shouldShowEraserCursor,
@@ -415,6 +416,7 @@ export function handlePointerDown(e, pageData) {
   clearPredictions(pageData);
 
   if (isTextTool) {
+    clearHoverBuffer();
     state.activePageIndex = pageData.index;
     if (pageChanged) syncHistoryToPage();
     state.currentPointerId = e.pointerId;
@@ -600,7 +602,13 @@ export function handlePointerMove(e, pageData) {
       (typeof e.buttons === 'number' && (e.buttons & 1) !== 0) ||
       (Number.isFinite(e.pressure) && e.pressure > 0.0002)
     );
-    if (isPressedPenMove && !e.target?.closest?.('.text-box-editor-wrap, #textSelectionMenu, #pasteContextMenu')) {
+    if (isPressedPenMove &&
+        shouldRecoverPressedPenMove({
+          activeTool: state.activeTool,
+          isPenEraserEvent,
+          utilityMode: state.utilityMode || null
+        }) &&
+        !e.target?.closest?.('.text-box-editor-wrap, #textSelectionMenu, #pasteContextMenu')) {
       return handlePointerDown(e, pageData);
     }
     if (e.pointerType === 'pen' &&

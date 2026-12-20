@@ -1,5 +1,9 @@
 # InkNote Studio — Changelog
 
+## v0.8.32 — 2026-12-20
+- **Barra Testo su due righe**: i controlli di formattazione del testo sono ora organizzati su due righe compatte e centrate (carattere e stile sopra; allineamento, elenchi, interlinea, colore e azioni sotto), così restano tutti comodi e leggibili anche su tablet senza dover scorrere lateralmente.
+- **Uso della penna più pulito nello strumento Testo**: trascinare la penna sul foglio vuoto con lo strumento Testo attivo non provoca più chiusure o ricreazioni accidentali del riquadro appena aperto, mantenendo fermo e pronto il campo per scrivere (il retro-penna per cancellare continua a funzionare normalmente).
+
 ## v0.8.31 — 2026-12-20
 - **Menu Foglio potenziato**: aggiunte anteprime visive per i 7 template di pagina (righe, griglia, punti, bianco, Cornell, isometrico e spartito), regolazione della spaziatura (stretta, media, larga), scelta dell'orientamento verticale o orizzontale e azioni rapide per inserire una pagina prima o dopo, duplicare, svuotare o applicare lo stile a tutto il quaderno.
 - **Formattazione Testo completa**: introdotti sottolineato, barrato, evidenziazione del testo con colore personalizzabile, elenchi puntati e numerati rapidi e scelta dell'interlinea (con fedeltà anche nell'esportazione PDF).
