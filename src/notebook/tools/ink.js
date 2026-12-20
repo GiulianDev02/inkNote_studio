@@ -287,10 +287,8 @@ export function beginInkStroke(point, pageData = null, rawEvent = null) {
     ? normalizeCurveTension(state.settings?.curveTension)
     : undefined;
 
-  const supportsOverlap = state.activeTool === 'pencil' || state.activeTool === 'highlighter';
-  const cumulativeOverlap = supportsOverlap
-    ? (state.cumulativeOverlap == null ? (state.activeTool === 'pencil') : Boolean(state.cumulativeOverlap))
-    : false;
+  const supportsOverlap = state.activeTool === 'highlighter';
+  const cumulativeOverlap = supportsOverlap ? Boolean(state.cumulativeOverlap) : false;
 
   state.currentStroke = {
     tool: state.activeTool,

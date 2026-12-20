@@ -523,7 +523,24 @@ describe('dynamic exit taper on fountain pen strokes', () => {
   });
 
   it('modulates pencil color intensity by local pressure, raises 100% alpha, and keeps live batch 100% consistent with pointerup', () => {
-    const createRecorderCtx = () => {
+    const prevOffscreen = globalThis.OffscreenCanvas;
+    class MockOffscreenCanvas {
+      constructor(w, h) {
+        this.width = w;
+        this.height = h;
+      }
+      getContext() {
+        return {
+          createImageData: (w, h) => ({ data: new Uint8ClampedArray(w * h * 4) }),
+          putImageData() {},
+          clearRect() {},
+          save() {},
+          restore() {}
+        };
+      }
+    }
+
+    const createFallbackCtx = () => {
       const fills = [];
       let current = null;
       return {
@@ -552,6 +569,45 @@ describe('dynamic exit taper on fountain pen strokes', () => {
       };
     };
 
+    const createStampCtx = () => {
+      const dabs = [];
+      let tx = 0;
+      let ty = 0;
+      let rects = 0;
+      const stack = [];
+      return {
+        dabs,
+        get rects() { return rects; },
+        globalCompositeOperation: 'source-over',
+        globalAlpha: 1,
+        fillStyle: '#000',
+        strokeStyle: '#000',
+        save() { stack.push({ tx, ty }); },
+        restore() {
+          const prev = stack.pop();
+          if (prev) { tx = prev.tx; ty = prev.ty; }
+        },
+        setTransform() {},
+        translate(x, y) { tx = x; ty = y; },
+        rotate() {},
+        beginPath() {},
+        moveTo() {},
+        lineTo() {},
+        arc() {},
+        rect() { rects++; },
+        closePath() {},
+        fill() {},
+        drawImage(_img, sx, sy, _sw, _sh, dx, dy, dw, dh) {
+          dabs.push({
+            x: tx || (dx + dw * 0.5),
+            y: ty || (dy + dh * 0.5),
+            sx, sy, dw, dh,
+            alpha: this.globalAlpha
+          });
+        }
+      };
+    };
+
     const variedPencilStroke = {
       tool: 'pencil',
       color: '#1e293b',
@@ -567,43 +623,50 @@ describe('dynamic exit taper on fountain pen strokes', () => {
       ]
     };
 
-    const liveCtx = createRecorderCtx();
+    // 1. Headless fallback path stays 100% consistent between live and pointerup with zero glitter rects
+    const liveCtx = createFallbackCtx();
     drawIncrementalBatch(liveCtx, variedPencilStroke, 1, 1, 0, 0);
-
-    const finalCtx = createRecorderCtx();
+    const finalCtx = createFallbackCtx();
     renderFullStroke(finalCtx, variedPencilStroke, false, null, {
       platformFamily: 'desktop',
       defaultSmoothing: 0,
       enablePostSmoothing: false
     });
-
-    // Live (firstSegEnd=1) and pointerup renderFullStroke emit identical fills, alphas, and geometry
-    assert.deepEqual(liveCtx.fills, finalCtx.fills, 'live pencil batch must match final renderFullStroke bit-for-bit');
-
-    // Pressure-varying stroke emits porous skirt + multi-band body + inner core passes with ZERO scattered glitter rects
-    const ribbonPasses = finalCtx.fills.filter((f) => f.opsLen > 0 && f.rects === 0);
+    assert.deepEqual(liveCtx.fills, finalCtx.fills, 'live pencil fallback must match final renderFullStroke bit-for-bit');
     assert.equal(finalCtx.fills.every((f) => f.rects === 0), true, 'pencil must not emit scattered rect confetti');
-    assert.ok(ribbonPasses.length >= 5, `expected multi-band pressure intensity passes, got ${ribbonPasses.length}`);
-    assert.ok(ribbonPasses[0].alpha < 0.45, `light-pressure skirt pass should stay subtle (got ${ribbonPasses[0].alpha})`);
 
-    // Uniform firm upright stroke emits porous skirt + graphite body + inner core (3 passes)
-    const firmCtx = createRecorderCtx();
-    renderFullStroke(firmCtx, {
-      ...variedPencilStroke,
-      points: variedPencilStroke.points.map((p) => ({ ...p, pressure: 0.95 }))
-    }, false, null, { platformFamily: 'desktop', defaultSmoothing: 0, enablePostSmoothing: false });
-    const firmRibbonPasses = firmCtx.fills.filter((f) => f.opsLen > 0 && f.rects === 0);
-    assert.equal(firmRibbonPasses.length, 3, 'upright firm pencil emits skirt + body + inner core');
-    assert.ok(firmRibbonPasses[1].alpha >= 0.85, `expected rich 100% pencil body alpha >= 0.85, got ${firmRibbonPasses[1].alpha}`);
+    // 2. Stamp-atlas path modulates dab alpha continuously with pressure, keeps rich 100% density, and elongates on tilt
+    globalThis.OffscreenCanvas = MockOffscreenCanvas;
+    try {
+      const stampCtx = createStampCtx();
+      renderFullStroke(stampCtx, variedPencilStroke, false, null, {
+        platformFamily: 'desktop',
+        defaultSmoothing: 0,
+        enablePostSmoothing: false
+      });
+      assert.equal(stampCtx.rects, 0, 'stamp pencil must not emit scattered rect confetti');
+      assert.ok(stampCtx.dabs.length >= 12, `expected rich stamp dab coverage, got ${stampCtx.dabs.length}`);
+      const firstMean = stampCtx.dabs.slice(0, 4).reduce((s, d) => s + d.alpha, 0) / 4;
+      const lastMean = stampCtx.dabs.slice(-4).reduce((s, d) => s + d.alpha, 0) / 4;
+      assert.ok(lastMean > firstMean * 1.35, `expected firm end dabs (${lastMean}) darker than light start (${firstMean})`);
 
-    // Heavily tilted shading fades out the inner core so tilted strokes stay soft and even across full width
-    const tiltedCtx = createRecorderCtx();
-    renderFullStroke(tiltedCtx, {
-      ...variedPencilStroke,
-      points: variedPencilStroke.points.map((p) => ({ ...p, pressure: 0.75, tiltX: 55, tiltY: 15 }))
-    }, false, null, { platformFamily: 'desktop', defaultSmoothing: 0, enablePostSmoothing: false });
-    const tiltedRibbons = tiltedCtx.fills.filter((f) => f.opsLen > 0 && f.rects === 0);
-    assert.equal(tiltedRibbons.length, 2, 'tilted pencil shading fades inner core leaving porous skirt + body');
+      const firmCtx = createStampCtx();
+      renderFullStroke(firmCtx, {
+        ...variedPencilStroke,
+        points: variedPencilStroke.points.map((p) => ({ ...p, pressure: 0.95 }))
+      }, false, null, { platformFamily: 'desktop', defaultSmoothing: 0, enablePostSmoothing: false });
+      const firmMean = firmCtx.dabs.reduce((s, d) => s + d.alpha, 0) / firmCtx.dabs.length;
+      assert.ok(firmMean >= 0.45, `expected richer 100% firm pencil dab alpha >= 0.45, got ${firmMean.toFixed(3)}`);
+
+      const tiltedCtx = createStampCtx();
+      renderFullStroke(tiltedCtx, {
+        ...variedPencilStroke,
+        points: variedPencilStroke.points.map((p) => ({ ...p, pressure: 0.75, tiltX: 55, tiltY: 15 }))
+      }, false, null, { platformFamily: 'desktop', defaultSmoothing: 0, enablePostSmoothing: false });
+      assert.ok(tiltedCtx.dabs.length > 0 && tiltedCtx.dabs[0].dw > tiltedCtx.dabs[0].dh * 1.25, 'tilted pencil shading elongates dabs');
+    } finally {
+      globalThis.OffscreenCanvas = prevOffscreen;
+    }
   });
 
   it('splits cumulativeOverlap strokes on back-and-forth passes for both pencil and highlighter', () => {
@@ -675,17 +738,17 @@ describe('dynamic exit taper on fountain pen strokes', () => {
     assert.equal(cFinal.draws[0].gco, 'multiply');
     assert.equal(cFinal.draws[0].alpha, 0.35);
 
-    // Pencil with cumulativeOverlap=true emits 2x the ribbon passes of cumulativeOverlap=false
+    // Pencil uses the natural stamp-atlas engine and no longer splits into extra passes for cumulativeOverlap
     const basePencil = { tool: 'pencil', color: '#1e293b', size: 5, opacity: 1.0, style: 'solid', smoothing: 0, points: backAndForthPts };
     const pUniformCtx = createCtx();
     renderFullStroke(pUniformCtx, basePencil, false, null, { platformFamily: 'desktop', defaultSmoothing: 0, enablePostSmoothing: false });
-    const pUniformRibbons = pUniformCtx.draws.filter(d => d.kind === 'fill' && d.rects === 0);
-    assert.equal(pUniformRibbons.length, 3);
+    const pUniformFills = pUniformCtx.draws.filter(d => d.kind === 'fill' && d.rects === 0);
+    assert.equal(pUniformFills.length, 1);
 
     const pCumulCtx = createCtx();
     renderFullStroke(pCumulCtx, { ...basePencil, cumulativeOverlap: true }, false, null, { platformFamily: 'desktop', defaultSmoothing: 0, enablePostSmoothing: false });
-    const pCumulRibbons = pCumulCtx.draws.filter(d => d.kind === 'fill' && d.rects === 0);
-    assert.equal(pCumulRibbons.length, pUniformRibbons.length * 2);
+    const pCumulFills = pCumulCtx.draws.filter(d => d.kind === 'fill' && d.rects === 0);
+    assert.equal(pCumulFills.length, pUniformFills.length);
   });
 
   it('culls off-tile pencil ribbon segments cleanly when clipRect is passed and emits zero glitter rects', () => {
@@ -1105,23 +1168,50 @@ describe('dynamic exit taper on fountain pen strokes', () => {
   });
 
   it('keeps inner counters hollow on small handwritten pencil "o" loops', () => {
-    const polys = [];
-    let current = null;
+    const prevOffscreen = globalThis.OffscreenCanvas;
+    class MockOffscreenCanvas {
+      constructor(w, h) {
+        this.width = w;
+        this.height = h;
+      }
+      getContext() {
+        return {
+          createImageData: (w, h) => ({ data: new Uint8ClampedArray(w * h * 4) }),
+          putImageData() {},
+          clearRect() {},
+          save() {},
+          restore() {}
+        };
+      }
+    }
+
+    const dabs = [];
+    let tx = 0;
+    let ty = 0;
+    const stack = [];
     const ctx = {
       globalCompositeOperation: 'source-over',
       globalAlpha: 1,
       fillStyle: '#000',
       strokeStyle: '#000',
-      save() {},
-      restore() {},
+      save() { stack.push({ tx, ty }); },
+      restore() {
+        const prev = stack.pop();
+        if (prev) { tx = prev.tx; ty = prev.ty; }
+      },
       setTransform() {},
-      beginPath() { current = { pts: [], rects: 0 }; },
-      moveTo(x, y) { current?.pts.push({ x, y }); },
-      lineTo(x, y) { current?.pts.push({ x, y }); },
+      translate(x, y) { tx = x; ty = y; },
+      rotate() {},
+      beginPath() {},
+      moveTo() {},
+      lineTo() {},
       arc() {},
-      rect() { if (current) current.rects++; },
+      rect() {},
       closePath() {},
-      fill() { if (current && current.rects === 0 && current.pts.length >= 4) polys.push(current.pts); }
+      fill() {},
+      drawImage(_img, _sx, _sy, _sw, _sh, dx, dy, dw, dh) {
+        dabs.push({ x: tx || (dx + dw * 0.5), y: ty || (dy + dh * 0.5), r: Math.max(dw, dh) * 0.5 });
+      }
     };
 
     const cx = 120;
@@ -1140,31 +1230,24 @@ describe('dynamic exit taper on fountain pen strokes', () => {
       });
     }
 
-    renderFullStroke(ctx, {
-      tool: 'pencil',
-      color: '#1e293b',
-      size: 3.2,
-      opacity: 1,
-      style: 'solid',
-      smoothing: 0.35,
-      points: pts
-    }, false, null, { platformFamily: 'ios', defaultSmoothing: 0.35, enablePostSmoothing: false });
+    globalThis.OffscreenCanvas = MockOffscreenCanvas;
+    try {
+      renderFullStroke(ctx, {
+        tool: 'pencil',
+        color: '#1e293b',
+        size: 3.2,
+        opacity: 1,
+        style: 'solid',
+        smoothing: 0.35,
+        points: pts
+      }, false, null, { platformFamily: 'ios', defaultSmoothing: 0.35, enablePostSmoothing: false });
+    } finally {
+      globalThis.OffscreenCanvas = prevOffscreen;
+    }
 
-    assert.ok(polys.length >= 1, 'expected pencil ribbon contour polygon');
-    const pointInPoly = (pt, poly) => {
-      let inside = false;
-      for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
-        const xi = poly[i].x, yi = poly[i].y;
-        const xj = poly[j].x, yj = poly[j].y;
-        const intersect = ((yi > pt.y) !== (yj > pt.y))
-          && (pt.x < ((xj - xi) * (pt.y - yi)) / ((yj - yi) || 1e-9) + xi);
-        if (intersect) inside = !inside;
-      }
-      return inside;
-    };
-
-    const centerInsideAny = polys.some(poly => pointInPoly({ x: cx, y: cy }, poly));
-    assert.equal(centerInsideAny, false, 'small handwritten pencil "o" must keep an open hollow interior counter');
+    assert.ok(dabs.length >= 12, `expected pencil stamp dabs around "o" perimeter, got ${dabs.length}`);
+    const centerCovered = dabs.some(d => Math.hypot(d.x - cx, d.y - cy) < d.r * 0.85);
+    assert.equal(centerCovered, false, 'small handwritten pencil "o" must keep an open hollow interior counter');
   });
 
   it('draws raw point-to-point polylines and vertex markers in renderFullStroke and drawIncrementalBatch when disableVisualFilters is true', () => {
@@ -1361,39 +1444,24 @@ describe('dynamic exit taper on fountain pen strokes', () => {
     assert.equal(countHits(geomSm.outline), 0, 'expected 0 pen contour knots at post-smoothing=0.35 on 240Hz iOS wave');
     assert.equal(geomSm.sharpCaps.length, 0);
 
-    // 3) Pencil graphite contours on the same committed iOS 240Hz trace
-    const pencilPolys = [];
-    let subpaths = [];
-    let activeSub = null;
-    let rectsInPath = 0;
+    // 3) Pencil graphite output on the same committed iOS 240Hz trace
+    let pArcs = 0;
+    let pRects = 0;
+    let pFills = 0;
     const pCtx = {
       globalCompositeOperation: 'source-over',
       globalAlpha: 1,
       fillStyle: '#000',
-      strokeStyle: '#000',
       save() {},
       restore() {},
       setTransform() {},
-      beginPath() { subpaths = []; activeSub = null; rectsInPath = 0; },
-      moveTo(x, y) {
-        if (activeSub && activeSub.length >= 4) subpaths.push(activeSub);
-        activeSub = [{ x, y }];
-      },
-      lineTo(x, y) { activeSub?.push({ x, y }); },
-      arc() {},
-      rect() { rectsInPath++; },
-      closePath() {
-        if (activeSub && activeSub.length >= 4) subpaths.push(activeSub);
-        activeSub = null;
-      },
-      fill() {
-        if (rectsInPath === 0) {
-          if (activeSub && activeSub.length >= 4) subpaths.push(activeSub);
-          for (const sp of subpaths) pencilPolys.push(sp);
-        }
-        subpaths = [];
-        activeSub = null;
-      }
+      beginPath() {},
+      moveTo() {},
+      lineTo() {},
+      arc() { pArcs++; },
+      rect() { pRects++; },
+      closePath() {},
+      fill() { pFills++; }
     };
     renderFullStroke(pCtx, {
       tool: 'pencil',
@@ -1404,10 +1472,9 @@ describe('dynamic exit taper on fountain pen strokes', () => {
       smoothing: 0,
       points: committed
     }, false, null, { platformFamily: 'ios', caps, physicalDensityRatio: 1.38, enablePostSmoothing: false });
-    assert.ok(pencilPolys.length >= 1);
-    for (const poly of pencilPolys) {
-      assert.equal(countHits(poly), 0, 'expected 0 local knots on pencil contour for 240Hz iOS wave');
-    }
+    assert.equal(pFills, 1, 'pencil fallback draws a single clean fill without ribbon knots');
+    assert.equal(pRects, 0, 'pencil must not emit glitter rects on 240Hz iOS wave');
+    assert.ok(pArcs >= committed.length, 'pencil fallback covers every spine station cleanly');
   });
 
   it('reuses non-enumerable _liveDisplayPts in drawIncrementalBatch across rolling tail slices (fromIdx > 1)', () => {
@@ -1510,7 +1577,7 @@ describe('dynamic exit taper on fountain pen strokes', () => {
     assert.ok(minFullDist < 1.2, `mitered batch entry vertex should closely match full ribbon contour (dist=${minFullDist})`);
   });
 
-  it('supports pencil rolling tail redraws with _liveDisplayPts, rounded tips, full pressure fidelity, and clipRect culling', () => {
+  it('supports pencil rolling tail redraws with _liveDisplayPts, tip coverage, and clipRect culling', () => {
     const pts = [];
     for (let i = 0; i < 24; i++) {
       pts.push({
@@ -1562,10 +1629,6 @@ describe('dynamic exit taper on fountain pen strokes', () => {
       rollingTailRedraw: true,
       clipRect: { minX: 190, maxX: 400, minY: 60, maxY: 160 }
     });
-    const legacyLiveRes = runPencilBatch({
-      liveSegment: true,
-      rollingTailRedraw: false
-    });
 
     assert.ok(
       rollingRes.moveYs.some((y) => Math.abs(y - (pts[18].y + 18)) < 8),
@@ -1574,17 +1637,9 @@ describe('dynamic exit taper on fountain pen strokes', () => {
     const tip = displaced[displaced.length - 1];
     assert.ok(
       rollingRes.arcs.some((a) => Math.hypot(a.x - tip.x, a.y - tip.y) < 1.5),
-      'rollingTailRedraw=true must emit rounded cap at moving pencil tip'
+      'rollingTailRedraw=true must cover the moving pencil tip'
     );
-    assert.equal(
-      legacyLiveRes.arcs.some((a) => Math.hypot(a.x - tip.x, a.y - tip.y) < 1.5),
-      false,
-      'unclipped legacy liveSegment without rollingTailRedraw keeps open moving tip'
-    );
-    assert.ok(
-      rollingRes.fills > legacyLiveRes.fills,
-      `rollingTailRedraw should preserve higher pressure tonal fidelity (${rollingRes.fills} > ${legacyLiveRes.fills})`
-    );
+    assert.equal(rollingRes.fills, 1, 'fallback emits a single clean fill for clipped tail');
 
     // Clipping entirely outside tail produces 0 fill draws
     const culledRes = runPencilBatch({
@@ -1592,7 +1647,7 @@ describe('dynamic exit taper on fountain pen strokes', () => {
       rollingTailRedraw: true,
       clipRect: { minX: 0, maxX: 50, minY: 0, maxY: 50 }
     });
-    assert.equal(culledRes.fills, 0, 'clipRect outside active tail should cull all pencil subpath fills');
+    assert.equal(culledRes.fills, 0, 'clipRect outside active tail should cull all pencil fallback fills');
   });
 
   it('splits long ribbons (>48 spine nodes) into compact overlapping subpaths inside a single fill()', () => {
@@ -1739,10 +1794,8 @@ describe('dynamic exit taper on fountain pen strokes', () => {
       physicalDensityRatio: 1.38,
       enablePostSmoothing: false
     });
-    assert.ok(pRec.polys.length >= 3, 'multi-layer pencil should emit multiple contour layers');
-    for (const poly of pRec.polys) {
-      assert.equal(countPolyHits(poly), 0, 'every pencil graphite layer must have 0 internal self-intersections');
-    }
+    assert.equal(pRec.stats().fills, 1, 'pencil fallback emits a single clean knot-free fill');
+    assert.ok(pRec.arcs.length >= pencilPts.length, 'pencil fallback covers the full curved spine');
 
     // 3. Cursive loop "o" (diameter 18px): open 330-deg C-arc has 0 self-intersections, and full 360-deg loop preserves an unbroken hollow inner counter
     const cArcPts = [];

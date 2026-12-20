@@ -158,8 +158,8 @@ export function getFilterGuideSections() {
           description: 'Ammorbidisce nel tempo gli sbalzi e i gradini improvvisi di spessore dovuti alla forza sulla punta. Allo 0% la risposta alla pressione è immediata e 1:1; aumentandolo ottieni variazioni di spessore più fluide e progressive.'
         },
         {
-          title: 'Scurisci al ripasso (Matita / Evidenziatore)',
-          description: 'Quando ripassi o tratteggi sopra lo stesso segno prima di sollevare la penna, le passate sovrapposte si sommano e diventano più intense (come vera grafite o più passaggi di evidenziatore), invece di restare uniformi.'
+          title: 'Scurisci al ripasso (Evidenziatore)',
+          description: 'Quando ripassi o incroci lo stesso tratto di evidenziatore prima di sollevare la penna, le passate sovrapposte si sommano e diventano più intense invece di restare uniformi. La matita si scurisce già automaticamente al ripasso.'
         }
       ]
     },

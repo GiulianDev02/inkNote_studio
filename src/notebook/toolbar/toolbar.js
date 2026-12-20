@@ -1322,7 +1322,7 @@ export function applyStrokeStyleToUI(targetTool = null) {
   });
 }
 
-const OVERLAP_CAPABLE_TOOLS = ['pencil', 'highlighter'];
+const OVERLAP_CAPABLE_TOOLS = ['highlighter'];
 
 export function updateCumulativeOverlap(enabled) {
   const nextVal = !!enabled;

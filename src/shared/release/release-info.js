@@ -2,16 +2,26 @@
 // NON modificare manualmente: viene rigenerato ad ogni `npm run build`.
 
 export const RELEASE_INFO = Object.freeze({
-  "version": "0.8.22",
-  "builtAt": "2026-12-20T00:42:56.727Z",
-  "date": "2026-12-19",
+  "version": "0.8.23",
+  "builtAt": "2026-12-20T08:09:06.929Z",
+  "date": "2026-12-20",
   "currentNotes": [
-    "**Nuova matita effetto grafite reale su carta**: completamente ridisegnato il tratto a matita ispirandosi alle app di disegno più realistiche. A pressione leggera si appoggia solo sulle creste della carta lasciando intravedere il bianco del foglio, aumenta progressivamente di pienezza premendo di più e si allarga in una sfumatura morbida e granulosa quando inclini la penna.",
-    "**Molto più fluida scrivendo e cancellando**: la matita ora usa rapidi timbri di grafite invece di decine di passate pesanti per ogni tratto, eliminando il rallentamento progressivo durante la scrittura continua e mentre trascini la gomma su pagine piene di segni a matita (mantenendo invariato l'algoritmo di scrittura della `v0.8.21`)."
+    "**Matita più scura e leggibile al 100%**: aumentata la pienezza della grafite quando l'opacità della matita è al massimo, mantenendo invariata la grana naturale della carta, la risposta alla pressione e l'effetto sfumatura con la penna inclinata.",
+    "**Menu matita più pulito**: rimossa la spunta superflua «Scurisci al ripasso» sulla matita (con il nuovo motore i ripassi si scuriscono già in modo naturale come vera grafite); resta disponibile e opzionale sull'evidenziatore.",
+    "**Rendering matita più affidabile**: garantito il disegno visibile anche nei rari casi di memoria grafica non disponibile e corretta la pulizia dei segmenti fuori schermo nel percorso di riserva."
   ],
-  "notesSourceVersion": "0.8.22",
+  "notesSourceVersion": "0.8.23",
   "hasExactChangelog": true,
   "releases": [
+    {
+      "version": "0.8.23",
+      "date": "2026-12-20",
+      "items": [
+        "**Matita più scura e leggibile al 100%**: aumentata la pienezza della grafite quando l'opacità della matita è al massimo, mantenendo invariata la grana naturale della carta, la risposta alla pressione e l'effetto sfumatura con la penna inclinata.",
+        "**Menu matita più pulito**: rimossa la spunta superflua «Scurisci al ripasso» sulla matita (con il nuovo motore i ripassi si scuriscono già in modo naturale come vera grafite); resta disponibile e opzionale sull'evidenziatore.",
+        "**Rendering matita più affidabile**: garantito il disegno visibile anche nei rari casi di memoria grafica non disponibile e corretta la pulizia dei segmenti fuori schermo nel percorso di riserva."
+      ]
+    },
     {
       "version": "0.8.22",
       "date": "2026-12-19",

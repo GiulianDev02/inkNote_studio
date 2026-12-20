@@ -31,7 +31,7 @@ export const DEFAULT_TOOLBAR_SETTINGS = {
   activeTool: 'marker',
   tools: {
     pen:         { color: '#000000', width: 3, opacity: 1.0, style: 'solid', stabilization: 30, stabilizerAlgorithm: DEFAULT_STABILIZER_ALGORITHM, lazyString: false, pressureSmoothing: 0, smoothing: 35, smoothingAlgorithm: DEFAULT_SMOOTHING_ALGORITHM },
-    pencil:      { color: '#000000', width: 3, opacity: 1.0, style: 'solid', cumulativeOverlap: true, stabilization: 30, stabilizerAlgorithm: DEFAULT_STABILIZER_ALGORITHM, lazyString: false, pressureSmoothing: 0, smoothing: 35, smoothingAlgorithm: DEFAULT_SMOOTHING_ALGORITHM },
+    pencil:      { color: '#000000', width: 3, opacity: 1.0, style: 'solid', stabilization: 30, stabilizerAlgorithm: DEFAULT_STABILIZER_ALGORITHM, lazyString: false, pressureSmoothing: 0, smoothing: 35, smoothingAlgorithm: DEFAULT_SMOOTHING_ALGORITHM },
     marker:      { color: '#000000', width: 3, opacity: 1.0, style: 'solid', stabilization: 30, stabilizerAlgorithm: DEFAULT_STABILIZER_ALGORITHM, lazyString: false, pressureSmoothing: 0, smoothing: 35, smoothingAlgorithm: DEFAULT_SMOOTHING_ALGORITHM },
     highlighter: { color: HIGHLIGHTER_DEFAULT_COLOR, width: 3, opacity: 0.35, style: 'solid', cumulativeOverlap: false, stabilization: 30, stabilizerAlgorithm: DEFAULT_STABILIZER_ALGORITHM, lazyString: false, pressureSmoothing: 0, smoothing: 0, smoothingAlgorithm: DEFAULT_SMOOTHING_ALGORITHM }
   },
@@ -186,7 +186,7 @@ function _syncRuntime() {
     state.strokeWidth       = conf.width;
     state.currentOpacity    = conf.opacity != null ? conf.opacity : 1.0;
     state.currentStyle      = conf.style || 'solid';
-    state.cumulativeOverlap = (_activeTool === 'pencil' || _activeTool === 'highlighter')
+    state.cumulativeOverlap = _activeTool === 'highlighter'
       ? Boolean(conf.cumulativeOverlap)
       : false;
   } else {
@@ -245,11 +245,6 @@ function _normalize(raw) {
         ? Math.max(0.1, Math.min(1.0, t.opacity))
         : _defaultOpacityFor(name),
       style: _normalizeStyle(t.style),
-      ...(name === 'pencil' ? {
-        cumulativeOverlap: typeof rawTool?.cumulativeOverlap === 'boolean'
-          ? rawTool.cumulativeOverlap
-          : DEFAULT_TOOLBAR_SETTINGS.tools.pencil.cumulativeOverlap
-      } : {}),
       stabilization: _clampSmoothing(rawTool?.stabilization, toolStabFallback),
       stabilizerAlgorithm: rawTool?.stabilizerAlgorithm !== undefined
         ? normalizeStabilizerAlgorithm(rawTool.stabilizerAlgorithm)

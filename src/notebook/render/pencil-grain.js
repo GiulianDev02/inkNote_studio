@@ -560,17 +560,17 @@ export function computePencilLayerAlphas(pressure, tilt = 0, hasPattern = true) 
   const tiltShade = 1 - t * 0.46; // lato della mina = densità distribuita su area maggiore
   if (!hasPattern) {
     return {
-      skirt: (0.06 + 0.14 * pCurve) * tiltShade,
-      outer: (0.14 + 0.46 * pCurve) * tiltShade,
-      core: (0.08 + 0.42 * pCurve) * (1 - t * 0.68),
-      heart: Math.max(0, (p - 0.58) / 0.42) * 0.28 * (1 - t * 0.85)
+      skirt: (0.08 + 0.16 * pCurve) * tiltShade,
+      outer: (0.18 + 0.56 * pCurve) * tiltShade,
+      core: (0.10 + 0.48 * pCurve) * (1 - t * 0.68),
+      heart: Math.max(0, (p - 0.55) / 0.45) * 0.30 * (1 - t * 0.85)
     };
   }
   return {
-    skirt: (0.08 + 0.20 * pCurve) * tiltShade,
-    outer: (0.20 + 0.62 * pCurve) * tiltShade,
-    core: (0.12 + 0.54 * pCurve) * (1 - t * 0.65),
-    heart: Math.max(0, (p - 0.55) / 0.45) * 0.26 * (1 - t * 0.82)
+    skirt: (0.10 + 0.22 * pCurve) * tiltShade,
+    outer: (0.24 + 0.72 * pCurve) * tiltShade,
+    core: (0.14 + 0.58 * pCurve) * (1 - t * 0.65),
+    heart: Math.max(0, (p - 0.52) / 0.48) * 0.28 * (1 - t * 0.82)
   };
 }
 
@@ -725,10 +725,10 @@ function _stampGraphiteDab(
   const toothGate = 0.26 + 0.74 * (1 - pClamped * 0.62);
   const toothMod = 1 - thinBoost * toothGate * (1 - tooth);
 
-  // Alpha continua e leggibile anche a sfioramento (stile Apple Notes HB -> 4B)
-  const pFactor = 0.42 + 0.58 * pClamped;
-  const tiltFade = tilt > 0.22 ? (1 / Math.pow(stretch, 0.50)) : 1.0;
-  const dabAlpha = baseOpacity * pFactor * toothMod * tiltFade * (fastMode ? 0.62 : 0.46);
+  // Alpha continua e ricca a opacità 100% mantenendo i pori bianchi del dente carta (stile Apple Notes HB -> 4B)
+  const pFactor = 0.48 + 0.52 * pClamped;
+  const tiltFade = tilt > 0.22 ? (1 / Math.pow(stretch, 0.48)) : 1.0;
+  const dabAlpha = baseOpacity * pFactor * toothMod * tiltFade * (fastMode ? 0.80 : 0.64);
   if (dabAlpha <= 0.015) return;
 
   const h = _fastHashUint(((dabIndex * 73856093) ^ seed) >>> 0);
@@ -791,6 +791,43 @@ function _computeDabSpacing(diameter, fastMode, isLowDprLod) {
   return step < minStep ? minStep : (step > maxStep ? maxStep : step);
 }
 
+function _renderFallbackCircleSpine(ctx, m, minWidthFloor, resolvedColor, opacity, normClip, initialDabCount) {
+  const pMid = _pSpineP[Math.min(m - 1, m >> 1)];
+  const pat = _graphitePatternFor(ctx, resolvedColor, resolvePencilGrainTier(pMid));
+  ctx.fillStyle = pat || resolvedColor;
+  ctx.globalAlpha = opacity * computePencilLayerAlphas(pMid, _pSpineT[0], Boolean(pat)).outer;
+
+  let emitted = 0;
+  for (let i = 0; i < m; i++) {
+    const x = _pSpineX[i];
+    const y = _pSpineY[i];
+    const r = Math.max(minWidthFloor, _pSpineW[i]) * 0.5;
+    if (normClip) {
+      const pad = r * (1 + _pSpineT[i] * 1.4) + 2;
+      if (
+        x + pad < normClip.minX ||
+        x - pad > normClip.maxX ||
+        y + pad < normClip.minY ||
+        y - pad > normClip.maxY
+      ) {
+        continue;
+      }
+    }
+    if (emitted === 0) {
+      ctx.beginPath();
+      ctx.arc(x, y, r, 0, Math.PI * 2);
+    } else {
+      ctx.moveTo(x + r, y);
+      ctx.arc(x, y, r, 0, Math.PI * 2);
+    }
+    emitted++;
+  }
+  if (emitted > 0) {
+    ctx.fill();
+  }
+  return { rem: 0, dabCount: initialDabCount + m };
+}
+
 /**
  * Renderizza la spina `_pSpine*[0..m-1]` come sequenza di timbri organici di grafite.
  * Restituisce il resto di arco e il contatore dab per continuità live incrementale esatta.
@@ -813,22 +850,9 @@ function _renderStampSpine(
   const fastMode = Boolean(opts?.fastTransient) || isLowDprLod;
   const hasDrawImage = typeof ctx.drawImage === 'function';
 
-  // Fallback minimale per mock context senza `drawImage` (mantiene compatibilità test/headless)
+  // Fallback per mock/headless senza `drawImage` (rispetta comunque `normClip`)
   if (!hasDrawImage) {
-    const pMid = _pSpineP[Math.min(m - 1, m >> 1)];
-    const pat = _graphitePatternFor(ctx, resolvedColor, resolvePencilGrainTier(pMid));
-    ctx.fillStyle = pat || resolvedColor;
-    ctx.globalAlpha = opacity * computePencilLayerAlphas(pMid, _pSpineT[0], Boolean(pat)).outer;
-    ctx.beginPath();
-    const r0 = Math.max(minWidthFloor, _pSpineW[0]) * 0.5;
-    ctx.arc(_pSpineX[0], _pSpineY[0], r0, 0, Math.PI * 2);
-    for (let i = 1; i < m; i++) {
-      const r = Math.max(minWidthFloor, _pSpineW[i]) * 0.5;
-      ctx.moveTo(_pSpineX[i] + r, _pSpineY[i]);
-      ctx.arc(_pSpineX[i], _pSpineY[i], r, 0, Math.PI * 2);
-    }
-    ctx.fill();
-    return { rem: 0, dabCount: initialDabCount + m };
+    return _renderFallbackCircleSpine(ctx, m, minWidthFloor, resolvedColor, opacity, normClip, initialDabCount);
   }
 
   // Cache locale per evitare lookup ripetuti su Map ad ogni dab nello stesso tratto
@@ -842,6 +866,13 @@ function _renderStampSpine(
     if (img) cachedAtlasImgs[safeT] = img;
     return img;
   };
+
+  // Se l'atlante non può essere allocato (es. context headless o errore surface), ripiega
+  // sul fallback vettoriale invece di lasciare il tratto completamente invisibile.
+  const firstTierImg = resolveAtlasForTier(resolvePencilGrainTier(_pSpineP[0]));
+  if (!firstTierImg) {
+    return _renderFallbackCircleSpine(ctx, m, minWidthFloor, resolvedColor, opacity, normClip, initialDabCount);
+  }
 
   // Seleziona il tier in modo continuo con leggero dithering stocastico tra fasce vicine:
   // elimina completamente gli stacchi netti su rampe di pressione senza doppi drawImage!

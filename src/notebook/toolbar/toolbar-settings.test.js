@@ -316,16 +316,16 @@ describe('toolbar-settings: activeTool & last-saved persistence', () => {
     assert.equal(state.pressureSmoothing, 0.42);
   });
 
-  it('defaults cumulativeOverlap to true for pencil and false for highlighter and syncs runtime state', () => {
+  it('defaults cumulativeOverlap to false for highlighter only and syncs runtime state', () => {
     const def = initToolbarSettings(null);
-    assert.equal(def.tools.pencil.cumulativeOverlap, true);
     assert.equal(def.tools.highlighter.cumulativeOverlap, false);
+    assert.equal('cumulativeOverlap' in def.tools.pencil, false);
     assert.equal('cumulativeOverlap' in def.tools.pen, false);
     assert.equal('cumulativeOverlap' in def.tools.marker, false);
     assert.equal(state.cumulativeOverlap, false);
 
     updateToolbarSettings({ activeTool: 'pencil' });
-    assert.equal(state.cumulativeOverlap, true);
+    assert.equal(state.cumulativeOverlap, false);
 
     updateToolbarSettings({ activeTool: 'highlighter' });
     assert.equal(state.cumulativeOverlap, false);
@@ -340,9 +340,11 @@ describe('toolbar-settings: activeTool & last-saved persistence', () => {
     });
     assert.equal(state.cumulativeOverlap, true);
     assert.equal(getToolbarSettingsForSave().tools.highlighter.cumulativeOverlap, true);
-    assert.equal(getToolbarSettingsForSave().tools.pencil.cumulativeOverlap, true);
+    assert.equal('cumulativeOverlap' in getToolbarSettingsForSave().tools.pencil, false);
 
     updateToolbarSettings({ activeTool: 'pen' });
+    assert.equal(state.cumulativeOverlap, false);
+    updateToolbarSettings({ activeTool: 'pencil' });
     assert.equal(state.cumulativeOverlap, false);
     updateToolbarSettings({ activeTool: 'highlighter' });
     assert.equal(state.cumulativeOverlap, true);
