@@ -294,12 +294,12 @@ export function exportToPDF() {
         progressBox.classList.add('hidden');
         return;
       }
-      showToast('PDF esportato con successo', '📄');
+      showToast('PDF esportato con successo', 'file');
       isExporting = false;
       close();
     } catch (err) {
       console.error('Errore esportazione PDF:', err);
-      showToast('Errore durante la creazione del PDF', '⚠️');
+      showToast('Errore durante la creazione del PDF', 'warning');
       isExporting = false;
       confirmBtn.disabled = false;
       cancelBtn.disabled = false;

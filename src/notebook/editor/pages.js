@@ -575,7 +575,7 @@ export function duplicatePage(index = state.activePageIndex) {
   });
   if (copy) {
     viewportCompositor.invalidateAndRender(copy, null, { allowSyncTransient: true });
-    showToast(`Pagina ${index + 1} duplicata`, '📄');
+    showToast(`Pagina ${index + 1} duplicata`, 'file');
   }
   return copy;
 }
@@ -652,7 +652,7 @@ export function applyPageStyleToAll() {
   viewportCompositor.invalidateWorkerJobs();
   viewportCompositor.renderNow({ syncUncached: true });
   window.dispatchEvent(new CustomEvent('inknote:pages-changed'));
-  showToast(`Stile applicato a tutte le pagine (${state.pages.length})`, '✓');
+  showToast(`Stile applicato a tutte le pagine (${state.pages.length})`, 'check');
 }
 
 export async function clearCurrentPage() {

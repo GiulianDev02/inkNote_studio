@@ -540,9 +540,9 @@ export async function openNotebook(id) {
     _scheduleFirstStrokePrewarm(targetPage, myToken);
 
     if (wasRepaired) {
-      showToast(`Quaderno "${nb.title}" riparato automaticamente`, '🛠️');
+      showToast(`Quaderno "${nb.title}" riparato automaticamente`, 'wrench');
     } else if (wasUpgraded) {
-      showToast(`Quaderno "${nb.title}" aggiornato al nuovo formato`, '✨');
+      showToast(`Quaderno "${nb.title}" aggiornato al nuovo formato`, 'sparkles');
     }
   } finally {
     if (_openGuard.isCurrent(myToken)) {

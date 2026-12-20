@@ -615,6 +615,27 @@ function _selectAll() {
 // RENDERING LIBRERIA
 // ============================================================
 
+function _renderEmptyActions(actions) {
+  const actionsEl = document.getElementById('emptyLibraryActions');
+  if (!actionsEl) return;
+  actionsEl.innerHTML = '';
+  for (const act of actions) {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = act.primary
+      ? 'lib-bar-btn lib-bar-btn--primary !h-9 !px-3.5 text-xs gap-1.5'
+      : 'lib-bar-btn lib-bar-btn--secondary !h-9 !px-3.5 text-xs gap-1.5';
+    btn.innerHTML = act.iconSvg ? `${act.iconSvg}<span></span>` : '<span></span>';
+    btn.querySelector('span').textContent = act.label;
+    btn.addEventListener('click', act.onClick);
+    actionsEl.appendChild(btn);
+  }
+}
+
+const _EMPTY_PLUS_SVG = '<svg class="w-3.5 h-3.5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M5 12h14"/><path d="M12 5v14"/></svg>';
+const _EMPTY_IMPORT_SVG = '<svg class="w-3.5 h-3.5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" x2="12" y1="15" y2="3"/></svg>';
+const _EMPTY_FOLDER_SVG = '<svg class="w-3.5 h-3.5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/><path d="M12 10v6"/><path d="M9 13h6"/></svg>';
+
 function _updateEmptyState({ isVisible, isSearching, onlyFavorites, rawQuery }) {
   const emptyMsg = document.getElementById('emptyLibraryMessage');
   if (!emptyMsg) return;
@@ -633,18 +654,67 @@ function _updateEmptyState({ isVisible, isSearching, onlyFavorites, rawQuery }) 
     if (iconEl) iconEl.innerHTML = getEmptyStateIconSvg('search');
     if (titleEl) titleEl.textContent = 'Nessun risultato trovato';
     if (subEl) subEl.textContent = `Nessuna raccolta o quaderno corrisponde a "${rawQuery}".`;
+    _renderEmptyActions([
+      {
+        label: 'Cancella ricerca',
+        primary: false,
+        onClick: () => {
+          document.getElementById('librarySearchClearBtn')?.click();
+          const input = document.getElementById('librarySearchInput');
+          if (input && input.value) {
+            input.value = '';
+            input.dispatchEvent(new Event('input', { bubbles: true }));
+          }
+        }
+      }
+    ]);
   } else if (onlyFavorites) {
     if (iconEl) iconEl.innerHTML = getEmptyStateIconSvg('star');
     if (titleEl) titleEl.textContent = 'Nessun quaderno preferito';
-    if (subEl) subEl.textContent = 'Clicca sulla stella di un quaderno per aggiungerlo ai preferiti.';
+    if (subEl) subEl.textContent = 'Clicca sulla stella di un quaderno per ritrovarlo subito qui.';
+    _renderEmptyActions([
+      {
+        label: 'Mostra tutti i quaderni',
+        primary: false,
+        onClick: () => updateSettings({ libraryOnlyFavorites: false })
+      }
+    ]);
   } else if (_currentFolderId !== null) {
     if (iconEl) iconEl.innerHTML = getEmptyStateIconSvg('folder');
     if (titleEl) titleEl.textContent = 'Questa raccolta è vuota';
-    if (subEl) subEl.textContent = 'Crea un quaderno, una sottoraccolta o trascina qui i tuoi appunti.';
+    if (subEl) subEl.textContent = 'Crea un quaderno, aggiungi una sottoraccolta o trascina qui i tuoi appunti.';
+    _renderEmptyActions([
+      {
+        label: 'Nuovo quaderno',
+        primary: true,
+        iconSvg: _EMPTY_PLUS_SVG,
+        onClick: () => _getNewNotebookModalController().open()
+      },
+      {
+        label: 'Nuova raccolta',
+        primary: false,
+        iconSvg: _EMPTY_FOLDER_SVG,
+        onClick: () => _handleCreateFolder()
+      }
+    ]);
   } else {
     if (iconEl) iconEl.innerHTML = getEmptyStateIconSvg('notebook');
     if (titleEl) titleEl.textContent = 'Nessun quaderno presente';
-    if (subEl) subEl.textContent = 'Clicca su "Nuovo Quaderno" per iniziare a prendere appunti.';
+    if (subEl) subEl.textContent = 'Crea il tuo primo quaderno o importa un backup per iniziare.';
+    _renderEmptyActions([
+      {
+        label: 'Nuovo quaderno',
+        primary: true,
+        iconSvg: _EMPTY_PLUS_SVG,
+        onClick: () => _getNewNotebookModalController().open()
+      },
+      {
+        label: 'Importa backup',
+        primary: false,
+        iconSvg: _EMPTY_IMPORT_SVG,
+        onClick: () => document.getElementById('importBackupBtn')?.click()
+      }
+    ]);
   }
 
   emptyMsg.classList.remove('hidden');
@@ -867,10 +937,17 @@ export function renderLibraryView() {
       if (subEl) {
         subEl.textContent = err?.message || 'Impossibile accedere a IndexedDB in questo browser o profilo.';
       }
+      _renderEmptyActions([
+        {
+          label: 'Riprova',
+          primary: true,
+          onClick: () => renderLibraryView()
+        }
+      ]);
       emptyMsg.classList.remove('hidden');
       emptyMsg.classList.add('flex');
     }
-    showToast('Errore nell’accesso al database locale', '❌', 5000);
+    showToast('Errore nell’accesso al database locale', 'error', 5000);
   });
 }
 

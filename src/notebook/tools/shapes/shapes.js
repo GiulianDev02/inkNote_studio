@@ -603,7 +603,7 @@ export function applyReleaseRecognitionResult(stroke, pageData, res, {
     triggerSnapAnimation(pageData);
   }
   if (Array.isArray(res.toast) && res.toast.length >= 1) {
-    showToast(res.toast[0], res.toast[1] || '✨');
+    showToast(res.toast[0], res.toast[1] || 'sparkles');
   }
 
   return {

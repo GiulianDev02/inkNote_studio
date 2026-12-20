@@ -346,7 +346,7 @@ window.addEventListener('load', async () => {
     installBtn: document.getElementById('pwaInstallBtn'),
     offlineIndicator: document.getElementById('offlineStatusBadge'),
     onUpdateAvailable: () => {
-      showToast('Nuova versione disponibile: ricarica per aggiornare.', '✨', 6000);
+      showToast('Nuova versione disponibile: ricarica per aggiornare.', 'sparkles', 6000);
     }
   });
 

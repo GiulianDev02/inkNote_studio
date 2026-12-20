@@ -10,7 +10,7 @@ import {
 
 describe('ui-icons SVG registry', () => {
   it('maps semantic keys and legacy emojis to uniform 1.75px SVG icons with theme contrast', () => {
-    for (const token of ['info', '⚠️', '❌', '✅', '🗑️', '☁️', '⚙️', '✏️', '🖐️']) {
+    for (const token of ['info', 'warning', 'error', 'success', 'ruler', 'file', 'sparkles', 'check', 'wrench', '⚠️', '❌', '✅', '🗑️', '☁️', '⚙️', '✏️', '🖐️', '🛠️', '✓']) {
       const html = resolveToastIconHtml(token);
       assert.ok(html.includes('<svg '), `expected <svg> for ${token}`);
       assert.ok(html.includes('stroke-width="1.75"'));
@@ -20,6 +20,8 @@ describe('ui-icons SVG registry', () => {
     assert.match(resolveToastIconHtml('⚠️'), /text-amber-600\s+dark:text-amber-400/);
     assert.match(resolveToastIconHtml('❌'), /text-rose-600\s+dark:text-rose-400/);
     assert.match(resolveToastIconHtml('💾'), /text-emerald-600\s+dark:text-emerald-400/);
+    assert.match(resolveToastIconHtml('check'), /text-emerald-600\s+dark:text-emerald-400/);
+    assert.match(resolveToastIconHtml('wrench'), /text-indigo-600\s+dark:text-indigo-400/);
   });
 
   it('preserves mathematical and Greek symbol glyphs cleanly', () => {
@@ -38,6 +40,8 @@ describe('ui-icons SVG registry', () => {
     assert.equal(resolveToastTone('🔒'), 'warning');
     assert.equal(resolveToastTone('✅'), 'success');
     assert.equal(resolveToastTone('💾'), 'success');
+    assert.equal(resolveToastTone('check'), 'success');
+    assert.equal(resolveToastTone('wrench'), 'info');
     assert.equal(resolveToastTone('info'), 'info');
     assert.equal(resolveToastTone('☁️'), 'info');
     assert.equal(resolveToastTone('📋'), 'neutral');

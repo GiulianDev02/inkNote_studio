@@ -193,6 +193,14 @@ const SVG_SPECS = {
   checkCircle: {
     cls: 'w-4 h-4',
     body: '<circle cx="12" cy="12" r="10"/><path d="m9 12 2 2 4-4"/>'
+  },
+  check: {
+    cls: 'w-4 h-4 text-emerald-600 dark:text-emerald-400',
+    body: '<path d="M20 6 9 17l-5-5"/>'
+  },
+  wrench: {
+    cls: 'w-4 h-4 text-indigo-600 dark:text-indigo-400',
+    body: '<path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"/>'
   }
 };
 
@@ -289,7 +297,12 @@ const TOKEN_TO_SPEC = {
   '☁️': 'cloud',
   'arrow-up': 'arrowUp',
   '⬆️': 'arrowUp',
-  'check-circle': 'checkCircle'
+  'check-circle': 'checkCircle',
+  check: 'check',
+  '✓': 'check',
+  '✔': 'check',
+  wrench: 'wrench',
+  '🛠️': 'wrench'
 };
 
 function _escapeHtml(str) {
@@ -337,27 +350,62 @@ export function resolveToastTone(icon = 'info') {
   const specName = TOKEN_TO_SPEC[key] || (SVG_SPECS[key] ? key : null);
   if (specName === 'error') return 'error';
   if (specName === 'warning' || specName === 'lock') return 'warning';
-  if (specName === 'success' || specName === 'save' || specName === 'checkCircle') return 'success';
-  if (specName === 'info' || specName === 'cloud' || specName === 'sparkles' || !key) return 'info';
+  if (specName === 'success' || specName === 'save' || specName === 'checkCircle' || specName === 'check') return 'success';
+  if (specName === 'info' || specName === 'cloud' || specName === 'sparkles' || specName === 'wrench' || !key) return 'info';
   return 'neutral';
 }
 
 /**
- * Restituisce un'icona SVG 40×40 (tratto 1.75px) per gli stati vuoti o di errore della libreria.
+ * Restituisce un'illustrazione SVG minimalista (tratto fine, compatibile light/dark)
+ * per gli stati vuoti o di errore della libreria.
  *
  * @param {'notebook'|'folder'|'search'|'star'|'warning'} [kind='notebook']
  * @returns {string}
  */
 export function getEmptyStateIconSvg(kind = 'notebook') {
-  const map = {
-    search: SVG_SPECS.search.body,
-    star: SVG_SPECS.starOutline.body,
-    folder: SVG_SPECS.folder.body,
-    warning: SVG_SPECS.warning.body,
-    notebook: SVG_SPECS.book.body
+  const illustrations = {
+    notebook: `
+      <svg class="w-24 h-20 text-[var(--ink-text-muted)]" viewBox="0 0 96 80" fill="none" aria-hidden="true">
+        <rect x="22" y="14" width="44" height="54" rx="5" fill="var(--ink-bg-subtle)" stroke="var(--ink-border-strong)" stroke-width="1.25" transform="rotate(-5 44 41)"/>
+        <rect x="28" y="12" width="44" height="56" rx="5" fill="var(--ink-bg-surface)" stroke="var(--ink-border-strong)" stroke-width="1.4"/>
+        <line x1="37" y1="26" x2="62" y2="26" stroke="currentColor" stroke-opacity="0.32" stroke-width="1.5" stroke-linecap="round"/>
+        <line x1="37" y1="34" x2="58" y2="34" stroke="currentColor" stroke-opacity="0.24" stroke-width="1.5" stroke-linecap="round"/>
+        <line x1="37" y1="42" x2="52" y2="42" stroke="currentColor" stroke-opacity="0.18" stroke-width="1.5" stroke-linecap="round"/>
+        <path d="M55 56l13-13a2.2 2.2 0 0 1 3.1 3.1l-13 13-4.2 1.1L55 56Z" fill="var(--ink-accent-soft)" stroke="var(--ink-accent)" stroke-width="1.4" stroke-linejoin="round"/>
+      </svg>`,
+    folder: `
+      <svg class="w-24 h-20 text-[var(--ink-text-muted)]" viewBox="0 0 96 80" fill="none" aria-hidden="true">
+        <path d="M18 24a5 5 0 0 1 5-5h17l5 6h28a5 5 0 0 1 5 5v29a5 5 0 0 1-5 5H23a5 5 0 0 1-5-5V24Z" fill="var(--ink-bg-subtle)" stroke="var(--ink-border-strong)" stroke-width="1.35"/>
+        <path d="M22 33h52v26a5 5 0 0 1-5 5H27a5 5 0 0 1-5-5V33Z" fill="var(--ink-bg-surface)" stroke="var(--ink-border-strong)" stroke-width="1.35"/>
+        <rect x="33" y="25" width="30" height="8" rx="2" fill="var(--ink-bg-surface)" stroke="currentColor" stroke-opacity="0.28" stroke-width="1.2" stroke-dasharray="3 2.5"/>
+        <circle cx="48" cy="48" r="2" fill="var(--ink-accent)" opacity="0.65"/>
+        <path d="M48 44v8M44 48h8" stroke="var(--ink-accent)" stroke-width="1.5" stroke-linecap="round" opacity="0.75"/>
+      </svg>`,
+    search: `
+      <svg class="w-24 h-20 text-[var(--ink-text-muted)]" viewBox="0 0 96 80" fill="none" aria-hidden="true">
+        <rect x="24" y="14" width="38" height="48" rx="4.5" fill="var(--ink-bg-surface)" stroke="var(--ink-border-strong)" stroke-width="1.3"/>
+        <line x1="32" y1="26" x2="52" y2="26" stroke="currentColor" stroke-opacity="0.26" stroke-width="1.5" stroke-linecap="round"/>
+        <line x1="32" y1="34" x2="48" y2="34" stroke="currentColor" stroke-opacity="0.2" stroke-width="1.5" stroke-linecap="round"/>
+        <circle cx="56" cy="46" r="11" fill="var(--ink-bg-subtle)" stroke="var(--ink-accent)" stroke-width="1.6"/>
+        <path d="m64 54 7 7" stroke="var(--ink-accent)" stroke-width="1.9" stroke-linecap="round"/>
+        <path d="M52 46h8" stroke="currentColor" stroke-opacity="0.45" stroke-width="1.4" stroke-linecap="round"/>
+      </svg>`,
+    star: `
+      <svg class="w-24 h-20 text-[var(--ink-text-muted)]" viewBox="0 0 96 80" fill="none" aria-hidden="true">
+        <rect x="24" y="13" width="42" height="54" rx="5" fill="var(--ink-bg-surface)" stroke="var(--ink-border-strong)" stroke-width="1.3"/>
+        <line x1="32" y1="26" x2="52" y2="26" stroke="currentColor" stroke-opacity="0.26" stroke-width="1.5" stroke-linecap="round"/>
+        <line x1="32" y1="34" x2="56" y2="34" stroke="currentColor" stroke-opacity="0.2" stroke-width="1.5" stroke-linecap="round"/>
+        <circle cx="62" cy="52" r="13" fill="var(--ink-bg-surface)" stroke="var(--ink-border-strong)" stroke-width="1.25"/>
+        <path d="m62 44.5 2.2 4.5 5 .7-3.6 3.5.9 5-4.5-2.4-4.5 2.4.9-5-3.6-3.5 5-.7 2.2-4.5Z" fill="rgba(245, 158, 11, 0.16)" stroke="#d97706" stroke-width="1.4" stroke-linejoin="round"/>
+      </svg>`,
+    warning: `
+      <svg class="w-24 h-20 text-amber-600 dark:text-amber-400" viewBox="0 0 96 80" fill="none" aria-hidden="true">
+        <path d="M44.5 18.5a4 4 0 0 1 7 0l21 37a4 4 0 0 1-3.5 6H27a4 4 0 0 1-3.5-6l21-37Z" fill="rgba(245, 158, 11, 0.1)" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/>
+        <line x1="48" y1="32" x2="48" y2="45" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>
+        <circle cx="48" cy="52" r="1.4" fill="currentColor"/>
+      </svg>`
   };
-  const body = map[kind] || map.notebook;
-  return _svg(body, 'w-11 h-11 text-slate-400 dark:text-slate-500');
+  return illustrations[kind] || illustrations.notebook;
 }
 
 /**

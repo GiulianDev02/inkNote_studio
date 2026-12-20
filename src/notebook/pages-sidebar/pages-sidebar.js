@@ -363,27 +363,22 @@ function _syncSidebarTop() {
   if (!topBar || !sidebar) return;
 
   const isCompactMode = document.body.classList.contains('compact-mode');
-  const secondaryToolbar = document.getElementById('secondaryToolbar');
-  const dockHidden =
-    document.body.classList.contains('dock-auto-hidden') ||
-    document.body.classList.contains('secondary-toolbar-collapsed') ||
-    !secondaryToolbar;
-  const dockRect = !dockHidden ? secondaryToolbar.getBoundingClientRect() : null;
-  const dockVisible = Boolean(dockRect && dockRect.width > 0 && dockRect.height > 0);
   const sidebarPosition = sidebar.dataset.position === 'right' ? 'right' : 'left';
   const sidebarWidth = sidebar.getBoundingClientRect().width ||
     parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--pages-sidebar-width')) ||
     180;
 
+  // Il dock contestuale è un menu fluttuante sopra la sidebar (z-index superiore):
+  // non deve mai spostare verso il basso il pannello laterale delle pagine.
   const nextTop = resolveSidebarViewportTop({
     headerRect: topBar.getBoundingClientRect(),
-    dockRect,
-    dockVisible,
+    dockRect: null,
+    dockVisible: false,
     isCompactMode,
     sidebarPosition,
     sidebarWidth,
     viewportWidth: window.innerWidth || document.documentElement.clientWidth || 1024,
-    dockGap: isCompactMode ? 8 : 0,
+    dockGap: 0,
     lastTop: _lastHeaderTopPx
   });
   if (nextTop === null) return;

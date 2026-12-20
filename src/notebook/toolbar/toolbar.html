@@ -705,34 +705,57 @@
       aria-label="Chiudi menu forme">×</button>
   </div>
 
-  <div class="shapes-popover-grid">
-    <label class="ui-dock-toggle" title="Tieni premuto per linea con snap orizzontale/verticale · Raddrizza al rilascio solo se molto dritta">
-      <input type="checkbox" id="snapLinesToggle" checked class="ui-dock-checkbox">
-      <span>Linee</span>
+  <div class="page-popover-label mb-1.5">Riconoscimento automatico</div>
+  <div class="shapes-recog-grid">
+    <label class="shapes-recog-card" title="Tieni premuto per linea con snap orizzontale/verticale · Raddrizza al rilascio solo se molto dritta">
+      <input type="checkbox" id="snapLinesToggle" checked class="shapes-recog-input">
+      <svg class="shapes-recog-icon" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true">
+        <line x1="4" y1="15" x2="16" y2="5"/>
+      </svg>
+      <span class="shapes-recog-label">Linee</span>
     </label>
-    <label class="ui-dock-toggle" title="Riconosce cerchi ed ellissi tenendo premuto">
-      <input type="checkbox" id="snapCirclesToggle" checked class="ui-dock-checkbox">
-      <span>Cerchi</span>
+    <label class="shapes-recog-card" title="Riconosce cerchi ed ellissi tenendo premuto">
+      <input type="checkbox" id="snapCirclesToggle" checked class="shapes-recog-input">
+      <svg class="shapes-recog-icon" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true">
+        <circle cx="10" cy="10" r="5.5"/>
+      </svg>
+      <span class="shapes-recog-label">Cerchi</span>
     </label>
-    <label class="ui-dock-toggle" title="Riconosce i rettangoli tenendo premuto">
-      <input type="checkbox" id="snapRectanglesToggle" checked class="ui-dock-checkbox">
-      <span>Rettangoli</span>
+    <label class="shapes-recog-card" title="Riconosce i rettangoli tenendo premuto">
+      <input type="checkbox" id="snapRectanglesToggle" checked class="shapes-recog-input">
+      <svg class="shapes-recog-icon" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" aria-hidden="true">
+        <rect x="4" y="5.5" width="12" height="9" rx="1.5"/>
+      </svg>
+      <span class="shapes-recog-label">Rettangoli</span>
     </label>
-    <label class="ui-dock-toggle" title="Riconosce i triangoli tenendo premuto">
-      <input type="checkbox" id="snapTrianglesToggle" checked class="ui-dock-checkbox">
-      <span>Triangoli</span>
+    <label class="shapes-recog-card" title="Riconosce i triangoli tenendo premuto">
+      <input type="checkbox" id="snapTrianglesToggle" checked class="shapes-recog-input">
+      <svg class="shapes-recog-icon" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" aria-hidden="true">
+        <path d="M10 4.5 16 15H4Z"/>
+      </svg>
+      <span class="shapes-recog-label">Triangoli</span>
     </label>
-    <label class="ui-dock-toggle" title="Riconosce le frecce al rilascio (1 tratto o punta a V su linea)">
-      <input type="checkbox" id="snapArrowsToggle" checked class="ui-dock-checkbox">
-      <span>Frecce</span>
+    <label class="shapes-recog-card" title="Riconosce le frecce al rilascio (1 tratto o punta a V su linea)">
+      <input type="checkbox" id="snapArrowsToggle" checked class="shapes-recog-input">
+      <svg class="shapes-recog-icon" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="M4 10h11.5"/><path d="m11.5 6 4 4-4 4"/>
+      </svg>
+      <span class="shapes-recog-label">Frecce</span>
     </label>
-    <label class="ui-dock-toggle" title="Riconosce simboli matematici al rilascio: ( ), [ ], { }, ∑, ∫, =, ≠, ≈, ⇒">
-      <input type="checkbox" id="snapMathSymbolsToggle" checked class="ui-dock-checkbox">
-      <span>Simboli mat.</span>
+    <label class="shapes-recog-card" title="Riconosce simboli matematici al rilascio: ( ), [ ], { }, ∑, ∫, =, ≠, ≈, ⇒">
+      <input type="checkbox" id="snapMathSymbolsToggle" checked class="shapes-recog-input">
+      <svg class="shapes-recog-icon" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="M15 5H6.5l5 5-5 5H15"/>
+      </svg>
+      <span class="shapes-recog-label">Simboli mat.</span>
     </label>
-    <label class="ui-dock-toggle col-span-2" title="Riconosce le lettere greche al rilascio (α, β, γ, θ, λ, μ, π, σ, φ, ψ, ω, Δ, Σ, Ω…)">
-      <input type="checkbox" id="snapGreekLettersToggle" class="ui-dock-checkbox">
-      <span>Lettere greche</span>
+    <label class="shapes-recog-card col-span-2" title="Riconosce le lettere greche al rilascio (α, β, γ, θ, λ, μ, π, σ, φ, ψ, ω, Δ, Σ, Ω…)">
+      <input type="checkbox" id="snapGreekLettersToggle" class="shapes-recog-input">
+      <svg class="shapes-recog-icon" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.55" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="M5.5 15h3a4.5 4.5 0 1 1 3 0h3"/>
+      </svg>
+      <span class="shapes-recog-label">Lettere greche</span>
+      <span class="shapes-recog-hint">al rilascio</span>
     </label>
   </div>
 
@@ -742,22 +765,20 @@
       <label class="shapes-osnap-card shapes-osnap-card--endpoint" title="Aggancia agli estremi di linee, vertici di poligoni e quadranti di cerchi/ellissi">
         <input type="checkbox" id="snapEndpointsToggle" checked class="shapes-osnap-input">
         <svg class="shapes-osnap-icon" viewBox="0 0 20 20" fill="none" aria-hidden="true">
-          <line x1="3" y1="14.5" x2="10.5" y2="9.5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" opacity="0.45"/>
+          <line x1="3" y1="14.5" x2="10.5" y2="9.5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" opacity="0.4"/>
           <rect x="9.5" y="4.5" width="6.5" height="6.5" rx="1.5" class="osnap-glyph"/>
           <circle cx="12.75" cy="7.75" r="1.2" class="osnap-glyph-dot"/>
         </svg>
         <span class="shapes-osnap-label">Estremi</span>
-        <span class="shapes-osnap-status" aria-hidden="true"></span>
       </label>
       <label class="shapes-osnap-card shapes-osnap-card--midpoint" title="Aggancia al punto medio di linee e lati dei poligoni">
         <input type="checkbox" id="snapMidpointsToggle" checked class="shapes-osnap-input">
         <svg class="shapes-osnap-icon" viewBox="0 0 20 20" fill="none" aria-hidden="true">
-          <line x1="2.5" y1="14" x2="17.5" y2="14" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" opacity="0.45"/>
+          <line x1="2.5" y1="14" x2="17.5" y2="14" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" opacity="0.4"/>
           <path d="M10 4.5 L14.8 12.2 H5.2 Z" stroke-linejoin="round" class="osnap-glyph"/>
           <circle cx="10" cy="9.6" r="1.15" class="osnap-glyph-dot"/>
         </svg>
         <span class="shapes-osnap-label">Punto medio</span>
-        <span class="shapes-osnap-status" aria-hidden="true"></span>
       </label>
     </div>
   </div>

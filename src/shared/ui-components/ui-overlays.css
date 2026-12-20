@@ -312,7 +312,7 @@ ink-tool-dock {
 
   background: var(--ink-bg-surface);
   color: var(--ink-text-primary);
-  border: 1px solid var(--ink-border);
+  border: 1px solid var(--ink-border-strong);
   border-radius: 12px;
   box-shadow: var(--ink-elevation-float);
 
@@ -321,15 +321,15 @@ ink-tool-dock {
 
 .ui-dock:not(.hidden),
 ink-tool-dock:not(.hidden) {
-  animation: uiDockEnter .14s ease-out;
+  animation: uiDockEnter .16s cubic-bezier(0.16, 1, 0.3, 1);
 }
 
 body.dark .ui-dock,
 body.dark ink-tool-dock {
   background: var(--ink-bg-surface);
   color: var(--ink-text-primary);
-  border-color: var(--ink-border);
-  box-shadow: var(--ink-elevation-float);
+  border-color: rgba(255, 255, 255, 0.12);
+  box-shadow: 0 16px 36px -8px rgba(0, 0, 0, 0.58), inset 0 1px 0 rgba(255, 255, 255, 0.06);
 }
 
 .ui-dock.hidden,
@@ -524,17 +524,17 @@ body.dark .ui-dock-btn--chip:hover:not(:disabled) {
 }
 
 .ui-dock-btn.active {
-  background-color: var(--ink-accent-soft);
-  border-color: var(--ink-accent-border);
-  color: var(--ink-accent-text);
-  box-shadow: none;
+  background-color: var(--ink-bg-subtle);
+  border-color: var(--ink-border-strong);
+  color: var(--ink-text-primary);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.7), 0 1px 2px rgba(15, 23, 42, 0.05);
 }
 
 body.dark .ui-dock-btn.active {
-  background-color: var(--ink-accent-soft);
-  border-color: var(--ink-accent-border);
-  color: var(--ink-accent-text);
-  box-shadow: none;
+  background-color: rgba(255, 255, 255, 0.10);
+  border-color: rgba(255, 255, 255, 0.18);
+  color: var(--ink-text-primary);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.07);
 }
 
 .ui-dock-btn:disabled {

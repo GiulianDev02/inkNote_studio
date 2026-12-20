@@ -2,16 +2,59 @@
 // NON modificare manualmente: viene rigenerato ad ogni `npm run build`.
 
 export const RELEASE_INFO = Object.freeze({
-  "version": "0.8.33",
-  "builtAt": "2026-12-20T13:59:47.701Z",
+  "version": "0.8.38",
+  "builtAt": "2026-12-20T15:02:23.912Z",
   "date": "2026-12-20",
   "currentNotes": [
-    "**Punti di aggancio geometrici (OSNAP)**: le linee create tenendo premuto, quelle raddrizzate al rilascio e i vertici modificati in modalità Selezione possono ora agganciarsi con precisione agli estremi e ai punti medi di linee e forme geometriche già presenti sul foglio (inclusi i 4 punti cardinali di cerchi ed ellissi), con marcatori discreti e badge coordinati allo stile scuro dell'editor.",
-    "**Controlli rapidi nel menu Forme**: aggiunti gli interruttori indipendenti a scheda «Estremi» e «Punto medio» (attivi di default) e uniformato il selettore «Zero angolo linee» allo stesso stile compatto del menu Foglio."
+    "**Cambio menu senza flash**: passando da Forme a Foglio (e viceversa) o dagli altri strumenti verso Forme e Foglio, la barra sottostante (penna o testo) non compare più per un istante dietro al nuovo menu.",
+    "**Animazioni uniformi su tutta la barra**: tutti e cinque i menu (Scrittura, Testo, Selezione, Forme e Foglio) condividono ora la stessa identica durata e scorrevolezza durante il passaggio dall'uno all'altro."
   ],
-  "notesSourceVersion": "0.8.33",
+  "notesSourceVersion": "0.8.38",
   "hasExactChangelog": true,
   "releases": [
+    {
+      "version": "0.8.38",
+      "date": "2026-12-20",
+      "items": [
+        "**Cambio menu senza flash**: passando da Forme a Foglio (e viceversa) o dagli altri strumenti verso Forme e Foglio, la barra sottostante (penna o testo) non compare più per un istante dietro al nuovo menu.",
+        "**Animazioni uniformi su tutta la barra**: tutti e cinque i menu (Scrittura, Testo, Selezione, Forme e Foglio) condividono ora la stessa identica durata e scorrevolezza durante il passaggio dall'uno all'altro."
+      ]
+    },
+    {
+      "version": "0.8.37",
+      "date": "2026-12-20",
+      "items": [
+        "**Distanza uniforme per tutti i menu**: i menu Forme e Foglio ora si aprono esattamente alla stessa distanza dall'intestazione della barra strumenti (Scrittura, Testo e Selezione).",
+        "**Transizioni fluide tra menu**: passando da un menu aperto all'altro è ora presente un discreto effetto di scorrimento laterale che rende il cambio più naturale e ordinato.",
+        "**Stile più sobrio e professionale**: sostituite le caselle di spunta classiche nelle Impostazioni con interruttori compatti allineati a destra, rifiniti cursori, pulsanti principali e stati attivi della barra e del menu Foglio con tonalità neutre ad alto contrasto nei temi chiaro e scuro grafite."
+      ]
+    },
+    {
+      "version": "0.8.36",
+      "date": "2026-12-20",
+      "items": [
+        "**Menu Forme e Foglio esclusivi**: aprendo Forme o Foglio, l'eventuale barra strumenti o menu della penna aperto si richiude automaticamente per mostrare un solo menu ordinato sotto l'intestazione; chiudendolo, la barra precedente torna visibile.",
+        "**Voci disattive subito riconoscibili**: nel menu Forme le opzioni spente adottano un bordo tratteggiato discreto e un aspetto attenuato così da distinguersi immediatamente da quelle attive senza appesantire l'interfaccia.",
+        "**Impostazioni uniformate**: schede, selettori, riquadri, etichette e valori numerici delle Impostazioni condividono ora lo stesso stile sobrio, moderno e coerente nei temi chiaro e scuro grafite."
+      ]
+    },
+    {
+      "version": "0.8.35",
+      "date": "2026-12-20",
+      "items": [
+        "**Dock flottante sopra la barra pagine**: l'apertura della barra degli strumenti non sposta più verso il basso il pannello laterale delle pagine, ma vi si sovrappone in modo pulito come menu fluttuante.",
+        "**Menu Forme più sobrio e professionale**: rimossi i pallini luminosi e i bordi accesi dalle voci di riconoscimento, dai punti di snap e dal selettore di origine angolo; lo stato attivo e inattivo resta subito riconoscibile grazie a superfici neutre e contrasto tipografico equilibrato."
+      ]
+    },
+    {
+      "version": "0.8.34",
+      "date": "2026-12-20",
+      "items": [
+        "**Menu Forme completamente uniformato**: anche i pulsanti di riconoscimento automatico (linee, cerchi, rettangoli, triangoli, frecce, simboli matematici e lettere greche) ora usano schede compatte con icone lineari e pallino di stato coerenti con i punti di snap e con il menu Foglio.",
+        "**Notifiche più pulite e coerenti**: completata la sostituzione delle icone emoji rimanenti nei messaggi rapidi (inclusi ripristino quaderno e applicazione stile pagine) con le icone vettoriali uniformi dell'interfaccia.",
+        "**Stati vuoti in Libreria più chiari e utili**: introdotte illustrazioni minimaliste coordinate ai temi chiaro e scuro grafite insieme a pulsanti d'azione diretti per creare un nuovo quaderno, importare un backup, creare una raccolta, azzerare la ricerca o riprovare in caso di errore."
+      ]
+    },
     {
       "version": "0.8.33",
       "date": "2026-12-20",

@@ -464,7 +464,7 @@ export function runReleaseRecognitionCore({
       return {
         matched: true,
         kind: 'line',
-        toast: ['Linea agganciata', '📏'],
+        toast: ['Linea agganciata', 'ruler'],
         strokePoints: buildStraightLinePoints(lineCand.start, lineCand.end, recogOpts)
       };
     }
