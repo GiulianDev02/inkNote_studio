@@ -1,5 +1,11 @@
 # InkNote Studio — Changelog
 
+## v0.8.28 — 2026-12-20
+- **Chiusura Impostazioni istantanea e ridisegni mirati**: premere Annulla, Chiudi o Salva senza modifiche (o cambiando opzioni che non riguardano i tratti già disegnati) ora è immediato e non svuota più inutilmente la cache delle pagine né ridisegna l'intero quaderno. L'anteprima dal vivo dietro la finestra resta immediata quando cambi una voce che modifica davvero l'aspetto dei tratti esistenti.
+
+## v0.8.27 — 2026-12-20
+- **Matita più scura e piena al 100% di opacità**: reso il tratto a matita decisamente più carico e compatto quando l'opacità è impostata al massimo, così da non risultare semitrasparente; restano intatti la grana naturale della carta, la variazione con la pressione e la sfumatura inclinando la penna. Le percentuali di opacità inferiori continuano a schiarirsi in modo proporzionale.
+
 ## v0.8.26 — 2026-12-20
 - **Impostazioni «Input & Penna» più chiare e ordinate**: riorganizzate tutte le opzioni in blocchi ben distinti (gesti e scorrimento, filtri live permanenti nell'ordine reale di esecuzione, filtri post-scrittura permanenti, visualizzazione temporanea mentre usi la penna e visualizzazione grafica del tratto) con indicazioni esplicite su quali opzioni si applicano solo ai nuovi tratti, ai tratti precedenti o anche a quelli già disegnati.
 

@@ -4,6 +4,8 @@ import assert from 'node:assert/strict';
 import {
   DEFAULT_INK_PIPELINE_CONFIG,
   INK_PIPELINE_KEYS,
+  RENDER_AFFECTING_PIPELINE_KEYS,
+  getChangedRenderPipelineKeys,
   normalizeInkPipelineConfig,
   getInkPipelineConfig
 } from './pipeline-config.js';
@@ -103,5 +105,38 @@ describe('tools/filters/pipeline-config: flags & normalization', () => {
     } finally {
       state.settings = prevSettings;
     }
+  });
+
+  it('distinguishes render-affecting pipeline keys from live-only/preview-only keys', () => {
+    const base = { ...DEFAULT_INK_PIPELINE_CONFIG };
+    const liveOnly = {
+      ...base,
+      enableDedup: false,
+      enableCentroidMerge: false,
+      enableBaseMicroJitterFilter: false,
+      enableLandingFix: false,
+      decoupleZoom: false,
+      enableLiveFoldbackGuard: false,
+      enableTiltSmoothing: false,
+      enablePrediction: false,
+      enableHoverPrediction: false,
+      enablePostCompaction: false
+    };
+    assert.deepEqual(getChangedRenderPipelineKeys(base, liveOnly), []);
+
+    const visualChanged = {
+      ...base,
+      enableDynamicEntryTaper: true,
+      useQuadCircleFill: true
+    };
+    assert.deepEqual(
+      getChangedRenderPipelineKeys(base, visualChanged).sort(),
+      ['enableDynamicEntryTaper', 'useQuadCircleFill']
+    );
+
+    assert.deepEqual(
+      getChangedRenderPipelineKeys(null, base),
+      [...RENDER_AFFECTING_PIPELINE_KEYS]
+    );
   });
 });

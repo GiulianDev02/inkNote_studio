@@ -2,15 +2,29 @@
 // NON modificare manualmente: viene rigenerato ad ogni `npm run build`.
 
 export const RELEASE_INFO = Object.freeze({
-  "version": "0.8.26",
-  "builtAt": "2026-12-20T08:56:53.931Z",
+  "version": "0.8.28",
+  "builtAt": "2026-12-20T09:56:23.066Z",
   "date": "2026-12-20",
   "currentNotes": [
-    "**Impostazioni «Input & Penna» più chiare e ordinate**: riorganizzate tutte le opzioni in blocchi ben distinti (gesti e scorrimento, filtri live permanenti nell'ordine reale di esecuzione, filtri post-scrittura permanenti, visualizzazione temporanea mentre usi la penna e visualizzazione grafica del tratto) con indicazioni esplicite su quali opzioni si applicano solo ai nuovi tratti, ai tratti precedenti o anche a quelli già disegnati."
+    "**Chiusura Impostazioni istantanea e ridisegni mirati**: premere Annulla, Chiudi o Salva senza modifiche (o cambiando opzioni che non riguardano i tratti già disegnati) ora è immediato e non svuota più inutilmente la cache delle pagine né ridisegna l'intero quaderno. L'anteprima dal vivo dietro la finestra resta immediata quando cambi una voce che modifica davvero l'aspetto dei tratti esistenti."
   ],
-  "notesSourceVersion": "0.8.26",
+  "notesSourceVersion": "0.8.28",
   "hasExactChangelog": true,
   "releases": [
+    {
+      "version": "0.8.28",
+      "date": "2026-12-20",
+      "items": [
+        "**Chiusura Impostazioni istantanea e ridisegni mirati**: premere Annulla, Chiudi o Salva senza modifiche (o cambiando opzioni che non riguardano i tratti già disegnati) ora è immediato e non svuota più inutilmente la cache delle pagine né ridisegna l'intero quaderno. L'anteprima dal vivo dietro la finestra resta immediata quando cambi una voce che modifica davvero l'aspetto dei tratti esistenti."
+      ]
+    },
+    {
+      "version": "0.8.27",
+      "date": "2026-12-20",
+      "items": [
+        "**Matita più scura e piena al 100% di opacità**: reso il tratto a matita decisamente più carico e compatto quando l'opacità è impostata al massimo, così da non risultare semitrasparente; restano intatti la grana naturale della carta, la variazione con la pressione e la sfumatura inclinando la penna. Le percentuali di opacità inferiori continuano a schiarirsi in modo proporzionale."
+      ]
+    },
     {
       "version": "0.8.26",
       "date": "2026-12-20",

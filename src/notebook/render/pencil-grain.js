@@ -48,10 +48,10 @@ const GRAPHITE_STAMP_CACHE_MAX = 16;
 // a pressione leggera le valli restano pure (valleyFloor = 0 → carta bianca!),
 // con transizioni più morbide tra tier e contrasto deciso tipo mina HB-4B su carta fredda.
 const GRAPHITE_TIER_CURVES = [
-  { cutLow: 0.50, span: 0.16, valleyFloor: 0.00, ceiling: 0.94 }, // Tier 0: sfiorato / HB leggero leggibile e granuloso
-  { cutLow: 0.41, span: 0.17, valleyFloor: 0.00, ceiling: 0.98 }, // Tier 1: medio-leggero / HB
-  { cutLow: 0.32, span: 0.18, valleyFloor: 0.00, ceiling: 1.00 }, // Tier 2: medio-forte / B-2B
-  { cutLow: 0.23, span: 0.19, valleyFloor: 0.00, ceiling: 1.00 }  // Tier 3: forte / 4B denso con pori bianchi visibili
+  { cutLow: 0.47, span: 0.16, valleyFloor: 0.00, ceiling: 0.96 }, // Tier 0: sfiorato / HB leggero leggibile e granuloso
+  { cutLow: 0.36, span: 0.16, valleyFloor: 0.00, ceiling: 1.00 }, // Tier 1: medio-leggero / HB ricco
+  { cutLow: 0.27, span: 0.17, valleyFloor: 0.00, ceiling: 1.00 }, // Tier 2: medio-forte / B-2B pieno
+  { cutLow: 0.19, span: 0.18, valleyFloor: 0.00, ceiling: 1.00 }  // Tier 3: forte / 4B denso con micro-pori visibili
 ];
 
 // Coefficienti pre-normalizzati per modulazione di alpha/densità per pressione e tilt
@@ -467,8 +467,8 @@ function _getGraphiteStampAtlasEntry(hexColor, tier = 1) {
         const fx = (ox + ((lx >> 1) * 3)) % fieldSize;
         const tooth = field[rowOff + fx];
 
-        // Soglia dry-media più netta: picchi ben definiti e valli pulite = vera grafite
-        const localCut = cutLow + (1 - radial) * 0.30;
+        // Soglia dry-media più netta: picchi pieni e pori puliti = vera grafite densa
+        const localCut = cutLow + (1 - radial) * 0.26;
         let t = (tooth - localCut) * invSpan;
         if (t <= 0) continue;
         if (t > 1) t = 1;
@@ -476,7 +476,7 @@ function _getGraphiteStampAtlasEntry(hexColor, tier = 1) {
 
         // Micro-scaglie extra che restano distinte sui bordi e nel corpo
         const fleck = _periodicHash(lx >> 1, ly >> 1, STAMP_CELL_SIZE >> 1, vSeed ^ 0x517cc1b7);
-        const dryAlpha = grain * ceiling * (0.50 + 0.50 * radial) * (fleck > 0.14 ? 1.0 : 0.22);
+        const dryAlpha = grain * ceiling * (0.68 + 0.32 * radial) * (fleck > 0.10 ? 1.0 : 0.34);
         const aByte = Math.round(Math.min(1, dryAlpha) * 255);
         if (aByte <= 4) continue;
 
@@ -560,17 +560,17 @@ export function computePencilLayerAlphas(pressure, tilt = 0, hasPattern = true) 
   const tiltShade = 1 - t * 0.46; // lato della mina = densità distribuita su area maggiore
   if (!hasPattern) {
     return {
-      skirt: (0.08 + 0.16 * pCurve) * tiltShade,
-      outer: (0.18 + 0.56 * pCurve) * tiltShade,
-      core: (0.10 + 0.48 * pCurve) * (1 - t * 0.68),
-      heart: Math.max(0, (p - 0.55) / 0.45) * 0.30 * (1 - t * 0.85)
+      skirt: (0.12 + 0.18 * pCurve) * tiltShade,
+      outer: (0.34 + 0.56 * pCurve) * tiltShade,
+      core: (0.20 + 0.54 * pCurve) * (1 - t * 0.62),
+      heart: Math.max(0, (p - 0.52) / 0.48) * 0.34 * (1 - t * 0.80)
     };
   }
   return {
-    skirt: (0.10 + 0.22 * pCurve) * tiltShade,
-    outer: (0.24 + 0.72 * pCurve) * tiltShade,
-    core: (0.14 + 0.58 * pCurve) * (1 - t * 0.65),
-    heart: Math.max(0, (p - 0.52) / 0.48) * 0.28 * (1 - t * 0.82)
+    skirt: (0.14 + 0.24 * pCurve) * tiltShade,
+    outer: (0.40 + 0.58 * pCurve) * tiltShade,
+    core: (0.24 + 0.60 * pCurve) * (1 - t * 0.60),
+    heart: Math.max(0, (p - 0.50) / 0.50) * 0.32 * (1 - t * 0.78)
   };
 }
 
@@ -720,15 +720,15 @@ function _stampGraphiteDab(
   // Modulazione world-locked sulla mappa altezze della pagina (O(1), zero trig)
   const tooth = _samplePaperToothAt(x, y);
   // I tratti sottili (<= 4.5 px) e leggeri risentono di più delle valli → effetto mina reale
-  const thinBoost = diameter <= 4.5 ? 0.58 : 0.34;
+  const thinBoost = diameter <= 4.5 ? 0.38 : 0.22;
   const pClamped = pressure < 0 ? 0 : (pressure > 1 ? 1 : pressure);
-  const toothGate = 0.26 + 0.74 * (1 - pClamped * 0.62);
+  const toothGate = 0.22 + 0.78 * (1 - pClamped * 0.68);
   const toothMod = 1 - thinBoost * toothGate * (1 - tooth);
 
-  // Alpha continua e ricca a opacità 100% mantenendo i pori bianchi del dente carta (stile Apple Notes HB -> 4B)
-  const pFactor = 0.48 + 0.52 * pClamped;
-  const tiltFade = tilt > 0.22 ? (1 / Math.pow(stretch, 0.48)) : 1.0;
-  const dabAlpha = baseOpacity * pFactor * toothMod * tiltFade * (fastMode ? 0.80 : 0.64);
+  // Alpha piena e ricca a opacità 100%, mantenendo i pori bianchi del dente carta (HB -> 4B)
+  const pFactor = 0.66 + 0.34 * pClamped;
+  const tiltFade = tilt > 0.22 ? (1 / Math.pow(stretch, 0.42)) : 1.0;
+  const dabAlpha = baseOpacity * pFactor * toothMod * tiltFade * (fastMode ? 1.0 : 0.88);
   if (dabAlpha <= 0.015) return;
 
   const h = _fastHashUint(((dabIndex * 73856093) ^ seed) >>> 0);

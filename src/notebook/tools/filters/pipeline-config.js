@@ -45,6 +45,31 @@ export const DEFAULT_INK_PIPELINE_CONFIG = Object.freeze({
 
 export const INK_PIPELINE_KEYS = Object.freeze(Object.keys(DEFAULT_INK_PIPELINE_CONFIG));
 
+// Flag della pipeline che influenzano davvero il rendering dei tratti già salvati.
+// Tutti gli altri agiscono solo su cattura live, compattazione al rilascio o anteprima temporanea.
+export const RENDER_AFFECTING_PIPELINE_KEYS = Object.freeze([
+  'enablePostSmoothing',
+  'enableZoomOutPostSmoothing',
+  'enableDiagonalWobbleFilter',
+  'useQuadCircleFill',
+  'enableDynamicEntryTaper',
+  'disableVisualFilters'
+]);
+
+export function getChangedRenderPipelineKeys(beforePipe, nextPipe) {
+  const prev = beforePipe && typeof beforePipe === 'object' ? beforePipe : null;
+  const next = nextPipe && typeof nextPipe === 'object' ? nextPipe : DEFAULT_INK_PIPELINE_CONFIG;
+  if (!prev) return [...RENDER_AFFECTING_PIPELINE_KEYS];
+  const prevNorm = normalizeInkPipelineConfig(prev);
+  const nextNorm = normalizeInkPipelineConfig(next);
+  const diff = [];
+  for (let i = 0; i < RENDER_AFFECTING_PIPELINE_KEYS.length; i++) {
+    const key = RENDER_AFFECTING_PIPELINE_KEYS[i];
+    if (prevNorm[key] !== nextNorm[key]) diff.push(key);
+  }
+  return diff;
+}
+
 export function normalizeInkPipelineConfig(raw) {
   const src = raw && typeof raw === 'object' ? raw : {};
   return {

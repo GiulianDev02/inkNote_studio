@@ -103,6 +103,30 @@ export const DEFAULT_SETTINGS = {
 
 /** @type {typeof DEFAULT_SETTINGS|null} */
 let _current = null;
+let _hasUnpersistedPreview = false;
+
+function _settingsValuesEqual(a, b) {
+  if (Object.is(a, b)) return true;
+  if (a == null || b == null || typeof a !== 'object' || typeof b !== 'object') {
+    return false;
+  }
+  if (Array.isArray(a) || Array.isArray(b)) {
+    if (!Array.isArray(a) || !Array.isArray(b) || a.length !== b.length) return false;
+    for (let i = 0; i < a.length; i++) {
+      if (!_settingsValuesEqual(a[i], b[i])) return false;
+    }
+    return true;
+  }
+  const keysA = Object.keys(a);
+  const keysB = Object.keys(b);
+  if (keysA.length !== keysB.length) return false;
+  for (let i = 0; i < keysA.length; i++) {
+    const k = keysA[i];
+    if (!Object.prototype.hasOwnProperty.call(b, k)) return false;
+    if (!_settingsValuesEqual(a[k], b[k])) return false;
+  }
+  return true;
+}
 
 export function normalizeUndoRedoSize(size) {
   return (size === 'small' || size === 'large') ? size : 'medium';
@@ -230,6 +254,7 @@ function _readFromStorage() {
 
 function _writeToStorage() {
   try { localStorage.setItem(STORAGE_KEY, JSON.stringify(_current)); } catch {}
+  _hasUnpersistedPreview = false;
 }
 
 // ------------------------------------------------------------
@@ -317,22 +342,45 @@ export function updateSettings(partial, opts = {}) {
   if (!_current) initSettings();
 
   const before = _current;
-  _current = _normalizeSettings({ ..._current, ...partial });
+  const next = _normalizeSettings({ ..._current, ...partial });
+  const partialKeys = Object.keys(partial || {});
+  const changed = [];
+  for (let i = 0; i < partialKeys.length; i++) {
+    const k = partialKeys[i];
+    if (!_settingsValuesEqual(before[k], next[k])) {
+      changed.push(k);
+    }
+  }
+  _current = next;
 
   const wasDark = state.isDarkMode;
   _syncRuntime(_current);
+  const effectiveThemeChanged = wasDark !== state.isDarkMode;
 
   const shouldPersist = opts.persist !== false;
-  if (shouldPersist) _writeToStorage();
+  if (shouldPersist) {
+    if (changed.length > 0 || _hasUnpersistedPreview) {
+      _writeToStorage();
+    }
+  } else if (changed.length > 0) {
+    _hasUnpersistedPreview = true;
+  }
 
-  const changed = Object.keys(partial);
-  if (changed.includes('theme'))                      _applyThemeToDOM(state.isDarkMode);
-  else if (wasDark !== state.isDarkMode)              _applyThemeToDOM(state.isDarkMode);
-  if (changed.includes('handedness'))                 _applyHandednessToDOM(_current.handedness);
-  if (changed.includes('dockSize'))                   _applyDockSizeToDOM(_current.dockSize);
-  if (changed.includes('undoRedoSize'))               _applyUndoRedoSizeToDOM(_current.undoRedoSize);
+  if (changed.length === 0 && !effectiveThemeChanged) {
+    return _current;
+  }
 
-  if (!opts.silent) emit('settings:changed', { changed, settings: _current, before });
+  if (changed.includes('theme') || effectiveThemeChanged) _applyThemeToDOM(state.isDarkMode);
+  if (changed.includes('handedness'))                     _applyHandednessToDOM(_current.handedness);
+  if (changed.includes('dockSize'))                       _applyDockSizeToDOM(_current.dockSize);
+  if (changed.includes('undoRedoSize'))                   _applyUndoRedoSizeToDOM(_current.undoRedoSize);
+
+  if (!opts.silent) {
+    const emittedChanged = effectiveThemeChanged && !changed.includes('theme') && !changed.includes('theme.effective')
+      ? [...changed, 'theme.effective']
+      : changed;
+    emit('settings:changed', { changed: emittedChanged, settings: _current, before });
+  }
   return _current;
 }
 

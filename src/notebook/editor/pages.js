@@ -53,7 +53,7 @@ import { hidePenCursor } from '../tools/pen-cursor.js';
 import { unpackStrokes } from '../../shared/persistence/serialization.js';
 import { attachLazyStrokes } from '../../shared/persistence/lazy-strokes.js';
 import { evictPageRenderCaches } from './page-memory.js';
-import { getInkPipelineConfig } from '../tools/filters/pipeline-config.js';
+import { getInkPipelineConfig, getChangedRenderPipelineKeys } from '../tools/filters/pipeline-config.js';
 
 let _resolutionRefreshTimer = null;
 let _resolutionRefreshRaf = null;
@@ -814,16 +814,31 @@ function restorePageFromSnapshot(snap) {
 
 on('history:restore', restorePageFromSnapshot);
 
-on('settings:changed', ({ changed } = {}) => {
-  if (!Array.isArray(changed)) return;
+on('settings:changed', ({ changed, settings, before } = {}) => {
+  if (!Array.isArray(changed) || changed.length === 0) return;
   if (state.pages.length === 0) return;
 
-  if (
-    changed.includes('inkPipeline') ||
-    changed.includes('diagonalWobbleStrength') ||
-    changed.includes('legacySmoothingStrength')
-  ) {
-    const clearRenderCaches = changed.includes('inkPipeline') || !getInkPipelineConfig().enablePostSmoothing;
+  const pipeChanged = changed.includes('inkPipeline');
+  const changedRenderPipeKeys = pipeChanged
+    ? getChangedRenderPipelineKeys(before?.inkPipeline, settings?.inkPipeline || getInkPipelineConfig())
+    : [];
+  const activePipe = settings?.inkPipeline || getInkPipelineConfig();
+  const diagStrengthChanged =
+    changed.includes('diagonalWobbleStrength') &&
+    activePipe.enableDiagonalWobbleFilter !== false;
+  const legacyStrengthChanged =
+    changed.includes('legacySmoothingStrength') &&
+    activePipe.enablePostSmoothing !== false;
+
+  if (changedRenderPipeKeys.length > 0 || diagStrengthChanged || legacyStrengthChanged) {
+    const clearRenderCaches =
+      changedRenderPipeKeys.includes('enablePostSmoothing') ||
+      changedRenderPipeKeys.includes('enableZoomOutPostSmoothing') ||
+      changedRenderPipeKeys.includes('enableDiagonalWobbleFilter') ||
+      changedRenderPipeKeys.includes('disableVisualFilters') ||
+      diagStrengthChanged ||
+      legacyStrengthChanged ||
+      !activePipe.enablePostSmoothing;
     for (let i = 0; i < state.pages.length; i++) {
       invalidatePageTiles(state.pages[i]);
       invalidatePageOverview(state.pages[i]);

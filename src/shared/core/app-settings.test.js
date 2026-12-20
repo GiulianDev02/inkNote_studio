@@ -6,7 +6,8 @@ import {
   DEFAULT_SETTINGS,
   getSettings,
   updateSettings,
-  resetSettings
+  resetSettings,
+  onSettingsChanged
 } from './app-settings.js';
 
 describe('app-settings: updateSettings & resetSettings', () => {
@@ -173,5 +174,55 @@ describe('app-settings: updateSettings & resetSettings', () => {
     assert.equal(restored.diagonalWobbleStrength, 65);
     assert.equal(restored.legacySmoothingStrength, 35);
     assert.deepEqual(restored.inkPipeline, DEFAULT_SETTINGS.inkPipeline);
+  });
+
+  it('skips settings:changed and localStorage writes when values are unchanged, and persists unpersisted previews', () => {
+    const events = [];
+    let active = true;
+    onSettingsChanged((payload) => {
+      if (active) events.push(payload);
+    });
+    const origSetItem = globalThis.localStorage.setItem;
+    let writeCount = 0;
+    globalThis.localStorage.setItem = (k, v) => {
+      writeCount++;
+      origSetItem(k, v);
+    };
+
+    try {
+      const snap = getSettings();
+      const snapshotClone = {
+        ...snap,
+        pagesSidebar: { ...snap.pagesSidebar },
+        inkPipeline: { ...snap.inkPipeline }
+      };
+
+      // Closing/cancelling with zero edits must emit zero events and write zero times
+      updateSettings(snapshotClone, { persist: true });
+      assert.equal(events.length, 0);
+      assert.equal(writeCount, 0);
+
+      // Changing only one key in a full object payload reports only that changed key
+      updateSettings({
+        ...snapshotClone,
+        dockSize: 'large'
+      }, { persist: false });
+      assert.equal(events.length, 1);
+      assert.deepEqual(events[0].changed, ['dockSize']);
+      assert.equal(writeCount, 0);
+
+      // Confirming the already-applied preview must still write to localStorage without emitting again
+      updateSettings({
+        ...getSettings(),
+        pagesSidebar: { ...getSettings().pagesSidebar },
+        inkPipeline: { ...getSettings().inkPipeline }
+      }, { persist: true });
+      assert.equal(events.length, 1);
+      assert.equal(writeCount, 1);
+      assert.equal(JSON.parse(storageData.get('inknote_settings')).dockSize, 'large');
+    } finally {
+      active = false;
+      globalThis.localStorage.setItem = origSetItem;
+    }
   });
 });
