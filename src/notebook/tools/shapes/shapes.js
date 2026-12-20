@@ -64,6 +64,11 @@ import {
   buildStraightLinePoints
 } from './line-snap.js';
 import {
+  extractShapeSnapTargets,
+  snapEndpointsToTargets,
+  resolveSegmentSnapRadiusPage
+} from './segment-snap.js';
+import {
   buildReleaseCandidateSnapshots,
   runReleaseRecognitionCore
 } from './release-recognition-core.js';
@@ -114,13 +119,46 @@ export function trySnapLineDuringDraw(pageData, stroke) {
   const cand = evaluateLineHoldCandidate(stroke.points, recogOpts);
   if (!cand) return false;
 
-  const snapRes = applyAngleSnap(cand.start, cand.end, null, false);
+  const snapEndpoints = state.snapEndpoints !== false;
+  const snapMidpoints = state.snapMidpoints !== false;
+  const snapTargets = extractShapeSnapTargets(pageData?.strokes, {
+    excludeStroke: stroke,
+    snapEndpoints: true,
+    snapMidpoints: true
+  });
+  let startPt = { x: cand.start.x, y: cand.start.y };
+  let endPt = { x: cand.end.x, y: cand.end.y };
+  let snapAxis = null;
+  let snapStartPoint = null;
+  let snapEndPoint = null;
+
+  if ((snapEndpoints || snapMidpoints) && snapTargets.length > 0) {
+    const snapped = snapEndpointsToTargets(startPt, endPt, snapTargets, {
+      radius: resolveSegmentSnapRadiusPage(viewport.scale || 1),
+      snapEndpoints,
+      snapMidpoints
+    });
+    startPt = snapped.start;
+    endPt = snapped.end;
+    snapStartPoint = snapped.startSnap;
+    snapEndPoint = snapped.endSnap;
+  }
+
+  if (!snapEndPoint) {
+    const snapRes = applyAngleSnap(startPt, endPt, null, false);
+    endPt = { x: snapRes.x, y: snapRes.y };
+    snapAxis = snapRes.axis;
+  }
+
   state.pendingShape = {
-    start: { x: cand.start.x, y: cand.start.y },
-    end: { x: snapRes.x, y: snapRes.y },
+    start: { x: startPt.x, y: startPt.y },
+    end: { x: endPt.x, y: endPt.y },
     activeHandle: 'end',
-    _snapAxis: snapRes.axis,
+    _snapAxis: snapAxis,
     _snapRejected: false,
+    _snapStartPoint: snapStartPoint,
+    _snapPoint: snapEndPoint,
+    _snapTargets: snapTargets,
     tool: stroke.tool,
     color: stroke.color,
     size: stroke.size,
@@ -504,11 +542,37 @@ export function applyReleaseRecognitionResult(stroke, pageData, res, {
     }
   }
 
+  let nextStrokePoints = res.strokePoints;
+  if (res.kind === 'line' && nextStrokePoints.length >= 2 && pageData && Array.isArray(pageData.strokes)) {
+    const snapEndpoints = state.snapEndpoints !== false;
+    const snapMidpoints = state.snapMidpoints !== false;
+    if (snapEndpoints || snapMidpoints) {
+      const recogOpts = _getRecognitionOpts(stroke);
+      const targets = extractShapeSnapTargets(pageData.strokes, {
+        excludeStroke: stroke,
+        snapEndpoints,
+        snapMidpoints
+      });
+      if (targets.length > 0) {
+        const first = nextStrokePoints[0];
+        const last = nextStrokePoints[nextStrokePoints.length - 1];
+        const snapped = snapEndpointsToTargets(first, last, targets, {
+          radius: resolveSegmentSnapRadiusPage(recogOpts.scale),
+          snapEndpoints,
+          snapMidpoints
+        });
+        if (snapped.changed) {
+          nextStrokePoints = buildStraightLinePoints(snapped.start, snapped.end, recogOpts);
+        }
+      }
+    }
+  }
+
   if (pageData && pageData.strokes?.includes(stroke)) {
     dirtyRect = _mergeStrokeIntoDirty(dirtyRect, stroke);
     if (invalidateSelfTiles) invalidateTilesForStroke(pageData, stroke);
   }
-  stroke.points = res.strokePoints;
+  stroke.points = nextStrokePoints;
   stroke.smoothing = 0;
   stroke.isShape = true;
   stroke.postBaked = true;

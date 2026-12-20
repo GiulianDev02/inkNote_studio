@@ -737,18 +737,44 @@
   </div>
 
   <div class="pt-2.5 mt-2.5 border-t border-slate-200 dark:border-slate-700/80">
+    <div class="page-popover-label mb-1.5" title="Aggancia gli estremi delle linee e i vertici modificati in Selezione alle linee e forme geometriche già presenti">Punti di snap</div>
+    <div class="shapes-osnap-grid">
+      <label class="shapes-osnap-card shapes-osnap-card--endpoint" title="Aggancia agli estremi di linee, vertici di poligoni e quadranti di cerchi/ellissi">
+        <input type="checkbox" id="snapEndpointsToggle" checked class="shapes-osnap-input">
+        <svg class="shapes-osnap-icon" viewBox="0 0 20 20" fill="none" aria-hidden="true">
+          <line x1="3" y1="14.5" x2="10.5" y2="9.5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" opacity="0.45"/>
+          <rect x="9.5" y="4.5" width="6.5" height="6.5" rx="1.5" class="osnap-glyph"/>
+          <circle cx="12.75" cy="7.75" r="1.2" class="osnap-glyph-dot"/>
+        </svg>
+        <span class="shapes-osnap-label">Estremi</span>
+        <span class="shapes-osnap-status" aria-hidden="true"></span>
+      </label>
+      <label class="shapes-osnap-card shapes-osnap-card--midpoint" title="Aggancia al punto medio di linee e lati dei poligoni">
+        <input type="checkbox" id="snapMidpointsToggle" checked class="shapes-osnap-input">
+        <svg class="shapes-osnap-icon" viewBox="0 0 20 20" fill="none" aria-hidden="true">
+          <line x1="2.5" y1="14" x2="17.5" y2="14" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" opacity="0.45"/>
+          <path d="M10 4.5 L14.8 12.2 H5.2 Z" stroke-linejoin="round" class="osnap-glyph"/>
+          <circle cx="10" cy="9.6" r="1.15" class="osnap-glyph-dot"/>
+        </svg>
+        <span class="shapes-osnap-label">Punto medio</span>
+        <span class="shapes-osnap-status" aria-hidden="true"></span>
+      </label>
+    </div>
+  </div>
+
+  <div class="pt-2.5 mt-2.5 border-t border-slate-200 dark:border-slate-700/80">
     <div class="page-popover-label mb-1.5">Zero angolo linee</div>
-    <div class="grid grid-cols-2 gap-1.5" id="lineAngleOriginGroup" role="group" aria-label="Origine zero angolo linee"
+    <div class="page-segmented-control page-segmented-control--2" id="lineAngleOriginGroup" role="group" aria-label="Origine zero angolo linee"
          title="Imposta dove si trova lo 0° (senso orario) quando crei una linea dritta">
       <button type="button" id="lineAngleOriginXBtn"
-        class="ui-dock-btn text-dock-btn line-angle-origin-btn active justify-center"
+        class="page-seg-btn line-angle-origin-btn active"
         data-angle-origin="x"
         aria-pressed="true"
         title="Trigonometrico: 0° lungo l'asse X (→ destra), in senso orario">
         <span>Asse X (0° →)</span>
       </button>
       <button type="button" id="lineAngleOriginYBtn"
-        class="ui-dock-btn text-dock-btn line-angle-origin-btn justify-center"
+        class="page-seg-btn line-angle-origin-btn"
         data-angle-origin="y"
         aria-pressed="false"
         title="Topografico: 0° lungo l'asse Y (↑ Nord), in senso orario">

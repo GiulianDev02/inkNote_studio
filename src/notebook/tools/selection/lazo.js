@@ -63,6 +63,11 @@ import {
   applyVertexEditToVertices,
   rebuildShapeStrokePoints
 } from './selection-shape-edit.js';
+import {
+  extractShapeSnapTargets,
+  findBestSegmentSnapPoint,
+  resolveSegmentSnapRadiusPage
+} from '../shapes/segment-snap.js';
 import { pushHistory, syncHistoryToPage } from '../../history/history.js';
 import { scheduleSave } from '../../../shared/persistence/autosave.js';
 import { markPageDirty } from '../../../shared/persistence/session.js';
@@ -117,6 +122,7 @@ let _pasteContextBindingsDone = false;
 
 let _lassoRaf = null;
 let _lassoRafPage = null;
+let _vertexSnapTargets = null;
 
 function _resolveSelectionPage() {
   if (_selectionPageId) {
@@ -356,6 +362,8 @@ function _resetResizeStateFields() {
   state.vertexEditBaseVertices = null;
   state.vertexEditCurrentVertices = null;
   state.vertexEditSnapAxis = null;
+  state.vertexEditSnapPoint = null;
+  _vertexSnapTargets = null;
   state.initialStrokesSnapshot = null;
   state.initialTextBoxesSnapshot = null;
   state.selectionMoved = false;
@@ -474,6 +482,8 @@ export function startResizeSelection(handle, startPoint) {
   state.vertexEditBaseVertices = null;
   state.vertexEditCurrentVertices = null;
   state.vertexEditSnapAxis = null;
+  state.vertexEditSnapPoint = null;
+  _vertexSnapTargets = null;
 
   if (handle.startsWith('vertex:')) {
     const vIdx = Number(handle.slice(7));
@@ -482,6 +492,12 @@ export function startResizeSelection(handle, startPoint) {
       return;
     }
     const anchor = shapeGeo.vertices[vIdx];
+    const selPage = _resolveSelectionPage();
+    _vertexSnapTargets = extractShapeSnapTargets(selPage?.strokes || [], {
+      excludeStroke: state.selectedStrokes[0] || null,
+      snapEndpoints: true,
+      snapMidpoints: true
+    });
     state.isResizingSelection = true;
     state.isDrawing = true;
     state.resizeHandle = handle;
@@ -626,20 +642,38 @@ function _applyResizeNow(point, targetPage = null) {
     const stroke = state.selectedStrokes[0];
     if (!stroke || !Array.isArray(state.vertexEditBaseVertices)) return;
     const offset = state.resizeOffset || { x: 0, y: 0 };
-    const target = { x: point.x - offset.x, y: point.y - offset.y };
+    const rawTarget = { x: point.x - offset.x, y: point.y - offset.y };
+    const snapEndpoints = state.snapEndpoints !== false;
+    const snapMidpoints = state.snapMidpoints !== false;
+    if (!Array.isArray(_vertexSnapTargets)) {
+      _vertexSnapTargets = extractShapeSnapTargets(current?.strokes || [], {
+        excludeStroke: stroke,
+        snapEndpoints: true,
+        snapMidpoints: true
+      });
+    }
+    const osnap = (snapEndpoints || snapMidpoints)
+      ? findBestSegmentSnapPoint(rawTarget, _vertexSnapTargets, {
+          radius: resolveSegmentSnapRadiusPage(viewport.scale || 1),
+          snapEndpoints,
+          snapMidpoints
+        })
+      : null;
+    const target = osnap ? { x: osnap.x, y: osnap.y } : rawTarget;
     const edited = applyVertexEditToVertices(
       state.vertexEditBaseVertices,
       state.vertexEditIndex,
       target,
       {
         kind: state.vertexEditKind || 'polygon',
-        snapLineAxis: state.snapLines !== false,
+        snapLineAxis: !osnap && state.snapLines !== false,
         pageWidth: PAGE_WIDTH,
         pageHeight: PAGE_HEIGHT
       }
     );
     state.vertexEditCurrentVertices = edited.vertices;
-    state.vertexEditSnapAxis = edited.snappedAxis;
+    state.vertexEditSnapPoint = osnap || null;
+    state.vertexEditSnapAxis = osnap ? null : edited.snappedAxis;
     stroke.points = rebuildShapeStrokePoints(state.vertexEditKind, edited.vertices);
     stroke.smoothing = 0;
     stroke.isShape = true;

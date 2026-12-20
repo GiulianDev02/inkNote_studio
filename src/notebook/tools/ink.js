@@ -75,6 +75,11 @@ import {
 } from './shapes/recognition-worker-client.js';
 import { renderPendingShapeOnOverlay } from './shapes/shape-preview.js';
 import {
+  extractShapeSnapTargets,
+  findBestSegmentSnapPoint,
+  resolveSegmentSnapRadiusPage
+} from './shapes/segment-snap.js';
+import {
   clearPredictions,
   ensurePredictionCanvas,
   createPredictionRawRing,
@@ -532,16 +537,48 @@ export function moveInkStroke(pageData, e, opts = null) {
       return;
     }
     if (ps.start && ps.end) {
+      if (!Array.isArray(ps._snapTargets)) {
+        ps._snapTargets = extractShapeSnapTargets(pageData?.strokes, {
+          snapEndpoints: true,
+          snapMidpoints: true
+        });
+      }
+      const snapEndpoints = state.snapEndpoints !== false;
+      const snapMidpoints = state.snapMidpoints !== false;
+      const osnap = (snapEndpoints || snapMidpoints)
+        ? findBestSegmentSnapPoint(rawPoint, ps._snapTargets, {
+            radius: resolveSegmentSnapRadiusPage(viewport.scale || 1),
+            snapEndpoints,
+            snapMidpoints
+          })
+        : null;
+
       if (ps.activeHandle === 'end') {
-        const snapRes = applyAngleSnap(ps.start, rawPoint, ps._snapAxis, ps._snapRejected);
-        ps.end = { x: snapRes.x, y: snapRes.y, pressure: 0.5 };
-        ps._snapAxis = snapRes.axis;
-        ps._snapRejected = snapRes.rejected;
+        if (osnap) {
+          ps.end = { x: osnap.x, y: osnap.y, pressure: 0.5 };
+          ps._snapAxis = null;
+          ps._snapRejected = false;
+          ps._snapPoint = osnap;
+        } else {
+          ps._snapPoint = null;
+          const snapRes = applyAngleSnap(ps.start, rawPoint, ps._snapAxis, ps._snapRejected);
+          ps.end = { x: snapRes.x, y: snapRes.y, pressure: 0.5 };
+          ps._snapAxis = snapRes.axis;
+          ps._snapRejected = snapRes.rejected;
+        }
       } else {
-        const snapRes = applyAngleSnap(ps.end, rawPoint, ps._snapAxis, ps._snapRejected);
-        ps.start = { x: snapRes.x, y: snapRes.y, pressure: 0.5 };
-        ps._snapAxis = snapRes.axis;
-        ps._snapRejected = snapRes.rejected;
+        if (osnap) {
+          ps.start = { x: osnap.x, y: osnap.y, pressure: 0.5 };
+          ps._snapAxis = null;
+          ps._snapRejected = false;
+          ps._snapStartPoint = osnap;
+        } else {
+          ps._snapStartPoint = null;
+          const snapRes = applyAngleSnap(ps.end, rawPoint, ps._snapAxis, ps._snapRejected);
+          ps.start = { x: snapRes.x, y: snapRes.y, pressure: 0.5 };
+          ps._snapAxis = snapRes.axis;
+          ps._snapRejected = snapRes.rejected;
+        }
       }
       clearOverlay(pageData);
       renderPendingShapeOnOverlay(pageData);

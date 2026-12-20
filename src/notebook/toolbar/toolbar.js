@@ -1717,6 +1717,18 @@ export function toggleSnapGreekLetters() {
   applySnapTogglesToUI();
 }
 
+export function toggleSnapEndpoints() {
+  const next = !(getToolbarSettings().snapEndpoints !== false);
+  updateToolbarSettings({ snapEndpoints: next });
+  applySnapTogglesToUI();
+}
+
+export function toggleSnapMidpoints() {
+  const next = !(getToolbarSettings().snapMidpoints !== false);
+  updateToolbarSettings({ snapMidpoints: next });
+  applySnapTogglesToUI();
+}
+
 export function setLineAngleOrigin(origin) {
   const next = origin === 'y' ? 'y' : 'x';
   if (getToolbarSettings().lineAngleOrigin === next) return;
@@ -1733,6 +1745,8 @@ export function applySnapTogglesToUI() {
   const arrowsEl = document.getElementById('snapArrowsToggle');
   const mathEl = document.getElementById('snapMathSymbolsToggle');
   const greekEl = document.getElementById('snapGreekLettersToggle');
+  const endpointsEl = document.getElementById('snapEndpointsToggle');
+  const midpointsEl = document.getElementById('snapMidpointsToggle');
   if (linesEl)     linesEl.checked     = s.snapLines !== false;
   if (circlesEl)   circlesEl.checked   = s.snapCircles !== false;
   if (rectsEl)     rectsEl.checked     = s.snapRectangles !== false;
@@ -1740,6 +1754,8 @@ export function applySnapTogglesToUI() {
   if (arrowsEl)    arrowsEl.checked    = s.snapArrows !== false;
   if (mathEl)      mathEl.checked      = s.snapMathSymbols !== false;
   if (greekEl)     greekEl.checked     = s.snapGreekLetters === true;
+  if (endpointsEl) endpointsEl.checked = s.snapEndpoints !== false;
+  if (midpointsEl) midpointsEl.checked = s.snapMidpoints !== false;
 
   const angleOrigin = s.lineAngleOrigin === 'y' ? 'y' : 'x';
   document.querySelectorAll('.line-angle-origin-btn').forEach(btn => {
@@ -2566,6 +2582,10 @@ function _setupDockButtons() {
     ?.addEventListener('change', toggleSnapMathSymbols);
   document.getElementById('snapGreekLettersToggle')
     ?.addEventListener('change', toggleSnapGreekLetters);
+  document.getElementById('snapEndpointsToggle')
+    ?.addEventListener('change', toggleSnapEndpoints);
+  document.getElementById('snapMidpointsToggle')
+    ?.addEventListener('change', toggleSnapMidpoints);
   document.querySelectorAll('.line-angle-origin-btn').forEach(btn => {
     btn.addEventListener('click', (e) => {
       e.stopPropagation();

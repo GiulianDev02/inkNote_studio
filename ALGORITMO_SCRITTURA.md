@@ -1,7 +1,9 @@
-# Algoritmo e Pipeline di Scrittura — InkNote Studio (`v0.8.32`)
+# Algoritmo e Pipeline di Scrittura — InkNote Studio (`v0.8.33`)
 
 > **Documento tecnico interno per sviluppatori.**  
 > Descrive l'intero flusso della pipeline di scrittura in ordine **sequenziale** e **parallelo**, indicando per ogni operazione il file sorgente, la funzione richiamata, le condizioni di esecuzione e i relativi flag di controllo A/B (`pipeline-config.js`).
+
+> **Nota `v0.8.33` — Punti di aggancio geometrici OSNAP (`tools/shapes/segment-snap.js`)**: logica pura (zero DOM / stato globale) attivabile indipendentemente da `#shapesPopover` (`state.snapEndpoints`, `state.snapMidpoints`, entrambi `true` di default). Estrae bersagli esclusivamente da linee e forme geometriche con `isShape === true` (riusando `detectEditableShapeGeometry` per `line`, `triangle`, `rectangle`, `quad` e verifica radiale sui 4 punti cardinali di cerchi/ellissi chiusi, escludendo mano libera, frecce e simboli matematici/greci). Applica raggio costante a schermo (`resolveSegmentSnapRadiusPage`) con priorità `endpoint` > `midpoint` in tre punti: (1) hold-to-snap linea (`shapes.js :: trySnapLineDuringDraw` + drag in `ink.js :: moveInkStroke` prima dello snap angolare H/V + marcatori OSNAP in `shape-preview.js`), (2) linea dritta riconosciuta al rilascio (`shapes.js :: applyReleaseRecognitionResult`, condiviso tra Worker e fallback sincrono, con guardia anti-collasso), (3) modifica vertici in Selezione (`lazo.js` + `lasso-overlay.js`, prima dello snap H/V).
 
 > **Nota `v0.8.31` — Modalità transitorie `utilityMode` (`'hand' | 'laser' | null`)**: prima del gatekeeping di `handlePointerDown` / `handlePointerMove` in `dispatcher.js`, se `state.utilityMode === 'hand'` gli eventi puntatore vengono ignorati lato scrittura e gestiti da `gestures.js` come pan universale (mouse, touch e penna, con cursore `grab`/`grabbing`); se `state.utilityMode === 'laser'` vengono deviati su `tools/laser.js` (`#laserOverlayCanvas`, scia corallo temporanea ~900 ms senza tratti salvati né cronologia).
 

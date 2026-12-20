@@ -50,6 +50,34 @@ describe('toolbar-settings: activeTool & last-saved persistence', () => {
     assert.equal(DEFAULT_TOOLBAR_SETTINGS.snapGreekLetters, false);
     assert.equal(s.snapGreekLetters, false);
     assert.equal(state.snapGreekLetters, false);
+    assert.equal(DEFAULT_TOOLBAR_SETTINGS.snapEndpoints, true);
+    assert.equal(s.snapEndpoints, true);
+    assert.equal(state.snapEndpoints, true);
+    assert.equal(DEFAULT_TOOLBAR_SETTINGS.snapMidpoints, true);
+    assert.equal(s.snapMidpoints, true);
+    assert.equal(state.snapMidpoints, true);
+  });
+
+  it('persists snapEndpoints and snapMidpoints independently with true defaults', () => {
+    const def = initToolbarSettings(null);
+    assert.equal(def.snapEndpoints, true);
+    assert.equal(def.snapMidpoints, true);
+
+    updateToolbarSettings({ snapEndpoints: false });
+    assert.equal(state.snapEndpoints, false);
+    assert.equal(state.snapMidpoints, true);
+    assert.equal(getToolbarSettingsForSave().snapEndpoints, false);
+    assert.equal(getToolbarSettingsForSave().snapMidpoints, true);
+
+    const restored = initToolbarSettings({ snapEndpoints: false, snapMidpoints: false });
+    assert.equal(restored.snapEndpoints, false);
+    assert.equal(restored.snapMidpoints, false);
+    assert.equal(state.snapEndpoints, false);
+    assert.equal(state.snapMidpoints, false);
+
+    resetToolbarSettings();
+    assert.equal(state.snapEndpoints, true);
+    assert.equal(state.snapMidpoints, true);
   });
 
   it('persists activeTool and tool properties in getToolbarSettingsForSave and localStorage', () => {

@@ -19,6 +19,11 @@ import { drawTextBoxOnCanvas } from '../../render/text-box-render.js';
 import { renderFullStroke } from '../../render/stroke-renderer.js';
 import { computeLineAngleDegrees } from '../shapes/line-snap.js';
 import {
+  OSNAP_COLORS,
+  drawSegmentSnapMarker,
+  formatSnapBadgeSuffix
+} from '../shapes/segment-snap.js';
+import {
   CORNER_HANDLES,
   EDGE_HANDLES,
   detectEditableShapeGeometry,
@@ -168,9 +173,9 @@ function _drawEdgeGrip(ctx, p, name, scale, accent, isActive) {
   ctx.restore();
 }
 
-function _drawVertexGrip(ctx, p, scale, accent, isActive, isSnapped) {
+function _drawVertexGrip(ctx, p, scale, accent, isActive, snapColor = null) {
   const r = (isActive ? 6.2 : 5.4) / scale;
-  const fillCol = isSnapped ? '#10b981' : (isActive ? '#1d4ed8' : accent);
+  const fillCol = snapColor || (isActive ? '#1d4ed8' : accent);
   ctx.save();
   ctx.fillStyle = fillCol;
   ctx.strokeStyle = '#ffffff';
@@ -278,12 +283,23 @@ export function drawSelectionHandles(ctx, visualBBox, shapeGeo = null) {
     _drawRotationGrip(ctx, controls.rotateAnchor, controls.rotate, scale, accent, isRotating);
   }
 
+  const activeOsnap = (state.isResizingSelection && state.resizeMode === 'vertex')
+    ? (state.vertexEditSnapPoint || null)
+    : null;
+  if (activeOsnap) {
+    drawSegmentSnapMarker(ctx, activeOsnap, scale);
+  }
+
   if (Array.isArray(controls.vertices) && controls.vertices.length > 0) {
     for (let i = 0; i < controls.vertices.length; i++) {
       const v = controls.vertices[i];
       const isActive = state.isResizingSelection && state.resizeMode === 'vertex' && state.vertexEditIndex === i;
-      const isSnapped = isActive && shapeGeo?.kind === 'line' && state.vertexEditSnapAxis != null;
-      _drawVertexGrip(ctx, v, scale, accent, isActive, isSnapped);
+      const snapColor = isActive
+        ? (activeOsnap
+            ? (activeOsnap.type === 'midpoint' ? OSNAP_COLORS.midpoint : OSNAP_COLORS.endpoint)
+            : (shapeGeo?.kind === 'line' && state.vertexEditSnapAxis != null ? '#10b981' : null))
+        : null;
+      _drawVertexGrip(ctx, v, scale, accent, isActive, snapColor);
     }
   }
 
@@ -298,19 +314,25 @@ export function drawSelectionHandles(ctx, visualBBox, shapeGeo = null) {
       const [a, b] = shapeGeo.vertices;
       const len = Math.round(Math.hypot(b.x - a.x, b.y - a.y));
       const angleDeg = computeLineAngleDegrees(a, b, state.lineAngleOrigin);
-      const isSnapped = state.vertexEditSnapAxis != null;
-      const label = `${len}px · ${angleDeg}°`;
+      const dotColor = activeOsnap
+        ? (activeOsnap.type === 'midpoint' ? OSNAP_COLORS.midpoint : OSNAP_COLORS.endpoint)
+        : (state.vertexEditSnapAxis != null ? OSNAP_COLORS.endpoint : null);
+      const label = `${len}px · ${angleDeg}°${formatSnapBadgeSuffix(activeOsnap)}`;
       if (badgeBox) {
-        drawSelectionBadge(ctx, badgeBox, label, isSnapped ? 'rgba(16, 185, 129, 0.94)' : null);
+        drawSelectionBadge(ctx, badgeBox, label, null, dotColor);
       }
     } else if (realBBox && badgeBox) {
-      drawSelectionBadge(ctx, badgeBox, `${Math.round(realBBox.width)} × ${Math.round(realBBox.height)} px`);
+      const dotColor = activeOsnap
+        ? (activeOsnap.type === 'midpoint' ? OSNAP_COLORS.midpoint : OSNAP_COLORS.endpoint)
+        : null;
+      const label = `${Math.round(realBBox.width)} × ${Math.round(realBBox.height)} px${formatSnapBadgeSuffix(activeOsnap)}`;
+      drawSelectionBadge(ctx, badgeBox, label, null, dotColor);
     }
   }
   ctx.restore();
 }
 
-export function drawSelectionBadge(ctx, bbox, label, fillOverride = null) {
+export function drawSelectionBadge(ctx, bbox, label, fillOverride = null, accentDotColor = null) {
   if (!label || !bbox) return;
   const scale = viewport.scale;
   const midX = bbox.minX + bbox.width / 2;
@@ -318,17 +340,25 @@ export function drawSelectionBadge(ctx, bbox, label, fillOverride = null) {
   ctx.save();
   ctx.font = `600 ${12 / scale}px Inter, system-ui, sans-serif`;
   const textW = ctx.measureText(label).width;
-  const padX = 8 / scale;
-  const badgeW = textW + padX * 2;
+  const padX = 9 / scale;
+  const dotSpace = accentDotColor ? 11 / scale : 0;
+  const badgeW = textW + padX * 2 + dotSpace;
   const badgeH = 22 / scale;
+  const bx = midX - badgeW / 2;
   ctx.fillStyle = fillOverride || 'rgba(15, 23, 42, 0.9)';
   ctx.strokeStyle = 'rgba(255, 255, 255, 0.16)';
   ctx.lineWidth = 1 / scale;
-  roundRect(ctx, midX - badgeW / 2, by, badgeW, badgeH, 8 / scale);
+  roundRect(ctx, bx, by, badgeW, badgeH, 8 / scale);
   ctx.fill(); ctx.stroke();
+  if (accentDotColor) {
+    const dotSize = 5.5 / scale;
+    ctx.fillStyle = accentDotColor;
+    roundRect(ctx, bx + padX, by + (badgeH - dotSize) / 2, dotSize, dotSize, 1.5 / scale);
+    ctx.fill();
+  }
   ctx.fillStyle = '#f8fafc';
-  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-  ctx.fillText(label, midX, by + badgeH / 2 + 0.5 / scale);
+  ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
+  ctx.fillText(label, bx + padX + dotSpace, by + badgeH / 2 + 0.5 / scale);
   ctx.restore();
 }
 

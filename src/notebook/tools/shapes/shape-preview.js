@@ -11,6 +11,11 @@ import {
 } from '../../render/canvas-helpers.js';
 import { fastHypot } from '../../../shared/core/helpers.js';
 import { computeLineAngleDegrees } from './line-snap.js';
+import {
+  OSNAP_COLORS,
+  drawSegmentSnapMarker,
+  formatSnapBadgeSuffix
+} from './segment-snap.js';
 import { renderFullStroke, computeStrokeWidth, _buildLineDash } from '../../render/stroke-renderer.js';
 import {
   clearOverlay,
@@ -120,17 +125,31 @@ export function drawPendingShape(ctx, forceTargetDark, options = null) {
     ? options.scale
     : getLastLiveScaleHint();
   const handleMetrics = computePendingLineHandleMetrics(viewScale);
-  const isSnapped = ps._snapAxis != null;
-  const handleColor = isSnapped ? '#10b981' : '#4f46e5';
+  const startSnap = ps._snapStartPoint || null;
+  const endSnap = ps._snapPoint || null;
+  const activeOsnap = ps.activeHandle === 'start'
+    ? (startSnap || endSnap)
+    : (endSnap || startSnap);
+  const isAxisSnapped = ps._snapAxis != null;
 
-  [startPt, endPt].forEach(pt => {
+  if (startSnap) drawSegmentSnapMarker(ctx, startSnap, viewScale);
+  if (endSnap) drawSegmentSnapMarker(ctx, endSnap, viewScale);
+
+  const handleEntries = [
+    { pt: startPt, snap: startSnap },
+    { pt: endPt, snap: endSnap }
+  ];
+  handleEntries.forEach(({ pt, snap }) => {
+    const hColor = snap
+      ? (snap.type === 'midpoint' ? OSNAP_COLORS.midpoint : OSNAP_COLORS.endpoint)
+      : (isAxisSnapped ? '#10b981' : '#4f46e5');
     ctx.beginPath();
     ctx.arc(pt.x, pt.y, handleMetrics.radius, 0, Math.PI * 2);
     ctx.strokeStyle = 'rgba(255, 255, 255, 0.92)';
     ctx.lineWidth = handleMetrics.haloWidth;
     ctx.stroke();
 
-    ctx.strokeStyle = handleColor;
+    ctx.strokeStyle = hColor;
     ctx.lineWidth = handleMetrics.strokeWidth;
     ctx.stroke();
   });
@@ -139,21 +158,35 @@ export function drawPendingShape(ctx, forceTargetDark, options = null) {
   const midY = (startPt.y + endPt.y) / 2;
   const len = fastHypot(endPt.x - startPt.x, endPt.y - startPt.y);
   const angleDeg = computeLineAngleDegrees(startPt, endPt, state.lineAngleOrigin);
-  const label = `${Math.round(len)}px · ${angleDeg}°`;
-  ctx.font = '600 13px Inter, sans-serif';
+  const label = `${Math.round(len)}px · ${angleDeg}°${formatSnapBadgeSuffix(activeOsnap)}`;
+  ctx.font = '600 12px Inter, system-ui, sans-serif';
   const textW = ctx.measureText(label).width;
-  const padX = 8, badgeW = textW + padX * 2, badgeH = 22;
+  const hasIndicator = Boolean(activeOsnap || isAxisSnapped);
+  const indicatorGap = hasIndicator ? 12 : 0;
+  const padX = 9, badgeW = textW + padX * 2 + indicatorGap, badgeH = 23;
   const bx = midX - badgeW / 2, by = midY - 36;
 
+  const indicatorColor = activeOsnap
+    ? (activeOsnap.type === 'midpoint' ? '#f59e0b' : '#10b981')
+    : (isAxisSnapped ? '#10b981' : '#818cf8');
+
   ctx.save();
-  ctx.fillStyle = isSnapped ? 'rgba(16, 185, 129, 0.95)' : 'rgba(79, 70, 229, 0.95)';
-  ctx.strokeStyle = 'rgba(255, 255, 255, 0.9)';
-  ctx.lineWidth = 1.5;
-  roundRect(ctx, bx, by, badgeW, badgeH, 11);
+  ctx.fillStyle = 'rgba(15, 23, 42, 0.9)';
+  ctx.strokeStyle = 'rgba(255, 255, 255, 0.16)';
+  ctx.lineWidth = 1;
+  roundRect(ctx, bx, by, badgeW, badgeH, 8);
   ctx.fill(); ctx.stroke();
-  ctx.fillStyle = '#FFFFFF';
-  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-  ctx.fillText(label, midX, by + badgeH / 2 + 0.5);
+
+  if (hasIndicator) {
+    ctx.fillStyle = indicatorColor;
+    const dotSize = 6;
+    roundRect(ctx, bx + padX, by + (badgeH - dotSize) / 2, dotSize, dotSize, 1.5);
+    ctx.fill();
+  }
+
+  ctx.fillStyle = '#f8fafc';
+  ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
+  ctx.fillText(label, bx + padX + indicatorGap, by + badgeH / 2 + 0.5);
   ctx.restore();
 
   ctx.restore();

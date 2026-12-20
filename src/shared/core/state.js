@@ -131,6 +131,10 @@ export const state = {
   lassoSelectText: true,
   /** @type {boolean} riconoscimento linee dritte (auto-shape) */
   snapLines: true,
+  /** @type {boolean} snap OSNAP agli estremi di linee e forme geometriche */
+  snapEndpoints: true,
+  /** @type {boolean} snap OSNAP ai punti medi di linee e lati delle forme geometriche */
+  snapMidpoints: true,
   /** @type {'x'|'y'} origine 0° per linee dritte ('x' = destra, 'y' = alto/topografico) */
   lineAngleOrigin: 'x',
   /** @type {boolean} riconoscimento cerchi */
@@ -266,6 +270,8 @@ export const state = {
   vertexEditCurrentVertices: null,
   /** @type {'h'|'v'|null} */
   vertexEditSnapAxis: null,
+  /** @type {{x:number, y:number, type:'endpoint'|'midpoint', dist?:number}|null} */
+  vertexEditSnapPoint: null,
   /** @type {Array<{color:string, size:number, tool:string, points:Point[]}>|null} */
   initialStrokesSnapshot: null,
   /** @type {Array<{x:number, y:number, width:number, fontSize:number, height:number}>|null} */

@@ -2,16 +2,24 @@
 // NON modificare manualmente: viene rigenerato ad ogni `npm run build`.
 
 export const RELEASE_INFO = Object.freeze({
-  "version": "0.8.32",
-  "builtAt": "2026-12-20T12:21:23.002Z",
+  "version": "0.8.33",
+  "builtAt": "2026-12-20T13:59:47.701Z",
   "date": "2026-12-20",
   "currentNotes": [
-    "**Barra Testo su due righe**: i controlli di formattazione del testo sono ora organizzati su due righe compatte e centrate (carattere e stile sopra; allineamento, elenchi, interlinea, colore e azioni sotto), così restano tutti comodi e leggibili anche su tablet senza dover scorrere lateralmente.",
-    "**Uso della penna più pulito nello strumento Testo**: trascinare la penna sul foglio vuoto con lo strumento Testo attivo non provoca più chiusure o ricreazioni accidentali del riquadro appena aperto, mantenendo fermo e pronto il campo per scrivere (il retro-penna per cancellare continua a funzionare normalmente)."
+    "**Punti di aggancio geometrici (OSNAP)**: le linee create tenendo premuto, quelle raddrizzate al rilascio e i vertici modificati in modalità Selezione possono ora agganciarsi con precisione agli estremi e ai punti medi di linee e forme geometriche già presenti sul foglio (inclusi i 4 punti cardinali di cerchi ed ellissi), con marcatori discreti e badge coordinati allo stile scuro dell'editor.",
+    "**Controlli rapidi nel menu Forme**: aggiunti gli interruttori indipendenti a scheda «Estremi» e «Punto medio» (attivi di default) e uniformato il selettore «Zero angolo linee» allo stesso stile compatto del menu Foglio."
   ],
-  "notesSourceVersion": "0.8.32",
+  "notesSourceVersion": "0.8.33",
   "hasExactChangelog": true,
   "releases": [
+    {
+      "version": "0.8.33",
+      "date": "2026-12-20",
+      "items": [
+        "**Punti di aggancio geometrici (OSNAP)**: le linee create tenendo premuto, quelle raddrizzate al rilascio e i vertici modificati in modalità Selezione possono ora agganciarsi con precisione agli estremi e ai punti medi di linee e forme geometriche già presenti sul foglio (inclusi i 4 punti cardinali di cerchi ed ellissi), con marcatori discreti e badge coordinati allo stile scuro dell'editor.",
+        "**Controlli rapidi nel menu Forme**: aggiunti gli interruttori indipendenti a scheda «Estremi» e «Punto medio» (attivi di default) e uniformato il selettore «Zero angolo linee» allo stesso stile compatto del menu Foglio."
+      ]
+    },
     {
       "version": "0.8.32",
       "date": "2026-12-20",
