@@ -41,8 +41,8 @@
 }
 
 body.dark .floating-selector-bar {
-  background: rgba(24, 25, 28, 0.97);
-  border-color: var(--ink-border);
+  background: color-mix(in srgb, var(--ink-bg-elevated) 97%, transparent);
+  border-color: var(--ink-border-strong);
   box-shadow: var(--ink-elevation-float);
   color: var(--ink-text-primary);
 }
@@ -378,7 +378,7 @@ body.dark .selector-style-btn[aria-expanded="true"] {
 
 body.dark .text-box-editor-wrap {
   border-color: var(--ink-accent);
-  background: rgba(24, 25, 28, 0.94);
+  background: color-mix(in srgb, var(--ink-bg-elevated) 94%, transparent);
   box-shadow: 0 0 0 3px var(--ink-accent-soft), var(--ink-elevation-float);
 }
 

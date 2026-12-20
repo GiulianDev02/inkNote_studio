@@ -30,10 +30,10 @@ export const DEFAULT_PAPER_PALETTE = {
     margin: '#f5c2c7'
   },
   dark: {
-    paper: '#131416',
-    line: '#1e2d45',
-    dot: '#2e4366',
-    margin: '#4a262b'
+    paper: '#23262C',
+    line: '#374152',
+    dot: '#536075',
+    margin: '#7A424C'
   }
 };
 

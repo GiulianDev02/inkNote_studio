@@ -1,5 +1,10 @@
 # InkNote Studio — Changelog
 
+## v0.8.29 — 2026-12-20
+- **Nuovo tema scuro «Grafite neutra»**: sostituite le tonalità quasi nere con grigi grafite stratificati, così libreria, barre strumenti, finestre, fogli, righe, quadretti e pulsanti risultano molto più chiari, distinti e riposanti da leggere.
+- **Rifiniture di interfaccia e accessibilità**: uniformati i pannelli flottanti, le schede delle finestre con intestazione e piè di pagina ben separati, l'ombra di scorrimento nelle Impostazioni, i controlli secondari e i bordi di evidenziazione da tastiera.
+- **Scrittura ad alta frequenza più ordinata e leggera**: la modalità opzionale di acquisizione immediata della penna viene ora attivata solo quando la selezioni nelle Impostazioni e mantiene sempre in ordine i punti tracciati.
+
 ## v0.8.28 — 2026-12-20
 - **Chiusura Impostazioni istantanea e ridisegni mirati**: premere Annulla, Chiudi o Salva senza modifiche (o cambiando opzioni che non riguardano i tratti già disegnati) ora è immediato e non svuota più inutilmente la cache delle pagine né ridisegna l'intero quaderno. L'anteprima dal vivo dietro la finestra resta immediata quando cambi una voce che modifica davvero l'aspetto dei tratti esistenti.
 

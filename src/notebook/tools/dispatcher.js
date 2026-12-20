@@ -93,6 +93,23 @@ function _clearPendingUnpressedMoves() {
   _pendingUnpressedMoves.length = 0;
 }
 
+function _flushPendingUnpressedMoves(pageData, e) {
+  if (_pendingUnpressedMoves.length === 0 || !state.currentStroke) return;
+  const nowTs = Number.isFinite(e.timeStamp) ? e.timeStamp : 0;
+  const toReplay = [];
+  for (let i = 0; i < _pendingUnpressedMoves.length; i++) {
+    const snap = _pendingUnpressedMoves[i];
+    const age = (nowTs > 0 && snap.timeStamp > 0) ? (nowTs - snap.timeStamp) : 0;
+    if (age >= -5 && age <= PENDING_UNPRESSED_MAX_AGE_MS && snap.pointerId === e.pointerId) {
+      toReplay.push(snap);
+    }
+  }
+  _clearPendingUnpressedMoves();
+  if (toReplay.length > 0) {
+    appendRecoveredDipPoints(pageData, toReplay);
+  }
+}
+
 function _markPenActivity(e) {
   if (!e) return;
   if (e.pointerType === 'pen' || e.pointerType === 'eraser' || isPenEraser(e)) {
@@ -583,20 +600,8 @@ export function handlePointerMove(e, pageData) {
     return;
   }
   if (moveAction === 'pending-shape' || moveAction === 'ink') {
-    if (moveAction === 'ink' && _pendingUnpressedMoves.length > 0 && state.currentStroke) {
-      const nowTs = Number.isFinite(e.timeStamp) ? e.timeStamp : 0;
-      const toReplay = [];
-      for (let i = 0; i < _pendingUnpressedMoves.length; i++) {
-        const snap = _pendingUnpressedMoves[i];
-        const age = (nowTs > 0 && snap.timeStamp > 0) ? (nowTs - snap.timeStamp) : 0;
-        if (age >= -5 && age <= PENDING_UNPRESSED_MAX_AGE_MS && snap.pointerId === e.pointerId) {
-          toReplay.push(snap);
-        }
-      }
-      _clearPendingUnpressedMoves();
-      if (toReplay.length > 0) {
-        appendRecoveredDipPoints(pageData, toReplay);
-      }
+    if (moveAction === 'ink') {
+      _flushPendingUnpressedMoves(pageData, e);
     }
     moveInkStroke(pageData, e);
     return;
@@ -638,6 +643,7 @@ export function handlePointerRawUpdate(e, pageData) {
   if (state.palmRejection && e.pointerType !== 'pen') return;
   const profile = getDeviceProfile(state.platform?.family);
   if (profile.input.shouldIgnoreUnpressedPenMove(e, state)) return;
+  _flushPendingUnpressedMoves(pageData, e);
   moveInkStroke(pageData, e, { fromRawUpdate: true });
 }
 

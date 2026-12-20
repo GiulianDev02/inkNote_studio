@@ -8,12 +8,12 @@
 
 <div id="editorTopBar" class="flex flex-col shrink-0 z-30 relative">
   <header id="mainHeader"
-    class="bg-white dark:bg-[#18191C] border-b border-slate-200 dark:border-slate-800 px-3 sm:px-5 min-h-[48px] flex items-center justify-between gap-2 z-[32] relative shrink-0 transition-all duration-200">
+    class="bg-[var(--ink-bg-surface)] border-b border-[var(--ink-border)] px-3 sm:px-5 min-h-[48px] flex items-center justify-between gap-2 z-[32] relative shrink-0 transition-all duration-200">
 
     <!-- LEFT: back + titolo -->
     <div id="headerLeft" class="flex items-center gap-2 min-w-0 shrink-0 md:shrink">
       <button id="backToLibraryBtn" type="button"
-        class="bg-slate-50 dark:bg-slate-800/70 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700/80 px-2.5 rounded-lg text-xs font-semibold flex items-center justify-center gap-1.5 transition shrink-0"
+        class="bg-[var(--ink-bg-subtle)] hover:bg-[var(--ink-bg-hover)] text-[var(--ink-text-primary)] border border-[var(--ink-border)] px-2.5 rounded-lg text-xs font-semibold flex items-center justify-center gap-1.5 transition shrink-0"
         title="Torna alla Libreria">
         <svg class="ui-icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor"
              stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -21,14 +21,14 @@
         </svg>
         <span class="hidden xl:inline">Libreria</span>
       </button>
-      <div class="h-4 w-px bg-slate-200 dark:bg-slate-800 shrink-0 hidden md:block"></div>
+      <div class="h-4 w-px bg-[var(--ink-border)] shrink-0 hidden md:block"></div>
       <div class="min-w-0 flex-1">
         <input type="text" id="docTitle" value="Appunti Surface Pen" maxlength="160" enterkeyhint="go"
-          class="font-semibold text-[13px] leading-tight bg-transparent hover:bg-slate-100 dark:hover:bg-slate-800 focus:bg-white dark:focus:bg-slate-800 focus:ring-2 focus:ring-indigo-500 rounded px-1.5 py-0.5 outline-none w-24 md:w-full max-w-[13.5rem] truncate" />
-        <div class="px-1.5 text-[11px] text-slate-500 dark:text-slate-400 font-medium flex items-center gap-1.5 min-w-0 whitespace-nowrap">
+          class="font-semibold text-[13px] leading-tight text-[var(--ink-text-primary)] bg-transparent hover:bg-[var(--ink-bg-subtle)] focus:bg-[var(--ink-bg-subtle)] focus:ring-2 focus:ring-[var(--ink-accent)] rounded px-1.5 py-0.5 outline-none w-24 md:w-full max-w-[13.5rem] truncate" />
+        <div class="px-1.5 text-[11px] text-[var(--ink-text-secondary)] font-medium flex items-center gap-1.5 min-w-0 whitespace-nowrap">
           <span id="pageCounterText" class="tabular-nums shrink-0">Pagina 1 di 1</span>
           <span aria-hidden="true" class="shrink-0">·</span>
-          <span id="statusBadge" class="text-indigo-600 dark:text-indigo-400 font-medium">Salvato</span>
+          <span id="statusBadge" class="text-[var(--ink-accent-text)] font-medium">Salvato</span>
         </div>
       </div>
     </div>
@@ -83,7 +83,7 @@
     <!-- RIGHT: azioni -->
     <div id="headerRight" class="relative z-10 flex items-center space-x-1 shrink-0">
       <button id="toolbarMenuBtn" type="button"
-        class="dock-icon-btn inline-flex items-center justify-center rounded-lg bg-slate-50 dark:bg-slate-800/70 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700/80 hover:bg-slate-100 dark:hover:bg-slate-800 transition active:scale-95"
+        class="dock-icon-btn inline-flex items-center justify-center rounded-lg bg-[var(--ink-bg-subtle)] text-[var(--ink-text-primary)] border border-[var(--ink-border)] hover:bg-[var(--ink-bg-hover)] transition active:scale-95"
         title="Esporta e condividi" aria-label="Esporta e condividi">
         <svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor"
              stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -95,7 +95,7 @@
         </svg>
       </button>
       <button id="openSettingsBtnHeader"
-        class="dock-icon-btn inline-flex items-center justify-center rounded-lg bg-slate-50 dark:bg-slate-800/70 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700/80 hover:bg-slate-100 dark:hover:bg-slate-800 transition active:scale-95"
+        class="dock-icon-btn inline-flex items-center justify-center rounded-lg bg-[var(--ink-bg-subtle)] text-[var(--ink-text-primary)] border border-[var(--ink-border)] hover:bg-[var(--ink-bg-hover)] transition active:scale-95"
         title="Impostazioni">
         <svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor"
              stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -104,7 +104,7 @@
         </svg>
       </button>
       <button id="compactExitBtn"
-        class="dock-icon-btn hidden sm:inline-flex items-center justify-center rounded-lg bg-slate-50 dark:bg-slate-800/70 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700/80 hover:bg-slate-100 dark:hover:bg-slate-800 transition active:scale-95"
+        class="dock-icon-btn hidden sm:inline-flex items-center justify-center rounded-lg bg-[var(--ink-bg-subtle)] text-[var(--ink-text-primary)] border border-[var(--ink-border)] hover:bg-[var(--ink-bg-hover)] transition active:scale-95"
         title="Schermo intero (F)">
         <svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor"
              stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -115,7 +115,7 @@
 
       <div class="relative shrink-0" id="editorAuthContainer">
         <button id="editorAuthBtn" type="button"
-          class="dock-icon-btn rounded-full inline-flex items-center justify-center bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 transition active:scale-95 overflow-hidden border border-slate-200 dark:border-slate-700"
+          class="dock-icon-btn rounded-full inline-flex items-center justify-center bg-[var(--ink-bg-subtle)] hover:bg-[var(--ink-bg-hover)] text-[var(--ink-text-primary)] transition active:scale-95 overflow-hidden border border-[var(--ink-border)]"
           title="Accedi" aria-label="Profilo o accedi">
           <span id="editorAuthBtnContent" class="flex items-center justify-center w-full h-full">
             <svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -123,7 +123,7 @@
             </svg>
           </span>
         </button>
-        <span id="editorAuthInboxBadge" class="hidden absolute -top-1 -right-1 min-w-[1.05rem] h-[1.05rem] px-1 rounded-full bg-rose-600 text-white text-[10px] font-bold leading-none items-center justify-center ring-2 ring-white dark:ring-slate-900 pointer-events-none" aria-hidden="true">0</span>
+        <span id="editorAuthInboxBadge" class="hidden absolute -top-1 -right-1 min-w-[1.05rem] h-[1.05rem] px-1 rounded-full bg-rose-600 text-white text-[10px] font-bold leading-none items-center justify-center ring-2 ring-[var(--ink-bg-surface)] pointer-events-none" aria-hidden="true">0</span>
       </div>
     </div>
   </header>
@@ -135,7 +135,7 @@
        ============================================================ -->
   <div id="secondaryToolbarClip" class="secondary-toolbar-clip">
     <nav id="secondaryToolbar"
-         class="secondary-toolbar bg-white dark:bg-[#18191C] border-b border-slate-200 dark:border-slate-800 px-3 sm:px-5 shrink-0"
+         class="secondary-toolbar bg-[var(--ink-bg-surface)] border-b border-[var(--ink-border)] px-3 sm:px-5 shrink-0"
          role="toolbar"
          aria-label="Strumenti attivi">
 

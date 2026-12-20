@@ -645,6 +645,7 @@ export function setupViewportGestures() {
 
   if (typeof window !== 'undefined' && 'onpointerrawupdate' in window) {
     window.addEventListener('pointerrawupdate', (e) => {
+      if (state.settings?.useRawPointerUpdate !== true) return;
       if (_isPenEvent(e)) _handlePenProximity(e, 'hover');
     }, { capture: true, passive: true });
   }

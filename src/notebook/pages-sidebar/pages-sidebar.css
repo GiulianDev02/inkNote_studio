@@ -46,15 +46,16 @@
 }
 
 body.dark .pages-sidebar-tab {
-  background: var(--ink-bg-surface);
+  background: var(--ink-bg-elevated);
   color: var(--ink-text-secondary);
-  border-color: var(--ink-border);
+  border-color: var(--ink-border-strong);
   box-shadow: var(--ink-elevation-float);
 }
 
 body.dark .pages-sidebar-tab:hover {
   background: var(--ink-bg-subtle);
   color: var(--ink-text-primary);
+  border-color: var(--ink-accent-border);
 }
 
 .pages-sidebar-tab svg {
@@ -244,10 +245,10 @@ body.dark .page-thumb:hover { background: var(--ink-bg-subtle); }
 }
 body.dark .page-thumb-drag-handle {
   color: var(--ink-text-secondary);
-  background: rgba(24, 25, 28, 0.86);
+  background: color-mix(in srgb, var(--ink-bg-elevated) 90%, transparent);
 }
 body.dark .page-thumb:hover .page-thumb-drag-handle {
-  background: rgba(24, 25, 28, 0.94);
+  background: color-mix(in srgb, var(--ink-bg-elevated) 96%, transparent);
   color: var(--ink-text-primary);
 }
 .page-thumb-drag-handle:active { cursor: grabbing; }

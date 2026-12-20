@@ -2,15 +2,26 @@
 // NON modificare manualmente: viene rigenerato ad ogni `npm run build`.
 
 export const RELEASE_INFO = Object.freeze({
-  "version": "0.8.28",
-  "builtAt": "2026-12-20T09:56:23.066Z",
+  "version": "0.8.29",
+  "builtAt": "2026-12-20T10:21:50.979Z",
   "date": "2026-12-20",
   "currentNotes": [
-    "**Chiusura Impostazioni istantanea e ridisegni mirati**: premere Annulla, Chiudi o Salva senza modifiche (o cambiando opzioni che non riguardano i tratti già disegnati) ora è immediato e non svuota più inutilmente la cache delle pagine né ridisegna l'intero quaderno. L'anteprima dal vivo dietro la finestra resta immediata quando cambi una voce che modifica davvero l'aspetto dei tratti esistenti."
+    "**Nuovo tema scuro «Grafite neutra»**: sostituite le tonalità quasi nere con grigi grafite stratificati, così libreria, barre strumenti, finestre, fogli, righe, quadretti e pulsanti risultano molto più chiari, distinti e riposanti da leggere.",
+    "**Rifiniture di interfaccia e accessibilità**: uniformati i pannelli flottanti, le schede delle finestre con intestazione e piè di pagina ben separati, l'ombra di scorrimento nelle Impostazioni, i controlli secondari e i bordi di evidenziazione da tastiera.",
+    "**Scrittura ad alta frequenza più ordinata e leggera**: la modalità opzionale di acquisizione immediata della penna viene ora attivata solo quando la selezioni nelle Impostazioni e mantiene sempre in ordine i punti tracciati."
   ],
-  "notesSourceVersion": "0.8.28",
+  "notesSourceVersion": "0.8.29",
   "hasExactChangelog": true,
   "releases": [
+    {
+      "version": "0.8.29",
+      "date": "2026-12-20",
+      "items": [
+        "**Nuovo tema scuro «Grafite neutra»**: sostituite le tonalità quasi nere con grigi grafite stratificati, così libreria, barre strumenti, finestre, fogli, righe, quadretti e pulsanti risultano molto più chiari, distinti e riposanti da leggere.",
+        "**Rifiniture di interfaccia e accessibilità**: uniformati i pannelli flottanti, le schede delle finestre con intestazione e piè di pagina ben separati, l'ombra di scorrimento nelle Impostazioni, i controlli secondari e i bordi di evidenziazione da tastiera.",
+        "**Scrittura ad alta frequenza più ordinata e leggera**: la modalità opzionale di acquisizione immediata della penna viene ora attivata solo quando la selezioni nelle Impostazioni e mantiene sempre in ordine i punti tracciati."
+      ]
+    },
     {
       "version": "0.8.28",
       "date": "2026-12-20",
