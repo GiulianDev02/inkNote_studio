@@ -46,7 +46,8 @@ function _ensurePenCursor() {
 
 export function syncBodyInkCursorClass() {
   if (typeof document === 'undefined' || !document.body) return;
-  const active = isInkCursorTool(state.activeTool) || state.activeTool === 'eraser' || !!state._penEraserActive;
+  const active = !state.utilityMode &&
+    (isInkCursorTool(state.activeTool) || state.activeTool === 'eraser' || !!state._penEraserActive);
   document.body.classList.toggle('ink-cursor-active', active);
 }
 
@@ -135,6 +136,7 @@ export function hidePenCursor() {
 }
 
 export function shouldShowPenCursor(e) {
+  if (state.utilityMode) return false;
   const isPressed = Boolean(
     e && (
       e.type === 'pointerdown' ||

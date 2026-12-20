@@ -610,6 +610,7 @@ export function setupViewportGestures() {
 
   const _handlePenProximity = (e, mode = 'hover') => {
     if (!_isPenEvent(e)) return;
+    if (state.utilityMode === 'hand') return;
     const now = performance.now();
     const pos = (Number.isFinite(e.clientX) && Number.isFinite(e.clientY))
       ? { x: e.clientX, y: e.clientY }
@@ -683,7 +684,10 @@ export function setupViewportGestures() {
       hideSelectionStylePopover();
     }
 
-    if (_isPenEvent(e)) {
+    const isHandMode = state.utilityMode === 'hand';
+    const isLaserMode = state.utilityMode === 'laser';
+
+    if (!isHandMode && _isPenEvent(e)) {
       _cancelTouchLongPress();
       _cancelMomentum();
       _resetVelocitySamples();
@@ -698,7 +702,12 @@ export function setupViewportGestures() {
       return;
     }
 
-    if (state.activeTool === 'text') {
+    if (isLaserMode) {
+      if (e.pointerType === 'mouse') return;
+      if (e.pointerType === 'touch' && !state.palmRejection) return;
+    }
+
+    if (!isHandMode && !isLaserMode && state.activeTool === 'text') {
       if (e.pointerType === 'mouse' && e.target?.closest?.('.page-wrapper')) {
         return;
       }
@@ -707,7 +716,7 @@ export function setupViewportGestures() {
       }
     }
 
-    if (state.activeTool === 'lasso' && e.pointerType === 'touch' &&
+    if (!isHandMode && !isLaserMode && state.activeTool === 'lasso' && e.pointerType === 'touch' &&
         viewport.activePointers.size === 0 && canStartLassoDragOnTouch(e)) {
       return;
     }
@@ -756,16 +765,18 @@ export function setupViewportGestures() {
       penBlockingTouches: _palmTracker.isPenBlockingTouches(now)
     });
 
-    const touchEval = _palmTracker.evaluateTouchDown(e, {
-      now,
-      palmRejection: state.palmRejection,
-      isDrawing: state.isDrawing,
-      handedness,
-      viewportRect: vpRect,
-      pointerCount: nextPointerCount,
-      pointerType: e.pointerType,
-      allowMultiTouchDrawingAbort
-    });
+    const touchEval = isHandMode
+      ? { allow: true, reason: null }
+      : _palmTracker.evaluateTouchDown(e, {
+          now,
+          palmRejection: state.palmRejection,
+          isDrawing: state.isDrawing,
+          handedness,
+          viewportRect: vpRect,
+          pointerCount: nextPointerCount,
+          pointerType: e.pointerType,
+          allowMultiTouchDrawingAbort
+        });
     if (!touchEval.allow) {
       if (viewport.activePointers.size === 1 && _gestureMachine.isPanningState && !_gestureMachine.isPanCommitted &&
           touchEval.reason === 'palm-contact') {
@@ -845,8 +856,12 @@ export function setupViewportGestures() {
     const count = viewport.activePointers.size;
 
     if (count === 1) {
-      if (state.fingerWriting) {
+      if (!isHandMode && state.fingerWriting) {
         return;
+      }
+
+      if (isHandMode && typeof document !== 'undefined' && document.body) {
+        document.body.classList.add('hand-mode-panning');
       }
 
       const c0 = clampViewport(viewport.x, viewport.y);
@@ -951,10 +966,11 @@ export function setupViewportGestures() {
   // POINTER MOVE
   // ----------------------------------------------------------
   const onPointerMove = (e) => {
-    if (_isPenEvent(e)) return;
+    const isHandMode = state.utilityMode === 'hand';
+    if (!isHandMode && _isPenEvent(e)) return;
     const now = performance.now();
     const policy = _getPalmPolicy();
-    const penBlockingTouches = _palmTracker.isPenBlockingTouches(now);
+    const penBlockingTouches = !isHandMode && _palmTracker.isPenBlockingTouches(now);
     if (penBlockingTouches) {
       _cancelMomentum();
       _rollbackOnPenArrival(now);
@@ -995,7 +1011,7 @@ export function setupViewportGestures() {
     ptr.height = e.height || ptr.height;
     ptr.lastActivityTime = now;
 
-    if (state.palmRejection && e.pointerType === 'touch') {
+    if (!isHandMode && state.palmRejection && e.pointerType === 'touch') {
       // Rilassamento dinamico: i 2 puntatori di un pinch già confermato non vengono rigettati
       // per allargamento dei polpastrelli durante lo zoom.
       const protectPinchFingers = _gestureMachine.isPinchCommitted && viewport.activePointers.size === 2;
@@ -1248,7 +1264,8 @@ export function setupViewportGestures() {
   // POINTER END (globale su window per ripulire anche puntatori usciti da #viewport)
   // ----------------------------------------------------------
   const onPointerEnd = (e) => {
-    if (_isPenEvent(e)) {
+    const isHandMode = state.utilityMode === 'hand';
+    if (!isHandMode && _isPenEvent(e)) {
       const now = performance.now();
       if (typeof Node !== 'undefined' && e.target instanceof Node && viewportEl.contains(e.target)) {
         _palmTracker.onPenUp(now);
@@ -1266,6 +1283,9 @@ export function setupViewportGestures() {
     const now = performance.now();
 
     if (viewport.activePointers.size === 0) {
+      if (typeof document !== 'undefined' && document.body) {
+        document.body.classList.remove('hand-mode-panning');
+      }
       const shouldAddPage = _gestureMachine.isPanCommitted &&
         _gestureMachine.startedAtBottom &&
         state.pullOverscrollY >= PULL_THRESHOLD;

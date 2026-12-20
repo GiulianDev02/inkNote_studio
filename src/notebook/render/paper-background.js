@@ -44,7 +44,8 @@ export function drawPaperBackgroundVector(ctx, isDark, clipRect = null, opts = n
 
   const spec = buildPaperPatternPrimitives(state.bgPattern, PAGE_WIDTH, PAGE_HEIGHT, {
     includePattern: true,
-    showMargins: marginsFlag
+    showMargins: marginsFlag,
+    spacing: state.patternSpacing || 'normal'
   });
 
   if (spec.lines.length > 0) {
@@ -53,6 +54,23 @@ export function drawPaperBackgroundVector(ctx, isDark, clipRect = null, opts = n
     ctx.beginPath();
     for (let i = 0; i < spec.lines.length; i++) {
       const ln = spec.lines[i];
+      const lx0 = Math.min(ln.x1, ln.x2);
+      const lx1 = Math.max(ln.x1, ln.x2);
+      const ly0 = Math.min(ln.y1, ln.y2);
+      const ly1 = Math.max(ln.y1, ln.y2);
+      if (lx1 < minX - 2 || lx0 > maxX + 2 || ly1 < minY - 2 || ly0 > maxY + 2) continue;
+      ctx.moveTo(ln.x1, ln.y1);
+      ctx.lineTo(ln.x2, ln.y2);
+    }
+    ctx.stroke();
+  }
+
+  if (spec.accentLines && spec.accentLines.length > 0) {
+    ctx.strokeStyle = state.bgPattern === 'cornell' ? marginColor : lineColor;
+    ctx.lineWidth = spec.accentLineWidth || 1.3;
+    ctx.beginPath();
+    for (let i = 0; i < spec.accentLines.length; i++) {
+      const ln = spec.accentLines[i];
       const lx0 = Math.min(ln.x1, ln.x2);
       const lx1 = Math.max(ln.x1, ln.x2);
       const ly0 = Math.min(ln.y1, ln.y2);

@@ -10,10 +10,15 @@
  */
 
 import { state, viewport } from '../../shared/core/state.js';
-import { PAGE_WIDTH, PAGE_HEIGHT } from '../render/canvas-helpers.js';
+import {
+  PAGE_WIDTH, PAGE_HEIGHT,
+  normalizePageOrientation, setPageOrientationDimensions
+} from '../render/canvas-helpers.js';
 import { emit, on } from '../../shared/core/events.js';
 import { generatePageId } from '../../shared/core/helpers.js';
 import { showConfirmDialog } from '../../shared/ui-components/confirm-dialog.js';
+import { showToast } from '../../shared/ui-components/toast.js';
+import { updateToolbarSettings } from '../toolbar/toolbar-settings.js';
 import { invalidatePageTiles, syncPageTileMetaStrokesRef } from '../render/tiles/tile-cache.js';
 import { invalidatePageOverview } from '../render/tiles/page-overview-cache.js';
 import { clearOverlay } from '../render/canvas-overlay.js';
@@ -38,7 +43,8 @@ import {
   commitActiveTextBox, resetTextToolState
 } from '../tools/text.js';
 import { finalizePendingShape } from '../tools/shapes/shapes.js';
-import { normalizeTextBoxes } from '../tools/text-helpers.js';
+import { normalizeTextBoxes, generateTextBoxId } from '../tools/text-helpers.js';
+import { deepClone } from '../../library/library-helpers.js';
 import {
   applyTransform, applyPinchTransform, clampViewport, invalidateClampCache,
   getViewportFitWidthMetrics
@@ -472,6 +478,108 @@ export function scheduleResolutionRefresh({ immediate = false } = {}) {
 // AZIONI PAGINA
 // ============================================================
 
+export function syncPageOrientationDOM(orientation = state.pageOrientation) {
+  const norm = normalizePageOrientation(orientation);
+  const { width, height, changed } = setPageOrientationDimensions(norm);
+  state.pageOrientation = norm;
+  if (typeof document !== 'undefined' && document.documentElement) {
+    document.documentElement.style.setProperty('--page-width', `${width}px`);
+    document.documentElement.style.setProperty('--page-height', `${height}px`);
+    document.documentElement.style.setProperty('--page-aspect', `${width} / ${height}`);
+  }
+  return { orientation: norm, width, height, changed };
+}
+
+function _scrollToInsertedPage(newPage, newIndex) {
+  _programmaticScrollUntil = performance.now() + 420;
+  if (_activePageCheckTimer !== null) {
+    clearTimeout(_activePageCheckTimer);
+    _activePageCheckTimer = null;
+  }
+
+  requestAnimationFrame(() => {
+    const vp = document.getElementById('viewport');
+    const pageTop = newPage.wrapper.offsetTop;
+    if (vp) {
+      const pageLeft = newPage.wrapper.offsetLeft;
+      const pageW = newPage.wrapper.offsetWidth || PAGE_WIDTH;
+      viewport.x = vp.clientWidth / 2 - (pageLeft + pageW / 2) * viewport.scale;
+    }
+    viewport.y = -pageTop * viewport.scale + getViewportDockClearance();
+    const c = clampViewport(viewport.x, viewport.y);
+    viewport.x = c.x;
+    viewport.y = c.y;
+    applyTransform(true);
+  });
+
+  window.dispatchEvent(new CustomEvent('inknote:pages-changed'));
+  window.dispatchEvent(new CustomEvent('inknote:active-page-changed', {
+    detail: { index: newIndex, pageId: newPage.pageId }
+  }));
+}
+
+export function insertPageAt(index, { initialStrokes = [], initialTextBoxes = [], alreadyUnpacked = true } = {}) {
+  if (hasLassoSelection()) clearSelection();
+  if (state.editingTextBoxId || state.selectedTextBoxId) commitActiveTextBox({ deselect: true });
+
+  const container = document.getElementById('canvasContainer');
+  if (!container) return null;
+
+  const insertIdx = Math.max(0, Math.min(state.pages.length, Math.floor(Number(index) || 0)));
+  const newPage = createNewPageDOM(insertIdx, initialStrokes, null, initialTextBoxes, { alreadyUnpacked });
+
+  // Move newly appended page to target index in both state.pages and DOM
+  if (insertIdx < state.pages.length - 1) {
+    state.pages.pop();
+    state.pages.splice(insertIdx, 0, newPage);
+    state.pages.forEach((p, i) => {
+      p.index = i;
+      p.wrapper.dataset.index = String(i);
+      container.appendChild(p.wrapper);
+    });
+  }
+
+  state.activePageIndex = insertIdx;
+  invalidatePageLayoutCache();
+  markPageDirty(newPage.pageId);
+  markOrderDirty();
+
+  emit('editor:page-count-changed');
+  scheduleSave({ markDirty: false, immediate: true });
+  syncHistoryToPage();
+  scheduleResolutionRefresh();
+  invalidateClampCache();
+  _scrollToInsertedPage(newPage, insertIdx);
+  return newPage;
+}
+
+export function duplicatePage(index = state.activePageIndex) {
+  const src = state.pages[index];
+  if (!src) return null;
+  if (state.pendingShape) finalizePendingShape();
+  if (hasLassoSelection()) clearSelection();
+  if (state.editingTextBoxId || state.selectedTextBoxId) commitActiveTextBox({ deselect: true });
+
+  const clonedStrokes = Array.isArray(src.strokes) ? deepClone(src.strokes) : [];
+  const clonedTextBoxes = Array.isArray(src.textBoxes)
+    ? normalizeTextBoxes(src.textBoxes.map(tb => ({
+        ...tb,
+        id: generateTextBoxId()
+      })))
+    : [];
+
+  const copy = insertPageAt(index + 1, {
+    initialStrokes: clonedStrokes,
+    initialTextBoxes: clonedTextBoxes,
+    alreadyUnpacked: true
+  });
+  if (copy) {
+    viewportCompositor.invalidateAndRender(copy, null, { allowSyncTransient: true });
+    showToast(`Pagina ${index + 1} duplicata`, '📄');
+  }
+  return copy;
+}
+
 export function changeBackgroundPattern(pattern) {
   state.bgPattern = pattern;
   emit('thumbnail:notebook-dirty', {
@@ -483,6 +591,68 @@ export function changeBackgroundPattern(pattern) {
   pushHistory();
 
   window.dispatchEvent(new CustomEvent('inknote:pages-changed'));
+}
+
+export function changePatternSpacing(spacing) {
+  const next = spacing === 'tight' || spacing === 'wide' ? spacing : 'normal';
+  if (state.patternSpacing === next) return;
+  updateToolbarSettings({ patternSpacing: next });
+  emit('thumbnail:notebook-dirty', {
+    notebookId: getCurrentNotebook()?.id || null,
+    reason: 'spacing'
+  });
+  scheduleSave({ markDirty: false });
+  viewportCompositor.scheduleRender();
+  pushHistory();
+  window.dispatchEvent(new CustomEvent('inknote:pages-changed'));
+}
+
+export function changePageOrientation(orientation) {
+  const next = normalizePageOrientation(orientation);
+  const { changed } = syncPageOrientationDOM(next);
+  if (!changed && state.pageOrientation === next) return;
+  updateToolbarSettings({ pageOrientation: next });
+  for (let i = 0; i < state.pages.length; i++) {
+    invalidatePageTiles(state.pages[i]);
+    invalidatePageOverview(state.pages[i]);
+    evictPageRenderCaches(state.pages[i]);
+  }
+  invalidatePageLayoutCache();
+  invalidateClampCache();
+  invalidateStrokeRect();
+  emit('thumbnail:notebook-dirty', {
+    notebookId: getCurrentNotebook()?.id || null,
+    reason: 'orientation'
+  });
+  scheduleSave({ markDirty: false });
+  viewportCompositor.invalidateWorkerJobs();
+  requestAnimationFrame(() => {
+    const activePage = state.pages[state.activePageIndex];
+    if (activePage) {
+      scrollToPage(activePage.index);
+    } else {
+      centerViewport();
+    }
+    viewportCompositor.renderNow({ syncUncached: true });
+  });
+  pushHistory();
+  window.dispatchEvent(new CustomEvent('inknote:pages-changed'));
+}
+
+export function applyPageStyleToAll() {
+  for (let i = 0; i < state.pages.length; i++) {
+    invalidatePageTiles(state.pages[i]);
+    invalidatePageOverview(state.pages[i]);
+  }
+  emit('thumbnail:notebook-dirty', {
+    notebookId: getCurrentNotebook()?.id || null,
+    reason: 'apply-style-all'
+  });
+  scheduleSave({ markDirty: false, immediate: true });
+  viewportCompositor.invalidateWorkerJobs();
+  viewportCompositor.renderNow({ syncUncached: true });
+  window.dispatchEvent(new CustomEvent('inknote:pages-changed'));
+  showToast(`Stile applicato a tutte le pagine (${state.pages.length})`, '✓');
 }
 
 export async function clearCurrentPage() {
@@ -777,6 +947,18 @@ function restorePageFromSnapshot(snap) {
   clearOverlay(page);
 
   if (snap.patternChanged || snap.paperAppearanceChanged) {
+    const orientRes = syncPageOrientationDOM(state.pageOrientation);
+    if (orientRes.changed) {
+      for (let i = 0; i < state.pages.length; i++) {
+        invalidatePageTiles(state.pages[i]);
+        invalidatePageOverview(state.pages[i]);
+        evictPageRenderCaches(state.pages[i]);
+      }
+      invalidatePageLayoutCache();
+      invalidateClampCache();
+      invalidateStrokeRect();
+      viewportCompositor.invalidateWorkerJobs();
+    }
     emit('thumbnail:notebook-dirty', {
       notebookId: getCurrentNotebook()?.id || null,
       reason: 'appearance'

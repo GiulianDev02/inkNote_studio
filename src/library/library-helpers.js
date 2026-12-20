@@ -452,7 +452,7 @@ export function computeLibraryControlsVisibility({
   };
 }
 
-const VALID_PATTERNS = new Set(['ruled', 'grid', 'dots', 'blank']);
+const VALID_PATTERNS = new Set(['ruled', 'grid', 'dots', 'blank', 'cornell', 'isometric', 'staff']);
 
 /**
  * Risolve i parametri visivi della miniatura pagina 1 di un quaderno
@@ -470,12 +470,18 @@ export function resolveNotebookThumbnailAppearance(nb, isDarkMode = false) {
     ? ts.patternColor.trim().toLowerCase()
     : null;
   const showMargins = ts.showMargins !== false;
+  const patternSpacing = ts.patternSpacing === 'tight' || ts.patternSpacing === 'wide'
+    ? ts.patternSpacing
+    : 'normal';
+  const pageOrientation = ts.pageOrientation === 'landscape' ? 'landscape' : 'portrait';
 
   return {
     pattern,
     paperColor,
     patternColor,
     showMargins,
+    patternSpacing,
+    pageOrientation,
     isDarkMode: !!isDarkMode
   };
 }
@@ -495,7 +501,9 @@ export function buildNotebookThumbnailCacheKey(nb, isDarkMode = false) {
     app.pattern,
     app.paperColor || '',
     app.patternColor || '',
-    app.showMargins ? '1' : '0'
+    app.showMargins ? '1' : '0',
+    app.patternSpacing,
+    app.pageOrientation
   ].join('|');
 }
 

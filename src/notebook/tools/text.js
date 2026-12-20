@@ -14,7 +14,7 @@
  */
 
 import { state, viewport } from '../../shared/core/state.js';
-import { PAGE_WIDTH, PAGE_HEIGHT, getEffectiveColor, isPaperDark } from '../render/canvas-helpers.js';
+import { PAGE_WIDTH, PAGE_HEIGHT, getEffectiveColor, hexToRgbA, isPaperDark } from '../render/canvas-helpers.js';
 import { viewportCompositor } from '../editor/viewport-compositor.js';
 import {
   clearOverlay,
@@ -22,7 +22,8 @@ import {
 } from '../render/canvas-overlay.js';
 import { getDefaultCanvasCursorForTool } from './pen-cursor-helpers.js';
 import {
-  TEXT_FONTS, TEXT_LINE_HEIGHT_MULT, TEXT_PAD_X, TEXT_PAD_Y,
+  TEXT_FONTS, TEXT_PAD_X, TEXT_PAD_Y,
+  normalizeTextLineHeight,
   drawTextBoxSelectionOnOverlay, layoutTextBox
 } from '../render/text-box-render.js';
 import {
@@ -38,7 +39,9 @@ import {
   isPenEraser,
   setCanvasCursor
 } from './pointer-utils.js';
-import { DEFAULT_BOX_WIDTH, MIN_BOX_WIDTH, generateTextBoxId } from './text-helpers.js';
+import {
+  DEFAULT_BOX_WIDTH, MIN_BOX_WIDTH, generateTextBoxId, toggleTextListPrefix
+} from './text-helpers.js';
 import { updateToolbarSettings } from '../toolbar/toolbar-settings.js';
 import { pushHistory } from '../history/history.js';
 import { scheduleSave } from '../../shared/persistence/autosave.js';
@@ -132,6 +135,10 @@ export function getActiveTextStyle() {
       fontSize: tb.fontSize || 18,
       bold: !!tb.bold,
       italic: !!tb.italic,
+      underline: !!tb.underline,
+      strikethrough: !!tb.strikethrough,
+      highlightColor: tb.highlightColor || null,
+      lineHeight: normalizeTextLineHeight(tb.lineHeight),
       align: tb.align || 'left',
       color: tb.color || '#000000'
     };
@@ -448,7 +455,8 @@ function _syncTextareaAutoHeight() {
   if (!_editorTextarea || !_editorWrap) return;
   const found = _findBoxById(state.editingTextBoxId);
   const fontSize = found?.textBox?.fontSize || 18;
-  const minH = Math.ceil(fontSize * TEXT_LINE_HEIGHT_MULT + TEXT_PAD_Y * 2);
+  const lineHeightMult = normalizeTextLineHeight(found?.textBox?.lineHeight);
+  const minH = Math.ceil(fontSize * lineHeightMult + TEXT_PAD_Y * 2);
   _editorTextarea.style.height = 'auto';
   const nextH = Math.max(minH, _editorTextarea.scrollHeight);
   _editorTextarea.style.height = `${nextH}px`;
@@ -471,8 +479,13 @@ function _syncEditorAppearance(tb) {
   const w = Math.max(MIN_BOX_WIDTH, tb.width || DEFAULT_BOX_WIDTH);
   const fontSize = Math.max(10, Math.min(72, tb.fontSize || 18));
   const family = TEXT_FONTS[tb.fontFamily] || TEXT_FONTS.sans;
-  const color = getEffectiveColor(tb.color || '#000000', isPaperDark(state.isDarkMode, state.paperColor));
+  const paperDark = isPaperDark(state.isDarkMode, state.paperColor);
+  const color = getEffectiveColor(tb.color || '#000000', paperDark);
   const angle = normalizeTextBoxAngle(tb.angle);
+  const lineHeightMult = normalizeTextLineHeight(tb.lineHeight);
+  const deco = [];
+  if (tb.underline) deco.push('underline');
+  if (tb.strikethrough) deco.push('line-through');
 
   _editorWrap.style.left = `${tb.x}px`;
   _editorWrap.style.top = `${tb.y}px`;
@@ -482,11 +495,15 @@ function _syncEditorAppearance(tb) {
 
   _editorTextarea.style.fontFamily = family;
   _editorTextarea.style.fontSize = `${fontSize}px`;
-  _editorTextarea.style.lineHeight = String(TEXT_LINE_HEIGHT_MULT);
+  _editorTextarea.style.lineHeight = String(lineHeightMult);
   _editorTextarea.style.fontWeight = tb.bold ? '700' : '400';
   _editorTextarea.style.fontStyle = tb.italic ? 'italic' : 'normal';
+  _editorTextarea.style.textDecoration = deco.length > 0 ? deco.join(' ') : 'none';
   _editorTextarea.style.textAlign = tb.align || 'left';
   _editorTextarea.style.color = color;
+  _editorTextarea.style.backgroundColor = tb.highlightColor
+    ? hexToRgbA(tb.highlightColor, paperDark ? 0.34 : 0.55)
+    : 'transparent';
   _editorTextarea.style.padding = `${TEXT_PAD_Y}px ${TEXT_PAD_X}px`;
 
   _syncTextareaAutoHeight();
@@ -498,6 +515,10 @@ function _snapshotTextBoxStyle(tb) {
     fontSize: tb?.fontSize || 18,
     bold: !!tb?.bold,
     italic: !!tb?.italic,
+    underline: !!tb?.underline,
+    strikethrough: !!tb?.strikethrough,
+    highlightColor: tb?.highlightColor || null,
+    lineHeight: normalizeTextLineHeight(tb?.lineHeight),
     align: tb?.align || 'left',
     color: tb?.color || '#000000'
   };
@@ -511,6 +532,10 @@ function _hasTextBoxStyleChanged(tb, initialStyle) {
     cur.fontSize !== initialStyle.fontSize ||
     cur.bold !== initialStyle.bold ||
     cur.italic !== initialStyle.italic ||
+    cur.underline !== initialStyle.underline ||
+    cur.strikethrough !== initialStyle.strikethrough ||
+    cur.highlightColor !== initialStyle.highlightColor ||
+    cur.lineHeight !== initialStyle.lineHeight ||
     cur.align !== initialStyle.align ||
     cur.color !== initialStyle.color
   );
@@ -759,18 +784,23 @@ export function createTextBoxAt(pageData, point) {
   const x = Math.max(16, Math.min(PAGE_WIDTH - width - 16, Math.round(point.x)));
   const y = Math.max(16, Math.min(PAGE_HEIGHT - 56, Math.round(point.y - (style.fontSize || 18) * 0.5)));
 
+  const lineHeight = normalizeTextLineHeight(style.lineHeight);
   const tb = {
     id: generateTextBoxId(),
     x,
     y,
     width,
-    height: Math.ceil((style.fontSize || 18) * TEXT_LINE_HEIGHT_MULT + TEXT_PAD_Y * 2),
+    height: Math.ceil((style.fontSize || 18) * lineHeight + TEXT_PAD_Y * 2),
     angle: 0,
     text: '',
     fontFamily: style.fontFamily || 'sans',
     fontSize: style.fontSize || 18,
     bold: !!style.bold,
     italic: !!style.italic,
+    underline: !!style.underline,
+    strikethrough: !!style.strikethrough,
+    highlightColor: style.highlightColor || null,
+    lineHeight,
     align: style.align || 'left',
     color: style.color || '#000000'
   };
@@ -814,6 +844,43 @@ export function applyTextStylePatch(patch) {
     }
   }
   _notifyTextSelectionChanged();
+}
+
+export function applyListPrefixToActiveText(listType) {
+  const found = getActiveTextBox();
+  if (!found || !found.textBox) return false;
+  const { pageData, textBox } = found;
+  const isEditing = state.editingTextBoxId === textBox.id && !!_editorTextarea;
+  const currentText = isEditing ? _editorTextarea.value : (textBox.text || '');
+  const selStart = isEditing ? (_editorTextarea.selectionStart || 0) : 0;
+  const selEnd = isEditing ? (_editorTextarea.selectionEnd || 0) : currentText.length;
+
+  const updated = toggleTextListPrefix(currentText, listType, selStart, selEnd);
+  textBox.text = updated.text;
+  textBox._layoutCache = null;
+
+  if (isEditing) {
+    _editorTextarea.value = updated.text;
+    _editorTextarea.setSelectionRange(updated.selectionStart, updated.selectionEnd);
+    _syncTextareaAutoHeight();
+    _editorTextarea.focus({ preventScroll: true });
+  } else {
+    const ctx = _measureCanvasCtx(pageData);
+    layoutTextBox(ctx, textBox);
+    _clampBoxToPage(textBox);
+    if (getPageSurfaceElement(pageData)) {
+      viewportCompositor.renderNow({ pageData });
+      drawTextBoxSelectionOnOverlay(pageData, textBox);
+      updateTextSelectionMenuPosition();
+    }
+    if (!textBox._isNewDraft) {
+      _notifyPageContentDirty(pageData);
+      pushHistory();
+      scheduleSave({ markDirty: false });
+    }
+  }
+  _notifyTextSelectionChanged();
+  return true;
 }
 
 export function refocusActiveTextEditorIfEditing() {

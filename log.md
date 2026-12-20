@@ -1,5 +1,16 @@
 # InkNote Studio — Changelog
 
+## v0.8.31 — 2026-12-20
+- **Menu Foglio potenziato**: aggiunte anteprime visive per i 7 template di pagina (righe, griglia, punti, bianco, Cornell, isometrico e spartito), regolazione della spaziatura (stretta, media, larga), scelta dell'orientamento verticale o orizzontale e azioni rapide per inserire una pagina prima o dopo, duplicare, svuotare o applicare lo stile a tutto il quaderno.
+- **Formattazione Testo completa**: introdotti sottolineato, barrato, evidenziazione del testo con colore personalizzabile, elenchi puntati e numerati rapidi e scelta dell'interlinea (con fedeltà anche nell'esportazione PDF).
+- **Modalità Mano e Puntatore Laser**: aggiunti due nuovi comandi rapidi nella barra superiore; «Mano» permette di scorrere e leggere il quaderno anche con la penna senza rischiare di scrivere, mentre «Laser» traccia un puntino luminoso con scia temporanea ideale per spiegare e presentare senza lasciare segni permanenti.
+
+## v0.8.30 — 2026-12-20
+- **Barra superiore più pulita e professionale**: alleggeriti i pulsanti secondari dell'intestazione (ora senza riquadri superflui finché non ci passi sopra), migliorati gli spazi intorno a titolo e stato pagina e reso più immediato il colpo d'occhio sulla voce attiva.
+- **Barra strumenti a isola centrata**: la seconda barra di Scrittura, Testo e Selezione ora galleggia centrata e staccata dall'header con stile moderno, icone perfettamente centrate, indicatori colore sempre leggibili anche in tema scuro e selettore colore personalizzato uniforme tra Scrittura e Testo.
+- **Menu a comparsa ordinati e compatti**: `Forme` e `Foglio` ora si aprono sempre sotto la barra strumenti senza coprire le icone sottostanti; il menu degli strumenti di scrittura è molto più compatto grazie ai 3 spessori rapidi e alla sezione richiudibile «Filtri avanzati».
+- **Controlli flottanti armonizzati**: uniformati raggi, bordi e proporzioni di Annulla/Ripristina, barra Zoom e linguetta Pagine laterale.
+
 ## v0.8.29 — 2026-12-20
 - **Nuovo tema scuro «Grafite neutra»**: sostituite le tonalità quasi nere con grigi grafite stratificati, così libreria, barre strumenti, finestre, fogli, righe, quadretti e pulsanti risultano molto più chiari, distinti e riposanti da leggere.
 - **Rifiniture di interfaccia e accessibilità**: uniformati i pannelli flottanti, le schede delle finestre con intestazione e piè di pagina ben separati, l'ombra di scorrimento nelle Impostazioni, i controlli secondari e i bordi di evidenziazione da tastiera.

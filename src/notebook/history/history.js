@@ -196,7 +196,9 @@ function _computeStateHash(page = _resolveHistoryPage()) {
     bgPattern: state.bgPattern,
     paperColor: state.paperColor || null,
     patternColor: state.patternColor || null,
-    showMargins: state.showMargins !== false
+    showMargins: state.showMargins !== false,
+    patternSpacing: state.patternSpacing || 'normal',
+    pageOrientation: state.pageOrientation || 'portrait'
   }, _getStrokeHashCached);
 }
 
@@ -292,7 +294,9 @@ function captureSnapshot(page = _resolveHistoryPage()) {
     bgPattern: state.bgPattern,
     paperColor: state.paperColor || null,
     patternColor: state.patternColor || null,
-    showMargins: state.showMargins !== false
+    showMargins: state.showMargins !== false,
+    patternSpacing: state.patternSpacing || 'normal',
+    pageOrientation: state.pageOrientation || 'portrait'
   };
 }
 
@@ -439,11 +443,15 @@ export function coalescePostBakeHistory(pageId = null) {
     updatedSnap.paperColor = prevSnap.paperColor;
     updatedSnap.patternColor = prevSnap.patternColor;
     updatedSnap.showMargins = prevSnap.showMargins;
+    updatedSnap.patternSpacing = prevSnap.patternSpacing || 'normal';
+    updatedSnap.pageOrientation = prevSnap.pageOrientation || 'portrait';
     updatedSnap._hash = computeHistoryStateHash(page, {
       bgPattern: prevSnap.bgPattern,
       paperColor: prevSnap.paperColor || null,
       patternColor: prevSnap.patternColor || null,
-      showMargins: prevSnap.showMargins !== false
+      showMargins: prevSnap.showMargins !== false,
+      patternSpacing: prevSnap.patternSpacing || 'normal',
+      pageOrientation: prevSnap.pageOrientation || 'portrait'
     }, _getStrokeHashCached);
   } else {
     updatedSnap._hash = _computeStateHash(page);
@@ -594,6 +602,8 @@ function _applySnapshot(snap, prevSnap = null) {
   const prevPaperColor = state.paperColor || null;
   const prevPatternColor = state.patternColor || null;
   const prevShowMargins = state.showMargins !== false;
+  const prevSpacing = state.patternSpacing || 'normal';
+  const prevOrientation = state.pageOrientation || 'portrait';
   const patternChanged = !!(snap.bgPattern && snap.bgPattern !== prevPattern);
   if (snap.bgPattern) {
     state.bgPattern = snap.bgPattern;
@@ -601,14 +611,20 @@ function _applySnapshot(snap, prevSnap = null) {
   const nextPaperColor = snap.paperColor !== undefined ? (snap.paperColor || null) : prevPaperColor;
   const nextPatternColor = snap.patternColor !== undefined ? (snap.patternColor || null) : prevPatternColor;
   const nextShowMargins = snap.showMargins !== undefined ? snap.showMargins !== false : prevShowMargins;
+  const nextSpacing = snap.patternSpacing !== undefined ? (snap.patternSpacing || 'normal') : prevSpacing;
+  const nextOrientation = snap.pageOrientation !== undefined ? (snap.pageOrientation || 'portrait') : prevOrientation;
   state.paperColor = nextPaperColor;
   state.patternColor = nextPatternColor;
   state.showMargins = nextShowMargins;
+  state.patternSpacing = nextSpacing;
+  state.pageOrientation = nextOrientation;
   const paperAppearanceChanged =
     patternChanged ||
     nextPaperColor !== prevPaperColor ||
     nextPatternColor !== prevPatternColor ||
-    nextShowMargins !== prevShowMargins;
+    nextShowMargins !== prevShowMargins ||
+    nextSpacing !== prevSpacing ||
+    nextOrientation !== prevOrientation;
 
   const patch = computeIncrementalRestoreInfo(prevSnap, snap);
   emit('history:restore', {

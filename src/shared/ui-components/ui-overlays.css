@@ -28,7 +28,7 @@
     background: var(--ink-bg-surface);
     color: var(--ink-text-primary);
     border: 1px solid var(--ink-border);
-    border-radius: 12px;
+    border-radius: 14px;
     box-shadow: var(--ink-elevation-float);
   }
 
@@ -713,6 +713,21 @@ body.dark .ui-dock-color-picker {
 
 body.dark .ui-dock-color-trigger__inner {
   border-color: var(--ink-bg-surface);
+}
+
+.ui-dock-color-trigger--input {
+  overflow: hidden;
+}
+
+.ui-dock-color-native {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  cursor: pointer;
+  border: 0;
+  padding: 0;
 }
 
 .ui-cp-sv-area {

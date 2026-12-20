@@ -324,6 +324,8 @@ test('resolveNotebookThumbnailAppearance & buildNotebookThumbnailCacheKey normal
 
   assert.deepEqual(resolveNotebookThumbnailAppearance(nb, true), {
     pattern: 'grid',
+    patternSpacing: 'normal',
+    pageOrientation: 'portrait',
     paperColor: '#faf5e4',
     patternColor: '#aabbcc',
     showMargins: false,
@@ -333,6 +335,8 @@ test('resolveNotebookThumbnailAppearance & buildNotebookThumbnailCacheKey normal
   const fallback = resolveNotebookThumbnailAppearance({ id: 'nb-2', pattern: 'unknown', toolbarSettings: { paperColor: 'red' } }, false);
   assert.deepEqual(fallback, {
     pattern: 'ruled',
+    patternSpacing: 'normal',
+    pageOrientation: 'portrait',
     paperColor: null,
     patternColor: null,
     showMargins: true,
@@ -344,6 +348,14 @@ test('resolveNotebookThumbnailAppearance & buildNotebookThumbnailCacheKey normal
   assert.notEqual(kLight, kDark);
   assert.equal(kLight, buildNotebookThumbnailCacheKey({ ...nb }, false));
   assert.notEqual(kLight, buildNotebookThumbnailCacheKey({ ...nb, lastEditAt: '2026-12-04T11:00:00Z' }, false));
+  assert.notEqual(kLight, buildNotebookThumbnailCacheKey({
+    ...nb,
+    toolbarSettings: { ...nb.toolbarSettings, pageOrientation: 'landscape' }
+  }, false));
+  assert.notEqual(kLight, buildNotebookThumbnailCacheKey({
+    ...nb,
+    toolbarSettings: { ...nb.toolbarSettings, patternSpacing: 'wide' }
+  }, false));
 });
 
 test('resolveLibraryMobileControlsState manages compact mobile drawer and active indicators', () => {

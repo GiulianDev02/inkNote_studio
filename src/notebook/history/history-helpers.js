@@ -38,11 +38,15 @@ export function computeHistoryStateHash(page, appearance = {}, getStrokeHash = c
   const paperColor = appearance?.paperColor || '';
   const patternColor = appearance?.patternColor || '';
   const showMargins = appearance?.showMargins !== false ? 1 : 0;
+  const patternSpacing = appearance?.patternSpacing || 'normal';
+  const pageOrientation = appearance?.pageOrientation || 'portrait';
 
   if (!page) {
     let h = hashString(-1, bgPattern);
     h = hashString(h, paperColor);
     h = hashString(h, patternColor);
+    h = hashString(h, patternSpacing);
+    h = hashString(h, pageOrientation);
     h = ((h * 31) + showMargins) | 0;
     return h | 0;
   }
@@ -70,7 +74,9 @@ export function computeHistoryStateHash(page, appearance = {}, getStrokeHash = c
     h = ((h * 31) + Math.round((tb.height || 0) * 10)) | 0;
     h = ((h * 31) + Math.round(tb.fontSize || 18)) | 0;
     h = ((h * 31) + Math.round((tb.angle || 0) * 10000)) | 0;
-    h = ((h * 31) + (tb.bold ? 1 : 0) + (tb.italic ? 2 : 0)) | 0;
+    h = ((h * 31) + (tb.bold ? 1 : 0) + (tb.italic ? 2 : 0) + (tb.underline ? 4 : 0) + (tb.strikethrough ? 8 : 0)) | 0;
+    h = ((h * 31) + Math.round((tb.lineHeight || 1.35) * 100)) | 0;
+    h = hashString(h, tb.highlightColor || '');
     h = hashString(h, tb.fontFamily || 'sans');
     h = hashString(h, tb.align || 'left');
     h = hashString(h, tb.color || '#000000');
@@ -79,6 +85,8 @@ export function computeHistoryStateHash(page, appearance = {}, getStrokeHash = c
   h = hashString(h, bgPattern);
   h = hashString(h, paperColor);
   h = hashString(h, patternColor);
+  h = hashString(h, patternSpacing);
+  h = hashString(h, pageOrientation);
   h = ((h * 31) + showMargins) | 0;
   return h | 0;
 }

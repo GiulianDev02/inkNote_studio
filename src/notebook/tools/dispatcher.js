@@ -77,6 +77,13 @@ import {
   isRawPointerUpdateSupported,
   shouldHandleRawPointerUpdate
 } from './raw-pointer-helpers.js';
+import {
+  isLaserStrokeActive,
+  startLaserStroke,
+  moveLaserStroke,
+  endLaserStroke,
+  hideLaserHoverDot
+} from './laser.js';
 
 const LASSO_LONG_PRESS_PASTE_MS = 480;
 const LASSO_LONG_PRESS_MOVE_PX = 8;
@@ -240,6 +247,18 @@ export function attachPointerListeners(pageData) {
   target.addEventListener('pointerenter', (e) => {
     _markPenActivity(e);
     if (!getPageSurfaceElement(pageData)) return;
+    if (state.utilityMode === 'hand') {
+      hidePenCursor();
+      hideEraserCursor();
+      setCanvasCursor(pageData, 'grab');
+      return;
+    }
+    if (state.utilityMode === 'laser') {
+      hidePenCursor();
+      hideEraserCursor();
+      setCanvasCursor(pageData, 'crosshair');
+      return;
+    }
     if (shouldShowEraserCursor(e)) {
       hidePenCursor();
       setCanvasCursor(pageData, 'none');
@@ -255,6 +274,7 @@ export function attachPointerListeners(pageData) {
     clearHoverBuffer();
     hideEraserCursor();
     hidePenCursor();
+    if (state.utilityMode === 'laser') hideLaserHoverDot();
   });
 }
 
@@ -280,6 +300,25 @@ export function handlePointerDown(e, pageData) {
   }
 
   if (e.pointerType === 'mouse' && e.button !== 0) {
+    return;
+  }
+
+  if (state.utilityMode === 'hand') {
+    hidePenCursor();
+    hideEraserCursor();
+    setCanvasCursor(pageData, 'grab');
+    return;
+  }
+
+  if (state.utilityMode === 'laser') {
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
+    if (state.palmRejection && e.pointerType === 'touch') return;
+    if (viewport.isPanning || viewport.isPinching || viewport.activePointers.size > 1) return;
+    hidePenCursor();
+    hideEraserCursor();
+    setCanvasCursor(pageData, 'crosshair');
+    try { pageData.wrapper.setPointerCapture(e.pointerId); } catch {}
+    startLaserStroke(e.clientX, e.clientY, e.pointerId);
     return;
   }
 
@@ -442,6 +481,22 @@ export function handlePointerMove(e, pageData) {
   if (e.target && e.target.closest &&
       e.target.closest('.text-box-editor-wrap, #textSelectionMenu')) {
     hidePenCursor();
+    return;
+  }
+
+  if (state.utilityMode === 'hand') {
+    hidePenCursor();
+    hideEraserCursor();
+    setCanvasCursor(pageData, 'grab');
+    return;
+  }
+  if (state.utilityMode === 'laser') {
+    hidePenCursor();
+    hideEraserCursor();
+    setCanvasCursor(pageData, 'crosshair');
+    if (!state.palmRejection || e.pointerType !== 'touch') {
+      moveLaserStroke(e.clientX, e.clientY, e.pointerId);
+    }
     return;
   }
 
@@ -652,6 +707,13 @@ export function handlePointerUp(e, pageData) {
   const surfaceEl = getPageSurfaceElement(pageData);
   if (!surfaceEl) return;
 
+  if (state.utilityMode === 'hand') return;
+  if (state.utilityMode === 'laser' || isLaserStrokeActive(e?.pointerId)) {
+    try { pageData.wrapper.releasePointerCapture(e.pointerId); } catch {}
+    endLaserStroke(e?.pointerId);
+    return;
+  }
+
   const wasPenEraserActive = Boolean(state._penEraserActive);
   const wasGestureUsedEraser = Boolean(_gestureUsedEraser);
   const isPenEraserEvent = isPenEraser(e);
@@ -850,6 +912,13 @@ export function handlePointerCancel(e, pageData) {
   _clearPendingUnpressedMoves();
   clearHoverBuffer();
   _cancelLassoLongPress();
+  if (state.utilityMode === 'laser' || isLaserStrokeActive(e?.pointerId)) {
+    if (e && e.pointerId != null && pageData?.wrapper) {
+      try { pageData.wrapper.releasePointerCapture(e.pointerId); } catch {}
+    }
+    endLaserStroke(e?.pointerId);
+    return;
+  }
   if (!getPageSurfaceElement(pageData)) return;
 
   const action = classifyPointerCancelAction({

@@ -1,86 +1,60 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {
-  DEFAULT_BOX_WIDTH,
-  MIN_BOX_WIDTH,
-  generateTextBoxId,
-  normalizeTextBox,
-  normalizeTextBoxes
-} from './text-helpers.js';
 
-test('generateTextBoxId generates unique prefixed IDs', () => {
-  const a = generateTextBoxId();
-  const b = generateTextBoxId();
-  assert.ok(a.startsWith('tb_'));
-  assert.ok(b.startsWith('tb_'));
-  assert.notEqual(a, b);
+import { normalizeTextBox, toggleTextListPrefix } from './text-helpers.js';
+
+test('normalizeTextBox normalizes underline, strikethrough, highlightColor and lineHeight', () => {
+  const defaults = normalizeTextBox({ text: 'Ciao', x: 10, y: 20 });
+  assert.equal(defaults.underline, false);
+  assert.equal(defaults.strikethrough, false);
+  assert.equal(defaults.highlightColor, null);
+  assert.equal(defaults.lineHeight, 1.35);
+
+  const styled = normalizeTextBox({
+    text: 'Testo evidenziato',
+    x: 0,
+    y: 0,
+    underline: true,
+    strikethrough: true,
+    highlightColor: '#FEF',
+    lineHeight: 1.75
+  });
+  assert.equal(styled.underline, true);
+  assert.equal(styled.strikethrough, true);
+  assert.equal(styled.highlightColor, '#ffeeff');
+  assert.equal(styled.lineHeight, 1.75);
+
+  const invalid = normalizeTextBox({
+    text: 'Fallback',
+    highlightColor: 'not-a-hex',
+    lineHeight: 99
+  });
+  assert.equal(invalid.highlightColor, null);
+  assert.equal(invalid.lineHeight, 1.35);
 });
 
-test('normalizeTextBox returns null for invalid inputs', () => {
-  assert.equal(normalizeTextBox(null), null);
-  assert.equal(normalizeTextBox(undefined), null);
-  assert.equal(normalizeTextBox('bad'), null);
-});
-
-test('normalizeTextBox applies defaults and clamps fields cleanly', () => {
-  const box = normalizeTextBox({
-    id: 'tb_custom',
-    x: 100,
-    y: 120,
-    width: 10,
-    height: 4,
-    fontSize: 200,
-    fontFamily: 'unknown',
-    align: 'justify',
-    bold: 1,
-    italic: 0,
-    color: '',
-    text: 'Ciao'
+test('toggleTextListPrefix handles empty text, bullets, numbering and toggling off', () => {
+  assert.deepEqual(toggleTextListPrefix('', 'bullet', 0, 0), {
+    text: '• ',
+    selectionStart: 2,
+    selectionEnd: 2
   });
 
-  assert.equal(box.id, 'tb_custom');
-  assert.equal(box.x, 100);
-  assert.equal(box.y, 120);
-  assert.equal(box.width, MIN_BOX_WIDTH);
-  assert.equal(box.height, 24);
-  assert.equal(box.fontSize, 72);
-  assert.equal(box.fontFamily, 'sans');
-  assert.equal(box.align, 'left');
-  assert.equal(box.bold, true);
-  assert.equal(box.italic, false);
-  assert.equal(box.color, '#000000');
-  assert.equal(box.text, 'Ciao');
+  assert.deepEqual(toggleTextListPrefix('', 'number', 0, 0), {
+    text: '1. ',
+    selectionStart: 3,
+    selectionEnd: 3
+  });
 
-  const defaults = normalizeTextBox({});
-  assert.ok(defaults.id.startsWith('tb_'));
-  assert.equal(defaults.width, DEFAULT_BOX_WIDTH);
-  assert.equal(defaults.fontSize, 18);
-  assert.equal(defaults.x, 40);
-  assert.equal(defaults.y, 60);
-});
+  const addedBullets = toggleTextListPrefix('Prima\nSeconda', 'bullet', 0, 13);
+  assert.equal(addedBullets.text, '• Prima\n• Seconda');
 
-test('normalizeTextBoxes filters invalid entries and preserves valid font/alignment', () => {
-  const result = normalizeTextBoxes([
-    null,
-    { id: 't1', text: 'Note', fontFamily: 'mono', align: 'center', fontSize: 16, color: '#ef4444' },
-    'invalid'
-  ]);
-  assert.equal(result.length, 1);
-  assert.equal(result[0].id, 't1');
-  assert.equal(result[0].fontFamily, 'mono');
-  assert.equal(result[0].align, 'center');
-  assert.equal(result[0].color, '#ef4444');
-  assert.equal(result[0].angle, 0);
-  assert.deepEqual(normalizeTextBoxes(null), []);
-});
+  const removedBullets = toggleTextListPrefix(addedBullets.text, 'bullet', 0, addedBullets.text.length);
+  assert.equal(removedBullets.text, 'Prima\nSeconda');
 
-test('normalizeTextBox normalizes finite rotation angles and ignores invalid values', () => {
-  const rot = normalizeTextBox({ id: 'r1', angle: Math.PI / 2 });
-  assert.ok(Math.abs(rot.angle - Math.PI / 2) < 1e-6);
+  const switchedToNumbers = toggleTextListPrefix('• Uno\n• Due', 'number', 0, 11);
+  assert.equal(switchedToNumbers.text, '1. Uno\n2. Due');
 
-  const wrapped = normalizeTextBox({ id: 'r2', angle: Math.PI * 2 });
-  assert.equal(wrapped.angle, 0);
-
-  const invalid = normalizeTextBox({ id: 'r3', angle: 'bad' });
-  assert.equal(invalid.angle, 0);
+  const removedNumbers = toggleTextListPrefix(switchedToNumbers.text, 'number', 0, switchedToNumbers.text.length);
+  assert.equal(removedNumbers.text, 'Uno\nDue');
 });

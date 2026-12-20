@@ -22,8 +22,7 @@ import { partitionStrokesForPdfExport, computeStrokePdfVector } from './stroke-p
 import { computePdfTextBoxPlacements } from './pdf-text-layout.js';
 import { TEXT_PAD_X } from '../render/text-box-render.js';
 import {
-  PAGE_WIDTH,
-  PAGE_HEIGHT,
+  getPageDimensions,
   parseHexRgb,
   isPaperDark,
   getEffectiveColor
@@ -138,11 +137,23 @@ function _yieldFrame() {
   return new Promise((resolve) => setTimeout(resolve, 0));
 }
 
-function _drawVectorPageBackground(pdfPage, options, paperConfig) {
+function _getPdfPageMetrics(paperConfig) {
+  const isLandscape = paperConfig?.pageOrientation === 'landscape';
+  const pageDims = getPageDimensions(isLandscape ? 'landscape' : 'portrait');
+  return {
+    pageW: pageDims.width,
+    pageH: pageDims.height,
+    pdfW: isLandscape ? PDF_HEIGHT : PDF_WIDTH,
+    pdfH: isLandscape ? PDF_WIDTH : PDF_HEIGHT
+  };
+}
+
+function _drawVectorPageBackground(pdfPage, options, paperConfig, metrics) {
   const { includeBackground, includePattern, includeMargins = true, themeDark } = options;
-  const { bgPattern = 'ruled', paperColor = null, patternColor = null } = paperConfig || {};
-  const sx = PDF_WIDTH / PAGE_WIDTH;
-  const sy = PDF_HEIGHT / PAGE_HEIGHT;
+  const { bgPattern = 'ruled', paperColor = null, patternColor = null, patternSpacing = 'normal' } = paperConfig || {};
+  const { pageW, pageH, pdfW, pdfH } = metrics;
+  const sx = pdfW / pageW;
+  const sy = pdfH / pageH;
 
   // Se lo sfondo è stato rimosso (carta bianca), evita linee bianche/invisibili
   const safeCustomPattern = (!includeBackground && patternColor && _isNearWhite(patternColor))
@@ -162,8 +173,8 @@ function _drawVectorPageBackground(pdfPage, options, paperConfig) {
     pdfPage.drawRectangle({
       x: 0,
       y: 0,
-      width: PDF_WIDTH,
-      height: PDF_HEIGHT,
+      width: pdfW,
+      height: pdfH,
       color: _rgbFromHex(bgHex)
     });
   }
@@ -172,9 +183,10 @@ function _drawVectorPageBackground(pdfPage, options, paperConfig) {
   const drawMargins = !!includeMargins;
   if (!drawPattern && !drawMargins) return;
 
-  const spec = buildPaperPatternPrimitives(bgPattern, PAGE_WIDTH, PAGE_HEIGHT, {
+  const spec = buildPaperPatternPrimitives(bgPattern, pageW, pageH, {
     includePattern: drawPattern,
-    showMargins: drawMargins
+    showMargins: drawMargins,
+    spacing: patternSpacing
   });
   if (spec.lines.length > 0) {
     const color = _rgbFromHex(lineColor, '#e4e4e7');
@@ -182,8 +194,21 @@ function _drawVectorPageBackground(pdfPage, options, paperConfig) {
     for (let i = 0; i < spec.lines.length; i++) {
       const ln = spec.lines[i];
       pdfPage.drawLine({
-        start: { x: ln.x1 * sx, y: PDF_HEIGHT - ln.y1 * sy },
-        end: { x: ln.x2 * sx, y: PDF_HEIGHT - ln.y2 * sy },
+        start: { x: ln.x1 * sx, y: pdfH - ln.y1 * sy },
+        end: { x: ln.x2 * sx, y: pdfH - ln.y2 * sy },
+        thickness,
+        color
+      });
+    }
+  }
+  if (spec.accentLines && spec.accentLines.length > 0) {
+    const color = _rgbFromHex(bgPattern === 'cornell' ? marginColor : lineColor, '#f5c2c7');
+    const thickness = Math.max(0.65, (spec.accentLineWidth || 1.35) * ((sx + sy) * 0.5));
+    for (let i = 0; i < spec.accentLines.length; i++) {
+      const ln = spec.accentLines[i];
+      pdfPage.drawLine({
+        start: { x: ln.x1 * sx, y: pdfH - ln.y1 * sy },
+        end: { x: ln.x2 * sx, y: pdfH - ln.y2 * sy },
         thickness,
         color
       });
@@ -196,7 +221,7 @@ function _drawVectorPageBackground(pdfPage, options, paperConfig) {
       const dt = spec.dots[i];
       pdfPage.drawCircle({
         x: dt.x * sx,
-        y: PDF_HEIGHT - dt.y * sy,
+        y: pdfH - dt.y * sy,
         size: dt.r * radiusScale,
         color
       });
@@ -208,8 +233,8 @@ function _drawVectorPageBackground(pdfPage, options, paperConfig) {
     for (let i = 0; i < spec.marginLines.length; i++) {
       const ln = spec.marginLines[i];
       pdfPage.drawLine({
-        start: { x: ln.x1 * sx, y: PDF_HEIGHT - ln.y1 * sy },
-        end: { x: ln.x2 * sx, y: PDF_HEIGHT - ln.y2 * sy },
+        start: { x: ln.x1 * sx, y: pdfH - ln.y1 * sy },
+        end: { x: ln.x2 * sx, y: pdfH - ln.y2 * sy },
         thickness,
         color
       });
@@ -223,7 +248,7 @@ function _mapPdfBlendMode(blendMode) {
   return undefined;
 }
 
-function _drawVectorTextBox(pdfPage, entry, { sx, sy, effectiveInkDark, opacityOverride = null }) {
+function _drawVectorTextBox(pdfPage, entry, { sx, sy, pdfH, effectiveInkDark, opacityOverride = null }) {
   const { tb, pdfFont } = entry;
   const width = Math.max(80, tb.width || 240);
   const fontSize = Math.max(10, Math.min(72, tb.fontSize || 18));
@@ -234,14 +259,35 @@ function _drawVectorTextBox(pdfPage, entry, { sx, sy, effectiveInkDark, opacityO
     lines,
     sx,
     sy,
-    pdfHeight: PDF_HEIGHT,
+    pdfHeight: pdfH,
     measureLineWidth: (line, sz) => pdfFont.widthOfTextAtSize(line, sz)
   });
   const effectiveHex = getEffectiveColor(tb.color || '#000000', effectiveInkDark);
   const color = _rgbFromHex(effectiveHex, effectiveInkDark ? '#FFFFFF' : '#000000');
+  const drawDecorations = opacityOverride === null;
+  const hlColorHex = (typeof tb.highlightColor === 'string' && tb.highlightColor.trim())
+    ? tb.highlightColor.trim()
+    : null;
+  const hlColor = hlColorHex ? _rgbFromHex(hlColorHex, '#fef08a') : null;
+  const decoThickness = Math.max(0.55, pdfFontSize * 0.068);
 
   for (let l = 0; l < placements.length; l++) {
     const item = placements[l];
+    if (drawDecorations && hlColor && item.highlight) {
+      const rectOpts = {
+        x: item.highlight.x,
+        y: item.highlight.y,
+        width: item.highlight.width,
+        height: item.highlight.height,
+        color: hlColor,
+        opacity: effectiveInkDark ? 0.42 : 0.72
+      };
+      if (item.rotateDeg !== 0) {
+        rectOpts.rotate = degrees(item.rotateDeg);
+      }
+      pdfPage.drawRectangle(rectOpts);
+    }
+
     const drawOpts = {
       x: item.x,
       y: item.y,
@@ -256,6 +302,23 @@ function _drawVectorTextBox(pdfPage, entry, { sx, sy, effectiveInkDark, opacityO
       drawOpts.rotate = degrees(item.rotateDeg);
     }
     pdfPage.drawText(item.line, drawOpts);
+
+    if (drawDecorations && tb.underline && item.underline) {
+      pdfPage.drawLine({
+        start: item.underline.start,
+        end: item.underline.end,
+        thickness: decoThickness,
+        color
+      });
+    }
+    if (drawDecorations && tb.strikethrough && item.strikethrough) {
+      pdfPage.drawLine({
+        start: item.strikethrough.start,
+        end: item.strikethrough.end,
+        thickness: decoThickness,
+        color
+      });
+    }
   }
 }
 
@@ -288,6 +351,10 @@ export function serializePagesForPdfExport(pagesToExport) {
         fontSize: tb.fontSize || 18,
         bold: !!tb.bold,
         italic: !!tb.italic,
+        underline: !!tb.underline,
+        strikethrough: !!tb.strikethrough,
+        highlightColor: tb.highlightColor || null,
+        lineHeight: typeof tb.lineHeight === 'number' ? tb.lineHeight : 1.35,
         align: tb.align || 'left',
         color: tb.color || '#000000',
         angle: typeof tb.angle === 'number' ? tb.angle : 0
@@ -326,8 +393,10 @@ export async function buildPdfDocumentCore(payload, onProgress = null) {
   const { includeBackground = true, themeDark = false } = options;
   const { paperColor = null } = paperConfig;
   const effectiveInkDark = includeBackground ? isPaperDark(themeDark, paperColor) : false;
-  const sx = PDF_WIDTH / PAGE_WIDTH;
-  const sy = PDF_HEIGHT / PAGE_HEIGHT;
+  const metrics = _getPdfPageMetrics(paperConfig);
+  const { pageW, pageH, pdfW, pdfH } = metrics;
+  const sx = pdfW / pageW;
+  const sy = pdfH / pageH;
 
   const pdfDoc = await PDFDocument.create();
   if (notebookTitle) {
@@ -351,8 +420,8 @@ export async function buildPdfDocumentCore(payload, onProgress = null) {
   const ensureRasterSurface = () => {
     if (!offCanvas) {
       offCanvas = createCanvasSurface(
-        Math.floor(PAGE_WIDTH * EXPORT_DPR),
-        Math.floor(PAGE_HEIGHT * EXPORT_DPR)
+        Math.floor(pageW * EXPORT_DPR),
+        Math.floor(pageH * EXPORT_DPR)
       );
       if (!offCanvas) {
         throw new Error('Superficie canvas non disponibile per rasterizzazione PDF');
@@ -407,8 +476,8 @@ export async function buildPdfDocumentCore(payload, onProgress = null) {
     pdfPage.drawImage(pngImage, {
       x: 0,
       y: 0,
-      width: PDF_WIDTH,
-      height: PDF_HEIGHT
+      width: pdfW,
+      height: pdfH
     });
   };
 
@@ -417,8 +486,8 @@ export async function buildPdfDocumentCore(payload, onProgress = null) {
       const pageData = pages[idx];
       if (onProgress) onProgress(idx + 1, pages.length);
 
-      const pdfPage = pdfDoc.addPage([PDF_WIDTH, PDF_HEIGHT]);
-      _drawVectorPageBackground(pdfPage, options, paperConfig);
+      const pdfPage = pdfDoc.addPage([pdfW, pdfH]);
+      _drawVectorPageBackground(pdfPage, options, paperConfig, metrics);
 
       // 1. Tratti: esportazione vettoriale nativa + batch raster HD solo per la matita (in ordine Z)
       const strokeBatches = partitionStrokesForPdfExport(pageData.strokes || []);
@@ -457,7 +526,7 @@ export async function buildPdfDocumentCore(payload, onProgress = null) {
           if (vec.kind === 'fill') {
             const opts = {
               x: 0,
-              y: PDF_HEIGHT,
+              y: pdfH,
               scale: 1,
               color,
               opacity: vec.opacity
@@ -476,7 +545,7 @@ export async function buildPdfDocumentCore(payload, onProgress = null) {
               const pass = passes[pIdx];
               const opts = {
                 x: 0,
-                y: PDF_HEIGHT,
+                y: pdfH,
                 scale: 1,
                 borderColor: color,
                 borderWidth: vec.lineWidth,
@@ -522,6 +591,7 @@ export async function buildPdfDocumentCore(payload, onProgress = null) {
         _drawVectorTextBox(pdfPage, searchableOverlayBoxes[i], {
           sx,
           sy,
+          pdfH,
           effectiveInkDark,
           opacityOverride: 0
         });
@@ -542,6 +612,7 @@ export async function buildPdfDocumentCore(payload, onProgress = null) {
         _drawVectorTextBox(pdfPage, vectorBoxes[i], {
           sx,
           sy,
+          pdfH,
           effectiveInkDark
         });
       }

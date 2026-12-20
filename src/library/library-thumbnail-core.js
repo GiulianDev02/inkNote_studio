@@ -7,8 +7,9 @@
 
 import { unpackStroke } from '../shared/persistence/serialization.js';
 import {
-  PAGE_WIDTH,
-  PAGE_HEIGHT,
+  PORTRAIT_PAGE_WIDTH,
+  PORTRAIT_PAGE_HEIGHT,
+  getPageDimensions,
   getEffectiveColor,
   isPaperDark,
   getStrokeBaseSize
@@ -26,7 +27,7 @@ import { drawTextBoxOnCanvas } from '../notebook/render/text-box-render.js';
 import { resolveNotebookThumbnailAppearance } from './library-helpers.js';
 
 export const LIBRARY_THUMB_W = 240;
-export const LIBRARY_THUMB_H = Math.round((240 * PAGE_HEIGHT) / PAGE_WIDTH); // 339
+export const LIBRARY_THUMB_H = Math.round((240 * PORTRAIT_PAGE_HEIGHT) / PORTRAIT_PAGE_WIDTH); // 339
 
 /**
  * Converte i dati Pagina 1 caricati da IndexedDB in un payload plain
@@ -77,6 +78,10 @@ export function prepareThumbnailPagePayload(pageData) {
       fontSize: tb.fontSize || 18,
       bold: !!tb.bold,
       italic: !!tb.italic,
+      underline: !!tb.underline,
+      strikethrough: !!tb.strikethrough,
+      highlightColor: tb.highlightColor || null,
+      lineHeight: typeof tb.lineHeight === 'number' ? tb.lineHeight : 1.35,
       align: tb.align || 'left',
       color: tb.color || '#000000',
       angle: typeof tb.angle === 'number' ? tb.angle : 0
@@ -95,9 +100,10 @@ export function paintLibraryThumbnailOntoSurface(targetCanvas, { nb, pageData, i
   const h = targetCanvas.height || LIBRARY_THUMB_H;
   const appearance = resolveNotebookThumbnailAppearance(nb, isDarkMode);
   const inkDark = isPaperDark(appearance.isDarkMode, appearance.paperColor);
+  const { width: pageW, height: pageH } = getPageDimensions(appearance.pageOrientation);
 
-  const scaleX = w / PAGE_WIDTH;
-  const scaleY = h / PAGE_HEIGHT;
+  const scaleX = w / pageW;
+  const scaleY = h / pageH;
   const scale = Math.min(scaleX, scaleY);
 
   ctx.setTransform(1, 0, 0, 1, 0, 0);
@@ -114,11 +120,12 @@ export function paintLibraryThumbnailOntoSurface(targetCanvas, { nb, pageData, i
   });
 
   ctx.fillStyle = bgFill;
-  ctx.fillRect(0, 0, PAGE_WIDTH, PAGE_HEIGHT);
+  ctx.fillRect(0, 0, pageW, pageH);
 
-  const spec = buildPaperPatternPrimitives(appearance.pattern, PAGE_WIDTH, PAGE_HEIGHT, {
+  const spec = buildPaperPatternPrimitives(appearance.pattern, pageW, pageH, {
     includePattern: true,
-    showMargins: appearance.showMargins
+    showMargins: appearance.showMargins,
+    spacing: appearance.patternSpacing
   });
 
   if (spec.lines.length > 0) {
@@ -127,6 +134,18 @@ export function paintLibraryThumbnailOntoSurface(targetCanvas, { nb, pageData, i
     ctx.beginPath();
     for (let i = 0; i < spec.lines.length; i++) {
       const ln = spec.lines[i];
+      ctx.moveTo(ln.x1, ln.y1);
+      ctx.lineTo(ln.x2, ln.y2);
+    }
+    ctx.stroke();
+  }
+
+  if (spec.accentLines && spec.accentLines.length > 0) {
+    ctx.strokeStyle = appearance.pattern === 'cornell' ? marginColor : lineColor;
+    ctx.lineWidth = Math.max(spec.accentLineWidth || 1.3, 0.85 / scale);
+    ctx.beginPath();
+    for (let i = 0; i < spec.accentLines.length; i++) {
+      const ln = spec.accentLines[i];
       ctx.moveTo(ln.x1, ln.y1);
       ctx.lineTo(ln.x2, ln.y2);
     }

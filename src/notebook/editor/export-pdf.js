@@ -53,7 +53,10 @@ export function exportToPDF() {
     ruled: 'righe',
     grid: 'quadretti',
     dots: 'punti',
-    blank: 'foglio bianco'
+    blank: 'foglio bianco',
+    cornell: 'template Cornell',
+    isometric: 'griglia isometrica',
+    staff: 'spartito musicale'
   };
   const patternLabel = patternLabels[state.bgPattern] || 'pattern';
 
@@ -243,7 +246,9 @@ export function exportToPDF() {
         paperConfig: {
           bgPattern: state.bgPattern || 'ruled',
           paperColor: state.paperColor || null,
-          patternColor: state.patternColor || null
+          patternColor: state.patternColor || null,
+          patternSpacing: state.patternSpacing || 'normal',
+          pageOrientation: state.pageOrientation || 'portrait'
         },
         platformFamily: state.platform?.family || 'desktop',
         physicalDensityRatio: state.platform?.physicalDensityRatio ?? null,

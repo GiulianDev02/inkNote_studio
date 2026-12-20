@@ -2,8 +2,29 @@
 // COSTANTI & HELPER PURI PER CANVAS, COLORI E DIMENSIONI PAGINA
 // ============================================================
 
-export const PAGE_WIDTH = 794;
-export const PAGE_HEIGHT = 1123;
+export const PORTRAIT_PAGE_WIDTH = 794;
+export const PORTRAIT_PAGE_HEIGHT = 1123;
+export let PAGE_WIDTH = PORTRAIT_PAGE_WIDTH;
+export let PAGE_HEIGHT = PORTRAIT_PAGE_HEIGHT;
+
+export function normalizePageOrientation(orientation) {
+  return orientation === 'landscape' ? 'landscape' : 'portrait';
+}
+
+export function getPageDimensions(orientation = 'portrait') {
+  return normalizePageOrientation(orientation) === 'landscape'
+    ? { width: PORTRAIT_PAGE_HEIGHT, height: PORTRAIT_PAGE_WIDTH }
+    : { width: PORTRAIT_PAGE_WIDTH, height: PORTRAIT_PAGE_HEIGHT };
+}
+
+export function setPageOrientationDimensions(orientation = 'portrait') {
+  const dims = getPageDimensions(orientation);
+  const changed = PAGE_WIDTH !== dims.width || PAGE_HEIGHT !== dims.height;
+  PAGE_WIDTH = dims.width;
+  PAGE_HEIGHT = dims.height;
+  return { ...dims, changed };
+}
+
 export const PULL_THRESHOLD = 80;
 export const SHAPE_CAPABLE_TOOLS = ['pen', 'pencil', 'marker'];
 

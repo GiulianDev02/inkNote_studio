@@ -60,11 +60,17 @@ export const DEFAULT_TOOLBAR_SETTINGS = {
   paperColor: null,
   patternColor: null,
   showMargins: true,
+  patternSpacing: 'normal',
+  pageOrientation: 'portrait',
   text: {
     fontFamily: 'sans',
     fontSize: 18,
     bold: false,
     italic: false,
+    underline: false,
+    strikethrough: false,
+    highlightColor: null,
+    lineHeight: 1.35,
     align: 'left',
     color: '#000000'
   }
@@ -175,11 +181,13 @@ function _syncRuntime() {
     state.snapGreekLetters
   );
   state.activeTool   = _activeTool;
-  // Colori e margini foglio (null = default del tema, gestito in paper-background.js)
-  state.paperColor   = _current.paperColor   || null;
-  state.patternColor = _current.patternColor || null;
-  state.showMargins  = _current.showMargins !== false;
-  state.textStyle    = { ..._current.text };
+  // Colori, margini, spaziatura e orientamento foglio
+  state.paperColor      = _current.paperColor   || null;
+  state.patternColor    = _current.patternColor || null;
+  state.showMargins     = _current.showMargins !== false;
+  state.patternSpacing  = _current.patternSpacing || 'normal';
+  state.pageOrientation = _current.pageOrientation || 'portrait';
+  state.textStyle       = { ..._current.text };
 
   if (conf) {
     state.currentColor      = conf.color;
@@ -355,11 +363,16 @@ function _normalize(raw) {
     : legacyPressureSmoothing;
   merged.recentColors = Array.isArray(merged.recentColors) ? merged.recentColors.slice() : [];
 
-  merged.paperColor   = _normalizeHexOrNull(merged.paperColor);
-  merged.patternColor = _normalizeHexOrNull(merged.patternColor);
-  merged.showMargins  = merged.showMargins !== false;
+  merged.paperColor      = _normalizeHexOrNull(merged.paperColor);
+  merged.patternColor    = _normalizeHexOrNull(merged.patternColor);
+  merged.showMargins     = merged.showMargins !== false;
+  merged.patternSpacing  = merged.patternSpacing === 'tight' || merged.patternSpacing === 'wide'
+    ? merged.patternSpacing
+    : 'normal';
+  merged.pageOrientation = merged.pageOrientation === 'landscape' ? 'landscape' : 'portrait';
 
   const rawText = (raw && raw.text) || {};
+  const rawLH = Number(rawText.lineHeight);
   merged.text = {
     fontFamily: VALID_TEXT_FONTS.includes(rawText.fontFamily) ? rawText.fontFamily : 'sans',
     fontSize: typeof rawText.fontSize === 'number'
@@ -367,6 +380,10 @@ function _normalize(raw) {
       : 18,
     bold: !!rawText.bold,
     italic: !!rawText.italic,
+    underline: !!rawText.underline,
+    strikethrough: !!rawText.strikethrough,
+    highlightColor: _normalizeHexOrNull(rawText.highlightColor),
+    lineHeight: Number.isFinite(rawLH) && rawLH >= 1.0 && rawLH <= 3.0 ? Math.round(rawLH * 100) / 100 : 1.35,
     align: VALID_TEXT_ALIGNS.includes(rawText.align) ? rawText.align : 'left',
     color: _normalizeHexOrNull(rawText.color) || '#000000'
   };
@@ -446,9 +463,11 @@ export function getToolbarSettingsForSave() {
     smoothingAlgorithm: _current.smoothingAlgorithm,
     compactMode:        _current.compactMode,
     recentColors: _current.recentColors.slice(),
-    paperColor:   _current.paperColor,
-    patternColor: _current.patternColor,
-    showMargins:  _current.showMargins !== false
+    paperColor:      _current.paperColor,
+    patternColor:    _current.patternColor,
+    showMargins:     _current.showMargins !== false,
+    patternSpacing:  _current.patternSpacing || 'normal',
+    pageOrientation: _current.pageOrientation || 'portrait'
   };
 }
 

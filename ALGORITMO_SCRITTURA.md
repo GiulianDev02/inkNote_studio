@@ -1,7 +1,9 @@
-# Algoritmo e Pipeline di Scrittura — InkNote Studio (`v0.8.29`)
+# Algoritmo e Pipeline di Scrittura — InkNote Studio (`v0.8.31`)
 
 > **Documento tecnico interno per sviluppatori.**  
 > Descrive l'intero flusso della pipeline di scrittura in ordine **sequenziale** e **parallelo**, indicando per ogni operazione il file sorgente, la funzione richiamata, le condizioni di esecuzione e i relativi flag di controllo A/B (`pipeline-config.js`).
+
+> **Nota `v0.8.31` — Modalità transitorie `utilityMode` (`'hand' | 'laser' | null`)**: prima del gatekeeping di `handlePointerDown` / `handlePointerMove` in `dispatcher.js`, se `state.utilityMode === 'hand'` gli eventi puntatore vengono ignorati lato scrittura e gestiti da `gestures.js` come pan universale (mouse, touch e penna, con cursore `grab`/`grabbing`); se `state.utilityMode === 'laser'` vengono deviati su `tools/laser.js` (`#laserOverlayCanvas`, scia corallo temporanea ~900 ms senza tratti salvati né cronologia).
 
 ---
 

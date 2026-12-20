@@ -14,16 +14,18 @@
   top: 50%;
   transform: translateY(-50%);
   z-index: 21;
-  width: 20px;
-  height: 56px;
+  width: 24px;
+  height: 64px;
   display: flex;
   align-items: center;
   justify-content: center;
   cursor: pointer;
-  background: var(--ink-bg-surface);
+  background: color-mix(in srgb, var(--ink-bg-surface) 95%, transparent);
   color: var(--ink-text-secondary);
   border: 1px solid var(--ink-border);
   box-shadow: var(--ink-elevation-float);
+  -webkit-backdrop-filter: blur(12px);
+  backdrop-filter: blur(12px);
   padding: 0;
   touch-action: none;
   transition: left 0.18s ease, right 0.18s ease,
@@ -70,7 +72,7 @@ body.dark .pages-sidebar-tab:hover {
 body.pages-sidebar-left .pages-sidebar-tab {
   left: 0; right: auto;
   border-left: none;
-  border-radius: 0 11px 11px 0;
+  border-radius: 0 12px 12px 0;
 }
 body.pages-sidebar-left.pages-sidebar-open .pages-sidebar-tab {
   left: var(--pages-sidebar-width);
@@ -78,7 +80,7 @@ body.pages-sidebar-left.pages-sidebar-open .pages-sidebar-tab {
 body.pages-sidebar-right .pages-sidebar-tab {
   right: 0; left: auto;
   border-right: none;
-  border-radius: 11px 0 0 11px;
+  border-radius: 12px 0 0 12px;
 }
 body.pages-sidebar-right .pages-sidebar-tab::after {
   left: -12px;
@@ -258,7 +260,7 @@ body.dark .page-thumb:hover .page-thumb-drag-handle {
 .page-thumb-preview {
   position: relative;
   width: 100%;
-  aspect-ratio: 794 / 1123;
+  aspect-ratio: var(--page-aspect, 794 / 1123);
   border-radius: 4px;
   overflow: hidden;
   border: 1px solid var(--ink-border);

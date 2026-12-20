@@ -11,9 +11,9 @@
     class="bg-[var(--ink-bg-surface)] border-b border-[var(--ink-border)] px-3 sm:px-5 min-h-[48px] flex items-center justify-between gap-2 z-[32] relative shrink-0 transition-all duration-200">
 
     <!-- LEFT: back + titolo -->
-    <div id="headerLeft" class="flex items-center gap-2 min-w-0 shrink-0 md:shrink">
+    <div id="headerLeft" class="flex items-center gap-2.5 min-w-0 shrink-0 md:shrink">
       <button id="backToLibraryBtn" type="button"
-        class="bg-[var(--ink-bg-subtle)] hover:bg-[var(--ink-bg-hover)] text-[var(--ink-text-primary)] border border-[var(--ink-border)] px-2.5 rounded-lg text-xs font-semibold flex items-center justify-center gap-1.5 transition shrink-0"
+        class="bg-transparent hover:bg-[var(--ink-bg-subtle)] text-[var(--ink-text-secondary)] hover:text-[var(--ink-text-primary)] border border-transparent hover:border-[var(--ink-border)] px-2 rounded-lg text-xs font-semibold flex items-center justify-center gap-1.5 transition shrink-0"
         title="Torna alla Libreria">
         <svg class="ui-icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor"
              stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -21,69 +21,107 @@
         </svg>
         <span class="hidden xl:inline">Libreria</span>
       </button>
-      <div class="h-4 w-px bg-[var(--ink-border)] shrink-0 hidden md:block"></div>
+      <div class="h-4 w-px bg-[var(--ink-border)] opacity-75 shrink-0 hidden md:block"></div>
       <div class="min-w-0 flex-1">
         <input type="text" id="docTitle" value="Appunti Surface Pen" maxlength="160" enterkeyhint="go"
-          class="font-semibold text-[13px] leading-tight text-[var(--ink-text-primary)] bg-transparent hover:bg-[var(--ink-bg-subtle)] focus:bg-[var(--ink-bg-subtle)] focus:ring-2 focus:ring-[var(--ink-accent)] rounded px-1.5 py-0.5 outline-none w-24 md:w-full max-w-[13.5rem] truncate" />
-        <div class="px-1.5 text-[11px] text-[var(--ink-text-secondary)] font-medium flex items-center gap-1.5 min-w-0 whitespace-nowrap">
-          <span id="pageCounterText" class="tabular-nums shrink-0">Pagina 1 di 1</span>
-          <span aria-hidden="true" class="shrink-0">·</span>
+          class="font-semibold text-[13px] leading-tight tracking-tight text-[var(--ink-text-primary)] bg-transparent hover:bg-[var(--ink-bg-subtle)] focus:bg-[var(--ink-bg-subtle)] focus:ring-2 focus:ring-[var(--ink-accent)] rounded px-1.5 py-0.5 outline-none w-24 md:w-full max-w-[13.5rem] truncate" />
+        <div class="px-1.5 mt-0.5 text-[11px] leading-none text-[var(--ink-text-muted)] font-medium flex items-center gap-1.5 min-w-0 whitespace-nowrap">
+          <span id="pageCounterText" class="tabular-nums shrink-0 tracking-normal">Pagina 1 di 1</span>
+          <span aria-hidden="true" class="shrink-0 opacity-60">·</span>
           <span id="statusBadge" class="text-[var(--ink-accent-text)] font-medium">Salvato</span>
         </div>
       </div>
     </div>
 
-    <!-- CENTER: 5 voci principali (3 modalità con riga dinamica + 2 popover rapidi) -->
-    <div id="mainMenuBar" class="flex-1 flex justify-center items-center min-w-0 gap-0.5 px-0.5 sm:px-2">
-      <button class="main-menu-btn" data-menu="writing" id="menuBtn-writing" title="Scrittura · Clicca per mostrare o nascondere la barra" aria-expanded="true">
-        <svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-             stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-          <path d="M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z"/>
-        </svg>
-        <span class="main-menu-label">Scrittura</span>
-      </button>
-      <button class="main-menu-btn" data-menu="text" id="menuBtn-text" title="Testo (T) · Clicca sulla voce attiva per mostrare o nascondere la barra" aria-expanded="false">
-        <svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-             stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-          <polyline points="4 7 4 4 20 4 20 7"/>
-          <line x1="9" x2="15" y1="20" y2="20"/>
-          <line x1="12" x2="12" y1="4" y2="20"/>
-        </svg>
-        <span class="main-menu-label">Testo</span>
-      </button>
-      <button class="main-menu-btn" data-menu="selection" id="menuBtn-selection" title="Selezione (L) · Clicca sulla voce attiva per mostrare o nascondere la barra" aria-expanded="false">
-        <svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-             stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-          <path d="M7 22a5 5 0 0 1-2-4"/>
-          <path d="M3.3 14A6.8 6.8 0 0 1 2 10c0-4.4 4.5-8 10-8s10 3.6 10 8-4.5 8-10 8a12 12 0 0 1-5-1"/>
-          <path d="M5 18a2 2 0 1 0 0-4 2 2 0 0 0 0 4z"/>
-        </svg>
-        <span class="main-menu-label">Selezione</span>
-      </button>
-      <button class="main-menu-btn" data-menu="shapes" id="menuBtn-shapes" title="Forme" aria-haspopup="dialog" aria-expanded="false">
-        <svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-             stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-          <path d="M8.3 10a.7.7 0 0 1-.626-1.079L11.4 3a.7.7 0 0 1 1.198-.043L16.3 8.9a.7.7 0 0 1-.572 1.1Z"/>
-          <rect x="3" y="14" width="7" height="7" rx="1"/>
-          <circle cx="17.5" cy="17.5" r="3.5"/>
-        </svg>
-        <span class="main-menu-label">Forme</span>
-      </button>
-      <button class="main-menu-btn" data-menu="page" id="menuBtn-page" title="Foglio" aria-haspopup="dialog" aria-expanded="false">
-        <svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-             stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-          <path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/>
-          <path d="M14 2v4a2 2 0 0 0 2 2h4"/>
-          <path d="M10 9H8"/><path d="M16 13H8"/><path d="M16 17H8"/>
-        </svg>
-        <span class="main-menu-label">Foglio</span>
-      </button>
+    <!-- CENTER: 5 voci principali + utility di lettura/puntatore -->
+    <div id="headerCenter" class="flex-1 flex justify-center items-center min-w-0 gap-1 sm:gap-1.5">
+      <div id="mainMenuBar" class="flex justify-center items-center min-w-0 gap-0.5 px-0.5 sm:px-1">
+        <button class="main-menu-btn" data-menu="writing" id="menuBtn-writing" title="Scrittura · Clicca per mostrare o nascondere la barra" aria-expanded="true">
+          <svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+               stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z"/>
+          </svg>
+          <span class="main-menu-label">Scrittura</span>
+        </button>
+        <button class="main-menu-btn" data-menu="text" id="menuBtn-text" title="Testo (T) · Clicca sulla voce attiva per mostrare o nascondere la barra" aria-expanded="false">
+          <svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+               stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <polyline points="4 7 4 4 20 4 20 7"/>
+            <line x1="9" x2="15" y1="20" y2="20"/>
+            <line x1="12" x2="12" y1="4" y2="20"/>
+          </svg>
+          <span class="main-menu-label">Testo</span>
+        </button>
+        <button class="main-menu-btn" data-menu="selection" id="menuBtn-selection" title="Selezione (L) · Clicca sulla voce attiva per mostrare o nascondere la barra" aria-expanded="false">
+          <svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+               stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M7 22a5 5 0 0 1-2-4"/>
+            <path d="M3.3 14A6.8 6.8 0 0 1 2 10c0-4.4 4.5-8 10-8s10 3.6 10 8-4.5 8-10 8a12 12 0 0 1-5-1"/>
+            <path d="M5 18a2 2 0 1 0 0-4 2 2 0 0 0 0 4z"/>
+          </svg>
+          <span class="main-menu-label">Selezione</span>
+        </button>
+        <button class="main-menu-btn" data-menu="shapes" id="menuBtn-shapes" title="Forme" aria-haspopup="dialog" aria-expanded="false">
+          <svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+               stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M8.3 10a.7.7 0 0 1-.626-1.079L11.4 3a.7.7 0 0 1 1.198-.043L16.3 8.9a.7.7 0 0 1-.572 1.1Z"/>
+            <rect x="3" y="14" width="7" height="7" rx="1"/>
+            <circle cx="17.5" cy="17.5" r="3.5"/>
+          </svg>
+          <span class="main-menu-label">Forme</span>
+        </button>
+        <button class="main-menu-btn" data-menu="page" id="menuBtn-page" title="Foglio" aria-haspopup="dialog" aria-expanded="false">
+          <svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+               stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/>
+            <path d="M14 2v4a2 2 0 0 0 2 2h4"/>
+            <path d="M10 9H8"/><path d="M16 13H8"/><path d="M16 17H8"/>
+          </svg>
+          <span class="main-menu-label">Foglio</span>
+        </button>
+      </div>
+
+      <div id="headerUtilityGroup" class="flex items-center gap-0.5 shrink-0" role="group" aria-label="Modalità lettura e laser">
+        <div class="header-utility-divider" aria-hidden="true"></div>
+        <button id="utilityBtn-hand" type="button"
+          class="utility-mode-btn utility-mode-btn--hand"
+          data-utility="hand"
+          title="Mano · Sola lettura e navigazione"
+          aria-label="Modalità mano"
+          aria-pressed="false">
+          <svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+               stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M18 11V6a2 2 0 0 0-2-2a2 2 0 0 0-2 2"/>
+            <path d="M14 10V4a2 2 0 0 0-2-2a2 2 0 0 0-2 2v2"/>
+            <path d="M10 10.5V6a2 2 0 0 0-2-2a2 2 0 0 0-2 2v8"/>
+            <path d="M18 8a2 2 0 1 1 4 0v6a8 8 0 0 1-8 8h-2c-2.8 0-4.5-.86-5.99-2.34l-3.6-3.6a2 2 0 0 1 2.83-2.82L7 15"/>
+          </svg>
+          <span class="utility-mode-label">Mano</span>
+        </button>
+        <button id="utilityBtn-laser" type="button"
+          class="utility-mode-btn utility-mode-btn--laser"
+          data-utility="laser"
+          title="Puntatore laser temporaneo"
+          aria-label="Puntatore laser"
+          aria-pressed="false">
+          <span class="laser-status-dot" aria-hidden="true"></span>
+          <svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+               stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="12" cy="12" r="3"/>
+            <path d="M12 2v3"/><path d="M12 19v3"/>
+            <path d="m4.93 4.93 2.12 2.12"/><path d="m16.95 16.95 2.12 2.12"/>
+            <path d="M2 12h3"/><path d="M19 12h3"/>
+            <path d="m4.93 19.07 2.12-2.12"/><path d="m16.95 7.05 2.12-2.12"/>
+          </svg>
+          <span class="utility-mode-label">Laser</span>
+        </button>
+      </div>
     </div>
 
     <!-- RIGHT: azioni -->
-    <div id="headerRight" class="relative z-10 flex items-center space-x-1 shrink-0">
+    <div id="headerRight" class="relative z-10 flex items-center gap-1 shrink-0">
       <button id="toolbarMenuBtn" type="button"
-        class="dock-icon-btn inline-flex items-center justify-center rounded-lg bg-[var(--ink-bg-subtle)] text-[var(--ink-text-primary)] border border-[var(--ink-border)] hover:bg-[var(--ink-bg-hover)] transition active:scale-95"
+        class="dock-icon-btn inline-flex items-center justify-center rounded-lg bg-transparent text-[var(--ink-text-secondary)] hover:text-[var(--ink-text-primary)] border border-transparent hover:border-[var(--ink-border)] hover:bg-[var(--ink-bg-subtle)] transition active:scale-95"
         title="Esporta e condividi" aria-label="Esporta e condividi">
         <svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor"
              stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -95,7 +133,7 @@
         </svg>
       </button>
       <button id="openSettingsBtnHeader"
-        class="dock-icon-btn inline-flex items-center justify-center rounded-lg bg-[var(--ink-bg-subtle)] text-[var(--ink-text-primary)] border border-[var(--ink-border)] hover:bg-[var(--ink-bg-hover)] transition active:scale-95"
+        class="dock-icon-btn inline-flex items-center justify-center rounded-lg bg-transparent text-[var(--ink-text-secondary)] hover:text-[var(--ink-text-primary)] border border-transparent hover:border-[var(--ink-border)] hover:bg-[var(--ink-bg-subtle)] transition active:scale-95"
         title="Impostazioni">
         <svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor"
              stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -104,7 +142,7 @@
         </svg>
       </button>
       <button id="compactExitBtn"
-        class="dock-icon-btn hidden sm:inline-flex items-center justify-center rounded-lg bg-[var(--ink-bg-subtle)] text-[var(--ink-text-primary)] border border-[var(--ink-border)] hover:bg-[var(--ink-bg-hover)] transition active:scale-95"
+        class="dock-icon-btn hidden sm:inline-flex items-center justify-center rounded-lg bg-transparent text-[var(--ink-text-secondary)] hover:text-[var(--ink-text-primary)] border border-transparent hover:border-[var(--ink-border)] hover:bg-[var(--ink-bg-subtle)] transition active:scale-95"
         title="Schermo intero (F)">
         <svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor"
              stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -113,9 +151,9 @@
         </svg>
       </button>
 
-      <div class="relative shrink-0" id="editorAuthContainer">
+      <div class="relative shrink-0 ml-0.5" id="editorAuthContainer">
         <button id="editorAuthBtn" type="button"
-          class="dock-icon-btn rounded-full inline-flex items-center justify-center bg-[var(--ink-bg-subtle)] hover:bg-[var(--ink-bg-hover)] text-[var(--ink-text-primary)] transition active:scale-95 overflow-hidden border border-[var(--ink-border)]"
+          class="dock-icon-btn rounded-full inline-flex items-center justify-center bg-transparent hover:bg-[var(--ink-bg-subtle)] text-[var(--ink-text-secondary)] hover:text-[var(--ink-text-primary)] transition active:scale-95 overflow-hidden border border-[var(--ink-border)]"
           title="Accedi" aria-label="Profilo o accedi">
           <span id="editorAuthBtnContent" class="flex items-center justify-center w-full h-full">
             <svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -263,7 +301,6 @@
     <div id="secondaryPanel-text" class="secondary-toolbar-panel hidden" data-menu="text">
       <div class="secondary-toolbar-scroll">
         <div class="ui-dock-group" title="Carattere">
-          <span class="ui-dock-label">Font</span>
           <select id="textFontSelect" class="ui-dock-select" aria-label="Carattere testo">
             <option value="sans">Sans-serif</option>
             <option value="serif">Serif</option>
@@ -275,7 +312,6 @@
         <div class="ui-dock-divider"></div>
 
         <div class="ui-dock-group" title="Dimensione testo">
-          <span class="ui-dock-label">Dim.</span>
           <button type="button" id="textSizeDecBtn" class="ui-dock-btn text-dock-btn" title="Riduci dimensione">A-</button>
           <select id="textSizeSelect" class="ui-dock-select ui-dock-select--compact" aria-label="Dimensione font">
             <option value="12">12</option>
@@ -296,8 +332,20 @@
         <div class="ui-dock-divider"></div>
 
         <div class="ui-dock-group">
-          <button type="button" id="textBoldBtn" class="ui-dock-btn text-dock-btn font-bold" title="Grassetto">B</button>
-          <button type="button" id="textItalicBtn" class="ui-dock-btn text-dock-btn italic font-serif" title="Corsivo">I</button>
+          <button type="button" id="textBoldBtn" class="ui-dock-btn text-dock-btn font-bold" title="Grassetto" aria-pressed="false">B</button>
+          <button type="button" id="textItalicBtn" class="ui-dock-btn text-dock-btn italic font-serif" title="Corsivo" aria-pressed="false">I</button>
+          <button type="button" id="textUnderlineBtn" class="ui-dock-btn text-dock-btn underline underline-offset-2" title="Sottolineato" aria-label="Sottolineato" aria-pressed="false">U</button>
+          <button type="button" id="textStrikeBtn" class="ui-dock-btn text-dock-btn line-through" title="Barrato" aria-label="Barrato" aria-pressed="false">S</button>
+          <div class="text-highlight-wrap" title="Evidenziazione testo">
+            <button type="button" id="textHighlightBtn" class="ui-dock-btn text-dock-btn text-highlight-btn" title="Attiva o disattiva evidenziazione testo" aria-label="Evidenziazione testo" aria-pressed="false">
+              <span class="text-highlight-glyph">A</span>
+              <span id="textHighlightBar" class="text-highlight-bar" style="background-color:#fef08a;" aria-hidden="true"></span>
+            </button>
+            <label class="text-highlight-chip" title="Colore evidenziazione testo" aria-label="Scegli colore evidenziazione">
+              <span id="textHighlightChipDot" class="text-highlight-chip-dot" style="background-color:#fef08a;"></span>
+              <input type="color" id="textHighlightColorPicker" class="ui-dock-color-native" value="#fef08a" aria-label="Colore evidenziazione testo">
+            </label>
+          </div>
         </div>
 
         <div class="ui-dock-divider"></div>
@@ -316,15 +364,42 @@
 
         <div class="ui-dock-divider"></div>
 
+        <div class="ui-dock-group" title="Elenchi e interlinea">
+          <button type="button" id="textBulletListBtn" class="ui-dock-btn text-dock-btn" title="Elenco puntato" aria-label="Elenco puntato">
+            <svg class="ui-icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="21" y2="18"/>
+              <circle cx="4" cy="6" r="1" fill="currentColor" stroke="none"/><circle cx="4" cy="12" r="1" fill="currentColor" stroke="none"/><circle cx="4" cy="18" r="1" fill="currentColor" stroke="none"/>
+            </svg>
+          </button>
+          <button type="button" id="textNumberListBtn" class="ui-dock-btn text-dock-btn" title="Elenco numerato" aria-label="Elenco numerato">
+            <svg class="ui-icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <line x1="10" y1="6" x2="21" y2="6"/><line x1="10" y1="12" x2="21" y2="12"/><line x1="10" y1="18" x2="21" y2="18"/>
+              <path d="M4 6h1v4"/><path d="M4 10h2"/><path d="M6 18H4c0-1 2-2 2-3s-1-1.5-2-1"/>
+            </svg>
+          </button>
+          <select id="textLineHeightSelect" class="ui-dock-select ui-dock-select--compact" title="Interlinea" aria-label="Interlinea">
+            <option value="1.2">1.2</option>
+            <option value="1.35" selected>1.35</option>
+            <option value="1.45">1.45</option>
+            <option value="1.75">1.75</option>
+          </select>
+        </div>
+
+        <div class="ui-dock-divider"></div>
+
         <div id="textColorPalette" class="ui-dock-group">
           <button type="button" class="text-color-swatch ui-dock-swatch rounded-full bg-slate-900 dark:bg-slate-100 border-2 border-white dark:border-slate-800 ring-2 ring-indigo-600 ring-offset-1 ring-offset-white dark:ring-offset-slate-900" data-color="#000000" title="Nero" aria-label="Testo Nero"></button>
           <button type="button" class="text-color-swatch ui-dock-swatch rounded-full bg-blue-600 border-2 border-white dark:border-slate-800" data-color="#2563eb" title="Blu" aria-label="Testo Blu"></button>
           <button type="button" class="text-color-swatch ui-dock-swatch rounded-full bg-emerald-600 border-2 border-white dark:border-slate-800" data-color="#059669" title="Verde" aria-label="Testo Verde"></button>
           <button type="button" class="text-color-swatch ui-dock-swatch rounded-full bg-rose-600 border-2 border-white dark:border-slate-800" data-color="#e11d48" title="Rosso" aria-label="Testo Rosso"></button>
           <button type="button" class="text-color-swatch ui-dock-swatch rounded-full bg-amber-500 border-2 border-white dark:border-slate-800" data-color="#d97706" title="Arancio" aria-label="Testo Arancio"></button>
-          <input type="color" id="textCustomColorPicker"
-            class="ui-dock-color-picker"
-            title="Colore testo personalizzato" aria-label="Colore testo personalizzato" value="#000000">
+          <label id="textCustomColorPickerTrigger" class="ui-dock-color-trigger ui-dock-color-trigger--input"
+            title="Colore testo personalizzato" aria-label="Colore testo personalizzato">
+            <span class="ui-dock-color-trigger__inner" id="textCustomColorPickerInner"></span>
+            <input type="color" id="textCustomColorPicker"
+              class="ui-dock-color-native"
+              title="Colore testo personalizzato" aria-label="Colore testo personalizzato" value="#000000">
+          </label>
         </div>
 
         <div class="ui-dock-divider"></div>
@@ -435,18 +510,27 @@
       <span id="toolConfigTitle" class="page-popover-title !mb-0 truncate">Penna</span>
     </div>
     <button id="closeToolConfigBtn" type="button"
-      class="text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 text-lg leading-none w-6 h-6 flex items-center justify-center rounded-md hover:bg-slate-100 dark:hover:bg-slate-800 transition cursor-pointer"
+      class="popover-close-btn"
       aria-label="Chiudi impostazioni strumento">×</button>
   </div>
 
   <!-- Sezione penna / matita / stilografica / evidenziatore -->
   <div id="toolConfigStrokeSection" class="tool-config-section">
-    <div class="tool-config-group-title">Aspetto del tratto</div>
-
     <div class="tool-config-field">
       <div class="tool-config-field-head">
         <label for="strokeWidthSlider" class="tool-config-label">Spessore</label>
         <span id="strokeWidthValue" class="ui-dock-value tabular-nums">3</span>
+      </div>
+      <div class="width-presets-row" role="group" aria-label="Spessori rapidi">
+        <button type="button" class="width-preset-btn" data-width-preset="2" title="Fine (2)" aria-label="Spessore fine 2">
+          <span style="width:5px;height:5px;"></span>
+        </button>
+        <button type="button" class="width-preset-btn" data-width-preset="5" title="Medio (5)" aria-label="Spessore medio 5">
+          <span style="width:9px;height:9px;"></span>
+        </button>
+        <button type="button" class="width-preset-btn" data-width-preset="10" title="Spesso (10)" aria-label="Spessore spesso 10">
+          <span style="width:14px;height:14px;"></span>
+        </button>
       </div>
       <input type="range" id="strokeWidthSlider" min="1" max="25" value="3" class="w-full">
     </div>
@@ -497,56 +581,63 @@
       </label>
     </div>
 
-    <div class="tool-config-divider" role="separator"></div>
-    <div class="tool-config-group-title" title="Intervengono sulle coordinate e sulla pressione salvate nel tratto">Filtri permanenti sui punti</div>
+    <details id="toolConfigAdvancedDetails" class="tool-config-advanced">
+      <summary class="tool-config-advanced-summary" title="Filtri permanenti sulle coordinate e sulla pressione salvate nel tratto">
+        <span>Filtri avanzati</span>
+        <svg class="tool-config-advanced-chevron" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="m3 4.5 3 3 3-3"/>
+        </svg>
+      </summary>
+      <div class="tool-config-advanced-body">
+        <div class="tool-config-field" title="Riduce i micro-tremolii mentre scrivi con passaggio graduale da 0 (puro 1:1) e alta precisione nei valori bassi">
+          <div class="tool-config-field-head">
+            <label for="stabilizationSlider" class="tool-config-label">Stabilizzazione live</label>
+            <span id="stabilizationValue" class="ui-dock-value tabular-nums">30</span>
+          </div>
+          <input type="range" id="stabilizationSlider" min="0" max="100" value="30" class="w-full" aria-label="Stabilizzazione live anti-tremolio">
+        </div>
 
-    <div class="tool-config-field" title="Riduce i micro-tremolii mentre scrivi con passaggio graduale da 0 (puro 1:1) e alta precisione nei valori bassi">
-      <div class="tool-config-field-head">
-        <label for="stabilizationSlider" class="tool-config-label">Stabilizzazione live</label>
-        <span id="stabilizationValue" class="ui-dock-value tabular-nums">30</span>
+        <div class="tool-config-field" title="Scegli l'algoritmo di stabilizzazione live (usa lo slider qui sopra, 0 = disattivo per entrambi): One Euro 2D (adattivo alla velocità) o Massa-molla (inerzia continua smorzata)">
+          <label for="stabilizerAlgoSelect" class="tool-config-label">Metodo stabilizzazione live</label>
+          <select id="stabilizerAlgoSelect" class="ui-dock-select w-full" aria-label="Metodo stabilizzazione live">
+            <option value="one-euro">One Euro 2D (Adattivo)</option>
+            <option value="spring">Massa-molla (Fluido)</option>
+          </select>
+        </div>
+
+        <div class="tool-config-field -mt-1">
+          <label class="ui-dock-toggle -mx-1 w-[calc(100%+0.5rem)] justify-between" title="Tira il tratto con un cordino virtuale calibrato (da 0 px a raggio controllato in base allo slider): ideale per disegno lento e curve ferme">
+            <span class="tool-config-label">Effetto cordino (Disegno)</span>
+            <input type="checkbox" id="lazyStringToggle" class="ui-dock-checkbox">
+          </label>
+        </div>
+
+        <div class="tool-config-field" title="Ammorbidisce le variazioni brusche o a gradini della pressione nel tempo (0 = risposta pura istantanea 1:1)">
+          <div class="tool-config-field-head">
+            <label for="pressureSmoothingSlider" class="tool-config-label">Smorzamento pressione</label>
+            <span id="pressureSmoothingValue" class="ui-dock-value tabular-nums">0</span>
+          </div>
+          <input type="range" id="pressureSmoothingSlider" min="0" max="100" value="0" class="w-full" aria-label="Smorzamento pressione">
+        </div>
+
+        <div class="tool-config-field" title="Arrotonda e rende più armoniose le curve al rilascio della penna (elaborato in background)">
+          <div class="tool-config-field-head">
+            <label for="smoothingSlider" class="tool-config-label">Arrotondamento post-tratto</label>
+            <span id="smoothingValue" class="ui-dock-value tabular-nums">35</span>
+          </div>
+          <input type="range" id="smoothingSlider" min="0" max="100" value="35" class="w-full" aria-label="Arrotondamento post-tratto">
+        </div>
+
+        <div class="tool-config-field" title="Scegli il metodo di arrotondamento al rilascio: Automatico (riconosce scrittura e disegno), Scrittura (filtro delicato che preserva lettere e occhielli) o Disegno (interpolazione fluida stile vettoriale)">
+          <label for="smoothingAlgoSelect" class="tool-config-label">Metodo post-tratto</label>
+          <select id="smoothingAlgoSelect" class="ui-dock-select w-full" aria-label="Metodo arrotondamento post-tratto">
+            <option value="auto">Automatico (Ibrido)</option>
+            <option value="hybrid">Scrittura</option>
+            <option value="polynomial">Disegno (Fluido)</option>
+          </select>
+        </div>
       </div>
-      <input type="range" id="stabilizationSlider" min="0" max="100" value="30" class="w-full" aria-label="Stabilizzazione live anti-tremolio">
-    </div>
-
-    <div class="tool-config-field" title="Scegli l'algoritmo di stabilizzazione live (usa lo slider qui sopra, 0 = disattivo per entrambi): One Euro 2D (adattivo alla velocità) o Massa-molla (inerzia continua smorzata)">
-      <label for="stabilizerAlgoSelect" class="tool-config-label">Metodo stabilizzazione live</label>
-      <select id="stabilizerAlgoSelect" class="ui-dock-select w-full" aria-label="Metodo stabilizzazione live">
-        <option value="one-euro">One Euro 2D (Adattivo)</option>
-        <option value="spring">Massa-molla (Fluido)</option>
-      </select>
-    </div>
-
-    <div class="tool-config-field -mt-1">
-      <label class="ui-dock-toggle -mx-1 w-[calc(100%+0.5rem)] justify-between" title="Tira il tratto con un cordino virtuale calibrato (da 0 px a raggio controllato in base allo slider): ideale per disegno lento e curve ferme">
-        <span class="tool-config-label">Effetto cordino (Disegno)</span>
-        <input type="checkbox" id="lazyStringToggle" class="ui-dock-checkbox">
-      </label>
-    </div>
-
-    <div class="tool-config-field" title="Ammorbidisce le variazioni brusche o a gradini della pressione nel tempo (0 = risposta pura istantanea 1:1)">
-      <div class="tool-config-field-head">
-        <label for="pressureSmoothingSlider" class="tool-config-label">Smorzamento pressione</label>
-        <span id="pressureSmoothingValue" class="ui-dock-value tabular-nums">0</span>
-      </div>
-      <input type="range" id="pressureSmoothingSlider" min="0" max="100" value="0" class="w-full" aria-label="Smorzamento pressione">
-    </div>
-
-    <div class="tool-config-field" title="Arrotonda e rende più armoniose le curve al rilascio della penna (elaborato in background)">
-      <div class="tool-config-field-head">
-        <label for="smoothingSlider" class="tool-config-label">Arrotondamento post-tratto</label>
-        <span id="smoothingValue" class="ui-dock-value tabular-nums">35</span>
-      </div>
-      <input type="range" id="smoothingSlider" min="0" max="100" value="35" class="w-full" aria-label="Arrotondamento post-tratto">
-    </div>
-
-    <div class="tool-config-field" title="Scegli il metodo di arrotondamento al rilascio: Automatico (riconosce scrittura e disegno), Scrittura (filtro delicato che preserva lettere e occhielli) o Disegno (interpolazione fluida stile vettoriale)">
-      <label for="smoothingAlgoSelect" class="tool-config-label">Metodo post-tratto</label>
-      <select id="smoothingAlgoSelect" class="ui-dock-select w-full" aria-label="Metodo arrotondamento post-tratto">
-        <option value="auto">Automatico (Ibrido)</option>
-        <option value="hybrid">Scrittura</option>
-        <option value="polynomial">Disegno (Fluido)</option>
-      </select>
-    </div>
+    </details>
 
   </div>
 
@@ -604,7 +695,7 @@
   <div class="flex items-center justify-between gap-3 mb-2">
     <span id="shapesPopoverTitle" class="page-popover-title !mb-0">Forme &amp; Riconoscimento</span>
     <button id="closeShapesPopoverBtn" type="button"
-      class="text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 text-lg leading-none w-6 h-6 flex items-center justify-center rounded-md hover:bg-slate-100 dark:hover:bg-slate-800 transition cursor-pointer"
+      class="popover-close-btn"
       aria-label="Chiudi menu forme">×</button>
   </div>
 
@@ -666,39 +757,90 @@
   <div class="flex items-center justify-between gap-3 mb-2">
     <span id="pagePopoverTitle" class="page-popover-title !mb-0">Foglio</span>
     <button id="closePagePopoverBtn" type="button"
-      class="text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 text-lg leading-none w-6 h-6 flex items-center justify-center rounded-md hover:bg-slate-100 dark:hover:bg-slate-800 transition cursor-pointer"
+      class="popover-close-btn"
       aria-label="Chiudi impostazioni foglio">×</button>
   </div>
 
   <div class="page-popover-section">
-    <span class="page-popover-label">Pattern</span>
+    <span class="page-popover-label">Template</span>
     <div class="page-pattern-grid">
-      <button class="page-pattern-btn" data-pattern="ruled" title="A righe">
-        <svg class="page-pattern-icon" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true">
-          <line x1="2.5" y1="4.5" x2="15.5" y2="4.5"/><line x1="2.5" y1="9" x2="15.5" y2="9"/><line x1="2.5" y1="13.5" x2="15.5" y2="13.5"/>
+      <button type="button" class="page-pattern-btn" data-pattern="ruled" title="A righe">
+        <svg class="page-pattern-preview" viewBox="0 0 28 36" fill="none" aria-hidden="true">
+          <rect x="0.75" y="0.75" width="26.5" height="34.5" rx="3" class="pp-sheet"/>
+          <line x1="4" y1="8" x2="24" y2="8" class="pp-line"/>
+          <line x1="4" y1="13" x2="24" y2="13" class="pp-line"/>
+          <line x1="4" y1="18" x2="24" y2="18" class="pp-line"/>
+          <line x1="4" y1="23" x2="24" y2="23" class="pp-line"/>
+          <line x1="4" y1="28" x2="24" y2="28" class="pp-line"/>
         </svg>
         <span>Righe</span>
       </button>
-      <button class="page-pattern-btn" data-pattern="grid" title="A quadretti">
-        <svg class="page-pattern-icon" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" aria-hidden="true">
-          <line x1="6" y1="2.5" x2="6" y2="15.5"/><line x1="12" y1="2.5" x2="12" y2="15.5"/>
-          <line x1="2.5" y1="6" x2="15.5" y2="6"/><line x1="2.5" y1="12" x2="15.5" y2="12"/>
+      <button type="button" class="page-pattern-btn" data-pattern="grid" title="A quadretti">
+        <svg class="page-pattern-preview" viewBox="0 0 28 36" fill="none" aria-hidden="true">
+          <rect x="0.75" y="0.75" width="26.5" height="34.5" rx="3" class="pp-sheet"/>
+          <line x1="7" y1="3" x2="7" y2="33" class="pp-line"/>
+          <line x1="14" y1="3" x2="14" y2="33" class="pp-line"/>
+          <line x1="21" y1="3" x2="21" y2="33" class="pp-line"/>
+          <line x1="3" y1="9" x2="25" y2="9" class="pp-line"/>
+          <line x1="3" y1="15" x2="25" y2="15" class="pp-line"/>
+          <line x1="3" y1="21" x2="25" y2="21" class="pp-line"/>
+          <line x1="3" y1="27" x2="25" y2="27" class="pp-line"/>
         </svg>
         <span>Griglia</span>
       </button>
-      <button class="page-pattern-btn" data-pattern="dots" title="Puntinato">
-        <svg class="page-pattern-icon" viewBox="0 0 18 18" fill="currentColor" aria-hidden="true">
-          <circle cx="4.5" cy="4.5" r="1"/><circle cx="9" cy="4.5" r="1"/><circle cx="13.5" cy="4.5" r="1"/>
-          <circle cx="4.5" cy="9" r="1"/><circle cx="9" cy="9" r="1"/><circle cx="13.5" cy="9" r="1"/>
-          <circle cx="4.5" cy="13.5" r="1"/><circle cx="9" cy="13.5" r="1"/><circle cx="13.5" cy="13.5" r="1"/>
+      <button type="button" class="page-pattern-btn" data-pattern="dots" title="Puntinato">
+        <svg class="page-pattern-preview" viewBox="0 0 28 36" fill="none" aria-hidden="true">
+          <rect x="0.75" y="0.75" width="26.5" height="34.5" rx="3" class="pp-sheet"/>
+          <circle cx="7" cy="9" r="0.95" class="pp-dot"/><circle cx="14" cy="9" r="0.95" class="pp-dot"/><circle cx="21" cy="9" r="0.95" class="pp-dot"/>
+          <circle cx="7" cy="15" r="0.95" class="pp-dot"/><circle cx="14" cy="15" r="0.95" class="pp-dot"/><circle cx="21" cy="15" r="0.95" class="pp-dot"/>
+          <circle cx="7" cy="21" r="0.95" class="pp-dot"/><circle cx="14" cy="21" r="0.95" class="pp-dot"/><circle cx="21" cy="21" r="0.95" class="pp-dot"/>
+          <circle cx="7" cy="27" r="0.95" class="pp-dot"/><circle cx="14" cy="27" r="0.95" class="pp-dot"/><circle cx="21" cy="27" r="0.95" class="pp-dot"/>
         </svg>
         <span>Punti</span>
       </button>
-      <button class="page-pattern-btn" data-pattern="blank" title="Bianco">
-        <svg class="page-pattern-icon" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true">
-          <rect x="3" y="2.5" width="12" height="13" rx="1.5"/>
+      <button type="button" class="page-pattern-btn" data-pattern="blank" title="Bianco">
+        <svg class="page-pattern-preview" viewBox="0 0 28 36" fill="none" aria-hidden="true">
+          <rect x="0.75" y="0.75" width="26.5" height="34.5" rx="3" class="pp-sheet"/>
         </svg>
         <span>Bianco</span>
+      </button>
+      <button type="button" class="page-pattern-btn" data-pattern="cornell" title="Metodo Cornell">
+        <svg class="page-pattern-preview" viewBox="0 0 28 36" fill="none" aria-hidden="true">
+          <rect x="0.75" y="0.75" width="26.5" height="34.5" rx="3" class="pp-sheet"/>
+          <line x1="10" y1="9" x2="24" y2="9" class="pp-line"/>
+          <line x1="10" y1="14" x2="24" y2="14" class="pp-line"/>
+          <line x1="10" y1="19" x2="24" y2="19" class="pp-line"/>
+          <line x1="10" y1="24" x2="24" y2="24" class="pp-line"/>
+          <line x1="9" y1="5.5" x2="9" y2="28" class="pp-accent"/>
+          <line x1="3" y1="6.5" x2="25" y2="6.5" class="pp-accent"/>
+          <line x1="3" y1="28" x2="25" y2="28" class="pp-accent"/>
+        </svg>
+        <span>Cornell</span>
+      </button>
+      <button type="button" class="page-pattern-btn" data-pattern="isometric" title="Isometrico">
+        <svg class="page-pattern-preview" viewBox="0 0 28 36" fill="none" aria-hidden="true">
+          <rect x="0.75" y="0.75" width="26.5" height="34.5" rx="3" class="pp-sheet"/>
+          <line x1="14" y1="3" x2="14" y2="33" class="pp-line"/>
+          <line x1="5" y1="3" x2="23" y2="33" class="pp-line"/>
+          <line x1="23" y1="3" x2="5" y2="33" class="pp-line"/>
+          <line x1="3" y1="14" x2="25" y2="26" class="pp-line"/>
+          <line x1="25" y1="14" x2="3" y2="26" class="pp-line"/>
+        </svg>
+        <span>Isom.</span>
+      </button>
+      <button type="button" class="page-pattern-btn" data-pattern="staff" title="Spartito musicale">
+        <svg class="page-pattern-preview" viewBox="0 0 28 36" fill="none" aria-hidden="true">
+          <rect x="0.75" y="0.75" width="26.5" height="34.5" rx="3" class="pp-sheet"/>
+          <line x1="4" y1="8" x2="24" y2="8" class="pp-line"/>
+          <line x1="4" y1="10" x2="24" y2="10" class="pp-line"/>
+          <line x1="4" y1="12" x2="24" y2="12" class="pp-line"/>
+          <line x1="4" y1="14" x2="24" y2="14" class="pp-line"/>
+          <line x1="4" y1="21" x2="24" y2="21" class="pp-line"/>
+          <line x1="4" y1="23" x2="24" y2="23" class="pp-line"/>
+          <line x1="4" y1="25" x2="24" y2="25" class="pp-line"/>
+          <line x1="4" y1="27" x2="24" y2="27" class="pp-line"/>
+        </svg>
+        <span>Spartito</span>
       </button>
     </div>
   </div>
@@ -715,7 +857,7 @@
         <input type="color" id="pagePatternColorInput" value="#d4d4d8">
       </label>
     </div>
-    <button id="pageColorsResetBtn"
+    <button id="pageColorsResetBtn" type="button"
       class="page-colors-reset"
       title="Ripristina i colori predefiniti del tema">
       <svg class="w-3.5 h-3.5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -726,10 +868,73 @@
   </div>
 
   <div class="page-popover-section" style="margin-top: 10px;">
+    <span class="page-popover-label">Spaziatura</span>
+    <div class="page-segmented-control page-segmented-control--3" role="group" aria-label="Spaziatura template">
+      <button type="button" class="page-seg-btn page-spacing-btn" data-spacing="tight">Stretta</button>
+      <button type="button" class="page-seg-btn page-spacing-btn active" data-spacing="normal">Media</button>
+      <button type="button" class="page-seg-btn page-spacing-btn" data-spacing="wide">Larga</button>
+    </div>
+  </div>
+
+  <div class="page-popover-section" style="margin-top: 10px;">
+    <span class="page-popover-label">Orientamento</span>
+    <div class="page-segmented-control page-segmented-control--2" role="group" aria-label="Orientamento pagina">
+      <button type="button" class="page-seg-btn page-orientation-btn active" data-orientation="portrait">
+        <svg class="page-orient-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
+          <rect x="4" y="2" width="8" height="12" rx="1.4"/>
+        </svg>
+        <span>Verticale</span>
+      </button>
+      <button type="button" class="page-seg-btn page-orientation-btn" data-orientation="landscape">
+        <svg class="page-orient-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
+          <rect x="2" y="4" width="12" height="8" rx="1.4"/>
+        </svg>
+        <span>Orizzontale</span>
+      </button>
+    </div>
+  </div>
+
+  <div class="page-popover-section" style="margin-top: 10px;">
     <label class="page-margin-toggle" for="pageShowMarginsInput" title="Mostra o nascondi i margini interni del foglio">
       <span>Mostra margini</span>
       <input type="checkbox" id="pageShowMarginsInput" checked>
     </label>
+  </div>
+
+  <div class="page-popover-section page-actions-section" style="margin-top: 10px;">
+    <span class="page-popover-label">Azioni pagina</span>
+    <div class="page-actions-grid">
+      <button type="button" id="pageActionInsertBeforeBtn" class="page-action-btn" title="Inserisci pagina prima della corrente">
+        <svg class="page-action-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+          <path d="M12 5v14"/><path d="M5 12h14"/>
+        </svg>
+        <span>Prima</span>
+      </button>
+      <button type="button" id="pageActionInsertAfterBtn" class="page-action-btn" title="Inserisci pagina dopo la corrente">
+        <svg class="page-action-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+          <path d="M12 5v14"/><path d="M5 12h14"/>
+        </svg>
+        <span>Dopo</span>
+      </button>
+      <button type="button" id="pageActionDuplicateBtn" class="page-action-btn" title="Duplica la pagina corrente">
+        <svg class="page-action-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <rect width="13" height="13" x="9" y="9" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/>
+        </svg>
+        <span>Duplica</span>
+      </button>
+      <button type="button" id="pageActionClearBtn" class="page-action-btn page-action-btn--danger" title="Svuota la pagina corrente">
+        <svg class="page-action-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M3 6h18"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/>
+        </svg>
+        <span>Svuota</span>
+      </button>
+      <button type="button" id="pageActionApplyAllBtn" class="page-action-btn page-action-btn--wide" title="Applica stile e orientamento a tutte le pagine">
+        <svg class="page-action-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="m9 11 3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/>
+        </svg>
+        <span>Applica stile a tutte</span>
+      </button>
+    </div>
   </div>
 </div>
 
@@ -777,10 +982,10 @@
 <!-- ============================================================
      POPOVER COLORE + OPACITÀ (superficie allineata a .ui-popover-surface)
      ============================================================ -->
-<div id="colorPickerPopover" class="fixed hidden z-[55] ui-popover-surface p-3 w-64">
-  <div class="flex items-center justify-between mb-2">
-    <span class="text-xs font-semibold text-slate-700 dark:text-slate-200">Colore &amp; Opacità</span>
-    <button id="closeColorPickerPopoverBtn" type="button" class="text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 text-lg leading-none w-6 h-6 flex items-center justify-center" aria-label="Chiudi selettore colore">×</button>
+<div id="colorPickerPopover" class="fixed hidden z-[55] ui-popover-surface p-3.5 w-64">
+  <div class="flex items-center justify-between gap-3 mb-2.5">
+    <span class="page-popover-title !mb-0">Colore &amp; Opacità</span>
+    <button id="closeColorPickerPopoverBtn" type="button" class="popover-close-btn" aria-label="Chiudi selettore colore">×</button>
   </div>
 
   <div id="colorPickerPreview" class="w-full h-9 rounded-xl mb-2.5 border border-slate-200 dark:border-slate-700 flex items-center justify-center text-[11px] font-semibold tabular-nums tracking-wide" style="background-color: #000000; color: #ffffff;">#000000 · 100%</div>

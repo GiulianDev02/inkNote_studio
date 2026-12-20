@@ -43,7 +43,15 @@ import {
   colorsEqual
 } from './color-palette.js';
 import { createColorPopoverController } from './color-popover.js';
-import { changeBackgroundPattern } from '../editor/pages.js';
+import {
+  changeBackgroundPattern,
+  changePatternSpacing,
+  changePageOrientation,
+  insertPageAt,
+  duplicatePage,
+  applyPageStyleToAll,
+  clearCurrentPage
+} from '../editor/pages.js';
 import { pushHistory } from '../history/history.js';
 import { scheduleSave } from '../../shared/persistence/autosave.js';
 import { viewportCompositor } from '../editor/viewport-compositor.js';
@@ -55,9 +63,11 @@ import {
 } from '../tools/selection/lazo.js';
 import {
   getActiveTextStyle, getActiveTextBox, applyTextStylePatch,
+  applyListPrefixToActiveText,
   editSelectedTextBox, deleteSelectedTextBox, clearTextBoxSelection,
   refocusActiveTextEditorIfEditing, refreshActiveTextEditorTheme
 } from '../tools/text.js';
+import { clearLaserOverlay } from '../tools/laser.js';
 import {
   createDockAutoHideController,
   DEFAULT_WRITING_INACTIVITY_MS,
@@ -248,6 +258,7 @@ export function mountToolbar() {
     )
   });
   _setupDockButtons();
+  _setupUtilityModeButtons();
   _setupHoverPreview();
   _setupMainMenuDrag();
   _setupWritingToolsDrag();
@@ -272,6 +283,7 @@ export function mountToolbar() {
     }
     if (changed.includes('theme') || changed.includes('theme.effective')) {
       applyPageColorsToUI();
+      _syncToolColorDots();
       refreshActiveTextEditorTheme();
     }
     if (changed.includes('autoHideDock') || changed.includes('palmRejection')) {
@@ -300,6 +312,12 @@ export function mountToolbar() {
     if (changed.includes('showMargins')) {
       applyPageMarginsToUI();
     }
+    if (changed.includes('patternSpacing')) {
+      applyPageSpacingToUI();
+    }
+    if (changed.includes('pageOrientation')) {
+      applyPageOrientationToUI();
+    }
   });
 
   window.addEventListener('inknote:text-selection-changed', () => {
@@ -323,17 +341,37 @@ export function mountToolbar() {
   });
 
   on('history:restore', (detail) => {
-    if (detail && ('paperColor' in detail || 'patternColor' in detail || 'showMargins' in detail)) {
+    if (detail && (
+      'paperColor' in detail ||
+      'patternColor' in detail ||
+      'showMargins' in detail ||
+      'patternSpacing' in detail ||
+      'pageOrientation' in detail
+    )) {
       const patch = {};
       if ('paperColor' in detail) patch.paperColor = detail.paperColor ?? null;
       if ('patternColor' in detail) patch.patternColor = detail.patternColor ?? null;
       if ('showMargins' in detail) patch.showMargins = detail.showMargins !== false;
+      if ('patternSpacing' in detail) patch.patternSpacing = detail.patternSpacing || 'normal';
+      if ('pageOrientation' in detail) patch.pageOrientation = detail.pageOrientation || 'portrait';
       updateToolbarSettings(patch, { silent: true });
     }
     applyBgPatternToUI();
     applyPageColorsToUI();
     applyPageMarginsToUI();
+    applyPageSpacingToUI();
+    applyPageOrientationToUI();
     refreshActiveTextEditorTheme();
+  });
+
+  window.addEventListener('inknote:notebook-opened', () => {
+    setUtilityMode(null, { silent: true });
+    applyBgPatternToUI();
+    applyPageColorsToUI();
+    applyPageMarginsToUI();
+    applyPageSpacingToUI();
+    applyPageOrientationToUI();
+    applyTextControlsToUI();
   });
 
   on('ink:color-used', ({ color, tool }) => {
@@ -545,12 +583,71 @@ const TOOL_TO_MENU = {
 function _syncPageCursorsForActiveTool() {
   const nextCursor = getDefaultCanvasCursorForTool(state.activeTool, {
     penEraserActive: !!state._penEraserActive,
-    showPenCursor: state.settings?.showPenCursor !== false
+    showPenCursor: state.settings?.showPenCursor !== false,
+    utilityMode: state.utilityMode || null
   });
   syncBodyInkCursorClass();
   state.pages.forEach(p => {
     if (p) setCanvasCursor(p, nextCursor);
   });
+}
+
+function _setupUtilityModeButtons() {
+  document.getElementById('utilityBtn-hand')?.addEventListener('click', (e) => {
+    e.stopPropagation();
+    const next = state.utilityMode === 'hand' ? null : 'hand';
+    setUtilityMode(next);
+  });
+  document.getElementById('utilityBtn-laser')?.addEventListener('click', (e) => {
+    e.stopPropagation();
+    const next = state.utilityMode === 'laser' ? null : 'laser';
+    setUtilityMode(next);
+  });
+  applyUtilityModeToUI();
+}
+
+export function applyUtilityModeToUI() {
+  const mode = state.utilityMode === 'hand' || state.utilityMode === 'laser'
+    ? state.utilityMode
+    : null;
+  const handBtn = document.getElementById('utilityBtn-hand');
+  const laserBtn = document.getElementById('utilityBtn-laser');
+  if (handBtn) {
+    handBtn.classList.toggle('active', mode === 'hand');
+    handBtn.setAttribute('aria-pressed', mode === 'hand' ? 'true' : 'false');
+  }
+  if (laserBtn) {
+    laserBtn.classList.toggle('active', mode === 'laser');
+    laserBtn.setAttribute('aria-pressed', mode === 'laser' ? 'true' : 'false');
+  }
+  if (typeof document !== 'undefined' && document.body) {
+    document.body.classList.toggle('hand-mode', mode === 'hand');
+    document.body.classList.toggle('laser-mode', mode === 'laser');
+    if (mode !== 'hand') {
+      document.body.classList.remove('hand-mode-panning');
+    }
+  }
+}
+
+export function setUtilityMode(mode, { silent = false } = {}) {
+  const next = mode === 'hand' || mode === 'laser' ? mode : null;
+  const prev = state.utilityMode || null;
+  if (prev === next && !silent) {
+    applyUtilityModeToUI();
+    return;
+  }
+  if (prev === 'laser' && next !== 'laser') {
+    clearLaserOverlay();
+  }
+  if (next && !silent) {
+    closeAllEditorMenus();
+    if (state.activeTool === 'text') clearTextBoxSelection();
+    if (state.activeTool === 'lasso') clearSelection({ dismissPinnedPaste: true });
+    setDockDrawingHidden(false, { immediate: true });
+  }
+  state.utilityMode = next;
+  applyUtilityModeToUI();
+  _syncPageCursorsForActiveTool();
 }
 
 function _syncMainMenuButtonsUI() {
@@ -1042,6 +1139,9 @@ function _setMainMenu(menu, opts = {}) {
   }
 
   const prevMenu = _mainMenu;
+  if (state.utilityMode) {
+    setUtilityMode(null, { silent: true });
+  }
   closeAllEditorMenus();
 
   _mainMenu = action.nextMainMenu;
@@ -1112,6 +1212,9 @@ export function setTool(toolName, opts = {}) {
   _previewMainMenu = null;
   _syncHoverPreviewBodyClasses();
 
+  if (state.utilityMode) {
+    setUtilityMode(null, { silent: true });
+  }
   closeAllEditorMenus({ keep: keepMenus });
   updateToolbarSettings({ activeTool: toolName });
   clearSelection({ dismissPinnedPaste: toolName !== 'lasso' });
@@ -1161,13 +1264,34 @@ export function setTool(toolName, opts = {}) {
   document.dispatchEvent(new CustomEvent('inknote:tool-changed', { detail: { tool: toolName } }));
 }
 
+function _getReadableToolDotColor(hex, isDark) {
+  if (!isDark || typeof hex !== 'string' || !/^#[0-9a-fA-F]{6}$/.test(hex)) return hex;
+  const r = parseInt(hex.slice(1, 3), 16);
+  const g = parseInt(hex.slice(3, 5), 16);
+  const b = parseInt(hex.slice(5, 7), 16);
+  const lum = (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255;
+  return lum < 0.12 ? '#e5e7eb' : hex;
+}
+
+function _syncWidthPresetButtons(widthVal) {
+  const num = Number(widthVal);
+  document.querySelectorAll('#toolConfigPopover .width-preset-btn').forEach(btn => {
+    const preset = Number(btn.dataset.widthPreset);
+    const active = Number.isFinite(num) && preset === num;
+    btn.classList.toggle('active', active);
+    btn.setAttribute('aria-pressed', active ? 'true' : 'false');
+  });
+}
+
 function _syncToolColorDots() {
   const settings = getToolbarSettings();
+  const isDark = !!state.isDarkMode;
   WRITING_TOOLS.forEach(name => {
     const btn = document.getElementById(`btnTool-${name}`);
     if (!btn) return;
     const hex = normalizeHexColor(settings.tools?.[name]?.color, '#000000');
     btn.style.setProperty('--tool-ink-color', hex);
+    btn.style.setProperty('--tool-ink-dot-bg', _getReadableToolDotColor(hex, isDark));
   });
 }
 
@@ -1180,6 +1304,7 @@ function _syncToolConfigPopoverControls(toolName) {
   const widthLabel  = document.getElementById('strokeWidthValue');
   if (widthSlider) widthSlider.value = conf.width;
   if (widthLabel)  widthLabel.innerText = conf.width;
+  _syncWidthPresetButtons(conf.width);
 
   const opacityVal = conf.opacity != null ? conf.opacity : 1.0;
   const opacityPct = Math.round(opacityVal * 100);
@@ -1520,6 +1645,7 @@ export function updateStrokeWidth(val) {
   _activateToolFromConfigPopover();
   const label = document.getElementById('strokeWidthValue');
   if (label) label.innerText = width;
+  _syncWidthPresetButtons(width);
 }
 
 export function updateOpacity(val) {
@@ -1792,12 +1918,31 @@ export function updateEraserMode(mode) {
 // POPOVER CONFIGURAZIONE STRUMENTO (#toolConfigPopover)
 // ============================================================
 
-function _positionAnchoredPopover(popover, trigger, fallbackWidth, fallbackHeight) {
+function _positionAnchoredPopover(popover, trigger, fallbackWidth, fallbackHeight, { belowSecondary = false } = {}) {
   if (!popover || !trigger) return;
   const r = trigger.getBoundingClientRect();
   if (!r || (r.width === 0 && r.height === 0)) return;
+  let anchorRect = r;
+  if (belowSecondary) {
+    const sec = document.getElementById('secondaryToolbar');
+    const secHidden = document.body.classList.contains('dock-auto-hidden') ||
+      document.body.classList.contains('secondary-toolbar-collapsed');
+    if (sec && !secHidden) {
+      const sr = sec.getBoundingClientRect();
+      if (sr.height > 0 && sr.bottom > r.bottom) {
+        anchorRect = {
+          left: r.left,
+          right: r.right,
+          top: r.top,
+          bottom: sr.bottom,
+          width: r.width,
+          height: sr.bottom - r.top
+        };
+      }
+    }
+  }
   const pos = computeFloatingMenuPosition({
-    triggerRect: r,
+    triggerRect: anchorRect,
     menuWidth: popover.offsetWidth || fallbackWidth,
     menuHeight: popover.offsetHeight || fallbackHeight,
     viewportRect: getVisualViewportRect(),
@@ -1817,6 +1962,22 @@ function _setupToolConfigPopover() {
     ?.addEventListener('click', (e) => {
       e.stopPropagation();
       hideToolConfigPopover();
+    });
+
+  popover.querySelectorAll('.width-preset-btn').forEach(btn => {
+    btn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const val = parseInt(btn.dataset.widthPreset || '', 10);
+      if (!Number.isFinite(val)) return;
+      const slider = document.getElementById('strokeWidthSlider');
+      if (slider) slider.value = String(val);
+      updateStrokeWidth(val);
+    });
+  });
+
+  document.getElementById('toolConfigAdvancedDetails')
+    ?.addEventListener('toggle', () => {
+      _repositionToolConfigPopover();
     });
 
   const bindHoverSafeSelect = (selectEl) => {
@@ -1883,7 +2044,7 @@ export function showToolConfigPopover(toolName, triggerEl = null, { preview = fa
   });
   _syncToolButtonsPreviewUI();
 
-  _positionAnchoredPopover(popover, trigger, 248, isEraser ? 210 : 356);
+  _positionAnchoredPopover(popover, trigger, 252, isEraser ? 210 : 290);
 }
 
 export function hideToolConfigPopover() {
@@ -1914,7 +2075,7 @@ function _repositionToolConfigPopover() {
   if (!isToolConfigPopoverOpen() || !_toolConfigOpenFor) return;
   const popover = document.getElementById('toolConfigPopover');
   const trigger = document.getElementById(`btnTool-${_toolConfigOpenFor}`);
-  _positionAnchoredPopover(popover, trigger, 248, _toolConfigOpenFor === 'eraser' ? 210 : 356);
+  _positionAnchoredPopover(popover, trigger, 252, _toolConfigOpenFor === 'eraser' ? 210 : 290);
 }
 
 // ============================================================
@@ -1951,7 +2112,7 @@ export function showShapesPopover({ preview = false } = {}) {
   applySnapTogglesToUI();
   popover.classList.remove('hidden');
   _syncMainMenuButtonsUI();
-  _positionAnchoredPopover(popover, trigger, 276, 235);
+  _positionAnchoredPopover(popover, trigger, 276, 235, { belowSecondary: true });
 }
 
 export function hideShapesPopover() {
@@ -1992,7 +2153,7 @@ function _repositionShapesPopover() {
   if (!isShapesPopoverOpen()) return;
   const popover = document.getElementById('shapesPopover');
   const trigger = document.getElementById('menuBtn-shapes');
-  _positionAnchoredPopover(popover, trigger, 276, 235);
+  _positionAnchoredPopover(popover, trigger, 276, 235, { belowSecondary: true });
 }
 
 // ============================================================
@@ -2014,8 +2175,55 @@ function _setupPagePopover() {
       e.stopPropagation();
       changeBackgroundPattern(btn.dataset.pattern);
       _setActivePatternButton(btn.dataset.pattern);
-      hidePagePopover();
     });
+  });
+
+  document.querySelectorAll('.page-spacing-btn').forEach(btn => {
+    btn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const spacing = btn.dataset.spacing || 'normal';
+      changePatternSpacing(spacing);
+      applyPageSpacingToUI();
+    });
+  });
+
+  document.querySelectorAll('.page-orientation-btn').forEach(btn => {
+    btn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const orientation = btn.dataset.orientation || 'portrait';
+      changePageOrientation(orientation);
+      applyPageOrientationToUI();
+    });
+  });
+
+  document.getElementById('pageActionInsertBeforeBtn')?.addEventListener('click', (e) => {
+    e.stopPropagation();
+    insertPageAt(state.activePageIndex);
+    hidePagePopover();
+  });
+
+  document.getElementById('pageActionInsertAfterBtn')?.addEventListener('click', (e) => {
+    e.stopPropagation();
+    insertPageAt(state.activePageIndex + 1);
+    hidePagePopover();
+  });
+
+  document.getElementById('pageActionDuplicateBtn')?.addEventListener('click', (e) => {
+    e.stopPropagation();
+    duplicatePage(state.activePageIndex);
+    hidePagePopover();
+  });
+
+  document.getElementById('pageActionClearBtn')?.addEventListener('click', (e) => {
+    e.stopPropagation();
+    hidePagePopover();
+    clearCurrentPage();
+  });
+
+  document.getElementById('pageActionApplyAllBtn')?.addEventListener('click', (e) => {
+    e.stopPropagation();
+    applyPageStyleToAll();
+    hidePagePopover();
   });
 
   const paperColorInput = document.getElementById('pagePaperColorInput');
@@ -2122,9 +2330,11 @@ export function showPagePopover({ preview = false } = {}) {
   _setActivePatternButton(state.bgPattern);
   applyPageColorsToUI();
   applyPageMarginsToUI();
+  applyPageSpacingToUI();
+  applyPageOrientationToUI();
   popover.classList.remove('hidden');
   _syncMainMenuButtonsUI();
-  _positionAnchoredPopover(popover, trigger, 260, 315);
+  _positionAnchoredPopover(popover, trigger, 312, 480, { belowSecondary: true });
 }
 
 export function hidePagePopover() {
@@ -2165,7 +2375,7 @@ function _repositionPagePopover() {
   if (!isPagePopoverOpen()) return;
   const popover = document.getElementById('pagePopover');
   const trigger = document.getElementById('menuBtn-page');
-  _positionAnchoredPopover(popover, trigger, 260, 315);
+  _positionAnchoredPopover(popover, trigger, 312, 480, { belowSecondary: true });
 }
 
 function _setActivePatternButton(pattern) {
@@ -2174,8 +2384,30 @@ function _setActivePatternButton(pattern) {
   });
 }
 
+export function applyPageSpacingToUI() {
+  const spacing = state.patternSpacing === 'tight' || state.patternSpacing === 'wide'
+    ? state.patternSpacing
+    : 'normal';
+  document.querySelectorAll('.page-spacing-btn').forEach(btn => {
+    const active = btn.dataset.spacing === spacing;
+    btn.classList.toggle('active', active);
+    btn.setAttribute('aria-pressed', active ? 'true' : 'false');
+  });
+}
+
+export function applyPageOrientationToUI() {
+  const orient = state.pageOrientation === 'landscape' ? 'landscape' : 'portrait';
+  document.querySelectorAll('.page-orientation-btn').forEach(btn => {
+    const active = btn.dataset.orientation === orient;
+    btn.classList.toggle('active', active);
+    btn.setAttribute('aria-pressed', active ? 'true' : 'false');
+  });
+}
+
 export function applyBgPatternToUI() {
   _setActivePatternButton(state.bgPattern);
+  applyPageSpacingToUI();
+  applyPageOrientationToUI();
 }
 
 // ============================================================
@@ -2393,10 +2625,60 @@ function _setupTextDockControls() {
     applyTextStylePatch({ italic: !cur.italic });
   });
 
+  document.getElementById('textUnderlineBtn')?.addEventListener('click', () => {
+    const cur = getActiveTextStyle();
+    applyTextStylePatch({ underline: !cur.underline });
+  });
+
+  document.getElementById('textStrikeBtn')?.addEventListener('click', () => {
+    const cur = getActiveTextStyle();
+    applyTextStylePatch({ strikethrough: !cur.strikethrough });
+  });
+
+  let _lastHighlightColor = '#fef08a';
+  document.getElementById('textHighlightBtn')?.addEventListener('click', () => {
+    const cur = getActiveTextStyle();
+    if (cur.highlightColor) {
+      _lastHighlightColor = cur.highlightColor;
+      applyTextStylePatch({ highlightColor: null });
+    } else {
+      const picker = document.getElementById('textHighlightColorPicker');
+      const nextColor = (picker && /^#[0-9a-fA-F]{6}$/.test(picker.value))
+        ? picker.value.toLowerCase()
+        : _lastHighlightColor;
+      _lastHighlightColor = nextColor;
+      applyTextStylePatch({ highlightColor: nextColor });
+    }
+  });
+
+  document.getElementById('textHighlightColorPicker')?.addEventListener('input', (e) => {
+    const val = (e.target.value || '').toLowerCase();
+    if (/^#[0-9a-f]{6}$/.test(val)) {
+      _lastHighlightColor = val;
+      applyTextStylePatch({ highlightColor: val });
+    }
+  });
+
   dock.querySelectorAll('.text-align-btn').forEach(btn => {
     btn.addEventListener('click', () => {
       applyTextStylePatch({ align: btn.dataset.align });
     });
+  });
+
+  document.getElementById('textBulletListBtn')?.addEventListener('click', () => {
+    applyListPrefixToActiveText('bullet');
+    refocusActiveTextEditorIfEditing();
+  });
+
+  document.getElementById('textNumberListBtn')?.addEventListener('click', () => {
+    applyListPrefixToActiveText('number');
+    refocusActiveTextEditorIfEditing();
+  });
+
+  document.getElementById('textLineHeightSelect')?.addEventListener('change', (e) => {
+    const val = parseFloat(e.target.value);
+    if (Number.isFinite(val)) applyTextStylePatch({ lineHeight: val });
+    refocusActiveTextEditorIfEditing();
   });
 
   dock.querySelectorAll('.text-color-swatch').forEach(swatch => {
@@ -2441,8 +2723,47 @@ export function applyTextControlsToUI() {
     sizeSel.value = String(sz);
   }
 
-  document.getElementById('textBoldBtn')?.classList.toggle('active', !!style.bold);
-  document.getElementById('textItalicBtn')?.classList.toggle('active', !!style.italic);
+  const boldBtn = document.getElementById('textBoldBtn');
+  if (boldBtn) {
+    boldBtn.classList.toggle('active', !!style.bold);
+    boldBtn.setAttribute('aria-pressed', style.bold ? 'true' : 'false');
+  }
+  const italicBtn = document.getElementById('textItalicBtn');
+  if (italicBtn) {
+    italicBtn.classList.toggle('active', !!style.italic);
+    italicBtn.setAttribute('aria-pressed', style.italic ? 'true' : 'false');
+  }
+  const underlineBtn = document.getElementById('textUnderlineBtn');
+  if (underlineBtn) {
+    underlineBtn.classList.toggle('active', !!style.underline);
+    underlineBtn.setAttribute('aria-pressed', style.underline ? 'true' : 'false');
+  }
+  const strikeBtn = document.getElementById('textStrikeBtn');
+  if (strikeBtn) {
+    strikeBtn.classList.toggle('active', !!style.strikethrough);
+    strikeBtn.setAttribute('aria-pressed', style.strikethrough ? 'true' : 'false');
+  }
+
+  const hlBtn = document.getElementById('textHighlightBtn');
+  const hlBar = document.getElementById('textHighlightBar');
+  const hlDot = document.getElementById('textHighlightChipDot');
+  const hlPicker = document.getElementById('textHighlightColorPicker');
+  const activeHl = style.highlightColor || null;
+  if (hlBtn) {
+    hlBtn.classList.toggle('active', !!activeHl);
+    hlBtn.setAttribute('aria-pressed', activeHl ? 'true' : 'false');
+  }
+  if (activeHl) {
+    if (hlBar) hlBar.style.backgroundColor = activeHl;
+    if (hlDot) hlDot.style.backgroundColor = activeHl;
+    if (hlPicker) hlPicker.value = activeHl;
+  }
+
+  const lhSel = document.getElementById('textLineHeightSelect');
+  if (lhSel) {
+    const lh = Number(style.lineHeight) || 1.35;
+    lhSel.value = String(lh);
+  }
 
   document.querySelectorAll('.text-align-btn').forEach(btn => {
     btn.classList.toggle('active', btn.dataset.align === (style.align || 'left'));
@@ -2460,7 +2781,12 @@ export function applyTextControlsToUI() {
   });
 
   const customColor = document.getElementById('textCustomColorPicker');
-  if (customColor) customColor.value = style.color || '#000000';
+  const activeColor = style.color || '#000000';
+  if (customColor) customColor.value = activeColor;
+  const customTrigger = document.getElementById('textCustomColorPickerTrigger');
+  if (customTrigger) customTrigger.style.setProperty('--custom-color-value', activeColor);
+  const customInner = document.getElementById('textCustomColorPickerInner');
+  if (customInner) customInner.style.backgroundColor = activeColor;
 
   const activeBox = getActiveTextBox();
   const hasBox = !!(activeBox && activeBox.textBox);

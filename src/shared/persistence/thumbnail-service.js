@@ -84,12 +84,14 @@ export function buildPageThumbnailKey({
   pattern = 'ruled',
   paperColor = null,
   patternColor = null,
-  showMargins = true
+  showMargins = true,
+  patternSpacing = 'normal',
+  pageOrientation = 'portrait'
 } = {}) {
   const app = resolveNotebookThumbnailAppearance(
     {
       pattern,
-      toolbarSettings: { paperColor, patternColor, showMargins }
+      toolbarSettings: { paperColor, patternColor, showMargins, patternSpacing, pageOrientation }
     },
     isDarkMode
   );
@@ -100,7 +102,9 @@ export function buildPageThumbnailKey({
     app.pattern,
     app.paperColor || '',
     app.patternColor || '',
-    app.showMargins ? '1' : '0'
+    app.showMargins ? '1' : '0',
+    app.patternSpacing,
+    app.pageOrientation
   ].join('|');
 }
 
@@ -113,7 +117,9 @@ export function buildPageThumbnailKeyForNotebook(nb, pageId, isDarkMode = false)
     pattern: app.pattern,
     paperColor: app.paperColor,
     patternColor: app.patternColor,
-    showMargins: app.showMargins
+    showMargins: app.showMargins,
+    patternSpacing: app.patternSpacing,
+    pageOrientation: app.pageOrientation
   });
 }
 

@@ -94,12 +94,18 @@ export const state = {
   // --- Tool corrente (cache, vedi features/toolbar/toolbar-settings.js) ---
   /** @type {'pen'|'pencil'|'marker'|'highlighter'|'text'|'lasso'|'eraser'} */
   activeTool: 'pen',
-  /** @type {{fontFamily:string, fontSize:number, bold:boolean, italic:boolean, align:string, color:string}} */
+  /** @type {null|'hand'|'laser'} modalità utility transitoria (non persistita) */
+  utilityMode: null,
+  /** @type {{fontFamily:string, fontSize:number, bold:boolean, italic:boolean, underline:boolean, strikethrough:boolean, highlightColor:string|null, lineHeight:number, align:string, color:string}} */
   textStyle: {
     fontFamily: 'sans',
     fontSize: 18,
     bold: false,
     italic: false,
+    underline: false,
+    strikethrough: false,
+    highlightColor: null,
+    lineHeight: 1.35,
     align: 'left',
     color: '#000000'
   },
@@ -153,8 +159,12 @@ export const state = {
   smoothing: 0.35,
   /** @type {'auto'|'hybrid'|'polynomial'} algoritmo di arrotondamento post-tratto */
   smoothingAlgorithm: 'auto',
-  /** @type {'ruled'|'grid'|'dots'|'blank'} */
+  /** @type {'ruled'|'grid'|'dots'|'blank'|'cornell'|'isometric'|'staff'} */
   bgPattern: 'ruled',
+  /** @type {'tight'|'normal'|'wide'} spaziatura righe/quadretti/punti/pattern */
+  patternSpacing: 'normal',
+  /** @type {'portrait'|'landscape'} orientamento pagina */
+  pageOrientation: 'portrait',
   /**
    * Colore custom del foglio.
    * - null = usa il default del tema (bianco in light, slate-800 in dark)

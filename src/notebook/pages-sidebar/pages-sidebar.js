@@ -159,12 +159,14 @@ export function mountPagesSidebar() {
     }
   });
 
-  // Colori foglio/pattern/margini o reset toolbar → ridisegna le thumbnail
+  // Colori foglio/pattern/margini/spaziatura/orientamento o reset toolbar → ridisegna le thumbnail
   onToolbarSettingsChanged(({ changed }) => {
     const appearanceChanged =
       changed.includes('paperColor') ||
       changed.includes('patternColor') ||
       changed.includes('showMargins') ||
+      changed.includes('patternSpacing') ||
+      changed.includes('pageOrientation') ||
       changed.includes('reset');
     if (appearanceChanged) {
       const nbId = getCurrentNotebook()?.id;
@@ -778,6 +780,15 @@ function _buildPageThumbSpec(pageData, canvas) {
   const paperColor = state.paperColor || null;
   const patternColor = state.patternColor || null;
   const showMargins = state.showMargins !== false;
+  const patternSpacing = state.patternSpacing || 'normal';
+  const pageOrientation = state.pageOrientation === 'landscape' ? 'landscape' : 'portrait';
+  const thumbW = pageOrientation === 'landscape' ? THUMB_H : THUMB_W;
+  const thumbH = pageOrientation === 'landscape' ? THUMB_W : THUMB_H;
+
+  if (canvas && (canvas.width !== thumbW || canvas.height !== thumbH)) {
+    canvas.width = thumbW;
+    canvas.height = thumbH;
+  }
 
   const key = buildPageThumbnailKey({
     notebookId,
@@ -786,7 +797,9 @@ function _buildPageThumbSpec(pageData, canvas) {
     pattern,
     paperColor,
     patternColor,
-    showMargins
+    showMargins,
+    patternSpacing,
+    pageOrientation
   });
 
   return {
@@ -797,13 +810,13 @@ function _buildPageThumbSpec(pageData, canvas) {
     nb: {
       id: notebookId,
       pattern,
-      toolbarSettings: { paperColor, patternColor, showMargins }
+      toolbarSettings: { paperColor, patternColor, showMargins, patternSpacing, pageOrientation }
     },
     pageData,
     isDarkMode,
     canvas,
-    width: THUMB_W,
-    height: THUMB_H
+    width: thumbW,
+    height: thumbH
   };
 }
 

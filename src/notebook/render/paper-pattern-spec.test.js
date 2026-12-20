@@ -93,3 +93,44 @@ test('default dark paper palette uses Grafite neutra dark paper with balanced li
   assert.equal(resolvedCustom.dotColor, '#abcdef');
   assert.equal(resolvedCustom.marginColor, '#7A424C');
 });
+
+test('cornell, isometric and staff templates generate expected geometry within page bounds', () => {
+  const cornell = buildPaperPatternPrimitives('cornell', 794, 1123, { showMargins: true });
+  assert.equal(cornell.kind, 'cornell');
+  assert.ok(cornell.lines.length > 5);
+  assert.equal(cornell.accentLines.length, 3);
+  cornell.accentLines.forEach((l) => {
+    assert.ok(l.x1 >= 0 && l.x2 <= 794 && l.y1 >= 0 && l.y2 <= 1123);
+  });
+
+  const iso = buildPaperPatternPrimitives('isometric', 794, 1123, { showMargins: false });
+  assert.equal(iso.kind, 'isometric');
+  assert.ok(iso.lines.length > 10);
+  iso.lines.forEach((l) => {
+    assert.ok(l.x1 >= -0.01 && l.x1 <= 794.01 && l.x2 >= -0.01 && l.x2 <= 794.01);
+    assert.ok(l.y1 >= -0.01 && l.y1 <= 1123.01 && l.y2 >= -0.01 && l.y2 <= 1123.01);
+  });
+
+  const staff = buildPaperPatternPrimitives('staff', 794, 1123, { showMargins: false });
+  assert.equal(staff.kind, 'staff');
+  assert.ok(staff.lines.length >= 10);
+  assert.equal(staff.lines.length % 5, 0);
+  assert.ok(staff.accentLines.length >= 4);
+});
+
+test('pattern spacing tight and wide scale ruled/grid/dots line density consistently', () => {
+  const tight = buildPaperPatternPrimitives('ruled', 794, 1123, { spacing: 'tight' });
+  const normal = buildPaperPatternPrimitives('ruled', 794, 1123, { spacing: 'normal' });
+  const wide = buildPaperPatternPrimitives('ruled', 794, 1123, { spacing: 'wide' });
+
+  assert.ok(tight.lines.length > normal.lines.length);
+  assert.ok(normal.lines.length > wide.lines.length);
+
+  const gridTight = buildPaperPatternPrimitives('grid', 794, 1123, { spacing: 'tight' });
+  const gridWide = buildPaperPatternPrimitives('grid', 794, 1123, { spacing: 'wide' });
+  assert.ok(gridTight.lines.length > gridWide.lines.length);
+
+  const dotsTight = buildPaperPatternPrimitives('dots', 794, 1123, { spacing: 'tight' });
+  const dotsWide = buildPaperPatternPrimitives('dots', 794, 1123, { spacing: 'wide' });
+  assert.ok(dotsTight.dots.length > dotsWide.dots.length);
+});

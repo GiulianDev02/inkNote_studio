@@ -410,8 +410,8 @@ ink-tool-dock,
 .page-wrapper {
   background-color: transparent;
   border-radius: 3px;
-  width: 794px;
-  height: 1123px;
+  width: var(--page-width, 794px);
+  height: var(--page-height, 1123px);
   position: relative;
   border: 0;
   box-shadow: 0 0 0 1px var(--ink-border), var(--ink-elevation-paper);
@@ -423,8 +423,31 @@ body.dark .page-wrapper {
   box-shadow: 0 0 0 1px var(--ink-border), var(--ink-elevation-paper);
 }
 
+.laser-overlay-canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  z-index: 8;
+}
+
 body.ink-cursor-active .page-wrapper {
   cursor: none !important;
+}
+
+body.hand-mode .page-wrapper {
+  cursor: grab !important;
+}
+
+body.hand-mode-panning,
+body.hand-mode-panning .page-wrapper,
+body.hand-mode-panning #viewport {
+  cursor: grabbing !important;
+}
+
+body.laser-mode .page-wrapper {
+  cursor: crosshair !important;
 }
 
 .prediction-canvas {
@@ -717,18 +740,18 @@ body[data-undo-redo-size="large"] {
   gap: 2px;
   padding: var(--undo-redo-pad, 4px);
   border-radius: var(--undo-redo-radius, 12px);
-  background: rgba(255, 255, 255, 0.97);
+  background: color-mix(in srgb, var(--ink-bg-surface) 95%, transparent);
   color: var(--ink-text-primary);
-  border: 1px solid var(--ink-border-strong);
+  border: 1px solid var(--ink-border);
   box-shadow: var(--ink-elevation-float);
-  -webkit-backdrop-filter: blur(8px);
-  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(12px);
+  backdrop-filter: blur(12px);
   cursor: grab;
   transition: border-color 0.15s ease, transform 0.12s ease, background-color 0.15s ease;
 }
 
 body.dark .hud-undo-redo {
-  background: color-mix(in srgb, var(--ink-bg-elevated) 96%, transparent);
+  background: color-mix(in srgb, var(--ink-bg-elevated) 95%, transparent);
   color: var(--ink-text-primary);
   border-color: var(--ink-border-strong);
   box-shadow: var(--ink-elevation-float);
@@ -815,17 +838,19 @@ body.dark #undoRedoContainer.undo-redo-dragging {
 
 .hud-zoom-bar {
   gap: 2px;
-  padding: 3px;
-  border-radius: 10px;
-  background: rgba(255, 255, 255, 0.96);
+  padding: 4px;
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--ink-bg-surface) 95%, transparent);
   color: var(--ink-text-secondary);
   border: 1px solid var(--ink-border);
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.04);
+  box-shadow: var(--ink-elevation-float);
+  -webkit-backdrop-filter: blur(12px);
+  backdrop-filter: blur(12px);
   touch-action: manipulation;
 }
 
 body.dark .hud-zoom-bar {
-  background: color-mix(in srgb, var(--ink-bg-elevated) 96%, transparent);
+  background: color-mix(in srgb, var(--ink-bg-elevated) 95%, transparent);
   color: var(--ink-text-secondary);
   border-color: var(--ink-border-strong);
   box-shadow: var(--ink-elevation-float);

@@ -22,8 +22,11 @@ export function isInkCursorTool(tool) {
 }
 
 export function getDefaultCanvasCursorForTool(tool, {
-  penEraserActive = false
+  penEraserActive = false,
+  utilityMode = null
 } = {}) {
+  if (utilityMode === 'hand') return 'grab';
+  if (utilityMode === 'laser') return 'crosshair';
   if (penEraserActive) return 'none';
   if (tool === 'text') return 'text';
   if (isInkCursorTool(tool) || tool === 'eraser') return 'none';

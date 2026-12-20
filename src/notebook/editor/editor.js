@@ -28,7 +28,8 @@ import {
   createNewPageDOM,
   updateActivePageFromViewport, installViewportResizeObserver,
   centerViewport, cancelPendingPageTimers,
-  getViewportDockClearance
+  getViewportDockClearance,
+  syncPageOrientationDOM
 } from './pages.js';
 import { invalidateStrokeRect } from '../tools/pointer-utils.js';
 import { viewportCompositor } from './viewport-compositor.js';
@@ -422,6 +423,8 @@ export async function openNotebook(id) {
     const docTitleEl = document.getElementById('docTitle');
     if (docTitleEl) docTitleEl.value = nb.title;
     state.bgPattern = nb.pattern || 'ruled';
+    state.utilityMode = null;
+    syncPageOrientationDOM(state.pageOrientation);
     applyToolbarControlsToUI();
 
     viewportCompositor.reset();

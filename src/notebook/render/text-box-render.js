@@ -22,8 +22,15 @@ export const TEXT_FONTS = {
 };
 
 export const TEXT_LINE_HEIGHT_MULT = 1.35;
+export const TEXT_LINE_HEIGHT_PRESETS = Object.freeze([1.2, 1.35, 1.45, 1.75]);
 export const TEXT_PAD_X = 6;
 export const TEXT_PAD_Y = 4;
+
+export function normalizeTextLineHeight(value) {
+  const n = Number(value);
+  if (!Number.isFinite(n) || n < 1.0 || n > 3.0) return TEXT_LINE_HEIGHT_MULT;
+  return Math.round(n * 100) / 100;
+}
 
 export function buildTextCanvasFont(tb) {
   const family = TEXT_FONTS[tb?.fontFamily] || TEXT_FONTS.sans;
@@ -40,8 +47,9 @@ export function layoutTextBox(ctx, tb) {
   const fontFamily = tb.fontFamily || 'sans';
   const bold = !!tb.bold;
   const italic = !!tb.italic;
+  const lineHeightMult = normalizeTextLineHeight(tb.lineHeight);
 
-  const key = `${text}|${width}|${fontFamily}|${fontSize}|${bold ? 1 : 0}|${italic ? 1 : 0}`;
+  const key = `${text}|${width}|${fontFamily}|${fontSize}|${bold ? 1 : 0}|${italic ? 1 : 0}|${lineHeightMult}`;
   if (tb._layoutCache && tb._layoutCache.key === key) {
     return tb._layoutCache;
   }
@@ -97,11 +105,11 @@ export function layoutTextBox(ctx, tb) {
   ctx.restore();
 
   if (lines.length === 0) lines.push('');
-  const lineHeight = fontSize * TEXT_LINE_HEIGHT_MULT;
+  const lineHeight = fontSize * lineHeightMult;
   const height = Math.ceil(Math.max(lineHeight + TEXT_PAD_Y * 2, lines.length * lineHeight + TEXT_PAD_Y * 2));
   tb.height = height;
 
-  const result = { key, lines, lineHeight, height };
+  const result = { key, lines, lineHeight, lineHeightMult, height };
   Object.defineProperty(tb, '_layoutCache', {
     value: result,
     enumerable: false,
@@ -120,12 +128,18 @@ export function drawTextBoxOnCanvas(ctx, tb, forceTargetDark = state.isDarkMode)
   const width = Math.max(80, tb.width || 240);
   const boxH = tb.height || height;
   const angle = typeof tb.angle === 'number' && Number.isFinite(tb.angle) ? tb.angle : 0;
+  const hasUnderline = !!tb.underline;
+  const hasStrike = !!tb.strikethrough;
+  const highlightColor = (typeof tb.highlightColor === 'string' && tb.highlightColor.trim())
+    ? tb.highlightColor.trim()
+    : null;
 
   let drawX = tb.x + TEXT_PAD_X;
   if (align === 'center') drawX = tb.x + width / 2;
   else if (align === 'right') drawX = tb.x + width - TEXT_PAD_X;
 
   const topOffset = (lineHeight - fontSize) * 0.5;
+  const textColor = getEffectiveColor(tb.color || '#000000', forceTargetDark);
 
   ctx.save();
   if (angle !== 0) {
@@ -136,13 +150,58 @@ export function drawTextBoxOnCanvas(ctx, tb, forceTargetDark = state.isDarkMode)
     ctx.translate(-cx, -cy);
   }
   ctx.font = buildTextCanvasFont(tb);
-  ctx.fillStyle = getEffectiveColor(tb.color || '#000000', forceTargetDark);
   ctx.textBaseline = 'top';
   ctx.textAlign = align;
 
+  const needsLineMetrics = !!(highlightColor || hasUnderline || hasStrike);
+  const decoStrokeW = Math.max(1, fontSize * 0.068);
+
+  if (highlightColor) {
+    ctx.save();
+    ctx.fillStyle = highlightColor;
+    ctx.globalAlpha = forceTargetDark ? 0.42 : 0.72;
+    for (let i = 0; i < lines.length; i++) {
+      const line = lines[i];
+      if (line === '') continue;
+      const lineW = ctx.measureText(line).width;
+      let lx = drawX;
+      if (align === 'center') lx = drawX - lineW * 0.5;
+      else if (align === 'right') lx = drawX - lineW;
+      const yTop = tb.y + TEXT_PAD_Y + topOffset + i * lineHeight;
+      ctx.fillRect(lx - 2, yTop - 1, lineW + 4, fontSize * 1.08);
+    }
+    ctx.restore();
+  }
+
+  ctx.fillStyle = textColor;
   for (let i = 0; i < lines.length; i++) {
-    if (lines[i] === '') continue;
-    ctx.fillText(lines[i], drawX, tb.y + TEXT_PAD_Y + topOffset + i * lineHeight);
+    const line = lines[i];
+    if (line === '') continue;
+    const yTop = tb.y + TEXT_PAD_Y + topOffset + i * lineHeight;
+    ctx.fillText(line, drawX, yTop);
+
+    if (needsLineMetrics && (hasUnderline || hasStrike)) {
+      const lineW = ctx.measureText(line).width;
+      let lx = drawX;
+      if (align === 'center') lx = drawX - lineW * 0.5;
+      else if (align === 'right') lx = drawX - lineW;
+      ctx.save();
+      ctx.strokeStyle = textColor;
+      ctx.lineWidth = decoStrokeW;
+      ctx.beginPath();
+      if (hasUnderline) {
+        const uy = yTop + fontSize * 0.96;
+        ctx.moveTo(lx, uy);
+        ctx.lineTo(lx + lineW, uy);
+      }
+      if (hasStrike) {
+        const sy = yTop + fontSize * 0.50;
+        ctx.moveTo(lx, sy);
+        ctx.lineTo(lx + lineW, sy);
+      }
+      ctx.stroke();
+      ctx.restore();
+    }
   }
   ctx.restore();
 }
