@@ -1290,6 +1290,7 @@ class ViewportCompositor {
           enableZoomOutPostSmoothing: renderContext.inkPipeline.enableZoomOutPostSmoothing !== false,
           enableDiagonalWobbleFilter: renderContext.inkPipeline.enableDiagonalWobbleFilter !== false,
           useQuadCircleFill: Boolean(renderContext.inkPipeline.useQuadCircleFill),
+          enableDynamicEntryTaper: Boolean(renderContext.inkPipeline.enableDynamicEntryTaper),
           ...(pendingStrokes.length >= 6 ? { fastTransient: true } : {})
         };
         for (let p = 0; p < pendingStrokes.length; p++) {
@@ -1651,7 +1652,8 @@ class ViewportCompositor {
         skipPostSmooth: true,
         enableZoomOutPostSmoothing: renderContext.inkPipeline.enableZoomOutPostSmoothing !== false,
         enableDiagonalWobbleFilter: renderContext.inkPipeline.enableDiagonalWobbleFilter !== false,
-        useQuadCircleFill: Boolean(renderContext.inkPipeline.useQuadCircleFill)
+        useQuadCircleFill: Boolean(renderContext.inkPipeline.useQuadCircleFill),
+        enableDynamicEntryTaper: Boolean(renderContext.inkPipeline.enableDynamicEntryTaper)
       };
       for (let p = 0; p < pendingStrokes.length; p++) {
         const ps = pendingStrokes[p];

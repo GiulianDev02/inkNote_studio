@@ -68,6 +68,30 @@ describe('dynamic exit taper on fountain pen strokes', () => {
     ];
     const featherTipTaper = computeDynamicExitTaper(featherPts, 4, 'pen', true);
     assert.ok(featherTipTaper >= 0.72, `feather grazing tip should keep legible width (got ${featherTipTaper})`);
+
+    // Optional dynamic entry taper (enabled explicitly) widens slow firm starts and sharpens fast flick entries
+    const slowEntryPts = [
+      { x: 0, y: 0, pressure: 0.62, speed: 0.8, pointerType: 'pen' },
+      { x: 2, y: 0, pressure: 0.62, speed: 0.9, pointerType: 'pen' },
+      { x: 4, y: 0, pressure: 0.62, speed: 1.0, pointerType: 'pen' },
+      { x: 7, y: 0, pressure: 0.62, speed: 1.1, pointerType: 'pen' },
+      { x: 10, y: 0, pressure: 0.62, speed: 1.2, pointerType: 'pen' }
+    ];
+    const fastEntryPts = [
+      { x: 0, y: 0, pressure: 0.08, speed: 10.5, pointerType: 'pen' },
+      { x: 16, y: 0, pressure: 0.25, speed: 9.8, pointerType: 'pen' },
+      { x: 32, y: 0, pressure: 0.58, speed: 7.5, pointerType: 'pen' },
+      { x: 46, y: 0, pressure: 0.65, speed: 5.2, pointerType: 'pen' },
+      { x: 58, y: 0, pressure: 0.65, speed: 4.0, pointerType: 'pen' }
+    ];
+    assert.equal(computeDynamicExitTaper(fastEntryPts, 0, 'pen', true, null, 1.0, false), 0.86);
+    assert.equal(computeDynamicExitTaper(fastEntryPts, 1, 'pen', true, null, 1.0, false), 0.94);
+    const slowEntry0 = computeDynamicExitTaper(slowEntryPts, 0, 'pen', true, null, 1.0, true);
+    const fastEntry0 = computeDynamicExitTaper(fastEntryPts, 0, 'pen', true, null, 1.0, true);
+    const fastEntry1 = computeDynamicExitTaper(fastEntryPts, 1, 'pen', true, null, 1.0, true);
+    assert.ok(slowEntry0 > 0.88, `slow firm entry should be fuller than static 0.86 (got ${slowEntry0})`);
+    assert.ok(fastEntry0 < 0.60, `fast flick entry should taper sharper than static 0.86 (got ${fastEntry0})`);
+    assert.ok(fastEntry1 > fastEntry0 && fastEntry1 < 0.86);
   });
 
   it('produces narrower final rendered widths on fast flick strokes than firm stops', () => {

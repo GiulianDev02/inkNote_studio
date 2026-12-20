@@ -1,5 +1,15 @@
 # InkNote Studio — Changelog
 
+## v0.8.26 — 2026-12-20
+- **Impostazioni «Input & Penna» più chiare e ordinate**: riorganizzate tutte le opzioni in blocchi ben distinti (gesti e scorrimento, filtri live permanenti nell'ordine reale di esecuzione, filtri post-scrittura permanenti, visualizzazione temporanea mentre usi la penna e visualizzazione grafica del tratto) con indicazioni esplicite su quali opzioni si applicano solo ai nuovi tratti, ai tratti precedenti o anche a quelli già disegnati.
+
+## v0.8.25 — 2026-12-20
+- **Attacco dinamico opzionale della penna**: aggiunta in Impostazioni → Input & Penna (sezione «Solo visualizzazione grafica») una nuova spunta, disattivata di default, per adattare lo spessore iniziale della penna in base alla velocità e alla salita di pressione: attacco più pieno nei tratti lenti e più affusolato nei tratti rapidi, senza modificare i punti salvati.
+
+## v0.8.24 — 2026-12-20
+- **Rifinitura più precisa delle estremità dei tratti**: resa più sicura la pulizia dei bordi all'inizio e alla fine del tratto dopo il taglio di eventuali micro-nodi sulla punta finale, evitando sovrapposizioni sui tratti molto corti o molto curvi.
+- **Misurazione oggettiva della qualità di scrittura**: introdotto uno strumento interno di verifica su tracce di riferimento (linee veloci, diagonali, corsivo stretto, spigoli vivi e tratti rapidi) per confrontare con dati reali eventuali future regolazioni della fluidità.
+
 ## v0.8.23 — 2026-12-20
 - **Matita più scura e leggibile al 100%**: aumentata la pienezza della grafite quando l'opacità della matita è al massimo, mantenendo invariata la grana naturale della carta, la risposta alla pressione e l'effetto sfumatura con la penna inclinata.
 - **Menu matita più pulito**: rimossa la spunta superflua «Scurisci al ripasso» sulla matita (con il nuovo motore i ripassi si scuriscono già in modo naturale come vera grafite); resta disponibile e opzionale sull'evidenziatore.

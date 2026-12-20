@@ -1020,6 +1020,9 @@ function _assembleClosedOutline(
     const sideMargin = 10;
     const capApexOffset = Math.floor(capVerts * 0.5);
 
+    let postEndCapRightStart = rightStart;
+    let safeLeftEnd = endCapStart;
+
     // 1) Finestra strettamente locale attorno a endCap (left tail + endCap + right head)
     const endLeftTake = Math.min(sideMargin, Math.max(0, res.leftLen - 2));
     const endRightTake = Math.min(sideMargin, Math.max(0, res.rightLen - 2));
@@ -1059,13 +1062,16 @@ function _assembleClosedOutline(
         }
         outIdx -= delta;
         startCapStart -= delta;
+        // Delimita la finestra di startCap rigorosamente fuori dalla porzione endCap già rifinita
+        postEndCapRightStart = wEnd - delta;
+        safeLeftEnd = Math.min(res.leftLen, wStart);
       }
     }
 
     // 2) Finestra strettamente locale attorno a startCap (right tail + startCap + left head)
-    const remainingRight = Math.max(0, startCapStart - (rightStart - (wCount ? 0 : 0)));
+    const remainingRight = Math.max(0, startCapStart - postEndCapRightStart);
     const startRightTake = Math.min(sideMargin, Math.max(0, res.rightLen - 2), Math.max(0, remainingRight - 2));
-    const startLeftTake = Math.min(sideMargin, Math.max(0, res.leftLen - 2), Math.max(0, endCapStart - 2));
+    const startLeftTake = Math.min(sideMargin, Math.max(0, res.leftLen - 2), Math.max(0, safeLeftEnd - 2));
     const tailTake = startRightTake + capVerts;
     const totalWrap = tailTake + startLeftTake;
     if (totalWrap >= capVerts + 4 && totalWrap <= _capWinX.length && (outIdx - tailTake) > (startLeftTake + capVerts)) {

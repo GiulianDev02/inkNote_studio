@@ -202,129 +202,116 @@
 
       <!-- TAB 2: INPUT & PENNA -->
       <div class="space-y-4 text-xs hidden" data-settings-panel="input" role="tabpanel">
-        <div class="rounded-xl border border-slate-200 dark:border-slate-700/80 bg-slate-50/70 dark:bg-slate-800/40 p-3">
-          <label class="flex items-start gap-2.5 cursor-pointer">
-            <input type="checkbox" id="palmRejectionCheck"
-                   class="mt-0.5 shrink-0">
-            <span>
-              <span class="block font-semibold text-slate-800 dark:text-slate-200">Scrittura con il dito</span>
-              <span class="block text-[10px] text-slate-500 dark:text-slate-400 mt-0.5 leading-relaxed">
-                Attivo: 1 dito scrive, 2 dita muovono e zoomano.<br>
-                Disattivo: 1 dito scorre e naviga (solo penna per scrivere).
-              </span>
-            </span>
-          </label>
-        </div>
-
-        <div id="palmRejectionOptionsCard" class="rounded-xl border border-slate-200 dark:border-slate-700/80 bg-slate-50/70 dark:bg-slate-800/40 p-3 space-y-2 transition-opacity">
-          <div>
-            <span class="block font-semibold text-slate-800 dark:text-slate-200">Protezione palmo &amp; nocche automatica</span>
-            <span class="block text-[10px] text-slate-500 dark:text-slate-400 mt-0.5 leading-relaxed">
-              Blocca i tocchi mentre usi lo stilo, distingue palmo e nocche dai polpastrelli aumentando la sensibilità nella tua zona di appoggio e sblocca subito lo scorrimento fuori dall'area della mano.
-            </span>
-          </div>
-
-          <p id="palmRejectionStatusHint" class="text-[10px] text-slate-500 dark:text-slate-400 leading-relaxed"></p>
-
-          <div id="windowsTouchTipBox" class="hidden rounded-lg border border-amber-200/80 dark:border-amber-700/50 bg-amber-50/70 dark:bg-amber-950/30 px-2.5 py-2 text-[10px] text-amber-900 dark:text-amber-200 leading-relaxed">
-            <span class="font-semibold">Suggerimento Windows / Surface:</span> i menu di sistema ai bordi (Widget/Calendario) e la vista app a 3 dita sono gestiti da Windows. Per bloccarli mentre scrivi, attiva in <em>Impostazioni Windows → Penna e Windows Ink → Impostazioni penna aggiuntive</em> l'opzione <strong>«Ignora l'input tocco quando si usa la penna»</strong> e disattiva i <em>Movimenti tocco a 3 e 4 dita</em> in <em>Tocco</em>.
-          </div>
-        </div>
-
-        <div class="rounded-xl border border-slate-200 dark:border-slate-700/80 bg-slate-50/70 dark:bg-slate-800/40 p-3">
-          <label class="flex items-start gap-2.5 cursor-pointer">
-            <input type="checkbox" id="horizontalScrollLockCheck"
-                   class="mt-0.5 shrink-0">
-            <span>
-              <span class="block font-semibold text-slate-800 dark:text-slate-200">Blocca scorrimento orizzontale</span>
-              <span class="block text-[10px] text-slate-500 dark:text-slate-400 mt-0.5 leading-relaxed">
-                Mantiene il foglio centrato orizzontalmente (anche in zoom-out).<br>
-                Quando fai zoom-in e la pagina supera lo schermo puoi comunque muoverti in orizzontale.
-              </span>
-            </span>
-          </label>
-        </div>
-
-        <div>
-          <label for="scrollSensitivitySlider" class="flex items-center justify-between font-semibold text-slate-700 dark:text-slate-300 mb-1">
-            <span>Sensibilità scroll</span>
-            <span id="scrollSensitivityValue" class="text-indigo-600 dark:text-indigo-400 tabular-nums">50</span>
-          </label>
-          <input type="range" id="scrollSensitivitySlider" min="0" max="100" value="50"
-                 class="w-full cursor-pointer" style="touch-action: pan-y;">
-          <p class="text-[10px] text-slate-500 mt-0.5">Più alto = scorrimento inerziale più lungo. 50 = valore predefinito.</p>
-        </div>
-
-        <div class="rounded-xl border border-slate-200 dark:border-slate-700/80 bg-slate-50/70 dark:bg-slate-800/40 p-3">
-          <label class="flex items-start gap-2.5 cursor-pointer">
-            <input type="checkbox" id="adaptivePressureCheck" checked
-                   class="mt-0.5 shrink-0">
-            <span>
-              <span class="block font-semibold text-slate-800 dark:text-slate-200">Auto-range pressione stilo</span>
-              <span class="block text-[10px] text-slate-500 dark:text-slate-400 mt-0.5 leading-relaxed">
-                Adatta automaticamente in tempo reale il minimo e massimo della forza rilevata dallo stilo (consigliato su iPad/Apple Pencil; disattiva per risposta fissa 1:1).
-              </span>
-            </span>
-          </label>
-        </div>
-
-        <div class="rounded-xl border border-slate-200 dark:border-slate-700/80 bg-slate-50/70 dark:bg-slate-800/40 p-3 space-y-2.5">
-          <label class="flex items-start gap-2.5 cursor-pointer">
-            <input type="checkbox" id="showPenCursorCheck" checked
-                   class="mt-0.5 shrink-0">
-            <span>
-              <span class="block font-semibold text-slate-800 dark:text-slate-200">Pallino puntatore della penna</span>
-              <span class="block text-[10px] text-slate-500 dark:text-slate-400 mt-0.5 leading-relaxed">
-                Mostra un pallino proporzionale allo spessore quando la punta è in hover sopra il foglio. Scompare automaticamente a contatto e appena alzata la penna.
-              </span>
-            </span>
-          </label>
-
-          <label class="flex items-start gap-2.5 cursor-pointer pt-2 border-t border-slate-200/80 dark:border-slate-700/60">
-            <input type="checkbox" id="screenConstantWidthCheck"
-                   class="mt-0.5 shrink-0">
-            <span>
-              <span class="block font-semibold text-slate-800 dark:text-slate-200">Spessore costante sullo schermo</span>
-              <span class="block text-[10px] text-slate-500 dark:text-slate-400 mt-0.5 leading-relaxed">
-                Mantiene identico lo spessore visivo sullo schermo a qualsiasi livello di zoom (al 100%, 120% o 400%), invece di scalarlo rispetto al foglio.
-              </span>
-            </span>
-          </label>
-
-          <label class="flex items-start gap-2.5 cursor-pointer pt-2 border-t border-slate-200/80 dark:border-slate-700/60">
-            <input type="checkbox" id="delegatedInkCheck"
-                   class="mt-0.5 shrink-0">
-            <span>
-              <span class="block font-semibold text-slate-800 dark:text-slate-200">Inchiostro delegato di sistema (bassa latenza)</span>
-              <span class="block text-[10px] text-slate-500 dark:text-slate-400 mt-0.5 leading-relaxed">
-                Usa la predizione hardware diretta del browser/OS per penna e stilografica, sostituendo automaticamente la predizione software dell'app quando supportata (con ritorno automatico sulla matita o su dispositivi non compatibili).
-              </span>
-              <span id="delegatedInkSupportHint" class="block text-[10px] text-slate-400 dark:text-slate-500 mt-0.5"></span>
-            </span>
-          </label>
-
-          <label class="flex items-start gap-2.5 cursor-pointer pt-2 border-t border-slate-200/80 dark:border-slate-700/60">
-            <input type="checkbox" id="rawPointerUpdateCheck"
-                   class="mt-0.5 shrink-0">
-            <span>
-              <span class="block font-semibold text-slate-800 dark:text-slate-200">Input grezzo immediato — pointerrawupdate (test A/B)</span>
-              <span class="block text-[10px] text-slate-500 dark:text-slate-400 mt-0.5 leading-relaxed">
-                Solo per penna, stilografica, matita ed evidenziatore con stilo: disegna i campioni appena arrivano dal driver senza attendere il refresh dello schermo (può ridurre il lag su Chromium/Surface, ma aumenta leggermente il carico CPU). Spento di default.
-              </span>
-              <span id="rawPointerUpdateSupportHint" class="block text-[10px] text-slate-400 dark:text-slate-500 mt-0.5"></span>
-            </span>
-          </label>
-        </div>
-
+        <!-- Gesti, palmo e scorrimento (fuori dalla pipeline di inchiostro) -->
         <div class="rounded-xl border border-slate-200 dark:border-slate-700/80 bg-slate-50/70 dark:bg-slate-800/40 p-3 space-y-2.5">
           <div>
-            <span class="block font-semibold text-slate-800 dark:text-slate-200">1. Filtri live e permanenti (durante la scrittura)</span>
+            <span class="block font-semibold text-slate-800 dark:text-slate-200">Gesti, palmo e scorrimento</span>
             <span class="block text-[10px] text-slate-500 dark:text-slate-400 mt-0.5 leading-relaxed">
-              Questi moduli filtrano, correggono o calibrano direttamente i punti raccolti in tempo reale mentre la punta scorre sul foglio.
+              Controllano l'interazione touch e la navigazione del foglio, indipendenti dalla pipeline di scrittura.
             </span>
           </div>
 
-          <div class="space-y-2 pt-1.5 border-t border-slate-200/80 dark:border-slate-700/60">
+          <div class="space-y-2.5 pt-2 border-t border-slate-200/80 dark:border-slate-700/60">
+            <label class="flex items-start gap-2.5 cursor-pointer">
+              <input type="checkbox" id="palmRejectionCheck"
+                     class="mt-0.5 shrink-0">
+              <span>
+                <span class="block font-semibold text-slate-800 dark:text-slate-200">Scrittura con il dito</span>
+                <span class="block text-[10px] text-slate-500 dark:text-slate-400 mt-0.5 leading-relaxed">
+                  Attivo: 1 dito scrive, 2 dita muovono e zoomano.<br>
+                  Disattivo: 1 dito scorre e naviga (solo penna per scrivere).
+                </span>
+              </span>
+            </label>
+
+            <div id="palmRejectionOptionsCard" class="rounded-lg border border-slate-200/80 dark:border-slate-700/60 bg-white/70 dark:bg-slate-900/40 p-2.5 space-y-1.5 transition-opacity">
+              <div>
+                <span class="block font-semibold text-slate-800 dark:text-slate-200">Protezione palmo &amp; nocche automatica</span>
+                <span class="block text-[10px] text-slate-500 dark:text-slate-400 mt-0.5 leading-relaxed">
+                  Blocca i tocchi mentre usi lo stilo, distingue palmo e nocche dai polpastrelli aumentando la sensibilità nella tua zona di appoggio e sblocca subito lo scorrimento fuori dall'area della mano.
+                </span>
+              </div>
+
+              <p id="palmRejectionStatusHint" class="text-[10px] text-slate-500 dark:text-slate-400 leading-relaxed"></p>
+
+              <div id="windowsTouchTipBox" class="hidden rounded-lg border border-amber-200/80 dark:border-amber-700/50 bg-amber-50/70 dark:bg-amber-950/30 px-2.5 py-2 text-[10px] text-amber-900 dark:text-amber-200 leading-relaxed">
+                <span class="font-semibold">Suggerimento Windows / Surface:</span> i menu di sistema ai bordi (Widget/Calendario) e la vista app a 3 dita sono gestiti da Windows. Per bloccarli mentre scrivi, attiva in <em>Impostazioni Windows → Penna e Windows Ink → Impostazioni penna aggiuntive</em> l'opzione <strong>«Ignora l'input tocco quando si usa la penna»</strong> e disattiva i <em>Movimenti tocco a 3 e 4 dita</em> in <em>Tocco</em>.
+              </div>
+            </div>
+
+            <label class="flex items-start gap-2.5 cursor-pointer pt-1.5 border-t border-slate-200/80 dark:border-slate-700/60">
+              <input type="checkbox" id="horizontalScrollLockCheck"
+                     class="mt-0.5 shrink-0">
+              <span>
+                <span class="block font-semibold text-slate-800 dark:text-slate-200">Blocca scorrimento orizzontale</span>
+                <span class="block text-[10px] text-slate-500 dark:text-slate-400 mt-0.5 leading-relaxed">
+                  Mantiene il foglio centrato orizzontalmente (anche in zoom-out).<br>
+                  Quando fai zoom-in e la pagina supera lo schermo puoi comunque muoverti in orizzontale.
+                </span>
+              </span>
+            </label>
+
+            <div class="pt-1.5 border-t border-slate-200/80 dark:border-slate-700/60">
+              <label for="scrollSensitivitySlider" class="flex items-center justify-between font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                <span>Sensibilità scroll</span>
+                <span id="scrollSensitivityValue" class="text-indigo-600 dark:text-indigo-400 tabular-nums">50</span>
+              </label>
+              <input type="range" id="scrollSensitivitySlider" min="0" max="100" value="50"
+                     class="w-full cursor-pointer" style="touch-action: pan-y;">
+              <p class="text-[10px] text-slate-500 mt-0.5">Più alto = scorrimento inerziale più lungo. 50 = valore predefinito.</p>
+            </div>
+          </div>
+        </div>
+
+        <!-- 1. Filtri live e permanenti -->
+        <div class="rounded-xl border border-slate-200 dark:border-slate-700/80 bg-slate-50/70 dark:bg-slate-800/40 p-3 space-y-2.5">
+          <div>
+            <span class="block font-semibold text-slate-800 dark:text-slate-200">1. Filtri live e permanenti (in ordine di esecuzione)</span>
+            <span class="block text-[10px] text-slate-500 dark:text-slate-400 mt-0.5 leading-relaxed">
+              Agiscono mentre scrivi su cattura, coordinate, pressione, inclinazione o spessore: i nuovi tratti vengono salvati già modificati.
+            </span>
+          </div>
+
+          <div class="space-y-2 pt-2 border-t border-slate-200/80 dark:border-slate-700/60">
+            <span class="block text-[10px] font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">Cattura e calibrazione iniziale</span>
+
+            <label class="flex items-start gap-2.5 cursor-pointer">
+              <input type="checkbox" id="settingPipeDecoupleZoom" checked class="mt-0.5 shrink-0">
+              <span>
+                <span class="block font-medium text-slate-800 dark:text-slate-200">Uniforma risposta allo schermo (qualsiasi zoom)</span>
+                <span class="block text-[10px] text-slate-500 dark:text-slate-400">Calibra cattura, soglie e stabilizzazione in millimetri reali sullo schermo quando lo zoom è diverso dal 100%.</span>
+              </span>
+            </label>
+
+            <label class="flex items-start gap-2.5 cursor-pointer">
+              <input type="checkbox" id="screenConstantWidthCheck" class="mt-0.5 shrink-0">
+              <span>
+                <span class="block font-medium text-slate-800 dark:text-slate-200">Spessore costante sullo schermo</span>
+                <span class="block text-[10px] text-slate-500 dark:text-slate-400">Salva sul nuovo tratto una scala di spessore legata allo zoom in cui scrivi, mantenendo identico lo spessore visivo a schermo (non cambia le coordinate).</span>
+              </span>
+            </label>
+
+            <label class="flex items-start gap-2.5 cursor-pointer">
+              <input type="checkbox" id="adaptivePressureCheck" checked class="mt-0.5 shrink-0">
+              <span>
+                <span class="block font-medium text-slate-800 dark:text-slate-200">Auto-range pressione stilo</span>
+                <span class="block text-[10px] text-slate-500 dark:text-slate-400">Adatta in tempo reale minimo e massimo della forza rilevata dallo stilo modificando la pressione salvata nei punti (consigliato su iPad/Apple Pencil; disattiva per risposta fissa 1:1).</span>
+              </span>
+            </label>
+
+            <label class="flex items-start gap-2.5 cursor-pointer">
+              <input type="checkbox" id="rawPointerUpdateCheck" class="mt-0.5 shrink-0">
+              <span>
+                <span class="block font-medium text-slate-800 dark:text-slate-200">Input grezzo immediato — pointerrawupdate (test A/B)</span>
+                <span class="block text-[10px] text-slate-500 dark:text-slate-400">Solo per penna, stilografica, matita ed evidenziatore con stilo: acquisisce e disegna i campioni appena arrivano dal driver senza attendere il refresh dello schermo (può ridurre il lag su Chromium/Surface, ma aumenta leggermente il carico CPU). Spento di default.</span>
+                <span id="rawPointerUpdateSupportHint" class="block text-[10px] text-slate-400 dark:text-slate-500 mt-0.5"></span>
+              </span>
+            </label>
+          </div>
+
+          <div class="space-y-2 pt-2 border-t border-slate-200/80 dark:border-slate-700/60">
+            <span class="block text-[10px] font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">Pre-processing</span>
+
             <label class="flex items-start gap-2.5 cursor-pointer">
               <input type="checkbox" id="settingPipeDedup" checked class="mt-0.5 shrink-0">
               <span>
@@ -340,6 +327,10 @@
                 <span class="block text-[10px] text-slate-500 dark:text-slate-400">Accorpa punti ravvicinati nel loro baricentro per ridurre il rumore.</span>
               </span>
             </label>
+          </div>
+
+          <div class="space-y-2 pt-2 border-t border-slate-200/80 dark:border-slate-700/60">
+            <span class="block text-[10px] font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">Stabilizzazione e pulizia live</span>
 
             <div class="space-y-1.5">
               <label class="flex items-start gap-2.5 cursor-pointer">
@@ -361,26 +352,10 @@
             </div>
 
             <label class="flex items-start gap-2.5 cursor-pointer">
-              <input type="checkbox" id="settingPipeFoldbackGuard" checked class="mt-0.5 shrink-0">
+              <input type="checkbox" id="settingPipeTiltSmooth" checked class="mt-0.5 shrink-0">
               <span>
-                <span class="block font-medium text-slate-800 dark:text-slate-200">Guardia anti-ripiegamento live (alta frequenza)</span>
-                <span class="block text-[10px] text-slate-500 dark:text-slate-400">Scarta i micro-rimbalzi acuti sui pannelli ad alta frequenza in modo indipendente dagli altri filtri.</span>
-              </span>
-            </label>
-
-            <label class="flex items-start gap-2.5 cursor-pointer">
-              <input type="checkbox" id="settingPipeLandingFix" checked class="mt-0.5 shrink-0">
-              <span>
-                <span class="block font-medium text-slate-800 dark:text-slate-200">Correzione atterraggio punta</span>
-                <span class="block text-[10px] text-slate-500 dark:text-slate-400">Attenua il micro-uncino al primissimo appoggio sullo schermo.</span>
-              </span>
-            </label>
-
-            <label class="flex items-start gap-2.5 cursor-pointer">
-              <input type="checkbox" id="settingPipeDecoupleZoom" checked class="mt-0.5 shrink-0">
-              <span>
-                <span class="block font-medium text-slate-800 dark:text-slate-200">Uniforma risposta allo schermo (qualsiasi zoom)</span>
-                <span class="block text-[10px] text-slate-500 dark:text-slate-400">Agisce sui filtri attivi quando lo zoom è diverso dal 100%, calibrando soglie e stabilizzazione in millimetri reali sullo schermo.</span>
+                <span class="block font-medium text-slate-800 dark:text-slate-200">Smorzamento inclinazione stilo</span>
+                <span class="block text-[10px] text-slate-500 dark:text-slate-400">Rende più graduale l'inclinazione salvata di matita e stilografica.</span>
               </span>
             </label>
 
@@ -404,18 +379,31 @@
             </div>
 
             <label class="flex items-start gap-2.5 cursor-pointer">
-              <input type="checkbox" id="settingPipeTiltSmooth" checked class="mt-0.5 shrink-0">
+              <input type="checkbox" id="settingPipeFoldbackGuard" checked class="mt-0.5 shrink-0">
               <span>
-                <span class="block font-medium text-slate-800 dark:text-slate-200">Smorzamento inclinazione stilo</span>
-                <span class="block text-[10px] text-slate-500 dark:text-slate-400">Rende più graduale l'inclinazione di matita e stilografica.</span>
+                <span class="block font-medium text-slate-800 dark:text-slate-200">Guardia anti-ripiegamento live (alta frequenza)</span>
+                <span class="block text-[10px] text-slate-500 dark:text-slate-400">Scarta i micro-rimbalzi acuti sui pannelli ad alta frequenza subito prima del salvataggio del punto.</span>
+              </span>
+            </label>
+          </div>
+
+          <div class="space-y-2 pt-2 border-t border-slate-200/80 dark:border-slate-700/60">
+            <span class="block text-[10px] font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">Commit iniziale del tratto</span>
+
+            <label class="flex items-start gap-2.5 cursor-pointer">
+              <input type="checkbox" id="settingPipeLandingFix" checked class="mt-0.5 shrink-0">
+              <span>
+                <span class="block font-medium text-slate-800 dark:text-slate-200">Correzione atterraggio punta</span>
+                <span class="block text-[10px] text-slate-500 dark:text-slate-400">Attenua il micro-uncino al primissimo appoggio sullo schermo.</span>
               </span>
             </label>
           </div>
         </div>
 
+        <!-- 2. Filtri post-scrittura permanenti -->
         <div class="rounded-xl border border-slate-200 dark:border-slate-700/80 bg-slate-50/70 dark:bg-slate-800/40 p-3 space-y-2.5">
           <div>
-            <span class="block font-semibold text-slate-800 dark:text-slate-200">2. Filtri post-scrittura e permanenti (al sollevamento penna)</span>
+            <span class="block font-semibold text-slate-800 dark:text-slate-200">2. Filtri post-scrittura permanenti (al sollevamento penna)</span>
             <span class="block text-[10px] text-slate-500 dark:text-slate-400 mt-0.5 leading-relaxed">
               Eseguiti una volta sola al sollevamento dello stilo sui nuovi tratti: consolidano la geometria salvata (indipendenti dalle opzioni di rendering).
             </span>
@@ -447,18 +435,65 @@
           </div>
         </div>
 
+        <!-- 3. Solo visualizzazione temporanea -->
+        <div class="rounded-xl border border-sky-200/80 dark:border-sky-900/50 bg-sky-50/40 dark:bg-sky-950/20 p-3 space-y-2.5">
+          <div>
+            <span class="block font-semibold text-slate-800 dark:text-slate-200">3. Solo visualizzazione temporanea (mentre usi la penna)</span>
+            <span class="block text-[10px] text-slate-500 dark:text-slate-400 mt-0.5 leading-relaxed">
+              Visibili solo in hover o durante il movimento della punta: spariscono a tratto completato e non modificano mai i punti né i tratti salvati.
+            </span>
+          </div>
+
+          <div class="space-y-2 pt-1.5 border-t border-sky-200/60 dark:border-sky-900/40">
+            <label class="flex items-start gap-2.5 cursor-pointer">
+              <input type="checkbox" id="showPenCursorCheck" checked class="mt-0.5 shrink-0">
+              <span>
+                <span class="block font-medium text-slate-800 dark:text-slate-200">Pallino puntatore della penna</span>
+                <span class="block text-[10px] text-slate-500 dark:text-slate-400">Mostra un pallino proporzionale allo spessore quando la punta è in hover sopra il foglio. Scompare automaticamente a contatto e appena alzata la penna.</span>
+              </span>
+            </label>
+
+            <label id="settingPipePredictionRow" class="flex items-start gap-2.5 cursor-pointer">
+              <input type="checkbox" id="settingPipePrediction" checked class="mt-0.5 shrink-0">
+              <span>
+                <span class="block font-medium text-slate-800 dark:text-slate-200">Predizione punta a schermo</span>
+                <span id="settingPipePredictionDesc" class="block text-[10px] text-slate-500 dark:text-slate-400">Anticipa graficamente i prossimi millimetri per ridurre la latenza percepita (solo anteprima).</span>
+              </span>
+            </label>
+
+            <label id="settingPipeHoverPredictionRow" class="flex items-start gap-2.5 cursor-pointer">
+              <input type="checkbox" id="settingPipeHoverPrediction" checked class="mt-0.5 shrink-0">
+              <span>
+                <span class="block font-medium text-slate-800 dark:text-slate-200">Predizione pre-contatto da hover</span>
+                <span id="settingPipeHoverPredictionDesc" class="block text-[10px] text-slate-500 dark:text-slate-400">Usa la traiettoria in avvicinamento prima del tocco per anticipare l'attacco (solo anteprima, mai salvata).</span>
+              </span>
+            </label>
+
+            <label class="flex items-start gap-2.5 cursor-pointer pt-1.5 border-t border-sky-200/60 dark:border-sky-900/40">
+              <input type="checkbox" id="delegatedInkCheck" class="mt-0.5 shrink-0">
+              <span>
+                <span class="block font-medium text-slate-800 dark:text-slate-200">Inchiostro delegato di sistema (bassa latenza)</span>
+                <span class="block text-[10px] text-slate-500 dark:text-slate-400">Usa la predizione hardware diretta del browser/OS per penna e stilografica, sostituendo automaticamente la predizione software dell'app quando supportata (con ritorno automatico sulla matita o su dispositivi non compatibili).</span>
+                <span id="delegatedInkSupportHint" class="block text-[10px] text-slate-400 dark:text-slate-500 mt-0.5"></span>
+              </span>
+            </label>
+          </div>
+        </div>
+
+        <!-- 4. Visualizzazione grafica del tratto -->
         <div class="rounded-xl border border-indigo-200/80 dark:border-indigo-900/50 bg-indigo-50/40 dark:bg-indigo-950/20 p-3 space-y-2.5">
           <div>
-            <span class="block font-semibold text-slate-800 dark:text-slate-200">3. Solo visualizzazione grafica (non modificano i punti)</span>
+            <span class="block font-semibold text-slate-800 dark:text-slate-200">4. Visualizzazione grafica del tratto (non modificano i punti salvati)</span>
             <span class="block text-[10px] text-slate-500 dark:text-slate-400 mt-0.5 leading-relaxed">
-              Controlla esclusivamente come i punti vengono uniti a schermo o rifiniti in rendering ed export PDF, senza alterare le coordinate salvate dei tratti.
+              Controllano come curve e spessori vengono disegnati a schermo ed export PDF senza alterare coordinate o pressione salvate. Alcune opzioni agiscono anche sui tratti già disegnati.
             </span>
           </div>
 
           <div class="space-y-2.5 pt-1.5 border-t border-indigo-200/60 dark:border-indigo-900/40">
             <div>
-              <label for="curveInterpolationSelect" class="block font-medium text-slate-800 dark:text-slate-200 mb-1">
-                Interpolazione curve (nuovi tratti)
+              <label for="curveInterpolationSelect" class="flex items-center justify-between gap-2 font-medium text-slate-800 dark:text-slate-200 mb-1">
+                <span>Interpolazione curve</span>
+                <span class="text-[9px] font-medium text-slate-500 dark:text-slate-400">Solo nuovi tratti</span>
               </label>
               <select id="curveInterpolationSelect"
                       class="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-2.5 py-1.5 text-xs font-medium text-slate-800 dark:text-slate-100">
@@ -468,7 +503,7 @@
                 <option value="linear">Lineare (Spezzata pura)</option>
               </select>
               <p class="text-[10px] text-slate-500 dark:text-slate-400 mt-1">
-                Catmull-Rom passa per tutti i punti evitando loop; Cardinal regola la curvatura; Quadratica ammorbidisce gli angoli; Lineare unisce con segmenti dritti.
+                Catmull-Rom passa per tutti i punti evitando loop; Cardinal regola la curvatura; Quadratica ammorbidisce gli angoli; Lineare unisce con segmenti dritti. La scelta viene salvata sul nuovo tratto e non cambia quelli esistenti.
               </p>
             </div>
 
@@ -484,34 +519,35 @@
 
             <div class="space-y-2 pt-1.5 border-t border-indigo-200/60 dark:border-indigo-900/40">
               <label class="flex items-start gap-2.5 cursor-pointer">
+                <input type="checkbox" id="settingPipeDynamicEntryTaper" class="mt-0.5 shrink-0">
+                <span class="min-w-0 flex-1">
+                  <span class="flex items-baseline justify-between gap-2">
+                    <span class="font-medium text-slate-800 dark:text-slate-200">Attacco dinamico penna (velocità e pressione)</span>
+                    <span class="shrink-0 text-[9px] font-medium text-indigo-700 dark:text-indigo-300">Anche tratti esistenti</span>
+                  </span>
+                  <span class="block text-[10px] text-slate-500 dark:text-slate-400">Modula solo in visualizzazione lo spessore iniziale della penna: attacco più pieno nei tratti lenti e più affusolato nei tratti rapidi. Spento di default.</span>
+                </span>
+              </label>
+
+              <label class="flex items-start gap-2.5 cursor-pointer">
                 <input type="checkbox" id="settingPipeQuadCircleFill" class="mt-0.5 shrink-0">
-                <span>
-                  <span class="block font-medium text-slate-800 dark:text-slate-200">Trapezi + cerchi in tracciato unico (test A/B)</span>
+                <span class="min-w-0 flex-1">
+                  <span class="flex items-baseline justify-between gap-2">
+                    <span class="font-medium text-slate-800 dark:text-slate-200">Trapezi + cerchi in tracciato unico (test A/B)</span>
+                    <span class="shrink-0 text-[9px] font-medium text-indigo-700 dark:text-indigo-300">Anche tratti esistenti</span>
+                  </span>
                   <span class="block text-[10px] text-slate-500 dark:text-slate-400">Disegna penna e stilografica con un solo riempimento di trapezi e dischi invece del nastro chiuso, per confrontare fluidità ed eliminare nodi/occhielli.</span>
-                </span>
-              </label>
-
-              <label id="settingPipePredictionRow" class="flex items-start gap-2.5 cursor-pointer">
-                <input type="checkbox" id="settingPipePrediction" checked class="mt-0.5 shrink-0">
-                <span>
-                  <span class="block font-medium text-slate-800 dark:text-slate-200">Predizione punta a schermo</span>
-                  <span id="settingPipePredictionDesc" class="block text-[10px] text-slate-500 dark:text-slate-400">Anticipa graficamente i prossimi millimetri per ridurre la latenza percepita (solo anteprima).</span>
-                </span>
-              </label>
-
-              <label id="settingPipeHoverPredictionRow" class="flex items-start gap-2.5 cursor-pointer">
-                <input type="checkbox" id="settingPipeHoverPrediction" checked class="mt-0.5 shrink-0">
-                <span>
-                  <span class="block font-medium text-slate-800 dark:text-slate-200">Predizione pre-contatto da hover</span>
-                  <span id="settingPipeHoverPredictionDesc" class="block text-[10px] text-slate-500 dark:text-slate-400">Usa la traiettoria in avvicinamento prima del tocco per anticipare l'attacco (solo anteprima, mai salvata).</span>
                 </span>
               </label>
 
               <div class="space-y-1.5 pt-1.5 border-t border-indigo-200/60 dark:border-indigo-900/40">
                 <label class="flex items-start gap-2.5 cursor-pointer">
                   <input type="checkbox" id="settingPipePostSmooth" checked class="mt-0.5 shrink-0">
-                  <span>
-                    <span class="block font-medium text-slate-800 dark:text-slate-200">Ottimizza tratti precedenti (rendering &amp; PDF)</span>
+                  <span class="min-w-0 flex-1">
+                    <span class="flex items-baseline justify-between gap-2">
+                      <span class="font-medium text-slate-800 dark:text-slate-200">Ottimizza tratti precedenti (rendering &amp; PDF)</span>
+                      <span class="shrink-0 text-[9px] font-medium text-slate-500 dark:text-slate-400">Solo tratti precedenti</span>
+                    </span>
                     <span class="block text-[10px] text-slate-500 dark:text-slate-400">Applica l'arrotondamento solo in visualizzazione ed export PDF ai tratti salvati in quaderni precedenti o non ancora consolidati, senza toccare i nuovi tratti.</span>
                   </span>
                 </label>
@@ -529,8 +565,11 @@
               <div class="space-y-1.5 pt-2 border-t border-indigo-200/60 dark:border-indigo-900/40">
                 <label class="flex items-start gap-2.5 cursor-pointer rounded-lg border border-amber-300/70 dark:border-amber-700/60 bg-amber-50/70 dark:bg-amber-950/25 px-2.5 py-2">
                   <input type="checkbox" id="settingPipeDisableVisualFilters" class="mt-0.5 shrink-0">
-                  <span>
-                    <span class="block font-medium text-amber-900 dark:text-amber-200">Mostra punti grezzi / Disattiva filtri di visualizzazione (test)</span>
+                  <span class="min-w-0 flex-1">
+                    <span class="flex items-baseline justify-between gap-2">
+                      <span class="font-medium text-amber-900 dark:text-amber-200">Mostra punti grezzi / Disattiva filtri di visualizzazione (test)</span>
+                      <span class="shrink-0 text-[9px] font-medium text-amber-800 dark:text-amber-300">Anche tratti esistenti</span>
+                    </span>
                     <span class="block text-[10px] text-amber-800/80 dark:text-amber-300/80 mt-0.5 leading-relaxed">Disabilita spline, smussatura spessore, pulizia nodi, grana bordi e ottimizzazione tratti precedenti: disegna i punti salvati grezzi collegati punto-a-punto con marcatori arancioni sui vertici.</span>
                   </span>
                 </label>

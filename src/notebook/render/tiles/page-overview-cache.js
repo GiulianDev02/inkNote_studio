@@ -263,6 +263,7 @@ export function stampStrokeOntoCachedPageOverview(
                 enableZoomOutPostSmoothing: renderContext.inkPipeline.enableZoomOutPostSmoothing !== false,
                 enableDiagonalWobbleFilter: renderContext.inkPipeline.enableDiagonalWobbleFilter !== false,
                 useQuadCircleFill: Boolean(renderContext.inkPipeline.useQuadCircleFill),
+                enableDynamicEntryTaper: Boolean(renderContext.inkPipeline.enableDynamicEntryTaper),
                 disableVisualFilters: Boolean(renderContext.inkPipeline.disableVisualFilters)
               }
             : {})

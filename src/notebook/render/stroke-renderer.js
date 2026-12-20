@@ -118,11 +118,55 @@ function getSpeedNorm(pt, captureScale = 1.0) {
   return Math.min(1, (pt.speed * captureScale) / 8);
 }
 
-export function computeDynamicExitTaper(pts, idx, tool, includeExit = true, nOverride = null, captureScale = 1.0) {
+export function computeDynamicExitTaper(
+  pts,
+  idx,
+  tool,
+  includeExit = true,
+  nOverride = null,
+  captureScale = 1.0,
+  dynamicEntry = false
+) {
   const n = Array.isArray(pts) ? pts.length : (nOverride || 0);
   if (tool !== 'pen' || n < 5) return 1.0;
-  if (idx === 0) return 0.86;
-  if (idx === 1) return 0.94;
+  if (idx === 0 || idx === 1) {
+    if (!dynamicEntry || !Array.isArray(pts)) {
+      return idx === 0 ? 0.86 : 0.94;
+    }
+    const cs = Number.isFinite(captureScale) && captureScale > 0 ? captureScale : 1.0;
+    const p0 = pts[0];
+    const p1 = pts[1];
+    const p2 = pts[2];
+    const s0 = Number.isFinite(p0?.speed) ? p0.speed : 0;
+    const s1 = Number.isFinite(p1?.speed) ? p1.speed : 0;
+    const s2 = Number.isFinite(p2?.speed) ? p2.speed : 0;
+    const peakSpeed = Math.max(s1, s2 * 0.85, s0) * cs;
+    let speedFactor;
+    if (peakSpeed > 0) {
+      speedFactor = Math.min(1, peakSpeed / 9.0);
+    } else {
+      const startDist = fastHypot((p1?.x || 0) - (p0?.x || 0), (p1?.y || 0) - (p0?.y || 0)) * cs;
+      speedFactor = startDist > 2.0 ? Math.min(1, (startDist - 1.5) / 14.0) : 0;
+    }
+
+    const pRefA = Number.isFinite(p2?.pressure) ? p2.pressure : 0.5;
+    const pRefB = Number.isFinite(pts[3]?.pressure) ? pts[3].pressure : pRefA;
+    const pAnchor = Math.max(pRefA, pRefB);
+    const pTip = Number.isFinite(p0?.pressure) ? p0.pressure : pAnchor;
+    const pPostTip = Number.isFinite(p1?.pressure) ? p1.pressure : pTip;
+    const pStartMin = Math.min(pTip, pPostTip);
+    const relRise = pAnchor > pStartMin
+      ? Math.min(1, (pAnchor - pStartMin) / Math.max(0.12, pAnchor))
+      : 0;
+
+    const intensity = Math.min(1, Math.max(0, speedFactor * 0.65 + relRise * 0.45));
+    const anchorWeight = Math.min(1, Math.max(0.32, (pAnchor - 0.02) / 0.16));
+    const effIntensity = intensity * anchorWeight;
+
+    return idx === 0
+      ? 0.96 - 0.48 * effIntensity
+      : 0.98 - 0.24 * effIntensity;
+  }
   if (!includeExit || idx < n - 3) return 1.0;
 
   if (!Array.isArray(pts)) {
@@ -166,8 +210,8 @@ export function computeDynamicExitTaper(pts, idx, tool, includeExit = true, nOve
   return 1.0;
 }
 
-function getTaper(idx, n, tool, includeExit = true, pts = null, captureScale = 1.0) {
-  return computeDynamicExitTaper(pts, idx, tool, includeExit, n, captureScale);
+function getTaper(idx, n, tool, includeExit = true, pts = null, captureScale = 1.0, dynamicEntry = false) {
+  return computeDynamicExitTaper(pts, idx, tool, includeExit, n, captureScale, dynamicEntry);
 }
 
 function getPointNibFactor(pts, idx, tool, minSpanPx = 0) {
@@ -596,8 +640,14 @@ export function computeFullStrokePointsAndWidths(
   const prKey = Math.round((Number.isFinite(physicalDensityRatio) ? physicalDensityRatio : 1) * 100);
   const csKey = Math.round(captureScale * 100);
   const wsKey = Math.round(widthScale * 10000);
+  const enableDynamicEntryTaper = !disableVisualFilters && (
+    opts?.enableDynamicEntryTaper !== undefined
+      ? Boolean(opts.enableDynamicEntryTaper)
+      : Boolean(pipeCfg.enableDynamicEntryTaper)
+  );
   const dfKey = disableVisualFilters ? 1 : 0;
-  const vecKey = `${resolvedPlatform}|${smoothKey}|${algo}|${skipPostSmooth ? 1 : 0}|${dwKey}|${zoKey}|${legKey}|${pbKey}|${prKey}|${csKey}|${wsKey}|${dfKey}|${stroke.tool}|${stroke.size}|${pts.length}|${rn}`;
+  const detKey = enableDynamicEntryTaper ? 1 : 0;
+  const vecKey = `${resolvedPlatform}|${smoothKey}|${algo}|${skipPostSmooth ? 1 : 0}|${dwKey}|${zoKey}|${legKey}|${pbKey}|${prKey}|${csKey}|${wsKey}|${dfKey}|${detKey}|${stroke.tool}|${stroke.size}|${pts.length}|${rn}`;
   const cachedVec = stroke?._renderVectorsCache;
   if (
     cachedVec &&
@@ -643,7 +693,7 @@ export function computeFullStrokePointsAndWidths(
   } else if (liveBaseWidths && isPen) {
     const wCtx = resolveInkWidthContext('pen', baseSize, inkParams, _widthCtxScratch);
     for (let i = 0; i < rn; i++) {
-      const taper = getTaper(i, rn, 'pen', true, renderPts, captureScale);
+      const taper = getTaper(i, rn, 'pen', true, renderPts, captureScale, enableDynamicEntryTaper);
       let wRaw;
       if (taper === 1.0) {
         wRaw = liveBaseWidths[i];
@@ -669,7 +719,7 @@ export function computeFullStrokePointsAndWidths(
         pt.pressure,
         getTiltNorm(pt),
         getSpeedNorm(pt, captureScale),
-        getTaper(i, rn, stroke.tool, true, renderPts, captureScale)
+        getTaper(i, rn, stroke.tool, true, renderPts, captureScale, enableDynamicEntryTaper)
       );
       const wOut = wRaw * getPointNibFactor(renderPts, i, stroke.tool, nibMinSpan);
       widths[i] = wOut > minRenderWidth ? wOut : minRenderWidth;
@@ -1376,10 +1426,21 @@ export function drawIncrementalBatch(ctx, stroke, fromIdx, dpr = 1, offsetX = 0,
 
   let batchWidths = baseWidths;
   if (isPen) {
+    const enableDynamicEntryTaper = opts?.enableDynamicEntryTaper !== undefined
+      ? Boolean(opts.enableDynamicEntryTaper)
+      : Boolean(pipeCfg.enableDynamicEntryTaper);
     const styled = _ensureBatchPenWidthsCap(n);
     const wCalcStart = Math.max(0, startIdx - 1);
     for (let i = wCalcStart; i < n; i++) {
-      const taper = getTaper(i, n, 'pen', false, null, captureScale);
+      const taper = getTaper(
+        i,
+        n,
+        'pen',
+        false,
+        enableDynamicEntryTaper ? displayPts : null,
+        captureScale,
+        enableDynamicEntryTaper
+      );
       const nib = getPointNibFactor(displayPts, i, 'pen', nibMinSpan);
       const wVal = baseWidths[i] * taper * nib;
       styled[i] = wVal > minRenderWidth ? wVal : minRenderWidth;

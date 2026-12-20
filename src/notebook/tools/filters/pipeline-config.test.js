@@ -11,12 +11,13 @@ import { state } from '../../../shared/core/state.js';
 
 describe('tools/filters/pipeline-config: flags & normalization', () => {
   it('enables core pipeline stages and low-latency prediction by default', () => {
-    assert.equal(INK_PIPELINE_KEYS.length, 15);
+    assert.equal(INK_PIPELINE_KEYS.length, 16);
     assert.equal(INK_PIPELINE_KEYS.includes('enableBaseMicroJitterFilter'), true);
     assert.equal(INK_PIPELINE_KEYS.includes('enableLiveFoldbackGuard'), true);
     assert.equal(INK_PIPELINE_KEYS.includes('enableDiagonalWobbleFilter'), true);
     assert.equal(INK_PIPELINE_KEYS.includes('enableZoomOutPostSmoothing'), true);
     assert.equal(INK_PIPELINE_KEYS.includes('useQuadCircleFill'), true);
+    assert.equal(INK_PIPELINE_KEYS.includes('enableDynamicEntryTaper'), true);
     assert.equal(INK_PIPELINE_KEYS.includes('disableVisualFilters'), true);
     assert.equal(INK_PIPELINE_KEYS.includes('enableLiveSpatialFilter'), false);
     assert.equal(INK_PIPELINE_KEYS.includes('enablePressureSmoothing'), false);
@@ -27,7 +28,7 @@ describe('tools/filters/pipeline-config: flags & normalization', () => {
       'enableBaseMicroJitterFilter sits between CentroidMerge and LandingFix'
     );
     for (const key of INK_PIPELINE_KEYS) {
-      if (key === 'disableVisualFilters' || key === 'useQuadCircleFill') {
+      if (key === 'disableVisualFilters' || key === 'useQuadCircleFill' || key === 'enableDynamicEntryTaper') {
         assert.equal(DEFAULT_INK_PIPELINE_CONFIG[key], false, `expected ${key} default false`);
       } else {
         assert.equal(DEFAULT_INK_PIPELINE_CONFIG[key], true, `expected ${key} default true`);
@@ -60,6 +61,8 @@ describe('tools/filters/pipeline-config: flags & normalization', () => {
     assert.equal(normalizeInkPipelineConfig({ disableVisualFilters: 'yes' }).disableVisualFilters, false);
     assert.equal(normalizeInkPipelineConfig({ useQuadCircleFill: true }).useQuadCircleFill, true);
     assert.equal(normalizeInkPipelineConfig({ useQuadCircleFill: 'yes' }).useQuadCircleFill, false);
+    assert.equal(normalizeInkPipelineConfig({ enableDynamicEntryTaper: true }).enableDynamicEntryTaper, true);
+    assert.equal(normalizeInkPipelineConfig({ enableDynamicEntryTaper: 'yes' }).enableDynamicEntryTaper, false);
     assert.equal(normalized.enableCentroidMerge, true);
     assert.equal('unknownKey' in normalized, false);
   });

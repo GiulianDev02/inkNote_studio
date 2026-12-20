@@ -36,6 +36,9 @@ export const DEFAULT_INK_PIPELINE_CONFIG = Object.freeze({
   // Test A/B rendering: riempimento unico trapezi + cerchi invece del nastro chiuso
   useQuadCircleFill: false,
 
+  // Solo visualizzazione: attacco dinamico della penna modulato da velocità e salita pressione
+  enableDynamicEntryTaper: false,
+
   // Diagnostica A/B: disabilita tutti i filtri grafici mostrando i punti grezzi salvati
   disableVisualFilters: false
 });
@@ -59,6 +62,7 @@ export function normalizeInkPipelineConfig(raw) {
     enableZoomOutPostSmoothing: src.enableZoomOutPostSmoothing !== false,
     enablePostCompaction: src.enablePostCompaction !== false,
     useQuadCircleFill: src.useQuadCircleFill === true,
+    enableDynamicEntryTaper: src.enableDynamicEntryTaper === true,
     disableVisualFilters: src.disableVisualFilters === true
   };
 }
