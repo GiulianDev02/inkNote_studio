@@ -3,7 +3,7 @@
 
 export const RELEASE_INFO = Object.freeze({
   "version": "0.8.29",
-  "builtAt": "2026-12-20T10:21:50.979Z",
+  "builtAt": "2026-12-20T10:33:59.564Z",
   "date": "2026-12-20",
   "currentNotes": [
     "**Nuovo tema scuro «Grafite neutra»**: sostituite le tonalità quasi nere con grigi grafite stratificati, così libreria, barre strumenti, finestre, fogli, righe, quadretti e pulsanti risultano molto più chiari, distinti e riposanti da leggere.",

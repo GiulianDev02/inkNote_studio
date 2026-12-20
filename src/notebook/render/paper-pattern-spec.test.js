@@ -77,12 +77,12 @@ test('blank pattern and includePattern:false still honor showMargins independent
   assert.equal(onlyMarginsPdf.marginLines.length, 2);
 });
 
-test('default dark paper palette uses deep OneNote-style dark paper with subtle blue lines and muted red margins', () => {
+test('default dark paper palette uses Grafite neutra dark paper with balanced lines and muted red margins', () => {
   const dark = getDefaultPaperColors(true);
-  assert.equal(dark.paper, '#131416');
-  assert.equal(dark.line, '#1e2d45');
-  assert.equal(dark.dot, '#2e4366');
-  assert.equal(dark.margin, '#4a262b');
+  assert.equal(dark.paper, '#23262C');
+  assert.equal(dark.line, '#374152');
+  assert.equal(dark.dot, '#536075');
+  assert.equal(dark.margin, '#7A424C');
 
   const light = getDefaultPaperColors(false);
   assert.equal(light.margin, '#f5c2c7');
@@ -91,5 +91,5 @@ test('default dark paper palette uses deep OneNote-style dark paper with subtle 
   assert.equal(resolvedCustom.bgFill, '#111111');
   assert.equal(resolvedCustom.lineColor, '#abcdef');
   assert.equal(resolvedCustom.dotColor, '#abcdef');
-  assert.equal(resolvedCustom.marginColor, '#4a262b');
+  assert.equal(resolvedCustom.marginColor, '#7A424C');
 });
