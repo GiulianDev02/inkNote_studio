@@ -20,6 +20,15 @@ import {
   DEFAULT_STABILIZER_ALGORITHM,
   normalizeStabilizerAlgorithm
 } from '../tools/filters/live-stabilizer.js';
+import { getDeviceProfile } from '../platform/profiles/index.js';
+
+export function getDefaultPressureSmoothingForPlatform(platformFamily = null) {
+  const family = platformFamily || state.platform?.family || 'desktop';
+  const val = getDeviceProfile(family)?.stabilizer?.defaultPressureSmoothing;
+  return (typeof val === 'number' && Number.isFinite(val))
+    ? Math.max(0, Math.min(100, Math.round(val)))
+    : DEFAULT_TOOLBAR_SETTINGS.pressureSmoothing;
+}
 
 export const HIGHLIGHTER_COLORS = ['#FFEB3B', '#7CFF7C', '#FF7CBE', '#7CD4FF', '#FFA97C'];
 export const HIGHLIGHTER_DEFAULT_COLOR = HIGHLIGHTER_COLORS[0];
@@ -153,7 +162,7 @@ function _syncRuntime() {
     : !!_current.lazyString;
   const resolvedPressureSmoothing = (conf && typeof conf.pressureSmoothing === 'number')
     ? conf.pressureSmoothing
-    : (_current.pressureSmoothing ?? 0);
+    : (_current.pressureSmoothing ?? getDefaultPressureSmoothingForPlatform());
   state.smoothing           = resolvedSmoothing / 100;
   state.smoothingAlgorithm  = normalizeSmoothingAlgorithm(resolvedAlgorithm);
   state.stabilization       = resolvedStabilization / 100;
@@ -238,9 +247,10 @@ function _normalize(raw) {
   const legacyStabilization = _clampSmoothing(raw?.stabilization, legacyStabFallback);
   const legacyStabilizerAlgo = normalizeStabilizerAlgorithm(raw?.stabilizerAlgorithm);
   const legacyLazyString = !!raw?.lazyString;
+  const defaultPressureSmoothing = getDefaultPressureSmoothingForPlatform();
   const legacyPressureSmoothing = _clampSmoothing(
     raw?.pressureSmoothing,
-    DEFAULT_TOOLBAR_SETTINGS.pressureSmoothing
+    defaultPressureSmoothing
   );
 
   for (const name of ['pen', 'pencil', 'marker']) {

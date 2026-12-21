@@ -380,7 +380,7 @@ export function createLiveFilter({
       _diagInputScratch.y = filt.y;
       _diagInputScratch.pointerType = effPointer;
       _diagInputScratch.timeStamp = rawPoint.timeStamp || 0;
-      _diagOpts.enabled = cfg.enableDiagonalWobbleFilter !== false;
+      _diagOpts.enabled = cfg.enableDiagonalWobbleFilter === true;
       _diagOpts.strength = effDiagWobbleStrength;
       _diagOpts.pointerType = effPointer;
       _diagOpts.scale = filterScale;
@@ -413,13 +413,17 @@ export function createLiveFilter({
         const relPhys = _cachedFoldRelPhys;
         const geomDiv = filterDecouple ? filterScale : 1.0;
         const effUnit = relPhys / geomDiv;
-        const maxFoldPx = (platform === 'ios' ? 2.4 : 2.15) * effUnit;
-        const maxFoldRatio = Math.max(l1 * 1.35, 1.55 * effUnit);
+        const extFold = cfg.enableExtendedFoldbackGuard === true;
+        const maxFoldPx = (extFold ? 4.2 : (platform === 'ios' ? 2.4 : 2.15)) * effUnit;
+        const maxFoldRatio = extFold
+          ? Math.max(l1 * 1.65, 3.2 * effUnit)
+          : Math.max(l1 * 1.35, 1.55 * effUnit);
+        const foldDotThreshold = extFold ? -0.35 : -0.45;
         if (l1 > 1e-4 && l2 > 1e-4 && l2 <= maxFoldPx && l2 <= maxFoldRatio) {
           const dot = (l1x * l2x + l1y * l2y) / (l1 * l2);
-          if (dot < -0.45) {
+          if (dot < foldDotThreshold) {
             const foldDist = fastHypot(outX - prevCommitted.x, outY - prevCommitted.y);
-            if (foldDist <= Math.max(l1, 1.55 * effUnit)) {
+            if (foldDist <= Math.max(l1, (extFold ? 3.2 : 1.55) * effUnit)) {
               return null;
             }
           }
@@ -429,7 +433,12 @@ export function createLiveFilter({
       if (lastCommitted) {
         const dist = fastHypot(outX - lastCommitted.x, outY - lastCommitted.y);
         const instantSpeed = (dist / Math.max(2, acceptedDtMs)) * 16.67;
-        _emaSpeed = _hasEmaSpeed ? (_emaSpeed * 0.65 + instantSpeed * 0.35) : instantSpeed;
+        // EMA temporale invariante agli Hz: a 60 Hz (16.67 ms) alpha ~= 0.35,
+        // mentre a 120/240 Hz evita gli scatti di velocità da attrito su pellicola opaca.
+        const speedAlpha = 1 - Math.exp(-Math.max(1, acceptedDtMs) / 38.7);
+        _emaSpeed = _hasEmaSpeed
+          ? (_emaSpeed * (1 - speedAlpha) + instantSpeed * speedAlpha)
+          : instantSpeed;
         _hasEmaSpeed = true;
       }
 

@@ -54,7 +54,11 @@ import {
 } from './palm-rejection.js';
 import {
   createViewportGestureMachine,
-  computePinchMidpoint
+  computePinchMidpoint,
+  computeDoubleTapZoomScale,
+  DOUBLE_TAP_ZOOM_MAX_INTERVAL_MS,
+  DOUBLE_TAP_ZOOM_MAX_DIST_PX,
+  DOUBLE_TAP_ZOOM_COMMIT_PX
 } from './gesture-state.js';
 import {
   FINGER_WRITING_PINCH_MIN_INITIAL_DIST,
@@ -135,6 +139,9 @@ export function shouldBlockEdgeTouchForPalm(e, now = (typeof performance !== 'un
 const _gestureMachine = createViewportGestureMachine();
 
 let _pinchBreakoutLocked = false;
+let _dtzBreakoutLocked = false;
+let _lastQuickTap = null;
+let _pendingFingerTap = null;
 let _webkitGestureActive = false;
 let _webkitGestureBreakoutLocked = false;
 let _webkitGestureAnchorRatio = 1;
@@ -147,12 +154,28 @@ let _wheelBreakoutAccum = 0;
 let _wheelSnapCooldownUntil = 0;
 let _wheelLastZoomTs = 0;
 
+function _isDoubleTapZoomEnabledForEvent(e) {
+  return Boolean(
+    e &&
+    e.pointerType === 'touch' &&
+    state.platform?.viewportClass === 'phone' &&
+    !state.zoomLocked &&
+    state.utilityMode !== 'laser'
+  );
+}
+
+function _resetDoubleTapTracking() {
+  _lastQuickTap = null;
+  _pendingFingerTap = null;
+}
+
 function _syncViewportGestureFields() {
   viewport.isPanning = _gestureMachine.isPanningState;
   viewport.isGestureSettling =
     _gestureMachine.mode === 'reanchoring' ||
-    _gestureMachine.mode === 'pan-pending';
-  viewport.isPinching = _gestureMachine.isPinchingState || _webkitGestureActive;
+    _gestureMachine.mode === 'pan-pending' ||
+    _gestureMachine.mode === 'double-tap-zoom-pending';
+  viewport.isPinching = _gestureMachine.isPinchingState || _gestureMachine.isDoubleTapZoomCommitted || _webkitGestureActive;
   viewport.panStart = { x: _gestureMachine.panStart.x, y: _gestureMachine.panStart.y };
   viewport.panStartTransform = {
     x: _gestureMachine.panStartTransform.x,
@@ -375,7 +398,7 @@ function _cancelCurrentGesture(rollbackPosition) {
   _cancelMomentum();
   _clearWheelScrollTimer();
   if (rollbackPosition) {
-    if (_gestureMachine.isPinchCommitted || _gestureMachine.isPanCommitted) {
+    if (_gestureMachine.isPinchCommitted || _gestureMachine.isPanCommitted || _gestureMachine.isDoubleTapZoomCommitted) {
       const origin = _gestureMachine.originTransform;
       viewport.x = origin.x;
       viewport.y = origin.y;
@@ -386,6 +409,8 @@ function _cancelCurrentGesture(rollbackPosition) {
   }
   _gestureMachine.reset();
   _pinchBreakoutLocked = false;
+  _dtzBreakoutLocked = false;
+  _resetDoubleTapTracking();
   _webkitGestureActive = false;
   _webkitGestureBreakoutLocked = false;
   _syncViewportGestureFields();
@@ -856,9 +881,42 @@ export function setupViewportGestures() {
     const count = viewport.activePointers.size;
 
     if (count === 1) {
-      if (!isHandMode && state.fingerWriting) {
+      const canDoubleTapZoom = _isDoubleTapZoomEnabledForEvent(e);
+      if (canDoubleTapZoom && _lastQuickTap &&
+          (now - _lastQuickTap.time) <= DOUBLE_TAP_ZOOM_MAX_INTERVAL_MS &&
+          Math.hypot(e.clientX - _lastQuickTap.x, e.clientY - _lastQuickTap.y) <= DOUBLE_TAP_ZOOM_MAX_DIST_PX) {
+        _lastQuickTap = null;
+        _pendingFingerTap = null;
+        _dtzBreakoutLocked = false;
+        _cancelTouchLongPress();
+        _gestureMachine.beginDoubleTapZoom({
+          x: e.clientX,
+          y: e.clientY,
+          transform: { x: viewport.x, y: viewport.y, scale: viewport.scale },
+          now
+        });
+        _syncViewportGestureFields();
+        if (isHandMode || !state.fingerWriting) {
+          try { viewportEl.setPointerCapture(e.pointerId); } catch {}
+        }
         return;
       }
+
+      if (!isHandMode && state.fingerWriting) {
+        if (canDoubleTapZoom) {
+          _pendingFingerTap = {
+            id: e.pointerId,
+            x: e.clientX,
+            y: e.clientY,
+            time: now,
+            moved: false
+          };
+        } else {
+          _pendingFingerTap = null;
+        }
+        return;
+      }
+      _pendingFingerTap = null;
 
       if (isHandMode && typeof document !== 'undefined' && document.body) {
         document.body.classList.add('hand-mode-panning');
@@ -977,6 +1035,90 @@ export function setupViewportGestures() {
       _clearTouchPointers(viewportEl);
       return;
     }
+    // Doppio tap + trascinamento verticale su smartphone (funziona anche con scrittura col dito)
+    if (_gestureMachine.isDoubleTapZoomState && viewport.activePointers.size === 1) {
+      const dtzPtr = viewport.activePointers.get(e.pointerId);
+      if (dtzPtr) {
+        dtzPtr.x = e.clientX;
+        dtzPtr.y = e.clientY;
+        dtzPtr.lastActivityTime = now;
+        const dyFromStart = e.clientY - _gestureMachine.doubleTapZoomStartY;
+        if (!_gestureMachine.isDoubleTapZoomCommitted) {
+          if (Math.abs(dyFromStart) >= DOUBLE_TAP_ZOOM_COMMIT_PX) {
+            e.preventDefault();
+            _cancelTouchLongPress();
+            hideSelectionStylePopover();
+            hidePasteContextMenu();
+            if (state.isDrawing || state.currentStroke) {
+              abortCurrentDrawing();
+            }
+            _dtzBreakoutLocked = false;
+            _gestureMachine.commitDoubleTapZoom({
+              y: e.clientY,
+              transform: { x: viewport.x, y: viewport.y, scale: viewport.scale }
+            });
+            _syncViewportGestureFields();
+            try { viewportEl.setPointerCapture(e.pointerId); } catch {}
+          }
+          return;
+        }
+
+        e.preventDefault();
+        if (state.zoomLocked) return;
+
+        const invertDir = state.settings?.invertDoubleTapZoom === true;
+        const startTr = _gestureMachine.doubleTapZoomStartTransform;
+        const pivot = _gestureMachine.doubleTapZoomPivot;
+        const rawScale = computeDoubleTapZoomScale({
+          startScale: startTr.scale,
+          anchorY: _gestureMachine.doubleTapZoomStartY,
+          currentY: e.clientY,
+          invertDirection: invertDir,
+          minScale: viewport.minScale,
+          maxScale: viewport.maxScale
+        });
+        const metrics = getViewportFitWidthMetrics();
+        if (metrics) {
+          const resolved = resolvePinchScaleWithSnap({
+            rawScale,
+            prevScale: viewport.scale,
+            fitWidthScale: metrics.fitWidthScale,
+            viewportWidth: metrics.viewportWidth,
+            anchored: Boolean(viewport.fitWidthAnchored),
+            breakoutLocked: _dtzBreakoutLocked,
+            minScale: viewport.minScale,
+            maxScale: viewport.maxScale
+          });
+          viewport.fitWidthAnchored = resolved.anchored;
+          _dtzBreakoutLocked = resolved.breakoutLocked;
+
+          applyPinchTransform(
+            pivot,
+            startTr,
+            pivot,
+            resolved.scale,
+            { snapFitEdges: resolved.anchored }
+          );
+          if (resolved.brokeOutNow) {
+            _gestureMachine.reanchorDoubleTapZoom({
+              y: e.clientY,
+              transform: { x: viewport.x, y: viewport.y, scale: resolved.scale }
+            });
+          }
+        } else {
+          viewport.fitWidthAnchored = false;
+          applyPinchTransform(pivot, startTr, pivot, rawScale);
+        }
+        return;
+      }
+    }
+
+    if (_pendingFingerTap && _pendingFingerTap.id === e.pointerId && !_pendingFingerTap.moved) {
+      if (Math.hypot(e.clientX - _pendingFingerTap.x, e.clientY - _pendingFingerTap.y) > 12) {
+        _pendingFingerTap.moved = true;
+      }
+    }
+
     if (state.isDrawing) {
       if (shouldPreserveTouchMoveDuringDrawing({
         fingerWriting: state.fingerWriting,
@@ -1286,6 +1428,10 @@ export function setupViewportGestures() {
       if (typeof document !== 'undefined' && document.body) {
         document.body.classList.remove('hand-mode-panning');
       }
+      const wasDtzState = _gestureMachine.isDoubleTapZoomState;
+      const wasDtzCommitted = _gestureMachine.isDoubleTapZoomCommitted;
+      const hadDtzBreakoutLock = _dtzBreakoutLocked;
+      const dtzPivot = _gestureMachine.doubleTapZoomPivot;
       const shouldAddPage = _gestureMachine.isPanCommitted &&
         _gestureMachine.startedAtBottom &&
         state.pullOverscrollY >= PULL_THRESHOLD;
@@ -1294,6 +1440,16 @@ export function setupViewportGestures() {
         !_gestureMachine.hadCommittedPinch &&
         (now - _gestureMachine.panStartTime) < 350 &&
         e.type !== 'pointercancel';
+      const pendingFinger = (_pendingFingerTap && _pendingFingerTap.id === e.pointerId)
+        ? _pendingFingerTap
+        : null;
+      _pendingFingerTap = null;
+      const wasQuickFingerTap = Boolean(
+        pendingFinger &&
+        !pendingFinger.moved &&
+        e.type !== 'pointercancel' &&
+        (now - pendingFinger.time) <= DOUBLE_TAP_ZOOM_MAX_INTERVAL_MS
+      );
 
       state.pullOverscrollY = 0;
       hidePullIndicator();
@@ -1304,12 +1460,55 @@ export function setupViewportGestures() {
       const allowMomentum = _gestureMachine.shouldAllowMomentumOnRelease({ now });
       _gestureMachine.reset();
       _pinchBreakoutLocked = false;
+      _dtzBreakoutLocked = false;
       _syncViewportGestureFields();
 
+      if (wasDtzState) {
+        if (wasDtzCommitted) {
+          const metrics = getViewportFitWidthMetrics();
+          if (metrics && !state.zoomLocked) {
+            const relSnap = resolvePinchReleaseSnap({
+              currentScale: viewport.scale,
+              fitWidthScale: metrics.fitWidthScale,
+              viewportWidth: metrics.viewportWidth,
+              anchored: Boolean(viewport.fitWidthAnchored),
+              breakoutLocked: hadDtzBreakoutLock,
+              minScale: viewport.minScale,
+              maxScale: viewport.maxScale
+            });
+            viewport.fitWidthAnchored = relSnap.anchored;
+            if (relSnap.snapped || relSnap.anchored) {
+              applyPinchTransform(
+                dtzPivot,
+                { x: viewport.x, y: viewport.y, scale: viewport.scale },
+                dtzPivot,
+                relSnap.scale,
+                { animate: relSnap.snapped, snapFitEdges: true }
+              );
+            }
+          }
+          scheduleResolutionRefresh({ immediate: true });
+          updateActivePageFromViewport({ immediate: true });
+        }
+        _resetVelocitySamples();
+        return;
+      }
+
       if (shouldAddPage) {
+        _lastQuickTap = null;
         addNewPage();
         _resetVelocitySamples();
         return;
+      }
+
+      if ((wasQuickTap || wasQuickFingerTap) && _isDoubleTapZoomEnabledForEvent(e)) {
+        _lastQuickTap = {
+          x: e.clientX,
+          y: e.clientY,
+          time: now
+        };
+      } else if (!wasPinching && (wasPanning || e.type === 'pointercancel' || pendingFinger)) {
+        _lastQuickTap = null;
       }
 
       if (wasQuickTap && state.activeTool === 'text' &&
@@ -1318,6 +1517,7 @@ export function setupViewportGestures() {
       }
 
       if (wasPinching) {
+        _lastQuickTap = null;
         const metrics = getViewportFitWidthMetrics();
         if (metrics && !state.zoomLocked) {
           const relSnap = resolvePinchReleaseSnap({

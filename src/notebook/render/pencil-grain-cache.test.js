@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import {
   renderPencilDot,
   renderPencilGraphiteStroke,
+  renderPencilIncrementalSegment,
   releasePencilGrainCaches,
   resolvePencilGrainTier,
   computePencilLayerAlphas,
@@ -236,5 +237,109 @@ describe('pencil-grain realistic graphite stamp engine & bounded LRU caches', ()
     renderPencilGraphiteStroke(tiltCtx, tiltedStroke, tiltedStroke.points, [8, 8, 8], 0, '#1e293b', 1);
     assert.ok(tiltCtx.dabs.length > 0);
     assert.ok(tiltCtx.dabs[0].dw > tiltCtx.dabs[0].dh * 1.25, 'tilted pencil dab should elongate along azimuth');
+  });
+
+  it('uses display-only smoothedPressures without mutating stroke points and keeps live dab phase continuous across rollingTailRedraw', () => {
+    const env = installMockOffscreenCanvas();
+    restoreOffscreen = env.restore;
+
+    const pts = Array.from({ length: 8 }, (_, i) => ({
+      x: 10 + i * 16,
+      y: 25,
+      pressure: i % 2 === 0 ? 0.15 : 0.95,
+      tiltX: 0,
+      tiltY: 0
+    }));
+    const stroke = {
+      tool: 'pencil',
+      color: '#1e293b',
+      size: 6,
+      opacity: 1,
+      smoothing: 0,
+      points: pts
+    };
+    const widths = new Float32Array(8).fill(6);
+    const smoothedPressures = new Float32Array(8).fill(0.55);
+
+    const rawCtx = createMockDrawCtx({ withDrawImage: true });
+    renderPencilGraphiteStroke(rawCtx, stroke, pts, widths, 0, '#1e293b', 1);
+    const smoothCtx = createMockDrawCtx({ withDrawImage: true });
+    renderPencilGraphiteStroke(smoothCtx, stroke, pts, widths, 0, '#1e293b', 1, { smoothedPressures });
+
+    const spread = (dabs) => {
+      let minA = Infinity, maxA = -Infinity;
+      for (const d of dabs) {
+        if (d.alpha < minA) minA = d.alpha;
+        if (d.alpha > maxA) maxA = d.alpha;
+      }
+      return maxA - minA;
+    };
+    assert.ok(smoothCtx.dabs.length > 0 && rawCtx.dabs.length > 0);
+    assert.ok(spread(smoothCtx.dabs) < spread(rawCtx.dabs), 'smoothedPressures must reduce dab alpha pulsing');
+    assert.equal(pts[0].pressure, 0.15, 'raw stroke point pressure must stay untouched');
+    assert.equal(pts[1].pressure, 0.95, 'raw stroke point pressure must stay untouched');
+
+    // Live checkpoint continuity: rollingTailRedraw at a previously reached vertex reproduces exact dab phase
+    const liveStroke = {
+      tool: 'pencil',
+      color: '#1e293b',
+      size: 6,
+      opacity: 1,
+      smoothing: 0,
+      points: pts
+    };
+    const seg1Ctx = createMockDrawCtx({ withDrawImage: true });
+    renderPencilIncrementalSegment(seg1Ctx, liveStroke, pts, widths, 1, 5, 0, '#1e293b');
+    const seg2Ctx = createMockDrawCtx({ withDrawImage: true });
+    renderPencilIncrementalSegment(seg2Ctx, liveStroke, pts, widths, 5, 8, 0, '#1e293b');
+    const seg2ReplayCtx = createMockDrawCtx({ withDrawImage: true });
+    renderPencilIncrementalSegment(seg2ReplayCtx, liveStroke, pts, widths, 5, 8, 0, '#1e293b', {
+      rollingTailRedraw: true
+    });
+
+    assert.equal(seg2ReplayCtx.dabs.length, seg2Ctx.dabs.length);
+    for (let i = 0; i < seg2Ctx.dabs.length; i++) {
+      assert.equal(seg2ReplayCtx.dabs[i].sx, seg2Ctx.dabs[i].sx);
+      assert.equal(seg2ReplayCtx.dabs[i].sy, seg2Ctx.dabs[i].sy);
+      assert.ok(Math.abs(seg2ReplayCtx.dabs[i].dx - seg2Ctx.dabs[i].dx) < 1e-6);
+      assert.ok(Math.abs(seg2ReplayCtx.dabs[i].alpha - seg2Ctx.dabs[i].alpha) < 1e-6);
+    }
+
+    // Intermediate vertex rewind: batch [1..8] vs rewinding to vertex 3 (never a batch boundary!)
+    const refStroke = {
+      tool: 'pencil',
+      color: '#1e293b',
+      size: 6,
+      opacity: 1,
+      smoothing: 0,
+      points: pts
+    };
+    const refPart1 = createMockDrawCtx({ withDrawImage: true });
+    renderPencilIncrementalSegment(refPart1, refStroke, pts, widths, 1, 3, 0, '#1e293b');
+    const refPart2 = createMockDrawCtx({ withDrawImage: true });
+    renderPencilIncrementalSegment(refPart2, refStroke, pts, widths, 3, 8, 0, '#1e293b');
+
+    const singleBatchStroke = {
+      tool: 'pencil',
+      color: '#1e293b',
+      size: 6,
+      opacity: 1,
+      smoothing: 0,
+      points: pts
+    };
+    const fullCtx = createMockDrawCtx({ withDrawImage: true });
+    renderPencilIncrementalSegment(fullCtx, singleBatchStroke, pts, widths, 1, 8, 0, '#1e293b');
+    const rewindMidCtx = createMockDrawCtx({ withDrawImage: true });
+    renderPencilIncrementalSegment(rewindMidCtx, singleBatchStroke, pts, widths, 3, 8, 0, '#1e293b', {
+      rollingTailRedraw: true
+    });
+
+    assert.equal(rewindMidCtx.dabs.length, refPart2.dabs.length, 'intermediate vertex rewind must keep exact dab count');
+    for (let i = 0; i < refPart2.dabs.length; i++) {
+      assert.equal(rewindMidCtx.dabs[i].sx, refPart2.dabs[i].sx);
+      assert.equal(rewindMidCtx.dabs[i].sy, refPart2.dabs[i].sy);
+      assert.ok(Math.abs(rewindMidCtx.dabs[i].dx - refPart2.dabs[i].dx) < 1e-6);
+      assert.ok(Math.abs(rewindMidCtx.dabs[i].alpha - refPart2.dabs[i].alpha) < 1e-6);
+    }
   });
 });

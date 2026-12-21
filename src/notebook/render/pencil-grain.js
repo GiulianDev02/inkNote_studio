@@ -102,6 +102,7 @@ let _pSpineP = new Float32Array(_pSpineCap);
 let _pSpineT = new Float32Array(_pSpineCap);
 let _pSpineTX = new Float32Array(_pSpineCap);
 let _pSpineTY = new Float32Array(_pSpineCap);
+let _pSpineVtx = new Int32Array(_pSpineCap);
 let _pSpineLen = 0;
 
 function _ensurePSpineCap(needed) {
@@ -115,6 +116,7 @@ function _ensurePSpineCap(needed) {
   const nt = new Float32Array(nextCap);
   const ntx = new Float32Array(nextCap);
   const nty = new Float32Array(nextCap);
+  const nv = new Int32Array(nextCap);
   if (_pSpineLen > 0) {
     nx.set(_pSpineX.subarray(0, _pSpineLen));
     ny.set(_pSpineY.subarray(0, _pSpineLen));
@@ -123,6 +125,7 @@ function _ensurePSpineCap(needed) {
     nt.set(_pSpineT.subarray(0, _pSpineLen));
     ntx.set(_pSpineTX.subarray(0, _pSpineLen));
     nty.set(_pSpineTY.subarray(0, _pSpineLen));
+    nv.set(_pSpineVtx.subarray(0, _pSpineLen));
   }
   _pSpineX = nx;
   _pSpineY = ny;
@@ -131,10 +134,11 @@ function _ensurePSpineCap(needed) {
   _pSpineT = nt;
   _pSpineTX = ntx;
   _pSpineTY = nty;
+  _pSpineVtx = nv;
   _pSpineCap = nextCap;
 }
 
-function _pushPSpine(x, y, w, p, t, tx = 0, ty = 0, minDistSq = 0) {
+function _pushPSpine(x, y, w, p, t, tx = 0, ty = 0, minDistSq = 0, vtxIdx = -1) {
   if (minDistSq > 0 && _pSpineLen > 0) {
     const dx = x - _pSpineX[_pSpineLen - 1];
     const dy = y - _pSpineY[_pSpineLen - 1];
@@ -149,6 +153,7 @@ function _pushPSpine(x, y, w, p, t, tx = 0, ty = 0, minDistSq = 0) {
   _pSpineT[idx] = t;
   _pSpineTX[idx] = tx;
   _pSpineTY[idx] = ty;
+  _pSpineVtx[idx] = vtxIdx;
 }
 
 const BASE_P_SPINE_CAP = 256;
@@ -164,6 +169,7 @@ function _trimPencilScratchIfOversized() {
     _pSpineT = new Float32Array(BASE_P_SPINE_CAP);
     _pSpineTX = new Float32Array(BASE_P_SPINE_CAP);
     _pSpineTY = new Float32Array(BASE_P_SPINE_CAP);
+    _pSpineVtx = new Int32Array(BASE_P_SPINE_CAP);
     _pSpineLen = 0;
   }
 }
@@ -604,6 +610,7 @@ function _buildPencilSpineSoA(pts, widths, fromIdx, toIdx, smoothness, opts) {
   const physFloor = relPhys / Math.max(0.25, Math.min(4.5, cs));
   const spineMinDistSq = disableVisualFilters ? 0 : (isLowDprLod ? (0.45 * physFloor) : (0.18 * physFloor));
 
+  const smoothedPressures = (opts && opts.smoothedPressures) ? opts.smoothedPressures : null;
   for (let i = startAt; i <= toIdx && i < pts.length; i++) {
     const p1 = pts[i - 1];
     const p2 = pts[i];
@@ -612,8 +619,12 @@ function _buildPencilSpineSoA(pts, widths, fromIdx, toIdx, smoothness, opts) {
     const p3 = i + 1 < pts.length ? pts[i + 1] : p2;
     const w1 = widths[i - 1] != null ? widths[i - 1] : 3;
     const w2 = widths[i] != null ? widths[i] : 3;
-    const pr1 = p1.pressure != null ? p1.pressure : 0.5;
-    const pr2 = p2.pressure != null ? p2.pressure : 0.5;
+    const pr1 = (smoothedPressures && smoothedPressures[i - 1] != null)
+      ? smoothedPressures[i - 1]
+      : (p1.pressure != null ? p1.pressure : 0.5);
+    const pr2 = (smoothedPressures && smoothedPressures[i] != null)
+      ? smoothedPressures[i]
+      : (p2.pressure != null ? p2.pressure : 0.5);
     const tx1 = p1.tiltX || 0;
     const ty1 = p1.tiltY || 0;
     const tx2 = p2.tiltX || 0;
@@ -626,10 +637,10 @@ function _buildPencilSpineSoA(pts, widths, fromIdx, toIdx, smoothness, opts) {
       : computePlatformSegmentSteps(segLen, smoothness, plat, caps, opts);
 
     if (_pSpineLen === 0) {
-      _pushPSpine(p1.x, p1.y, w1, pr1, t1Norm, tx1, ty1, 0);
+      _pushPSpine(p1.x, p1.y, w1, pr1, t1Norm, tx1, ty1, 0, i - 1);
     }
     if (steps <= 1) {
-      _pushPSpine(p2.x, p2.y, w2, pr2, t2Norm, tx2, ty2, spineMinDistSq);
+      _pushPSpine(p2.x, p2.y, w2, pr2, t2Norm, tx2, ty2, spineMinDistSq, i);
       continue;
     }
 
@@ -648,7 +659,8 @@ function _buildPencilSpineSoA(pts, widths, fromIdx, toIdx, smoothness, opts) {
         t1Norm + (t2Norm - t1Norm) * f,
         tx1 + (tx2 - tx1) * f,
         ty1 + (ty2 - ty1) * f,
-        spineMinDistSq
+        spineMinDistSq,
+        i
       );
     }
   }
@@ -658,7 +670,9 @@ function _buildPencilSpineSoA(pts, widths, fromIdx, toIdx, smoothness, opts) {
     const endP = pts[toIdx];
     if (endP) {
       const last = _pSpineLen - 1;
-      const prEnd = endP.pressure != null ? endP.pressure : 0.5;
+      const prEnd = (smoothedPressures && smoothedPressures[toIdx] != null)
+        ? smoothedPressures[toIdx]
+        : (endP.pressure != null ? endP.pressure : 0.5);
       const txEnd = endP.tiltX || 0;
       const tyEnd = endP.tiltY || 0;
       const tEndNorm = (!txEnd && !tyEnd) ? 0 : computeTiltNorm(endP);
@@ -672,8 +686,9 @@ function _buildPencilSpineSoA(pts, widths, fromIdx, toIdx, smoothness, opts) {
         _pSpineT[last] = tEndNorm;
         _pSpineTX[last] = txEnd;
         _pSpineTY[last] = tyEnd;
+        _pSpineVtx[last] = toIdx;
       } else {
-        _pushPSpine(endP.x, endP.y, widths[toIdx], prEnd, tEndNorm, txEnd, tyEnd, 0);
+        _pushPSpine(endP.x, endP.y, widths[toIdx], prEnd, tEndNorm, txEnd, tyEnd, 0, toIdx);
       }
     }
   }
@@ -843,7 +858,9 @@ function _renderStampSpine(
   opts,
   initialRem = 0,
   initialDabCount = 0,
-  drawFirstStation = true
+  drawFirstStation = true,
+  checkpointState = null,
+  checkpointStartVtx = 0
 ) {
   const renderDpr = opts?.renderDpr;
   const isLowDprLod = Number.isFinite(renderDpr) && renderDpr > 0 && renderDpr <= 0.75;
@@ -905,7 +922,16 @@ function _renderStampSpine(
     }
   }
 
+  let lastSavedVtx = checkpointStartVtx - 1;
   for (let i = 1; i < m; i++) {
+    const segVtx = _pSpineVtx[i];
+    if (checkpointState && segVtx > lastSavedVtx + 1) {
+      for (let v = lastSavedVtx + 1; v < segVtx; v++) {
+        _recordDabCheckpoint(checkpointState, v + 1, rem, dabCount);
+      }
+      lastSavedVtx = segVtx - 1;
+    }
+
     const x0 = _pSpineX[i - 1];
     const y0 = _pSpineY[i - 1];
     const x1 = _pSpineX[i];
@@ -913,63 +939,94 @@ function _renderStampSpine(
     const dx = x1 - x0;
     const dy = y1 - y0;
     const segLen = fastHypot(dx, dy);
-    if (segLen < 0.001) continue;
+    if (segLen >= 0.001) {
+      const w0 = Math.max(minWidthFloor, _pSpineW[i - 1]);
+      const w1 = Math.max(minWidthFloor, _pSpineW[i]);
+      const p0 = _pSpineP[i - 1];
+      const p1 = _pSpineP[i];
+      const t0 = _pSpineT[i - 1];
+      const t1 = _pSpineT[i];
+      const tx0 = _pSpineTX[i - 1];
+      const ty0 = _pSpineTY[i - 1];
+      const tx1 = _pSpineTX[i];
+      const ty1 = _pSpineTY[i];
 
-    const w0 = Math.max(minWidthFloor, _pSpineW[i - 1]);
-    const w1 = Math.max(minWidthFloor, _pSpineW[i]);
-    const p0 = _pSpineP[i - 1];
-    const p1 = _pSpineP[i];
-    const t0 = _pSpineT[i - 1];
-    const t1 = _pSpineT[i];
-    const tx0 = _pSpineTX[i - 1];
-    const ty0 = _pSpineTY[i - 1];
-    const tx1 = _pSpineTX[i];
-    const ty1 = _pSpineTY[i];
+      const avgW = (w0 + w1) * 0.5;
+      const spacing = _computeDabSpacing(avgW, fastMode, isLowDprLod);
 
-    const avgW = (w0 + w1) * 0.5;
-    const spacing = _computeDabSpacing(avgW, fastMode, isLowDprLod);
-
-    // Quick clip reject dell'intero segmento
-    if (normClip) {
-      const segPad = avgW * (1.2 + Math.max(t0, t1) * 1.4) + 2;
-      const minX = (x0 < x1 ? x0 : x1) - segPad;
-      const maxX = (x0 > x1 ? x0 : x1) + segPad;
-      const minY = (y0 < y1 ? y0 : y1) - segPad;
-      const maxY = (y0 > y1 ? y0 : y1) + segPad;
-      if (maxX < normClip.minX || minX > normClip.maxX || maxY < normClip.minY || minY > normClip.maxY) {
-        const total = rem + segLen;
-        const skipped = Math.floor(total / spacing);
-        rem = total - skipped * spacing;
-        dabCount += skipped;
-        continue;
+      // Quick clip reject dell'intero segmento
+      if (normClip) {
+        const segPad = avgW * (1.2 + Math.max(t0, t1) * 1.4) + 2;
+        const minX = (x0 < x1 ? x0 : x1) - segPad;
+        const maxX = (x0 > x1 ? x0 : x1) + segPad;
+        const minY = (y0 < y1 ? y0 : y1) - segPad;
+        const maxY = (y0 > y1 ? y0 : y1) + segPad;
+        if (maxX < normClip.minX || minX > normClip.maxX || maxY < normClip.minY || minY > normClip.maxY) {
+          const total = rem + segLen;
+          const skipped = Math.floor(total / spacing);
+          rem = total - skipped * spacing;
+          dabCount += skipped;
+        } else {
+          let d = spacing - rem;
+          if (d <= segLen) {
+            const invSeg = 1 / segLen;
+            while (d <= segLen) {
+              const f = d * invSeg;
+              const px = x0 + dx * f;
+              const py = y0 + dy * f;
+              const pw = w0 + (w1 - w0) * f;
+              const pp = p0 + (p1 - p0) * f;
+              const pt = t0 + (t1 - t0) * f;
+              const ptx = tx0 + (tx1 - tx0) * f;
+              const pty = ty0 + (ty1 - ty0) * f;
+              const img = resolveAtlasForTier(pickSmoothTierForPressure(pp, dabCount));
+              if (img) {
+                _stampGraphiteDab(
+                  ctx, img, px, py, pw, pp, pt, ptx, pty,
+                  opacity, dabCount, seed, normClip, fastMode
+                );
+              }
+              dabCount++;
+              d += spacing;
+            }
+            rem = segLen - (d - spacing);
+          } else {
+            rem += segLen;
+          }
+        }
+      } else {
+        let d = spacing - rem;
+        if (d <= segLen) {
+          const invSeg = 1 / segLen;
+          while (d <= segLen) {
+            const f = d * invSeg;
+            const px = x0 + dx * f;
+            const py = y0 + dy * f;
+            const pw = w0 + (w1 - w0) * f;
+            const pp = p0 + (p1 - p0) * f;
+            const pt = t0 + (t1 - t0) * f;
+            const ptx = tx0 + (tx1 - tx0) * f;
+            const pty = ty0 + (ty1 - ty0) * f;
+            const img = resolveAtlasForTier(pickSmoothTierForPressure(pp, dabCount));
+            if (img) {
+              _stampGraphiteDab(
+                ctx, img, px, py, pw, pp, pt, ptx, pty,
+                opacity, dabCount, seed, normClip, fastMode
+              );
+            }
+            dabCount++;
+            d += spacing;
+          }
+          rem = segLen - (d - spacing);
+        } else {
+          rem += segLen;
+        }
       }
     }
 
-    let d = spacing - rem;
-    if (d <= segLen) {
-      const invSeg = 1 / segLen;
-      while (d <= segLen) {
-        const f = d * invSeg;
-        const px = x0 + dx * f;
-        const py = y0 + dy * f;
-        const pw = w0 + (w1 - w0) * f;
-        const pp = p0 + (p1 - p0) * f;
-        const pt = t0 + (t1 - t0) * f;
-        const ptx = tx0 + (tx1 - tx0) * f;
-        const pty = ty0 + (ty1 - ty0) * f;
-        const img = resolveAtlasForTier(pickSmoothTierForPressure(pp, dabCount));
-        if (img) {
-          _stampGraphiteDab(
-            ctx, img, px, py, pw, pp, pt, ptx, pty,
-            opacity, dabCount, seed, normClip, fastMode
-          );
-        }
-        dabCount++;
-        d += spacing;
-      }
-      rem = segLen - (d - spacing);
-    } else {
-      rem += segLen;
+    if (checkpointState && segVtx >= checkpointStartVtx && (i === m - 1 || _pSpineVtx[i + 1] !== segVtx)) {
+      _recordDabCheckpoint(checkpointState, segVtx + 1, rem, dabCount);
+      lastSavedVtx = segVtx;
     }
   }
 
@@ -1011,6 +1068,21 @@ export function renderPencilDot(ctx, pt, w, resolvedColor, opacity, seed = 0x5F3
   ctx.restore();
 }
 
+const _LIVE_DAB_CHECKPOINT_MAX = 256;
+
+function _recordDabCheckpoint(dabState, vertexIdx, rem, dabCount) {
+  if (!dabState || !Number.isFinite(vertexIdx) || vertexIdx < 0) return;
+  if (!dabState.checkpoints) dabState.checkpoints = new Map();
+  if (dabState.checkpoints.has(vertexIdx)) {
+    dabState.checkpoints.delete(vertexIdx);
+  }
+  dabState.checkpoints.set(vertexIdx, { rem, dabCount });
+  if (dabState.checkpoints.size > _LIVE_DAB_CHECKPOINT_MAX) {
+    const oldest = dabState.checkpoints.keys().next().value;
+    dabState.checkpoints.delete(oldest);
+  }
+}
+
 export function renderPencilIncrementalSegment(ctx, stroke, pts, batchWidths, firstSegEnd, n, smoothness, resolvedColor, opts = null) {
   const ws = (stroke && Number.isFinite(stroke.widthScale) && stroke.widthScale > 0 && stroke.widthScale < 1)
     ? stroke.widthScale
@@ -1024,10 +1096,23 @@ export function renderPencilIncrementalSegment(ctx, stroke, pts, batchWidths, fi
   const isStart = firstSegEnd <= 1;
   const isRolling = Boolean(opts?.rollingTailRedraw);
 
-  // Ripristina/avanza accumulatore dab tramite WeakMap (zero mutazione su stroke serializzato)
-  const prevState = (!isStart && !isRolling && stroke) ? _liveDabState.get(stroke) : null;
-  const initialRem = prevState ? prevState.rem : 0;
-  const initialCount = prevState ? prevState.dabCount : 0;
+  // Ripristina la fase esatta (rem/dabCount) al vertice di partenza tramite WeakMap,
+  // così anche `rollingTailRedraw` su vertici intermedi mantiene allineati grana, varianti e opacità.
+  const prevState = (!isStart && stroke) ? _liveDabState.get(stroke) : null;
+  const startCheckpoint = prevState?.checkpoints?.get(firstSegEnd) || null;
+  const resumeState = startCheckpoint || (!isRolling ? prevState : null);
+  const initialRem = resumeState ? resumeState.rem : 0;
+  const initialCount = resumeState ? resumeState.dabCount : 0;
+
+  const nextState = stroke ? (prevState || { rem: 0, dabCount: 0, checkpoints: new Map() }) : null;
+  if (nextState) {
+    if (isStart) {
+      nextState.checkpoints.clear();
+      _recordDabCheckpoint(nextState, 1, 0, 1);
+    } else if (!startCheckpoint) {
+      _recordDabCheckpoint(nextState, firstSegEnd, initialRem, initialCount);
+    }
+  }
 
   ctx.save();
   ctx.globalCompositeOperation = 'source-over';
@@ -1042,12 +1127,17 @@ export function renderPencilIncrementalSegment(ctx, stroke, pts, batchWidths, fi
     opts,
     initialRem,
     initialCount,
-    isStart
+    isStart,
+    nextState,
+    Math.max(1, firstSegEnd)
   );
   ctx.restore();
 
-  if (stroke && !isRolling) {
-    _liveDabState.set(stroke, res);
+  if (stroke && nextState) {
+    nextState.rem = res.rem;
+    nextState.dabCount = res.dabCount;
+    _recordDabCheckpoint(nextState, n, res.rem, res.dabCount);
+    _liveDabState.set(stroke, nextState);
   }
 }
 

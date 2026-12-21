@@ -256,6 +256,7 @@ export function exportToPDF() {
         inkPipeline: getInkPipelineConfig(),
         diagonalWobbleStrength: settings.diagonalWobbleStrength,
         legacySmoothingStrength: settings.legacySmoothingStrength,
+        widthSmoothingStrength: settings.widthSmoothingStrength,
         caps: getPenCapabilities(),
         options: {
           includeBackground,

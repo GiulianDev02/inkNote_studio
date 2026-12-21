@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import {
   createViewportGestureMachine,
   computePinchMidpoint,
+  computeDoubleTapZoomScale,
   PINCH_REANCHOR_DEADZONE_PX,
   PINCH_REANCHOR_FLING_COOLDOWN_MS,
   SCROLL_AXIS_BREAKOUT_PX
@@ -165,6 +166,64 @@ describe('viewport/gesture-state: pinch focal lock, 2->1 re-anchor deadzone & sc
 
     gm.reset();
     assert.equal(gm.hadCommittedPinch, false);
+  });
+
+  it('computes Google Maps style double-tap drag zoom scale (with optional inversion) and transitions states cleanly', () => {
+    // Default Google Maps: dragging down (+Y) zooms in, dragging up (-Y) zooms out
+    const zoomedIn = computeDoubleTapZoomScale({
+      startScale: 1.0,
+      anchorY: 200,
+      currentY: 280,
+      invertDirection: false
+    });
+    const zoomedOut = computeDoubleTapZoomScale({
+      startScale: 1.0,
+      anchorY: 200,
+      currentY: 120,
+      invertDirection: false
+    });
+    assert.ok(zoomedIn > 1.5, `expected zoom in > 1.5, got ${zoomedIn}`);
+    assert.ok(zoomedOut < 0.7, `expected zoom out < 0.7, got ${zoomedOut}`);
+
+    // Inverted: dragging down zooms out, dragging up zooms in
+    assert.ok(
+      computeDoubleTapZoomScale({ startScale: 1.0, anchorY: 200, currentY: 280, invertDirection: true }) < 0.7
+    );
+    assert.ok(
+      computeDoubleTapZoomScale({ startScale: 1.0, anchorY: 200, currentY: 120, invertDirection: true }) > 1.5
+    );
+
+    // Clamping limits
+    assert.equal(
+      computeDoubleTapZoomScale({ startScale: 1.0, anchorY: 0, currentY: 5000, minScale: 0.25, maxScale: 4 }),
+      4
+    );
+    assert.equal(
+      computeDoubleTapZoomScale({ startScale: 1.0, anchorY: 0, currentY: -5000, minScale: 0.25, maxScale: 4 }),
+      0.25
+    );
+
+    // Machine transitions: pending -> committed -> reanchor -> reset
+    const gm = createViewportGestureMachine();
+    gm.beginDoubleTapZoom({ x: 180, y: 320, transform: { x: 10, y: -20, scale: 1.2 }, now: 500 });
+    assert.equal(gm.mode, 'double-tap-zoom-pending');
+    assert.equal(gm.isDoubleTapZoomState, true);
+    assert.equal(gm.isDoubleTapZoomCommitted, false);
+    assert.deepEqual(gm.doubleTapZoomPivot, { x: 180, y: 320 });
+
+    gm.commitDoubleTapZoom({ y: 332, transform: { x: 10, y: -20, scale: 1.2 } });
+    assert.equal(gm.mode, 'double-tap-zoom');
+    assert.equal(gm.isDoubleTapZoomCommitted, true);
+    assert.equal(gm.doubleTapZoomStartY, 332);
+
+    gm.reanchorDoubleTapZoom({ y: 360, transform: { x: -5, y: -40, scale: 1.6 } });
+    assert.equal(gm.doubleTapZoomStartY, 360);
+    assert.deepEqual(gm.doubleTapZoomStartTransform, { x: -5, y: -40, scale: 1.6 });
+
+    gm.reset();
+    assert.equal(gm.mode, 'idle');
+    assert.equal(gm.isDoubleTapZoomState, false);
+    assert.equal(gm.isDoubleTapZoomCommitted, false);
   });
 });
 

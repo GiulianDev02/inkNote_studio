@@ -612,4 +612,40 @@ describe('tools/filters: Stage 3 pure live filter (zero lookahead) & Stage 4 pos
     assert.equal('enablePressureSmoothing' in cfgStage3aOnly, false);
     assert.equal('enableSplineCurves' in cfgStage3aOnly, false);
   });
+
+  it('uses Hz-invariant time-based speed EMA and supports opt-in extended foldback guard on iOS', () => {
+    const baseCfg = normalizeInkPipelineConfig({
+      enableBaseMicroJitterFilter: false,
+      enableDiagonalWobbleFilter: false,
+      enableExtendedFoldbackGuard: false
+    });
+    const extCfg = normalizeInkPipelineConfig({
+      enableBaseMicroJitterFilter: false,
+      enableDiagonalWobbleFilter: false,
+      enableExtendedFoldbackGuard: true
+    });
+
+    // 1. Speed EMA reacts more gently per 4ms (240Hz) step than per 16.67ms (60Hz) step
+    const p0 = { x: 0, y: 0, pressure: 0.5, tiltX: 0, tiltY: 0, pointerType: 'pen', timeStamp: 1000 };
+    const fFast = createLiveFilter({ initialPoint: p0, platform: 'ios', dtMsHint: 4.17 });
+    const fStd = createLiveFilter({ initialPoint: p0, platform: 'ios', dtMsHint: 16.67 });
+    const a1 = fFast.ingestSample({ x: 4, y: 0, pressure: 0.5, pointerType: 'pen', timeStamp: 1004.17 }, { stabilization: 0, pipelineConfig: baseCfg });
+    const a2 = fFast.ingestSample({ x: 20, y: 0, pressure: 0.5, pointerType: 'pen', timeStamp: 1008.34 }, { stabilization: 0, pipelineConfig: baseCfg });
+    const b1 = fStd.ingestSample({ x: 16, y: 0, pressure: 0.5, pointerType: 'pen', timeStamp: 1016.67 }, { stabilization: 0, pipelineConfig: baseCfg });
+    const b2 = fStd.ingestSample({ x: 80, y: 0, pressure: 0.5, pointerType: 'pen', timeStamp: 1033.34 }, { stabilization: 0, pipelineConfig: baseCfg });
+    assert.ok(a1 && a2 && b1 && b2);
+    // Both see 4x jump in instant speed, but 240Hz blends ~10% vs 60Hz ~35%
+    assert.ok((a2.speed / a1.speed) < (b2.speed / b1.speed), `expected 240Hz ratio ${a2.speed / a1.speed} < 60Hz ratio ${b2.speed / b1.speed}`);
+
+    // 2. A ~3.0px matte-film micro-rebound passes default iOS guard (2.4px) but is dropped with enableExtendedFoldbackGuard
+    const r0 = { x: 100, y: 100, pressure: 0.5, pointerType: 'pen', timeStamp: 2000 };
+    const gStd = createLiveFilter({ initialPoint: r0, platform: 'ios', dtMsHint: 8.33 });
+    const gExt = createLiveFilter({ initialPoint: r0, platform: 'ios', dtMsHint: 8.33 });
+    const step1 = { x: 108, y: 100, pressure: 0.5, pointerType: 'pen', timeStamp: 2008.33 };
+    const rebound = { x: 105, y: 100.2, pressure: 0.5, pointerType: 'pen', timeStamp: 2016.66 };
+    assert.ok(gStd.ingestSample(step1, { stabilization: 0, pipelineConfig: baseCfg }));
+    assert.ok(gExt.ingestSample(step1, { stabilization: 0, pipelineConfig: extCfg }));
+    assert.ok(gStd.ingestSample(rebound, { stabilization: 0, pipelineConfig: baseCfg }), 'default 2.4px guard passes 3.0px rebound');
+    assert.equal(gExt.ingestSample(rebound, { stabilization: 0, pipelineConfig: extCfg }), null, 'extended 4.2px guard drops 3.0px rebound');
+  });
 });

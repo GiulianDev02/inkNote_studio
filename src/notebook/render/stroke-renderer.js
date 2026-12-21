@@ -24,7 +24,12 @@ import {
 } from '../tools/filters/post-smoothing.js';
 import { normalizeDiagonalWobbleStrength } from '../tools/filters/diagonal-wobble-filter.js';
 import { buildLiveOverlayDisplayPoints } from '../tools/filters/live-overlay-filter.js';
-import { getInkPipelineConfig } from '../tools/filters/pipeline-config.js';
+import {
+  getInkPipelineConfig,
+  normalizeWidthSmoothingStrength,
+  applyStrokeWidthSmoothing,
+  applyStrokePressureSmoothing
+} from '../tools/filters/pipeline-config.js';
 import { state } from '../../shared/core/state.js';
 import {
   hexToRgbA,
@@ -89,6 +94,7 @@ const _curveResolveOverrideScratch = {
   disableVisualFilters: undefined
 };
 let _batchPenWidths = new Float32Array(256);
+let _batchPencilPressures = new Float32Array(256);
 
 function _ensureBatchPenWidthsCap(needed) {
   if (needed <= _batchPenWidths.length) return _batchPenWidths;
@@ -96,6 +102,14 @@ function _ensureBatchPenWidthsCap(needed) {
   while (nextCap < needed) nextCap *= 2;
   _batchPenWidths = new Float32Array(nextCap);
   return _batchPenWidths;
+}
+
+function _ensureBatchPencilPressuresCap(needed) {
+  if (needed <= _batchPencilPressures.length) return _batchPencilPressures;
+  let nextCap = _batchPencilPressures.length * 2;
+  while (nextCap < needed) nextCap *= 2;
+  _batchPencilPressures = new Float32Array(nextCap);
+  return _batchPencilPressures;
 }
 
 function getTiltNorm(pt) {
@@ -113,8 +127,8 @@ function _resolveWidthScale(stroke) {
   return resolveStrokeWidthScale(stroke);
 }
 
-function getSpeedNorm(pt, captureScale = 1.0) {
-  if (!pt || !pt.speed) return 0;
+function getSpeedNorm(pt, captureScale = 1.0, enableSpeed = true) {
+  if (!enableSpeed || !pt || !pt.speed) return 0;
   return Math.min(1, (pt.speed * captureScale) / 8);
 }
 
@@ -214,8 +228,8 @@ function getTaper(idx, n, tool, includeExit = true, pts = null, captureScale = 1
   return computeDynamicExitTaper(pts, idx, tool, includeExit, n, captureScale, dynamicEntry);
 }
 
-function getPointNibFactor(pts, idx, tool, minSpanPx = 0) {
-  if (tool !== 'pen' || !pts || pts.length < 2) return 1.0;
+function getPointNibFactor(pts, idx, tool, minSpanPx = 0, enableDirectionalNib = true) {
+  if (!enableDirectionalNib || tool !== 'pen' || !pts || pts.length < 2) return 1.0;
   const n = pts.length;
   let i0 = idx > 0 ? idx - 1 : 0;
   let i1 = idx < n - 1 ? idx + 1 : n - 1;
@@ -495,9 +509,10 @@ export function invalidateStrokeRenderVectors(stroke) {
   }
 }
 
-function _ensureLiveBaseWidths(stroke, baseSize, inkParams, captureScale = 1.0, widthScale = 1.0) {
+function _ensureLiveBaseWidths(stroke, baseSize, inkParams, captureScale = 1.0, widthScale = 1.0, enableSpeed = true) {
   const pts = stroke?.points;
   const n = pts ? pts.length : 0;
+  const speedFlag = enableSpeed !== false;
   let cache = stroke?._liveWidths;
   if (
     !cache ||
@@ -507,6 +522,7 @@ function _ensureLiveBaseWidths(stroke, baseSize, inkParams, captureScale = 1.0, 
     cache.inkParamsRef !== inkParams ||
     cache.captureScale !== captureScale ||
     cache.widthScale !== widthScale ||
+    cache.enableSpeed !== speedFlag ||
     cache.len > n
   ) {
     const reuseBuf = (cache && cache.baseWidths instanceof Float64Array)
@@ -519,6 +535,7 @@ function _ensureLiveBaseWidths(stroke, baseSize, inkParams, captureScale = 1.0, 
       inkParamsRef: inkParams,
       captureScale,
       widthScale,
+      enableSpeed: speedFlag,
       len: 0,
       baseWidths: reuseBuf
     };
@@ -543,7 +560,7 @@ function _ensureLiveBaseWidths(stroke, baseSize, inkParams, captureScale = 1.0, 
         wCtx,
         pt.pressure,
         getTiltNorm(pt),
-        getSpeedNorm(pt, captureScale),
+        getSpeedNorm(pt, captureScale, speedFlag),
         1.0
       );
     }
@@ -592,11 +609,20 @@ export function computeFullStrokePointsAndWidths(
     ? false
     : (opts?.enableDiagonalWobbleFilter != null
         ? Boolean(opts.enableDiagonalWobbleFilter)
-        : pipeCfg.enableDiagonalWobbleFilter !== false);
+        : pipeCfg.enableDiagonalWobbleFilter === true);
   const rawDiagStrength = opts?.diagonalWobbleStrength !== undefined
     ? opts.diagonalWobbleStrength
     : state.settings?.diagonalWobbleStrength;
   const diagonalWobbleStrength = normalizeDiagonalWobbleStrength(rawDiagStrength);
+  const enableWidthSmoothing = disableVisualFilters
+    ? false
+    : (opts?.enableWidthSmoothing != null
+        ? Boolean(opts.enableWidthSmoothing)
+        : pipeCfg.enableWidthSmoothing !== false);
+  const rawWidthSmoothStrength = opts?.widthSmoothingStrength !== undefined
+    ? opts.widthSmoothingStrength
+    : state.settings?.widthSmoothingStrength;
+  const widthSmoothingStrength = normalizeWidthSmoothingStrength(rawWidthSmoothStrength);
   const rawLegacyStrength = opts?.legacySmoothingStrength !== undefined
     ? opts.legacySmoothingStrength
     : state.settings?.legacySmoothingStrength;
@@ -645,9 +671,18 @@ export function computeFullStrokePointsAndWidths(
       ? Boolean(opts.enableDynamicEntryTaper)
       : Boolean(pipeCfg.enableDynamicEntryTaper)
   );
+  const enableSpeedWidthModulation = opts?.enableSpeedWidthModulation !== undefined
+    ? Boolean(opts.enableSpeedWidthModulation)
+    : pipeCfg.enableSpeedWidthModulation !== false;
+  const enableDirectionalNib = opts?.enableDirectionalNib !== undefined
+    ? Boolean(opts.enableDirectionalNib)
+    : pipeCfg.enableDirectionalNib !== false;
   const dfKey = disableVisualFilters ? 1 : 0;
   const detKey = enableDynamicEntryTaper ? 1 : 0;
-  const vecKey = `${resolvedPlatform}|${smoothKey}|${algo}|${skipPostSmooth ? 1 : 0}|${dwKey}|${zoKey}|${legKey}|${pbKey}|${prKey}|${csKey}|${wsKey}|${dfKey}|${detKey}|${stroke.tool}|${stroke.size}|${pts.length}|${rn}`;
+  const wSmKey = enableWidthSmoothing ? widthSmoothingStrength : -1;
+  const spKey = enableSpeedWidthModulation ? 1 : 0;
+  const nibKey = enableDirectionalNib ? 1 : 0;
+  const vecKey = `${resolvedPlatform}|${smoothKey}|${algo}|${skipPostSmooth ? 1 : 0}|${dwKey}|${zoKey}|${legKey}|${pbKey}|${prKey}|${csKey}|${wsKey}|${dfKey}|${detKey}|${wSmKey}|${spKey}|${nibKey}|${stroke.tool}|${stroke.size}|${pts.length}|${rn}`;
   const cachedVec = stroke?._renderVectorsCache;
   if (
     cachedVec &&
@@ -664,6 +699,7 @@ export function computeFullStrokePointsAndWidths(
       smoothness,
       renderPts,
       widths: cachedVec.widths,
+      smoothedPressures: cachedVec.smoothedPressures || null,
       baseSize,
       inkParams
     };
@@ -679,6 +715,7 @@ export function computeFullStrokePointsAndWidths(
     liveCache.inkParamsRef === inkParams &&
     liveCache.captureScale === captureScale &&
     liveCache.widthScale === widthScale &&
+    liveCache.enableSpeed === enableSpeedWidthModulation &&
     liveCache.len >= rn
   );
   const liveBaseWidths = canReuseLiveBase ? liveCache.baseWidths : null;
@@ -703,11 +740,11 @@ export function computeFullStrokePointsAndWidths(
           wCtx,
           pt.pressure,
           getTiltNorm(pt),
-          getSpeedNorm(pt, captureScale),
+          getSpeedNorm(pt, captureScale, enableSpeedWidthModulation),
           taper
         );
       }
-      const wOut = wRaw * getPointNibFactor(renderPts, i, 'pen', nibMinSpan);
+      const wOut = wRaw * getPointNibFactor(renderPts, i, 'pen', nibMinSpan, enableDirectionalNib);
       widths[i] = wOut > minRenderWidth ? wOut : minRenderWidth;
     }
   } else {
@@ -718,26 +755,51 @@ export function computeFullStrokePointsAndWidths(
         wCtx,
         pt.pressure,
         getTiltNorm(pt),
-        getSpeedNorm(pt, captureScale),
+        getSpeedNorm(pt, captureScale, enableSpeedWidthModulation),
         getTaper(i, rn, stroke.tool, true, renderPts, captureScale, enableDynamicEntryTaper)
       );
-      const wOut = wRaw * getPointNibFactor(renderPts, i, stroke.tool, nibMinSpan);
+      const wOut = wRaw * getPointNibFactor(renderPts, i, stroke.tool, nibMinSpan, enableDirectionalNib);
       widths[i] = wOut > minRenderWidth ? wOut : minRenderWidth;
     }
   }
 
-  if (!disableVisualFilters && !stroke.isShape && rn >= 6 && (stroke.tool === 'pen' || stroke.tool === 'marker')) {
-    const widthPasses = captureScale < 0.90 ? 2 : 1;
-    for (let wp = 0; wp < widthPasses; wp++) {
-      let prevW = widths[1];
-      for (let i = 2; i <= rn - 4; i++) {
-        const currW = widths[i];
-        const nextW = widths[i + 1];
-        const sw = prevW * 0.15 + currW * 0.70 + nextW * 0.15;
-        widths[i] = sw > minRenderWidth ? sw : minRenderWidth;
-        prevW = currW;
-      }
+  const isZoomOutCapture = captureScale < 0.90;
+  if (
+    enableWidthSmoothing &&
+    !stroke.isShape &&
+    rn >= 6 &&
+    (stroke.tool === 'pen' || stroke.tool === 'marker' || stroke.tool === 'pencil')
+  ) {
+    applyStrokeWidthSmoothing(
+      widths,
+      2,
+      rn - 4,
+      widthSmoothingStrength,
+      minRenderWidth,
+      isZoomOutCapture
+    );
+  }
+
+  let smoothedPressures = null;
+  if (
+    stroke.tool === 'pencil' &&
+    enableWidthSmoothing &&
+    !stroke.isShape &&
+    rn >= 6 &&
+    widthSmoothingStrength > 0
+  ) {
+    smoothedPressures = new Float32Array(rn);
+    for (let i = 0; i < rn; i++) {
+      const rp = renderPts[i].pressure;
+      smoothedPressures[i] = rp != null ? (rp < 0.005 ? 0.005 : (rp > 1.0 ? 1.0 : rp)) : 0.5;
     }
+    applyStrokePressureSmoothing(
+      smoothedPressures,
+      2,
+      rn - 4,
+      widthSmoothingStrength,
+      isZoomOutCapture
+    );
   }
 
   if (stroke && typeof stroke === 'object') {
@@ -746,7 +808,8 @@ export function computeFullStrokePointsAndWidths(
       ptsRef: pts,
       renderPtsRef: renderPts,
       inkParamsRef: inkParams,
-      widths
+      widths,
+      smoothedPressures
     });
   }
 
@@ -757,6 +820,7 @@ export function computeFullStrokePointsAndWidths(
     smoothness,
     renderPts,
     widths,
+    smoothedPressures,
     baseSize,
     inkParams
   };
@@ -944,7 +1008,8 @@ export function renderFullStroke(ctx, stroke, forceTargetDark, overrideColor = n
     minRenderWidth,
     smoothness,
     renderPts,
-    widths
+    widths,
+    smoothedPressures
   } = computeFullStrokePointsAndWidths(stroke, platformFamily, defaultSmoothing, opts);
   const rn = renderPts.length;
 
@@ -977,6 +1042,7 @@ export function renderFullStroke(ctx, stroke, forceTargetDark, overrideColor = n
       platformFamily,
       caps: renderCaps,
       cumulativeOverlap: Boolean(stroke.cumulativeOverlap),
+      ...(smoothedPressures ? { smoothedPressures } : {}),
       ...(Number.isFinite(opts?.renderDpr) ? { renderDpr: opts.renderDpr } : {}),
       ...(opts?.fastTransient ? { fastTransient: true } : {}),
       ...(hasValidClip ? { clipRect: normClip } : {}),
@@ -1361,13 +1427,60 @@ export function drawIncrementalBatch(ctx, stroke, fromIdx, dpr = 1, offsetX = 0,
         enableZoomOutPostSmoothing: pipeCfg.enableZoomOutPostSmoothing !== false
       });
 
+  const enableBatchSpeedWidth = opts?.enableSpeedWidthModulation !== undefined
+    ? Boolean(opts.enableSpeedWidthModulation)
+    : pipeCfg.enableSpeedWidthModulation !== false;
+  const enableBatchDirectionalNib = opts?.enableDirectionalNib !== undefined
+    ? Boolean(opts.enableDirectionalNib)
+    : pipeCfg.enableDirectionalNib !== false;
+
   if (stroke.tool === 'pencil') {
-    const baseWidths = _ensureLiveBaseWidths(stroke, baseSize, inkParams, captureScale, widthScale);
+    const baseWidths = _ensureLiveBaseWidths(stroke, baseSize, inkParams, captureScale, widthScale, enableBatchSpeedWidth);
     const clampedWidths = _ensureBatchPenWidthsCap(n);
-    const clampStart = firstSegEnd === 1 ? 0 : Math.max(0, firstSegEnd - 1);
+    const clampStart = firstSegEnd <= 1 ? 0 : Math.max(0, firstSegEnd - 2);
     for (let i = clampStart; i < n; i++) {
       const wVal = baseWidths[i];
       clampedWidths[i] = wVal > minRenderWidth ? wVal : minRenderWidth;
+    }
+    let smoothedPressures = null;
+    const enableBatchWidthSmooth = !disableVisualFilters && (
+      opts?.enableWidthSmoothing != null
+        ? Boolean(opts.enableWidthSmoothing)
+        : pipeCfg.enableWidthSmoothing !== false
+    );
+    if (enableBatchWidthSmooth && !stroke.isShape && n >= 6) {
+      const sLo = Math.max(2, Math.max(firstSegEnd - 1, 0));
+      const sHi = Math.min(sliceEnd - 1, n - 4);
+      if (sLo <= sHi) {
+        const batchWidthSmoothStrength = normalizeWidthSmoothingStrength(
+          opts?.widthSmoothingStrength !== undefined
+            ? opts.widthSmoothingStrength
+            : state.settings?.widthSmoothingStrength
+        );
+        if (batchWidthSmoothStrength > 0) {
+          const isZoomOutCapture = captureScale < 0.90;
+          applyStrokeWidthSmoothing(
+            clampedWidths,
+            sLo,
+            sHi,
+            batchWidthSmoothStrength,
+            minRenderWidth,
+            isZoomOutCapture
+          );
+          smoothedPressures = _ensureBatchPencilPressuresCap(n);
+          for (let i = clampStart; i < n; i++) {
+            const rp = displayPts[i]?.pressure;
+            smoothedPressures[i] = rp != null ? (rp < 0.005 ? 0.005 : (rp > 1.0 ? 1.0 : rp)) : 0.5;
+          }
+          applyStrokePressureSmoothing(
+            smoothedPressures,
+            sLo,
+            sHi,
+            batchWidthSmoothStrength,
+            isZoomOutCapture
+          );
+        }
+      }
     }
     const resolved = getEffectiveColor(stroke.color, inkDark);
     let strokeAvgPressure;
@@ -1395,6 +1508,7 @@ export function drawIncrementalBatch(ctx, stroke, fromIdx, dpr = 1, offsetX = 0,
       platformFamily: profile.family,
       caps: opts?.caps || getPenCapabilities(),
       cumulativeOverlap: Boolean(stroke.cumulativeOverlap),
+      ...(smoothedPressures ? { smoothedPressures } : {}),
       ...(opts?.clipRect ? { clipRect: opts.clipRect } : {}),
       ...(opts?.rollingTailRedraw ? { rollingTailRedraw: true } : {}),
       ...(strokeAvgPressure !== undefined ? { strokeAvgPressure } : {}),
@@ -1420,7 +1534,7 @@ export function drawIncrementalBatch(ctx, stroke, fromIdx, dpr = 1, offsetX = 0,
 
   setupStrokeStyle(ctx, stroke, inkDark);
   const unified = canUnifyFillIncremental(stroke.tool);
-  const baseWidths = _ensureLiveBaseWidths(stroke, baseSize, inkParams, captureScale, widthScale);
+  const baseWidths = _ensureLiveBaseWidths(stroke, baseSize, inkParams, captureScale, widthScale, enableBatchSpeedWidth);
   const isPen = stroke.tool === 'pen';
   const startIdx = Math.max(firstSegEnd - 1, 0);
 
@@ -1441,25 +1555,32 @@ export function drawIncrementalBatch(ctx, stroke, fromIdx, dpr = 1, offsetX = 0,
         captureScale,
         enableDynamicEntryTaper
       );
-      const nib = getPointNibFactor(displayPts, i, 'pen', nibMinSpan);
+      const nib = getPointNibFactor(displayPts, i, 'pen', nibMinSpan, enableBatchDirectionalNib);
       const wVal = baseWidths[i] * taper * nib;
       styled[i] = wVal > minRenderWidth ? wVal : minRenderWidth;
     }
-    if (!stroke.isShape && n >= 6) {
+    const enableBatchWidthSmooth = !disableVisualFilters && (
+      opts?.enableWidthSmoothing != null
+        ? Boolean(opts.enableWidthSmoothing)
+        : pipeCfg.enableWidthSmoothing !== false
+    );
+    if (enableBatchWidthSmooth && !stroke.isShape && n >= 6) {
       const sLo = Math.max(2, startIdx);
       const sHi = Math.min(sliceEnd - 1, n - 4);
       if (sLo <= sHi) {
-        const widthPasses = captureScale < 0.90 ? 2 : 1;
-        for (let wp = 0; wp < widthPasses; wp++) {
-          let prevW = styled[sLo - 1];
-          for (let i = sLo; i <= sHi; i++) {
-            const currW = styled[i];
-            const nextW = styled[i + 1];
-            const sw = prevW * 0.15 + currW * 0.70 + nextW * 0.15;
-            styled[i] = sw > minRenderWidth ? sw : minRenderWidth;
-            prevW = currW;
-          }
-        }
+        const batchWidthSmoothStrength = normalizeWidthSmoothingStrength(
+          opts?.widthSmoothingStrength !== undefined
+            ? opts.widthSmoothingStrength
+            : state.settings?.widthSmoothingStrength
+        );
+        applyStrokeWidthSmoothing(
+          styled,
+          sLo,
+          sHi,
+          batchWidthSmoothStrength,
+          minRenderWidth,
+          captureScale < 0.90
+        );
       }
     }
     batchWidths = styled;

@@ -1007,19 +1007,29 @@ on('settings:changed', ({ changed, settings, before } = {}) => {
   const activePipe = settings?.inkPipeline || getInkPipelineConfig();
   const diagStrengthChanged =
     changed.includes('diagonalWobbleStrength') &&
-    activePipe.enableDiagonalWobbleFilter !== false;
+    activePipe.enableDiagonalWobbleFilter === true;
   const legacyStrengthChanged =
     changed.includes('legacySmoothingStrength') &&
     activePipe.enablePostSmoothing !== false;
+  const widthSmoothStrengthChanged =
+    changed.includes('widthSmoothingStrength') &&
+    activePipe.enableWidthSmoothing !== false;
 
-  if (changedRenderPipeKeys.length > 0 || diagStrengthChanged || legacyStrengthChanged) {
+  if (
+    changedRenderPipeKeys.length > 0 ||
+    diagStrengthChanged ||
+    legacyStrengthChanged ||
+    widthSmoothStrengthChanged
+  ) {
     const clearRenderCaches =
       changedRenderPipeKeys.includes('enablePostSmoothing') ||
       changedRenderPipeKeys.includes('enableZoomOutPostSmoothing') ||
       changedRenderPipeKeys.includes('enableDiagonalWobbleFilter') ||
+      changedRenderPipeKeys.includes('enableWidthSmoothing') ||
       changedRenderPipeKeys.includes('disableVisualFilters') ||
       diagStrengthChanged ||
       legacyStrengthChanged ||
+      widthSmoothStrengthChanged ||
       !activePipe.enablePostSmoothing;
     for (let i = 0; i < state.pages.length; i++) {
       invalidatePageTiles(state.pages[i]);

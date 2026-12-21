@@ -408,7 +408,7 @@ describe('dynamic exit taper on fountain pen strokes', () => {
 
       const smoothedPts = points.map((p) => ({ ...p, x: p.x + 1 }));
       setNonEnumerable(liveStroke, '_postSmoothCache', {
-        key: '12|50|auto|desktop|100',
+        key: '12|50|auto|desktop|100|dw0',
         points: smoothedPts
       });
       liveStroke.smoothing = 0.5;

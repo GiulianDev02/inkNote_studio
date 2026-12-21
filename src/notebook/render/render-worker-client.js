@@ -42,7 +42,7 @@ import {
   DEFAULT_LEGACY_SMOOTHING_STRENGTH
 } from '../tools/filters/post-smoothing.js';
 import { DEFAULT_DIAGONAL_WOBBLE_STRENGTH } from '../tools/filters/diagonal-wobble-filter.js';
-import { getInkPipelineConfig } from '../tools/filters/pipeline-config.js';
+import { getInkPipelineConfig, DEFAULT_WIDTH_SMOOTHING_STRENGTH } from '../tools/filters/pipeline-config.js';
 import { paintLibraryThumbnailOntoSurface } from '../../library/library-thumbnail-core.js';
 import {
   getTilePrewarmBatchSize,
@@ -312,6 +312,7 @@ function _getRenderContextSnapshot() {
     inkPipeline: getInkPipelineConfig(),
     diagonalWobbleStrength: state.settings?.diagonalWobbleStrength ?? DEFAULT_DIAGONAL_WOBBLE_STRENGTH,
     legacySmoothingStrength: state.settings?.legacySmoothingStrength ?? DEFAULT_LEGACY_SMOOTHING_STRENGTH,
+    widthSmoothingStrength: state.settings?.widthSmoothingStrength ?? DEFAULT_WIDTH_SMOOTHING_STRENGTH,
     caps,
     perfTier: caps?.perfTier || 'balanced'
   };

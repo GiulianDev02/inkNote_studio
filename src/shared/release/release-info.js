@@ -2,15 +2,43 @@
 // NON modificare manualmente: viene rigenerato ad ogni `npm run build`.
 
 export const RELEASE_INFO = Object.freeze({
-  "version": "0.8.44",
-  "builtAt": "2026-12-20T15:49:26.598Z",
-  "date": "2026-12-20",
+  "version": "0.8.47",
+  "builtAt": "2026-12-21T18:50:46.621Z",
+  "date": "2026-12-21",
   "currentNotes": [
-    "**Correzione diagonali tra le opzioni sviluppatore**: spostati sia l'interruttore sia il cursore «Intensità correzione diagonali» all'interno della modalità sviluppatore nelle Impostazioni «Input & Penna» (con lo stesso stile discreto giallo ocra su sfondo rosso opaco)."
+    "**Velocità più stabile sugli schermi ad alta frequenza**: la risposta alla velocità della penna e della matita è ora calibrata nel tempo anziché sul numero di campioni, così eventuali micro-scatti su pellicole opache creano meno oscillazioni di spessore.",
+    "**Grana della matita sempre allineata**: quando il tratto della matita si aggiorna dal vivo anche su punti intermedi, la texture della grafite riprende dalla stessa posizione senza salti di intensità.",
+    "**Nuove opzioni di uniformazione in «Inchiostro»**: aggiunti quattro interruttori rapidi per testare e regolare al meglio il tratto su iPad con pellicola opaca (*Variazione spessore da velocità*, *Pennino direzionale e rotazione*, *Ridisegno coda live* e *Anti-rimbalzo esteso*)."
   ],
-  "notesSourceVersion": "0.8.44",
+  "notesSourceVersion": "0.8.47",
   "hasExactChangelog": true,
   "releases": [
+    {
+      "version": "0.8.47",
+      "date": "2026-12-21",
+      "items": [
+        "**Velocità più stabile sugli schermi ad alta frequenza**: la risposta alla velocità della penna e della matita è ora calibrata nel tempo anziché sul numero di campioni, così eventuali micro-scatti su pellicole opache creano meno oscillazioni di spessore.",
+        "**Grana della matita sempre allineata**: quando il tratto della matita si aggiorna dal vivo anche su punti intermedi, la texture della grafite riprende dalla stessa posizione senza salti di intensità.",
+        "**Nuove opzioni di uniformazione in «Inchiostro»**: aggiunti quattro interruttori rapidi per testare e regolare al meglio il tratto su iPad con pellicola opaca (*Variazione spessore da velocità*, *Pennino direzionale e rotazione*, *Ridisegno coda live* e *Anti-rimbalzo esteso*)."
+      ]
+    },
+    {
+      "version": "0.8.46",
+      "date": "2026-12-21",
+      "items": [
+        "**Zoom con un dito su smartphone**: aggiunto il doppio tap seguito da trascinamento verticale (stile Google Maps: verso il basso ingrandisci, verso l'alto rimpicciolisci), attivo anche mentre scrivi col dito, con opzione nelle Impostazioni «Input & Penna» per invertire la direzione.",
+        "**Matita più uniforme durante e dopo la scrittura**: l'uniformazione di spessore e pressione è ora applicata anche alla matita senza alterare i punti salvati, e la grana della grafite resta allineata quando il tratto si aggiorna dal vivo."
+      ]
+    },
+    {
+      "version": "0.8.45",
+      "date": "2026-12-21",
+      "items": [
+        "**Tratti più uniformi su iPad**: attivato di default un leggero smorzamento della pressione su iPad (regolabile o disattivabile dal menu dello strumento) per attenuare le micro-oscillazioni causate dalle pellicole opache; invariati Surface e Android.",
+        "**Uniformazione spessore globale**: aggiunto nelle Impostazioni «Inchiostro» il controllo per uniformare lo spessore lungo il tratto (valido anche sui tratti già disegnati e nell'esportazione PDF), senza alterare i punti salvati.",
+        "**Correzione diagonali spenta di default**: disattivato il filtro sperimentale di correzione diagonali su tutti i dispositivi finché non viene attivato manualmente."
+      ]
+    },
     {
       "version": "0.8.44",
       "date": "2026-12-20",

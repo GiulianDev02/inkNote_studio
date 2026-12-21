@@ -70,8 +70,8 @@ export function buildPostSmoothWorkerPayload(stroke, renderContext = null) {
     stroke.smoothingAlgorithm || ctxSnap.defaultSmoothingAlgorithm || DEFAULT_SMOOTHING_ALGORITHM
   );
   const enableDiagonalWobbleFilter = ctxSnap.inkPipeline
-    ? ctxSnap.inkPipeline.enableDiagonalWobbleFilter !== false
-    : true;
+    ? ctxSnap.inkPipeline.enableDiagonalWobbleFilter === true
+    : false;
   const diagonalWobbleStrength = normalizeDiagonalWobbleStrength(
     ctxSnap.diagonalWobbleStrength !== undefined
       ? ctxSnap.diagonalWobbleStrength

@@ -53,6 +53,7 @@ const PIPE_CHECK_FIELDS = Object.freeze([
   ['settingPipeCentroidMerge', 'enableCentroidMerge'],
   ['settingPipeBaseJitter', 'enableBaseMicroJitterFilter'],
   ['settingPipeFoldbackGuard', 'enableLiveFoldbackGuard'],
+  ['settingPipeExtendedFoldback', 'enableExtendedFoldbackGuard'],
   ['settingPipeLandingFix', 'enableLandingFix'],
   ['settingPipeDecoupleZoom', 'decoupleZoom'],
   ['settingPipeDiagonalWobble', 'enableDiagonalWobbleFilter'],
@@ -62,6 +63,10 @@ const PIPE_CHECK_FIELDS = Object.freeze([
   ['settingPipeZoomOutPostSmooth', 'enableZoomOutPostSmoothing'],
   ['settingPipePostSmooth', 'enablePostSmoothing'],
   ['settingPipePostCompaction', 'enablePostCompaction'],
+  ['settingPipeWidthSmooth', 'enableWidthSmoothing'],
+  ['settingPipeSpeedWidth', 'enableSpeedWidthModulation'],
+  ['settingPipeDirectionalNib', 'enableDirectionalNib'],
+  ['settingPipeLivePenTail', 'enableLivePenTailRedraw'],
   ['settingPipeQuadCircleFill', 'useQuadCircleFill'],
   ['settingPipeDynamicEntryTaper', 'enableDynamicEntryTaper'],
   ['settingPipeDisableVisualFilters', 'disableVisualFilters']
@@ -223,6 +228,8 @@ function _syncModalControlsFromSettings(s) {
   );
   const hLockEl = document.getElementById('horizontalScrollLockCheck');
   if (hLockEl) hLockEl.checked = s.horizontalScrollLock !== false;
+  const invDtzEl = document.getElementById('invertDoubleTapZoomCheck');
+  if (invDtzEl) invDtzEl.checked = s.invertDoubleTapZoom === true;
   const adaptiveEl = document.getElementById('adaptivePressureCheck');
   if (adaptiveEl) adaptiveEl.checked = s.adaptivePressure !== false;
   const showPenCursorEl = document.getElementById('showPenCursorCheck');
@@ -251,9 +258,11 @@ function _syncModalControlsFromSettings(s) {
   _setValue('baseJitterStrengthSlider',  s.baseJitterStrength != null ? s.baseJitterStrength : DEFAULT_SETTINGS.baseJitterStrength);
   _syncBaseJitterStrengthState(pipe.enableBaseMicroJitterFilter !== false);
   _setValue('diagonalWobbleStrengthSlider', s.diagonalWobbleStrength != null ? s.diagonalWobbleStrength : DEFAULT_SETTINGS.diagonalWobbleStrength);
-  _syncDiagonalWobbleStrengthState(pipe.enableDiagonalWobbleFilter !== false);
+  _syncDiagonalWobbleStrengthState(pipe.enableDiagonalWobbleFilter === true);
   _setValue('legacySmoothingStrengthSlider', s.legacySmoothingStrength != null ? s.legacySmoothingStrength : DEFAULT_SETTINGS.legacySmoothingStrength);
   _syncLegacySmoothingStrengthState(pipe.enablePostSmoothing !== false);
+  _setValue('widthSmoothingStrengthSlider', s.widthSmoothingStrength != null ? s.widthSmoothingStrength : DEFAULT_SETTINGS.widthSmoothingStrength);
+  _syncWidthSmoothingStrengthState(pipe.enableWidthSmoothing !== false);
   _syncPredictionControlsState(Boolean(pipe.enablePrediction), !!s.delegatedInk);
 
   _setValue('curveInterpolationSelect',  s.curveInterpolation || 'catmull-rom');
@@ -361,6 +370,8 @@ export function confirmSettings() {
   const palmRejection = fingerEl ? !fingerEl.checked : s.palmRejection;
   const hLockEl      = document.getElementById('horizontalScrollLockCheck');
   const horizontalScrollLock = hLockEl ? !!hLockEl.checked : s.horizontalScrollLock !== false;
+  const invDtzEl     = document.getElementById('invertDoubleTapZoomCheck');
+  const invertDoubleTapZoom = invDtzEl ? !!invDtzEl.checked : s.invertDoubleTapZoom === true;
   const adaptiveEl   = document.getElementById('adaptivePressureCheck');
   const adaptivePressure = adaptiveEl ? !!adaptiveEl.checked : s.adaptivePressure !== false;
   const showPenCursorEl = document.getElementById('showPenCursorCheck');
@@ -378,6 +389,7 @@ export function confirmSettings() {
   const baseJitterStrength     = _getIntValue('baseJitterStrengthSlider', s.baseJitterStrength);
   const diagonalWobbleStrength = _getIntValue('diagonalWobbleStrengthSlider', s.diagonalWobbleStrength);
   const legacySmoothingStrength = _getIntValue('legacySmoothingStrengthSlider', s.legacySmoothingStrength);
+  const widthSmoothingStrength = _getIntValue('widthSmoothingStrengthSlider', s.widthSmoothingStrength);
   const curveInterpolation     = _getValue('curveInterpolationSelect') || s.curveInterpolation || 'catmull-rom';
   const curveTensionPct        = _getIntValue('curveTensionSlider', Math.round((s.curveTension != null ? s.curveTension : 0.5) * 100));
   const curveTension           = Math.round(Math.max(0, Math.min(100, curveTensionPct))) / 100;
@@ -404,6 +416,7 @@ export function confirmSettings() {
     libraryShowPagePreview,
     palmRejection,
     horizontalScrollLock,
+    invertDoubleTapZoom,
     adaptivePressure,
     showPenCursor,
     screenConstantWidth,
@@ -415,6 +428,7 @@ export function confirmSettings() {
     baseJitterStrength,
     diagonalWobbleStrength,
     legacySmoothingStrength,
+    widthSmoothingStrength,
     inkPipeline,
     pressureSensitivity,
     pressureLight,
@@ -462,6 +476,12 @@ function _syncDiagonalWobbleStrengthState(enabled) {
 function _syncLegacySmoothingStrengthState(enabled) {
   const row = document.getElementById('legacySmoothingStrengthRow');
   const slider = document.getElementById('legacySmoothingStrengthSlider');
+  if (row) row.classList.toggle('opacity-50', !enabled);
+  if (slider) slider.disabled = !enabled;
+}
+function _syncWidthSmoothingStrengthState(enabled) {
+  const row = document.getElementById('widthSmoothingStrengthRow');
+  const slider = document.getElementById('widthSmoothingStrengthSlider');
   if (row) row.classList.toggle('opacity-50', !enabled);
   if (slider) slider.disabled = !enabled;
 }
@@ -526,6 +546,7 @@ function _refreshLabels() {
   _setText('baseJitterStrengthValue',  s.baseJitterStrength != null ? s.baseJitterStrength : DEFAULT_SETTINGS.baseJitterStrength);
   _setText('diagonalWobbleStrengthValue', s.diagonalWobbleStrength != null ? s.diagonalWobbleStrength : DEFAULT_SETTINGS.diagonalWobbleStrength);
   _setText('legacySmoothingStrengthValue', `${s.legacySmoothingStrength != null ? s.legacySmoothingStrength : DEFAULT_SETTINGS.legacySmoothingStrength}%`);
+  _setText('widthSmoothingStrengthValue', `${s.widthSmoothingStrength != null ? s.widthSmoothingStrength : DEFAULT_SETTINGS.widthSmoothingStrength}%`);
   _setText('curveTensionValue',        `${Math.round((s.curveTension != null ? s.curveTension : 0.5) * 100)}%`);
   _setText('pressureSensitivityValue', s.pressureSensitivity);
   _setText('pressureLightValue',       s.pressureLight);
@@ -600,6 +621,11 @@ function _bindAll() {
       updateSettings({ horizontalScrollLock: !!e.target.checked }, { persist: false });
     });
 
+  document.getElementById('invertDoubleTapZoomCheck')
+    ?.addEventListener('change', (e) => {
+      updateSettings({ invertDoubleTapZoom: !!e.target.checked }, { persist: false });
+    });
+
   document.getElementById('adaptivePressureCheck')
     ?.addEventListener('change', (e) => {
       updateSettings({ adaptivePressure: !!e.target.checked }, { persist: false });
@@ -646,6 +672,8 @@ function _bindAll() {
         _syncDiagonalWobbleStrengthState(checked);
       } else if (key === 'enablePostSmoothing') {
         _syncLegacySmoothingStrengthState(checked);
+      } else if (key === 'enableWidthSmoothing') {
+        _syncWidthSmoothingStrengthState(checked);
       } else if (key === 'enablePrediction') {
         _syncPredictionControlsState(checked, !!curSettings.delegatedInk);
       }
@@ -675,6 +703,13 @@ function _bindAll() {
     if (!Number.isFinite(val)) return;
     updateSettings({ legacySmoothingStrength: val }, { persist: false });
     _setText('legacySmoothingStrengthValue', `${val}%`);
+  });
+
+  document.getElementById('widthSmoothingStrengthSlider')?.addEventListener('input', (e) => {
+    const val = parseInt(e.target.value, 10);
+    if (!Number.isFinite(val)) return;
+    updateSettings({ widthSmoothingStrength: val }, { persist: false });
+    _setText('widthSmoothingStrengthValue', `${val}%`);
   });
 
   document.getElementById('curveInterpolationSelect')?.addEventListener('change', (e) => {

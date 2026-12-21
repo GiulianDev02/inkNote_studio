@@ -21,7 +21,9 @@ import { state } from './state.js';
 import { emit, on } from './events.js';
 import {
   DEFAULT_INK_PIPELINE_CONFIG,
-  normalizeInkPipelineConfig
+  DEFAULT_WIDTH_SMOOTHING_STRENGTH,
+  normalizeInkPipelineConfig,
+  normalizeWidthSmoothingStrength
 } from '../../notebook/tools/filters/pipeline-config.js';
 import {
   DEFAULT_BASE_JITTER_STRENGTH,
@@ -65,6 +67,7 @@ export const DEFAULT_SETTINGS = {
   scrollSensitivity: 50,
   palmRejection: true,
   horizontalScrollLock: true,
+  invertDoubleTapZoom: false,
   zoomLocked: false,
   showPenCursor: true,
   screenConstantWidth: false,
@@ -75,6 +78,7 @@ export const DEFAULT_SETTINGS = {
   baseJitterStrength: DEFAULT_BASE_JITTER_STRENGTH,
   diagonalWobbleStrength: DEFAULT_DIAGONAL_WOBBLE_STRENGTH,
   legacySmoothingStrength: DEFAULT_LEGACY_SMOOTHING_STRENGTH,
+  widthSmoothingStrength: DEFAULT_WIDTH_SMOOTHING_STRENGTH,
   autoHideDock: false,
   showDeveloperOptions: false,
   inkPipeline: { ...DEFAULT_INK_PIPELINE_CONFIG },
@@ -196,6 +200,7 @@ function _normalizeSettings(raw) {
   out.showDeveloperOptions = out.showDeveloperOptions === true;
   if ('palmRejectionLevel' in out) delete out.palmRejectionLevel;
   out.horizontalScrollLock = out.horizontalScrollLock !== false;
+  out.invertDoubleTapZoom = out.invertDoubleTapZoom === true;
   out.zoomLocked = !!out.zoomLocked;
   out.showPenCursor = out.showPenCursor !== false;
   out.screenConstantWidth = !!out.screenConstantWidth;
@@ -208,6 +213,7 @@ function _normalizeSettings(raw) {
   out.baseJitterStrength = normalizeBaseJitterStrength(out.baseJitterStrength);
   out.diagonalWobbleStrength = normalizeDiagonalWobbleStrength(out.diagonalWobbleStrength);
   out.legacySmoothingStrength = normalizeLegacySmoothingStrength(out.legacySmoothingStrength);
+  out.widthSmoothingStrength = normalizeWidthSmoothingStrength(out.widthSmoothingStrength);
   out.adaptivePressure = out.adaptivePressure !== false;
   out.inkPipeline = normalizeInkPipelineConfig(out.inkPipeline);
 

@@ -990,7 +990,7 @@ export function endInkStroke(pageData, opts = null) {
         algorithm: stroke.smoothingAlgorithm || state.smoothingAlgorithm || 'auto',
         platform: state.platform?.family || 'desktop',
         captureScale: stroke.captureScale || 1.0,
-        enableDiagonalWobbleFilter: pipelineCfg.enableDiagonalWobbleFilter !== false,
+        enableDiagonalWobbleFilter: pipelineCfg.enableDiagonalWobbleFilter === true,
         diagonalWobbleStrength: diagWobbleStrength,
         enableZoomOutPostSmoothing: pipelineCfg.enableZoomOutPostSmoothing !== false,
         physicalDensityRatio: state.platform?.physicalDensityRatio ?? null
@@ -1251,7 +1251,7 @@ export function endInkStroke(pageData, opts = null) {
           algorithm: stroke.smoothingAlgorithm || state.smoothingAlgorithm || 'auto',
           platform: state.platform?.family || 'desktop',
           captureScale: stroke.captureScale || 1.0,
-          enableDiagonalWobbleFilter: curCfg.enableDiagonalWobbleFilter !== false,
+          enableDiagonalWobbleFilter: curCfg.enableDiagonalWobbleFilter === true,
           diagonalWobbleStrength: curDiagStrength,
           enableZoomOutPostSmoothing: curCfg.enableZoomOutPostSmoothing !== false,
           physicalDensityRatio: state.platform?.physicalDensityRatio ?? null

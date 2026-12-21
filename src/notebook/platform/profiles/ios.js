@@ -74,7 +74,7 @@ export const iosProfile = Object.freeze({
     defaultDtMs: 8.33,
     gaussianBlendScale: 0.92,
     gaussianShiftScale: 0.96,
-    pressureTauMs: 28,
+    defaultPressureSmoothing: 50,
     minDeadzonePx(s) {
       const clamped = clamp01(s);
       return clamped > 0.02 ? Math.min(0.85, 0.18 + 0.67 * ((clamped - 0.02) / 0.73)) : 0;
@@ -87,6 +87,7 @@ export const iosProfile = Object.freeze({
     alwaysJoinThinSegments: true,
     jointMinWidthThresholdPx: 0,
     useContinuousRibbon: false,
+    smoothPressurePass: true,
     redrawActiveStrokeOnOverlay: false,
     redrawActiveMaxPoints: 480,
     redrawActiveMaxPixels: 2_400_000,
@@ -96,7 +97,6 @@ export const iosProfile = Object.freeze({
     maxRenderDpr: 3.8,
     maxOverlayDpr: 3.0,
     predictionDpr: 2,
-    smoothPressurePass: true,
     adjustSegmentSteps(baseSteps, segLen) {
       if (baseSteps <= 1 || segLen <= 1.0) return 1;
       if (segLen <= 2.4) return Math.min(baseSteps, 2);

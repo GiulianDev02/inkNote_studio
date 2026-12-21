@@ -553,7 +553,8 @@ function _flushOverlayForActiveStroke(pageData, drawnIdx) {
     const isSolidPenOrMarker = (stroke.tool === 'pen' || stroke.tool === 'marker') &&
       (!stroke.style || stroke.style === 'solid') &&
       !stroke.isShape;
-    const isSolidAppendOnly = isSolidPenOrMarker && !pipeCfg.disableVisualFilters;
+    const enableLivePenTail = stroke.tool === 'pen' && pipeCfg.enableLivePenTailRedraw === true;
+    const isSolidAppendOnly = isSolidPenOrMarker && !pipeCfg.disableVisualFilters && !enableLivePenTail;
     const maxRebasePts = isCumulHl ? 120 : (isPencil ? 8 : 12);
     const needsFullRebaseFlag = Boolean(stroke._needsOverlayRebase || stroke._initialDotDirty);
     const targetEnd = (isSolidAppendOnly && _shouldHoldBackLiveTipForPrediction(stroke, pageData, pipeCfg))
@@ -618,7 +619,7 @@ function _flushOverlayForActiveStroke(pageData, drawnIdx) {
       return;
     }
 
-    if (isPencil && !pipeCfg.disableVisualFilters && drawnIdx > 0 && drawnIdx < stroke.points.length) {
+    if ((isPencil || enableLivePenTail) && !pipeCfg.disableVisualFilters && drawnIdx > 0 && drawnIdx < stroke.points.length) {
       const baseMaxLoopPts = profile.rendering?.redrawActiveMaxPoints || 220;
       const maxLoopRedrawPoints = Math.min(baseMaxLoopPts, 160);
       _rollingPlanOptsScratch.displayPts = displayPts;

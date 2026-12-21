@@ -344,6 +344,28 @@ describe('toolbar-settings: activeTool & last-saved persistence', () => {
     assert.equal(state.pressureSmoothing, 0.42);
   });
 
+  it('defaults pressureSmoothing to 50% on iPadOS when unset while preserving explicit saved values', () => {
+    const prevFamily = state.platform?.family;
+    try {
+      state.platform = { ...state.platform, family: 'ios' };
+      const iosDef = initToolbarSettings(null);
+      assert.equal(iosDef.pressureSmoothing, 50);
+      assert.equal(state.pressureSmoothing, 0.5);
+      assert.equal(iosDef.tools.pen.pressureSmoothing, 50);
+      assert.equal(iosDef.tools.marker.pressureSmoothing, 50);
+
+      const iosExplicitZero = initToolbarSettings({
+        activeTool: 'pen',
+        pressureSmoothing: 0,
+        tools: { pen: { pressureSmoothing: 0 } }
+      });
+      assert.equal(iosExplicitZero.tools.pen.pressureSmoothing, 0);
+      assert.equal(state.pressureSmoothing, 0);
+    } finally {
+      state.platform = { ...state.platform, family: prevFamily || 'desktop' };
+    }
+  });
+
   it('defaults cumulativeOverlap to false for highlighter only and syncs runtime state', () => {
     const def = initToolbarSettings(null);
     assert.equal(def.tools.highlighter.cumulativeOverlap, false);

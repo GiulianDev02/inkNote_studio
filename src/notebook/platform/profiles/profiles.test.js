@@ -185,6 +185,9 @@ describe('platform profiles registry & Surface/iPadOS/Android separation', () =>
     assert.equal(iosProfile.pressure.minRenderWidthPx, 0.30);
     assert.equal(iosProfile.input.capturePointerUpEndpoint, true);
     assert.ok(iosProfile.input.dedupCoalescedMinDistPx > 0);
+    assert.equal(iosProfile.stabilizer.defaultPressureSmoothing, 50);
+    assert.equal('pressureTauMs' in iosProfile.stabilizer, false);
+    assert.equal(iosProfile.rendering.smoothPressurePass, true);
     assert.equal(iosProfile.stabilizer.minDeadzonePx(0.02), 0);
     assert.ok(iosProfile.stabilizer.minDeadzonePx(0.35) > 0.3);
 

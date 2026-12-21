@@ -241,7 +241,9 @@ describe('filters/post-smoothing: Automatico (Ibrido), Scrittura, e Disegno (Flu
       captureScale: 1.2,
       points: makeZigzagCurve(14, 1.8)
     };
-    const cachedPts = getPostSmoothedStrokePoints(stroke, 0.55, 'desktop', 'hybrid');
+    const cachedPts = getPostSmoothedStrokePoints(stroke, 0.55, 'desktop', 'hybrid', {
+      enableDiagonalWobbleFilter: false
+    });
     assert.ok(stroke._postSmoothCache && stroke._postSmoothCache.points === cachedPts);
 
     const payload = serializeStrokeForRenderWorker(stroke);

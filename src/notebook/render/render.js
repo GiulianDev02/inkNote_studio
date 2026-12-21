@@ -34,7 +34,7 @@ import {
   blitCachedTileOntoContext,
   buildTileCacheEntrySync
 } from './tiles/tile-renderer.js';
-import { getInkPipelineConfig } from '../tools/filters/pipeline-config.js';
+import { getInkPipelineConfig, DEFAULT_WIDTH_SMOOTHING_STRENGTH } from '../tools/filters/pipeline-config.js';
 import { DEFAULT_LEGACY_SMOOTHING_STRENGTH } from '../tools/filters/post-smoothing.js';
 import { DEFAULT_DIAGONAL_WOBBLE_STRENGTH } from '../tools/filters/diagonal-wobble-filter.js';
 
@@ -52,6 +52,7 @@ export function buildTileRenderContext() {
     inkPipeline: getInkPipelineConfig(),
     diagonalWobbleStrength: state.settings?.diagonalWobbleStrength ?? DEFAULT_DIAGONAL_WOBBLE_STRENGTH,
     legacySmoothingStrength: state.settings?.legacySmoothingStrength ?? DEFAULT_LEGACY_SMOOTHING_STRENGTH,
+    widthSmoothingStrength: state.settings?.widthSmoothingStrength ?? DEFAULT_WIDTH_SMOOTHING_STRENGTH,
     caps,
     perfTier: caps?.perfTier || 'balanced'
   };
@@ -260,10 +261,12 @@ export function renderTilesTransientOntoContext(
   const effectiveRenderOpts = {
     enablePostSmoothing: rc.inkPipeline.enablePostSmoothing !== false,
     enableZoomOutPostSmoothing: rc.inkPipeline.enableZoomOutPostSmoothing !== false,
-    enableDiagonalWobbleFilter: rc.inkPipeline.enableDiagonalWobbleFilter !== false,
+    enableDiagonalWobbleFilter: rc.inkPipeline.enableDiagonalWobbleFilter === true,
+    enableWidthSmoothing: rc.inkPipeline.enableWidthSmoothing !== false,
     disableVisualFilters: Boolean(rc.inkPipeline.disableVisualFilters),
     diagonalWobbleStrength: rc.diagonalWobbleStrength,
     legacySmoothingStrength: rc.legacySmoothingStrength,
+    widthSmoothingStrength: rc.widthSmoothingStrength,
     physicalDensityRatio: rc.physicalDensityRatio ?? null,
     clipRect: unionRect,
     ...(renderOpts || {})

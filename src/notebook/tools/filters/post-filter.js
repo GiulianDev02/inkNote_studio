@@ -65,7 +65,7 @@ export function shouldOffloadPostSmoothing(stroke, {
     stroke.captureScale < 0.90;
   const diagEnabled = enableDiagonalWobbleFilter != null
     ? Boolean(enableDiagonalWobbleFilter)
-    : pipeCfg.enableDiagonalWobbleFilter !== false;
+    : pipeCfg.enableDiagonalWobbleFilter === true;
   const diagStrength = normalizeDiagonalWobbleStrength(diagonalWobbleStrength);
   const needsZeroDiagWobble = !(smoothness > 0.005) &&
     !hasZoomOutCapture &&

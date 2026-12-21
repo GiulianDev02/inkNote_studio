@@ -255,13 +255,15 @@ export function stampStrokeOntoCachedPageOverview(
           physicalDensityRatio: renderContext.physicalDensityRatio ?? null,
           diagonalWobbleStrength: renderContext.diagonalWobbleStrength,
           legacySmoothingStrength: renderContext.legacySmoothingStrength,
+          widthSmoothingStrength: renderContext.widthSmoothingStrength,
           caps: renderContext.caps || null,
           renderDpr: entry.dpr,
           ...(renderContext.inkPipeline
             ? {
                 enablePostSmoothing: renderContext.inkPipeline.enablePostSmoothing !== false,
                 enableZoomOutPostSmoothing: renderContext.inkPipeline.enableZoomOutPostSmoothing !== false,
-                enableDiagonalWobbleFilter: renderContext.inkPipeline.enableDiagonalWobbleFilter !== false,
+                enableDiagonalWobbleFilter: renderContext.inkPipeline.enableDiagonalWobbleFilter === true,
+                enableWidthSmoothing: renderContext.inkPipeline.enableWidthSmoothing !== false,
                 useQuadCircleFill: Boolean(renderContext.inkPipeline.useQuadCircleFill),
                 enableDynamicEntryTaper: Boolean(renderContext.inkPipeline.enableDynamicEntryTaper),
                 disableVisualFilters: Boolean(renderContext.inkPipeline.disableVisualFilters)

@@ -21,7 +21,8 @@ export const DEFAULT_INK_PIPELINE_CONFIG = Object.freeze({
 
   // Stage 3: Live filtering (zero lookahead)
   enableLiveFoldbackGuard: true,
-  enableDiagonalWobbleFilter: true,
+  enableExtendedFoldbackGuard: false,
+  enableDiagonalWobbleFilter: false,
   enableTiltSmoothing: true,
 
   // Rendering live & finale
@@ -33,6 +34,12 @@ export const DEFAULT_INK_PIPELINE_CONFIG = Object.freeze({
   enableZoomOutPostSmoothing: true,
   enablePostCompaction: true,
 
+  // Solo visualizzazione: uniformazione dello spessore calcolato lungo il tratto
+  enableWidthSmoothing: true,
+  enableSpeedWidthModulation: true,
+  enableDirectionalNib: true,
+  enableLivePenTailRedraw: false,
+
   // Test A/B rendering: riempimento unico trapezi + cerchi invece del nastro chiuso
   useQuadCircleFill: true,
 
@@ -43,6 +50,89 @@ export const DEFAULT_INK_PIPELINE_CONFIG = Object.freeze({
   disableVisualFilters: false
 });
 
+export const DEFAULT_WIDTH_SMOOTHING_STRENGTH = 35;
+
+export function normalizeWidthSmoothingStrength(value) {
+  if (typeof value !== 'number' || !Number.isFinite(value)) {
+    return DEFAULT_WIDTH_SMOOTHING_STRENGTH;
+  }
+  return Math.max(0, Math.min(100, Math.round(value)));
+}
+
+function _resolveWidthSmoothParams(strengthPct, isZoomOut) {
+  const pct = normalizeWidthSmoothingStrength(strengthPct);
+  if (pct <= 0) return null;
+  const alpha = pct <= 35
+    ? 0.15 * (pct / 35)
+    : 0.15 + 0.17 * ((pct - 35) / 65);
+  const center = 1 - 2 * alpha;
+  const basePasses = pct <= 45 ? 1 : (pct <= 75 ? 2 : 4);
+  return {
+    alpha,
+    center,
+    totalPasses: isZoomOut ? basePasses + 1 : basePasses
+  };
+}
+
+/**
+ * Uniforma in-place gli spessori interni `[startIdx..endIdx]` con filtro simmetrico
+ * a fase zero `[alpha, 1 - 2*alpha, alpha]`.
+ * Al valore predefinito `35%` riproduce esattamente il vecchio `[0.15, 0.70, 0.15]`
+ * (1 passata a zoom normale, 2 in zoom-out `< 0.90`).
+ */
+export function applyStrokeWidthSmoothing(
+  widths,
+  startIdx,
+  endIdx,
+  strengthPct = DEFAULT_WIDTH_SMOOTHING_STRENGTH,
+  minRenderWidth = 0.28,
+  isZoomOut = false
+) {
+  if (!widths || startIdx > endIdx || startIdx < 1 || endIdx >= widths.length - 1) return;
+  const params = _resolveWidthSmoothParams(strengthPct, isZoomOut);
+  if (!params) return;
+
+  const { alpha, center, totalPasses } = params;
+  for (let wp = 0; wp < totalPasses; wp++) {
+    let prevW = widths[startIdx - 1];
+    for (let i = startIdx; i <= endIdx; i++) {
+      const currW = widths[i];
+      const nextW = widths[i + 1];
+      const sw = prevW * alpha + currW * center + nextW * alpha;
+      widths[i] = sw > minRenderWidth ? sw : minRenderWidth;
+      prevW = currW;
+    }
+  }
+}
+
+/**
+ * Uniforma in-place le pressioni interne `[startIdx..endIdx]` (sola visualizzazione matita)
+ * con lo stesso filtro simmetrico a fase zero di `applyStrokeWidthSmoothing`, preservando `[0.005..1]`.
+ */
+export function applyStrokePressureSmoothing(
+  pressures,
+  startIdx,
+  endIdx,
+  strengthPct = DEFAULT_WIDTH_SMOOTHING_STRENGTH,
+  isZoomOut = false
+) {
+  if (!pressures || startIdx > endIdx || startIdx < 1 || endIdx >= pressures.length - 1) return;
+  const params = _resolveWidthSmoothParams(strengthPct, isZoomOut);
+  if (!params) return;
+
+  const { alpha, center, totalPasses } = params;
+  for (let wp = 0; wp < totalPasses; wp++) {
+    let prevP = pressures[startIdx - 1];
+    for (let i = startIdx; i <= endIdx; i++) {
+      const currP = pressures[i];
+      const nextP = pressures[i + 1];
+      const sp = prevP * alpha + currP * center + nextP * alpha;
+      pressures[i] = sp < 0.005 ? 0.005 : (sp > 1.0 ? 1.0 : sp);
+      prevP = currP;
+    }
+  }
+}
+
 export const INK_PIPELINE_KEYS = Object.freeze(Object.keys(DEFAULT_INK_PIPELINE_CONFIG));
 
 // Flag della pipeline che influenzano davvero il rendering dei tratti già salvati.
@@ -51,6 +141,9 @@ export const RENDER_AFFECTING_PIPELINE_KEYS = Object.freeze([
   'enablePostSmoothing',
   'enableZoomOutPostSmoothing',
   'enableDiagonalWobbleFilter',
+  'enableWidthSmoothing',
+  'enableSpeedWidthModulation',
+  'enableDirectionalNib',
   'useQuadCircleFill',
   'enableDynamicEntryTaper',
   'disableVisualFilters'
@@ -79,13 +172,18 @@ export function normalizeInkPipelineConfig(raw) {
     enableLandingFix: src.enableLandingFix !== false,
     decoupleZoom: src.decoupleZoom !== false,
     enableLiveFoldbackGuard: src.enableLiveFoldbackGuard !== false,
-    enableDiagonalWobbleFilter: src.enableDiagonalWobbleFilter !== false,
+    enableExtendedFoldbackGuard: src.enableExtendedFoldbackGuard === true,
+    enableDiagonalWobbleFilter: src.enableDiagonalWobbleFilter === true,
     enableTiltSmoothing: src.enableTiltSmoothing !== false,
     enablePrediction: src.enablePrediction === true,
     enableHoverPrediction: src.enableHoverPrediction === true,
     enablePostSmoothing: src.enablePostSmoothing !== false,
     enableZoomOutPostSmoothing: src.enableZoomOutPostSmoothing !== false,
     enablePostCompaction: src.enablePostCompaction !== false,
+    enableWidthSmoothing: src.enableWidthSmoothing !== false,
+    enableSpeedWidthModulation: src.enableSpeedWidthModulation !== false,
+    enableDirectionalNib: src.enableDirectionalNib !== false,
+    enableLivePenTailRedraw: src.enableLivePenTailRedraw === true,
     useQuadCircleFill: src.useQuadCircleFill !== false,
     enableDynamicEntryTaper: src.enableDynamicEntryTaper === true,
     disableVisualFilters: src.disableVisualFilters === true

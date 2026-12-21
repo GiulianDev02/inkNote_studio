@@ -102,6 +102,8 @@ describe('app-settings: updateSettings & resetSettings', () => {
       baseJitterStrength: 82,
       diagonalWobbleStrength: 78,
       legacySmoothingStrength: 45,
+      widthSmoothingStrength: 70,
+      invertDoubleTapZoom: true,
       inkPipeline: {
         enableDedup: false,
         decoupleZoom: false,
@@ -125,6 +127,8 @@ describe('app-settings: updateSettings & resetSettings', () => {
     assert.equal(updated.baseJitterStrength, 82);
     assert.equal(updated.diagonalWobbleStrength, 78);
     assert.equal(updated.legacySmoothingStrength, 45);
+    assert.equal(updated.widthSmoothingStrength, 70);
+    assert.equal(updated.invertDoubleTapZoom, true);
     assert.equal(updated.inkPipeline.enableDedup, false);
     assert.equal(updated.inkPipeline.decoupleZoom, false);
     assert.equal(updated.inkPipeline.enableHoverPrediction, false);
@@ -155,7 +159,8 @@ describe('app-settings: updateSettings & resetSettings', () => {
       curveTension: 5,
       baseJitterStrength: 200,
       diagonalWobbleStrength: 150,
-      legacySmoothingStrength: -12
+      legacySmoothingStrength: -12,
+      widthSmoothingStrength: 180
     }, { persist: false });
     assert.equal('palmRejectionLevel' in invalidFallback, false);
     assert.equal(invalidFallback.curveInterpolation, 'catmull-rom');
@@ -163,6 +168,7 @@ describe('app-settings: updateSettings & resetSettings', () => {
     assert.equal(invalidFallback.baseJitterStrength, 100);
     assert.equal(invalidFallback.diagonalWobbleStrength, 100);
     assert.equal(invalidFallback.legacySmoothingStrength, 0);
+    assert.equal(invalidFallback.widthSmoothingStrength, 100);
 
     const restored = resetSettings({ persist: true });
     assert.equal(restored.adaptivePressure, DEFAULT_SETTINGS.adaptivePressure);
@@ -176,6 +182,9 @@ describe('app-settings: updateSettings & resetSettings', () => {
     assert.equal(restored.baseJitterStrength, DEFAULT_SETTINGS.baseJitterStrength);
     assert.equal(restored.diagonalWobbleStrength, 65);
     assert.equal(restored.legacySmoothingStrength, 35);
+    assert.equal(restored.widthSmoothingStrength, 35);
+    assert.equal(DEFAULT_SETTINGS.invertDoubleTapZoom, false);
+    assert.equal(restored.invertDoubleTapZoom, false);
     assert.deepEqual(restored.inkPipeline, DEFAULT_SETTINGS.inkPipeline);
   });
 

@@ -250,6 +250,18 @@
               </span>
             </label>
 
+            <label class="flex items-start gap-2.5 cursor-pointer pt-1.5 settings-divider">
+              <input type="checkbox" id="invertDoubleTapZoomCheck"
+                     class="mt-0.5 shrink-0">
+              <span>
+                <span class="block font-medium text-[var(--ink-text-primary)]">Inverti direzione zoom doppio tap (smartphone)</span>
+                <span class="block text-[10px] text-[var(--ink-text-muted)] mt-0.5 leading-relaxed">
+                  Disattivo (stile Google Maps): doppio tap e trascina in giù per ingrandire, in su per ridurre.<br>
+                  Attivo: trascina in su per ingrandire, in giù per ridurre. Funziona anche con scrittura col dito attiva.
+                </span>
+              </span>
+            </label>
+
             <div class="pt-1.5 settings-divider">
               <label for="scrollSensitivitySlider" class="flex items-center justify-between font-medium text-[var(--ink-text-primary)] mb-1">
                 <span>Sensibilità scroll</span>
@@ -373,7 +385,7 @@
 
             <div data-dev-option class="hidden space-y-1.5">
               <label class="flex items-start gap-2.5 cursor-pointer">
-                <input type="checkbox" id="settingPipeDiagonalWobble" checked class="mt-0.5 shrink-0">
+                <input type="checkbox" id="settingPipeDiagonalWobble" class="mt-0.5 shrink-0">
                 <span>
                   <span class="block font-medium text-[var(--ink-text-primary)]">Correzione diagonali (Surface / MPP)</span>
                   <span class="block text-[10px] text-[var(--ink-text-muted)]">Filtro ibrido indipendente: smorza in tempo reale il serpeggio lento sulle diagonali perpendicolarmente (zero ritardo della punta) e rifinisce prima del consolidamento al rilascio.</span>
@@ -647,6 +659,64 @@
             <input type="range" id="pressureSpeedWeightSlider" min="0" max="100" value="20"
                    class="w-full cursor-pointer" style="touch-action: pan-y;">
             <p class="text-[10px] text-[var(--ink-text-muted)] mt-0.5">0 = spessore solo pressione · 100 = stile stilografica (assottiglia in velocità)</p>
+          </div>
+        </div>
+
+        <div class="settings-card space-y-2">
+          <label class="flex items-start gap-2.5 cursor-pointer">
+            <input type="checkbox" id="settingPipeWidthSmooth" checked class="mt-0.5 shrink-0">
+            <span class="min-w-0 flex-1">
+              <span class="flex items-baseline justify-between gap-2">
+                <span class="font-medium text-[var(--ink-text-primary)]">Uniforma spessore tratto</span>
+                <span class="shrink-0 text-[9px] font-medium text-[var(--ink-text-muted)]">Anche tratti esistenti</span>
+              </span>
+              <span class="block text-[10px] text-[var(--ink-text-muted)]">Smussa in visualizzazione ed export PDF le micro-oscillazioni di spessore (es. pellicole opache su iPad) senza alterare i punti salvati.</span>
+            </span>
+          </label>
+          <div id="widthSmoothingStrengthRow" class="pl-6">
+            <label for="widthSmoothingStrengthSlider" class="flex items-center justify-between text-[11px] font-medium text-[var(--ink-text-primary)] mb-0.5">
+              <span>Intensità uniformazione spessore</span>
+              <span id="widthSmoothingStrengthValue" class="settings-value">35%</span>
+            </label>
+            <input type="range" id="widthSmoothingStrengthSlider" min="0" max="100" value="35"
+                   class="w-full cursor-pointer" style="touch-action: pan-y;">
+            <p class="text-[10px] text-[var(--ink-text-muted)]">0% = spento · 35% = equilibrato (default) · 100% = massimo</p>
+          </div>
+          <div class="pt-2 mt-2 border-t border-[var(--ink-border)] space-y-2">
+            <label class="flex items-start gap-2.5 cursor-pointer">
+              <input type="checkbox" id="settingPipeSpeedWidth" checked class="mt-0.5 shrink-0">
+              <span class="min-w-0 flex-1">
+                <span class="flex items-baseline justify-between gap-2">
+                  <span class="font-medium text-[var(--ink-text-primary)]">Variazione spessore da velocità</span>
+                  <span class="shrink-0 text-[9px] font-medium text-[var(--ink-text-muted)]">Anche tratti esistenti</span>
+                </span>
+                <span class="block text-[10px] text-[var(--ink-text-muted)]">Se disattivato, penna e matita ignorano gli scatti di velocità della pellicola opaca e usano solo pressione e inclinazione.</span>
+              </span>
+            </label>
+            <label class="flex items-start gap-2.5 cursor-pointer">
+              <input type="checkbox" id="settingPipeDirectionalNib" checked class="mt-0.5 shrink-0">
+              <span class="min-w-0 flex-1">
+                <span class="flex items-baseline justify-between gap-2">
+                  <span class="font-medium text-[var(--ink-text-primary)]">Pennino direzionale e rotazione (stilografica)</span>
+                  <span class="shrink-0 text-[9px] font-medium text-[var(--ink-text-muted)]">Anche tratti esistenti</span>
+                </span>
+                <span class="block text-[10px] text-[var(--ink-text-muted)]">Disattiva la modulazione per direzione locale e rotazione Apple Pencil Pro se noti variazioni lungo linee dritte.</span>
+              </span>
+            </label>
+            <label class="flex items-start gap-2.5 cursor-pointer">
+              <input type="checkbox" id="settingPipeLivePenTail" class="mt-0.5 shrink-0">
+              <span class="min-w-0 flex-1">
+                <span class="font-medium text-[var(--ink-text-primary)]">Ridisegno coda live (stilografica)</span>
+                <span class="block text-[10px] text-[var(--ink-text-muted)]">Ridisegna leggermente gli ultimi punti mentre scrivi per uniformare lo spessore prima del sollevamento.</span>
+              </span>
+            </label>
+            <label class="flex items-start gap-2.5 cursor-pointer">
+              <input type="checkbox" id="settingPipeExtendedFoldback" class="mt-0.5 shrink-0">
+              <span class="min-w-0 flex-1">
+                <span class="font-medium text-[var(--ink-text-primary)]">Anti-rimbalzo esteso (pellicola opaca)</span>
+                <span class="block text-[10px] text-[var(--ink-text-muted)]">Scarta anche micro-ritorni leggermente più ampi (fino a ~4 px) causati dall'attrito su pellicole effetto carta.</span>
+              </span>
+            </label>
           </div>
         </div>
 

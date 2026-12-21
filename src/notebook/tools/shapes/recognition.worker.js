@@ -52,7 +52,7 @@ function _runSmoothPayload(payload) {
     algorithm = 'auto',
     platform = 'desktop',
     captureScale = 1.0,
-    enableDiagonalWobbleFilter = true,
+    enableDiagonalWobbleFilter = false,
     diagonalWobbleStrength = 65,
     enableZoomOutPostSmoothing = true,
     physicalDensityRatio = null
