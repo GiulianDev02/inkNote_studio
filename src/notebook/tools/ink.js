@@ -111,6 +111,13 @@ import {
 } from './filters/live-stabilizer.js';
 import { getInkPipelineConfig } from './filters/pipeline-config.js';
 import { capturePointerEventBatchToBuffer } from '../ink-engine/input-buffer.js';
+import {
+  isInputDiagRecording,
+  recordDiagStrokeStart,
+  nextDiagBatchIndex,
+  recordDiagSample,
+  recordDiagStrokeEnd
+} from '../ink-engine/input-diagnostics.js';
 import { resolveSubEventContactState } from './raw-pointer-helpers.js';
 import { copyRawAnchorPoint } from './filters/preprocess.js';
 import { createLiveFilter } from './filters/live-filter.js';
@@ -350,6 +357,35 @@ export function beginInkStroke(point, pageData = null, rawEvent = null) {
   setNonEnumerable(state.currentStroke, '_lastRawAcceptedPt', copyRawAnchorPoint({}, initialScreenPt || initialPt));
   setNonEnumerable(state.currentStroke, '_lastRawPointerEvent', rawEvent || null);
   setNonEnumerable(state.currentStroke, '_lastCapturedTs', point.timeStamp || 0);
+  if (isInputDiagRecording()) {
+    const diagId = recordDiagStrokeStart({
+      tool: state.currentStroke.tool,
+      pointerType: point.pointerType,
+      platform: startProfile.family,
+      scale: captureScale,
+      smoothing: state.currentStroke.smoothing,
+      pressureSmoothing: state.currentStroke.pressureSmoothing,
+      coordSpace,
+      timeStamp: point.timeStamp,
+      pipeline: startPipelineCfg
+    });
+    setNonEnumerable(state.currentStroke, '_diagStrokeId', diagId);
+    const diagPt = initialScreenPt || initialPt;
+    recordDiagSample({
+      strokeId: diagId,
+      batchIdx: 0,
+      coalescedCount: 1,
+      rawX: diagPt.x,
+      rawY: diagPt.y,
+      pressure: diagPt.pressure,
+      tiltX: diagPt.tiltX,
+      tiltY: diagPt.tiltY,
+      twist: diagPt.twist,
+      timeStamp: diagPt.timeStamp,
+      isFallback: diagPt._pressureFallback,
+      pointerType: diagPt.pointerType
+    });
+  }
   setNonEnumerable(state.currentStroke, '_lastRawUpdateTs', 0);
   setNonEnumerable(state.currentStroke, '_overlayDirtyBBox', null);
   setNonEnumerable(state.currentStroke, '_liveDisplayPts', null);
@@ -463,7 +499,11 @@ const _moveState = {
   rawRing: null,
   isScreenSpace: false,
   rectScaleX: 1,
-  rectScaleY: 1
+  rectScaleY: 1,
+  diagActive: false,
+  diagStrokeId: 0,
+  diagBatchIdx: 0,
+  diagSampleCount: 0
 };
 const _moveCaptureOpts = {
   fallbackPointerType: '',
@@ -513,6 +553,23 @@ function _moveOnCapturedPoint(pt) {
       _moveState.rectScaleX,
       _moveState.rectScaleY
     );
+  }
+  if (_moveState.diagActive) {
+    _moveState.diagSampleCount++;
+    recordDiagSample({
+      strokeId: _moveState.diagStrokeId,
+      batchIdx: _moveState.diagBatchIdx,
+      coalescedCount: _moveState.diagSampleCount,
+      rawX: pt.x,
+      rawY: pt.y,
+      pressure: pt.pressure,
+      tiltX: pt.tiltX,
+      tiltY: pt.tiltY,
+      twist: pt.twist,
+      timeStamp: pt.timeStamp,
+      isFallback: pt._pressureFallback,
+      pointerType: pt.pointerType
+    });
   }
 }
 
@@ -624,6 +681,10 @@ export function moveInkStroke(pageData, e, opts = null) {
   _moveState.isScreenSpace = isScreenSpace;
   _moveState.rectScaleX = rect?.scaleX || 1;
   _moveState.rectScaleY = rect?.scaleY || 1;
+  _moveState.diagActive = isInputDiagRecording();
+  _moveState.diagStrokeId = _moveState.diagActive ? (stroke._diagStrokeId || 0) : 0;
+  _moveState.diagBatchIdx = _moveState.diagActive ? nextDiagBatchIndex() : 0;
+  _moveState.diagSampleCount = 0;
 
   const minExclusiveTs = useRawMode
     ? (fromRawUpdate
@@ -647,6 +708,7 @@ export function moveInkStroke(pageData, e, opts = null) {
   _moveState.parentEvent = null;
   _moveState.stroke = null;
   _moveState.rawRing = null;
+  _moveState.diagActive = false;
   if (queuedCount === 0 && (fromRawUpdate || (useRawMode && stroke._lastRawUpdateTs > 0))) {
     return;
   }
@@ -907,6 +969,9 @@ export function endInkStroke(pageData, opts = null) {
   setNonEnumerable(stroke, '_liveDisplaySyncedCount', 0);
   setNonEnumerable(stroke, '_liveDisplayKey', null);
   setNonEnumerable(stroke, '_lastCapturedTs', 0);
+  if (isInputDiagRecording() && stroke._diagStrokeId) {
+    recordDiagStrokeEnd({ strokeId: stroke._diagStrokeId, pointCount: pts.length });
+  }
 
   const extraStrokes = [];
   let snapped = false;

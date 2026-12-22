@@ -188,8 +188,8 @@ describe('platform profiles registry & Surface/iPadOS/Android separation', () =>
     assert.equal(iosProfile.stabilizer.defaultPressureSmoothing, 50);
     assert.equal('pressureTauMs' in iosProfile.stabilizer, false);
     assert.equal(iosProfile.rendering.smoothPressurePass, true);
-    assert.equal(iosProfile.stabilizer.minDeadzonePx(0.02), 0);
-    assert.ok(iosProfile.stabilizer.minDeadzonePx(0.35) > 0.3);
+    assert.equal(iosProfile.stabilizer.minDeadzonePx, 0);
+    assert.equal(iosProfile.stabilizer.restDeadzoneMinPx, 1.38);
 
     const prev = { x: 100, y: 100 };
     const last = { x: 110, y: 100 };
@@ -257,10 +257,11 @@ describe('platform profiles registry & Surface/iPadOS/Android separation', () =>
       'forward continuation after sub-2px 240Hz tail samples must still be captured'
     );
 
-    // iOS adjustSegmentSteps stays purely geometric and decoupled from smoothing
-    assert.ok(iosProfile.input.reboundHysteresisPx > 1.5);
-    assert.equal(iosProfile.rendering.adjustSegmentSteps(6, 0.9, 0), 1);
-    assert.equal(iosProfile.rendering.adjustSegmentSteps(6, 0.9, 0.85), 1);
+    // iOS reboundHysteresisPx override removed (aligned to desktop/android) and short segments stay curved
+    assert.equal(iosProfile.input.reboundHysteresisPx, 0);
+    assert.equal(iosProfile.rendering.adjustSegmentSteps(6, 0.4, 0), 1);
+    assert.equal(iosProfile.rendering.adjustSegmentSteps(6, 0.9, 0), 2);
+    assert.equal(iosProfile.rendering.adjustSegmentSteps(6, 0.9, 0.85), 2);
     assert.equal(iosProfile.rendering.adjustSegmentSteps(6, 2.0, 0), 2);
     assert.equal(iosProfile.rendering.adjustSegmentSteps(6, 3.0, 0), iosProfile.rendering.adjustSegmentSteps(6, 3.0, 0.85));
 

@@ -58,6 +58,10 @@ import {
   forceInputFlushNow
 } from '../ink-engine/input-buffer.js';
 import {
+  isInputDiagRecording,
+  recordDiagBatchSummary
+} from '../ink-engine/input-diagnostics.js';
+import {
   copyRawAnchorPoint,
   resolvePreprocessDedupThreshold,
   resolvePreprocessReboundThreshold,
@@ -717,6 +721,16 @@ function _processFlushedBatch(pageData, batch) {
     enableCentroidMerge: pipelineCfg.enableCentroidMerge,
     out: _preprocessedBatchScratch
   });
+
+  if (isInputDiagRecording()) {
+    recordDiagBatchSummary({
+      strokeId: stroke._diagStrokeId || 0,
+      rawCount: batch.length,
+      afterPreprocessCount: preprocessed.length,
+      minDist,
+      reboundDist
+    });
+  }
 
   for (let i = 0; i < preprocessed.length; i++) {
     if (state.pendingShape) break;

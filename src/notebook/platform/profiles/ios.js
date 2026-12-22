@@ -10,7 +10,6 @@
  *   - Pre-pulizia non distruttiva testa/coda + ricampionamento uniforme per linee e forme su vetro
  */
 
-import { clamp01 } from '../../../shared/core/helpers.js';
 import {
   cleanStylusReleasePoints,
   cleanStylusShapePoints,
@@ -43,8 +42,8 @@ export const iosProfile = Object.freeze({
   input: Object.freeze({
     dropZeroPressureUnpressedMove: false,
     capturePointerUpEndpoint: true,
-    dedupCoalescedMinDistPx: 1.15,
-    reboundHysteresisPx: 2.45,
+    dedupCoalescedMinDistPx: 0.85,
+    reboundHysteresisPx: 0,
     landingStabilizePx: 2.6,
     shouldIgnoreUnpressedPenMove(e, drawingState) {
       if (drawingState && drawingState.isDrawing && e && e.pointerId === drawingState.currentPointerId) {
@@ -75,11 +74,8 @@ export const iosProfile = Object.freeze({
     gaussianBlendScale: 0.92,
     gaussianShiftScale: 0.96,
     defaultPressureSmoothing: 50,
-    minDeadzonePx(s) {
-      const clamped = clamp01(s);
-      return clamped > 0.02 ? Math.min(0.85, 0.18 + 0.67 * ((clamped - 0.02) / 0.73)) : 0;
-    },
-    restDeadzoneMinPx: 1.85,
+    minDeadzonePx: 0,
+    restDeadzoneMinPx: 1.38,
     holdToleranceMinPx: 10.5
   }),
 
@@ -97,12 +93,15 @@ export const iosProfile = Object.freeze({
     maxRenderDpr: 3.8,
     maxOverlayDpr: 3.0,
     predictionDpr: 2,
-    adjustSegmentSteps(baseSteps, segLen) {
-      if (baseSteps <= 1 || segLen <= 1.0) return 1;
+    adjustSegmentSteps(baseSteps, segLen = Infinity, smoothness = 0.5) {
+      if (baseSteps <= 1) return 1;
+      if (segLen <= 0.45) return 1;
+      const s = smoothness == null ? 0.5 : smoothness;
       if (segLen <= 2.4) return Math.min(baseSteps, 2);
-      if (segLen <= 10.0) return Math.min(baseSteps, 3);
-      if (segLen <= 24.0) return Math.min(baseSteps, 4);
-      return Math.min(baseSteps, 5);
+      if (s > 0.70 && segLen > 34) {
+        return Math.min(baseSteps, 5);
+      }
+      return baseSteps;
     }
   }),
 

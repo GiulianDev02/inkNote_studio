@@ -2,17 +2,26 @@
 // NON modificare manualmente: viene rigenerato ad ogni `npm run build`.
 
 export const RELEASE_INFO = Object.freeze({
-  "version": "0.8.47",
-  "builtAt": "2026-12-21T18:50:46.621Z",
-  "date": "2026-12-21",
+  "version": "0.8.48",
+  "builtAt": "2026-12-22T18:46:26.581Z",
+  "date": "2026-12-22",
   "currentNotes": [
-    "**Velocità più stabile sugli schermi ad alta frequenza**: la risposta alla velocità della penna e della matita è ora calibrata nel tempo anziché sul numero di campioni, così eventuali micro-scatti su pellicole opache creano meno oscillazioni di spessore.",
-    "**Grana della matita sempre allineata**: quando il tratto della matita si aggiorna dal vivo anche su punti intermedi, la texture della grafite riprende dalla stessa posizione senza salti di intensità.",
-    "**Nuove opzioni di uniformazione in «Inchiostro»**: aggiunti quattro interruttori rapidi per testare e regolare al meglio il tratto su iPad con pellicola opaca (*Variazione spessore da velocità*, *Pennino direzionale e rotazione*, *Ridisegno coda live* e *Anti-rimbalzo esteso*)."
+    "**Tratti più fluidi e nitidi su iPad**: uniformate le soglie di cattura e stabilizzazione di iPad a quelle di Surface e Android e sbloccata una maggiore nitidezza durante la scrittura dal vivo, riducendo scalini e alternanze sui tratti sottili.",
+    "**Transizioni più dolci su micro-curve e segmenti corti**: eliminati i cambi bruschi tra curva e segmento dritto e resi più graduali gli smussi sugli angoli lievi per evitare irregolarità dovute alle pellicole opache.",
+    "**Diagnostica input per sviluppatori**: aggiunta tra le opzioni sviluppatore in «Input & Penna» la registrazione opzionale degli ultimi dati dello stilo (con copia rapida) per diagnosticare eventuali anomalie hardware su iPad."
   ],
-  "notesSourceVersion": "0.8.47",
+  "notesSourceVersion": "0.8.48",
   "hasExactChangelog": true,
   "releases": [
+    {
+      "version": "0.8.48",
+      "date": "2026-12-22",
+      "items": [
+        "**Tratti più fluidi e nitidi su iPad**: uniformate le soglie di cattura e stabilizzazione di iPad a quelle di Surface e Android e sbloccata una maggiore nitidezza durante la scrittura dal vivo, riducendo scalini e alternanze sui tratti sottili.",
+        "**Transizioni più dolci su micro-curve e segmenti corti**: eliminati i cambi bruschi tra curva e segmento dritto e resi più graduali gli smussi sugli angoli lievi per evitare irregolarità dovute alle pellicole opache.",
+        "**Diagnostica input per sviluppatori**: aggiunta tra le opzioni sviluppatore in «Input & Penna» la registrazione opzionale degli ultimi dati dello stilo (con copia rapida) per diagnosticare eventuali anomalie hardware su iPad."
+      ]
+    },
     {
       "version": "0.8.47",
       "date": "2026-12-21",

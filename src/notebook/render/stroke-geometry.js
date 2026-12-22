@@ -442,7 +442,7 @@ export function computeSegmentSteps(segLen, smoothness, opts = null) {
   }
   const s = smoothness == null ? 0.5 : (smoothness < 0 ? 0 : (smoothness > 1 ? 1 : smoothness));
   const effLen = _resolveZoomEffLen(segLen, opts);
-  if (effLen <= 0.45) return 1;
+  if (effLen <= 0.45 && s <= 0.005) return 1;
   if (s <= 0.005) {
     if (opts && opts.disableZeroSparseCurve) return 1;
     if (effLen <= 3.5) return 2;

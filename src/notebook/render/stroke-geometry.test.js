@@ -154,6 +154,7 @@ describe('stroke-geometry: broad-phase polygon & selection bbox', () => {
 
   it('computes segment interpolation steps within expected bounds', () => {
     assert.equal(computeSegmentSteps(0.4, 0), 1);
+    assert.ok(computeSegmentSteps(0.4, 0.5) >= 2);
     assert.equal(computeSegmentSteps(1.0, 0), 2);
     assert.equal(computeSegmentSteps(3, 0), 2);
     assert.equal(computeSegmentSteps(5, 0), 3);

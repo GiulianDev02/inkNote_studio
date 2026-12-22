@@ -307,14 +307,14 @@ describe('platform capabilities: refresh tier, dynamic vs flat pressure, hover &
     assert.equal(lowCfg.maxOverlayDpr, 1.5);
     assert.equal(surfaceLowCfg.basePageDpr, 1.5);
     assert.equal(surfaceLowCfg.maxOverlayDpr, 1.5);
-    assert.equal(iosLowCfg.maxOverlayDpr, 1.0);
+    assert.equal(iosLowCfg.maxOverlayDpr, 1.25);
     assert.equal(lowCfg.maxTileDpr, 3.0);
     assert.equal(lowCfg.viewportMaxPixels, 3_600_000);
     assert.equal(lowCfg.prewarmAdjacentPages, false);
 
     assert.equal(highCfg.basePageDpr, 2.0);
     assert.equal(highCfg.maxOverlayDpr, 2.0);
-    assert.equal(iosHighCfg.maxOverlayDpr, 1.5);
+    assert.equal(iosHighCfg.maxOverlayDpr, 2.0);
     assert.equal(iosHighCfg.viewportMaxPixels, 4_200_000);
     assert.equal(highCfg.maxTileDpr, 4.5);
     assert.equal(highCfg.prewarmAdjacentPages, true);

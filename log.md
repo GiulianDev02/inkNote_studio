@@ -1,5 +1,10 @@
 # InkNote Studio — Changelog
 
+## v0.8.48 — 2026-12-22
+- **Tratti più fluidi e nitidi su iPad**: uniformate le soglie di cattura e stabilizzazione di iPad a quelle di Surface e Android e sbloccata una maggiore nitidezza durante la scrittura dal vivo, riducendo scalini e alternanze sui tratti sottili.
+- **Transizioni più dolci su micro-curve e segmenti corti**: eliminati i cambi bruschi tra curva e segmento dritto e resi più graduali gli smussi sugli angoli lievi per evitare irregolarità dovute alle pellicole opache.
+- **Diagnostica input per sviluppatori**: aggiunta tra le opzioni sviluppatore in «Input & Penna» la registrazione opzionale degli ultimi dati dello stilo (con copia rapida) per diagnosticare eventuali anomalie hardware su iPad.
+
 ## v0.8.47 — 2026-12-21
 - **Velocità più stabile sugli schermi ad alta frequenza**: la risposta alla velocità della penna e della matita è ora calibrata nel tempo anziché sul numero di campioni, così eventuali micro-scatti su pellicole opache creano meno oscillazioni di spessore.
 - **Grana della matita sempre allineata**: quando il tratto della matita si aggiorna dal vivo anche su punti intermedi, la texture della grafite riprende dalla stessa posizione senza salti di intensità.

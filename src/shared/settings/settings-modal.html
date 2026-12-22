@@ -601,6 +601,31 @@
             </div>
           </div>
         </div>
+
+        <!-- Diagnostica input grezzo (solo opzioni sviluppatore) -->
+        <div data-dev-option class="hidden settings-card space-y-2.5">
+          <div>
+            <span class="block font-semibold text-[var(--ink-text-primary)]">Diagnostica input grezzo (stilo)</span>
+            <span class="block text-[10px] text-[var(--ink-text-muted)] mt-0.5 leading-relaxed">
+              Registra temporaneamente gli ultimi 600 campioni grezzi dello stilo (coordinate, pressione, inclinazione, timestamp e scarti) per analizzare eventuali anomalie hardware come pellicole opache su iPad.
+            </span>
+          </div>
+          <div class="flex flex-wrap items-center gap-2 pt-1.5 settings-divider">
+            <button type="button" id="inputDiagToggleBtn"
+                    class="px-2.5 py-1.5 rounded-lg text-[11px] font-medium border border-current/30 hover:bg-black/10 transition-colors cursor-pointer">
+              Avvia registrazione
+            </button>
+            <button type="button" id="inputDiagCopyBtn"
+                    class="px-2.5 py-1.5 rounded-lg text-[11px] font-medium border border-current/30 hover:bg-black/10 transition-colors cursor-pointer">
+              Copia JSON
+            </button>
+            <button type="button" id="inputDiagClearBtn"
+                    class="px-2.5 py-1.5 rounded-lg text-[11px] font-medium border border-current/30 hover:bg-black/10 transition-colors cursor-pointer">
+              Svuota
+            </button>
+          </div>
+          <p id="inputDiagStatusText" class="text-[10px] leading-relaxed">Inattiva · 0 campioni salvati</p>
+        </div>
       </div>
 
       <!-- TAB 3: INCHIOSTRO -->

@@ -1535,9 +1535,7 @@ function _computeBatchRibbonBuffers(pts, firstSegEnd, n, widthSource, minRenderW
         _pushSpineNode(p2.x, p2.y, Math.max(minR, w2 * 0.5), spineMinDistSq);
         continue;
       }
-      const segOpts = (i === startIdx + 1 && startIdx > 0 && opts && opts.curveInterpolation === 'quadratic')
-        ? { ...opts, platform, quadStartAtVertex: true }
-        : (opts && opts.platform ? opts : { ...(opts || {}), platform });
+      const segOpts = (opts && opts.platform ? opts : { ...(opts || {}), platform });
       prepareSegmentCurve(_ribbonSegCurve, p0, p1, p2, p3, segLen, smoothness, segOpts);
       for (let s = 0; s < steps; s++) {
         const t1 = (s + 1) / steps;
@@ -1796,9 +1794,7 @@ export function fillQuadCircleBatchRibbon(targetCtx, pts, firstSegEnd, n, widthS
         _pushSpineNode(p2.x, p2.y, Math.max(minR, w2 * 0.5), spineMinDistSq);
         continue;
       }
-      const segOpts = (i === startIdx + 1 && startIdx > 0 && opts && opts.curveInterpolation === 'quadratic')
-        ? { ...opts, platform, quadStartAtVertex: true }
-        : (opts && opts.platform ? opts : { ...(opts || {}), platform });
+      const segOpts = (opts && opts.platform ? opts : { ...(opts || {}), platform });
       prepareSegmentCurve(_ribbonSegCurve, p0, p1, p2, p3, segLen, smoothness, segOpts);
       for (let s = 0; s < steps; s++) {
         const t1 = (s + 1) / steps;

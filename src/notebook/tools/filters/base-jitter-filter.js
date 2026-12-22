@@ -271,13 +271,14 @@ export function createBaseJitterFilter(initialPoint = null, {
         const l2 = fastHypot(v2x, v2y);
         if (l1 > 1e-5 && l2 > 1e-5) {
           const cos = (v1x * v2x + v1y * v2y) / (l1 * l2);
-          if (cos < 0.45) {
-            cornerGain = clamp01((cos - 0.05) / 0.40);
+          if (cos < 0.35) {
+            const u = clamp01((cos - 0.02) / 0.33);
+            cornerGain = u * u * (3.0 - 2.0 * u);
           }
         }
       }
 
-      if (cornerGain <= 0.001) {
+      if (cornerGain === 0) {
         _resetPoles(rawPoint.x, rawPoint.y);
         return _copyOutput(out, rawPoint, rawPoint.x, rawPoint.y);
       }

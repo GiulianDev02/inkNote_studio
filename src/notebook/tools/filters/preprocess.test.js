@@ -152,9 +152,11 @@ describe('tools/filters/preprocess: Stage 2 dedup, zoom decoupling, centroid mer
   });
 
   it('resolves rebound hysteresis from high-Hz capabilities across platforms while keeping 60Hz desktop at 0 and preserving V corners', () => {
-    const iosRebound = resolvePreprocessReboundThreshold(iosProfile, null, { scale: 1.0, decoupleZoom: true, enableDedup: true });
+    const iosNullRebound = resolvePreprocessReboundThreshold(iosProfile, null, { scale: 1.0, decoupleZoom: true, enableDedup: true });
+    assert.equal(iosNullRebound, 0);
+    const iosRebound = resolvePreprocessReboundThreshold(iosProfile, { refreshTier: 'promotion', pointerMedianDtMs: 4.17 }, { scale: 1.0, decoupleZoom: true, enableDedup: true });
     assert.ok(iosRebound > 1.5);
-    assert.equal(resolvePreprocessReboundThreshold(iosProfile, null, { scale: 1.0, enableDedup: false }), 0);
+    assert.equal(resolvePreprocessReboundThreshold(iosProfile, { refreshTier: 'promotion' }, { scale: 1.0, enableDedup: false }), 0);
     assert.equal(resolvePreprocessReboundThreshold(desktopProfile, null, { scale: 1.0, enableDedup: true }), 0);
     assert.equal(resolvePreprocessReboundThreshold(desktopProfile, { refreshTier: 'standard', pointerMedianDtMs: 16.67 }, { scale: 1.0, enableDedup: true }), 0);
     assert.equal(resolvePreprocessReboundThreshold(desktopProfile, { refreshTier: 'standard', pointerMedianDtMs: 4.17 }, { scale: 1.0, enableDedup: true }), 0, 'confirmed 60Hz desktop must not enable rebound hysteresis on coalesced bursts');
@@ -235,12 +237,12 @@ describe('tools/filters/preprocess: Stage 2 dedup, zoom decoupling, centroid mer
       physicalDensityRatio: 1.38
     });
 
-    // Forward -> ~115 deg backward/up tooth (~1.1px) -> resumes forward (~2.8px)
+    // Forward -> ~115 deg backward/up tooth (~1.1px) -> resumes forward (~2.6px, within 2.0*1.45px default high-Hz rebound window)
     const toothBatch = [
       { x: 100.0, y: 100.0, pressure: 0.5, timeStamp: 100 },
       { x: 103.0, y: 100.0, pressure: 0.5, timeStamp: 104.17 },
       { x: 102.3, y: 101.0, pressure: 0.5, timeStamp: 108.34 },
-      { x: 105.2, y: 100.4, pressure: 0.5, timeStamp: 112.51 },
+      { x: 104.9, y: 100.4, pressure: 0.5, timeStamp: 112.51 },
       { x: 108.0, y: 100.6, pressure: 0.5, timeStamp: 116.68 }
     ];
     const clean = preprocessInputBatch(toothBatch, {
