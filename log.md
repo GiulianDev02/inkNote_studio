@@ -1,5 +1,8 @@
 # InkNote Studio — Changelog
 
+## v0.8.62 — 2026-12-23
+- **Diagnostica della scrittura**. Nelle impostazioni puoi misurare i tempi di risposta della penna, vederli mentre scrivi ed esportare i risultati per analizzarli.
+
 ## v0.8.61 — 2026-12-23
 - I quaderni lunghi ora occupano meno memoria quando scorri tra le pagine.
 

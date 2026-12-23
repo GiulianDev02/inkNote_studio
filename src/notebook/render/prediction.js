@@ -5,6 +5,7 @@
 // PointerEvent.getPredictedEvents().
 // ============================================================
 
+import { activeInkTiming } from '../ink-engine/input-diagnostics.js';
 import { state } from '../../shared/core/state.js';
 import { fastHypot } from '../../shared/core/helpers.js';
 import { PAGE_WIDTH, PAGE_HEIGHT, getStrokeBaseSize, resolveStrokeWidthScale, getEffectiveColor, isPaperDark } from './canvas-helpers.js';
@@ -902,6 +903,15 @@ export function clearPredictions(pageData, forceFull = false) {
  * @param {Object} [opts]                — contesto pre-risolto (`profile`, `caps`, `pressureCtx`, `scale`)
  */
 export function drawPredictions(pageData, events, rect, bridgePoints = null, opts = null) {
+  const timing = activeInkTiming();
+  if (!timing) return drawPredictionOverlay(pageData, events, rect, bridgePoints, opts);
+  const start = performance.now();
+  const result = drawPredictionOverlay(pageData, events, rect, bridgePoints, opts);
+  timing.predictions.write(performance.now() - start);
+  return result;
+}
+
+function drawPredictionOverlay(pageData, events, rect, bridgePoints, opts) {
   const stroke = state.currentStroke;
   if (!pageData || !stroke || stroke.points.length === 0) return;
 

@@ -37,16 +37,9 @@ import {
   clearDelegatedInkPresenter
 } from '../../notebook/render/delegated-ink.js';
 import { isRawPointerUpdateSupported } from '../../notebook/tools/raw-pointer-helpers.js';
-import {
-  isInputDiagRecording,
-  startInputDiag,
-  stopInputDiag,
-  clearInputDiag,
-  getInputDiagSummary,
-  exportInputDiagJSON,
-  onInputDiagChange,
-  createInputDiagGlobalApi
-} from '../../notebook/ink-engine/input-diagnostics.js';
+import { bindWritingDiagnostics } from './writing-diagnostics.js';
+
+let refreshDiagnostics;
 
 import settingsHtml from './settings-modal.html?raw';
 
@@ -122,9 +115,10 @@ export function mountSettingsModal() {
 }
 
 function _setActiveSettingsTab(tabId = 'appearance') {
-  const validTabs = new Set(['appearance', 'input', 'ink']);
+  const validTabs = new Set(['appearance', 'input', 'ink', 'diagnostics']);
   const nextTab = validTabs.has(tabId) ? tabId : 'appearance';
   _activeTab = nextTab;
+  if (nextTab === 'diagnostics') refreshDiagnostics?.();
 
   document.querySelectorAll('#settingsModal [data-settings-tab]').forEach((btn) => {
     const isActive = btn.dataset.settingsTab === nextTab;
@@ -789,57 +783,7 @@ function _bindAll() {
     emit('help:open', { tab });
   });
 
-  if (typeof window !== 'undefined' && !window.__inkDiag) {
-    window.__inkDiag = createInputDiagGlobalApi();
-  }
-  const _syncInputDiagUI = () => {
-    const toggleBtn = document.getElementById('inputDiagToggleBtn');
-    const statusEl = document.getElementById('inputDiagStatusText');
-    if (!toggleBtn && !statusEl) return;
-    const sum = getInputDiagSummary();
-    if (toggleBtn) {
-      toggleBtn.textContent = sum.recording ? 'Ferma registrazione' : 'Avvia registrazione';
-    }
-    if (statusEl) {
-      const stateLabel = sum.recording ? 'Registrazione attiva' : 'Inattiva';
-      if (sum.sampleCount === 0) {
-        statusEl.textContent = `${stateLabel} · 0 campioni salvati`;
-      } else {
-        const flatPct = Math.round(sum.flatTimestampRatio * 100);
-        statusEl.textContent = `${stateLabel} · ${sum.sampleCount} campioni (${sum.strokeCount} tratti) · dt med ${sum.dtMedianMs} ms · ts piatti ${flatPct}% · inversioni ${sum.reversalsCount} · scarti preproc ${sum.preprocessDroppedCount}`;
-      }
-    }
-  };
-  document.getElementById('inputDiagToggleBtn')?.addEventListener('click', () => {
-    if (isInputDiagRecording()) {
-      stopInputDiag();
-    } else {
-      startInputDiag({ clear: false });
-    }
-    _syncInputDiagUI();
-  });
-  document.getElementById('inputDiagClearBtn')?.addEventListener('click', () => {
-    clearInputDiag();
-    _syncInputDiagUI();
-  });
-  document.getElementById('inputDiagCopyBtn')?.addEventListener('click', async () => {
-    const payload = exportInputDiagJSON({ pretty: false });
-    const statusEl = document.getElementById('inputDiagStatusText');
-    try {
-      if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
-        await navigator.clipboard.writeText(payload);
-        if (statusEl) statusEl.textContent = `JSON copiato negli appunti (${payload.length} caratteri)`;
-      } else if (statusEl) {
-        statusEl.textContent = `Clipboard non disponibile: usa console window.__inkDiag.exportJSON() (${payload.length} caratteri)`;
-      }
-    } catch {
-      if (statusEl) statusEl.textContent = `Impossibile copiare: usa console window.__inkDiag.exportJSON() (${payload.length} caratteri)`;
-    }
-  });
-  onInputDiagChange(() => {
-    if (_isOpen) _syncInputDiagUI();
-  });
-  _syncInputDiagUI();
+  refreshDiagnostics = bindWritingDiagnostics(() => _isOpen && _activeTab === 'diagnostics');
 }
 
 async function _resetAllSettings() {

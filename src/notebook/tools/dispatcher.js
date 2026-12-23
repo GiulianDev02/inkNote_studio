@@ -64,6 +64,7 @@ import {
   showPasteContextMenu, hidePasteContextMenu, isPasteContextMenuOpen
 } from './selection/lazo.js';
 import { clearOverlay, resetLiveOverlayStrokeStyles } from '../render/canvas-overlay.js';
+import { activeInkTiming } from '../ink-engine/input-diagnostics.js';
 import { beginInkStroke, moveInkStroke, appendRecoveredDipPoints, endInkStroke } from './ink.js';
 import {
   beginTextPointer, moveTextPointer, endTextPointer,
@@ -477,6 +478,7 @@ export function handlePointerDown(e, pageData) {
 }
 
 export function handlePointerMove(e, pageData) {
+  const received = activeInkTiming() ? performance.now() : 0;
   _markPenActivity(e);
   const surfaceEl = getPageSurfaceElement(pageData);
   if (!surfaceEl) return;
@@ -666,7 +668,7 @@ export function handlePointerMove(e, pageData) {
     if (moveAction === 'ink') {
       _flushPendingUnpressedMoves(pageData, e);
     }
-    moveInkStroke(pageData, e);
+    moveInkStroke(pageData, e, null, received);
     return;
   }
   if (moveAction === 'lasso-resize') {
@@ -683,6 +685,7 @@ export function handlePointerMove(e, pageData) {
 }
 
 export function handlePointerRawUpdate(e, pageData) {
+  const received = activeInkTiming() ? performance.now() : 0;
   if (!shouldHandleRawPointerUpdate({
     enabled: state.settings?.useRawPointerUpdate === true,
     supported: true,
@@ -707,7 +710,7 @@ export function handlePointerRawUpdate(e, pageData) {
   const profile = getDeviceProfile(state.platform?.family);
   if (profile.input.shouldIgnoreUnpressedPenMove(e, state)) return;
   _flushPendingUnpressedMoves(pageData, e);
-  moveInkStroke(pageData, e, { fromRawUpdate: true });
+  moveInkStroke(pageData, e, { fromRawUpdate: true }, received);
 }
 
 export function handlePointerUp(e, pageData) {

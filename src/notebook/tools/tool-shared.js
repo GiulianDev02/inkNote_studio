@@ -58,6 +58,7 @@ import {
   forceInputFlushNow
 } from '../ink-engine/input-buffer.js';
 import {
+  activeInkTiming,
   isInputDiagRecording,
   recordDiagBatchSummary
 } from '../ink-engine/input-diagnostics.js';
@@ -512,6 +513,7 @@ function _renderBatchTarget(pageData, drawnIdx, { clipPixelRect = null, dirtyFro
       _batchDrawOptsScratch.endIdx = null;
     }
     stroke._drawnIdx = commitEnd;
+    return true;
   } finally {
     endViewportLivePageTransform(tx);
   }
@@ -589,11 +591,10 @@ function _flushOverlayForActiveStroke(pageData, drawnIdx) {
       stroke._initialDotDirty = false;
       stroke._dashOffset = null;
       clearActiveOverlayDirtyRect(pageData, stroke, { resetStyles: false });
-      _renderBatchTarget(pageData, 0, {
+      return _renderBatchTarget(pageData, 0, {
         rollingTailRedraw: true,
         endIdx: targetEnd < stroke.points.length ? targetEnd : null
       });
-      return;
     }
 
     // Opzione 1: per pen/marker solidi evitiamo clearRect/rebase continui sul canvas
@@ -604,10 +605,9 @@ function _flushOverlayForActiveStroke(pageData, drawnIdx) {
         stroke._drawnIdx = 1;
         return;
       }
-      _renderBatchTarget(pageData, drawnIdx, {
+      return _renderBatchTarget(pageData, drawnIdx, {
         endIdx: targetEnd < stroke.points.length ? targetEnd : null
       });
-      return;
     }
 
     const canLiveSplineRebase = drawnIdx > 0 &&
@@ -619,8 +619,7 @@ function _flushOverlayForActiveStroke(pageData, drawnIdx) {
     if (canLiveSplineRebase) {
       stroke._dashOffset = null;
       clearActiveOverlayDirtyRect(pageData, stroke, { resetStyles: false });
-      _renderBatchTarget(pageData, 0, { rollingTailRedraw: true });
-      return;
+      return _renderBatchTarget(pageData, 0, { rollingTailRedraw: true });
     }
 
     if ((isPencil || enableLivePenTail) && !pipeCfg.disableVisualFilters && drawnIdx > 0 && drawnIdx < stroke.points.length) {
@@ -636,19 +635,18 @@ function _flushOverlayForActiveStroke(pageData, drawnIdx) {
       if ((plan.mode === 'tail-clip-slice' || plan.mode === 'tail-clip-full') && plan.dirtyBBox) {
         const clipPixelRect = clearOverlayBBox(pageData, plan.dirtyBBox, { resetStyles: false });
         if (clipPixelRect) {
-          _renderBatchTarget(pageData, plan.fromIdx, {
+          return _renderBatchTarget(pageData, plan.fromIdx, {
             clipPixelRect,
             dirtyFromIdx: drawnIdx,
             clipRect: plan.dirtyBBox,
             rollingTailRedraw: true,
             clipRanges: null
           });
-          return;
         }
       }
     }
 
-    _renderBatchTarget(pageData, drawnIdx);
+    return _renderBatchTarget(pageData, drawnIdx);
   } else if (stroke._initialDotDirty && getPageSurfaceElement(pageData)) {
     stroke._initialDotDirty = false;
     const inkDark = isPaperDark(state.isDarkMode, state.paperColor);
@@ -675,10 +673,13 @@ function _flushOverlayForActiveStroke(pageData, drawnIdx) {
       }
     }
     stroke._needsOverlayRebase = shouldRebaseAfterInitialDot(stroke);
+    return Boolean(tx?.ctx);
   }
 }
 
 function _processFlushedBatch(pageData, batch) {
+  const timing = activeInkTiming();
+  const start = timing ? performance.now() : 0;
   const stroke = state.currentStroke;
   const drawnIdx = stroke._drawnIdx || 0;
   const batchProfile = stroke._deviceProfile || getDeviceProfile(state.platform?.family);
@@ -732,6 +733,7 @@ function _processFlushedBatch(pageData, batch) {
     });
   }
 
+  const filterStart = timing ? performance.now() : 0;
   for (let i = 0; i < preprocessed.length; i++) {
     if (state.pendingShape) break;
     if (!state.currentStroke || !state.isDrawing) break;
@@ -739,7 +741,9 @@ function _processFlushedBatch(pageData, batch) {
   }
   _preprocessedBatchScratch.length = 0;
 
-  _flushOverlayForActiveStroke(pageData, drawnIdx);
+  const renderStart = timing ? performance.now() : 0;
+  const drawn = _flushOverlayForActiveStroke(pageData, drawnIdx);
+  if (timing) timing.finish(start, filterStart, renderStart, performance.now(), batch.length, drawn);
 }
 
 function _onRafFlushBatch(pageData, batch) {
@@ -853,6 +857,7 @@ export function scheduleFlush(pageData) {
 }
 
 export function cancelFlush() {
+  activeInkTiming()?.resetPending();
   cancelPredictionIdleClear();
   clearLineHoldTimer();
   cancelInputFlush();

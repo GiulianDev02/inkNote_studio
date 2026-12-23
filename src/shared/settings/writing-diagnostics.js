@@ -1,0 +1,153 @@
+import { state } from '../core/state.js';
+import { saveExportFile } from '../platform/desktop-bridge.js';
+import { RELEASE_INFO } from '../release/release-info.js';
+import { getStartupDevicePerfTier } from '../../notebook/platform/profiles/index.js';
+import { getTileCacheStats } from '../../notebook/render/tiles/tile-cache.js';
+import { getPageOverviewCacheStats } from '../../notebook/render/tiles/page-overview-cache.js';
+import {
+  activeInkTiming, startInputDiag, stopInputDiag, clearInputDiag, getInputDiagSummary,
+  getInkPerformanceSummary, exportInputDiagJSON, onInputDiagChange, createInputDiagGlobalApi
+} from '../../notebook/ink-engine/input-diagnostics.js';
+
+const metrics = {
+  softwareMs: 'Latenza software', inputMs: 'Input', captureMs: 'Acquisizione',
+  bufferMs: 'Attesa', preprocessMs: 'Preparazione', filterMs: 'Filtri live',
+  renderMs: 'Disegno', predictionMs: 'Predizione', frameMs: 'Intervallo frame'
+};
+const fmt = (v, digits = 1) => Number.isFinite(v) ? v.toFixed(digits).replace('.', ',') : '—';
+
+export function bindWritingDiagnostics(isVisible) {
+  window.__inkDiag ??= createInputDiagGlobalApi();
+  const el = id => document.getElementById('inputDiag' + id);
+  const hud = document.createElement('div');
+  hud.id = 'inkPerformanceHud';
+  hud.hidden = true;
+  hud.setAttribute('aria-hidden', 'true');
+  document.body.appendChild(hud);
+  const rows = Object.entries(metrics).map(([key, label]) => {
+    const row = el('Metrics').insertRow();
+    row.insertCell().textContent = label;
+    const cells = ['mean', 'median', 'p95'].map(stat => ({ stat, cell: row.insertCell() }));
+    return { key, cells };
+  });
+
+  function refresh() {
+    const raw = getInputDiagSummary();
+    const perf = getInkPerformanceSummary();
+    const count = perf?.softwareMs?.count || 0;
+    el('State').textContent = raw.recording ? 'In registrazione' : 'Inattiva';
+    el('State').dataset.active = String(raw.recording);
+    el('ToggleBtn').textContent = raw.recording ? 'Ferma registrazione'
+      : raw.sampleCount || count ? 'Riprendi registrazione' : 'Avvia registrazione';
+    el('Count').textContent = count + (count === 1 ? ' aggiornamento' : ' aggiornamenti');
+    for (const { key, cells } of rows) {
+      for (const { stat, cell } of cells) cell.textContent = fmt(perf?.[key]?.[stat], 2);
+    }
+    const tier = getStartupDevicePerfTier();
+    el('System').textContent = [
+      fmt(perf?.fps, 0) + ' FPS', 'Penna ' + fmt(perf?.penHz, 0) + ' Hz',
+      'Frame persi ≈ ' + fmt(perf?.estimatedMissedFrames, 0),
+      'Cache grafica ≈ ' + fmt(perf?.cacheMiB) + ' MiB', 'Profilo ' + tier
+    ].join(' · ');
+    el('StatusText').textContent = raw.sampleCount
+      ? [raw.sampleCount + ' campioni', raw.strokeCount + (raw.strokeCount === 1 ? ' tratto' : ' tratti'),
+        'Intervallo mediano ' + fmt(raw.dtMedianMs, 2) + ' ms',
+        'Timestamp ripetuti ' + fmt(100 * raw.flatTimestampRatio) + '%',
+        raw.reversalsCount + ' inversioni', raw.preprocessDroppedCount + ' scarti'].join(' · ')
+      : 'Nessun campione registrato';
+    el('CopyBtn').disabled = el('ExportBtn').disabled = !raw.sampleCount && !count;
+  }
+
+  let raf = null;
+  let timer = null;
+  let lastCount = -1;
+  function sampleFrame(ts) {
+    const timing = activeInkTiming();
+    raf = null;
+    if (!timing) return;
+    const drawing = Boolean(state.isDrawing && state.currentStroke && !document.hidden);
+    timing.frame(ts, drawing);
+    if (drawing) raf = requestAnimationFrame(sampleFrame);
+  }
+
+  function tick() {
+    const timing = activeInkTiming();
+    if (timing) {
+      timing.cache(getTileCacheStats().totalPixels + getPageOverviewCacheStats().totalPixels);
+    }
+    hud.hidden = !timing || !el('HudToggle').checked || isVisible() || !state.pages?.length;
+    if (!hud.hidden) {
+      // Keep HUD work bounded independently of recording duration.
+      const perf = timing.summary(120);
+      hud.textContent = [
+        'REC  ·  ' + timing.context.tier + '  ·  ' + fmt(perf.fps, 0) + ' FPS',
+        'Software ' + fmt(perf.softwareMs?.mean) + ' ms  P95 ' + fmt(perf.softwareMs?.p95) + ' ms',
+        'Input ' + fmt(perf.inputMs?.mean) + '  Attesa ' + fmt(perf.bufferMs?.mean) + ' ms',
+        'Filtri ' + fmt(perf.filterMs?.mean) + '  Disegno ' + fmt(perf.renderMs?.mean) + ' ms',
+        'Penna ' + fmt(perf.penHz, 0) + ' Hz  Persi ≈ ' + fmt(perf.estimatedMissedFrames, 0),
+        'Cache ≈ ' + fmt(perf.cacheMiB) + ' MiB'
+      ].join('\n');
+    }
+    if (isVisible() && timing && timing.updates.total !== lastCount) {
+      lastCount = timing.updates.total;
+      refresh();
+    }
+  }
+
+  onInputDiagChange(({ recording }) => {
+    const timing = activeInkTiming();
+    if (recording && !timing.context.version) {
+      timing.context = {
+        version: RELEASE_INFO.version, startedAt: new Date().toISOString(),
+        tier: getStartupDevicePerfTier(), platform: state.platform?.family,
+        dpr: window.devicePixelRatio, rawPointerRequested: !!state.settings?.useRawPointerUpdate,
+        delegatedInkRequested: !!state.settings?.delegatedInk
+      };
+    }
+    if (recording && raf === null && state.isDrawing) raf = requestAnimationFrame(sampleFrame);
+    if (recording && timer === null) {
+      timer = setInterval(tick, 500);
+      tick();
+    } else if (!recording) {
+      cancelAnimationFrame(raf);
+      clearInterval(timer);
+      timer = raf = null;
+      hud.hidden = true;
+      if (isVisible()) refresh();
+    }
+  });
+  document.addEventListener('visibilitychange', () => activeInkTiming()?.resetPending());
+  el('HudToggle').addEventListener('change', tick);
+  el('ToggleBtn').addEventListener('click', () => {
+    el('Feedback').textContent = '';
+    if (activeInkTiming()) stopInputDiag();
+    else startInputDiag({ clear: false });
+    if (activeInkTiming()) refresh();
+  });
+  el('ClearBtn').addEventListener('click', () => {
+    clearInputDiag();
+    el('Feedback').textContent = 'Dati cancellati';
+    hud.hidden = true;
+    refresh();
+  });
+  el('CopyBtn').addEventListener('click', async () => {
+    try {
+      await navigator.clipboard.writeText(exportInputDiagJSON());
+      el('Feedback').textContent = 'JSON copiato negli appunti';
+    } catch {
+      el('Feedback').textContent = 'Appunti non disponibili. Usa Esporta JSON.';
+    }
+  });
+  el('ExportBtn').addEventListener('click', async () => {
+    try {
+      const file = 'inknote-diagnostica-' + new Date().toISOString().replaceAll(':', '-') + '.json';
+      const result = await saveExportFile(new TextEncoder().encode(exportInputDiagJSON()), file, {
+        mimeType: 'application/json', extensions: ['json'], filterName: 'JSON'
+      });
+      el('Feedback').textContent = result.cancelled ? 'Esportazione annullata' : 'Esportazione avviata';
+    } catch {
+      el('Feedback').textContent = 'Esportazione non riuscita. Prova Copia JSON.';
+    }
+  });
+  return refresh;
+}

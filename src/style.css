@@ -1454,13 +1454,52 @@ body.dark .settings-seg-btn:focus-visible,
 
 .settings-tablist {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 3px;
   padding: 3px;
   border-radius: 10px;
   background: var(--ink-bg-subtle);
   border: 1px solid var(--ink-border);
 }
+
+@media (max-width: 470px) {
+  .settings-tablist { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
+.ink-diag-btn {
+  border-radius: 9px;
+  padding: 9px 12px;
+  font-weight: 600;
+  background: var(--ink-bg-subtle);
+  cursor: pointer;
+}
+.ink-diag-btn:hover { background: var(--ink-bg-hover); }
+.ink-diag-btn:disabled { opacity: .5; cursor: default; }
+#inputDiagToggleBtn { color: white; background: #245bd6; }
+#inputDiagToggleBtn:hover { background: #1748b9; }
+#inputDiagState[data-active="true"] { color: var(--ink-accent-text); background: var(--ink-accent-soft); }
+.ink-diag-table { width: 100%; font-size: 11px; font-variant-numeric: tabular-nums; }
+.ink-diag-table :is(td, th) { padding: 4px 0; text-align: right; }
+.ink-diag-table th { font-weight: 500; color: var(--ink-text-muted); }
+.ink-diag-table :first-child:is(td, th) { text-align: left; }
+.ink-diag-table tbody tr:first-child { font-weight: 700; color: var(--ink-accent-text); }
+#inkPerformanceHud {
+  position: fixed;
+  z-index: 90;
+  bottom: max(72px, env(safe-area-inset-bottom));
+  right: max(12px, env(safe-area-inset-right));
+  pointer-events: none;
+  user-select: none;
+  white-space: pre;
+  background: rgba(15, 23, 42, .90);
+  color: #f1f5f9;
+  border-radius: 10px;
+  padding: 9px 12px;
+  font: 11px/1.6 ui-monospace, monospace;
+  font-variant-numeric: tabular-nums;
+  contain: layout paint;
+}
+#inkPerformanceHud::first-line { color: #93c5fd; font-weight: 700; }
 
 body.dark .settings-tablist {
   background: rgba(255, 255, 255, 0.035);

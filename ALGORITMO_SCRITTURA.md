@@ -1,7 +1,14 @@
-# Algoritmo e Pipeline di Scrittura — InkNote Studio (`v0.8.61`)
+# Algoritmo e Pipeline di Scrittura — InkNote Studio (`v0.8.62`)
 
 > **Documento tecnico interno per sviluppatori.**  
 > Descrive l'intero flusso della pipeline di scrittura in ordine **sequenziale** e **parallelo**, indicando per ogni operazione il file sorgente, la funzione richiamata, le condizioni di esecuzione e i relativi flag di controllo A/B (`pipeline-config.js`).
+
+> **Nota `v0.8.62` — Diagnostica della latenza software**
+> - La registrazione è locale, facoltativa e spenta all’avvio. `input-diagnostics.js` attiva `InkPerformance` solo su richiesta. Il pannello Diagnostica e l’HUD in `writing-diagnostics.js` usano la stessa sessione. Fermare conserva i dati, riprendere esclude la pausa, svuotare cancella i campioni.
+> - `dispatcher.js` legge `performance.now()` all’ingresso di `handlePointerMove` o `handlePointerRawUpdate`. `ink.js` conserva il timestamp DOM dell’ultimo evento che ha accodato punti, il tempo di ricezione e la fine dell’acquisizione. In un gruppo di eventi si misura quindi il più recente, non il più vecchio. Intervalli della penna derivati dai timestamp originali dei sottocampioni.
+> - `tool-shared.js` misura attesa, preparazione, filtri live e comandi di disegno per i percorsi rAF, immediato e forzato. Ogni riga corrisponde a un aggiornamento dell’overlay. I passaggi senza disegno e i timestamp non validi sono esclusi. La somma da `inputMs` a `renderMs` coincide con `softwareMs`, salvo arrotondamenti. Non si misura la presentazione sul display, né il ritardo geometrico di un filtro o della punta trattenuta.
+> - Il costo per chiamata della predizione software in `prediction.js` può sovrapporsi all’attesa o seguire il disegno. Viene registrato a parte. La cadenza rAF si campiona durante i tratti. I frame persi sono una stima relativa al primo quartile degli intervalli, disponibile da dieci intervalli. La memoria grafica è una stima RGBA delle sole tile e anteprime di pagina, campionata ogni 500 ms.
+> - JSON v2 conserva i dati grezzi della diagnostica precedente e aggiunge `performance`. Gli anelli numerici contengono fino a 16.384 misure ciascuno, in ordine cronologico all’esportazione. `columns` descrive `rows`. `totalUpdates` include anche le righe sovrascritte. L’HUD facoltativo riassume fino a 120 valori per serie ogni 500 ms, il pannello considera l’intera finestra conservata. I campioni grezzi sono limitati a 600 per impostazione predefinita e possono rendere riconoscibile la grafia.
 
 > **Nota `v0.8.61` — Memoria delle pagine fuori schermo**
 > Dopo la ricompattazione riuscita di una pagina, `pruneOffscreenPagesMemory` in `page-memory.js` azzera solo `_tileMeta.strokesRef`. Il conteggio dei tratti, le revisioni e le tile in cache restano invariati. Al primo accesso a `page.strokes`, il callback `onReunpack` in `pages.js` richiama `syncPageTileMetaStrokesRef` per collegare il nuovo array. La sostituzione esplicita dei tratti continua a invalidare le tile.

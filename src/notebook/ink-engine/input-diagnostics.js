@@ -7,12 +7,28 @@
  * Pure module: zero DOM dependencies so it can be unit-tested in Node.
  */
 
+import { InkPerformance } from './ink-performance.js';
+
+let timing = null;
+export function activeInkTiming() {
+  return _recording ? timing : null;
+}
+
+export function getInkPerformanceSummary(limit) {
+  return timing?.summary(limit) ?? null;
+}
+
 export const DEFAULT_MAX_DIAG_SAMPLES = 600;
 const DEFAULT_MAX_DIAG_BATCHES = 240;
 
 let _recording = false;
 let _maxSamples = DEFAULT_MAX_DIAG_SAMPLES;
 let _samples = [];
+let sampleCursor = 0;
+let batchCursor = 0;
+function ordered(items, cursor) {
+  return cursor ? items.slice(cursor).concat(items.slice(0, cursor)) : items.slice();
+}
 let _batches = [];
 let _strokes = [];
 let _activeStrokeId = 0;
@@ -52,20 +68,30 @@ export function getDiagStatus() {
 
 export function startInputDiag({ maxSamples = DEFAULT_MAX_DIAG_SAMPLES, clear = true } = {}) {
   const safeMax = Number.isFinite(maxSamples) && maxSamples >= 16 ? Math.floor(maxSamples) : DEFAULT_MAX_DIAG_SAMPLES;
-  _maxSamples = safeMax;
   if (clear) clearInputDiag();
+  if (safeMax !== _maxSamples) {
+    _samples = ordered(_samples, sampleCursor).slice(-safeMax);
+    sampleCursor = 0;
+    _maxSamples = safeMax;
+  }
+  timing ??= new InkPerformance();
+  timing.resetPending();
   _recording = true;
   _notifyChange();
   return getDiagStatus();
 }
 
 export function stopInputDiag() {
+  timing?.resetPending();
   _recording = false;
   _notifyChange();
   return getDiagStatus();
 }
 
 export function clearInputDiag() {
+  sampleCursor = batchCursor = 0;
+  if (_recording) timing.clear();
+  else timing = null;
   _samples = [];
   _batches = [];
   _strokes = [];
@@ -76,6 +102,7 @@ export function clearInputDiag() {
 
 export function recordDiagStrokeStart(meta = null) {
   if (!_recording) return 0;
+  timing.resetPending();
   const strokeId = _nextStrokeId++;
   _activeStrokeId = strokeId;
   _batchCounter = 0;
@@ -103,6 +130,7 @@ export function recordDiagStrokeStart(meta = null) {
     } : null
   });
   if (_strokes.length > 40) _strokes.shift();
+  _notifyChange();
   return strokeId;
 }
 
@@ -113,26 +141,25 @@ export function nextDiagBatchIndex() {
 
 export function recordDiagSample(sample) {
   if (!_recording || !sample) return;
-  const entry = {
-    s: sample.strokeId || _activeStrokeId,
-    b: sample.batchIdx || _batchCounter,
-    c: Number.isFinite(sample.coalescedCount) ? sample.coalescedCount : 1,
-    x: Number.isFinite(sample.rawX) ? Math.round(sample.rawX * 1000) / 1000 : 0,
-    y: Number.isFinite(sample.rawY) ? Math.round(sample.rawY * 1000) / 1000 : 0,
-    p: Number.isFinite(sample.pressure) ? Math.round(sample.pressure * 10000) / 10000 : 0,
-    tx: Number.isFinite(sample.tiltX) ? Math.round(sample.tiltX * 100) / 100 : 0,
-    ty: Number.isFinite(sample.tiltY) ? Math.round(sample.tiltY * 100) / 100 : 0,
-    t: Number.isFinite(sample.timeStamp) ? Math.round(sample.timeStamp * 100) / 100 : 0,
-    fb: sample.isFallback ? 1 : 0,
-    pt: sample.pointerType || ''
-  };
-  if (Number.isFinite(sample.twist) && sample.twist !== 0) {
-    entry.tw = Math.round(sample.twist * 10) / 10;
-  }
-  _samples.push(entry);
-  if (_samples.length > _maxSamples) {
-    _samples.shift();
-  }
+  const index = _samples.length < _maxSamples ? _samples.length : sampleCursor;
+  if (_samples.length === _maxSamples) sampleCursor = (sampleCursor + 1) % _maxSamples;
+  const entry = _samples[index] ??= {};
+  entry.s = sample.strokeId || _activeStrokeId;
+  entry.b = sample.batchIdx || _batchCounter;
+  entry.c = Number.isFinite(sample.coalescedCount) ? sample.coalescedCount : 1;
+  entry.x = rounded(sample.rawX, 1000);
+  entry.y = rounded(sample.rawY, 1000);
+  entry.p = rounded(sample.pressure, 10000);
+  entry.tx = rounded(sample.tiltX, 100);
+  entry.ty = rounded(sample.tiltY, 100);
+  entry.t = rounded(sample.timeStamp, 100);
+  entry.fb = sample.isFallback ? 1 : 0;
+  entry.pt = sample.pointerType || '';
+  entry.tw = Number.isFinite(sample.twist) && sample.twist !== 0 ? rounded(sample.twist, 10) : undefined;
+}
+
+function rounded(value, factor) {
+  return Number.isFinite(value) ? Math.round(value * factor) / factor : 0;
 }
 
 export function recordDiagBatchSummary({
@@ -144,7 +171,9 @@ export function recordDiagBatchSummary({
   reboundDist = 0
 } = {}) {
   if (!_recording) return;
-  _batches.push({
+  const index = _batches.length < DEFAULT_MAX_DIAG_BATCHES ? _batches.length : batchCursor;
+  if (_batches.length === DEFAULT_MAX_DIAG_BATCHES) batchCursor = (batchCursor + 1) % DEFAULT_MAX_DIAG_BATCHES;
+  _batches[index] = {
     s: strokeId || _activeStrokeId,
     b: batchIdx,
     raw: rawCount,
@@ -152,14 +181,12 @@ export function recordDiagBatchSummary({
     drop: Math.max(0, rawCount - afterPreprocessCount),
     md: Math.round((minDist || 0) * 1000) / 1000,
     rd: Math.round((reboundDist || 0) * 1000) / 1000
-  });
-  if (_batches.length > DEFAULT_MAX_DIAG_BATCHES) {
-    _batches.shift();
-  }
+  };
 }
 
 export function recordDiagStrokeEnd({ strokeId = _activeStrokeId, pointCount = 0 } = {}) {
   if (!_recording) return;
+  timing.resetPending();
   const targetId = strokeId || _activeStrokeId;
   for (let i = _strokes.length - 1; i >= 0; i--) {
     if (_strokes[i].strokeId === targetId) {
@@ -199,7 +226,7 @@ export function getInputDiagSummary() {
   let prevLen = 0;
 
   for (let i = 0; i < n; i++) {
-    const cur = _samples[i];
+    const cur = _samples[(i + sampleCursor) % n];
     if (cur.fb) fallbackPressureCount++;
     if (cur.p > 0) pressures.push(cur.p);
 
@@ -286,11 +313,12 @@ export function getInputDiagSummary() {
 
 export function getInputDiagSnapshot() {
   return {
-    version: 1,
+    version: 2,
+    performance: timing?.snapshot() ?? null,
     summary: getInputDiagSummary(),
     strokes: _strokes.slice(),
-    batches: _batches.slice(),
-    samples: _samples.slice()
+    batches: ordered(_batches, batchCursor),
+    samples: ordered(_samples, sampleCursor).map(entry => ({ ...entry }))
   };
 }
 
@@ -302,7 +330,7 @@ export function exportInputDiagCSV() {
   const header = 'stroke,batch,coalesced,x,y,pressure,tiltX,tiltY,twist,timeStamp,fallback,pointerType';
   const lines = [header];
   for (let i = 0; i < _samples.length; i++) {
-    const r = _samples[i];
+    const r = _samples[(i + sampleCursor) % _samples.length];
     lines.push([
       r.s,
       r.b,
@@ -329,6 +357,7 @@ export function createInputDiagGlobalApi() {
     isRecording: isInputDiagRecording,
     status: getDiagStatus,
     summary: getInputDiagSummary,
+    performance: getInkPerformanceSummary,
     snapshot: getInputDiagSnapshot,
     exportJSON: exportInputDiagJSON,
     exportCSV: exportInputDiagCSV

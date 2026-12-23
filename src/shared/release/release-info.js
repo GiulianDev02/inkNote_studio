@@ -2,15 +2,22 @@
 // NON modificare manualmente: viene rigenerato ad ogni `npm run build`.
 
 export const RELEASE_INFO = Object.freeze({
-  "version": "0.8.61",
-  "builtAt": "2026-12-23T17:13:39.325Z",
+  "version": "0.8.62",
+  "builtAt": "2026-12-23T17:30:04.673Z",
   "date": "2026-12-23",
   "currentNotes": [
-    "I quaderni lunghi ora occupano meno memoria quando scorri tra le pagine."
+    "**Diagnostica della scrittura**. Nelle impostazioni puoi misurare i tempi di risposta della penna, vederli mentre scrivi ed esportare i risultati per analizzarli."
   ],
-  "notesSourceVersion": "0.8.61",
+  "notesSourceVersion": "0.8.62",
   "hasExactChangelog": true,
   "releases": [
+    {
+      "version": "0.8.62",
+      "date": "2026-12-23",
+      "items": [
+        "**Diagnostica della scrittura**. Nelle impostazioni puoi misurare i tempi di risposta della penna, vederli mentre scrivi ed esportare i risultati per analizzarli."
+      ]
+    },
     {
       "version": "0.8.61",
       "date": "2026-12-23",

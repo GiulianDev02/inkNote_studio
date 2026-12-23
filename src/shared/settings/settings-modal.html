@@ -48,6 +48,9 @@
         <button type="button" class="settings-tab" role="tab" aria-selected="false" data-settings-tab="ink">
           Inchiostro
         </button>
+        <button type="button" class="settings-tab" role="tab" aria-selected="false" data-settings-tab="diagnostics">
+          Diagnostica
+        </button>
       </div>
     </div>
 
@@ -603,29 +606,49 @@
           </div>
         </div>
 
-        <!-- Diagnostica input grezzo (solo opzioni sviluppatore) -->
-        <div data-dev-option class="hidden settings-card space-y-2.5">
-          <div>
-            <span class="block font-semibold text-[var(--ink-text-primary)]">Diagnostica input grezzo (stilo)</span>
-            <span class="block text-[10px] text-[var(--ink-text-muted)] mt-0.5 leading-relaxed">
-              Registra temporaneamente gli ultimi 600 campioni grezzi dello stilo (coordinate, pressione, inclinazione, timestamp e scarti) per analizzare eventuali anomalie hardware come pellicole opache su iPad.
-            </span>
+      </div>
+
+      <div class="space-y-3 text-xs hidden" data-settings-panel="diagnostics" role="tabpanel">
+        <div class="settings-card space-y-3">
+          <div class="flex items-center justify-between gap-2">
+            <h3 class="font-semibold">Diagnostica scrittura</h3>
+            <span id="inputDiagState" class="rounded-full px-2 py-1 text-[10px] bg-[var(--ink-bg-subtle)]"></span>
           </div>
-          <div class="flex flex-wrap items-center gap-2 pt-1.5 settings-divider">
-            <button type="button" id="inputDiagToggleBtn"
-                    class="px-2.5 py-1.5 rounded-lg text-[11px] font-medium border border-current/30 hover:bg-black/10 transition-colors cursor-pointer">
-              Avvia registrazione
-            </button>
-            <button type="button" id="inputDiagCopyBtn"
-                    class="px-2.5 py-1.5 rounded-lg text-[11px] font-medium border border-current/30 hover:bg-black/10 transition-colors cursor-pointer">
-              Copia JSON
-            </button>
-            <button type="button" id="inputDiagClearBtn"
-                    class="px-2.5 py-1.5 rounded-lg text-[11px] font-medium border border-current/30 hover:bg-black/10 transition-colors cursor-pointer">
-              Svuota
-            </button>
+          <p class="text-[11px] leading-relaxed text-[var(--ink-text-muted)]">
+            Avvia la registrazione, chiudi le impostazioni e scrivi. La latenza software va dall’evento di movimento ai comandi di disegno. Il tempo del display è escluso.
+          </p>
+          <div class="flex items-center gap-2">
+            <button type="button" id="inputDiagToggleBtn" class="ink-diag-btn flex-1">Avvia registrazione</button>
+            <button type="button" id="inputDiagClearBtn" class="ink-diag-btn">Svuota</button>
           </div>
-          <p id="inputDiagStatusText" class="text-[10px] leading-relaxed">Inattiva · 0 campioni salvati</p>
+          <label class="flex items-center gap-2 cursor-pointer">
+            <input id="inputDiagHudToggle" type="checkbox">
+            Mostra HUD durante la registrazione
+          </label>
+        </div>
+        <div class="settings-card space-y-2">
+          <div class="flex justify-between items-center">
+            <h3 class="font-semibold">Prestazioni</h3>
+            <span class="text-[10px] text-[var(--ink-text-muted)]" id="inputDiagCount"></span>
+          </div>
+          <table class="ink-diag-table">
+            <thead><tr><th>Tempi in ms</th><th>Media</th><th>Mediana</th><th>P95</th></tr></thead>
+            <tbody id="inputDiagMetrics"></tbody>
+          </table>
+          <p id="inputDiagSystem" class="text-[11px] leading-relaxed"></p>
+          <p class="text-[10px] text-[var(--ink-text-muted)] leading-relaxed">Il 95% dei tempi è entro il P95. L’HUD mostra gli ultimi 120 valori. La predizione è misurata a parte e può sovrapporsi all’attesa. I frame persi sono stimati durante la scrittura.</p>
+        </div>
+        <div class="settings-card space-y-2">
+          <h3 class="font-semibold">Dati locali</h3>
+          <p id="inputDiagStatusText" class="text-[11px] leading-relaxed"></p>
+          <p class="text-[10px] text-[var(--ink-text-muted)] leading-relaxed">
+            Il JSON include fino a 16.384 aggiornamenti e gli ultimi 600 campioni con coordinate, pressione e inclinazione. I dati possono riprodurre la grafia. Restano in memoria fino a quando li svuoti o ricarichi l’app.
+          </p>
+          <div class="flex gap-2">
+            <button type="button" id="inputDiagExportBtn" class="ink-diag-btn flex-1">Esporta JSON</button>
+            <button type="button" id="inputDiagCopyBtn" class="ink-diag-btn">Copia JSON</button>
+          </div>
+          <p id="inputDiagFeedback" role="status" class="text-[11px] empty:hidden"></p>
         </div>
       </div>
 

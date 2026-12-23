@@ -85,7 +85,7 @@ export function capturePointerEventBatchToBuffer(e, canvas, {
     if (timestamps[i] > 0) {
       pt.timeStamp = timestamps[i];
     }
-    if (onPoint) onPoint(pt);
+    if (onPoint) onPoint(pt, subEv);
     _activeBuffer.push(pt);
     queuedCount++;
   }

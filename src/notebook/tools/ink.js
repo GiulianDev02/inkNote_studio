@@ -113,6 +113,7 @@ import {
 import { getInkPipelineConfig } from './filters/pipeline-config.js';
 import { capturePointerEventBatchToBuffer } from '../ink-engine/input-buffer.js';
 import {
+  activeInkTiming,
   isInputDiagRecording,
   recordDiagStrokeStart,
   nextDiagBatchIndex,
@@ -615,7 +616,8 @@ function _moveFilterSubEvent(subEv) {
   return !_moveState.shouldCheckSubEvent(contact, state);
 }
 
-function _moveOnCapturedPoint(pt) {
+const diagPoint = {};
+function _moveOnCapturedPoint(pt, source) {
   if (pt.timeStamp > 0) {
     _moveState.lastBatchTs = pt.timeStamp;
   }
@@ -633,24 +635,24 @@ function _moveOnCapturedPoint(pt) {
   }
   if (_moveState.diagActive) {
     _moveState.diagSampleCount++;
-    recordDiagSample({
-      strokeId: _moveState.diagStrokeId,
-      batchIdx: _moveState.diagBatchIdx,
-      coalescedCount: _moveState.diagSampleCount,
-      rawX: pt.x,
-      rawY: pt.y,
-      pressure: pt.pressure,
-      tiltX: pt.tiltX,
-      tiltY: pt.tiltY,
-      twist: pt.twist,
-      timeStamp: pt.timeStamp,
-      isFallback: pt._pressureFallback,
-      pointerType: pt.pointerType
-    });
+    if (pt.pointerType === 'pen') activeInkTiming()?.penSample(source.timeStamp);
+    diagPoint.strokeId = _moveState.diagStrokeId;
+    diagPoint.batchIdx = _moveState.diagBatchIdx;
+    diagPoint.coalescedCount = _moveState.diagSampleCount;
+    diagPoint.rawX = pt.x;
+    diagPoint.rawY = pt.y;
+    diagPoint.pressure = pt.pressure;
+    diagPoint.tiltX = pt.tiltX;
+    diagPoint.tiltY = pt.tiltY;
+    diagPoint.twist = pt.twist;
+    diagPoint.timeStamp = pt.timeStamp;
+    diagPoint.isFallback = pt._pressureFallback;
+    diagPoint.pointerType = pt.pointerType;
+    recordDiagSample(diagPoint);
   }
 }
 
-export function moveInkStroke(pageData, e, opts = null) {
+export function moveInkStroke(pageData, e, opts = null, received = null) {
   const surfaceEl = getPageSurfaceElement(pageData);
   if (!surfaceEl) return;
   const fromRawUpdate = opts?.fromRawUpdate === true;
@@ -781,6 +783,10 @@ export function moveInkStroke(pageData, e, opts = null) {
   _moveCaptureOpts.onPoint = _moveOnCapturedPoint;
 
   const queuedCount = capturePointerEventBatchToBuffer(e, surfaceEl, _moveCaptureOpts);
+  if (_moveState.diagActive && queuedCount > 0 && received !== null) {
+    activeInkTiming().queue(e.timeStamp, received, performance.now(),
+      _moveState.diagStrokeId, _moveState.diagBatchIdx, fromRawUpdate);
+  }
   const lastBatchTs = _moveState.lastBatchTs;
   _moveState.parentEvent = null;
   _moveState.stroke = null;
