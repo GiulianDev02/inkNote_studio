@@ -2,15 +2,26 @@
 // NON modificare manualmente: viene rigenerato ad ogni `npm run build`.
 
 export const RELEASE_INFO = Object.freeze({
-  "version": "0.8.59",
-  "builtAt": "2026-12-23T14:02:12.293Z",
+  "version": "0.8.60",
+  "builtAt": "2026-12-23T15:23:08.376Z",
   "date": "2026-12-23",
   "currentNotes": [
-    "**Ripristinate le freccette di scorrimento precedenti**: entrambe le barre superiori tornano allo stile con sfumatura sui bordi presente prima della 0.8.58. Mantenuto il miglioramento che nasconde la barra dello zoom quando apri *Foglio* o *Forme* su smartphone."
+    "**Memoria più leggera e stabile su iPad, Android e Surface**: ridotto sensibilmente il consumo di memoria grafica e RAM durante l'uso prolungato, con rilascio automatico delle risorse quando metti l'app in background e ritorno subito nitido alla riapertura.",
+    "**Impostazioni di scrittura e stile sempre coerenti**: risolti alcuni casi in cui le opzioni su velocità, pennino direzionale, rotazione della Apple Pencil Pro, cambio colore o cambio tema non si applicavano in modo uniforme tra scrittura dal vivo e pagina finale.",
+    "**Motore di disegno più snello**: eliminati calcoli e allocazioni superflue durante il rendering e il salvataggio della cronologia, mantenendo l'app più fluida anche su dispositivi con poca memoria."
   ],
-  "notesSourceVersion": "0.8.59",
+  "notesSourceVersion": "0.8.60",
   "hasExactChangelog": true,
   "releases": [
+    {
+      "version": "0.8.60",
+      "date": "2026-12-23",
+      "items": [
+        "**Memoria più leggera e stabile su iPad, Android e Surface**: ridotto sensibilmente il consumo di memoria grafica e RAM durante l'uso prolungato, con rilascio automatico delle risorse quando metti l'app in background e ritorno subito nitido alla riapertura.",
+        "**Impostazioni di scrittura e stile sempre coerenti**: risolti alcuni casi in cui le opzioni su velocità, pennino direzionale, rotazione della Apple Pencil Pro, cambio colore o cambio tema non si applicavano in modo uniforme tra scrittura dal vivo e pagina finale.",
+        "**Motore di disegno più snello**: eliminati calcoli e allocazioni superflue durante il rendering e il salvataggio della cronologia, mantenendo l'app più fluida anche su dispositivi con poca memoria."
+      ]
+    },
     {
       "version": "0.8.59",
       "date": "2026-12-23",

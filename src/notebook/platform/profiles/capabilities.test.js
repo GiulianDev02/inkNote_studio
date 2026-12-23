@@ -305,9 +305,11 @@ describe('platform capabilities: refresh tier, dynamic vs flat pressure, hover &
 
     assert.equal(lowCfg.basePageDpr, 1.5);
     assert.equal(lowCfg.maxOverlayDpr, 1.5);
+    assert.deepEqual(lowCfg.tileBudget, { maxEntries: 130, maxPixels: 14_000_000 });
     assert.equal(surfaceLowCfg.basePageDpr, 1.5);
     assert.equal(surfaceLowCfg.maxOverlayDpr, 1.5);
     assert.equal(iosLowCfg.maxOverlayDpr, 1.25);
+    assert.deepEqual(iosLowCfg.tileBudget, { maxEntries: 100, maxPixels: 12_000_000 });
     assert.equal(lowCfg.maxTileDpr, 3.0);
     assert.equal(lowCfg.viewportMaxPixels, 3_600_000);
     assert.equal(lowCfg.prewarmAdjacentPages, false);
@@ -315,6 +317,7 @@ describe('platform capabilities: refresh tier, dynamic vs flat pressure, hover &
     assert.equal(highCfg.basePageDpr, 2.0);
     assert.equal(highCfg.maxOverlayDpr, 2.0);
     assert.equal(iosHighCfg.maxOverlayDpr, 2.0);
+    assert.deepEqual(iosHighCfg.tileBudget, { maxEntries: 200, maxPixels: 22_000_000 });
     assert.equal(iosHighCfg.viewportMaxPixels, 4_200_000);
     assert.equal(highCfg.maxTileDpr, 4.5);
     assert.equal(highCfg.prewarmAdjacentPages, true);
@@ -336,10 +339,10 @@ describe('platform capabilities: refresh tier, dynamic vs flat pressure, hover &
     assert.equal(androidPhoneHigh.maxTileDpr, 3.5);
     assert.equal(androidPhoneHigh.viewportMaxPixels, 2_600_000);
     assert.equal(androidPhoneHigh.prewarmAdjacentPages, false);
-    assert.deepEqual(androidPhoneHigh.tileBudget, { maxEntries: 260, maxPixels: 30_000_000 });
+    assert.deepEqual(androidPhoneHigh.tileBudget, { maxEntries: 220, maxPixels: 24_000_000 });
     assert.equal(androidTabletHigh.maxTileDpr, 3.5);
     assert.equal(androidTabletHigh.viewportMaxPixels, 3_600_000);
-    assert.deepEqual(androidTabletHigh.tileBudget, { maxEntries: 260, maxPixels: 30_000_000 });
+    assert.deepEqual(androidTabletHigh.tileBudget, { maxEntries: 220, maxPixels: 24_000_000 });
   });
 
   it('keeps 60Hz Chromium coalesced pointermove bursts in standard refreshTier while tracking fine pressure steps', () => {

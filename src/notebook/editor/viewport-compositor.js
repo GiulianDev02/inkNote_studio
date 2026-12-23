@@ -47,7 +47,11 @@ import {
   invalidatePageOverview,
   clearPageOverviewCache
 } from '../render/tiles/page-overview-cache.js';
-import { blitCachedTileOntoContext, SCRIBBLE_TARGET_COLOR } from '../render/tiles/tile-renderer.js';
+import {
+  blitCachedTileOntoContext,
+  SCRIBBLE_TARGET_COLOR,
+  buildStrokeRenderOptsFromContext
+} from '../render/tiles/tile-renderer.js';
 import { renderFullStroke } from '../render/stroke-renderer.js';
 import {
   isTileWorkerAvailable,
@@ -1277,24 +1281,11 @@ class ViewportCompositor {
       page._activePendingFillTotalTiles = 0;
       if (pendingStrokes.length > 0) {
         if (!renderContext) renderContext = buildTileRenderContext();
-        const pendingBaseOpts = {
-          platformFamily: renderContext.platformFamily || 'desktop',
-          defaultSmoothing: renderContext.defaultSmoothing != null ? renderContext.defaultSmoothing : 0,
-          defaultSmoothingAlgorithm: renderContext.defaultSmoothingAlgorithm,
-          physicalDensityRatio: renderContext.physicalDensityRatio ?? null,
-          diagonalWobbleStrength: renderContext.diagonalWobbleStrength,
-          legacySmoothingStrength: renderContext.legacySmoothingStrength,
-          widthSmoothingStrength: renderContext.widthSmoothingStrength,
-          caps: renderContext.caps || null,
+        const pendingBaseOpts = buildStrokeRenderOptsFromContext(renderContext, {
           renderDpr: tileTargetDpr,
           skipPostSmooth: true,
-          enableZoomOutPostSmoothing: renderContext.inkPipeline.enableZoomOutPostSmoothing !== false,
-          enableDiagonalWobbleFilter: renderContext.inkPipeline.enableDiagonalWobbleFilter === true,
-          enableWidthSmoothing: renderContext.inkPipeline.enableWidthSmoothing !== false,
-          useQuadCircleFill: Boolean(renderContext.inkPipeline.useQuadCircleFill),
-          enableDynamicEntryTaper: Boolean(renderContext.inkPipeline.enableDynamicEntryTaper),
           ...(pendingStrokes.length >= 6 ? { fastTransient: true } : {})
-        };
+        });
         for (let p = 0; p < pendingStrokes.length; p++) {
           const ps = pendingStrokes[p];
           if (!ps || (selectedSet && selectedSet.has(ps))) continue;
@@ -1378,8 +1369,9 @@ class ViewportCompositor {
     this._lastComposedFrame = nextFrame;
 
     redrawActiveLiveOverlays();
-    if (!isMoving && !state.isDrawing && pages.length > 4) {
-      this._scheduleOffscreenMemoryPrune(visibleIndices, perfTier);
+    const minPagesForPrune = (isIOS || perfTier === 'low') ? 2 : 4;
+    if (!isMoving && !state.isDrawing && pages.length > minPagesForPrune) {
+      this._scheduleOffscreenMemoryPrune(visibleIndices, perfTier, minPagesForPrune);
     }
     return true;
   }
@@ -1642,23 +1634,10 @@ class ViewportCompositor {
     page._activePendingFillTotalTiles = 0;
     if (pendingStrokes.length > 0) {
       if (!renderContext) renderContext = buildTileRenderContext();
-      const pendingBaseOpts = {
-        platformFamily: renderContext.platformFamily || 'desktop',
-        defaultSmoothing: renderContext.defaultSmoothing != null ? renderContext.defaultSmoothing : 0,
-        defaultSmoothingAlgorithm: renderContext.defaultSmoothingAlgorithm,
-        physicalDensityRatio: renderContext.physicalDensityRatio ?? null,
-        diagonalWobbleStrength: renderContext.diagonalWobbleStrength,
-        legacySmoothingStrength: renderContext.legacySmoothingStrength,
-        widthSmoothingStrength: renderContext.widthSmoothingStrength,
-        caps: renderContext.caps || null,
+      const pendingBaseOpts = buildStrokeRenderOptsFromContext(renderContext, {
         renderDpr: tileTargetDpr,
-        skipPostSmooth: true,
-        enableZoomOutPostSmoothing: renderContext.inkPipeline.enableZoomOutPostSmoothing !== false,
-        enableDiagonalWobbleFilter: renderContext.inkPipeline.enableDiagonalWobbleFilter === true,
-        enableWidthSmoothing: renderContext.inkPipeline.enableWidthSmoothing !== false,
-        useQuadCircleFill: Boolean(renderContext.inkPipeline.useQuadCircleFill),
-        enableDynamicEntryTaper: Boolean(renderContext.inkPipeline.enableDynamicEntryTaper)
-      };
+        skipPostSmooth: true
+      });
       for (let p = 0; p < pendingStrokes.length; p++) {
         const ps = pendingStrokes[p];
         if (!ps || (selectedSet && selectedSet.has(ps)) || !tileIntersectsOverlaySet(subRect, [ps])) continue;
@@ -1714,7 +1693,7 @@ class ViewportCompositor {
     return { hadSkippedBlankTiles, hadBlurryFallback };
   }
 
-  _scheduleOffscreenMemoryPrune(visibleIndices, perfTier) {
+  _scheduleOffscreenMemoryPrune(visibleIndices, perfTier, minPagesForPrune = 4) {
     if (this._pruneTimer !== null) return;
     const now = Date.now();
     const waitMs = Math.max(120, 800 - (now - this._lastPruneAt));
@@ -1731,7 +1710,7 @@ class ViewportCompositor {
         return;
       }
       const pages = Array.isArray(state.pages) ? state.pages : [];
-      if (pages.length <= 4) return;
+      if (pages.length <= minPagesForPrune) return;
       this._lastPruneAt = Date.now();
       const protectedPages = collectProtectedEditorPages(pages, state);
       pruneOffscreenPagesMemory({

@@ -492,6 +492,8 @@ function _readValidBandEntry(meta, tx, ty, band, inkDark) {
     return null;
   }
   if (entry.inkDark !== !!inkDark) {
+    _cache.delete(cacheKey);
+    _releaseEntrySurfaces(entry);
     return null;
   }
   if (!_isEntrySurfaceValid(entry)) {
@@ -716,6 +718,28 @@ export function buildLod0EntryFromSource(pageData, sourceEntry, perfTier = 'bala
     hlLayerAlpha: sourceEntry.hlLayerAlpha,
     empty: false
   }, perfTier, isIOS, isAndroid);
+}
+
+/**
+ * Mantiene in cache le sole tile della pagina indicata (se presente) e rilascia
+ * tutte le altre dalla VRAM (usato al passaggio in background su Android / tier low).
+ */
+export function trimTileCacheToPage(keepPageData = null) {
+  const keepKey = keepPageData ? _resolvePageKey(keepPageData) : null;
+  if (!keepKey) {
+    const dropped = _cache.size;
+    clearTileCache();
+    return dropped;
+  }
+  let dropped = 0;
+  for (const [k, entry] of _cache.entries()) {
+    if (!entry || entry.pageKey !== keepKey) {
+      _cache.delete(k);
+      _releaseEntrySurfaces(entry);
+      dropped++;
+    }
+  }
+  return dropped;
 }
 
 /**

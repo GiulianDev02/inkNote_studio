@@ -30,9 +30,14 @@ export function registerHistoryTextAdapters({ commitActiveTextBox, resetTextTool
 
 const MAX_HISTORY_STEPS = 50;
 const MAX_CACHED_PAGES_BY_TIER = {
-  low: 20,
-  balanced: 40,
-  high: 64
+  low: 10,
+  balanced: 20,
+  high: 32
+};
+const MAX_CACHED_PAGES_MOBILE_BY_TIER = {
+  low: 8,
+  balanced: 12,
+  high: 16
 };
 const _pageHistories = new Map(); // pageId -> { base: Snapshot, stack: DeltaStep[], index: number }
 let _packedStrokeCache = new WeakMap(); // strokeObj -> { ref metadata + packed }
@@ -42,8 +47,9 @@ let _cachedHeadSnap = null;
 let _cachedHeadPageId = null;
 let _cachedHeadIndex = -1;
 
-export function getMaxCachedHistoryPages(perfTier = 'balanced') {
-  return MAX_CACHED_PAGES_BY_TIER[perfTier] || MAX_CACHED_PAGES_BY_TIER.balanced;
+export function getMaxCachedHistoryPages(perfTier = 'balanced', { isIOS = false, isAndroid = false } = {}) {
+  const map = (isIOS || isAndroid) ? MAX_CACHED_PAGES_MOBILE_BY_TIER : MAX_CACHED_PAGES_BY_TIER;
+  return map[perfTier] || map.balanced;
 }
 
 const historyState = { base: null, stack: [], index: -1, maxSteps: MAX_HISTORY_STEPS, isRestoring: false };
@@ -125,7 +131,11 @@ function _touchPageEntry(pageId, entry) {
   if (!pageId) return;
   if (_pageHistories.has(pageId)) _pageHistories.delete(pageId);
   _pageHistories.set(pageId, entry);
-  const maxCachedPages = getMaxCachedHistoryPages(getStartupDevicePerfTier());
+  const family = state.platform?.family || 'desktop';
+  const maxCachedPages = getMaxCachedHistoryPages(getStartupDevicePerfTier(), {
+    isIOS: family === 'ios',
+    isAndroid: family === 'android'
+  });
   while (_pageHistories.size > maxCachedPages) {
     const oldestKey = _pageHistories.keys().next().value;
     if (oldestKey === pageId) break;

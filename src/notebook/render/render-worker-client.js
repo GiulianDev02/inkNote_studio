@@ -12,11 +12,11 @@ import RenderWorker from './render.worker.js?worker&inline';
 import { state, viewport } from '../../shared/core/state.js';
 import {
   getDeviceProfile,
-  getPenCapabilities,
   getStartupDevicePerfTier,
   getTierPipelineConfig
 } from '../platform/profiles/index.js';
 import { isPaperDark, PAGE_WIDTH, PAGE_HEIGHT } from './canvas-helpers.js';
+import { buildTileRenderContext } from './render.js';
 import {
   isWorkerOffscreenSupported,
   createCanvasSurface,
@@ -37,12 +37,6 @@ import {
   installCachedPageOverview
 } from './tiles/page-overview-cache.js';
 import { collectTileStrokes, encodeTileBatchStrokes } from './tiles/tile-renderer.js';
-import {
-  DEFAULT_SMOOTHING_ALGORITHM,
-  DEFAULT_LEGACY_SMOOTHING_STRENGTH
-} from '../tools/filters/post-smoothing.js';
-import { DEFAULT_DIAGONAL_WOBBLE_STRENGTH } from '../tools/filters/diagonal-wobble-filter.js';
-import { getInkPipelineConfig, DEFAULT_WIDTH_SMOOTHING_STRENGTH } from '../tools/filters/pipeline-config.js';
 import { paintLibraryThumbnailOntoSurface } from '../../library/library-thumbnail-core.js';
 import {
   getTilePrewarmBatchSize,
@@ -112,12 +106,47 @@ function _prepareWorkerStrokeDelta(page, batchStrokes) {
   for (let i = 0; i < batchStrokes.length; i++) {
     const s = batchStrokes[i];
     const rec = s ? syncState.strokes.get(s) : null;
+    const pts = s?.points;
+    const len = pts ? pts.length : 0;
+    const p0 = len > 0 ? pts[0] : null;
+    const pMid = len > 2 ? pts[len >> 1] : null;
+    const pL = len > 1 ? pts[len - 1] : p0;
+    const x0 = p0 ? p0.x : NaN;
+    const y0 = p0 ? p0.y : NaN;
+    const xMid = pMid ? pMid.x : NaN;
+    const yMid = pMid ? pMid.y : NaN;
+    const xL = pL ? pL.x : NaN;
+    const yL = pL ? pL.y : NaN;
     const smoothRef = s?._postSmoothCache || null;
+    const smoothKey = smoothRef ? smoothRef.key : null;
+    const inkParamsRef = s?.inkParams || null;
     if (
       rec &&
-      rec.pointsRef === s.points &&
-      rec.pointsLen === (s.points ? s.points.length : 0) &&
-      rec.smoothRef === smoothRef
+      rec.pointsRef === pts &&
+      rec.pointsLen === len &&
+      rec.smoothRef === smoothRef &&
+      rec.smoothKey === smoothKey &&
+      rec.tool === s.tool &&
+      rec.color === s.color &&
+      rec.size === s.size &&
+      rec.opacity === s.opacity &&
+      rec.style === s.style &&
+      rec.smoothing === s.smoothing &&
+      rec.smoothingAlgorithm === s.smoothingAlgorithm &&
+      rec.curveInterpolation === s.curveInterpolation &&
+      rec.curveTension === s.curveTension &&
+      rec.captureScale === s.captureScale &&
+      rec.widthScale === s.widthScale &&
+      rec.postBaked === Boolean(s.postBaked) &&
+      rec.cumulativeOverlap === Boolean(s.cumulativeOverlap) &&
+      rec.isShape === Boolean(s.isShape) &&
+      rec.inkParamsRef === inkParamsRef &&
+      (rec.x0 === x0 || (Number.isNaN(rec.x0) && Number.isNaN(x0))) &&
+      (rec.y0 === y0 || (Number.isNaN(rec.y0) && Number.isNaN(y0))) &&
+      (rec.xMid === xMid || (Number.isNaN(rec.xMid) && Number.isNaN(xMid))) &&
+      (rec.yMid === yMid || (Number.isNaN(rec.yMid) && Number.isNaN(yMid))) &&
+      (rec.xL === xL || (Number.isNaN(rec.xL) && Number.isNaN(xL))) &&
+      (rec.yL === yL || (Number.isNaN(rec.yL) && Number.isNaN(yL)))
     ) {
       allStrokeIds[i] = rec.workerStrokeId;
     } else {
@@ -129,9 +158,31 @@ function _prepareWorkerStrokeDelta(page, batchStrokes) {
         s,
         {
           workerStrokeId: id,
-          pointsRef: s.points,
-          pointsLen: s.points ? s.points.length : 0,
-          smoothRef
+          pointsRef: pts,
+          pointsLen: len,
+          smoothRef,
+          smoothKey,
+          tool: s?.tool,
+          color: s?.color,
+          size: s?.size,
+          opacity: s?.opacity,
+          style: s?.style,
+          smoothing: s?.smoothing,
+          smoothingAlgorithm: s?.smoothingAlgorithm,
+          curveInterpolation: s?.curveInterpolation,
+          curveTension: s?.curveTension,
+          captureScale: s?.captureScale,
+          widthScale: s?.widthScale,
+          postBaked: Boolean(s?.postBaked),
+          cumulativeOverlap: Boolean(s?.cumulativeOverlap),
+          isShape: Boolean(s?.isShape),
+          inkParamsRef,
+          x0,
+          y0,
+          xMid,
+          yMid,
+          xL,
+          yL
         }
       ]);
     }
@@ -299,23 +350,7 @@ function _callWorker(type, payload, requireOffscreen = true, transfer = undefine
 }
 
 function _getRenderContextSnapshot() {
-  const caps = getPenCapabilities();
-  const family = state.platform?.family || 'desktop';
-  return {
-    platformFamily: family,
-    isIOS: family === 'ios',
-    isAndroid: family === 'android',
-    isPhone: state.platform?.viewportClass === 'phone',
-    physicalDensityRatio: state.platform?.physicalDensityRatio ?? null,
-    defaultSmoothing: state.smoothing,
-    defaultSmoothingAlgorithm: state.smoothingAlgorithm || DEFAULT_SMOOTHING_ALGORITHM,
-    inkPipeline: getInkPipelineConfig(),
-    diagonalWobbleStrength: state.settings?.diagonalWobbleStrength ?? DEFAULT_DIAGONAL_WOBBLE_STRENGTH,
-    legacySmoothingStrength: state.settings?.legacySmoothingStrength ?? DEFAULT_LEGACY_SMOOTHING_STRENGTH,
-    widthSmoothingStrength: state.settings?.widthSmoothingStrength ?? DEFAULT_WIDTH_SMOOTHING_STRENGTH,
-    caps,
-    perfTier: caps?.perfTier || 'balanced'
-  };
+  return buildTileRenderContext();
 }
 
 /**

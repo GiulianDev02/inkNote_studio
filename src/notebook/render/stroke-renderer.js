@@ -356,10 +356,20 @@ export function _buildLineDash(style, baseSize) {
 }
 
 function getStrokeStyle(stroke, isDark) {
+  const normDark = Boolean(isDark);
   const widthScale = _resolveWidthScale(stroke);
-  const key = `${isDark ? 'dark' : 'light'}|${widthScale}`;
   const cache = stroke._styleCache;
-  if (cache && cache.key === key) return cache;
+  if (
+    cache &&
+    cache.isDark === normDark &&
+    cache.widthScale === widthScale &&
+    cache.tool === stroke.tool &&
+    cache.color === stroke.color &&
+    cache.size === stroke.size &&
+    cache.style === stroke.style
+  ) {
+    return cache;
+  }
 
   let strokeStyle, fillStyle, gco;
   if (stroke.tool === 'highlighter') {
@@ -368,17 +378,28 @@ function getStrokeStyle(stroke, isDark) {
     fillStyle = stroke.color;
   } else if (stroke.tool === 'pencil') {
     gco = 'source-over';
-    const c = hexToRgbA(getEffectiveColor(stroke.color, isDark), 0.78);
+    const c = hexToRgbA(getEffectiveColor(stroke.color, normDark), 0.78);
     strokeStyle = c; fillStyle = c;
   } else {
     gco = 'source-over';
-    const c = getEffectiveColor(stroke.color, isDark);
+    const c = getEffectiveColor(stroke.color, normDark);
     strokeStyle = c; fillStyle = c;
   }
 
   const lineDash = _buildLineDash(stroke.style, getStrokeBaseSize(stroke));
 
-  const result = { key, strokeStyle, fillStyle, gco, lineDash };
+  const result = {
+    isDark: normDark,
+    widthScale,
+    tool: stroke.tool,
+    color: stroke.color,
+    size: stroke.size,
+    style: stroke.style,
+    strokeStyle,
+    fillStyle,
+    gco,
+    lineDash
+  };
   setNonEnumerable(stroke, '_styleCache', result);
   return result;
 }
@@ -660,9 +681,7 @@ export function computeFullStrokePointsAndWidths(
 
   const smoothKey = Math.round((Number.isFinite(smoothness) ? smoothness : 0) * 100);
   const dwKey = enableDiagonalWobbleFilter ? diagonalWobbleStrength : -1;
-  const zoKey = enableZoomOutPostSmoothing ? 1 : 0;
   const legKey = applyLegacyOpt ? legacyStrengthPct : 0;
-  const pbKey = stroke?.postBaked === true ? 1 : 0;
   const prKey = Math.round((Number.isFinite(physicalDensityRatio) ? physicalDensityRatio : 1) * 100);
   const csKey = Math.round(captureScale * 100);
   const wsKey = Math.round(widthScale * 10000);
@@ -677,20 +696,36 @@ export function computeFullStrokePointsAndWidths(
   const enableDirectionalNib = opts?.enableDirectionalNib !== undefined
     ? Boolean(opts.enableDirectionalNib)
     : pipeCfg.enableDirectionalNib !== false;
-  const dfKey = disableVisualFilters ? 1 : 0;
-  const detKey = enableDynamicEntryTaper ? 1 : 0;
   const wSmKey = enableWidthSmoothing ? widthSmoothingStrength : -1;
-  const spKey = enableSpeedWidthModulation ? 1 : 0;
-  const nibKey = enableDirectionalNib ? 1 : 0;
-  const vecKey = `${resolvedPlatform}|${smoothKey}|${algo}|${skipPostSmooth ? 1 : 0}|${dwKey}|${zoKey}|${legKey}|${pbKey}|${prKey}|${csKey}|${wsKey}|${dfKey}|${detKey}|${wSmKey}|${spKey}|${nibKey}|${stroke.tool}|${stroke.size}|${pts.length}|${rn}`;
+  const flagsMask =
+    (skipPostSmooth ? 1 : 0) |
+    (enableZoomOutPostSmoothing ? 2 : 0) |
+    (stroke?.postBaked === true ? 4 : 0) |
+    (disableVisualFilters ? 8 : 0) |
+    (enableDynamicEntryTaper ? 16 : 0) |
+    (enableSpeedWidthModulation ? 32 : 0) |
+    (enableDirectionalNib ? 64 : 0) |
+    (stroke?.isShape ? 128 : 0);
   const cachedVec = stroke?._renderVectorsCache;
   if (
     cachedVec &&
-    cachedVec.key === vecKey &&
+    cachedVec.flagsMask === flagsMask &&
     cachedVec.ptsRef === pts &&
+    cachedVec.ptsLen === pts.length &&
     cachedVec.renderPtsRef === renderPts &&
     cachedVec.inkParamsRef === inkParams &&
-    cachedVec.widths.length === rn
+    cachedVec.widths.length === rn &&
+    cachedVec.platform === resolvedPlatform &&
+    cachedVec.algo === algo &&
+    cachedVec.tool === stroke.tool &&
+    cachedVec.size === stroke.size &&
+    cachedVec.smoothKey === smoothKey &&
+    cachedVec.dwKey === dwKey &&
+    cachedVec.legKey === legKey &&
+    cachedVec.prKey === prKey &&
+    cachedVec.csKey === csKey &&
+    cachedVec.wsKey === wsKey &&
+    cachedVec.wSmKey === wSmKey
   ) {
     return {
       profile,
@@ -804,8 +839,20 @@ export function computeFullStrokePointsAndWidths(
 
   if (stroke && typeof stroke === 'object') {
     setNonEnumerable(stroke, '_renderVectorsCache', {
-      key: vecKey,
+      flagsMask,
+      platform: resolvedPlatform,
+      algo,
+      tool: stroke.tool,
+      size: stroke.size,
+      smoothKey,
+      dwKey,
+      legKey,
+      prKey,
+      csKey,
+      wsKey,
+      wSmKey,
       ptsRef: pts,
+      ptsLen: pts.length,
       renderPtsRef: renderPts,
       inkParamsRef: inkParams,
       widths,

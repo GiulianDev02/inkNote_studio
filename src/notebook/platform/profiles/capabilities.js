@@ -169,8 +169,8 @@ export function getTierPipelineConfig({
       basePageDpr: Math.min(safeDpr, 1.5),
       maxOverlayDpr: isIOS ? Math.min(safeDpr, 1.25) : (isAndroid ? Math.min(safeDpr, 1.25) : Math.min(safeDpr, 1.5)),
       tileBudget: mobileCompact
-        ? { maxEntries: 120, maxPixels: 16_000_000 }
-        : { maxEntries: 150, maxPixels: 18_000_000 },
+        ? { maxEntries: 100, maxPixels: 12_000_000 }
+        : { maxEntries: 130, maxPixels: 14_000_000 },
       viewportMaxPixels: isAndroid ? (isPhone ? 2_000_000 : 2_800_000) : 3_600_000,
       maxTileDpr: 3.0,
       prewarmAdjacentPages: false
@@ -183,9 +183,9 @@ export function getTierPipelineConfig({
       basePageDpr: Math.min(safeDpr, isAndroid && isPhone ? 2.5 : 3.0),
       maxOverlayDpr: isIOS ? Math.min(safeDpr, 2.0) : (isAndroid ? Math.min(safeDpr, 2.0) : Math.min(safeDpr, 2.0)),
       tileBudget: isIOS
-        ? { maxEntries: 260, maxPixels: 32_000_000 }
+        ? { maxEntries: 200, maxPixels: 22_000_000 }
         : (isAndroid
-            ? { maxEntries: 260, maxPixels: 30_000_000 }
+            ? { maxEntries: 220, maxPixels: 24_000_000 }
             : { maxEntries: 380, maxPixels: 48_000_000 }),
       viewportMaxPixels: isIOS
         ? 4_200_000
@@ -200,9 +200,9 @@ export function getTierPipelineConfig({
     basePageDpr: Math.min(safeDpr, 2.5),
     maxOverlayDpr: isIOS ? Math.min(safeDpr, 1.75) : (isAndroid ? Math.min(safeDpr, 1.75) : Math.min(safeDpr, 2.0)),
     tileBudget: isIOS
-      ? { maxEntries: 192, maxPixels: 24_000_000 }
+      ? { maxEntries: 160, maxPixels: 18_000_000 }
       : (isAndroid
-          ? { maxEntries: 200, maxPixels: 24_000_000 }
+          ? { maxEntries: 170, maxPixels: 18_000_000 }
           : { maxEntries: 240, maxPixels: 32_000_000 }),
     viewportMaxPixels: isAndroid ? (isPhone ? 2_400_000 : 3_200_000) : 4_000_000,
     maxTileDpr: isAndroid && isPhone ? 3.0 : 3.5,

@@ -12,25 +12,25 @@
 import { PAGE_WIDTH, PAGE_HEIGHT } from '../canvas-helpers.js';
 import { createCanvasSurface, releaseCanvasSurface } from '../canvas-factory.js';
 import { renderFullStroke } from '../stroke-renderer.js';
-import { DEFAULT_SMOOTHING_ALGORITHM } from '../../tools/filters/post-smoothing.js';
 import { ensurePageTileMeta } from './tile-cache.js';
+import { buildStrokeRenderOptsFromContext } from './tile-renderer.js';
 
 const OVERVIEW_BUDGETS = Object.freeze({
-  low: Object.freeze({ maxEntries: 48, maxPixels: 8_000_000, dpr: 0.42 }),
+  low: Object.freeze({ maxEntries: 32, maxPixels: 6_000_000, dpr: 0.42 }),
   balanced: Object.freeze({ maxEntries: 72, maxPixels: 14_000_000, dpr: 0.48 }),
   high: Object.freeze({ maxEntries: 100, maxPixels: 22_000_000, dpr: 0.55 })
 });
 
 const OVERVIEW_BUDGETS_IOS = Object.freeze({
-  low: Object.freeze({ maxEntries: 36, maxPixels: 6_000_000, dpr: 0.36 }),
-  balanced: Object.freeze({ maxEntries: 54, maxPixels: 10_000_000, dpr: 0.42 }),
-  high: Object.freeze({ maxEntries: 72, maxPixels: 16_000_000, dpr: 0.48 })
+  low: Object.freeze({ maxEntries: 24, maxPixels: 4_000_000, dpr: 0.36 }),
+  balanced: Object.freeze({ maxEntries: 36, maxPixels: 7_000_000, dpr: 0.42 }),
+  high: Object.freeze({ maxEntries: 48, maxPixels: 10_000_000, dpr: 0.48 })
 });
 
 const OVERVIEW_BUDGETS_ANDROID = Object.freeze({
-  low: Object.freeze({ maxEntries: 36, maxPixels: 6_000_000, dpr: 0.42 }),
-  balanced: Object.freeze({ maxEntries: 48, maxPixels: 9_000_000, dpr: 0.48 }),
-  high: Object.freeze({ maxEntries: 60, maxPixels: 12_000_000, dpr: 0.52 })
+  low: Object.freeze({ maxEntries: 28, maxPixels: 4_500_000, dpr: 0.42 }),
+  balanced: Object.freeze({ maxEntries: 36, maxPixels: 7_000_000, dpr: 0.48 }),
+  high: Object.freeze({ maxEntries: 48, maxPixels: 10_000_000, dpr: 0.52 })
 });
 
 const _overviewCache = new Map();
@@ -105,6 +105,8 @@ export function getCachedPageOverview(pageData, inkDark, { allowStale = true } =
   const entry = _overviewCache.get(meta.pageKey);
   if (!entry) return null;
   if (entry.inkDark !== !!inkDark || !_isOverviewEntrySurfaceValid(entry)) {
+    _overviewCache.delete(meta.pageKey);
+    _releaseOverviewEntry(entry);
     return null;
   }
   const exact = entry.pageRev === meta.pageRev && entry.overviewVersion === (meta.overviewVersion || 1);
@@ -247,30 +249,7 @@ export function stampStrokeOntoCachedPageOverview(
       }
     }
     sctx.setTransform(entry.dpr, 0, 0, entry.dpr, 0, 0);
-    const baseOpts = renderContext
-      ? {
-          platformFamily: renderContext.platformFamily || 'desktop',
-          defaultSmoothing: renderContext.defaultSmoothing != null ? renderContext.defaultSmoothing : 0,
-          defaultSmoothingAlgorithm: renderContext.defaultSmoothingAlgorithm || DEFAULT_SMOOTHING_ALGORITHM,
-          physicalDensityRatio: renderContext.physicalDensityRatio ?? null,
-          diagonalWobbleStrength: renderContext.diagonalWobbleStrength,
-          legacySmoothingStrength: renderContext.legacySmoothingStrength,
-          widthSmoothingStrength: renderContext.widthSmoothingStrength,
-          caps: renderContext.caps || null,
-          renderDpr: entry.dpr,
-          ...(renderContext.inkPipeline
-            ? {
-                enablePostSmoothing: renderContext.inkPipeline.enablePostSmoothing !== false,
-                enableZoomOutPostSmoothing: renderContext.inkPipeline.enableZoomOutPostSmoothing !== false,
-                enableDiagonalWobbleFilter: renderContext.inkPipeline.enableDiagonalWobbleFilter === true,
-                enableWidthSmoothing: renderContext.inkPipeline.enableWidthSmoothing !== false,
-                useQuadCircleFill: Boolean(renderContext.inkPipeline.useQuadCircleFill),
-                enableDynamicEntryTaper: Boolean(renderContext.inkPipeline.enableDynamicEntryTaper),
-                disableVisualFilters: Boolean(renderContext.inkPipeline.disableVisualFilters)
-              }
-            : {})
-        }
-      : { renderDpr: entry.dpr };
+    const baseOpts = buildStrokeRenderOptsFromContext(renderContext, { renderDpr: entry.dpr });
 
     renderFullStroke(sctx, stroke, !!inkDark, null, baseOpts);
     sctx.restore();
@@ -320,6 +299,25 @@ export function invalidatePageOverview(pageData) {
   _overviewCache.delete(meta.pageKey);
   _releaseOverviewEntry(old);
   return true;
+}
+
+export function trimPageOverviewCacheToPage(keepPageData = null) {
+  const keepMeta = keepPageData ? ensurePageTileMeta(keepPageData) : null;
+  const keepKey = keepMeta ? keepMeta.pageKey : null;
+  if (!keepKey) {
+    const dropped = _overviewCache.size;
+    clearPageOverviewCache();
+    return dropped;
+  }
+  let dropped = 0;
+  for (const [k, entry] of _overviewCache.entries()) {
+    if (k !== keepKey) {
+      _overviewCache.delete(k);
+      _releaseOverviewEntry(entry);
+      dropped++;
+    }
+  }
+  return dropped;
 }
 
 export function clearPageOverviewCache() {

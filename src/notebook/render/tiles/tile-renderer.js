@@ -29,6 +29,40 @@ import { querySpatialIndicesForRect } from '../../ink-engine/spatial-index.js';
 export const SCRIBBLE_TARGET_COLOR = 'rgba(239, 68, 68, 0.75)';
 
 /**
+ * Costruisce le opzioni coerenti per `renderFullStroke` a partire da un `renderContext`
+ * condiviso tra main thread, Render Worker, tile cache, overview e pending overlay.
+ */
+export function buildStrokeRenderOptsFromContext(renderContext, extraOpts = null) {
+  const pipe = renderContext?.inkPipeline || null;
+  const base = renderContext
+    ? {
+        platformFamily: renderContext.platformFamily || 'desktop',
+        defaultSmoothing: renderContext.defaultSmoothing != null ? renderContext.defaultSmoothing : 0,
+        defaultSmoothingAlgorithm: renderContext.defaultSmoothingAlgorithm || DEFAULT_SMOOTHING_ALGORITHM,
+        physicalDensityRatio: renderContext.physicalDensityRatio ?? null,
+        diagonalWobbleStrength: renderContext.diagonalWobbleStrength,
+        legacySmoothingStrength: renderContext.legacySmoothingStrength,
+        widthSmoothingStrength: renderContext.widthSmoothingStrength,
+        caps: renderContext.caps || null,
+        ...(pipe
+          ? {
+              enablePostSmoothing: pipe.enablePostSmoothing !== false,
+              enableZoomOutPostSmoothing: pipe.enableZoomOutPostSmoothing !== false,
+              enableDiagonalWobbleFilter: pipe.enableDiagonalWobbleFilter === true,
+              enableWidthSmoothing: pipe.enableWidthSmoothing !== false,
+              enableSpeedWidthModulation: pipe.enableSpeedWidthModulation !== false,
+              enableDirectionalNib: pipe.enableDirectionalNib !== false,
+              useQuadCircleFill: Boolean(pipe.useQuadCircleFill),
+              enableDynamicEntryTaper: Boolean(pipe.enableDynamicEntryTaper),
+              disableVisualFilters: Boolean(pipe.disableVisualFilters)
+            }
+          : {})
+      }
+    : {};
+  return extraOpts ? { ...base, ...extraOpts } : base;
+}
+
+/**
  * Raccoglie gli indici/riferimenti dei tratti che intersecano `tile`
  * mantenendo l'ordine originale dei tratti nella pagina.
  * Accetta sia l'array `strokes` sia `pageData` per sfruttare la griglia spaziale O(K).
@@ -124,6 +158,7 @@ export function serializeStrokeForRenderWorker(stroke) {
       pressure: p.pressure != null ? p.pressure : 0.5,
       tiltX: p.tiltX || 0,
       tiltY: p.tiltY || 0,
+      twist: p.twist || 0,
       speed: p.speed || 0,
       pointerType: p.pointerType || 'pen',
       timeStamp: p.timeStamp || 0
@@ -142,6 +177,7 @@ export function serializeStrokeForRenderWorker(stroke) {
         pressure: sp.pressure != null ? sp.pressure : 0.5,
         tiltX: sp.tiltX || 0,
         tiltY: sp.tiltY || 0,
+        twist: sp.twist || 0,
         speed: sp.speed || 0,
         pointerType: sp.pointerType || 'pen',
         timeStamp: sp.timeStamp || 0
@@ -179,7 +215,7 @@ export function serializeStrokeForRenderWorker(stroke) {
   };
 }
 
-export const WORKER_PACKED_STRIDE = 8;
+export const WORKER_PACKED_STRIDE = 9;
 
 function _pointerTypeToWorkerInt(pt) {
   switch (pt) {
@@ -223,6 +259,7 @@ function _packPointsIntoBatch(pts, buf, startFloatIdx, baseTsMs) {
     } else {
       buf[o + 7] = 0;
     }
+    buf[o + 8] = p.twist || 0;
   }
 }
 
@@ -237,6 +274,7 @@ function _unpackPointsFromBatch(buf, floatOffset, count, baseTsMs) {
       pressure: buf[o + 2],
       tiltX: buf[o + 3],
       tiltY: buf[o + 4],
+      twist: buf[o + 8] || 0,
       speed: buf[o + 5],
       pointerType: _workerIntToPointerType(buf[o + 6]),
       timeStamp: (baseTsMs > 0 && Number.isFinite(dt)) ? (baseTsMs + dt) : 0
@@ -413,29 +451,10 @@ export function renderTileLayersToSurfaces({
 
   const pxW = Math.max(1, Math.round(tile.w * dpr));
   const pxH = Math.max(1, Math.round(tile.h * dpr));
-  const baseOpts = {
-    platformFamily: renderContext?.platformFamily || 'desktop',
-    defaultSmoothing: renderContext?.defaultSmoothing != null ? renderContext.defaultSmoothing : 0,
-    defaultSmoothingAlgorithm: renderContext?.defaultSmoothingAlgorithm || DEFAULT_SMOOTHING_ALGORITHM,
-    physicalDensityRatio: renderContext?.physicalDensityRatio ?? null,
-    diagonalWobbleStrength: renderContext?.diagonalWobbleStrength,
-    legacySmoothingStrength: renderContext?.legacySmoothingStrength,
-    widthSmoothingStrength: renderContext?.widthSmoothingStrength,
-    caps: renderContext?.caps || null,
+  const baseOpts = buildStrokeRenderOptsFromContext(renderContext, {
     renderDpr: dpr,
-    clipRect: tile,
-    ...(renderContext?.inkPipeline
-      ? {
-          enablePostSmoothing: renderContext.inkPipeline.enablePostSmoothing !== false,
-          enableZoomOutPostSmoothing: renderContext.inkPipeline.enableZoomOutPostSmoothing !== false,
-          enableDiagonalWobbleFilter: renderContext.inkPipeline.enableDiagonalWobbleFilter === true,
-          enableWidthSmoothing: renderContext.inkPipeline.enableWidthSmoothing !== false,
-          useQuadCircleFill: Boolean(renderContext.inkPipeline.useQuadCircleFill),
-          enableDynamicEntryTaper: Boolean(renderContext.inkPipeline.enableDynamicEntryTaper),
-          disableVisualFilters: Boolean(renderContext.inkPipeline.disableVisualFilters)
-        }
-      : {})
-  };
+    clipRect: tile
+  });
 
   let hasHl = false;
   let hlLayerAlpha = 0;
@@ -592,30 +611,11 @@ export function renderTileTransientOntoContext(
   if (!ctx || !tile || (hlStrokes.length === 0 && inkStrokes.length === 0)) return;
   const pxW = Math.max(1, Math.round(tile.w * dpr));
   const pxH = Math.max(1, Math.round(tile.h * dpr));
-  const baseOpts = {
-    platformFamily: renderContext?.platformFamily || 'desktop',
-    defaultSmoothing: renderContext?.defaultSmoothing != null ? renderContext.defaultSmoothing : 0,
-    defaultSmoothingAlgorithm: renderContext?.defaultSmoothingAlgorithm || DEFAULT_SMOOTHING_ALGORITHM,
-    physicalDensityRatio: renderContext?.physicalDensityRatio ?? null,
-    diagonalWobbleStrength: renderContext?.diagonalWobbleStrength,
-    legacySmoothingStrength: renderContext?.legacySmoothingStrength,
-    widthSmoothingStrength: renderContext?.widthSmoothingStrength,
-    caps: renderContext?.caps || null,
+  const baseOpts = buildStrokeRenderOptsFromContext(renderContext, {
     renderDpr: dpr,
     clipRect: tile,
-    ...(renderContext?.inkPipeline
-      ? {
-          enablePostSmoothing: renderContext.inkPipeline.enablePostSmoothing !== false,
-          enableZoomOutPostSmoothing: renderContext.inkPipeline.enableZoomOutPostSmoothing !== false,
-          enableDiagonalWobbleFilter: renderContext.inkPipeline.enableDiagonalWobbleFilter === true,
-          enableWidthSmoothing: renderContext.inkPipeline.enableWidthSmoothing !== false,
-          useQuadCircleFill: Boolean(renderContext.inkPipeline.useQuadCircleFill),
-          enableDynamicEntryTaper: Boolean(renderContext.inkPipeline.enableDynamicEntryTaper),
-          disableVisualFilters: Boolean(renderContext.inkPipeline.disableVisualFilters)
-        }
-      : {}),
     ...(renderOpts || {})
-  };
+  });
 
   ctx.save();
   ctx.beginPath();
@@ -796,29 +796,7 @@ export function stampStrokeOntoCachedTiles(
   };
 
   _hydratePostSmoothCache(stroke);
-  const baseOpts = renderContext
-    ? {
-        platformFamily: renderContext.platformFamily || 'desktop',
-        defaultSmoothing: renderContext.defaultSmoothing != null ? renderContext.defaultSmoothing : 0,
-        defaultSmoothingAlgorithm: renderContext.defaultSmoothingAlgorithm || DEFAULT_SMOOTHING_ALGORITHM,
-        physicalDensityRatio: renderContext.physicalDensityRatio ?? null,
-        diagonalWobbleStrength: renderContext.diagonalWobbleStrength,
-        legacySmoothingStrength: renderContext.legacySmoothingStrength,
-        widthSmoothingStrength: renderContext.widthSmoothingStrength,
-        caps: renderContext.caps || null,
-        ...(renderContext.inkPipeline
-          ? {
-              enablePostSmoothing: renderContext.inkPipeline.enablePostSmoothing !== false,
-              enableZoomOutPostSmoothing: renderContext.inkPipeline.enableZoomOutPostSmoothing !== false,
-              enableDiagonalWobbleFilter: renderContext.inkPipeline.enableDiagonalWobbleFilter === true,
-              enableWidthSmoothing: renderContext.inkPipeline.enableWidthSmoothing !== false,
-              useQuadCircleFill: Boolean(renderContext.inkPipeline.useQuadCircleFill),
-              enableDynamicEntryTaper: Boolean(renderContext.inkPipeline.enableDynamicEntryTaper),
-              disableVisualFilters: Boolean(renderContext.inkPipeline.disableVisualFilters)
-            }
-          : {})
-      }
-    : null;
+  const baseOpts = renderContext ? buildStrokeRenderOptsFromContext(renderContext) : null;
 
   return patchTileCacheEntriesInRect(
     pageData,

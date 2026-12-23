@@ -16,6 +16,7 @@ import {
   stampStrokeOntoCachedPageOverview,
   blitCachedPageOverviewOntoContext,
   invalidatePageOverview,
+  trimPageOverviewCacheToPage,
   clearPageOverviewCache,
   getPageOverviewCacheStats
 } from './page-overview-cache.js';
@@ -55,9 +56,10 @@ describe('page-overview-cache', () => {
   });
 
   it('exposes tier, iOS, and Android budgets with compact 1-bitmap-per-page target DPRs', () => {
-    assert.deepEqual(getPageOverviewBudget('low', false), { maxEntries: 48, maxPixels: 8_000_000, dpr: 0.42 });
-    assert.deepEqual(getPageOverviewBudget('low', true), { maxEntries: 36, maxPixels: 6_000_000, dpr: 0.36 });
-    assert.deepEqual(getPageOverviewBudget('high', false, true), { maxEntries: 60, maxPixels: 12_000_000, dpr: 0.52 });
+    assert.deepEqual(getPageOverviewBudget('low', false), { maxEntries: 32, maxPixels: 6_000_000, dpr: 0.42 });
+    assert.deepEqual(getPageOverviewBudget('low', true), { maxEntries: 24, maxPixels: 4_000_000, dpr: 0.36 });
+    assert.deepEqual(getPageOverviewBudget('high', true), { maxEntries: 48, maxPixels: 10_000_000, dpr: 0.48 });
+    assert.deepEqual(getPageOverviewBudget('high', false, true), { maxEntries: 48, maxPixels: 10_000_000, dpr: 0.52 });
     assert.equal(getPageOverviewTargetDpr('balanced', false), 0.48);
     assert.equal(getPageOverviewTargetDpr('high', true), 0.48);
     assert.equal(getPageOverviewTargetDpr('high', false, true), 0.52);
@@ -308,5 +310,28 @@ describe('page-overview-cache', () => {
 
     const hit = getCachedPageOverview(pageData, false, { allowStale: false });
     assert.ok(hit && hit.inkBitmap === mutableCanvas);
+  });
+
+  it('evicts mismatched inkDark overview immediately and trims overview cache to active page', () => {
+    const p1 = { pageId: 'ov-trim-1', strokes: [makeStroke(10, 10, 40, 40)] };
+    const p2 = { pageId: 'ov-trim-2', strokes: [makeStroke(10, 10, 40, 40)] };
+    const m1 = ensurePageTileMeta(p1);
+    const m2 = ensurePageTileMeta(p2);
+    const b1 = makeBitmap(300, 420);
+    const b2 = makeBitmap(300, 420);
+
+    installCachedPageOverview(p1, { dpr: 0.42, inkDark: false, pageRev: m1.pageRev, overviewVersion: m1.overviewVersion, inkBitmap: b1 }, 'low');
+    installCachedPageOverview(p2, { dpr: 0.42, inkDark: false, pageRev: m2.pageRev, overviewVersion: m2.overviewVersion, inkBitmap: b2 }, 'low');
+
+    assert.equal(trimPageOverviewCacheToPage(p1), 1);
+    assert.equal(b1.closed, false);
+    assert.equal(b2.closed, true);
+    assert.equal(getPageOverviewCacheStats().entries, 1);
+
+    // Flipped inkDark must evict and close b1 immediately
+    assert.equal(getCachedPageOverview(p1, true), null);
+    assert.equal(b1.closed, true);
+    assert.equal(getPageOverviewCacheStats().entries, 0);
+    assert.equal(getPageOverviewCacheStats().totalPixels, 0);
   });
 });

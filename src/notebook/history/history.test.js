@@ -139,12 +139,17 @@ describe('history: coalescePostBakeHistory prevents double Undo steps', () => {
     assert.equal(redoDisabled, false);
   });
 
-  it('scales max cached history pages by device perf tier with balanced fallback', () => {
-    assert.equal(getMaxCachedHistoryPages('low'), 20);
-    assert.equal(getMaxCachedHistoryPages('balanced'), 40);
-    assert.equal(getMaxCachedHistoryPages('high'), 64);
-    assert.equal(getMaxCachedHistoryPages('unknown'), 40);
-    assert.equal(getMaxCachedHistoryPages(), 40);
+  it('scales max cached history pages by device perf tier and platform with balanced fallback', () => {
+    assert.equal(getMaxCachedHistoryPages('low'), 10);
+    assert.equal(getMaxCachedHistoryPages('balanced'), 20);
+    assert.equal(getMaxCachedHistoryPages('high'), 32);
+    assert.equal(getMaxCachedHistoryPages('unknown'), 20);
+    assert.equal(getMaxCachedHistoryPages(), 20);
+
+    assert.equal(getMaxCachedHistoryPages('low', { isIOS: true }), 8);
+    assert.equal(getMaxCachedHistoryPages('balanced', { isIOS: true }), 12);
+    assert.equal(getMaxCachedHistoryPages('high', { isIOS: true }), 16);
+    assert.equal(getMaxCachedHistoryPages('high', { isAndroid: true }), 16);
   });
 
   it('records one Undo/Redo step per rapid stroke when using immediate mode', () => {

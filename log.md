@@ -1,5 +1,10 @@
 # InkNote Studio — Changelog
 
+## v0.8.60 — 2026-12-23
+- **Memoria più leggera e stabile su iPad, Android e Surface**: ridotto sensibilmente il consumo di memoria grafica e RAM durante l'uso prolungato, con rilascio automatico delle risorse quando metti l'app in background e ritorno subito nitido alla riapertura.
+- **Impostazioni di scrittura e stile sempre coerenti**: risolti alcuni casi in cui le opzioni su velocità, pennino direzionale, rotazione della Apple Pencil Pro, cambio colore o cambio tema non si applicavano in modo uniforme tra scrittura dal vivo e pagina finale.
+- **Motore di disegno più snello**: eliminati calcoli e allocazioni superflue durante il rendering e il salvataggio della cronologia, mantenendo l'app più fluida anche su dispositivi con poca memoria.
+
 ## v0.8.59 — 2026-12-23
 - **Ripristinate le freccette di scorrimento precedenti**: entrambe le barre superiori tornano allo stile con sfumatura sui bordi presente prima della 0.8.58. Mantenuto il miglioramento che nasconde la barra dello zoom quando apri *Foglio* o *Forme* su smartphone.
 

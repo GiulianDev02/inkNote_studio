@@ -13,7 +13,10 @@ import { invalidateStrokeBBox, setNonEnumerable } from './stroke-geometry.js';
 import {
   buildContinuousInkRibbonGeometry,
   buildContinuousBatchInkRibbonGeometry,
-  fillContinuousInkRibbon
+  fillContinuousInkRibbon,
+  acquireClearedStrokeScratch,
+  releaseStrokeScratchSurface,
+  isClosedRibbonScratchAllocated
 } from './ink-ribbon.js';
 import { iosProfile } from '../platform/profiles/ios.js';
 import {
@@ -2013,6 +2016,84 @@ describe('dynamic exit taper on fountain pen strokes', () => {
     ];
     const spikeGeom = buildContinuousInkRibbonGeometry(spikePts, new Float32Array(spikePts.length).fill(2.0), 0, 'desktop', 0.22, null, { enableSplineCurves: false });
     assert.ok(geomMaxY(spikeGeom) <= 11.2, `isolated micro-jitter spike along straight line must still be sanitized (got ${geomMaxY(spikeGeom).toFixed(2)})`);
+  });
+
+  it('refreshes stroke style cache when color/style/size changes and keeps closed-ribbon buffers lazy & releasable', () => {
+    const stroke = {
+      tool: 'pen',
+      color: '#000000',
+      size: 3,
+      opacity: 1,
+      style: 'solid',
+      points: [
+        { x: 10, y: 10, pressure: 0.5 },
+        { x: 40, y: 10, pressure: 0.5 },
+        { x: 70, y: 10, pressure: 0.5 }
+      ]
+    };
+    const fillColors = [];
+    const mockCtx = {
+      globalCompositeOperation: 'source-over',
+      globalAlpha: 1,
+      fillStyle: '',
+      strokeStyle: '',
+      lineCap: 'round',
+      lineJoin: 'round',
+      lineWidth: 1,
+      save() {},
+      restore() {},
+      beginPath() {},
+      moveTo() {},
+      lineTo() {},
+      arc() {},
+      closePath() {},
+      setLineDash() {},
+      fill() { fillColors.push(this.fillStyle); },
+      stroke() { fillColors.push(this.strokeStyle); }
+    };
+
+    releaseStrokeScratchSurface();
+    assert.equal(isClosedRibbonScratchAllocated(), false, 'closed-ribbon buffers must be unallocated after release');
+
+    renderFullStroke(mockCtx, stroke, false, null, { useQuadCircleFill: true });
+    assert.equal(isClosedRibbonScratchAllocated(), false, 'quad-circle rendering must not allocate closed-ribbon buffers');
+    assert.equal(fillColors[fillColors.length - 1], '#000000');
+
+    // Mutating color in-place without clearing _styleCache must immediately render with the new color
+    stroke.color = '#ef4444';
+    renderFullStroke(mockCtx, stroke, false, null, { useQuadCircleFill: true });
+    assert.equal(fillColors[fillColors.length - 1], '#ef4444');
+
+    // Enabling optional closed-ribbon allocates lazily and releaseStrokeScratchSurface frees them back
+    renderFullStroke(mockCtx, stroke, false, null, { useQuadCircleFill: false });
+    assert.equal(isClosedRibbonScratchAllocated(), true);
+    releaseStrokeScratchSurface();
+    assert.equal(isClosedRibbonScratchAllocated(), false);
+
+    // Oversized stroke scratch canvas shrinks when reused for much smaller area
+    const prevOffscreen = globalThis.OffscreenCanvas;
+    class MockOffscreenCanvas {
+      constructor(w, h) {
+        this.width = w;
+        this.height = h;
+      }
+      getContext() {
+        return { save() {}, restore() {}, setTransform() {}, clearRect() {} };
+      }
+    }
+    globalThis.OffscreenCanvas = MockOffscreenCanvas;
+    try {
+      const big = acquireClearedStrokeScratch(2000, 1500, 2048);
+      assert.ok(big);
+      assert.equal(big.canvas.width, 2000);
+      const small = acquireClearedStrokeScratch(256, 256, 2048);
+      assert.ok(small);
+      assert.equal(small.canvas.width, 256);
+      assert.equal(small.canvas.height, 256);
+    } finally {
+      releaseStrokeScratchSurface();
+      globalThis.OffscreenCanvas = prevOffscreen;
+    }
   });
 });
 

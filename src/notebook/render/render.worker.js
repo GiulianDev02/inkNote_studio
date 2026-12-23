@@ -25,8 +25,30 @@ import {
 } from '../../library/library-thumbnail-core.js';
 
 const WORKER_SCRATCH_IDLE_MS = 10000;
-const MAX_TILE_SCRATCH_VARIANTS = 6;
-const MAX_CACHED_STROKE_PAGES = 4;
+const MAX_TILE_SCRATCH_VARIANTS_DESKTOP = 4;
+const MAX_TILE_SCRATCH_VARIANTS_COMPACT = 2;
+const MAX_CACHED_STROKE_PAGES_DESKTOP = 3;
+const MAX_CACHED_STROKE_PAGES_COMPACT = 2;
+
+function _isCompactWorkerBudget(renderContext) {
+  return Boolean(
+    renderContext?.isIOS ||
+    renderContext?.isAndroid ||
+    renderContext?.perfTier === 'low'
+  );
+}
+
+function _getWorkerTileScratchLimit(renderContext) {
+  return _isCompactWorkerBudget(renderContext)
+    ? MAX_TILE_SCRATCH_VARIANTS_COMPACT
+    : MAX_TILE_SCRATCH_VARIANTS_DESKTOP;
+}
+
+function _getWorkerStrokePagesLimit(renderContext) {
+  return _isCompactWorkerBudget(renderContext)
+    ? MAX_CACHED_STROKE_PAGES_COMPACT
+    : MAX_CACHED_STROKE_PAGES_DESKTOP;
+}
 
 let _scratch = null;
 const _tileInkScratchPool = new Map();
@@ -78,7 +100,7 @@ function _releaseWorkerScratchSurfaces(clearStrokeCache = true) {
   releaseDiagonalWobbleScratch();
 }
 
-function _acquirePooledTileSurface(pool, w, h) {
+function _acquirePooledTileSurface(pool, w, h, maxVariants = MAX_TILE_SCRATCH_VARIANTS_DESKTOP) {
   const safeW = Math.max(1, Math.floor(Number(w) || 1));
   const safeH = Math.max(1, Math.floor(Number(h) || 1));
   const key = `${safeW}x${safeH}`;
@@ -88,13 +110,12 @@ function _acquirePooledTileSurface(pool, w, h) {
     pool.set(key, cached);
     return cached;
   }
-  if (pool.size >= MAX_TILE_SCRATCH_VARIANTS) {
+  while (pool.size >= maxVariants) {
     const oldestKey = pool.keys().next().value;
-    if (oldestKey !== undefined) {
-      const oldSurface = pool.get(oldestKey);
-      pool.delete(oldestKey);
-      releaseCanvasSurface(oldSurface);
-    }
+    if (oldestKey === undefined) break;
+    const oldSurface = pool.get(oldestKey);
+    pool.delete(oldestKey);
+    releaseCanvasSurface(oldSurface);
   }
   const surface = new OffscreenCanvas(safeW, safeH);
   pool.set(key, surface);
@@ -139,7 +160,7 @@ function _evictStalePageCacheEntries(nextCacheKey) {
   }
 }
 
-function _getOrCreateStrokeCachePageMap(cacheKey) {
+function _getOrCreateStrokeCachePageMap(cacheKey, maxPages = MAX_CACHED_STROKE_PAGES_DESKTOP) {
   let pageMap = _workerStrokeCache.get(cacheKey);
   if (pageMap) {
     _workerStrokeCache.delete(cacheKey);
@@ -147,11 +168,10 @@ function _getOrCreateStrokeCachePageMap(cacheKey) {
     return pageMap;
   }
   _evictStalePageCacheEntries(cacheKey);
-  if (_workerStrokeCache.size >= MAX_CACHED_STROKE_PAGES) {
+  while (_workerStrokeCache.size >= maxPages) {
     const oldestKey = _workerStrokeCache.keys().next().value;
-    if (oldestKey !== undefined) {
-      _workerStrokeCache.delete(oldestKey);
-    }
+    if (oldestKey === undefined) break;
+    _workerStrokeCache.delete(oldestKey);
   }
   pageMap = new Map();
   _workerStrokeCache.set(cacheKey, pageMap);
@@ -161,7 +181,8 @@ function _getOrCreateStrokeCachePageMap(cacheKey) {
 function _resolveTaskStrokesFromPayload(data) {
   const cacheKey = typeof data?.strokeCacheKey === 'string' && data.strokeCacheKey ? data.strokeCacheKey : null;
   if (cacheKey) {
-    const pageMap = _getOrCreateStrokeCachePageMap(cacheKey);
+    const maxPages = _getWorkerStrokePagesLimit(data?.renderContext);
+    const pageMap = _getOrCreateStrokeCachePageMap(cacheKey, maxPages);
     const newIds = Array.isArray(data?.newStrokeIds) ? data.newStrokeIds : null;
     const metas = Array.isArray(data?.strokeMetas) ? data.strokeMetas : null;
     if (newIds && metas && newIds.length > 0 && newIds.length === metas.length) {
@@ -284,11 +305,12 @@ self.onmessage = async (e) => {
 
           const pxW = Math.max(1, Math.round(task.w * task.dpr));
           const pxH = Math.max(1, Math.round(task.h * task.dpr));
+          const maxScratchVariants = _getWorkerTileScratchLimit(renderContext);
           const hlSurface = hlStrokes.length > 0
-            ? _acquirePooledTileSurface(_tileHlScratchPool, pxW, pxH)
+            ? _acquirePooledTileSurface(_tileHlScratchPool, pxW, pxH, maxScratchVariants)
             : null;
           const inkSurface = inkStrokes.length > 0
-            ? _acquirePooledTileSurface(_tileInkScratchPool, pxW, pxH)
+            ? _acquirePooledTileSurface(_tileInkScratchPool, pxW, pxH, maxScratchVariants)
             : null;
 
           const rendered = renderTileLayersToSurfaces({

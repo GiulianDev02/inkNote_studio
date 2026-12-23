@@ -32,10 +32,14 @@ import { querySpatialIndicesForRect } from '../ink-engine/spatial-index.js';
 import {
   SCRIBBLE_TARGET_COLOR,
   blitCachedTileOntoContext,
-  buildTileCacheEntrySync
+  buildTileCacheEntrySync,
+  buildStrokeRenderOptsFromContext
 } from './tiles/tile-renderer.js';
 import { getInkPipelineConfig, DEFAULT_WIDTH_SMOOTHING_STRENGTH } from '../tools/filters/pipeline-config.js';
-import { DEFAULT_LEGACY_SMOOTHING_STRENGTH } from '../tools/filters/post-smoothing.js';
+import {
+  DEFAULT_SMOOTHING_ALGORITHM,
+  DEFAULT_LEGACY_SMOOTHING_STRENGTH
+} from '../tools/filters/post-smoothing.js';
 import { DEFAULT_DIAGONAL_WOBBLE_STRENGTH } from '../tools/filters/diagonal-wobble-filter.js';
 
 export function buildTileRenderContext() {
@@ -48,7 +52,7 @@ export function buildTileRenderContext() {
     isPhone: state.platform?.viewportClass === 'phone',
     physicalDensityRatio: state.platform?.physicalDensityRatio ?? null,
     defaultSmoothing: state.smoothing,
-    defaultSmoothingAlgorithm: state.smoothingAlgorithm,
+    defaultSmoothingAlgorithm: state.smoothingAlgorithm || DEFAULT_SMOOTHING_ALGORITHM,
     inkPipeline: getInkPipelineConfig(),
     diagonalWobbleStrength: state.settings?.diagonalWobbleStrength ?? DEFAULT_DIAGONAL_WOBBLE_STRENGTH,
     legacySmoothingStrength: state.settings?.legacySmoothingStrength ?? DEFAULT_LEGACY_SMOOTHING_STRENGTH,
@@ -258,19 +262,10 @@ export function renderTilesTransientOntoContext(
   if (hlStrokes.length === 0 && inkStrokes.length === 0) return;
 
   const rc = renderContext || buildTileRenderContext();
-  const effectiveRenderOpts = {
-    enablePostSmoothing: rc.inkPipeline.enablePostSmoothing !== false,
-    enableZoomOutPostSmoothing: rc.inkPipeline.enableZoomOutPostSmoothing !== false,
-    enableDiagonalWobbleFilter: rc.inkPipeline.enableDiagonalWobbleFilter === true,
-    enableWidthSmoothing: rc.inkPipeline.enableWidthSmoothing !== false,
-    disableVisualFilters: Boolean(rc.inkPipeline.disableVisualFilters),
-    diagonalWobbleStrength: rc.diagonalWobbleStrength,
-    legacySmoothingStrength: rc.legacySmoothingStrength,
-    widthSmoothingStrength: rc.widthSmoothingStrength,
-    physicalDensityRatio: rc.physicalDensityRatio ?? null,
+  const effectiveRenderOpts = buildStrokeRenderOptsFromContext(rc, {
     clipRect: unionRect,
     ...(renderOpts || {})
-  };
+  });
 
   ctx.save();
   ctx.beginPath();

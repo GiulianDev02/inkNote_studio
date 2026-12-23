@@ -28,6 +28,7 @@ import {
   shouldRenderTileInWorker,
   installCachedTile,
   arePageTilesSharpCached,
+  trimTileCacheToPage,
   clearTileCache,
   getTileCacheStats
 } from './tile-cache.js';
@@ -565,20 +566,21 @@ describe('tile-cache & tile-renderer', () => {
     assert.equal(staleWorkerBmp.closed, true);
   });
 
-  it('enforces tighter iOS/Android tile budgets, bumps workerEpoch on invalidation, and preserves meta via syncPageTileMetaStrokesRef', () => {
-    assert.deepEqual(getTileCacheBudget('low', true), { maxEntries: 120, maxPixels: 16_000_000 });
-    assert.deepEqual(getTileCacheBudget('balanced', true), { maxEntries: 192, maxPixels: 24_000_000 });
-    assert.deepEqual(getTileCacheBudget('high', true), { maxEntries: 260, maxPixels: 32_000_000 });
-    assert.deepEqual(getTileCacheBudget('low', false, true), { maxEntries: 120, maxPixels: 16_000_000 });
-    assert.deepEqual(getTileCacheBudget('balanced', false, true), { maxEntries: 200, maxPixels: 24_000_000 });
-    assert.deepEqual(getTileCacheBudget('high', false, true), { maxEntries: 260, maxPixels: 30_000_000 });
+  it('enforces tighter iOS/Android/low-desktop tile budgets, bumps workerEpoch on invalidation, and preserves meta via syncPageTileMetaStrokesRef', () => {
+    assert.deepEqual(getTileCacheBudget('low', false, false), { maxEntries: 130, maxPixels: 14_000_000 });
+    assert.deepEqual(getTileCacheBudget('low', true), { maxEntries: 100, maxPixels: 12_000_000 });
+    assert.deepEqual(getTileCacheBudget('balanced', true), { maxEntries: 160, maxPixels: 18_000_000 });
+    assert.deepEqual(getTileCacheBudget('high', true), { maxEntries: 200, maxPixels: 22_000_000 });
+    assert.deepEqual(getTileCacheBudget('low', false, true), { maxEntries: 100, maxPixels: 12_000_000 });
+    assert.deepEqual(getTileCacheBudget('balanced', false, true), { maxEntries: 170, maxPixels: 18_000_000 });
+    assert.deepEqual(getTileCacheBudget('high', false, true), { maxEntries: 220, maxPixels: 24_000_000 });
 
     const pageData = { pageId: 'ios-budget-page', strokes: [makeStroke(10, 10, 40, 40)] };
     const metaBefore = ensurePageTileMeta(pageData);
     assert.equal(metaBefore.pageRev, 1);
 
     const installed = [];
-    for (let i = 0; i < 125; i++) {
+    for (let i = 0; i < 105; i++) {
       const bmp = makeBitmap(128, 128);
       installed.push(bmp);
       installCachedTile({ pageId: `ios-p-${i}`, strokes: [makeStroke(10, 10, 20, 20)] }, {
@@ -589,11 +591,11 @@ describe('tile-cache & tile-renderer', () => {
       }, 'low', true);
     }
 
-    assert.equal(getTileCacheStats().entries, 120);
+    assert.equal(getTileCacheStats().entries, 100);
     for (let i = 0; i < 5; i++) {
       assert.equal(installed[i].closed, true);
     }
-    assert.equal(installed[124].closed, false);
+    assert.equal(installed[104].closed, false);
 
     // Simulates lazy re-unpack producing a fresh array with identical stroke count
     const reUnpacked = [makeStroke(10, 10, 40, 40)];
@@ -749,6 +751,32 @@ describe('tile-cache & tile-renderer', () => {
     invalidatePageTiles(pageData, { minX: 0, minY: 0, maxX: 40, maxY: 40 }, { preserveWorkerEpoch: true });
     assert.equal(meta.workerEpoch, startEpoch + 1);
     assert.equal(meta.workerDirtyOps, 0);
+  });
+
+  it('evicts mismatched inkDark tile immediately and trims cache to active page on background cleanup', () => {
+    const p1 = { pageId: 'bg-p1', strokes: [makeStroke(10, 10, 40, 40)] };
+    const p2 = { pageId: 'bg-p2', strokes: [makeStroke(10, 10, 40, 40)] };
+    const t1 = getTileRevisionTokens(p1, 0, 0);
+    const t2 = getTileRevisionTokens(p2, 0, 0);
+    const bmp1 = makeBitmap(256, 256);
+    const bmp2 = makeBitmap(256, 256);
+
+    installCachedTile(p1, { tx: 0, ty: 0, x: 0, y: 0, w: 256, h: 256, dpr: 1.0, inkDark: false, pageRev: t1.pageRev, tileRev: t1.tileRev, inkBitmap: bmp1 });
+    installCachedTile(p2, { tx: 0, ty: 0, x: 0, y: 0, w: 256, h: 256, dpr: 1.0, inkDark: false, pageRev: t2.pageRev, tileRev: t2.tileRev, inkBitmap: bmp2 });
+    assert.equal(getTileCacheStats().entries, 2);
+
+    // Trimming to p1 keeps p1 open and closes/evicts p2 immediately
+    const dropped = trimTileCacheToPage(p1);
+    assert.equal(dropped, 1);
+    assert.equal(bmp1.closed, false);
+    assert.equal(bmp2.closed, true);
+    assert.equal(getTileCacheStats().entries, 1);
+
+    // Querying p1 with flipped inkDark must evict and close bmp1 immediately instead of leaving zombie VRAM
+    assert.equal(getCachedTile(p1, 0, 0, 1.0, true), null);
+    assert.equal(bmp1.closed, true);
+    assert.equal(getTileCacheStats().entries, 0);
+    assert.equal(getTileCacheStats().totalPixels, 0);
   });
 });
 

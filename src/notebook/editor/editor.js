@@ -34,15 +34,19 @@ import {
 import { invalidateStrokeRect } from '../tools/pointer-utils.js';
 import { viewportCompositor } from './viewport-compositor.js';
 import { invalidatePageLayoutCache } from './page-layout-geometry.js';
-import { clearTileCache } from '../render/tiles/tile-cache.js';
-import { clearPageOverviewCache } from '../render/tiles/page-overview-cache.js';
+import { clearTileCache, trimTileCacheToPage } from '../render/tiles/tile-cache.js';
+import { clearPageOverviewCache, trimPageOverviewCacheToPage } from '../render/tiles/page-overview-cache.js';
 import { releaseHighlighterLayerSurface } from '../render/highlighter-layer.js';
 import { releaseStrokeScratchSurface } from '../render/ink-ribbon.js';
 import { releasePencilGrainCaches, prewarmPencilGrainCache } from '../render/pencil-grain.js';
 import { disposeViewportLiveCanvas, prewarmViewportLiveCanvas } from '../render/canvas-overlay.js';
 import { disposeSharedPredictionCanvas, prewarmPredictionCanvas } from '../render/prediction.js';
 import { getInkPipelineConfig } from '../tools/filters/pipeline-config.js';
-import { getDeviceProfile, getPenCapabilities } from '../platform/profiles/index.js';
+import {
+  getDeviceProfile,
+  getPenCapabilities,
+  getStartupDevicePerfTier
+} from '../platform/profiles/index.js';
 import { isDelegatedInkReady } from '../render/delegated-ink.js';
 import { releaseRenderWorkerMemory, releaseRenderWorkerScratch } from '../render/render-worker-client.js';
 import { releasePostSmoothingScratch } from '../tools/filters/post-smoothing.js';
@@ -237,10 +241,11 @@ function _resetEditorWorkspace({ keepNotebook = false } = {}) {
 }
 
 /**
- * Rilascia i buffer scratch GPU/RAM e la cache temporanea del Render Worker
+ * Rilascia i buffer scratch GPU/RAM, il live canvas e le cache VRAM non essenziali
  * quando la scheda/app va in background, senza chiudere il quaderno aperto.
  */
 export function releaseBackgroundMemory() {
+  disposeViewportLiveCanvas();
   releaseHighlighterLayerSurface();
   releaseStrokeScratchSurface();
   releasePencilGrainCaches();
@@ -248,6 +253,17 @@ export function releaseBackgroundMemory() {
   releasePostSmoothingScratch();
   releaseDiagonalWobbleScratch();
   releaseRenderWorkerScratch();
+
+  const family = state.platform?.family || 'desktop';
+  const perfTier = getStartupDevicePerfTier();
+  const activePage = Array.isArray(state.pages) ? (state.pages[state.activePageIndex] || null) : null;
+  if (family === 'ios') {
+    clearTileCache();
+    trimPageOverviewCacheToPage(activePage);
+  } else if (family === 'android' || perfTier === 'low') {
+    trimTileCacheToPage(activePage);
+    trimPageOverviewCacheToPage(activePage);
+  }
 }
 
 export function getActiveOrOpeningNotebookId() {

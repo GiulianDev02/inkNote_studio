@@ -440,6 +440,8 @@ document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'hidden') {
     flushActiveEditorBeforeLeave({ deselect: false });
     releaseBackgroundMemory();
+  } else if (document.visibilityState === 'visible' && isEditorActive()) {
+    viewportCompositor.scheduleRender();
   }
 });
 

@@ -59,6 +59,8 @@ export function releaseStrokeScratchSurface() {
   _trimRibbonScratchIfOversized();
 }
 
+const SCRATCH_SHRINK_AREA_THRESHOLD_PX = 2_000_000;
+
 export function acquireClearedStrokeScratch(reqW, reqH, maxDim = 2048) {
   if (reqW <= 0 || reqH <= 0 || reqW > maxDim || reqH > maxDim) return null;
   if (reqW * reqH > 10_000_000) return null;
@@ -69,12 +71,24 @@ export function acquireClearedStrokeScratch(reqW, reqH, maxDim = 2048) {
     _strokeScratchCtx = _strokeScratchCanvas.getContext('2d');
     _scratchDirtyW = 0;
     _scratchDirtyH = 0;
-  } else if (_strokeScratchCanvas.width < reqW || _strokeScratchCanvas.height < reqH) {
-    _strokeScratchCanvas.width = Math.max(_strokeScratchCanvas.width, reqW);
-    _strokeScratchCanvas.height = Math.max(_strokeScratchCanvas.height, reqH);
-    _strokeScratchCtx = _strokeScratchCanvas.getContext('2d');
-    _scratchDirtyW = 0;
-    _scratchDirtyH = 0;
+  } else {
+    const curW = _strokeScratchCanvas.width;
+    const curH = _strokeScratchCanvas.height;
+    const curArea = curW * curH;
+    const reqArea = reqW * reqH;
+    if (curArea > SCRATCH_SHRINK_AREA_THRESHOLD_PX && reqArea * 4 < curArea) {
+      _strokeScratchCanvas.width = Math.max(256, reqW);
+      _strokeScratchCanvas.height = Math.max(256, reqH);
+      _strokeScratchCtx = _strokeScratchCanvas.getContext('2d');
+      _scratchDirtyW = 0;
+      _scratchDirtyH = 0;
+    } else if (curW < reqW || curH < reqH) {
+      _strokeScratchCanvas.width = Math.max(curW, reqW);
+      _strokeScratchCanvas.height = Math.max(curH, reqH);
+      _strokeScratchCtx = _strokeScratchCanvas.getContext('2d');
+      _scratchDirtyW = 0;
+      _scratchDirtyH = 0;
+    }
   }
 
   if (!_strokeScratchCtx) return null;
@@ -130,10 +144,6 @@ const BASE_CLOSED_CAP = 6400;
 const BASE_SHARP_CAP = 512;
 
 const MAX_RETAINED_SPINE_CAP = 4096;
-const MAX_RETAINED_SEG_CAP = 4096;
-const MAX_RETAINED_CONTOUR_CAP = 12288;
-const MAX_RETAINED_CLOSED_CAP = 25600;
-const MAX_RETAINED_SHARP_CAP = 2048;
 
 let _spineCap = BASE_SPINE_CAP;
 let _spineX = new Float64Array(_spineCap);
@@ -141,30 +151,36 @@ let _spineY = new Float64Array(_spineCap);
 let _spineR = new Float64Array(_spineCap);
 let _spineLen = 0;
 
-let _segCap = BASE_SEG_CAP;
-let _segTx = new Float64Array(_segCap);
-let _segTy = new Float64Array(_segCap);
-let _segLen = new Float64Array(_segCap);
-let _segSmTx = new Float64Array(_segCap);
-let _segSmTy = new Float64Array(_segCap);
+// Buffer dedicati al percorso closed-ribbon opzionale: allocati lazy solo se usato
+// e rilasciati in `releaseStrokeScratchSurface()` (zero RAM occupata con quad-circle di default).
+let _segCap = 0;
+let _segTx = null;
+let _segTy = null;
+let _segLen = null;
+let _segSmTx = null;
+let _segSmTy = null;
 
-let _contourCap = BASE_CONTOUR_CAP;
-let _leftX = new Float64Array(_contourCap);
-let _leftY = new Float64Array(_contourCap);
-let _leftOwner = new Int32Array(_contourCap);
-let _rightX = new Float64Array(_contourCap);
-let _rightY = new Float64Array(_contourCap);
-let _rightOwner = new Int32Array(_contourCap);
-let _closedCap = BASE_CLOSED_CAP;
-let _closedX = new Float64Array(_closedCap);
-let _closedY = new Float64Array(_closedCap);
-const _capWinX = new Float64Array(256);
-const _capWinY = new Float64Array(256);
+let _contourCap = 0;
+let _leftX = null;
+let _leftY = null;
+let _leftOwner = null;
+let _rightX = null;
+let _rightY = null;
+let _rightOwner = null;
+let _closedCap = 0;
+let _closedX = null;
+let _closedY = null;
+let _capWinX = null;
+let _capWinY = null;
 
-let _sharpCap = BASE_SHARP_CAP;
-let _sharpX = new Float64Array(_sharpCap);
-let _sharpY = new Float64Array(_sharpCap);
-let _sharpR = new Float64Array(_sharpCap);
+let _sharpCap = 0;
+let _sharpX = null;
+let _sharpY = null;
+let _sharpR = null;
+
+export function isClosedRibbonScratchAllocated() {
+  return Boolean(_segTx || _leftX || _closedX || _sharpX || _capWinX);
+}
 
 function _trimRibbonScratchIfOversized() {
   if (_spineCap > MAX_RETAINED_SPINE_CAP) {
@@ -174,34 +190,31 @@ function _trimRibbonScratchIfOversized() {
     _spineR = new Float64Array(_spineCap);
     _spineLen = 0;
   }
-  if (_segCap > MAX_RETAINED_SEG_CAP) {
-    _segCap = BASE_SEG_CAP;
-    _segTx = new Float64Array(_segCap);
-    _segTy = new Float64Array(_segCap);
-    _segLen = new Float64Array(_segCap);
-    _segSmTx = new Float64Array(_segCap);
-    _segSmTy = new Float64Array(_segCap);
-  }
-  if (_contourCap > MAX_RETAINED_CONTOUR_CAP) {
-    _contourCap = BASE_CONTOUR_CAP;
-    _leftX = new Float64Array(_contourCap);
-    _leftY = new Float64Array(_contourCap);
-    _leftOwner = new Int32Array(_contourCap);
-    _rightX = new Float64Array(_contourCap);
-    _rightY = new Float64Array(_contourCap);
-    _rightOwner = new Int32Array(_contourCap);
-  }
-  if (_closedCap > MAX_RETAINED_CLOSED_CAP) {
-    _closedCap = BASE_CLOSED_CAP;
-    _closedX = new Float64Array(_closedCap);
-    _closedY = new Float64Array(_closedCap);
-  }
-  if (_sharpCap > MAX_RETAINED_SHARP_CAP) {
-    _sharpCap = BASE_SHARP_CAP;
-    _sharpX = new Float64Array(_sharpCap);
-    _sharpY = new Float64Array(_sharpCap);
-    _sharpR = new Float64Array(_sharpCap);
-  }
+  _segCap = 0;
+  _segTx = null;
+  _segTy = null;
+  _segLen = null;
+  _segSmTx = null;
+  _segSmTy = null;
+
+  _contourCap = 0;
+  _leftX = null;
+  _leftY = null;
+  _leftOwner = null;
+  _rightX = null;
+  _rightY = null;
+  _rightOwner = null;
+
+  _closedCap = 0;
+  _closedX = null;
+  _closedY = null;
+  _capWinX = null;
+  _capWinY = null;
+
+  _sharpCap = 0;
+  _sharpX = null;
+  _sharpY = null;
+  _sharpR = null;
 }
 
 const SPINE_RENDER_CHUNK_MAX = 48;
@@ -249,8 +262,8 @@ function _growSpine(minCap) {
 }
 
 function _ensureSegCap(minCap) {
-  if (minCap <= _segCap) return;
-  let nextCap = _segCap;
+  if (minCap <= _segCap && _segTx) return;
+  let nextCap = _segCap || BASE_SEG_CAP;
   while (nextCap < minCap) nextCap *= 2;
   _segTx = new Float64Array(nextCap);
   _segTy = new Float64Array(nextCap);
@@ -261,8 +274,8 @@ function _ensureSegCap(minCap) {
 }
 
 function _ensureContourCap(minContourCap, minSharpCap) {
-  if (minContourCap > _contourCap) {
-    let nextCap = _contourCap;
+  if (minContourCap > _contourCap || (minContourCap > 0 && !_leftX)) {
+    let nextCap = _contourCap || BASE_CONTOUR_CAP;
     while (nextCap < minContourCap) nextCap *= 2;
     _leftX = new Float64Array(nextCap);
     _leftY = new Float64Array(nextCap);
@@ -272,21 +285,28 @@ function _ensureContourCap(minContourCap, minSharpCap) {
     _rightOwner = new Int32Array(nextCap);
     _contourCap = nextCap;
   }
-  const minClosedCap = minContourCap * 2 + CAP_STEPS * 2 + 8;
-  if (minClosedCap > _closedCap) {
-    let nextCap = _closedCap;
+  const minClosedCap = minContourCap > 0 ? (minContourCap * 2 + CAP_STEPS * 2 + 8) : 0;
+  if (minClosedCap > _closedCap || (minClosedCap > 0 && !_closedX)) {
+    let nextCap = _closedCap || BASE_CLOSED_CAP;
     while (nextCap < minClosedCap) nextCap *= 2;
     _closedX = new Float64Array(nextCap);
     _closedY = new Float64Array(nextCap);
     _closedCap = nextCap;
   }
-  if (minSharpCap > _sharpCap) {
-    let nextCap = _sharpCap;
+  if (minSharpCap > _sharpCap || (minSharpCap > 0 && !_sharpX)) {
+    let nextCap = _sharpCap || BASE_SHARP_CAP;
     while (nextCap < minSharpCap) nextCap *= 2;
     _sharpX = new Float64Array(nextCap);
     _sharpY = new Float64Array(nextCap);
     _sharpR = new Float64Array(nextCap);
     _sharpCap = nextCap;
+  }
+}
+
+function _ensureCapWin() {
+  if (!_capWinX) {
+    _capWinX = new Float64Array(256);
+    _capWinY = new Float64Array(256);
   }
 }
 
@@ -968,13 +988,14 @@ function _assembleClosedOutline(
 ) {
   const capVerts = CAP_STEPS - 1;
   const totalRaw = res.leftLen + res.rightLen + capVerts * 2;
-  if (totalRaw > _closedCap) {
-    let nextCap = _closedCap;
+  if (totalRaw > _closedCap || !_closedX) {
+    let nextCap = _closedCap || BASE_CLOSED_CAP;
     while (nextCap < totalRaw + 16) nextCap *= 2;
     _closedX = new Float64Array(nextCap);
     _closedY = new Float64Array(nextCap);
     _closedCap = nextCap;
   }
+  _ensureCapWin();
 
   let outIdx = 0;
   for (let i = 0; i < res.leftLen; i++) {

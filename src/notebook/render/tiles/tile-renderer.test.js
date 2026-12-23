@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 
 import {
   WORKER_PACKED_STRIDE,
+  buildStrokeRenderOptsFromContext,
   serializeStrokeForRenderWorker,
   encodeTileBatchStrokes,
   decodeTileBatchStrokes,
@@ -30,8 +31,8 @@ describe('tile-renderer transferable Float32Array batch encoding', () => {
       isShape: false,
       inkParams: { lightMul: 0.4, heavyMul: 1.4, curve: 1.1, speedWeight: 0.3 },
       points: [
-        { x: 100.25, y: 200.5, pressure: 0.42, tiltX: -12, tiltY: 18, speed: 145.5, pointerType: 'pen', timeStamp: 1734000000100 },
-        { x: 112.75, y: 215.125, pressure: 0.68, tiltX: -10, tiltY: 16, speed: 210.25, pointerType: 'touch', timeStamp: 1734000000116 },
+        { x: 100.25, y: 200.5, pressure: 0.42, tiltX: -12, tiltY: 18, twist: 45, speed: 145.5, pointerType: 'pen', timeStamp: 1734000000100 },
+        { x: 112.75, y: 215.125, pressure: 0.68, tiltX: -10, tiltY: 16, twist: 120, speed: 210.25, pointerType: 'touch', timeStamp: 1734000000116 },
         { x: 124.5, y: 228.0, pressure: 0.5, tiltX: 0, tiltY: 0, speed: 0, pointerType: 'mouse', timeStamp: 0 }
       ]
     };
@@ -92,9 +93,13 @@ describe('tile-renderer transferable Float32Array batch encoding', () => {
       assert.ok(Math.abs(actualA.points[i].x - expectedA.points[i].x) < 1e-3);
       assert.ok(Math.abs(actualA.points[i].y - expectedA.points[i].y) < 1e-3);
       assert.ok(Math.abs(actualA.points[i].pressure - expectedA.points[i].pressure) < 1e-4);
+      assert.ok(Math.abs(actualA.points[i].twist - expectedA.points[i].twist) < 1e-3);
       assert.equal(actualA.points[i].pointerType, expectedA.points[i].pointerType);
       assert.ok(Math.abs(actualA.points[i].timeStamp - expectedA.points[i].timeStamp) < 1e-3);
     }
+    assert.equal(actualA.points[0].twist, 45);
+    assert.equal(actualA.points[1].twist, 120);
+    assert.equal(actualA.points[2].twist, 0);
 
     const expectedLegacy = serializeStrokeForRenderWorker(legacyStroke);
     const actualLegacy = decoded[2];
@@ -144,6 +149,35 @@ describe('tile-renderer transferable Float32Array batch encoding', () => {
     const decoded = decodeTileBatchStrokes(zeroPtBatch);
     assert.equal(decoded.length, 1);
     assert.deepEqual(decoded[0].points, []);
+  });
+
+  it('forwards enableSpeedWidthModulation, enableDirectionalNib, and disableVisualFilters via buildStrokeRenderOptsFromContext', () => {
+    const opts = buildStrokeRenderOptsFromContext({
+      platformFamily: 'ios',
+      defaultSmoothing: 0.25,
+      defaultSmoothingAlgorithm: 'hybrid',
+      inkPipeline: {
+        enablePostSmoothing: true,
+        enableZoomOutPostSmoothing: false,
+        enableDiagonalWobbleFilter: true,
+        enableWidthSmoothing: false,
+        enableSpeedWidthModulation: false,
+        enableDirectionalNib: false,
+        useQuadCircleFill: true,
+        enableDynamicEntryTaper: true,
+        disableVisualFilters: true
+      }
+    }, { renderDpr: 2 });
+
+    assert.equal(opts.platformFamily, 'ios');
+    assert.equal(opts.renderDpr, 2);
+    assert.equal(opts.enableSpeedWidthModulation, false);
+    assert.equal(opts.enableDirectionalNib, false);
+    assert.equal(opts.disableVisualFilters, true);
+    assert.equal(opts.enableDiagonalWobbleFilter, true);
+    assert.equal(opts.enableWidthSmoothing, false);
+    assert.equal(opts.useQuadCircleFill, true);
+    assert.equal(opts.enableDynamicEntryTaper, true);
   });
 });
 

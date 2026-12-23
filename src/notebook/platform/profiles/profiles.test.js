@@ -387,7 +387,8 @@ describe('platform profiles registry & Surface/iPadOS/Android separation', () =>
     assert.equal(androidProfile.rendering.maxOverlayDpr, 2.5);
     assert.equal(androidProfile.rendering.maxZoomDprBoost, 1.65);
     assert.equal(androidProfile.rendering.maxRenderDpr, 3.6);
-    assert.equal(androidProfile.rendering.scratchMaxDim, 3200);
+    assert.equal(androidProfile.rendering.scratchMaxDim, 2400);
+    assert.equal(iosProfile.rendering.scratchMaxDim, 2048);
 
     assert.equal(androidProfile.input.capturePointerUpEndpoint, true);
     assert.ok(androidProfile.input.dedupCoalescedMinDistPx > 0);

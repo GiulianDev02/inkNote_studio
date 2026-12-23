@@ -71,6 +71,8 @@ export function computeHighlighterLayerParams(highlighterStrokes) {
   return { layerAlpha: maxAlpha, relativeAlphas };
 }
 
+const SHRINK_AREA_THRESHOLD_PX = 2_000_000;
+
 /**
  * Acquisisce e pulisce un canvas offscreen riusabile grande almeno `(pxW, pxH)`.
  */
@@ -84,10 +86,20 @@ export function acquireClearedHighlighterLayer(pxW, pxH, maxDim = 4096) {
     _hlLayerCanvas = createCanvasSurface(Math.max(256, reqW), Math.max(256, reqH));
     if (!_hlLayerCanvas) return null;
     _hlLayerCtx = _hlLayerCanvas.getContext('2d');
-  } else if (_hlLayerCanvas.width < reqW || _hlLayerCanvas.height < reqH) {
-    _hlLayerCanvas.width = Math.max(_hlLayerCanvas.width, reqW);
-    _hlLayerCanvas.height = Math.max(_hlLayerCanvas.height, reqH);
-    _hlLayerCtx = _hlLayerCanvas.getContext('2d');
+  } else {
+    const curW = _hlLayerCanvas.width;
+    const curH = _hlLayerCanvas.height;
+    const curArea = curW * curH;
+    const reqArea = reqW * reqH;
+    if (curArea > SHRINK_AREA_THRESHOLD_PX && reqArea * 4 < curArea) {
+      _hlLayerCanvas.width = Math.max(256, reqW);
+      _hlLayerCanvas.height = Math.max(256, reqH);
+      _hlLayerCtx = _hlLayerCanvas.getContext('2d');
+    } else if (curW < reqW || curH < reqH) {
+      _hlLayerCanvas.width = Math.max(curW, reqW);
+      _hlLayerCanvas.height = Math.max(curH, reqH);
+      _hlLayerCtx = _hlLayerCanvas.getContext('2d');
+    }
   }
 
   if (!_hlLayerCtx) return null;
