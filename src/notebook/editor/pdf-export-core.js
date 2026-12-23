@@ -32,7 +32,7 @@ import {
   releaseCanvasSurface,
   canvasSurfaceToPngBytes
 } from '../render/canvas-factory.js';
-import { serializeStrokeForRenderWorker } from '../render/tiles/tile-renderer.js';
+export { serializePagesForPdfExport } from './pdf-page.js';
 
 export const PDF_WIDTH = 595.28;   // A4 width in pt
 export const PDF_HEIGHT = 841.89;  // A4 height in pt
@@ -323,59 +323,14 @@ function _drawVectorTextBox(pdfPage, entry, { sx, sy, pdfH, effectiveInkDark, op
 }
 
 /**
- * Prepara un payload serializzabile (senza riferimenti DOM o cache non-clonabili)
- * da inviare a `pdf-export.worker.js` o a `buildPdfDocumentCore`.
- */
-export function serializePagesForPdfExport(pagesToExport) {
-  if (!Array.isArray(pagesToExport)) return [];
-  return pagesToExport.map((p, idx) => {
-    const rawStrokes = Array.isArray(p?.strokes) ? p.strokes : [];
-    const strokes = [];
-    for (let i = 0; i < rawStrokes.length; i++) {
-      const s = serializeStrokeForRenderWorker(rawStrokes[i]);
-      if (s && s.points.length > 0) strokes.push(s);
-    }
-    const rawBoxes = Array.isArray(p?.textBoxes) ? p.textBoxes : [];
-    const textBoxes = [];
-    for (let i = 0; i < rawBoxes.length; i++) {
-      const tb = rawBoxes[i];
-      if (!tb || typeof tb !== 'object') continue;
-      textBoxes.push({
-        id: tb.id || `tb_${idx}_${i}`,
-        x: tb.x || 0,
-        y: tb.y || 0,
-        width: tb.width || 240,
-        height: tb.height || 0,
-        text: typeof tb.text === 'string' ? tb.text : '',
-        fontFamily: tb.fontFamily || 'sans',
-        fontSize: tb.fontSize || 18,
-        bold: !!tb.bold,
-        italic: !!tb.italic,
-        underline: !!tb.underline,
-        strikethrough: !!tb.strikethrough,
-        highlightColor: tb.highlightColor || null,
-        lineHeight: typeof tb.lineHeight === 'number' ? tb.lineHeight : 1.35,
-        align: tb.align || 'left',
-        color: tb.color || '#000000',
-        angle: typeof tb.angle === 'number' ? tb.angle : 0
-      });
-    }
-    return {
-      index: p?.index != null ? p.index : idx,
-      strokes,
-      textBoxes
-    };
-  });
-}
-
-/**
  * Costruisce i byte del PDF A4 (vettoriale + eventuali batch raster su `OffscreenCanvas`/`<canvas>`).
  *
  * @param {object} payload
  * @param {(done: number, total: number) => void} [onProgress]
+ * @param {(index: number) => object|Promise<object>} [readPage]
  * @returns {Promise<Uint8Array>}
  */
-export async function buildPdfDocumentCore(payload, onProgress = null) {
+export async function buildPdfDocumentCore(payload, onProgress = null, readPage = null) {
   const {
     pages = [],
     options = {},
@@ -485,9 +440,9 @@ export async function buildPdfDocumentCore(payload, onProgress = null) {
   };
 
   try {
-    for (let idx = 0; idx < pages.length; idx++) {
-      const pageData = pages[idx];
-      if (onProgress) onProgress(idx + 1, pages.length);
+    const total = readPage ? payload.pageCount : pages.length;
+    for (let idx = 0; idx < total; idx++) {
+      const pageData = readPage ? await readPage(idx) : pages[idx];
 
       const pdfPage = pdfDoc.addPage([pdfW, pdfH]);
       _drawVectorPageBackground(pdfPage, options, paperConfig, metrics);
@@ -621,7 +576,8 @@ export async function buildPdfDocumentCore(payload, onProgress = null) {
         });
       }
 
-      if (idx < pages.length - 1) {
+      if (onProgress) onProgress(idx + 1, total);
+      if (idx < total - 1) {
         await _yieldFrame();
       }
     }

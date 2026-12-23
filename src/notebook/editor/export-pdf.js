@@ -235,13 +235,10 @@ export function exportToPDF() {
     progressBox.classList.remove('hidden');
 
     try {
-      const [{ serializePagesForPdfExport }, { generatePdfBytesOffThread }] = await Promise.all([
-        import('./pdf-export-core.js'),
-        import('./pdf-export-client.js')
-      ]);
+      const { generatePdfBytesOffThread } = await import('./pdf-export-client.js');
       const nb = getCurrentNotebook();
       const payload = {
-        pages: serializePagesForPdfExport(pagesToExport),
+        pages: pagesToExport,
         notebookTitle: nb?.title || '',
         paperConfig: {
           bgPattern: state.bgPattern || 'ruled',

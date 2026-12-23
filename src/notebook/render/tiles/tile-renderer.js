@@ -288,9 +288,11 @@ function _unpackPointsFromBatch(buf, floatOffset, count, baseTsMs) {
  * contiguo trasferibile (`[packedPoints.buffer]`), evitando la serializzazione
  * di migliaia di oggetti JS sul main thread senza mutare o staccare `_packedCache`.
  */
-export function encodeTileBatchStrokes(strokes) {
+export function encodeTileBatchStrokes(strokes, { fullPrecision = false } = {}) {
+  // PDF export preserves the original JS coordinates. Tiles keep Float32.
+  const PointArray = fullPrecision ? Float64Array : Float32Array;
   if (!Array.isArray(strokes) || strokes.length === 0) {
-    return { strokeMetas: [], packedPoints: new Float32Array(0) };
+    return { strokeMetas: [], packedPoints: new PointArray(0) };
   }
 
   let totalPoints = 0;
@@ -304,7 +306,7 @@ export function encodeTileBatchStrokes(strokes) {
     }
   }
 
-  const packedPoints = new Float32Array(totalPoints * WORKER_PACKED_STRIDE);
+  const packedPoints = new PointArray(totalPoints * WORKER_PACKED_STRIDE);
   const strokeMetas = new Array(strokes.length);
   let floatCursor = 0;
 
@@ -380,7 +382,7 @@ export function encodeTileBatchStrokes(strokes) {
  */
 export function decodeTileBatchStrokes({ strokeMetas = [], packedPoints = null } = {}) {
   if (!Array.isArray(strokeMetas) || strokeMetas.length === 0) return [];
-  const buf = packedPoints instanceof Float32Array
+  const buf = packedPoints instanceof Float32Array || packedPoints instanceof Float64Array
     ? packedPoints
     : (packedPoints ? new Float32Array(packedPoints) : new Float32Array(0));
   const strokes = new Array(strokeMetas.length);

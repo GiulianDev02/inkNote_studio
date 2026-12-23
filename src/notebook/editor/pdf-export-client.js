@@ -5,6 +5,8 @@
  * automatico su main thread se i Web Worker / OffscreenCanvas non sono supportati.
  */
 
+import { preparePdfPage, serializePdfPage } from './pdf-page.js';
+
 const PDF_WORKER_IDLE_MS = 10000;
 
 let _worker = null;
@@ -49,11 +51,22 @@ async function _getWorker() {
     const { default: PdfExportWorker } = await import('./pdf-export.worker.js?worker&inline');
     if (_workerFailed) return null;
     if (_worker) return _worker;
-    _worker = new PdfExportWorker();
+    const worker = new PdfExportWorker();
+    _worker = worker;
     _worker.onmessage = (e) => {
       const { id, ok, buffer, progress, error } = e.data || {};
       const entry = _pending.get(id);
       if (!entry) return;
+      if (e.data.type === 'requestPage') {
+        const { index } = e.data;
+        try {
+          const { page, transfer } = preparePdfPage(entry.pages[index], index);
+          worker.postMessage({ id, type: 'page', page }, transfer);
+        } catch (err) {
+          worker.postMessage({ id, type: 'page', error: err?.message || 'Page unavailable' });
+        }
+        return;
+      }
       if (progress) {
         if (entry.onProgress) entry.onProgress(progress.done, progress.total);
         return;
@@ -65,7 +78,9 @@ async function _getWorker() {
         entry.reject(new Error(error || 'pdf worker error'));
       }
     };
-    _worker.onerror = (e) => {
+    _worker.onmessageerror = _worker.onerror = (e) => {
+      if (_worker !== worker) return;
+      worker.terminate();
       console.warn('[pdf-export] Worker error, fallback main thread:', e.message || e);
       const err = new Error(e.message || 'pdf worker fatal error');
       for (const p of _pending.values()) p.reject(err);
@@ -83,27 +98,32 @@ async function _getWorker() {
 
 export async function generatePdfBytesOffThread(payload, onProgress = null) {
   _clearIdleTerminateTimer();
+  // The modal locks edits. Freeze order, keeping page references local.
+  const { pages: source = [], ...settings } = payload;
+  const pages = source.slice();
+  settings.pageCount = pages.length;
   const worker = await _getWorker();
   if (worker) {
     try {
       return await new Promise((resolve, reject) => {
         const id = _nextId++;
-        _pending.set(id, { resolve, reject, onProgress });
+        _pending.set(id, { resolve, reject, onProgress, pages });
         try {
-          worker.postMessage({ id, type: 'buildPdf', payload });
+          worker.postMessage({ id, type: 'buildPdf', payload: settings });
         } catch (err) {
           _pending.delete(id);
           reject(err);
         }
       });
-    } catch {
-      // Fallback trasparente al main thread se il worker fallisce in runtime
+    } catch (error) {
+      if (error?.name === 'AbortError') throw error;
+      // All input buffers remain intact after a worker failure.
     } finally {
       _scheduleIdleTerminate();
     }
   }
   const { buildPdfDocumentCore } = await import('./pdf-export-core.js');
-  return buildPdfDocumentCore(payload, onProgress);
+  return buildPdfDocumentCore(settings, onProgress, index => serializePdfPage(pages[index], index));
 }
 
 export function terminatePdfExportWorker() {
@@ -111,7 +131,7 @@ export function terminatePdfExportWorker() {
   if (_worker) {
     try { _worker.terminate(); } catch {}
     _worker = null;
-    for (const p of _pending.values()) p.reject(new Error('pdf worker terminated'));
+    for (const p of _pending.values()) p.reject(new DOMException('PDF export stopped', 'AbortError'));
     _pending.clear();
   }
 }
