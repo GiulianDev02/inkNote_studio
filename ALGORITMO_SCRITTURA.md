@@ -1,7 +1,10 @@
-# Algoritmo e Pipeline di Scrittura — InkNote Studio (`v0.8.60`)
+# Algoritmo e Pipeline di Scrittura — InkNote Studio (`v0.8.61`)
 
 > **Documento tecnico interno per sviluppatori.**  
 > Descrive l'intero flusso della pipeline di scrittura in ordine **sequenziale** e **parallelo**, indicando per ogni operazione il file sorgente, la funzione richiamata, le condizioni di esecuzione e i relativi flag di controllo A/B (`pipeline-config.js`).
+
+> **Nota `v0.8.61` — Memoria delle pagine fuori schermo**
+> Dopo la ricompattazione riuscita di una pagina, `pruneOffscreenPagesMemory` in `page-memory.js` azzera solo `_tileMeta.strokesRef`. Il conteggio dei tratti, le revisioni e le tile in cache restano invariati. Al primo accesso a `page.strokes`, il callback `onReunpack` in `pages.js` richiama `syncPageTileMetaStrokesRef` per collegare il nuovo array. La sostituzione esplicita dei tratti continua a invalidare le tile.
 
 > **Nota `v0.8.60` — Allineamento opzioni rendering/Worker, `twist` Apple Pencil Pro e hardening memoria/VRAM (iOS, Android, Surface Go 1)**:
 > - **Helper condiviso opzioni rendering (`render/tiles/tile-renderer.js :: buildStrokeRenderOptsFromContext`)**: centralizza l'inoltro di tutti i flag render-affecting (`enablePostSmoothing`, `enableZoomOutPostSmoothing`, `enableDiagonalWobbleFilter`, `enableWidthSmoothing`, `enableSpeedWidthModulation`, `enableDirectionalNib`, `useQuadCircleFill`, `enableDynamicEntryTaper`, `disableVisualFilters`) su `renderTileLayersToSurfaces`, `renderTileTransientOntoContext`, `stampStrokeOntoCachedTiles`, `page-overview-cache.js :: stampStrokeOntoCachedPageOverview`, `render.js :: renderTilesTransientOntoContext` e `viewport-compositor.js` (`pendingBaseOpts`). Deduplicato anche `render-worker-client.js :: _getRenderContextSnapshot` su `render.js :: buildTileRenderContext`.

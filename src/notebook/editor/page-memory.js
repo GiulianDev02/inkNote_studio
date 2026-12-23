@@ -256,6 +256,9 @@ export function pruneOffscreenPagesMemory({
     ) {
       const packedCount = recompactLazyStrokes(page, packFn);
       if (packedCount > 0) {
+        // Il getter lazy riallinea strokesRef alla riespansione. Conserva le
+        // revisioni e le tile, senza trattenere i punti della pagina lontana.
+        if (page._tileMeta) page._tileMeta.strokesRef = null;
         result.compactedPages++;
         result.compactedStrokes += packedCount;
       }

@@ -1,5 +1,8 @@
 # InkNote Studio — Changelog
 
+## v0.8.61 — 2026-12-23
+- I quaderni lunghi ora occupano meno memoria quando scorri tra le pagine.
+
 ## v0.8.60 — 2026-12-23
 - **Memoria più leggera e stabile su iPad, Android e Surface**: ridotto sensibilmente il consumo di memoria grafica e RAM durante l'uso prolungato, con rilascio automatico delle risorse quando metti l'app in background e ritorno subito nitido alla riapertura.
 - **Impostazioni di scrittura e stile sempre coerenti**: risolti alcuni casi in cui le opzioni su velocità, pennino direzionale, rotazione della Apple Pencil Pro, cambio colore o cambio tema non si applicavano in modo uniforme tra scrittura dal vivo e pagina finale.

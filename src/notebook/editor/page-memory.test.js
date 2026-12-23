@@ -167,6 +167,36 @@ describe('page-memory offscreen pruning & lossless re-compaction', () => {
     assert.equal(cachedHit.inkBitmap, bmp);
   });
 
+  it('drops the tile reference only after successful compaction and rebinds it on each lazy read', () => {
+    const pages = Array.from({ length: 7 }, (_, i) => makeLazyPage(i));
+    const page = pages[0];
+    const meta = ensurePageTileMeta(page);
+    const { pageRev, workerEpoch, overviewVersion, tileRevs } = meta;
+    const prune = packFn => pruneOffscreenPagesMemory({
+      pages, visibleIndices: [6], perfTier: 'low', packFn
+    });
+
+    assert.equal(prune(() => null).compactedPages, 0);
+    assert.equal(meta.strokesRef, peekUnpackedStrokes(page));
+    for (let i = 0; i < 2; i++) {
+      assert.equal(prune(packStrokes).compactedPages, 1);
+      assert.equal(meta.strokesRef, null);
+      assert.equal(meta.strokesLen, 1);
+      assert.equal(isPageStrokesUnpacked(page), false);
+      assert.equal(ensurePageTileMeta(page), meta);
+      assert.equal(meta.strokesRef, page.strokes);
+      assert.equal(meta.pageRev, pageRev);
+      assert.equal(meta.workerEpoch, workerEpoch);
+      assert.equal(meta.overviewVersion, overviewVersion);
+      assert.equal(meta.tileRevs, tileRevs);
+    }
+
+    // Replacing a compacted page's data is a real edit, even at the same length.
+    assert.equal(prune(packStrokes).compactedPages, 1);
+    page.strokes = [makeStroke(25, 30)];
+    assert.equal(ensurePageTileMeta(page).pageRev, pageRev + 1);
+  });
+
   it('protects pages with pending smooth worker jobs or active selection/text editing', () => {
     const pages = Array.from({ length: 12 }, (_, i) => makeLazyPage(i));
     const pendingPage = makeLazyPage(0, { pendingSmooth: true });

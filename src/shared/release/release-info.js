@@ -2,17 +2,22 @@
 // NON modificare manualmente: viene rigenerato ad ogni `npm run build`.
 
 export const RELEASE_INFO = Object.freeze({
-  "version": "0.8.60",
-  "builtAt": "2026-12-23T15:23:08.376Z",
+  "version": "0.8.61",
+  "builtAt": "2026-12-23T17:13:39.325Z",
   "date": "2026-12-23",
   "currentNotes": [
-    "**Memoria più leggera e stabile su iPad, Android e Surface**: ridotto sensibilmente il consumo di memoria grafica e RAM durante l'uso prolungato, con rilascio automatico delle risorse quando metti l'app in background e ritorno subito nitido alla riapertura.",
-    "**Impostazioni di scrittura e stile sempre coerenti**: risolti alcuni casi in cui le opzioni su velocità, pennino direzionale, rotazione della Apple Pencil Pro, cambio colore o cambio tema non si applicavano in modo uniforme tra scrittura dal vivo e pagina finale.",
-    "**Motore di disegno più snello**: eliminati calcoli e allocazioni superflue durante il rendering e il salvataggio della cronologia, mantenendo l'app più fluida anche su dispositivi con poca memoria."
+    "I quaderni lunghi ora occupano meno memoria quando scorri tra le pagine."
   ],
-  "notesSourceVersion": "0.8.60",
+  "notesSourceVersion": "0.8.61",
   "hasExactChangelog": true,
   "releases": [
+    {
+      "version": "0.8.61",
+      "date": "2026-12-23",
+      "items": [
+        "I quaderni lunghi ora occupano meno memoria quando scorri tra le pagine."
+      ]
+    },
     {
       "version": "0.8.60",
       "date": "2026-12-23",
