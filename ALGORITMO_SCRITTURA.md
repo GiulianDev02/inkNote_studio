@@ -1,7 +1,15 @@
-# Algoritmo e Pipeline di Scrittura — InkNote Studio (`v0.8.62`)
+# Algoritmo e Pipeline di Scrittura — InkNote Studio (`v0.8.63`)
 
 > **Documento tecnico interno per sviluppatori.**  
 > Descrive l'intero flusso della pipeline di scrittura in ordine **sequenziale** e **parallelo**, indicando per ogni operazione il file sorgente, la funzione richiamata, le condizioni di esecuzione e i relativi flag di controllo A/B (`pipeline-config.js`).
+
+> **Nota `v0.8.63` — Salvataggio, anteprime ed esportazione**
+>
+> - `autosave.js` segnala la pagina effettivamente modificata. `thumbnail-service.js` invalida la copia in RAM e scarta i risultati obsoleti. `db.js` elimina le varianti della pagina nella stessa transazione che salva i tratti. Le pagine in scrittura restano protette fino alla conferma. In caso di errore, `save-before-leave.js` permette di riprovare, restare nell’editor o esportare dalla memoria. L’abbandono delle modifiche richiede conferma.
+> - `pages-sidebar.js` conserva le righe per il riordino e crea i canvas vicino alla zona visibile, con 300 px di margine. La barra e la libreria consumano i risultati a gruppi di quattro, prima di leggere il gruppo successivo. La barra rinvia i nuovi gruppi durante il tratto. Le pagine ancora compatte vengono lette con `peekPackedStrokes` senza attivare il getter dei tratti.
+> - `viewport-compositor.js` verifica la zona visibile e le pagine protette a ogni ripresa. La ricompattazione si interrompe tra pagine dopo circa 3 ms e riprende a penna e viewport fermi. La singola pagina resta indivisibile. Le soglie per profilo hardware e le dimensioni delle cache restano invariate.
+> - Per il PDF, `pdf-export.worker.js` chiede una pagina alla volta. `pdf-page.js` copia i buffer compatti oppure prepara i punti già espansi con precisione doppia. Vengono trasferite solo copie, mai i buffer della pagina o della cronologia. Anche il percorso senza worker elabora una pagina per volta. Il documento e i byte finali restano in memoria fino al completamento.
+> - La cattura, i filtri, la predizione, il disegno dal vivo, la finalizzazione e l’HUD mantengono il comportamento della v0.8.62.
 
 > **Nota `v0.8.62` — Diagnostica della latenza software**
 > - La registrazione è locale, facoltativa e spenta all’avvio. `input-diagnostics.js` attiva `InkPerformance` solo su richiesta. Il pannello Diagnostica e l’HUD in `writing-diagnostics.js` usano la stessa sessione. Fermare conserva i dati, riprendere esclude la pausa, svuotare cancella i campioni.

@@ -2,15 +2,28 @@
 // NON modificare manualmente: viene rigenerato ad ogni `npm run build`.
 
 export const RELEASE_INFO = Object.freeze({
-  "version": "0.8.62",
-  "builtAt": "2026-12-23T17:30:04.673Z",
+  "version": "0.8.63",
+  "builtAt": "2026-12-23T18:01:02.429Z",
   "date": "2026-12-23",
   "currentNotes": [
-    "**Diagnostica della scrittura**. Nelle impostazioni puoi misurare i tempi di risposta della penna, vederli mentre scrivi ed esportare i risultati per analizzarli."
+    "Se il salvataggio fallisce, puoi restare nel quaderno, riprovare o esportare una copia con le ultime modifiche.",
+    "Le anteprime si aggiornano anche dopo le modifiche al testo e si caricano gradualmente mentre scorri.",
+    "I quaderni lunghi richiedono meno memoria durante la consultazione delle pagine e l’esportazione in PDF.",
+    "Corretta la navigazione con il tasto Indietro quando apri l’app dal file HTML."
   ],
-  "notesSourceVersion": "0.8.62",
+  "notesSourceVersion": "0.8.63",
   "hasExactChangelog": true,
   "releases": [
+    {
+      "version": "0.8.63",
+      "date": "2026-12-23",
+      "items": [
+        "Se il salvataggio fallisce, puoi restare nel quaderno, riprovare o esportare una copia con le ultime modifiche.",
+        "Le anteprime si aggiornano anche dopo le modifiche al testo e si caricano gradualmente mentre scorri.",
+        "I quaderni lunghi richiedono meno memoria durante la consultazione delle pagine e l’esportazione in PDF.",
+        "Corretta la navigazione con il tasto Indietro quando apri l’app dal file HTML."
+      ]
+    },
     {
       "version": "0.8.62",
       "date": "2026-12-23",

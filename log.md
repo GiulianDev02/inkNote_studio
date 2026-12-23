@@ -1,5 +1,12 @@
 # InkNote Studio — Changelog
 
+## v0.8.63 — 2026-12-23
+
+- Se il salvataggio fallisce, puoi restare nel quaderno, riprovare o esportare una copia con le ultime modifiche.
+- Le anteprime si aggiornano anche dopo le modifiche al testo e si caricano gradualmente mentre scorri.
+- I quaderni lunghi richiedono meno memoria durante la consultazione delle pagine e l’esportazione in PDF.
+- Corretta la navigazione con il tasto Indietro quando apri l’app dal file HTML.
+
 ## v0.8.62 — 2026-12-23
 - **Diagnostica della scrittura**. Nelle impostazioni puoi misurare i tempi di risposta della penna, vederli mentre scrivi ed esportare i risultati per analizzarli.
 
