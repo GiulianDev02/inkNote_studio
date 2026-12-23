@@ -28,11 +28,18 @@ let _orderDirty = false;
 
 let _saveQueue = Promise.resolve();
 let _pendingSaves = 0;
+let _saveFailed = false;
+
+export function hasUnsavedSessionChanges() {
+  return Boolean(_currentNotebook && (_pendingSaves || _saveFailed || _orderDirty ||
+    _dirtyPageIds.size || _deletedPageIds.size));
+}
 
 export function getCurrentNotebook() { return _currentNotebook; }
 
 export function setCurrentNotebook(nb) {
   _currentNotebook = nb;
+  _saveFailed = false;
   _dirtyPageIds.clear();
   _deletedPageIds.clear();
   _orderDirty = false;
@@ -110,7 +117,7 @@ export function saveCurrentNotebook() {
   const targetNb = _currentNotebook;
   if (!targetNb) return Promise.resolve();
 
-  const execute = () => {
+  const execute = async () => {
     if (_currentNotebook !== targetNb) return Promise.resolve();
 
     syncCurrentState();
@@ -159,7 +166,17 @@ export function saveCurrentNotebook() {
   };
 
   _pendingSaves++;
-  const runQueued = () => execute().finally(() => { _pendingSaves--; });
+  const runQueued = async () => {
+    try {
+      await execute();
+      if (_currentNotebook === targetNb) _saveFailed = false;
+    } catch (error) {
+      if (_currentNotebook === targetNb) _saveFailed = true;
+      throw error;
+    } finally {
+      _pendingSaves--;
+    }
+  };
 
   const next = _pendingSaves > 1
     ? _saveQueue.then(runQueued, runQueued)

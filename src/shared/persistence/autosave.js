@@ -8,7 +8,7 @@ import { emit } from '../core/events.js';
 import { state } from '../core/state.js';
 import { isQuotaExceededError } from './db.js';
 import {
-  getCurrentNotebook, saveCurrentNotebook,
+  getCurrentNotebook, saveCurrentNotebook, hasUnsavedSessionChanges,
   markPageDirty, markPageDeleted, markOrderDirty
 } from './session.js';
 
@@ -82,6 +82,10 @@ export function scheduleSave(opts = {}) {
 
 export function cancelPendingSave() {
   _cancelScheduled();
+}
+
+export function hasPendingSave() {
+  return _timer !== null || _idleId !== null || hasUnsavedSessionChanges();
 }
 
 export function flushAutoSave() {

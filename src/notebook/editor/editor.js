@@ -10,11 +10,12 @@ import {
   loadNotebookWithPages, saveNotebookToDB, CURRENT_NOTEBOOK_FORMAT
 } from '../../shared/persistence/db.js';
 import { setCurrentNotebook, getCurrentNotebook } from '../../shared/persistence/session.js';
-import { scheduleSave, forceSave, cancelPendingSave, flushAutoSave } from '../../shared/persistence/autosave.js';
+import { scheduleSave, hasPendingSave, cancelPendingSave, flushAutoSave } from '../../shared/persistence/autosave.js';
 import {
   DEFAULT_NOTEBOOK_TITLE,
   normalizeNotebookTitle
 } from '../../shared/persistence/notebook-title.js';
+import { saveBeforeLeave } from './save-before-leave.js';
 import { createOpenGuard } from './open-guard.js';
 import {
   countPageWorkUnits,
@@ -276,29 +277,27 @@ export function isEditorActive() {
   return !!(lib && lib.classList.contains('hidden'));
 }
 
-export async function openNotebook(id) {
-  const myToken = _openGuard.beginOpen(id);
+let _leavingEditor = null;
 
-  if (_returningPromise) {
-    try {
-      await _returningPromise;
-    } catch {
-      // ignore return cleanup failure
-    }
-    if (!_openGuard.isCurrent(myToken)) return;
+function _saveForNavigation(notebook) {
+  if (!_leavingEditor) {
+    _leavingEditor = saveBeforeLeave(notebook).finally(() => { _leavingEditor = null; });
   }
+  return _leavingEditor;
+}
 
+export async function openNotebook(id) {
+  if (_returningPromise && !(await _returningPromise)) return false;
+  const myToken = _openGuard.beginOpen(id);
   const prevNb = getCurrentNotebook();
-  if (prevNb && prevNb.id !== id) {
-    try {
-      await flushActiveEditorBeforeLeave({ deselect: true });
-    } catch (err) {
-      console.warn('[editor] flush previous notebook before switch failed:', err);
+  if (prevNb) {
+    _prepareEditorForSave(true);
+    // A clean notebook can be reloaded after cloud sync without writing it back.
+    if (hasPendingSave() && !(await _saveForNavigation(prevNb))) {
+      _openGuard.finishOpen(myToken);
+      return false;
     }
-    if (!_openGuard.isCurrent(myToken)) return;
-    _resetEditorWorkspace();
-  } else if (prevNb && prevNb.id === id) {
-    cancelPendingSave();
+    if (!_openGuard.isCurrent(myToken) || getCurrentNotebook() !== prevNb) return false;
     _resetEditorWorkspace();
   } else {
     cancelPendingSave();
@@ -578,19 +577,14 @@ export async function returnToLibrary({ fromPopstate = false } = {}) {
     hidePasteContextMenu();
     cancelPendingPageTimers();
 
-    const docTitleEl = document.getElementById('docTitle');
-    if (docTitleEl && getCurrentNotebook()) {
-      updateCurrentNotebookTitle(docTitleEl.value);
-    }
-    if (state.pendingShape) finalizePendingShape();
-    if (state.editingTextBoxId || state.selectedTextBoxId) {
-      commitActiveTextBox({ deselect: true });
-    }
-    abortCurrentDrawing();
-    try {
-      await forceSave();
-    } catch {
-      // errore già loggato in autosave; procediamo comunque
+    const notebook = getCurrentNotebook();
+    if (notebook) {
+      _prepareEditorForSave(true);
+      abortCurrentDrawing();
+      if (!(await _saveForNavigation(notebook)) || getCurrentNotebook() !== notebook) {
+        if (fromPopstate && getCurrentNotebook() === notebook) pushEditorBackState(notebook.id);
+        return false;
+      }
     }
 
     _resetEditorWorkspace();
@@ -602,6 +596,7 @@ export async function returnToLibrary({ fromPopstate = false } = {}) {
       popEditorBackStateIfActive();
     }
     emit('library:refresh');
+    return true;
   })().finally(() => {
     _returningPromise = null;
   });
@@ -609,11 +604,8 @@ export async function returnToLibrary({ fromPopstate = false } = {}) {
   return _returningPromise;
 }
 
-export function flushActiveEditorBeforeLeave({ deselect = false } = {}) {
-  const nb = getCurrentNotebook();
-  if (!nb) {
-    return flushAutoSave();
-  }
+function _prepareEditorForSave(deselect) {
+  if (!getCurrentNotebook()) return;
   const docTitleEl = document.getElementById('docTitle');
   if (docTitleEl) {
     updateCurrentNotebookTitle(docTitleEl.value);
@@ -625,6 +617,10 @@ export function flushActiveEditorBeforeLeave({ deselect = false } = {}) {
     commitActiveTextBox({ deselect });
   }
   flushHistory();
+}
+
+export function flushActiveEditorBeforeLeave({ deselect = false } = {}) {
+  _prepareEditorForSave(deselect);
   return flushAutoSave();
 }
 

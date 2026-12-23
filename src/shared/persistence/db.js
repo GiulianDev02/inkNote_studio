@@ -557,6 +557,8 @@ export function saveNotebookToDB(notebook, dirtyPageIds = [], opts = {}) {
         });
       }
     } catch (err) {
+      // A synchronous put failure must not commit earlier writes in this transaction.
+      try { tx.abort(); } catch {}
       console.error('[db] put failed:', err);
       reject(err);
       return;

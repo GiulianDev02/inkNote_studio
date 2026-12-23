@@ -81,7 +81,7 @@ import {
   isSelectionModeActive, exitSelectionMode,
   hasActiveLibrarySearch, clearLibrarySearch
 } from './library/library.js';
-import { scheduleSave } from './shared/persistence/autosave.js';
+import { hasPendingSave, scheduleSave } from './shared/persistence/autosave.js';
 import { registerSessionAdapters, getCurrentNotebook } from './shared/persistence/session.js';
 import { bindSyncDbTombstoneListeners } from './shared/persistence/sync/sync-helpers.js';
 import {
@@ -443,6 +443,13 @@ document.addEventListener('visibilitychange', () => {
   } else if (document.visibilityState === 'visible' && isEditorActive()) {
     viewportCompositor.scheduleRender();
   }
+});
+
+// Best effort only: the browser can still terminate a background tab.
+window.addEventListener('beforeunload', (event) => {
+  if (!getCurrentNotebook() || !hasPendingSave()) return;
+  event.preventDefault();
+  event.returnValue = true;
 });
 
 window.addEventListener('pagehide', (e) => {
