@@ -15,6 +15,7 @@ import {
   DEFAULT_NOTEBOOK_TITLE,
   normalizeNotebookTitle
 } from '../../shared/persistence/notebook-title.js';
+import { exportRecoveryCopy } from '../../shared/persistence/backup/fileManager.js';
 import { saveBeforeLeave } from './save-before-leave.js';
 import { createOpenGuard } from './open-guard.js';
 import {
@@ -281,7 +282,8 @@ let _leavingEditor = null;
 
 function _saveForNavigation(notebook) {
   if (!_leavingEditor) {
-    _leavingEditor = saveBeforeLeave(notebook).finally(() => { _leavingEditor = null; });
+    _leavingEditor = saveBeforeLeave(notebook, { backup: exportRecoveryCopy })
+      .finally(() => { _leavingEditor = null; });
   }
   return _leavingEditor;
 }

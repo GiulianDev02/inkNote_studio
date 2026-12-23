@@ -32,6 +32,14 @@ export {
   hasImportableBackupResult
 };
 
+export async function exportRecoveryCopy(notebook) {
+  const blob = await serializeBackup([notebook]);
+  const result = await saveExportFile(blob, buildBackupFilename(), {
+    filterName: 'Backup InkNote Studio', extensions: ['inknote'], revokeDelayMs: 1000
+  });
+  if (!result.cancelled) showToast('Copia esportata. Il quaderno resta aperto.', 'file');
+}
+
 export async function exportNotebooks(notebookIds, onProgress, options = {}) {
   const safeNbIds = Array.isArray(notebookIds) ? notebookIds : [];
   const selectedFolderIds = options.selectedFolderIds instanceof Set

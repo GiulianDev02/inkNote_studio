@@ -28,7 +28,9 @@ export default defineConfig(({ mode }) => {
   if (mode === 'singlefile') {
     plugins = plugins.concat(singleFilePwaStubPlugin(), viteSingleFile())
   } else if (mode === 'singlefileoffline') {
-    plugins = plugins.concat(singleFilePwaStubPlugin(), singleFileOffline())
+    // InkNote uses history state without SPA routes. Rewriting the local
+    // file path to "/" would cause a SecurityError before the editor starts.
+    plugins = plugins.concat(singleFilePwaStubPlugin(), singleFileOffline({ hashRouterPolyfill: false }))
   } else if (isTauriBuild) {
     plugins = plugins.concat(singleFilePwaStubPlugin())
   } else {

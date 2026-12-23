@@ -4,6 +4,7 @@
 // con streaming progresso e fallback automatico su main thread.
 // ============================================================
 
+import { generatePdfBytesOffThread } from './pdf-export-client.js';
 import { state } from '../../shared/core/state.js';
 import { getSettings } from '../../shared/core/app-settings.js';
 import { getCurrentNotebook } from '../../shared/persistence/session.js';
@@ -235,7 +236,6 @@ export function exportToPDF() {
     progressBox.classList.remove('hidden');
 
     try {
-      const { generatePdfBytesOffThread } = await import('./pdf-export-client.js');
       const nb = getCurrentNotebook();
       const payload = {
         pages: pagesToExport,

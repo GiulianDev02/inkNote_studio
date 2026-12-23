@@ -1,8 +1,6 @@
 import { openModalOverlay } from '../../shared/ui-components/modal.js';
 import { showConfirmDialog } from '../../shared/ui-components/confirm-dialog.js';
 import { showToast } from '../../shared/ui-components/toast.js';
-import { saveExportFile } from '../../shared/platform/desktop-bridge.js';
-import { buildBackupFilename } from '../../shared/persistence/backup/backup-helpers.js';
 import { isQuotaExceededError } from '../../shared/persistence/db.js';
 import { getCurrentNotebook, syncCurrentState } from '../../shared/persistence/session.js';
 import { forceSave, hasPendingSave } from '../../shared/persistence/autosave.js';
@@ -37,17 +35,6 @@ function askRecovery(error) {
   });
 }
 
-async function backupInMemory(notebook) {
-  // Do not reload from IndexedDB: it may be unavailable or missing the last edits.
-  syncCurrentState();
-  const { serializeBackup } = await import('../../shared/persistence/backup-format.js');
-  const blob = await serializeBackup([notebook]);
-  const result = await saveExportFile(blob, buildBackupFilename(), {
-    filterName: 'Backup InkNote Studio', extensions: ['inknote']
-  });
-  if (!result.cancelled) showToast('Copia esportata. Il quaderno resta aperto.', 'file');
-}
-
 async function confirmDiscard() {
   return showConfirmDialog({
     title: 'Uscire senza salvare?',
@@ -59,7 +46,7 @@ async function confirmDiscard() {
 
 export async function saveBeforeLeave(notebook, {
   current = getCurrentNotebook, save = forceSave, pending = hasPendingSave,
-  ask = askRecovery, backup = backupInMemory, confirm = confirmDiscard
+  ask = askRecovery, backup, confirm = confirmDiscard
 } = {}) {
   while (current() === notebook) {
     try {
@@ -75,6 +62,8 @@ export async function saveBeforeLeave(notebook, {
       if (action === 'discard') return (await confirm()) && current() === notebook;
       if (action === 'backup') {
         try {
+          // Read the latest changes from the editor, even if IndexedDB failed.
+          syncCurrentState();
           await backup(notebook);
         } catch {
           showToast('Copia non riuscita. Il quaderno resta aperto.', 'warning');
