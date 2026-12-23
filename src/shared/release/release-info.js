@@ -2,16 +2,47 @@
 // NON modificare manualmente: viene rigenerato ad ogni `npm run build`.
 
 export const RELEASE_INFO = Object.freeze({
-  "version": "0.8.55",
-  "builtAt": "2026-12-23T09:19:29.478Z",
+  "version": "0.8.59",
+  "builtAt": "2026-12-23T14:02:12.293Z",
   "date": "2026-12-23",
   "currentNotes": [
-    "**Stessa altezza e proporzioni tra le due barre**: la barra superiore e il dock a scomparsa hanno ora esattamente la stessa altezza, lo stesso spessore e lo stesso raggio degli angoli su smartphone, tablet e desktop, sia in vista normale sia a schermo intero.",
-    "**Ridimensionamento sincronizzato di entrambe le righe**: cambiando la dimensione del dock (piccolo, medio o grande), si ridimensionano in modo armonioso le icone, i pulsanti e l'altezza di entrambe le barre, mantenendo sempre invariata la distanza tra loro."
+    "**Ripristinate le freccette di scorrimento precedenti**: entrambe le barre superiori tornano allo stile con sfumatura sui bordi presente prima della 0.8.58. Mantenuto il miglioramento che nasconde la barra dello zoom quando apri *Foglio* o *Forme* su smartphone."
   ],
-  "notesSourceVersion": "0.8.55",
+  "notesSourceVersion": "0.8.59",
   "hasExactChangelog": true,
   "releases": [
+    {
+      "version": "0.8.59",
+      "date": "2026-12-23",
+      "items": [
+        "**Ripristinate le freccette di scorrimento precedenti**: entrambe le barre superiori tornano allo stile con sfumatura sui bordi presente prima della 0.8.58. Mantenuto il miglioramento che nasconde la barra dello zoom quando apri *Foglio* o *Forme* su smartphone."
+      ]
+    },
+    {
+      "version": "0.8.58",
+      "date": "2026-12-23",
+      "items": [
+        "**Freccette di scorrimento più pulite**: le freccette laterali delle barre superiori ora occupano uno spazio dedicato accanto alle icone invece di sovrapporsi a esse, con dissolvenza morbida e fondo coerente sia in tema chiaro sia in tema scuro (anche a schermo intero).",
+        "**Menu *Foglio* e *Forme* senza sovrapposizioni su smartphone**: aprendo *Foglio* o *Forme* su schermo piccolo, la barra dello zoom si nasconde dolcemente insieme agli altri controlli flottanti per lasciare il pannello completamente libero e leggibile."
+      ]
+    },
+    {
+      "version": "0.8.57",
+      "date": "2026-12-23",
+      "items": [
+        "**Barra dello zoom più compatta**: ridotte le dimensioni e la larghezza della barra dello zoom su tutti i dispositivi (**32 px** su smartphone, **38 px** su tablet touch e **34 px** su desktop), così lascia più spazio libero al foglio pur restando comoda da usare."
+      ]
+    },
+    {
+      "version": "0.8.56",
+      "date": "2026-12-23",
+      "items": [
+        "**Pulsanti primari e stati attivi più coerenti**: uniformato al blu principale dell’app il tasto **Salva** nelle Impostazioni, gli interruttori in Impostazioni e *Foglio*, e le spunte attive della barra *Selezione* (*Inchiostro* e *Testo*), sia in tema chiaro sia in tema scuro.",
+        "**Menu *Forme* più leggibile**: le opzioni attive risaltano chiaramente con il colore di accento dell’app, mentre **Lettere greche** quando è spenta appare ora chiaramente cliccabile e non più sbiadita come se fosse disabilitata.",
+        "**Etichette copertina più riposanti in tema scuro**: ammorbidito il bianco delle targhette sulle copertine nella Libreria scura per integrarle meglio con lo sfondo.",
+        "**Angoli dei controlli flottanti allineati**: *Annulla/Ripristina* e la barra dello zoom seguono ora lo stesso raggio degli angoli delle barre principali."
+      ]
+    },
     {
       "version": "0.8.55",
       "date": "2026-12-23",

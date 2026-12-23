@@ -249,8 +249,9 @@ body.dark .notebook-cover.is-page-preview .notebook-paper-edge {
 
 body.dark .notebook-cover-label,
 body.dark .folder-cover-label {
-  background: rgba(250, 250, 252, 0.94);
-  border-color: rgba(0, 0, 0, 0.16);
+  background: rgba(226, 232, 240, 0.86);
+  border-color: rgba(255, 255, 255, 0.14);
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.28);
 }
 
 .notebook-cover-title,

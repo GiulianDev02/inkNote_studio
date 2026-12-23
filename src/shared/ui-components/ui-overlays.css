@@ -613,12 +613,19 @@ body.dark .ui-dock-select:hover {
   cursor: pointer;
   padding: 0.25rem 0.5rem;
   border-radius: 7px;
-  transition: background-color .12s ease, color .12s ease;
+  border: 1px solid transparent;
+  transition: background-color .12s ease, border-color .12s ease, color .12s ease;
 }
 
 .ui-dock-toggle:hover {
   background-color: var(--ink-bg-subtle);
   color: var(--ink-text-primary);
+}
+
+.ui-dock-toggle:has(input:checked) {
+  background-color: var(--ink-accent-soft);
+  border-color: var(--ink-accent-border);
+  color: var(--ink-accent-text);
 }
 
 body.dark .ui-dock-toggle {
@@ -630,9 +637,16 @@ body.dark .ui-dock-toggle:hover {
   color: var(--ink-text-primary);
 }
 
+body.dark .ui-dock-toggle:has(input:checked) {
+  background-color: var(--ink-accent-soft);
+  border-color: var(--ink-accent-border);
+  color: var(--ink-accent-text);
+}
+
 .ui-dock-checkbox {
   width: 0.95rem;
   height: 0.95rem;
+  accent-color: var(--ink-accent);
   cursor: pointer;
   flex-shrink: 0;
 }
@@ -640,6 +654,7 @@ body.dark .ui-dock-toggle:hover {
 .dark .ui-dock-checkbox,
 body.dark .ui-dock-checkbox {
   color-scheme: dark;
+  accent-color: var(--ink-accent);
 }
 
 .ui-dock-swatch {

@@ -305,21 +305,21 @@ body.plat-touch input[type="range"]:not(.ui-cp-hue-slider)::-moz-range-thumb {
 body.dark .ui-dock-checkbox::after,
 body.dark .ui-menu-toggle-input::after,
 body.dark [data-confirm-checkbox]::after {
-  background-color: #111113;
+  background-color: #ffffff;
 }
 
 .ui-dock-checkbox:checked,
 .ui-menu-toggle-input:checked,
 [data-confirm-checkbox]:checked {
-  background-color: #18181b;
-  border-color: #18181b;
+  background-color: var(--ink-accent);
+  border-color: var(--ink-accent);
 }
 
 body.dark .ui-dock-checkbox:checked,
 body.dark .ui-menu-toggle-input:checked,
 body.dark [data-confirm-checkbox]:checked {
-  background-color: #f4f5f7;
-  border-color: #f4f5f7;
+  background-color: var(--ink-accent);
+  border-color: var(--ink-accent);
 }
 
 .ui-dock-checkbox:checked::after,
@@ -331,7 +331,7 @@ body.dark [data-confirm-checkbox]:checked {
 .ui-dock-checkbox:focus-visible,
 .ui-menu-toggle-input:focus-visible,
 [data-confirm-checkbox]:focus-visible {
-  outline: 2px solid var(--ink-text-primary);
+  outline: 2px solid var(--ink-accent);
   outline-offset: 2px;
 }
 
@@ -498,13 +498,13 @@ body.dark #settingsModal input[type="checkbox"]::after {
 }
 
 #settingsModal input[type="checkbox"]:checked {
-  background-color: #18181b;
-  border-color: #18181b;
+  background-color: var(--ink-accent);
+  border-color: var(--ink-accent);
 }
 
 body.dark #settingsModal input[type="checkbox"]:checked {
-  background-color: #f4f5f7;
-  border-color: #f4f5f7;
+  background-color: var(--ink-accent);
+  border-color: var(--ink-accent);
 }
 
 #settingsModal input[type="checkbox"]:checked::after {
@@ -513,11 +513,11 @@ body.dark #settingsModal input[type="checkbox"]:checked {
 }
 
 body.dark #settingsModal input[type="checkbox"]:checked::after {
-  background-color: #18181b;
+  background-color: #ffffff;
 }
 
 #settingsModal input[type="checkbox"]:focus-visible {
-  outline: 2px solid var(--ink-text-primary);
+  outline: 2px solid var(--ink-accent);
   outline-offset: 2px;
 }
 
@@ -953,7 +953,7 @@ body[data-undo-redo-size="small"] {
   --undo-redo-btn-size: 36px;
   --undo-redo-icon-size: 18px;
   --undo-redo-pad: 4px;
-  --undo-redo-radius: 11px;
+  --undo-redo-radius: var(--bar-radius, 12px);
   --undo-redo-divider-h: 20px;
 }
 
@@ -961,7 +961,7 @@ body[data-undo-redo-size="medium"] {
   --undo-redo-btn-size: 44px;
   --undo-redo-icon-size: 21px;
   --undo-redo-pad: 4px;
-  --undo-redo-radius: 12px;
+  --undo-redo-radius: var(--bar-radius, 12px);
   --undo-redo-divider-h: 24px;
 }
 
@@ -969,14 +969,14 @@ body[data-undo-redo-size="large"] {
   --undo-redo-btn-size: 52px;
   --undo-redo-icon-size: 24px;
   --undo-redo-pad: 5px;
-  --undo-redo-radius: 14px;
+  --undo-redo-radius: var(--bar-radius, 12px);
   --undo-redo-divider-h: 28px;
 }
 
 .hud-undo-redo {
   gap: 2px;
   padding: var(--undo-redo-pad, 4px);
-  border-radius: var(--undo-redo-radius, 12px);
+  border-radius: var(--bar-radius, 12px);
   background: var(--ink-surface-float);
   color: var(--ink-text-primary);
   border: 1px solid var(--ink-border-float);
@@ -1000,7 +1000,7 @@ body.dark .hud-undo-redo {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  border-radius: calc(var(--undo-redo-radius, 12px) - var(--undo-redo-pad, 4px));
+  border-radius: calc(var(--bar-radius, 12px) - var(--undo-redo-pad, 4px));
   color: var(--ink-text-primary);
   background: transparent;
   border: 1px solid transparent;
@@ -1074,9 +1074,10 @@ body.dark #undoRedoContainer.undo-redo-dragging {
 }
 
 .hud-zoom-bar {
+  box-sizing: border-box;
   gap: 2px;
-  padding: 4px;
-  border-radius: 12px;
+  padding: 3px;
+  border-radius: var(--bar-radius, 12px);
   background: var(--ink-surface-float);
   color: var(--ink-text-secondary);
   border: 1px solid var(--ink-border-float);
@@ -1094,15 +1095,20 @@ body.dark .hud-zoom-bar {
 }
 
 .hud-zoom-btn {
-  width: 28px;
-  height: 28px;
+  width: 26px;
+  height: 26px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  border-radius: 7px;
+  border-radius: calc(var(--bar-radius, 12px) - 3px);
   color: var(--ink-text-secondary);
   cursor: pointer;
   transition: background-color 0.12s ease, color 0.12s ease, transform 0.1s ease;
+}
+
+.hud-zoom-btn svg {
+  width: 13px;
+  height: 13px;
 }
 
 .hud-zoom-btn:hover {
@@ -1124,12 +1130,12 @@ body.dark .hud-zoom-btn:hover {
 }
 
 .hud-zoom-pct {
-  height: 28px;
-  min-width: 50px;
-  padding: 0 8px;
-  border-radius: 7px;
+  height: 26px;
+  min-width: 44px;
+  padding: 0 6px;
+  border-radius: calc(var(--bar-radius, 12px) - 3px);
   font-family: var(--ink-font-mono);
-  font-size: 0.7rem;
+  font-size: 0.68rem;
   font-weight: 600;
   color: var(--ink-text-primary);
   display: inline-flex;
@@ -1196,49 +1202,91 @@ body.dark .hud-zoom-lock-btn[aria-pressed="true"] {
 }
 
 body.plat-touch .hud-zoom-bar {
-  padding: 4px;
-  gap: 3px;
-  border-radius: 12px;
+  padding: 3px;
+  gap: 2px;
+  border-radius: var(--bar-radius, 12px);
 }
 
 body.plat-touch .hud-zoom-btn {
-  width: 34px;
-  height: 34px;
-  border-radius: 8px;
+  width: 30px;
+  height: 30px;
+  border-radius: calc(var(--bar-radius, 12px) - 3px);
+}
+
+body.plat-touch .hud-zoom-btn svg {
+  width: 14px;
+  height: 14px;
 }
 
 body.plat-touch .hud-zoom-pct {
-  height: 34px;
-  min-width: 54px;
-  padding: 0 9px;
-  font-size: 0.74rem;
-  border-radius: 8px;
+  height: 30px;
+  min-width: 48px;
+  padding: 0 7px;
+  font-size: 0.7rem;
+  border-radius: calc(var(--bar-radius, 12px) - 3px);
 }
 
 body.plat-touch .hud-zoom-divider {
-  height: 20px;
+  height: 16px;
 }
 
 @media (pointer: coarse) {
   .hud-zoom-bar {
-    padding: 4px;
-    gap: 3px;
-    border-radius: 12px;
+    padding: 3px;
+    gap: 2px;
+    border-radius: var(--bar-radius, 12px);
   }
   .hud-zoom-btn {
-    width: 34px;
-    height: 34px;
-    border-radius: 8px;
+    width: 30px;
+    height: 30px;
+    border-radius: calc(var(--bar-radius, 12px) - 3px);
+  }
+  .hud-zoom-btn svg {
+    width: 14px;
+    height: 14px;
   }
   .hud-zoom-pct {
-    height: 34px;
-    min-width: 54px;
-    padding: 0 9px;
-    font-size: 0.74rem;
-    border-radius: 8px;
+    height: 30px;
+    min-width: 48px;
+    padding: 0 7px;
+    font-size: 0.7rem;
+    border-radius: calc(var(--bar-radius, 12px) - 3px);
   }
   .hud-zoom-divider {
-    height: 20px;
+    height: 16px;
+  }
+}
+
+@media (max-width: 480px) {
+  .hud-zoom-bar,
+  body.plat-touch .hud-zoom-bar {
+    padding: 2px;
+    gap: 1px;
+    border-radius: var(--bar-radius, 12px);
+  }
+  .hud-zoom-btn,
+  body.plat-touch .hud-zoom-btn {
+    width: 26px;
+    height: 26px;
+    border-radius: calc(var(--bar-radius, 12px) - 3px);
+  }
+  .hud-zoom-btn svg,
+  body.plat-touch .hud-zoom-btn svg {
+    width: 12.5px;
+    height: 12.5px;
+  }
+  .hud-zoom-pct,
+  body.plat-touch .hud-zoom-pct {
+    height: 26px;
+    min-width: 40px;
+    padding: 0 5px;
+    font-size: 0.66rem;
+    border-radius: calc(var(--bar-radius, 12px) - 3px);
+  }
+  .hud-zoom-divider,
+  body.plat-touch .hud-zoom-divider {
+    height: 14px;
+    margin: 0 1px;
   }
 }
 
@@ -1530,17 +1578,17 @@ body.dark .settings-seg-btn.is-active {
   height: 32px;
   padding: 0 16px;
   border-radius: 8px;
-  border: 1px solid rgba(0, 0, 0, 0.16);
-  background: #18181b;
+  border: 1px solid rgba(0, 0, 0, 0.08);
+  background: var(--ink-accent);
   color: #ffffff;
   font-size: 0.75rem;
   font-weight: 600;
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14), 0 1px 2px rgba(0, 0, 0, 0.14);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.18), 0 1px 2px rgba(37, 99, 235, 0.24);
   transition: background-color 0.14s ease, transform 0.1s ease, opacity 0.14s ease;
 }
 
 #confirmSettingsBtn:hover {
-  background: #27272a;
+  background: var(--ink-accent-hover);
 }
 
 #confirmSettingsBtn:active {
@@ -1548,14 +1596,14 @@ body.dark .settings-seg-btn.is-active {
 }
 
 body.dark #confirmSettingsBtn {
-  background: #f4f5f7;
-  color: #111113;
-  border-color: rgba(255, 255, 255, 0.25);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.4), 0 1px 3px rgba(0, 0, 0, 0.35);
+  background: var(--ink-accent);
+  color: #ffffff;
+  border-color: rgba(255, 255, 255, 0.16);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.16), 0 1px 3px rgba(0, 0, 0, 0.35);
 }
 
 body.dark #confirmSettingsBtn:hover {
-  background: #ffffff;
+  background: var(--ink-accent-hover);
 }
 
 #cancelSettingsBtn,

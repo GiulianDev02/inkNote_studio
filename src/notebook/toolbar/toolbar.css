@@ -1101,20 +1101,19 @@ body.dark #toolConfigPopover {
   height: 32px;
   padding: 0 10px;
   border-radius: 8px;
-  border: 1px solid var(--ink-border-subtle);
-  background: transparent;
-  color: var(--ink-text-muted);
-  opacity: 0.78;
+  border: 1px solid var(--ink-border);
+  background: color-mix(in srgb, var(--ink-bg-subtle) 45%, transparent);
+  color: var(--ink-text-secondary);
+  opacity: 1;
   cursor: pointer;
   user-select: none;
-  transition: background-color 0.14s ease, border-color 0.14s ease, color 0.14s ease, opacity 0.14s ease, box-shadow 0.14s ease;
+  transition: background-color 0.14s ease, border-color 0.14s ease, color 0.14s ease, box-shadow 0.14s ease;
 }
 
 .shapes-recog-card:hover {
   background: var(--ink-bg-hover);
   border-color: var(--ink-border-strong);
-  color: var(--ink-text-secondary);
-  opacity: 0.85;
+  color: var(--ink-text-primary);
 }
 
 .shapes-recog-input {
@@ -1128,14 +1127,13 @@ body.dark #toolConfigPopover {
 .shapes-recog-card:has(.shapes-recog-input:focus-visible) {
   outline: 2px solid var(--ink-accent);
   outline-offset: 1px;
-  opacity: 1;
 }
 
 .shapes-recog-icon {
   width: 15px;
   height: 15px;
   flex-shrink: 0;
-  opacity: 0.7;
+  opacity: 0.85;
   transition: color 0.14s ease, opacity 0.14s ease;
 }
 
@@ -1152,24 +1150,27 @@ body.dark #toolConfigPopover {
 .shapes-recog-hint {
   margin-left: auto;
   font-size: 0.625rem;
-  font-weight: 500;
-  color: var(--ink-text-muted);
-  opacity: 0.8;
+  font-weight: 600;
+  color: var(--ink-text-secondary);
+  opacity: 0.9;
   white-space: nowrap;
+  padding: 1px 6px;
+  border-radius: 9999px;
+  background: var(--ink-bg-subtle);
+  border: 1px solid var(--ink-border);
 }
 
 .shapes-recog-card:has(.shapes-recog-input:checked) {
-  background: var(--ink-bg-subtle);
+  background: var(--ink-accent-soft);
   border-style: solid;
-  border-color: var(--ink-border-strong);
-  color: var(--ink-text-primary);
-  opacity: 1;
-  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
+  border-color: var(--ink-accent-border);
+  color: var(--ink-accent-text);
+  box-shadow: 0 1px 2px rgba(37, 99, 235, 0.08);
 }
 
 .shapes-recog-card:has(.shapes-recog-input:checked):hover {
-  background: var(--ink-bg-hover);
-  border-color: var(--ink-border-strong);
+  background: color-mix(in srgb, var(--ink-accent-soft) 85%, var(--ink-accent) 15%);
+  border-color: var(--ink-accent);
 }
 
 .shapes-recog-card:has(.shapes-recog-input:checked) .shapes-recog-label {
@@ -1177,29 +1178,49 @@ body.dark #toolConfigPopover {
 }
 
 .shapes-recog-card:has(.shapes-recog-input:checked) .shapes-recog-icon {
-  color: var(--ink-text-primary);
-  opacity: 0.95;
+  color: var(--ink-accent-text);
+  opacity: 1;
+}
+
+.shapes-recog-card:has(.shapes-recog-input:checked) .shapes-recog-hint {
+  color: var(--ink-accent-text);
+  background: rgba(255, 255, 255, 0.55);
+  border-color: var(--ink-accent-border);
 }
 
 body.dark .shapes-recog-card {
-  border-color: rgba(255, 255, 255, 0.14);
+  background: rgba(255, 255, 255, 0.035);
+  border-color: rgba(255, 255, 255, 0.16);
+  color: var(--ink-text-secondary);
 }
 
 body.dark .shapes-recog-card:hover {
-  border-color: rgba(255, 255, 255, 0.24);
+  background: rgba(255, 255, 255, 0.075);
+  border-color: rgba(255, 255, 255, 0.26);
+  color: var(--ink-text-primary);
+}
+
+body.dark .shapes-recog-hint {
+  background: rgba(255, 255, 255, 0.06);
+  border-color: rgba(255, 255, 255, 0.14);
 }
 
 body.dark .shapes-recog-card:has(.shapes-recog-input:checked) {
-  background: rgba(255, 255, 255, 0.075);
+  background: var(--ink-accent-soft);
   border-style: solid;
-  border-color: rgba(255, 255, 255, 0.16);
-  color: var(--ink-text-primary);
+  border-color: var(--ink-accent-border);
+  color: var(--ink-accent-text);
   box-shadow: none;
 }
 
 body.dark .shapes-recog-card:has(.shapes-recog-input:checked):hover {
-  background: rgba(255, 255, 255, 0.105);
-  border-color: rgba(255, 255, 255, 0.22);
+  background: color-mix(in srgb, var(--ink-accent-soft) 80%, var(--ink-accent) 20%);
+  border-color: var(--ink-accent);
+}
+
+body.dark .shapes-recog-card:has(.shapes-recog-input:checked) .shapes-recog-hint {
+  background: rgba(59, 130, 246, 0.18);
+  border-color: var(--ink-accent-border);
 }
 
 .shapes-osnap-grid {
@@ -2019,7 +2040,8 @@ body.compact-mode.dark #secondaryToolbar {
     padding: 12px;
   }
 
-  body.quick-popover-open #undoRedoContainer {
+  body.quick-popover-open #undoRedoContainer,
+  body.quick-popover-open #zoomBadge {
     opacity: 0;
     pointer-events: none;
   }
@@ -2405,13 +2427,13 @@ body.dark .page-margin-toggle input[type="checkbox"]::after {
 }
 
 .page-margin-toggle input[type="checkbox"]:checked {
-  background-color: #18181b;
-  border-color: #18181b;
+  background-color: var(--ink-accent);
+  border-color: var(--ink-accent);
 }
 
 body.dark .page-margin-toggle input[type="checkbox"]:checked {
-  background-color: #f4f5f7;
-  border-color: #f4f5f7;
+  background-color: var(--ink-accent);
+  border-color: var(--ink-accent);
 }
 
 .page-margin-toggle input[type="checkbox"]:checked::after {
@@ -2420,7 +2442,7 @@ body.dark .page-margin-toggle input[type="checkbox"]:checked {
 }
 
 body.dark .page-margin-toggle input[type="checkbox"]:checked::after {
-  background-color: #18181b;
+  background-color: #ffffff;
 }
 
 /* ============================================================
