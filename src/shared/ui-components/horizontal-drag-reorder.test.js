@@ -178,4 +178,148 @@ describe('horizontal-drag-reorder', () => {
       globalThis.document = prevDoc;
     }
   });
+
+  it('locks horizontal scroll, touchmove, and contextmenu only while dragging', async () => {
+    const prevDoc = globalThis.document;
+    const docListeners = new Map();
+    const scrollListeners = new Set();
+    const bodyClasses = new Set();
+
+    const fakeDoc = {
+      body: {
+        classList: {
+          add: (c) => bodyClasses.add(c),
+          remove: (c) => bodyClasses.delete(c)
+        }
+      },
+      addEventListener: (type, fn) => {
+        if (!docListeners.has(type)) docListeners.set(type, new Set());
+        docListeners.get(type).add(fn);
+      },
+      removeEventListener: (type, fn) => {
+        docListeners.get(type)?.delete(fn);
+      },
+      dispatch(type, ev) {
+        for (const fn of [...(docListeners.get(type) || [])]) fn(ev);
+      }
+    };
+    globalThis.document = fakeDoc;
+
+    const scrollContainer = {
+      scrollLeft: 42,
+      addEventListener: (type, fn) => {
+        if (type === 'scroll') scrollListeners.add(fn);
+      },
+      removeEventListener: (type, fn) => {
+        if (type === 'scroll') scrollListeners.delete(fn);
+      },
+      triggerScroll(nextLeft) {
+        this.scrollLeft = nextLeft;
+        for (const fn of [...scrollListeners]) fn();
+      }
+    };
+
+    const btnClasses = new Set();
+    const btn = {
+      style: { display: '' },
+      classList: {
+        add: (...cs) => cs.forEach(c => btnClasses.add(c)),
+        remove: (...cs) => cs.forEach(c => btnClasses.delete(c)),
+        toggle: (c, force) => (force ? btnClasses.add(c) : btnClasses.delete(c))
+      },
+      closest: (sel) => (sel === '.btn' ? btn : null),
+      getBoundingClientRect: () => ({ left: 0, width: 40 }),
+      nextSibling: null
+    };
+
+    const cListeners = new Map();
+    const container = {
+      contains: (el) => el === btn,
+      querySelectorAll: () => [btn],
+      insertBefore: () => {},
+      getBoundingClientRect: () => ({ left: 0, top: 0, right: 200, bottom: 50 }),
+      classList: { toggle: () => {}, remove: () => {} },
+      addEventListener: (type, fn, opts) => cListeners.set(`${type}:${opts === true ? 'cap' : 'bub'}`, fn),
+      removeEventListener: (type, fn, opts) => {
+        const key = `${type}:${opts === true ? 'cap' : 'bub'}`;
+        if (cListeners.get(key) === fn) cListeners.delete(key);
+      }
+    };
+
+    const ctrl = createHorizontalLongPressReorder({
+      container,
+      scrollContainer,
+      itemSelector: '.btn',
+      bodyDragClass: 'lock-dragging',
+      longPressMs: 15,
+      moveCancelPx: 10
+    });
+
+    try {
+      cListeners.get('pointerdown:bub')({
+        target: btn,
+        pointerId: 10,
+        pointerType: 'touch',
+        clientX: 10,
+        clientY: 10
+      });
+
+      // Before long-press activates, touchmove MUST NOT be prevented so native scroll stays free
+      let preventedBefore = false;
+      cListeners.get('touchmove:bub')({
+        cancelable: true,
+        preventDefault: () => { preventedBefore = true; }
+      });
+      assert.equal(preventedBefore, false);
+
+      // Context menu IS blocked during pending long-press
+      let ctxPrevented = false;
+      cListeners.get('contextmenu:bub')({
+        cancelable: true,
+        preventDefault: () => { ctxPrevented = true; }
+      });
+      assert.equal(ctxPrevented, true);
+
+      // Wait for long-press to enter drag mode
+      await new Promise(r => setTimeout(r, 25));
+      assert.equal(bodyClasses.has('lock-dragging'), true);
+      assert.equal(scrollListeners.size, 1);
+
+      // During drag, touchmove MUST be prevented on both container and document
+      let preventedContainer = false;
+      let preventedDoc = false;
+      cListeners.get('touchmove:bub')({
+        cancelable: true,
+        preventDefault: () => { preventedContainer = true; }
+      });
+      fakeDoc.dispatch('touchmove', {
+        cancelable: true,
+        preventDefault: () => { preventedDoc = true; }
+      });
+      assert.equal(preventedContainer, true);
+      assert.equal(preventedDoc, true);
+
+      // Any attempted scroll snaps back to lockedScrollLeft (42)
+      scrollContainer.triggerScroll(95);
+      assert.equal(scrollContainer.scrollLeft, 42);
+
+      // Release unlocks scroll immediately
+      fakeDoc.dispatch('pointerup', { type: 'pointerup', pointerId: 10, clientX: 10, clientY: 10 });
+      assert.equal(bodyClasses.has('lock-dragging'), false);
+      assert.equal(scrollListeners.size, 0);
+
+      let preventedAfter = false;
+      cListeners.get('touchmove:bub')({
+        cancelable: true,
+        preventDefault: () => { preventedAfter = true; }
+      });
+      assert.equal(preventedAfter, false);
+
+      scrollContainer.triggerScroll(77);
+      assert.equal(scrollContainer.scrollLeft, 77);
+    } finally {
+      ctrl.destroy();
+      globalThis.document = prevDoc;
+    }
+  });
 });

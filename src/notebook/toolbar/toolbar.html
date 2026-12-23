@@ -34,87 +34,89 @@
     </div>
 
     <!-- CENTER: 5 voci principali + utility di lettura/puntatore -->
-    <div id="headerCenter" class="flex-1 flex justify-center items-center min-w-0 gap-1 sm:gap-1.5">
-      <div id="mainMenuBar" class="flex justify-center items-center min-w-0 gap-0.5 px-0.5 sm:px-1">
-        <button class="main-menu-btn" data-menu="writing" id="menuBtn-writing" title="Scrittura · Clicca per mostrare o nascondere la barra" aria-expanded="true">
-          <svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-               stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <path d="M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z"/>
-          </svg>
-          <span class="main-menu-label">Scrittura</span>
-        </button>
-        <button class="main-menu-btn" data-menu="text" id="menuBtn-text" title="Testo (T) · Clicca sulla voce attiva per mostrare o nascondere la barra" aria-expanded="false">
-          <svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-               stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <polyline points="4 7 4 4 20 4 20 7"/>
-            <line x1="9" x2="15" y1="20" y2="20"/>
-            <line x1="12" x2="12" y1="4" y2="20"/>
-          </svg>
-          <span class="main-menu-label">Testo</span>
-        </button>
-        <button class="main-menu-btn" data-menu="selection" id="menuBtn-selection" title="Selezione (L) · Clicca sulla voce attiva per mostrare o nascondere la barra" aria-expanded="false">
-          <svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-               stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <path d="M7 22a5 5 0 0 1-2-4"/>
-            <path d="M3.3 14A6.8 6.8 0 0 1 2 10c0-4.4 4.5-8 10-8s10 3.6 10 8-4.5 8-10 8a12 12 0 0 1-5-1"/>
-            <path d="M5 18a2 2 0 1 0 0-4 2 2 0 0 0 0 4z"/>
-          </svg>
-          <span class="main-menu-label">Selezione</span>
-        </button>
-        <button class="main-menu-btn" data-menu="shapes" id="menuBtn-shapes" title="Forme" aria-haspopup="dialog" aria-expanded="false">
-          <svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-               stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <path d="M8.3 10a.7.7 0 0 1-.626-1.079L11.4 3a.7.7 0 0 1 1.198-.043L16.3 8.9a.7.7 0 0 1-.572 1.1Z"/>
-            <rect x="3" y="14" width="7" height="7" rx="1"/>
-            <circle cx="17.5" cy="17.5" r="3.5"/>
-          </svg>
-          <span class="main-menu-label">Forme</span>
-        </button>
-        <button class="main-menu-btn" data-menu="page" id="menuBtn-page" title="Foglio" aria-haspopup="dialog" aria-expanded="false">
-          <svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-               stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/>
-            <path d="M14 2v4a2 2 0 0 0 2 2h4"/>
-            <path d="M10 9H8"/><path d="M16 13H8"/><path d="M16 17H8"/>
-          </svg>
-          <span class="main-menu-label">Foglio</span>
-        </button>
-      </div>
+    <div id="headerCenter" class="flex-1 flex justify-center items-center min-w-0">
+      <div class="header-center-scroll">
+        <div id="mainMenuBar" class="flex justify-center items-center min-w-0 gap-0.5 px-0.5 sm:px-1">
+          <button class="main-menu-btn" data-menu="writing" id="menuBtn-writing" title="Scrittura · Clicca per mostrare o nascondere la barra" aria-expanded="true">
+            <svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                 stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z"/>
+            </svg>
+            <span class="main-menu-label">Scrittura</span>
+          </button>
+          <button class="main-menu-btn" data-menu="text" id="menuBtn-text" title="Testo (T) · Clicca sulla voce attiva per mostrare o nascondere la barra" aria-expanded="false">
+            <svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                 stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <polyline points="4 7 4 4 20 4 20 7"/>
+              <line x1="9" x2="15" y1="20" y2="20"/>
+              <line x1="12" x2="12" y1="4" y2="20"/>
+            </svg>
+            <span class="main-menu-label">Testo</span>
+          </button>
+          <button class="main-menu-btn" data-menu="selection" id="menuBtn-selection" title="Selezione (L) · Clicca sulla voce attiva per mostrare o nascondere la barra" aria-expanded="false">
+            <svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                 stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M7 22a5 5 0 0 1-2-4"/>
+              <path d="M3.3 14A6.8 6.8 0 0 1 2 10c0-4.4 4.5-8 10-8s10 3.6 10 8-4.5 8-10 8a12 12 0 0 1-5-1"/>
+              <path d="M5 18a2 2 0 1 0 0-4 2 2 0 0 0 0 4z"/>
+            </svg>
+            <span class="main-menu-label">Selezione</span>
+          </button>
+          <button class="main-menu-btn" data-menu="shapes" id="menuBtn-shapes" title="Forme" aria-haspopup="dialog" aria-expanded="false">
+            <svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                 stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M8.3 10a.7.7 0 0 1-.626-1.079L11.4 3a.7.7 0 0 1 1.198-.043L16.3 8.9a.7.7 0 0 1-.572 1.1Z"/>
+              <rect x="3" y="14" width="7" height="7" rx="1"/>
+              <circle cx="17.5" cy="17.5" r="3.5"/>
+            </svg>
+            <span class="main-menu-label">Forme</span>
+          </button>
+          <button class="main-menu-btn" data-menu="page" id="menuBtn-page" title="Foglio" aria-haspopup="dialog" aria-expanded="false">
+            <svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                 stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/>
+              <path d="M14 2v4a2 2 0 0 0 2 2h4"/>
+              <path d="M10 9H8"/><path d="M16 13H8"/><path d="M16 17H8"/>
+            </svg>
+            <span class="main-menu-label">Foglio</span>
+          </button>
+        </div>
 
-      <div id="headerUtilityGroup" class="flex items-center gap-0.5 shrink-0" role="group" aria-label="Modalità lettura e laser">
-        <div class="header-utility-divider" aria-hidden="true"></div>
-        <button id="utilityBtn-hand" type="button"
-          class="utility-mode-btn utility-mode-btn--hand"
-          data-utility="hand"
-          title="Mano · Sola lettura e navigazione"
-          aria-label="Modalità mano"
-          aria-pressed="false">
-          <svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-               stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <path d="M18 11V6a2 2 0 0 0-2-2a2 2 0 0 0-2 2"/>
-            <path d="M14 10V4a2 2 0 0 0-2-2a2 2 0 0 0-2 2v2"/>
-            <path d="M10 10.5V6a2 2 0 0 0-2-2a2 2 0 0 0-2 2v8"/>
-            <path d="M18 8a2 2 0 1 1 4 0v6a8 8 0 0 1-8 8h-2c-2.8 0-4.5-.86-5.99-2.34l-3.6-3.6a2 2 0 0 1 2.83-2.82L7 15"/>
-          </svg>
-          <span class="utility-mode-label">Mano</span>
-        </button>
-        <button id="utilityBtn-laser" type="button"
-          class="utility-mode-btn utility-mode-btn--laser"
-          data-utility="laser"
-          title="Puntatore laser temporaneo"
-          aria-label="Puntatore laser"
-          aria-pressed="false">
-          <span class="laser-status-dot" aria-hidden="true"></span>
-          <svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-               stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <circle cx="12" cy="12" r="3"/>
-            <path d="M12 2v3"/><path d="M12 19v3"/>
-            <path d="m4.93 4.93 2.12 2.12"/><path d="m16.95 16.95 2.12 2.12"/>
-            <path d="M2 12h3"/><path d="M19 12h3"/>
-            <path d="m4.93 19.07 2.12-2.12"/><path d="m16.95 7.05 2.12-2.12"/>
-          </svg>
-          <span class="utility-mode-label">Laser</span>
-        </button>
+        <div id="headerUtilityGroup" class="flex items-center gap-0.5 shrink-0" role="group" aria-label="Modalità lettura e laser">
+          <div class="header-utility-divider" aria-hidden="true"></div>
+          <button id="utilityBtn-hand" type="button"
+            class="utility-mode-btn utility-mode-btn--hand"
+            data-utility="hand"
+            title="Mano · Sola lettura e navigazione"
+            aria-label="Modalità mano"
+            aria-pressed="false">
+            <svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                 stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M18 11V6a2 2 0 0 0-2-2a2 2 0 0 0-2 2"/>
+              <path d="M14 10V4a2 2 0 0 0-2-2a2 2 0 0 0-2 2v2"/>
+              <path d="M10 10.5V6a2 2 0 0 0-2-2a2 2 0 0 0-2 2v8"/>
+              <path d="M18 8a2 2 0 1 1 4 0v6a8 8 0 0 1-8 8h-2c-2.8 0-4.5-.86-5.99-2.34l-3.6-3.6a2 2 0 0 1 2.83-2.82L7 15"/>
+            </svg>
+            <span class="utility-mode-label">Mano</span>
+          </button>
+          <button id="utilityBtn-laser" type="button"
+            class="utility-mode-btn utility-mode-btn--laser"
+            data-utility="laser"
+            title="Puntatore laser temporaneo"
+            aria-label="Puntatore laser"
+            aria-pressed="false">
+            <span class="laser-status-dot" aria-hidden="true"></span>
+            <svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                 stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <circle cx="12" cy="12" r="3"/>
+              <path d="M12 2v3"/><path d="M12 19v3"/>
+              <path d="m4.93 4.93 2.12 2.12"/><path d="m16.95 16.95 2.12 2.12"/>
+              <path d="M2 12h3"/><path d="M19 12h3"/>
+              <path d="m4.93 19.07 2.12-2.12"/><path d="m16.95 7.05 2.12-2.12"/>
+            </svg>
+            <span class="utility-mode-label">Laser</span>
+          </button>
+        </div>
       </div>
     </div>
 
@@ -510,7 +512,7 @@
      POPOVER CONFIGURAZIONE STRUMENTO (#toolConfigPopover)
      Aperto cliccando sullo strumento già attivo in Riga 2.
      ============================================================ -->
-<div id="toolConfigPopover" class="ui-popover-surface fixed hidden z-[55]" role="dialog" aria-labelledby="toolConfigTitle">
+<div id="toolConfigPopover" class="ui-popover-surface custom-scrollbar fixed hidden z-[55]" role="dialog" aria-labelledby="toolConfigTitle">
   <div class="flex items-center justify-between gap-3 mb-2.5">
     <div class="flex items-center gap-1.5 min-w-0">
       <span id="toolConfigTitle" class="page-popover-title !mb-0 truncate">Penna</span>
@@ -697,7 +699,7 @@
      POPOVER FORME (#shapesPopover)
      Dropdown rapido dal menu "Forme" senza alterare la Riga 2.
      ============================================================ -->
-<div id="shapesPopover" class="ui-popover-surface fixed hidden z-[55]" role="dialog" aria-labelledby="shapesPopoverTitle">
+<div id="shapesPopover" class="ui-popover-surface custom-scrollbar fixed hidden z-[55]" role="dialog" aria-labelledby="shapesPopoverTitle">
   <div class="flex items-center justify-between gap-3 mb-2">
     <span id="shapesPopoverTitle" class="page-popover-title !mb-0">Forme &amp; Riconoscimento</span>
     <button id="closeShapesPopoverBtn" type="button"
@@ -806,7 +808,7 @@
 </div>
 
 <!-- POPOVER FOGLIO (one-shot, ancorato al tasto Foglio) -->
-<div id="pagePopover" class="ui-popover-surface fixed hidden z-[55]" role="dialog" aria-labelledby="pagePopoverTitle">
+<div id="pagePopover" class="ui-popover-surface custom-scrollbar fixed hidden z-[55]" role="dialog" aria-labelledby="pagePopoverTitle">
   <div class="flex items-center justify-between gap-3 mb-2">
     <span id="pagePopoverTitle" class="page-popover-title !mb-0">Foglio</span>
     <button id="closePagePopoverBtn" type="button"
@@ -898,7 +900,7 @@
     </div>
   </div>
 
-  <div class="page-popover-section" style="margin-top: 10px;">
+  <div class="page-popover-section">
     <span class="page-popover-label">Colori</span>
     <div class="page-colors-row">
       <label class="page-color-field" title="Colore del foglio">
@@ -920,7 +922,7 @@
     </button>
   </div>
 
-  <div class="page-popover-section" style="margin-top: 10px;">
+  <div class="page-popover-section">
     <span class="page-popover-label">Spaziatura</span>
     <div class="page-segmented-control page-segmented-control--3" role="group" aria-label="Spaziatura template">
       <button type="button" class="page-seg-btn page-spacing-btn" data-spacing="tight">Stretta</button>
@@ -929,7 +931,7 @@
     </div>
   </div>
 
-  <div class="page-popover-section" style="margin-top: 10px;">
+  <div class="page-popover-section">
     <span class="page-popover-label">Orientamento</span>
     <div class="page-segmented-control page-segmented-control--2" role="group" aria-label="Orientamento pagina">
       <button type="button" class="page-seg-btn page-orientation-btn active" data-orientation="portrait">
@@ -947,14 +949,14 @@
     </div>
   </div>
 
-  <div class="page-popover-section" style="margin-top: 10px;">
+  <div class="page-popover-section page-popover-section--compact">
     <label class="page-margin-toggle" for="pageShowMarginsInput" title="Mostra o nascondi i margini interni del foglio">
       <span>Mostra margini</span>
       <input type="checkbox" id="pageShowMarginsInput" checked>
     </label>
   </div>
 
-  <div class="page-popover-section page-actions-section" style="margin-top: 10px;">
+  <div class="page-popover-section page-actions-section">
     <span class="page-popover-label">Azioni pagina</span>
     <div class="page-actions-grid">
       <button type="button" id="pageActionInsertBeforeBtn" class="page-action-btn" title="Inserisci pagina prima della corrente">

@@ -312,6 +312,7 @@ export function mountToolbar() {
     )
   });
   _setupDockButtons();
+  _setupSecondaryToolbarScrollCues();
   _setupUtilityModeButtons();
   _setupHoverPreview();
   _setupMainMenuDrag();
@@ -320,6 +321,7 @@ export function mountToolbar() {
   applyMainMenuOrderToUI();
   applyWritingToolsOrderToUI();
   _syncToolColorDots();
+  _refreshSecondaryScrollCues();
   _dockAutoHide.setEnabled(!!getSettings().autoHideDock && !_shouldDefaultCollapseAutoHide());
   if (_shouldDefaultCollapseAutoHide()) {
     _secondaryCollapsed = true;
@@ -473,6 +475,7 @@ export function applyMainMenuOrderToUI() {
     btn.style.display = shouldShow ? '' : 'none';
     mainBar.appendChild(btn);
   });
+  _refreshSecondaryScrollCues();
 }
 
 export function applyWritingToolsOrderToUI() {
@@ -501,6 +504,7 @@ function _setupMainMenuDrag() {
 
   createHorizontalLongPressReorder({
     container: mainBar,
+    scrollContainer: mainBar.closest('.header-center-scroll'),
     itemSelector: '.main-menu-btn',
     bodyDragClass: 'menu-dragging',
     longPressMs: DRAG_LONG_PRESS_MS,
@@ -533,6 +537,7 @@ function _setupWritingToolsDrag() {
 
   createHorizontalLongPressReorder({
     container: group,
+    scrollContainer: group.closest('.secondary-toolbar-scroll'),
     itemSelector: '.dock-tool-btn',
     bodyDragClass: 'tool-dragging',
     longPressMs: DRAG_LONG_PRESS_MS,
@@ -1252,10 +1257,104 @@ function _applyMenuToDOM() {
     el.classList.toggle('hidden', name !== displayMenu);
   }
   document.body.classList.toggle('secondary-toolbar-collapsed', _secondaryCollapsed);
+  _refreshSecondaryScrollCues();
   emit('toolbar:menu-changed', {
     menu: displayMenu,
     collapsed: !_previewMainMenu && (_secondaryCollapsed || _dockAutoHide.isHidden())
   });
+}
+
+const _secondaryScrollUpdaters = [];
+let _secondaryScrollResizeObserver = null;
+
+function _refreshSecondaryScrollCues() {
+  if (_secondaryScrollUpdaters.length === 0) return;
+  const run = () => {
+    for (const fn of _secondaryScrollUpdaters) fn();
+  };
+  run();
+  if (typeof requestAnimationFrame === 'function') {
+    requestAnimationFrame(run);
+  }
+}
+
+function _setupSecondaryToolbarScrollCues() {
+  if (_secondaryScrollUpdaters.length > 0) return;
+
+  const header = document.getElementById('mainHeader');
+  const headerCenter = document.getElementById('headerCenter');
+  const sec = document.getElementById('secondaryToolbar');
+
+  const targets = [];
+  if (headerCenter) {
+    headerCenter.querySelectorAll('.header-center-scroll').forEach((el) => {
+      targets.push({ el, variant: 'header', label: 'menu' });
+    });
+  }
+  if (sec) {
+    sec.querySelectorAll('.secondary-toolbar-scroll').forEach((el) => {
+      targets.push({ el, variant: 'secondary', label: 'strumenti' });
+    });
+  }
+  if (!targets.length) return;
+
+  const makeChevronBtn = (dir, label) => {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = `secondary-scroll-cue secondary-scroll-cue--${dir}`;
+    btn.setAttribute('aria-label', dir === 'prev' ? `Scorri ${label} a sinistra` : `Scorri ${label} a destra`);
+    btn.innerHTML = dir === 'prev'
+      ? '<svg class="w-3.5 h-3.5 pointer-events-none" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 18-6-6 6-6"/></svg>'
+      : '<svg class="w-3.5 h-3.5 pointer-events-none" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg>';
+    return btn;
+  };
+
+  if (typeof ResizeObserver !== 'undefined') {
+    _secondaryScrollResizeObserver = new ResizeObserver(() => _refreshSecondaryScrollCues());
+    if (header) _secondaryScrollResizeObserver.observe(header);
+    if (headerCenter) _secondaryScrollResizeObserver.observe(headerCenter);
+    if (sec) _secondaryScrollResizeObserver.observe(sec);
+  }
+
+  targets.forEach(({ el: scrollEl, variant, label }) => {
+    if (scrollEl.parentElement?.classList.contains('secondary-scroll-shell')) return;
+    const shell = document.createElement('div');
+    shell.className = variant === 'header'
+      ? 'secondary-scroll-shell secondary-scroll-shell--header'
+      : 'secondary-scroll-shell';
+    scrollEl.parentNode.insertBefore(shell, scrollEl);
+    const prevBtn = makeChevronBtn('prev', label);
+    const nextBtn = makeChevronBtn('next', label);
+    shell.appendChild(prevBtn);
+    shell.appendChild(scrollEl);
+    shell.appendChild(nextBtn);
+
+    const update = () => {
+      const overflow = scrollEl.scrollWidth - scrollEl.clientWidth;
+      const hasLeft = overflow > 2 && scrollEl.scrollLeft > 2;
+      const hasRight = overflow > 2 && scrollEl.scrollLeft < overflow - 2;
+      shell.classList.toggle('has-overflow-left', hasLeft);
+      shell.classList.toggle('has-overflow-right', hasRight);
+    };
+
+    prevBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      scrollEl.scrollBy({ left: -140, behavior: 'smooth' });
+    });
+    nextBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      scrollEl.scrollBy({ left: 140, behavior: 'smooth' });
+    });
+
+    scrollEl.addEventListener('scroll', update, { passive: true });
+    _secondaryScrollUpdaters.push(update);
+    if (_secondaryScrollResizeObserver) {
+      _secondaryScrollResizeObserver.observe(scrollEl);
+    }
+  });
+
+  window.addEventListener('resize', _refreshSecondaryScrollCues, { passive: true });
+  _refreshSecondaryScrollCues();
 }
 
 // ============================================================
@@ -2038,27 +2137,31 @@ function _positionAnchoredPopover(popover, trigger, fallbackWidth, fallbackHeigh
     }
   }
   const vpRect = getVisualViewportRect();
+  const isNarrow = vpRect.width <= 640;
   const gap = 8;
-  const margin = 8;
-  if (belowSecondary) {
-    const availHeight = Math.max(160, Math.floor((vpRect.top + vpRect.height) - (anchorRect.bottom + gap) - margin));
-    popover.style.maxHeight = `${availHeight}px`;
-    popover.style.overflowY = 'auto';
-  }
+  const margin = isNarrow ? 12 : 8;
+  const availHeight = Math.max(120, Math.floor((vpRect.top + vpRect.height) - (anchorRect.bottom + gap) - margin));
+  popover.style.maxHeight = `${availHeight}px`;
+  popover.style.overflowY = 'auto';
+  const menuWidth = popover.offsetWidth || fallbackWidth;
   const naturalHeight = popover.offsetHeight || fallbackHeight;
+  const clampedHeight = Math.min(naturalHeight, availHeight);
   const pos = computeFloatingMenuPosition({
     triggerRect: anchorRect,
-    menuWidth: popover.offsetWidth || fallbackWidth,
-    menuHeight: belowSecondary
-      ? Math.min(naturalHeight, parseInt(popover.style.maxHeight, 10) || naturalHeight)
-      : naturalHeight,
+    menuWidth,
+    menuHeight: clampedHeight,
     viewportRect: vpRect,
     align: 'center',
     gap,
     margin
   });
-  popover.style.left = `${pos.left}px`;
-  popover.style.top = `${belowSecondary ? Math.max(anchorRect.bottom + gap, pos.top) : pos.top}px`;
+  let left = pos.left;
+  if (belowSecondary && isNarrow) {
+    const centeredLeft = Math.round(vpRect.left + (vpRect.width - menuWidth) / 2);
+    left = Math.max(vpRect.left + margin, Math.min(centeredLeft, vpRect.left + vpRect.width - menuWidth - margin));
+  }
+  popover.style.left = `${left}px`;
+  popover.style.top = `${Math.max(anchorRect.bottom + gap, pos.top)}px`;
 }
 
 function _setupToolConfigPopover() {

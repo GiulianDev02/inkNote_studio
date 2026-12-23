@@ -68,8 +68,11 @@
   --ink-accent-soft: #EFF6FF;
   --ink-accent-border: #BFDBFE;
 
-  --ink-elevation-float: 0 4px 16px -4px rgba(0, 0, 0, 0.07), 0 1px 3px rgba(0, 0, 0, 0.04);
+  --ink-elevation-float: 0 4px 16px -4px rgba(0, 0, 0, 0.08), 0 1px 3px rgba(0, 0, 0, 0.04);
   --ink-elevation-paper: 0 1px 3px rgba(0, 0, 0, 0.05), 0 8px 20px -12px rgba(0, 0, 0, 0.07);
+  --ink-surface-float: color-mix(in srgb, var(--ink-bg-surface) 94%, transparent);
+  --ink-border-float: var(--ink-border);
+  --ink-blur-float: blur(14px);
 
   --ink-select-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%2352525B' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
 }
@@ -95,8 +98,10 @@ body.dark {
   --ink-accent-soft: rgba(59, 130, 246, 0.20);
   --ink-accent-border: rgba(115, 179, 255, 0.44);
 
-  --ink-elevation-float: 0 10px 26px -6px rgba(0, 0, 0, 0.46), 0 0 0 1px rgba(255, 255, 255, 0.04);
+  --ink-elevation-float: 0 16px 36px -8px rgba(0, 0, 0, 0.56), inset 0 1px 0 rgba(255, 255, 255, 0.06);
   --ink-elevation-paper: 0 4px 12px rgba(0, 0, 0, 0.30), 0 16px 32px -12px rgba(0, 0, 0, 0.46);
+  --ink-surface-float: color-mix(in srgb, var(--ink-bg-elevated) 94%, transparent);
+  --ink-border-float: rgba(255, 255, 255, 0.12);
 
   --ink-select-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%23C4C9D4' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
 }
@@ -570,9 +575,17 @@ kbd,
 
 #viewport *,
 #undoRedoContainer,
-#undoRedoContainer *,
+#undoRedoContainer * {
+  touch-action: none;
+}
+
 #mainMenuBar,
 #mainMenuBar * {
+  touch-action: pan-x;
+}
+
+body.menu-dragging #mainMenuBar,
+body.menu-dragging #mainMenuBar * {
   touch-action: none;
 }
 
@@ -581,11 +594,14 @@ header,
 #secondaryToolbar,
 .ui-dock,
 ink-tool-dock,
-.context-dock,
+.context-dock {
+  touch-action: manipulation;
+}
+
 #pagePopover,
 #shapesPopover,
 #toolConfigPopover {
-  touch-action: manipulation;
+  touch-action: pan-y;
 }
 
 .viewport-compositor-canvas {
@@ -961,20 +977,20 @@ body[data-undo-redo-size="large"] {
   gap: 2px;
   padding: var(--undo-redo-pad, 4px);
   border-radius: var(--undo-redo-radius, 12px);
-  background: color-mix(in srgb, var(--ink-bg-surface) 95%, transparent);
+  background: var(--ink-surface-float);
   color: var(--ink-text-primary);
-  border: 1px solid var(--ink-border);
+  border: 1px solid var(--ink-border-float);
   box-shadow: var(--ink-elevation-float);
-  -webkit-backdrop-filter: blur(12px);
-  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: var(--ink-blur-float);
+  backdrop-filter: var(--ink-blur-float);
   cursor: grab;
   transition: border-color 0.15s ease, transform 0.12s ease, background-color 0.15s ease;
 }
 
 body.dark .hud-undo-redo {
-  background: color-mix(in srgb, var(--ink-bg-elevated) 95%, transparent);
+  background: var(--ink-surface-float);
   color: var(--ink-text-primary);
-  border-color: var(--ink-border-strong);
+  border-color: var(--ink-border-float);
   box-shadow: var(--ink-elevation-float);
 }
 
@@ -1061,19 +1077,19 @@ body.dark #undoRedoContainer.undo-redo-dragging {
   gap: 2px;
   padding: 4px;
   border-radius: 12px;
-  background: color-mix(in srgb, var(--ink-bg-surface) 95%, transparent);
+  background: var(--ink-surface-float);
   color: var(--ink-text-secondary);
-  border: 1px solid var(--ink-border);
+  border: 1px solid var(--ink-border-float);
   box-shadow: var(--ink-elevation-float);
-  -webkit-backdrop-filter: blur(12px);
-  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: var(--ink-blur-float);
+  backdrop-filter: var(--ink-blur-float);
   touch-action: manipulation;
 }
 
 body.dark .hud-zoom-bar {
-  background: color-mix(in srgb, var(--ink-bg-elevated) 95%, transparent);
+  background: var(--ink-surface-float);
   color: var(--ink-text-secondary);
-  border-color: var(--ink-border-strong);
+  border-color: var(--ink-border-float);
   box-shadow: var(--ink-elevation-float);
 }
 

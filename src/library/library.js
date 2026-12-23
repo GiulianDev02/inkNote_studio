@@ -623,8 +623,8 @@ function _renderEmptyActions(actions) {
     const btn = document.createElement('button');
     btn.type = 'button';
     btn.className = act.primary
-      ? 'lib-bar-btn lib-bar-btn--primary !h-9 !px-3.5 text-xs gap-1.5'
-      : 'lib-bar-btn lib-bar-btn--secondary !h-9 !px-3.5 text-xs gap-1.5';
+      ? 'lib-empty-btn lib-empty-btn--primary'
+      : 'lib-empty-btn lib-empty-btn--secondary';
     btn.innerHTML = act.iconSvg ? `${act.iconSvg}<span></span>` : '<span></span>';
     btn.querySelector('span').textContent = act.label;
     btn.addEventListener('click', act.onClick);

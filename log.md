@@ -1,5 +1,24 @@
 # InkNote Studio — Changelog
 
+## v0.8.55 — 2026-12-23
+- **Stessa altezza e proporzioni tra le due barre**: la barra superiore e il dock a scomparsa hanno ora esattamente la stessa altezza, lo stesso spessore e lo stesso raggio degli angoli su smartphone, tablet e desktop, sia in vista normale sia a schermo intero.
+- **Ridimensionamento sincronizzato di entrambe le righe**: cambiando la dimensione del dock (piccolo, medio o grande), si ridimensionano in modo armonioso le icone, i pulsanti e l'altezza di entrambe le barre, mantenendo sempre invariata la distanza tra loro.
+
+## v0.8.54 — 2026-12-23
+- **Menu degli strumenti scorrevole su smartphone**: quando apri le impostazioni di un singolo strumento (come Penna, Matita, Stilografica o Evidenziatore) ed espandi **Filtri avanzati**, il pannello si adatta ora allo spazio disponibile sullo schermo e permette di scorrere comodamente fino in fondo con il dito, sia in verticale sia in orizzontale (allineando allo stesso comportamento anche *Forme* e *Foglio*).
+
+## v0.8.53 — 2026-12-23
+- **Riordino icone senza conflitti con lo scorrimento**: quando tieni premuto una voce del menu principale o uno strumento di scrittura per riordinarli, lo scorrimento orizzontale della barra si blocca automaticamente finché tieni premuto e il menu contestuale di sistema viene soppresso, così puoi spostare gli elementi con precisione. Al rilascio lo scorrimento torna subito fluido.
+
+## v0.8.52 — 2026-12-22
+- **Prima riga della barra superiore scorrevole su smartphone**: anche i menu principali e i pulsanti Mano e Laser scorrono ora in modo fluido con il dito, sia in vista normale sia a schermo intero, senza mai essere tagliati ai bordi e con le stesse sfumature e freccette laterali della seconda riga quando ci sono voci nascoste.
+- **Stile unificato tra barre, dock e menu**: uniformati trasparenza, sfocatura, bordi, raggi degli angoli, divisori e altezze dei pulsanti tra barra superiore normale, barra flottante a schermo intero, seconda riga degli strumenti, barre contestuali di selezione, linguetta delle pagine e menu rapidi (in tema chiaro e scuro).
+
+## v0.8.51 — 2026-12-22
+- **Barra degli strumenti su smartphone più fluida e leggibile**: lo scorrimento orizzontale funziona ora anche trascinando sopra le icone degli strumenti, con sfumature sui bordi e piccole frecce che indicano quando ci sono altri comandi nascosti a sinistra o a destra.
+- **Superfici, bordi e menu più coerenti e curati**: uniformati trasparenza, sfocatura, bordi e spaziature tra barra degli strumenti, menu a comparsa (Forme e Foglio) e controlli mobili di annullamento e zoom. Su smartphone i menu si centrano meglio senza sovrapporsi alla linguetta laterale delle pagine, con selettori colore del foglio più compatti e riquadri più puliti.
+- **Libreria e barra superiore più ordinate**: risolto il problema dei pulsanti sovrapposti nella schermata vuota su smartphone, uniformate le maiuscole, migliorata la tipografia del contatore dei quaderni e ripulita l'icona del puntatore laser nella barra superiore.
+
 ## v0.8.50 — 2026-12-22
 - **Nuova curva «B-spline cubica (Stile PencilKit)»**: aggiunta nelle Impostazioni («Interpolazione curve») una nuova modalità di disegno ispirata ad Apple Note/PencilKit, che rende i tratti ancora più fluidi e smorza i micro-tremolii (utile soprattutto su iPad con pellicole opache). Viene salvata solo sui nuovi tratti senza alterare quelli già esistenti.
 

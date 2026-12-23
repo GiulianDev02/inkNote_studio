@@ -30,19 +30,19 @@
             <!-- Lato destro: unico slot con transizione scorrevole tra azioni normali e selezione -->
             <div id="libraryActionsSlot">
                 <div class="lib-actions-layer is-normal">
-                    <button id="newNotebookBtn" type="button" class="lib-bar-btn lib-bar-btn--primary" title="Nuovo Quaderno" aria-label="Nuovo Quaderno">
+                    <button id="newNotebookBtn" type="button" class="lib-bar-btn lib-bar-btn--primary" title="Nuovo quaderno" aria-label="Nuovo quaderno">
                         <svg class="w-3.5 h-3.5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                             <path d="M5 12h14"/><path d="M12 5v14"/>
                         </svg>
-                        <span class="hidden sm:inline">Nuovo Quaderno</span>
+                        <span class="hidden sm:inline">Nuovo quaderno</span>
                     </button>
-                    <button id="newFolderBtn" type="button" class="hidden sm:inline-flex lib-bar-btn lib-bar-btn--secondary" title="Nuova Raccolta" aria-label="Nuova Raccolta">
+                    <button id="newFolderBtn" type="button" class="hidden sm:inline-flex lib-bar-btn lib-bar-btn--secondary" title="Nuova raccolta" aria-label="Nuova raccolta">
                         <svg class="w-4 h-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                             <path d="M5 7V5a2 2 0 0 1 2-2h4l2 2h4a2 2 0 0 1 2 2v1"/>
                             <rect width="18" height="14" x="3" y="7" rx="2.5"/>
                             <path d="M12 11v6"/><path d="M9 14h6"/>
                         </svg>
-                        <span class="hidden lg:inline">Nuova Raccolta</span>
+                        <span class="hidden lg:inline">Nuova raccolta</span>
                     </button>
                     <button id="librarySelectBtn" type="button" class="hidden sm:inline-flex lib-bar-btn lib-bar-btn--secondary" title="Seleziona quaderni o raccolte" aria-label="Seleziona quaderni o raccolte">
                         <svg class="w-4 h-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -163,7 +163,7 @@
                 <rect width="18" height="14" x="3" y="7" rx="2.5"/>
                 <path d="M12 11v6"/><path d="M9 14h6"/>
             </svg>
-            <span>Nuova Raccolta</span>
+            <span>Nuova raccolta</span>
         </button>
         <button type="button" data-lib-menu-action="select" class="ui-menu-item flex items-center gap-2.5">
             <svg class="w-4 h-4 text-slate-500 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -203,7 +203,7 @@
         <div class="flex items-center justify-between gap-2 min-w-0">
             <div class="flex items-center gap-2 min-w-0 flex-1">
                 <nav id="libraryBreadcrumbs" aria-label="Percorso raccolte" class="flex items-center flex-nowrap sm:flex-wrap gap-1 text-xs font-semibold text-[var(--ink-text-secondary)] min-w-0 overflow-x-auto no-scrollbar"></nav>
-                <span id="libraryItemsSummary" class="shrink-0 font-mono text-[10.5px] sm:text-[11px] font-medium text-[var(--ink-text-muted)] tabular-nums whitespace-nowrap"></span>
+                <span id="libraryItemsSummary" class="shrink-0 text-[11px] sm:text-[11.5px] font-medium text-[var(--ink-text-muted)] tabular-nums whitespace-nowrap"></span>
             </div>
 
             <!-- Controlli compatti mobile (<640px): 1 riga con Cerca, Preferiti, Ordina e Vista -->
@@ -321,7 +321,7 @@
           <div id="emptyLibraryIcon" class="mb-4 flex items-center justify-center" aria-hidden="true"></div>
           <p id="emptyLibraryTitle" class="font-semibold text-[15px] tracking-tight text-[var(--ink-text-primary)]">Nessun quaderno presente</p>
           <p id="emptyLibrarySubtitle" class="text-[12.5px] leading-relaxed text-[var(--ink-text-secondary)] mt-1.5">Crea il tuo primo quaderno per iniziare a scrivere a mano o organizzare gli appunti.</p>
-          <div id="emptyLibraryActions" class="mt-5 flex flex-wrap items-center justify-center gap-2"></div>
+          <div id="emptyLibraryActions" class="mt-5 flex flex-wrap items-center justify-center gap-2.5"></div>
         </div>
     </div>
     </div>
@@ -354,18 +354,18 @@
         <div class="bg-[var(--ink-bg-surface)] rounded-[14px] max-w-md w-full shadow-lg border border-[var(--ink-border)] overflow-hidden flex flex-col" style="max-height: 90vh;">
 
             <div class="settings-modal-header px-6 pt-5 pb-3 border-b border-[var(--ink-border)] shrink-0">
-                <h3 id="newNotebookModalTitle" class="text-base font-bold text-[var(--ink-text-primary)] tracking-tight">Crea Nuovo Quaderno</h3>
+                <h3 id="newNotebookModalTitle" class="text-base font-bold text-[var(--ink-text-primary)] tracking-tight">Crea nuovo quaderno</h3>
             </div>
 
             <form id="newNotebookForm" class="flex flex-col flex-1 min-h-0" novalidate>
                 <div class="px-6 py-4 overflow-y-auto flex-1 custom-scrollbar" style="touch-action: pan-y; -webkit-overflow-scrolling: touch; overscroll-behavior: contain;">
                     <div class="space-y-4 text-xs">
                         <div>
-                            <label for="modalNbTitle" class="block font-semibold text-[var(--ink-text-secondary)] mb-1.5">Titolo del Quaderno</label>
-                            <input type="text" id="modalNbTitle" value="Nuovo Quaderno" enterkeyhint="go" class="w-full bg-[var(--ink-bg-subtle)] border border-[var(--ink-border)] rounded-[9px] px-3 py-2 outline-none focus:border-[var(--ink-accent)] focus:ring-2 focus:ring-[var(--ink-accent-soft)] font-medium text-[var(--ink-text-primary)] transition">
+                            <label for="modalNbTitle" class="block font-semibold text-[var(--ink-text-secondary)] mb-1.5">Titolo del quaderno</label>
+                            <input type="text" id="modalNbTitle" value="Nuovo quaderno" enterkeyhint="go" class="w-full bg-[var(--ink-bg-subtle)] border border-[var(--ink-border)] rounded-[9px] px-3 py-2 outline-none focus:border-[var(--ink-accent)] focus:ring-2 focus:ring-[var(--ink-accent-soft)] font-medium text-[var(--ink-text-primary)] transition">
                         </div>
                         <div>
-                            <span class="block font-semibold text-[var(--ink-text-secondary)] mb-1.5">Colore Copertina</span>
+                            <span class="block font-semibold text-[var(--ink-text-secondary)] mb-1.5">Colore copertina</span>
                             <div class="flex items-center flex-wrap gap-2.5 pt-1 pb-1" id="coverColorOptions">
                                 <button type="button" class="w-7 h-7 rounded-full cursor-pointer transition ring-2 ring-indigo-600 dark:ring-indigo-400 ring-offset-2 dark:ring-offset-[#282B32]" style="background-color: #2563eb;" data-color="#2563eb" title="Cobalto" aria-label="Cobalto"></button>
                                 <button type="button" class="w-7 h-7 rounded-full cursor-pointer transition" style="background-color: #4f46e5;" data-color="#4f46e5" title="Indaco" aria-label="Indaco"></button>
@@ -378,12 +378,12 @@
                             </div>
                         </div>
                         <div>
-                            <label for="modalNbPattern" class="block font-semibold text-[var(--ink-text-secondary)] mb-1.5">Pattern Fogli Iniziale</label>
+                            <label for="modalNbPattern" class="block font-semibold text-[var(--ink-text-secondary)] mb-1.5">Pattern fogli iniziale</label>
                             <select id="modalNbPattern" class="ink-select w-full bg-[var(--ink-bg-subtle)] border border-[var(--ink-border)] rounded-[9px] px-3 py-2 font-medium text-[var(--ink-text-primary)]">
-                                <option value="ruled">A Righe</option>
-                                <option value="grid">A Quadretti</option>
-                                <option value="dots">Puntinato (Dot Grid)</option>
-                                <option value="blank">Bianco Pulito</option>
+                                <option value="ruled">A righe</option>
+                                <option value="grid">A quadretti</option>
+                                <option value="dots">Puntinato</option>
+                                <option value="blank">Bianco pulito</option>
                             </select>
                         </div>
                         <div>
@@ -397,7 +397,7 @@
 
                 <div class="settings-modal-footer flex items-center justify-end gap-2 px-6 py-3.5 border-t border-[var(--ink-border)] shrink-0">
                     <button id="cancelNewNbBtn" type="button" class="px-3.5 py-2 rounded-[9px] text-[var(--ink-text-secondary)] hover:text-[var(--ink-text-primary)] hover:bg-[var(--ink-bg-subtle)] font-semibold text-xs cursor-pointer transition">Annulla</button>
-                    <button id="confirmCreateNbBtn" type="submit" class="px-4 py-2 bg-[var(--ink-accent)] hover:bg-[var(--ink-accent-hover)] text-white font-semibold text-xs rounded-[9px] cursor-pointer transition">Crea Quaderno</button>
+                    <button id="confirmCreateNbBtn" type="submit" class="px-4 py-2 bg-[var(--ink-accent)] hover:bg-[var(--ink-accent-hover)] text-white font-semibold text-xs rounded-[9px] cursor-pointer transition">Crea quaderno</button>
                 </div>
             </form>
         </div>

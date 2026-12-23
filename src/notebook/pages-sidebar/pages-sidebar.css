@@ -20,12 +20,12 @@
   align-items: center;
   justify-content: center;
   cursor: pointer;
-  background: color-mix(in srgb, var(--ink-bg-surface) 95%, transparent);
+  background: var(--ink-surface-float);
   color: var(--ink-text-secondary);
-  border: 1px solid var(--ink-border);
+  border: 1px solid var(--ink-border-float);
   box-shadow: var(--ink-elevation-float);
-  -webkit-backdrop-filter: blur(12px);
-  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: var(--ink-blur-float);
+  backdrop-filter: var(--ink-blur-float);
   padding: 0;
   touch-action: none;
   transition: left 0.18s ease, right 0.18s ease,
@@ -48,9 +48,9 @@
 }
 
 body.dark .pages-sidebar-tab {
-  background: var(--ink-bg-elevated);
+  background: var(--ink-surface-float);
   color: var(--ink-text-secondary);
-  border-color: var(--ink-border-strong);
+  border-color: var(--ink-border-float);
   box-shadow: var(--ink-elevation-float);
 }
 
@@ -372,6 +372,10 @@ body.hcg-sortable-dragging {
   :root { --pages-sidebar-width: 148px; }
   .pages-sidebar-tab { width: 24px; height: 74px; }
   .pages-sidebar-icon-btn { width: 28px; height: 28px; }
+  body.quick-popover-open .pages-sidebar-tab {
+    opacity: 0;
+    pointer-events: none;
+  }
 }
 
 /* Print */

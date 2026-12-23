@@ -6,6 +6,8 @@
  *
  * Gestisce:
  *  - Long-press configurabile (cancellato se ci si sposta oltre `moveCancelPx`)
+ *  - Blocco temporaneo dello scrolling orizzontale (touchmove non-passivo +
+ *    blocco scrollLeft + soppressione contextmenu) per tutta la durata del drag
  *  - Soppressione automatica del `click` al rilascio dopo un drag riuscito
  *  - Riordino live degli elementi fratelli visibili lungo l'asse X
  *  - Eventuale zona "drop fuori" verso il basso (es. per nascondere voci mainbar)
@@ -33,16 +35,37 @@ export function findHorizontalInsertBefore(clientX, siblingRects) {
 }
 
 /**
+ * Individua il contenitore scorrevole orizzontale più vicino all'elemento.
+ *
+ * @param {HTMLElement} startEl
+ * @returns {HTMLElement|null}
+ */
+function findHorizontalScrollContainer(startEl) {
+  let node = startEl;
+  while (node && node !== document.body && node !== document.documentElement) {
+    if (typeof getComputedStyle === 'function') {
+      try {
+        const ox = getComputedStyle(node).overflowX;
+        if (ox === 'auto' || ox === 'scroll') return node;
+      } catch {}
+    }
+    node = node.parentElement;
+  }
+  return null;
+}
+
+/**
  * Collega il riordino drag & drop orizzontale con long-press a un contenitore.
  *
  * @param {object} options
  * @param {HTMLElement} options.container
+ * @param {HTMLElement|null} [options.scrollContainer=null]
  * @param {string} options.itemSelector
  * @param {string} options.bodyDragClass
  * @param {number} [options.longPressMs=450]
  * @param {number} [options.moveCancelPx=10]
  * @param {number|null} [options.dropOutsideThresholdPx=null]
- * @param {boolean} [options.capturePointer=true]
+ * @param {boolean} [options.capturePointer=false]
  * @param {(el: HTMLElement) => boolean} [options.canDragItem]
  * @param {(el: HTMLElement) => boolean} [options.isItemVisible]
  * @param {(el: HTMLElement) => void} [options.onDragStart]
@@ -52,6 +75,7 @@ export function findHorizontalInsertBefore(clientX, siblingRects) {
  */
 export function createHorizontalLongPressReorder({
   container,
+  scrollContainer = null,
   itemSelector,
   bodyDragClass,
   longPressMs = DEFAULT_LONG_PRESS_MS,
@@ -71,12 +95,15 @@ export function createHorizontalLongPressReorder({
   const drag = {
     btn: null,
     pointerId: null,
+    pointerType: null,
     startX: 0,
     startY: 0,
     pressTimer: null,
     isDragging: false,
     skipNextClick: false,
-    outside: false
+    outside: false,
+    scrollEl: null,
+    lockedScrollLeft: 0
   };
 
   function cancelPress() {
@@ -86,21 +113,63 @@ export function createHorizontalLongPressReorder({
     }
   }
 
+  function onLockedScroll() {
+    if (!drag.isDragging || !drag.scrollEl) return;
+    if (drag.scrollEl.scrollLeft !== drag.lockedScrollLeft) {
+      drag.scrollEl.scrollLeft = drag.lockedScrollLeft;
+    }
+  }
+
+  function lockScroll() {
+    const el = scrollContainer || findHorizontalScrollContainer(container);
+    if (!el) return;
+    drag.scrollEl = el;
+    drag.lockedScrollLeft = el.scrollLeft || 0;
+    el.addEventListener('scroll', onLockedScroll, { passive: true });
+  }
+
+  function unlockScroll() {
+    if (drag.scrollEl) {
+      drag.scrollEl.removeEventListener('scroll', onLockedScroll);
+      drag.scrollEl = null;
+    }
+    drag.lockedScrollLeft = 0;
+  }
+
+  function onTouchMove(e) {
+    if (!drag.isDragging) return;
+    if (e.cancelable !== false && typeof e.preventDefault === 'function') {
+      e.preventDefault();
+    }
+  }
+
+  function onContextMenu(e) {
+    if (!drag.isDragging && drag.pressTimer === null) return;
+    if (e.cancelable !== false && typeof e.preventDefault === 'function') {
+      e.preventDefault();
+    }
+  }
+
   function detachDocListeners() {
     document.removeEventListener('pointermove', onPointerMove);
     document.removeEventListener('pointerup', onPointerUp);
     document.removeEventListener('pointercancel', onPointerUp);
+    document.removeEventListener('touchmove', onTouchMove, { passive: false });
+    document.removeEventListener('contextmenu', onContextMenu);
   }
 
   function enterDragMode(btn) {
     drag.isDragging = true;
     drag.skipNextClick = true;
+    lockScroll();
     btn.classList.add('dragging');
     if (bodyDragClass) document.body.classList.add(bodyDragClass);
     if (capturePointer) {
       try { btn.setPointerCapture?.(drag.pointerId); } catch {}
     }
-    if (navigator.vibrate) { try { navigator.vibrate(15); } catch {} }
+    if (typeof navigator !== 'undefined' && navigator.vibrate) {
+      try { navigator.vibrate(15); } catch {}
+    }
     onDragStart?.(btn);
   }
 
@@ -138,11 +207,14 @@ export function createHorizontalLongPressReorder({
         detachDocListeners();
         drag.btn = null;
         drag.pointerId = null;
+        drag.pointerType = null;
       }
       return;
     }
 
-    e.preventDefault();
+    if (e.cancelable !== false && typeof e.preventDefault === 'function') {
+      e.preventDefault();
+    }
 
     if (typeof dropOutsideThresholdPx === 'number') {
       const rect = container.getBoundingClientRect();
@@ -159,6 +231,7 @@ export function createHorizontalLongPressReorder({
   }
 
   function resetVisuals(btn, pointerId) {
+    unlockScroll();
     if (capturePointer && btn && pointerId !== null) {
       try {
         if (btn.hasPointerCapture?.(pointerId)) btn.releasePointerCapture(pointerId);
@@ -195,6 +268,7 @@ export function createHorizontalLongPressReorder({
 
     drag.btn = null;
     drag.pointerId = null;
+    drag.pointerType = null;
     drag.isDragging = false;
     drag.outside = false;
   }
@@ -207,9 +281,11 @@ export function createHorizontalLongPressReorder({
 
     cancelPress();
     detachDocListeners();
+    unlockScroll();
 
     drag.btn = btn;
     drag.pointerId = e.pointerId;
+    drag.pointerType = e.pointerType || null;
     drag.startX = e.clientX;
     drag.startY = e.clientY;
     drag.isDragging = false;
@@ -219,6 +295,8 @@ export function createHorizontalLongPressReorder({
     document.addEventListener('pointermove', onPointerMove);
     document.addEventListener('pointerup', onPointerUp);
     document.addEventListener('pointercancel', onPointerUp);
+    document.addEventListener('touchmove', onTouchMove, { passive: false });
+    document.addEventListener('contextmenu', onContextMenu);
 
     drag.pressTimer = setTimeout(() => {
       drag.pressTimer = null;
@@ -234,6 +312,9 @@ export function createHorizontalLongPressReorder({
     }
   }
 
+  // Registrato stabilmente su container così anche iOS WebKit riconosce il listener non-passivo fin da touchstart
+  container.addEventListener('touchmove', onTouchMove, { passive: false });
+  container.addEventListener('contextmenu', onContextMenu);
   container.addEventListener('click', onClickCapture, true);
   container.addEventListener('pointerdown', onPointerDown);
 
@@ -244,9 +325,12 @@ export function createHorizontalLongPressReorder({
       resetVisuals(drag.btn, drag.pointerId);
       drag.btn = null;
       drag.pointerId = null;
+      drag.pointerType = null;
       drag.isDragging = false;
       drag.skipNextClick = false;
       drag.outside = false;
+      container.removeEventListener('touchmove', onTouchMove, { passive: false });
+      container.removeEventListener('contextmenu', onContextMenu);
       container.removeEventListener('click', onClickCapture, true);
       container.removeEventListener('pointerdown', onPointerDown);
     }

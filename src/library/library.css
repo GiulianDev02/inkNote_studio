@@ -817,6 +817,60 @@ body.dark .lib-bar-btn--icon:hover:not(:disabled) {
   border-color: var(--ink-border);
 }
 
+.lib-empty-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.45rem;
+  min-height: 2.375rem;
+  padding: 0 1rem;
+  border-radius: 9px;
+  font-size: 0.78rem;
+  font-weight: 600;
+  line-height: 1;
+  white-space: nowrap;
+  flex-shrink: 0;
+  cursor: pointer;
+  transition: background-color .14s ease, color .14s ease, border-color .14s ease, transform .1s ease;
+}
+
+.lib-empty-btn:active {
+  transform: scale(0.97);
+}
+
+.lib-empty-btn:focus-visible {
+  outline: 2px solid var(--ink-accent);
+  outline-offset: 2px;
+}
+
+.lib-empty-btn--primary {
+  background-color: var(--ink-accent);
+  color: #ffffff;
+  border: 1px solid transparent;
+}
+
+.lib-empty-btn--primary:hover {
+  background-color: var(--ink-accent-hover);
+}
+
+.lib-empty-btn--secondary {
+  background-color: var(--ink-bg-surface);
+  color: var(--ink-text-primary);
+  border: 1px solid var(--ink-border);
+}
+
+.lib-empty-btn--secondary:hover {
+  background-color: var(--ink-bg-subtle);
+  border-color: var(--ink-border-strong);
+}
+
+@media (max-width: 639px) {
+  .lib-empty-btn {
+    min-height: 2.5rem;
+    padding: 0 1.05rem;
+  }
+}
+
 #libraryActionsSlot {
   position: relative;
   display: grid;

@@ -25,9 +25,11 @@
   .ui-popover-surface,
   .ui-menu,
   ink-menu {
-    background: var(--ink-bg-surface);
+    background: var(--ink-surface-float);
+    -webkit-backdrop-filter: var(--ink-blur-float);
+    backdrop-filter: var(--ink-blur-float);
     color: var(--ink-text-primary);
-    border: 1px solid var(--ink-border);
+    border: 1px solid var(--ink-border-float);
     border-radius: 14px;
     box-shadow: var(--ink-elevation-float);
   }
@@ -35,9 +37,9 @@
   body.dark .ui-popover-surface,
   body.dark .ui-menu,
   body.dark ink-menu {
-    background: var(--ink-bg-surface);
+    background: var(--ink-surface-float);
     color: var(--ink-text-primary);
-    border-color: var(--ink-border);
+    border-color: var(--ink-border-float);
     box-shadow: var(--ink-elevation-float);
   }
 
@@ -310,9 +312,11 @@ ink-tool-dock {
   width: max-content;
   max-width: calc(100vw - 16px);
 
-  background: var(--ink-bg-surface);
+  background: var(--ink-surface-float);
+  -webkit-backdrop-filter: var(--ink-blur-float);
+  backdrop-filter: var(--ink-blur-float);
   color: var(--ink-text-primary);
-  border: 1px solid var(--ink-border-strong);
+  border: 1px solid var(--ink-border-float);
   border-radius: 12px;
   box-shadow: var(--ink-elevation-float);
 
@@ -326,10 +330,10 @@ ink-tool-dock:not(.hidden) {
 
 body.dark .ui-dock,
 body.dark ink-tool-dock {
-  background: var(--ink-bg-surface);
+  background: var(--ink-surface-float);
   color: var(--ink-text-primary);
-  border-color: rgba(255, 255, 255, 0.12);
-  box-shadow: 0 16px 36px -8px rgba(0, 0, 0, 0.58), inset 0 1px 0 rgba(255, 255, 255, 0.06);
+  border-color: var(--ink-border-float);
+  box-shadow: var(--ink-elevation-float);
 }
 
 .ui-dock.hidden,

@@ -8,8 +8,10 @@
   gap: 6px;
   padding: 5px 8px;
   border-radius: 12px;
-  background: rgba(255, 255, 255, 0.97);
-  border: 1px solid var(--ink-border);
+  background: var(--ink-surface-float);
+  -webkit-backdrop-filter: var(--ink-blur-float);
+  backdrop-filter: var(--ink-blur-float);
+  border: 1px solid var(--ink-border-float);
   box-shadow: var(--ink-elevation-float);
   color: var(--ink-text-primary);
   font-size: 12px;
@@ -41,8 +43,8 @@
 }
 
 body.dark .floating-selector-bar {
-  background: color-mix(in srgb, var(--ink-bg-elevated) 97%, transparent);
-  border-color: var(--ink-border-strong);
+  background: var(--ink-surface-float);
+  border-color: var(--ink-border-float);
   box-shadow: var(--ink-elevation-float);
   color: var(--ink-text-primary);
 }
@@ -336,7 +338,7 @@ body.dark .selector-style-btn[aria-expanded="true"] {
 }
 
 #selectionStylePopover {
-  border-radius: 0.85rem;
+  border-radius: 14px;
 }
 
 @media (pointer: coarse) {
