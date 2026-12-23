@@ -511,6 +511,82 @@ describe('stroke-geometry: broad-phase polygon & selection bbox', () => {
     assert.equal(qMid2.x, 35);
     assert.equal(qMid2.y, 5);
     assert.deepEqual(qEnd2, { x: 40, y: 20 });
+
+    // Uniform cubic B-spline (PencilKit style): exact anchored endpoints, C0/C1/C2 interior join, convex-hull jitter smoothing
+    assert.equal(normalizeCurveInterpolation('bspline'), 'bspline');
+    assert.equal(resolveStrokeCurveOpts({ ...legacyStroke, curveInterpolation: 'bspline' }).curveInterpolation, 'bspline');
+    assert.equal(computeCurveWeight(0, 20, { curveInterpolation: 'bspline' }), 1);
+    assert.equal(computeCurveWeight(0, 20, { curveInterpolation: 'bspline', disableZeroSparseCurve: true }), 0);
+
+    // 2-point stroke collapses to exact straight line from p1 to p2
+    const b2 = {};
+    const b2Out = {};
+    const b2a = { x: 10, y: 20 };
+    const b2b = { x: 50, y: 60 };
+    prepareSegmentCurve(b2, b2a, b2a, b2b, b2b, Math.hypot(40, 40), 0.5, { curveInterpolation: 'bspline' });
+    assert.equal(b2.isBSpline, true);
+    assert.equal(b2.isQuad, false);
+    evalSegmentCurveInto(b2Out, b2a, b2b, b2, 0);
+    assert.ok(Math.abs(b2Out.x - 10) < 1e-9 && Math.abs(b2Out.y - 20) < 1e-9);
+    evalSegmentCurveInto(b2Out, b2a, b2b, b2, 0.5);
+    assert.ok(Math.abs(b2Out.x - 30) < 1e-9 && Math.abs(b2Out.y - 40) < 1e-9);
+    evalSegmentCurveInto(b2Out, b2a, b2b, b2, 1);
+    assert.ok(Math.abs(b2Out.x - 50) < 1e-9 && Math.abs(b2Out.y - 60) < 1e-9);
+
+    // 4-point stroke with lateral jitter spike at index 1: exact anchored endpoints + C0/C1/C2 join + damped peak
+    const bp = [
+      { x: 0, y: 0 },
+      { x: 20, y: 12 },
+      { x: 40, y: 0 },
+      { x: 60, y: 0 }
+    ];
+    const bc1 = {};
+    const bc2 = {};
+    const bc3 = {};
+    prepareSegmentCurve(bc1, bp[0], bp[0], bp[1], bp[2], Math.hypot(20, 12), 0.5, { curveInterpolation: 'bspline' });
+    prepareSegmentCurve(bc2, bp[0], bp[1], bp[2], bp[3], Math.hypot(20, 12), 0.5, { curveInterpolation: 'bspline' });
+    prepareSegmentCurve(bc3, bp[1], bp[2], bp[3], bp[3], 20, 0.5, { curveInterpolation: 'bspline' });
+
+    const eps = 1e-4;
+    const pA = {};
+    const pB = {};
+    const pC = {};
+    evalSegmentCurveInto(pA, bp[0], bp[1], bc1, 0);
+    assert.ok(Math.abs(pA.x - bp[0].x) < 1e-9 && Math.abs(pA.y - bp[0].y) < 1e-9, 'bspline must anchor start');
+    evalSegmentCurveInto(pA, bp[2], bp[3], bc3, 1);
+    assert.ok(Math.abs(pA.x - bp[3].x) < 1e-9 && Math.abs(pA.y - bp[3].y) < 1e-9, 'bspline must anchor end');
+
+    // C0 continuity at join between segment 1 and segment 2
+    evalSegmentCurveInto(pA, bp[0], bp[1], bc1, 1);
+    evalSegmentCurveInto(pB, bp[1], bp[2], bc2, 0);
+    assert.ok(Math.abs(pA.x - pB.x) < 1e-9 && Math.abs(pA.y - pB.y) < 1e-9, 'bspline C0 join');
+    // Peak at bp[1] is smoothly damped strictly below raw spike y=12 (approximating property)
+    assert.ok(pA.y > 0 && pA.y < 10, `expected damped jitter peak (0 < y < 10), got ${pA.y}`);
+
+    // C1 derivative continuity at join
+    evalSegmentCurveInto(pC, bp[0], bp[1], bc1, 1 - eps);
+    const d1xLeft = (pA.x - pC.x) / eps;
+    const d1yLeft = (pA.y - pC.y) / eps;
+    evalSegmentCurveInto(pC, bp[1], bp[2], bc2, eps);
+    const d1xRight = (pC.x - pB.x) / eps;
+    const d1yRight = (pC.y - pB.y) / eps;
+    assert.ok(Math.abs(d1xLeft - d1xRight) < 0.05 && Math.abs(d1yLeft - d1yRight) < 0.05, 'bspline C1 tangent join');
+
+    // C2 second derivative continuity at join
+    const pLeft2 = {};
+    const pRight2 = {};
+    evalSegmentCurveInto(pLeft2, bp[0], bp[1], bc1, 1 - 2 * eps);
+    evalSegmentCurveInto(pC, bp[0], bp[1], bc1, 1 - eps);
+    const d2yLeft = (pA.y - 2 * pC.y + pLeft2.y) / (eps * eps);
+    evalSegmentCurveInto(pC, bp[1], bp[2], bc2, eps);
+    evalSegmentCurveInto(pRight2, bp[1], bp[2], bc2, 2 * eps);
+    const d2yRight = (pRight2.y - 2 * pC.y + pB.y) / (eps * eps);
+    assert.ok(Math.abs(d2yLeft - d2yRight) < 1.0, `bspline C2 curvature join (${d2yLeft} vs ${d2yRight})`);
+
+    // Reusing scratch object for linear resets isBSpline cleanly
+    prepareSegmentCurve(bc1, bp[0], bp[1], bp[2], bp[3], 20, 0.5, { curveInterpolation: 'linear' });
+    assert.equal(bc1.isBSpline, false);
+    assert.equal(bc1.linear, true);
   });
 
   it('places corner arcs on the outer side and eliminates self-intersecting knots on corners and dense 240Hz jittery lines', () => {

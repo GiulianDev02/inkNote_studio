@@ -1227,7 +1227,7 @@ export function renderFullStroke(ctx, stroke, forceTargetDark, overrideColor = n
     }
     prepareSegmentCurve(_segCurve, p0, p1, p2, p3, segLen, smoothness, curveOpts);
     lastFallbackWasQuad = Boolean(!_segCurve.linear && _segCurve.isQuad);
-    if (lastFallbackWasQuad) {
+    if (lastFallbackWasQuad || (!_segCurve.linear && _segCurve.isBSpline)) {
       evalSegmentCurveInto(_ptA, p1, p2, _segCurve, 0);
     } else {
       _ptA.x = p1.x;

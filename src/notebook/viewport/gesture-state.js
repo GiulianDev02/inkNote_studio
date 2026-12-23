@@ -42,6 +42,38 @@ export function computeDoubleTapZoomScale({
   return Math.min(Math.max(raw, minS), maxS);
 }
 
+/**
+ * Riconosce un puntino lasciato da un tap rapido (es. 1° tap del doppio tap + zoom
+ * in modalità scrittura col dito), così da poterlo rimuovere senza toccare veri tratti.
+ */
+export function isQuickTapDotStroke(stroke, {
+  maxSpanScreenPx = 14,
+  maxPoints = 10,
+  maxDurationMs = 360,
+  durationMs = null
+} = {}) {
+  if (!stroke || stroke.isShape) return false;
+  const pts = stroke.points;
+  if (!Array.isArray(pts) || pts.length < 1 || pts.length > maxPoints) return false;
+  if (Number.isFinite(durationMs) && durationMs > maxDurationMs) return false;
+
+  const p0 = pts[0];
+  if (!p0 || !Number.isFinite(p0.x) || !Number.isFinite(p0.y)) return false;
+  const scale = (Number.isFinite(stroke.captureScale) && stroke.captureScale > 0)
+    ? stroke.captureScale
+    : 1;
+  const maxSpanPage = maxSpanScreenPx / scale;
+  let maxDist = 0;
+  for (let i = 1; i < pts.length; i++) {
+    const p = pts[i];
+    if (!p || !Number.isFinite(p.x) || !Number.isFinite(p.y)) return false;
+    const d = Math.hypot(p.x - p0.x, p.y - p0.y);
+    if (d > maxDist) maxDist = d;
+    if (maxDist > maxSpanPage) return false;
+  }
+  return true;
+}
+
 function _clonePoint(pt) {
   return {
     x: Number.isFinite(pt?.x) ? pt.x : 0,

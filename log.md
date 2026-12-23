@@ -1,5 +1,12 @@
 # InkNote Studio — Changelog
 
+## v0.8.50 — 2026-12-22
+- **Nuova curva «B-spline cubica (Stile PencilKit)»**: aggiunta nelle Impostazioni («Interpolazione curve») una nuova modalità di disegno ispirata ad Apple Note/PencilKit, che rende i tratti ancora più fluidi e smorza i micro-tremolii (utile soprattutto su iPad con pellicole opache). Viene salvata solo sui nuovi tratti senza alterare quelli già esistenti.
+
+## v0.8.49 — 2026-12-22
+- **Zoom con doppio tap senza puntini indesiderati**: quando usi il doppio tap seguito da movimento verticale per ingrandire o ridurre la pagina mentre scrivi col dito, il primo tocco non lascia più un puntino residuo sul foglio e non sporca la cronologia di annullamento.
+- **Scorrimento con un dito più affidabile su iPad**: migliorata la gestione del trascinamento del foglio su iPad per evitare che tocchi interrotti dal sistema o il semplice avvicinamento della Apple Pencil blocchino lo scorrimento.
+
 ## v0.8.48 — 2026-12-22
 - **Tratti più fluidi e nitidi su iPad**: uniformate le soglie di cattura e stabilizzazione di iPad a quelle di Surface e Android e sbloccata una maggiore nitidezza durante la scrittura dal vivo, riducendo scalini e alternanze sui tratti sottili.
 - **Transizioni più dolci su micro-curve e segmenti corti**: eliminati i cambi bruschi tra curva e segmento dritto e resi più graduali gli smussi sugli angoli lievi per evitare irregolarità dovute alle pellicole opache.

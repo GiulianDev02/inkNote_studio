@@ -67,7 +67,7 @@ function _normalizeStrokeSmoothingAlgo(algo) {
 }
 
 function _normalizeStrokeCurveInterpolation(mode) {
-  return (mode === 'cardinal' || mode === 'quadratic' || mode === 'linear') ? mode : undefined;
+  return (mode === 'cardinal' || mode === 'bspline' || mode === 'quadratic' || mode === 'linear') ? mode : undefined;
 }
 
 function _normalizeStrokeCurveTension(mode, tension) {

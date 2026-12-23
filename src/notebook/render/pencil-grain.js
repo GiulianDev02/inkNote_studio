@@ -636,10 +636,10 @@ function _buildPencilSpineSoA(pts, widths, fromIdx, toIdx, smoothness, opts) {
       ? Math.min(4, Math.max(1, Math.ceil(segLen / 10)))
       : computePlatformSegmentSteps(segLen, smoothness, plat, caps, opts);
 
-    if (_pSpineLen === 0) {
-      _pushPSpine(p1.x, p1.y, w1, pr1, t1Norm, tx1, ty1, 0, i - 1);
-    }
     if (steps <= 1) {
+      if (_pSpineLen === 0) {
+        _pushPSpine(p1.x, p1.y, w1, pr1, t1Norm, tx1, ty1, 0, i - 1);
+      }
       _pushPSpine(p2.x, p2.y, w2, pr2, t2Norm, tx2, ty2, spineMinDistSq, i);
       continue;
     }
@@ -648,6 +648,14 @@ function _buildPencilSpineSoA(pts, widths, fromIdx, toIdx, smoothness, opts) {
       ? { ...opts, platform: plat, quadStartAtVertex: true }
       : (opts && opts.platform ? opts : { ...(opts || {}), platform: plat });
     prepareSegmentCurve(_pencilSegCurve, p0, p1, p2, p3, segLen, smoothness, segOpts);
+    if (_pSpineLen === 0) {
+      if (i === startAt && startAt > 1 && !_pencilSegCurve.linear && _pencilSegCurve.isBSpline) {
+        evalSegmentCurveInto(_pencilPtB, p1, p2, _pencilSegCurve, 0);
+        _pushPSpine(_pencilPtB.x, _pencilPtB.y, w1, pr1, t1Norm, tx1, ty1, 0, i - 1);
+      } else {
+        _pushPSpine(p1.x, p1.y, w1, pr1, t1Norm, tx1, ty1, 0, i - 1);
+      }
+    }
     for (let s = 0; s < steps; s++) {
       const f = (s + 1) / steps;
       evalSegmentCurveInto(_pencilPtB, p1, p2, _pencilSegCurve, f);

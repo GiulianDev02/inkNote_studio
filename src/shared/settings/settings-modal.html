@@ -523,11 +523,12 @@
                       class="w-full rounded-lg border border-[var(--ink-border-strong)] bg-[var(--ink-bg-surface)] px-2.5 py-1.5 text-xs font-medium text-[var(--ink-text-primary)] focus:outline-none">
                 <option value="catmull-rom">Catmull-Rom centripeta (Predefinito)</option>
                 <option value="cardinal">Cardinal Spline (Tensione regolabile)</option>
+                <option value="bspline">B-spline cubica (Stile PencilKit)</option>
                 <option value="quadratic">Quadratica morbida (Punti medi)</option>
                 <option value="linear">Lineare (Spezzata pura)</option>
               </select>
               <p class="text-[10px] text-[var(--ink-text-muted)] mt-1">
-                Catmull-Rom passa per tutti i punti evitando loop; Cardinal regola la curvatura; Quadratica ammorbidisce gli angoli; Lineare unisce con segmenti dritti. La scelta viene salvata sul nuovo tratto e non cambia quelli esistenti.
+                Catmull-Rom passa per tutti i punti evitando loop; Cardinal regola la curvatura; B-spline cubica smorza i micro-tremolii con curvatura continua (stile PencilKit); Quadratica ammorbidisce gli angoli; Lineare unisce con segmenti dritti. La scelta viene salvata sul nuovo tratto e non cambia quelli esistenti.
               </p>
             </div>
 

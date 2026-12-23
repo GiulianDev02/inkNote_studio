@@ -380,9 +380,22 @@ test('compressPageData and decompressPageData roundtrip optional per-stroke smoo
     ]
   }));
 
-  const compressed = await compressPageData([sWithSmooth, sWithoutSmooth, sAutoSmooth, sLinear]);
+  const sBSpline = prepareCloudStrokePayload(packStroke({
+    tool: 'pen',
+    color: '#0f172a',
+    size: 3,
+    opacity: 1,
+    style: 'solid',
+    curveInterpolation: 'bspline',
+    points: [
+      { x: 5, y: 15, pressure: 0.5, tiltX: 0, tiltY: 0, speed: 1, pointerType: 'pen' },
+      { x: 25, y: 35, pressure: 0.5, tiltX: 0, tiltY: 0, speed: 1, pointerType: 'pen' }
+    ]
+  }));
+
+  const compressed = await compressPageData([sWithSmooth, sWithoutSmooth, sAutoSmooth, sLinear, sBSpline]);
   const restored = await decompressPageData(compressed.buffer);
-  assert.equal(restored.length, 4);
+  assert.equal(restored.length, 5);
   assert.equal(restored[0].smoothing, 0.72);
   assert.equal(restored[0].smoothingAlgorithm, 'polynomial');
   assert.equal(restored[0].captureScale, 0.5);
@@ -410,13 +423,16 @@ test('compressPageData and decompressPageData roundtrip optional per-stroke smoo
   assert.equal(restored[3].curveTension, undefined);
   assert.equal(restored[3].cumulativeOverlap, true);
   assert.equal(restored[1].cumulativeOverlap, undefined);
+  assert.equal(restored[4].curveInterpolation, 'bspline');
+  assert.equal(unpackStroke(restored[4]).curveInterpolation, 'bspline');
 
-  const bundle = await compressPageBundle([sWithSmooth, sWithoutSmooth, sAutoSmooth], []);
+  const bundle = await compressPageBundle([sWithSmooth, sWithoutSmooth, sAutoSmooth, sBSpline], []);
   const restoredBundle = await decompressPageBundle(bundle.buffer);
   assert.equal(restoredBundle.strokes[0].postBaked, true);
   assert.equal(restoredBundle.strokes[1].postBaked, undefined);
   assert.equal(restoredBundle.strokes[2].curveInterpolation, 'cardinal');
   assert.equal(restoredBundle.strokes[2].curveTension, 0.25);
+  assert.equal(restoredBundle.strokes[3].curveInterpolation, 'bspline');
 });
 
 test('measureFirestorePagePayload flags near-limit and single-doc overflow for bytes and base64', () => {

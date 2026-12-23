@@ -59,7 +59,8 @@ import { stampStrokeOntoCachedTiles } from '../render/tiles/tile-renderer.js';
 import { computeAdaptiveTileDpr } from '../render/tiles/tile-math.js';
 import {
   getCachedPageOverview,
-  stampStrokeOntoCachedPageOverview
+  stampStrokeOntoCachedPageOverview,
+  invalidatePageOverview
 } from '../render/tiles/page-overview-cache.js';
 import { buildTileRenderContext } from '../render/render.js';
 import { invalidateSpatialIndex } from '../ink-engine/spatial-index.js';
@@ -131,7 +132,8 @@ import {
   bakePostSmoothedPoints
 } from './filters/post-filter.js';
 import { finalizeScribble } from './scribble.js';
-import { pushHistory, coalescePostBakeHistory } from '../history/history.js';
+import { pushHistory, coalescePostBakeHistory, popLastHistorySnapshot } from '../history/history.js';
+import { isQuickTapDotStroke } from '../viewport/gesture-state.js';
 import { scheduleSave } from '../../shared/persistence/autosave.js';
 import {
   getCanvasCoords,
@@ -148,6 +150,70 @@ import {
   isPredictionSupported, drawPredictions, clearLineHoldTimer,
   cancelPredictionIdleClear
 } from './tool-shared.js';
+
+let _lastQuickTapTouchCommit = null;
+
+function _recordQuickTapTouchDotIfEligible(pageData, stroke, committedAt) {
+  _lastQuickTapTouchCommit = null;
+  if (!pageData || !stroke || stroke._pointerType !== 'touch') return;
+  if (!Number.isFinite(stroke._startClientX) || !Number.isFinite(stroke._startClientY)) return;
+  const durationMs = Number.isFinite(stroke.startTime) ? Math.max(0, committedAt - stroke.startTime) : null;
+  if (!isQuickTapDotStroke(stroke, { durationMs })) return;
+  _lastQuickTapTouchCommit = {
+    pageData,
+    stroke,
+    committedAt,
+    clientX: stroke._startClientX,
+    clientY: stroke._startClientY
+  };
+}
+
+/**
+ * Rimuove il puntino lasciato dal 1° tap del doppio tap + trascinamento zoom
+ * in modalità scrittura col dito, ripulendo tile, overview, cronologia e salvataggio.
+ */
+export function rollbackLastQuickTapDot({
+  clientX,
+  clientY,
+  maxDistPx = 42,
+  maxAgeMs = 1200,
+  now = (typeof performance !== 'undefined' ? performance.now() : Date.now())
+} = {}) {
+  const entry = _lastQuickTapTouchCommit;
+  _lastQuickTapTouchCommit = null;
+  if (!entry) return false;
+  const { pageData, stroke, committedAt } = entry;
+  if (!pageData || !Array.isArray(pageData.strokes) || pageData.strokes.length === 0) return false;
+  if ((now - committedAt) > maxAgeMs) return false;
+  if (Number.isFinite(clientX) && Number.isFinite(clientY)) {
+    if (Math.hypot(clientX - entry.clientX, clientY - entry.clientY) > maxDistPx) {
+      return false;
+    }
+  }
+  if (pageData.strokes[pageData.strokes.length - 1] !== stroke) return false;
+
+  flushDeferredCommittedStrokeOverlayClear();
+  const dirtyRect = _computeStrokeCommitDirtyRect(stroke);
+  pageData.strokes.pop();
+  syncPageTileMetaStrokesLength(pageData);
+  invalidateTilesForStroke(pageData, stroke);
+  invalidatePageOverview(pageData);
+  invalidateSpatialIndex(pageData);
+  viewportCompositor.removePendingOverlayStroke(pageData, stroke);
+  if (getPageSurfaceElement(pageData)) {
+    clearOverlay(pageData);
+    clearPredictions(pageData, true);
+  }
+  viewportCompositor.renderNow({
+    pageData,
+    dirtyPage: pageData,
+    dirtyRect,
+    allowSyncTransient: true
+  });
+  popLastHistorySnapshot(pageData.pageId);
+  scheduleSave({ pageId: pageData.pageId });
+  return true;
+}
 
 function _ensureStrokePressureContext(stroke, preloadedParams = null, preloadedCaps = null) {
   const params = preloadedParams || getPressureParams();
@@ -331,6 +397,17 @@ export function beginInkStroke(point, pageData = null, rawEvent = null) {
     _lastSnapCheck: 0,
     points
   };
+  setNonEnumerable(state.currentStroke, '_pointerType', point.pointerType || null);
+  setNonEnumerable(
+    state.currentStroke,
+    '_startClientX',
+    rawEvent && Number.isFinite(rawEvent.clientX) ? rawEvent.clientX : null
+  );
+  setNonEnumerable(
+    state.currentStroke,
+    '_startClientY',
+    rawEvent && Number.isFinite(rawEvent.clientY) ? rawEvent.clientY : null
+  );
   const hoverPredEnabled = Boolean(
     pageData &&
     point.pointerType === 'pen' &&
@@ -1251,6 +1328,7 @@ export function endInkStroke(pageData, opts = null) {
   clearPredictions(pageData, true);
   scheduleSave({ pageId: pageData.pageId });
   pushHistory({ immediate: true });
+  _recordQuickTapTouchDotIfEligible(pageData, stroke, performance.now());
   emit('ink:color-used', { color: stroke.color, tool: stroke.tool });
   state.currentStroke = null;
 

@@ -346,12 +346,12 @@ export function getSelectionBBoxFromItems(strokes, textBoxes, pad = 0) {
   };
 }
 
-export const CURVE_INTERPOLATION_MODES = ['catmull-rom', 'cardinal', 'quadratic', 'linear'];
+export const CURVE_INTERPOLATION_MODES = ['catmull-rom', 'cardinal', 'bspline', 'quadratic', 'linear'];
 export const DEFAULT_CURVE_INTERPOLATION = 'catmull-rom';
 export const DEFAULT_CURVE_TENSION = 0.5;
 
 export function normalizeCurveInterpolation(mode) {
-  if (mode === 'cardinal' || mode === 'quadratic' || mode === 'linear' || mode === 'catmull-rom') {
+  if (mode === 'cardinal' || mode === 'bspline' || mode === 'quadratic' || mode === 'linear' || mode === 'catmull-rom') {
     return mode;
   }
   return DEFAULT_CURVE_INTERPOLATION;
@@ -476,7 +476,7 @@ export function computePlatformSegmentSteps(segLen, smoothness, platform = 'desk
 /**
  * Peso di curvatura:
  *   - `'linear'` / `opts?.enableSplineCurves === false` -> 0 (spezzata lineare)
- *   - `'quadratic'` -> 1 sui segmenti attivi (`effLen > 0.45px` o `smoothness > 0.005`)
+ *   - `'quadratic'` / `'bspline'` -> 1 sui segmenti attivi (`effLen > 0.45px` o `smoothness > 0.005`)
  *   - `'cardinal'` -> `(1 - curveTension)` scalato su eventuale floor micro-segmento
  *   - `'catmull-rom'` -> `[0..0.90]` sopra `0.45px` su schermo a 0%, `[0.04..1.0]` con slider > 0%
  */
@@ -486,7 +486,7 @@ export function computeCurveWeight(smoothness, segLen = 0, opts = null) {
   const s = smoothness == null ? 0.5 : (smoothness < 0 ? 0 : (smoothness > 1 ? 1 : smoothness));
   const effLen = _resolveZoomEffLen(segLen, opts);
   if (opts && opts.disableZeroSparseCurve && s <= 0.005) return 0;
-  if (mode === 'quadratic') {
+  if (mode === 'quadratic' || mode === 'bspline') {
     if (s <= 0.005 && effLen <= 0.45) return 0;
     return 1;
   }
@@ -516,6 +516,7 @@ export function computeCurveWeight(smoothness, segLen = 0, opts = null) {
  * Pre-calcola i coefficienti di interpolazione del segmento `[p1, p2]`:
  *   - `'catmull-rom'`: Centripetal Catmull-Rom (α=0.5, Barry-Goldman) con protezione spigoli netti
  *   - `'cardinal'`: Cardinal Spline con tensione configurabile (`0` morbida .. `1` tesa/lineare) normalizzata su corda
+ *   - `'bspline'`: B-spline cubica uniforme approssimante ($C^2$ continua internamente, stile PencilKit) con estremi ancorati
  *   - `'quadratic'`: Bézier quadratica ai punti medi ($C^1$ continua tra i punti medi adiacenti)
  *   - `'linear'`: spezzata lineare pura
  */
@@ -527,6 +528,7 @@ export function prepareSegmentCurve(out, p0, p1, p2, p3, segLen, smoothness, opt
   if (segLen <= 1e-4 || mode === 'linear') {
     out.linear = true;
     out.isQuad = false;
+    out.isBSpline = false;
     return out;
   }
 
@@ -536,10 +538,28 @@ export function prepareSegmentCurve(out, p0, p1, p2, p3, segLen, smoothness, opt
   if (w <= 1e-6) {
     out.linear = true;
     out.isQuad = false;
+    out.isBSpline = false;
     out.m1x = dx;
     out.m1y = dy;
     out.m2x = dx;
     out.m2y = dy;
+    return out;
+  }
+
+  if (mode === 'bspline') {
+    const isStart = Math.abs(p1.x - p0.x) <= 1e-4 && Math.abs(p1.y - p0.y) <= 1e-4;
+    const isEnd = Math.abs(p3.x - p2.x) <= 1e-4 && Math.abs(p3.y - p2.y) <= 1e-4;
+    out.linear = false;
+    out.isQuad = false;
+    out.isBSpline = true;
+    out.b0x = isStart ? (2 * p1.x - p2.x) : p0.x;
+    out.b0y = isStart ? (2 * p1.y - p2.y) : p0.y;
+    out.b1x = p1.x;
+    out.b1y = p1.y;
+    out.b2x = p2.x;
+    out.b2y = p2.y;
+    out.b3x = isEnd ? (2 * p2.x - p1.x) : p3.x;
+    out.b3y = isEnd ? (2 * p2.y - p1.y) : p3.y;
     return out;
   }
 
@@ -554,6 +574,7 @@ export function prepareSegmentCurve(out, p0, p1, p2, p3, segLen, smoothness, opt
     const by = (p1.y + p2.y) * 0.5;
     out.linear = false;
     out.isQuad = true;
+    out.isBSpline = false;
     out.qx0 = ax;
     out.qy0 = ay;
     out.qcx = startAtVertex ? (ax + bx) * 0.5 : p1.x;
@@ -564,6 +585,7 @@ export function prepareSegmentCurve(out, p0, p1, p2, p3, segLen, smoothness, opt
   }
 
   out.isQuad = false;
+  out.isBSpline = false;
   const l01 = Math.hypot(p1.x - p0.x, p1.y - p0.y);
   const l23 = Math.hypot(p3.x - p2.x, p3.y - p2.y);
 
@@ -792,6 +814,19 @@ export function evalSegmentCurveInto(out, p1, p2, curve, t) {
     const t2 = t * t;
     out.x = u2 * curve.qx0 + b * curve.qcx + t2 * curve.qx1;
     out.y = u2 * curve.qy0 + b * curve.qcy + t2 * curve.qy1;
+    return;
+  }
+  if (curve.isBSpline) {
+    const u = 1 - t;
+    const t2 = t * t;
+    const t3 = t2 * t;
+    const w0 = u * u * u;
+    const w1 = 3 * t3 - 6 * t2 + 4;
+    const w2 = -3 * t3 + 3 * t2 + 3 * t + 1;
+    const w3 = t3;
+    const inv6 = 1 / 6;
+    out.x = (w0 * curve.b0x + w1 * curve.b1x + w2 * curve.b2x + w3 * curve.b3x) * inv6;
+    out.y = (w0 * curve.b0y + w1 * curve.b1y + w2 * curve.b2y + w3 * curve.b3y) * inv6;
     return;
   }
   const t2 = t * t;

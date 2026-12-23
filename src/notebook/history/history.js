@@ -468,6 +468,42 @@ export function coalescePostBakeHistory(pageId = null) {
   return true;
 }
 
+/**
+ * Rimuove l'ultimo passo delta in cima allo stack della pagina (solo se è il passo
+ * corrente in testa e non è la base), utile quando un puntino del 1° tap viene
+ * annullato automaticamente all'avvio dello zoom doppio-tap + trascinamento.
+ */
+export function popLastHistorySnapshot(pageId = null) {
+  if (historyState.isRestoring) return false;
+  const page = _resolveHistoryPage(pageId);
+  if (!page) return false;
+
+  const isActivePage = _activeHistoryPageId
+    ? _activeHistoryPageId === page.pageId
+    : (state.pages[state.activePageIndex]?.pageId === page.pageId);
+
+  const entry = page.pageId ? _pageHistories.get(page.pageId) : null;
+  const targetEntry = entry || (isActivePage ? _getActiveEntry() : null);
+  if (!targetEntry || !Array.isArray(targetEntry.stack) || targetEntry.stack.length <= 1) {
+    return false;
+  }
+  if (targetEntry.index !== targetEntry.stack.length - 1) {
+    return false;
+  }
+
+  targetEntry.stack.pop();
+  targetEntry.index = targetEntry.stack.length - 1;
+  if (isActivePage) {
+    const headSnap = materializeHistorySnapshotAt(targetEntry, targetEntry.index);
+    if (headSnap) _setCachedHead(page.pageId, targetEntry.index, headSnap);
+    else _invalidateCachedHead();
+    _syncActiveFromEntry(targetEntry, page.pageId);
+    _lastSnapshotTime = performance.now();
+    updateUndoRedoUI();
+  }
+  return true;
+}
+
 export function dropPageHistory(pageId) {
   if (!pageId) return;
   _pageHistories.delete(pageId);

@@ -7,6 +7,8 @@ import {
   canAbortTouchDrawingForPinch,
   shouldPreserveTouchMoveDuringDrawing,
   shouldPruneOrphanFingerWritingPointer,
+  shouldPruneStaleTouchPointer,
+  STALE_TOUCH_POINTER_IDLE_MS,
   shouldEnforcePinchMaxInitialDist
 } from './finger-writing-gestures.js';
 
@@ -148,5 +150,66 @@ describe('viewport/finger-writing-gestures: 2-finger pinch & pan coordination du
   it('relaxes max-initial-dist palm guard when palmRejection is disabled (tall smartphones)', () => {
     assert.equal(shouldEnforcePinchMaxInitialDist({ palmRejection: true }), true);
     assert.equal(shouldEnforcePinchMaxInitialDist({ palmRejection: false }), false);
+  });
+
+  it('prunes stale orphan touch pointers even when palmRejection is active (iPadOS dropped pointerup)', () => {
+    const touchPtr = {
+      pointerType: 'touch',
+      fingerWriting: false,
+      downTime: 1000,
+      lastActivityTime: 1000
+    };
+
+    // Reused pointerId must always prune stale entry regardless of idle time
+    assert.equal(shouldPruneStaleTouchPointer({
+      ptrId: 7,
+      ptr: touchPtr,
+      eventPointerId: 7,
+      isPrimary: true,
+      now: 1020
+    }), true);
+
+    // Fresh different primary touch within idle threshold -> preserve (could be rapid 2nd touch)
+    assert.equal(shouldPruneStaleTouchPointer({
+      ptrId: 7,
+      ptr: touchPtr,
+      eventPointerId: 8,
+      isPrimary: true,
+      now: 1000 + STALE_TOUCH_POINTER_IDLE_MS - 10
+    }), false);
+
+    // Stale different primary touch beyond idle threshold even with fingerWriting=false -> prune
+    assert.equal(shouldPruneStaleTouchPointer({
+      ptrId: 7,
+      ptr: touchPtr,
+      eventPointerId: 8,
+      isPrimary: true,
+      now: 1000 + STALE_TOUCH_POINTER_IDLE_MS + 10
+    }), true);
+
+    // Simultaneous 2nd finger (isPrimary=false) must never be pruned
+    assert.equal(shouldPruneStaleTouchPointer({
+      ptrId: 7,
+      ptr: touchPtr,
+      eventPointerId: 8,
+      isPrimary: false,
+      now: 1000 + STALE_TOUCH_POINTER_IDLE_MS + 5000
+    }), false);
+
+    // Pen and mouse pointers must never be pruned by stale touch guard
+    assert.equal(shouldPruneStaleTouchPointer({
+      ptrId: 7,
+      ptr: { pointerType: 'pen', fingerWriting: false, downTime: 1000, lastActivityTime: 1000 },
+      eventPointerId: 7,
+      isPrimary: true,
+      now: 5000
+    }), false);
+    assert.equal(shouldPruneStaleTouchPointer({
+      ptrId: 7,
+      ptr: { pointerType: 'mouse', fingerWriting: false, downTime: 1000, lastActivityTime: 1000 },
+      eventPointerId: 8,
+      isPrimary: true,
+      now: 5000
+    }), false);
   });
 });

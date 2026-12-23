@@ -9,6 +9,7 @@ import { PULL_THRESHOLD } from '../render/canvas-helpers.js';
 import { getPullIndicatorIconSvg } from '../../shared/ui-components/ui-icons.js';
 import { getScrollSensitivity } from '../../shared/core/app-settings.js';
 import { abortCurrentDrawing } from '../tools/dispatcher.js';
+import { rollbackLastQuickTapDot } from '../tools/ink.js';
 import {
   addNewPage,
   scheduleResolutionRefresh,
@@ -65,6 +66,7 @@ import {
   canAbortTouchDrawingForPinch,
   shouldPreserveTouchMoveDuringDrawing,
   shouldPruneOrphanFingerWritingPointer,
+  shouldPruneStaleTouchPointer,
   shouldEnforcePinchMaxInitialDist
 } from './finger-writing-gestures.js';
 
@@ -644,6 +646,14 @@ export function setupViewportGestures() {
       _lastCursorClientX = pos.x;
       _lastCursorClientY = pos.y;
     }
+    const isRealPenContact = mode === 'down' || (typeof e.buttons === 'number' && (e.buttons & 1) !== 0) || (Number.isFinite(e.pressure) && e.pressure > 0);
+    // Su iPadOS (Apple Pencil hover), un pacchetto hover non premuto arrivato mentre
+    // l'utente sta già scorrendo intenzionalmente con un dito non deve attivare penInRange
+    // né annullare il pan/pinch in corso.
+    if (!isRealPenContact && (_gestureMachine.isPanCommitted || _gestureMachine.isPinchCommitted)) {
+      return;
+    }
+
     if (mode === 'down') _palmTracker.onPenDown(now, pos);
     else if (mode === 'enter') _palmTracker.onPenEnter(now, pos);
     else _palmTracker.onPenHoverMove(now, pos);
@@ -814,17 +824,34 @@ export function setupViewportGestures() {
     _cancelMomentum();
     _resetVelocitySamples();
 
-    if (!state.isDrawing && !viewport.isPanning && !viewport.isPinching && viewport.activePointers.size > 0) {
+    if (!state.isDrawing && viewport.activePointers.size > 0) {
+      let prunedAny = false;
       for (const [id, ptr] of viewport.activePointers) {
-        if (shouldPruneOrphanFingerWritingPointer({
+        const pruneFinger = !viewport.isPanning && !viewport.isPinching &&
+          shouldPruneOrphanFingerWritingPointer({
+            ptrId: id,
+            ptr,
+            eventPointerId: e.pointerId,
+            isPrimary: Boolean(e.isPrimary),
+            now
+          });
+        const pruneStale = shouldPruneStaleTouchPointer({
           ptrId: id,
           ptr,
           eventPointerId: e.pointerId,
           isPrimary: Boolean(e.isPrimary),
           now
-        })) {
+        });
+        if (pruneFinger || pruneStale) {
           viewport.activePointers.delete(id);
+          prunedAny = true;
         }
+      }
+      if (prunedAny && viewport.activePointers.size === 0) {
+        _gestureMachine.reset();
+        _pinchBreakoutLocked = false;
+        _dtzBreakoutLocked = false;
+        _syncViewportGestureFields();
       }
     }
 
@@ -1052,6 +1079,12 @@ export function setupViewportGestures() {
             if (state.isDrawing || state.currentStroke) {
               abortCurrentDrawing();
             }
+            const dtzPivotForRollback = _gestureMachine.doubleTapZoomPivot;
+            rollbackLastQuickTapDot({
+              clientX: dtzPivotForRollback.x,
+              clientY: dtzPivotForRollback.y,
+              now
+            });
             _dtzBreakoutLocked = false;
             _gestureMachine.commitDoubleTapZoom({
               y: e.clientY,
@@ -1608,6 +1641,12 @@ export function setupViewportGestures() {
 
   viewportEl.addEventListener('pointerdown', onPointerDown, { capture: true });
   viewportEl.addEventListener('pointermove', onPointerMove, { capture: true, passive: false });
+  viewportEl.addEventListener('lostpointercapture', (e) => {
+    if (e.target !== viewportEl) return;
+    if (_isPenEvent(e)) return;
+    if (!viewport.activePointers.has(e.pointerId)) return;
+    onPointerEnd(e);
+  });
   window.addEventListener('pointerup', onPointerEnd, { capture: true });
   window.addEventListener('pointercancel', onPointerEnd, { capture: true });
 

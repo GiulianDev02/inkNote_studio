@@ -5,6 +5,7 @@ import {
   createViewportGestureMachine,
   computePinchMidpoint,
   computeDoubleTapZoomScale,
+  isQuickTapDotStroke,
   PINCH_REANCHOR_DEADZONE_PX,
   PINCH_REANCHOR_FLING_COOLDOWN_MS,
   SCROLL_AXIS_BREAKOUT_PX
@@ -224,6 +225,53 @@ describe('viewport/gesture-state: pinch focal lock, 2->1 re-anchor deadzone & sc
     assert.equal(gm.mode, 'idle');
     assert.equal(gm.isDoubleTapZoomState, false);
     assert.equal(gm.isDoubleTapZoomCommitted, false);
+  });
+
+  it('identifies quick tap dot strokes accurately across zoom scales while preserving real strokes', () => {
+    // 1-point tap dot
+    assert.equal(
+      isQuickTapDotStroke({ points: [{ x: 100, y: 120 }], captureScale: 1.0 }, { durationMs: 80 }),
+      true
+    );
+
+    // Small jitter within 14 CSS px at captureScale = 0.5 (maxSpanPage = 28)
+    assert.equal(
+      isQuickTapDotStroke({
+        points: [{ x: 100, y: 100 }, { x: 112, y: 110 }],
+        captureScale: 0.5
+      }, { durationMs: 120 }),
+      true
+    );
+
+    // Same page distance at captureScale = 1.0 exceeds 14 CSS px -> NOT a dot
+    assert.equal(
+      isQuickTapDotStroke({
+        points: [{ x: 100, y: 100 }, { x: 112, y: 110 }],
+        captureScale: 1.0
+      }, { durationMs: 120 }),
+      false
+    );
+
+    // Recognized shape, empty points, too many points, or long duration -> NOT a dot
+    assert.equal(
+      isQuickTapDotStroke({ isShape: true, points: [{ x: 10, y: 10 }], captureScale: 1.0 }, { durationMs: 50 }),
+      false
+    );
+    assert.equal(
+      isQuickTapDotStroke({ points: [], captureScale: 1.0 }, { durationMs: 50 }),
+      false
+    );
+    assert.equal(
+      isQuickTapDotStroke({
+        points: Array.from({ length: 11 }, (_, i) => ({ x: 10 + i * 0.5, y: 10 })),
+        captureScale: 1.0
+      }, { durationMs: 80 }),
+      false
+    );
+    assert.equal(
+      isQuickTapDotStroke({ points: [{ x: 10, y: 10 }], captureScale: 1.0 }, { durationMs: 420 }),
+      false
+    );
   });
 });
 

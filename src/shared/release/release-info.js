@@ -2,17 +2,30 @@
 // NON modificare manualmente: viene rigenerato ad ogni `npm run build`.
 
 export const RELEASE_INFO = Object.freeze({
-  "version": "0.8.48",
-  "builtAt": "2026-12-22T18:46:26.581Z",
+  "version": "0.8.50",
+  "builtAt": "2026-12-23T05:53:55.581Z",
   "date": "2026-12-22",
   "currentNotes": [
-    "**Tratti più fluidi e nitidi su iPad**: uniformate le soglie di cattura e stabilizzazione di iPad a quelle di Surface e Android e sbloccata una maggiore nitidezza durante la scrittura dal vivo, riducendo scalini e alternanze sui tratti sottili.",
-    "**Transizioni più dolci su micro-curve e segmenti corti**: eliminati i cambi bruschi tra curva e segmento dritto e resi più graduali gli smussi sugli angoli lievi per evitare irregolarità dovute alle pellicole opache.",
-    "**Diagnostica input per sviluppatori**: aggiunta tra le opzioni sviluppatore in «Input & Penna» la registrazione opzionale degli ultimi dati dello stilo (con copia rapida) per diagnosticare eventuali anomalie hardware su iPad."
+    "**Nuova curva «B-spline cubica (Stile PencilKit)»**: aggiunta nelle Impostazioni («Interpolazione curve») una nuova modalità di disegno ispirata ad Apple Note/PencilKit, che rende i tratti ancora più fluidi e smorza i micro-tremolii (utile soprattutto su iPad con pellicole opache). Viene salvata solo sui nuovi tratti senza alterare quelli già esistenti."
   ],
-  "notesSourceVersion": "0.8.48",
+  "notesSourceVersion": "0.8.50",
   "hasExactChangelog": true,
   "releases": [
+    {
+      "version": "0.8.50",
+      "date": "2026-12-22",
+      "items": [
+        "**Nuova curva «B-spline cubica (Stile PencilKit)»**: aggiunta nelle Impostazioni («Interpolazione curve») una nuova modalità di disegno ispirata ad Apple Note/PencilKit, che rende i tratti ancora più fluidi e smorza i micro-tremolii (utile soprattutto su iPad con pellicole opache). Viene salvata solo sui nuovi tratti senza alterare quelli già esistenti."
+      ]
+    },
+    {
+      "version": "0.8.49",
+      "date": "2026-12-22",
+      "items": [
+        "**Zoom con doppio tap senza puntini indesiderati**: quando usi il doppio tap seguito da movimento verticale per ingrandire o ridurre la pagina mentre scrivi col dito, il primo tocco non lascia più un puntino residuo sul foglio e non sporca la cronologia di annullamento.",
+        "**Scorrimento con un dito più affidabile su iPad**: migliorata la gestione del trascinamento del foglio su iPad per evitare che tocchi interrotti dal sistema o il semplice avvicinamento della Apple Pencil blocchino lo scorrimento."
+      ]
+    },
     {
       "version": "0.8.48",
       "date": "2026-12-22",

@@ -90,6 +90,30 @@ export function shouldPruneOrphanFingerWritingPointer({
   return (now - lastActiveTs) > orphanGraceMs;
 }
 
+export const STALE_TOUCH_POINTER_IDLE_MS = 600;
+
+/**
+ * Riconosce un puntatore touch orfano (rimasto bloccato in `activePointers` dopo
+ * un `pointerup`/`pointercancel` perso su iPadOS Safari/WKWebView), anche quando
+ * `palmRejection` è attivo.
+ */
+export function shouldPruneStaleTouchPointer({
+  ptrId,
+  ptr,
+  eventPointerId = null,
+  isPrimary = false,
+  now = 0,
+  maxIdleMs = STALE_TOUCH_POINTER_IDLE_MS
+} = {}) {
+  if (!ptr || !_isTouchLikePointer(ptr)) return false;
+  if (eventPointerId !== null && eventPointerId === ptrId) return true;
+  if (!isPrimary) return false;
+  const lastActiveTs = Number.isFinite(ptr.lastActivityTime)
+    ? ptr.lastActivityTime
+    : (Number.isFinite(ptr.downTime) ? ptr.downTime : 0);
+  return (now - lastActiveTs) > maxIdleMs;
+}
+
 export function shouldEnforcePinchMaxInitialDist({ palmRejection = true } = {}) {
   return Boolean(palmRejection);
 }

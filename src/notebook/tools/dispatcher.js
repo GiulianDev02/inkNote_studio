@@ -353,7 +353,7 @@ export function handlePointerDown(e, pageData) {
     return;
   }
 
-  if (viewport.isPanning || viewport.isPinching) return;
+  if (viewport.isPanning || viewport.isPinching || viewport.isGestureSettling) return;
   if (viewport.activePointers.size > 1) return;
 
   // Fix A.1 (rafforzato): chiude qualsiasi gesto/tratto orfano anche su pagina o pointerId diversi

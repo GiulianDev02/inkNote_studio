@@ -1521,7 +1521,19 @@ function _computeBatchRibbonBuffers(pts, firstSegEnd, n, widthSource, minRenderW
 
   if (useSpline) {
     const wStart = isFn ? widthSource(startIdx) : widthSource[startIdx];
-    _pushSpineNode(pts[startIdx].x, pts[startIdx].y, Math.max(minR, wStart * 0.5), spineMinDistSq);
+    if (startIdx > 0 && startIdx + 1 < n && opts && opts.curveInterpolation === 'bspline') {
+      const sp0 = pts[startIdx >= 1 ? startIdx - 1 : 0];
+      const sp1 = pts[startIdx];
+      const sp2 = pts[startIdx + 1];
+      const sp3 = pts[startIdx + 2 < n ? startIdx + 2 : n - 1];
+      const sLen0 = fastHypot(sp2.x - sp1.x, sp2.y - sp1.y);
+      const sOpts0 = (opts && opts.platform ? opts : { ...(opts || {}), platform });
+      prepareSegmentCurve(_ribbonSegCurve, sp0, sp1, sp2, sp3, sLen0, smoothness, sOpts0);
+      evalSegmentCurveInto(_ribbonPtB, sp1, sp2, _ribbonSegCurve, 0);
+      _pushSpineNode(_ribbonPtB.x, _ribbonPtB.y, Math.max(minR, wStart * 0.5), spineMinDistSq);
+    } else {
+      _pushSpineNode(pts[startIdx].x, pts[startIdx].y, Math.max(minR, wStart * 0.5), spineMinDistSq);
+    }
     for (let i = startIdx + 1; i < n; i++) {
       const p0 = pts[i >= 2 ? i - 2 : 0];
       const p1 = pts[i - 1];
@@ -1780,7 +1792,19 @@ export function fillQuadCircleBatchRibbon(targetCtx, pts, firstSegEnd, n, widthS
 
   if (useSpline) {
     const wStart = isFn ? widthSource(startIdx) : widthSource[startIdx];
-    _pushSpineNode(pts[startIdx].x, pts[startIdx].y, Math.max(minR, wStart * 0.5), spineMinDistSq);
+    if (startIdx > 0 && startIdx + 1 < n && opts && opts.curveInterpolation === 'bspline') {
+      const sp0 = pts[startIdx >= 1 ? startIdx - 1 : 0];
+      const sp1 = pts[startIdx];
+      const sp2 = pts[startIdx + 1];
+      const sp3 = pts[startIdx + 2 < n ? startIdx + 2 : n - 1];
+      const sLen0 = fastHypot(sp2.x - sp1.x, sp2.y - sp1.y);
+      const sOpts0 = (opts && opts.platform ? opts : { ...(opts || {}), platform });
+      prepareSegmentCurve(_ribbonSegCurve, sp0, sp1, sp2, sp3, sLen0, smoothness, sOpts0);
+      evalSegmentCurveInto(_ribbonPtB, sp1, sp2, _ribbonSegCurve, 0);
+      _pushSpineNode(_ribbonPtB.x, _ribbonPtB.y, Math.max(minR, wStart * 0.5), spineMinDistSq);
+    } else {
+      _pushSpineNode(pts[startIdx].x, pts[startIdx].y, Math.max(minR, wStart * 0.5), spineMinDistSq);
+    }
     for (let i = startIdx + 1; i < n; i++) {
       const p0 = pts[i >= 2 ? i - 2 : 0];
       const p1 = pts[i - 1];
