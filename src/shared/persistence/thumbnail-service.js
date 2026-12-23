@@ -9,6 +9,7 @@
  *   - Fallback sicuro main-thread se `renderLibraryThumbnailsOffThread` non è registrato
  */
 
+import { getCurrentNotebook, isPageDirty } from './session.js';
 import { on } from '../core/events.js';
 import { resolveNotebookThumbnailAppearance } from '../../library/library-helpers.js';
 import {
@@ -24,7 +25,6 @@ import {
   THUMBNAIL_WEBP_QUALITY
 } from '../../notebook/render/canvas-factory.js';
 import {
-  getThumbnailFromDB,
   getThumbnailsBatchFromDB,
   putThumbnailsBatchInDB,
   updateThumbnailStampInDB,
@@ -39,6 +39,11 @@ export const EDITOR_THUMBNAIL_MEMORY_CACHE_LIMIT = 48;
 const MAX_MEMORY_CACHE_ENTRIES = LIBRARY_THUMBNAIL_MEMORY_CACHE_LIMIT;
 
 let _memoryCacheLimit = MAX_MEMORY_CACHE_ENTRIES;
+let _cacheEpoch = 0;
+
+function _isUnsaved(notebookId, pageId) {
+  return notebookId === getCurrentNotebook()?.id && isPageDirty(pageId);
+}
 
 /** @type {Map<string, ImageBitmap|HTMLCanvasElement|OffscreenCanvas>} */
 const _memoryCache = new Map();
@@ -186,6 +191,7 @@ export function storeThumbnailInMemory(key, surface, meta = null) {
 }
 
 export function clearThumbnailMemoryCache() {
+  _cacheEpoch++;
   for (const val of _memoryCache.values()) {
     releaseCanvasSurface(val);
   }
@@ -195,8 +201,9 @@ export function clearThumbnailMemoryCache() {
 
 export function invalidateNotebookThumbnails(notebookId, { persistDelete = true } = {}) {
   if (!notebookId) return;
+  _cacheEpoch++;
   const nbPrefix = `${notebookId}|`;
-  for (const key of Array.from(_memoryCache.keys())) {
+  for (const key of _memoryCache.keys()) {
     if (key.startsWith(nbPrefix)) {
       const val = _memoryCache.get(key);
       _memoryCache.delete(key);
@@ -205,7 +212,7 @@ export function invalidateNotebookThumbnails(notebookId, { persistDelete = true 
     }
   }
   const now = Date.now();
-  for (const scoped of Array.from(_pageGenerations.keys())) {
+  for (const scoped of _pageGenerations.keys()) {
     if (scoped.startsWith(nbPrefix)) {
       _pageGenerations.set(scoped, (_pageGenerations.get(scoped) || 0) + 1);
       _pageLastDirtyAt.set(scoped, now);
@@ -219,6 +226,7 @@ export function invalidateNotebookThumbnails(notebookId, { persistDelete = true 
 export function purgeDeletedPageThumbnailMetadata(notebookId, pageId) {
   if (!notebookId || !pageId) return;
   const scoped = _pageScopedId(notebookId, pageId);
+  _cacheEpoch++;
   _pageGenerations.delete(scoped);
   _pageLastDirtyAt.delete(scoped);
   _pageLastRenderedAt.delete(scoped);
@@ -226,14 +234,15 @@ export function purgeDeletedPageThumbnailMetadata(notebookId, pageId) {
 
 export function purgeDeletedNotebookThumbnailMetadata(notebookId) {
   if (!notebookId) return;
+  _cacheEpoch++;
   const nbPrefix = `${notebookId}|`;
-  for (const scoped of Array.from(_pageGenerations.keys())) {
+  for (const scoped of _pageGenerations.keys()) {
     if (scoped.startsWith(nbPrefix)) _pageGenerations.delete(scoped);
   }
-  for (const scoped of Array.from(_pageLastDirtyAt.keys())) {
+  for (const scoped of _pageLastDirtyAt.keys()) {
     if (scoped.startsWith(nbPrefix)) _pageLastDirtyAt.delete(scoped);
   }
-  for (const scoped of Array.from(_pageLastRenderedAt.keys())) {
+  for (const scoped of _pageLastRenderedAt.keys()) {
     if (scoped.startsWith(nbPrefix)) _pageLastRenderedAt.delete(scoped);
   }
 }
@@ -241,7 +250,7 @@ export function purgeDeletedNotebookThumbnailMetadata(notebookId) {
 export function invalidatePageThumbnail(notebookId, pageId, { persistDelete = true, purgeMetadata = false } = {}) {
   if (!notebookId || !pageId) return;
   const keyPrefix = `${notebookId}|${pageId}|`;
-  for (const key of Array.from(_memoryCache.keys())) {
+  for (const key of _memoryCache.keys()) {
     if (key.startsWith(keyPrefix)) {
       const val = _memoryCache.get(key);
       _memoryCache.delete(key);
@@ -293,7 +302,10 @@ export function syncSavedNotebookThumbnails({
           meta.stamp = normStamp;
         }
       }
-      void updateThumbnailStampInDB(notebookId, firstPageId, normStamp);
+      // Dirty variants were already removed by the transaction.
+      if (!dirtyPageIds.includes(firstPageId)) {
+        void updateThumbnailStampInDB(notebookId, firstPageId, normStamp);
+      }
     }
   }
 }
@@ -339,10 +351,11 @@ export async function decodeThumbnailBlobToSurface(blob, width = PAGE_THUMB_W, h
  * @param {Array<{ key: string, expectedStamp?: string, requireStampMatch?: boolean, width?: number, height?: number }>} lookups
  * @returns {Promise<Map<string, ImageBitmap|HTMLCanvasElement|OffscreenCanvas>>}
  */
-export async function resolvePersistedThumbnailsBatch(lookups = []) {
+export async function resolvePersistedThumbnailsBatch(lookups = [], { isCurrent = () => true } = {}) {
   const resolved = new Map();
   if (!Array.isArray(lookups) || lookups.length === 0) return resolved;
 
+  const epoch = _cacheEpoch;
   const missingLookups = [];
   for (let i = 0; i < lookups.length; i++) {
     const item = lookups[i];
@@ -364,9 +377,11 @@ export async function resolvePersistedThumbnailsBatch(lookups = []) {
   if (!dbMap || dbMap.size === 0) return resolved;
 
   for (let i = 0; i < missingLookups.length; i++) {
+    if (epoch !== _cacheEpoch || !isCurrent()) break;
     const item = missingLookups[i];
     const rec = dbMap.get(item.key);
-    if (!rec || !rec.blob) continue;
+    if (!rec?.blob || _isUnsaved(rec.notebookId, rec.pageId)) continue;
+    const generation = getPageThumbnailGeneration(rec.notebookId, rec.pageId);
     if (item.requireStampMatch && rec.stamp !== String(item.expectedStamp || '')) {
       continue;
     }
@@ -382,6 +397,11 @@ export async function resolvePersistedThumbnailsBatch(lookups = []) {
       item.height || rec.height || PAGE_THUMB_H
     );
     if (!surface) continue;
+    if (epoch !== _cacheEpoch || !isCurrent() || _isUnsaved(rec.notebookId, rec.pageId) ||
+        generation !== getPageThumbnailGeneration(rec.notebookId, rec.pageId)) {
+      releaseCanvasSurface(surface);
+      continue;
+    }
     storeThumbnailInMemory(item.key, surface, {
       notebookId: rec.notebookId,
       pageId: rec.pageId,
@@ -422,10 +442,11 @@ async function _defaultMainThreadBatchRender(items) {
  * Renderizza off-thread un batch di miniature, salva in cache LRU + IndexedDB (WebP 0.84)
  * e scarta eventuali risultati resi obsoleti da modifiche concorrenti alla pagina.
  */
-export async function renderAndPersistThumbnailBatch(items = [], { persist = true } = {}) {
+export async function renderAndPersistThumbnailBatch(items = [], { persist = true, isCurrent = () => true } = {}) {
   const resolved = new Map();
   if (!Array.isArray(items) || items.length === 0) return resolved;
 
+  const epoch = _cacheEpoch;
   const metaByKey = new Map();
   const workerItems = [];
   for (let i = 0; i < items.length; i++) {
@@ -471,7 +492,7 @@ export async function renderAndPersistThumbnailBatch(items = [], { persist = tru
       continue;
     }
     const currentGen = getPageThumbnailGeneration(meta.notebookId, meta.pageId);
-    if (currentGen !== meta.genAtStart) {
+    if (epoch !== _cacheEpoch || !isCurrent() || currentGen !== meta.genAtStart) {
       releaseCanvasSurface(res.bitmap);
       continue;
     }
@@ -482,12 +503,12 @@ export async function renderAndPersistThumbnailBatch(items = [], { persist = tru
       stamp: meta.stamp,
       renderedAt: now
     });
-    if (meta.notebookId && meta.pageId) {
+    if (meta.notebookId === getCurrentNotebook()?.id && meta.pageId) {
       _pageLastRenderedAt.set(_pageScopedId(meta.notebookId, meta.pageId), now);
     }
     resolved.set(res.key, res.bitmap);
 
-    if (persist && res.blob && meta.notebookId && meta.pageId) {
+    if (persist && res.blob && meta.notebookId && meta.pageId && !_isUnsaved(meta.notebookId, meta.pageId)) {
       dbRecords.push({
         key: res.key,
         notebookId: meta.notebookId,
@@ -522,27 +543,9 @@ export async function getOrRenderSinglePageThumbnail({
   persist = true
 }) {
   if (!key) return null;
-  const mem = getCachedThumbnailSurface(key);
-  if (mem) return mem;
-
-  const rec = await getThumbnailFromDB(key);
-  if (rec && rec.blob) {
-    const dirtyAt = notebookId && pageId
-      ? (_pageLastDirtyAt.get(_pageScopedId(notebookId, pageId)) || 0)
-      : 0;
-    if (!(dirtyAt > 0 && (rec.updatedAt || 0) < dirtyAt)) {
-      const surface = await decodeThumbnailBlobToSurface(rec.blob, width, height);
-      if (surface) {
-        storeThumbnailInMemory(key, surface, {
-          notebookId: rec.notebookId,
-          pageId: rec.pageId,
-          stamp: rec.stamp,
-          renderedAt: rec.updatedAt || Date.now()
-        });
-        return surface;
-      }
-    }
-  }
+  const hits = await resolvePersistedThumbnailsBatch([{ key, width, height }]);
+  const hit = hits.get(key);
+  if (hit?.width) return hit;
 
   const batchMap = await renderAndPersistThumbnailBatch([{
     key,
@@ -563,9 +566,16 @@ export function bindThumbnailInvalidationListeners() {
   if (_listenersBound) return;
   _listenersBound = true;
 
+  on('session:closing', ({ notebookId, discardPreviews }) => {
+    if (discardPreviews) invalidateNotebookThumbnails(notebookId, { persistDelete: false });
+    purgeDeletedNotebookThumbnailMetadata(notebookId);
+  });
+
   on('thumbnail:page-dirty', (detail) => {
     if (detail?.notebookId && detail?.pageId) {
-      invalidatePageThumbnail(detail.notebookId, detail.pageId);
+      // Invalidate RAM now. The save transaction removes all stale variants
+      // together, once per page, and automatically rolls back on failure.
+      invalidatePageThumbnail(detail.notebookId, detail.pageId, { persistDelete: false });
     }
   });
 

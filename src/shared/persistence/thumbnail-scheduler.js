@@ -113,6 +113,7 @@ export function createThumbnailScheduler({
       _clearEntryTimer(entry);
     }
     _entries.clear();
+    _lastRunAt.clear();
   };
 
   const flush = async (key, { ignoreDrawing = false } = {}) => {
@@ -141,7 +142,6 @@ export function createThumbnailScheduler({
   const dispose = () => {
     _disposed = true;
     cancelAll();
-    _lastRunAt.clear();
   };
 
   return {

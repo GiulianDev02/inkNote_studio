@@ -23,6 +23,7 @@ export function registerSessionAdapters({ getToolbarSettingsForSave, normalizeTe
 
 let _currentNotebook = null;
 const _dirtyPageIds = new Set();
+let _savingPageIds = null;
 const _deletedPageIds = new Set();
 let _orderDirty = false;
 
@@ -38,6 +39,13 @@ export function hasUnsavedSessionChanges() {
 export function getCurrentNotebook() { return _currentNotebook; }
 
 export function setCurrentNotebook(nb) {
+  if (_currentNotebook && _currentNotebook !== nb) {
+    emit('session:closing', {
+      notebookId: _currentNotebook.id,
+      discardPreviews: Boolean(_dirtyPageIds.size || _savingPageIds?.size)
+    });
+  }
+  _savingPageIds = null;
   _currentNotebook = nb;
   _saveFailed = false;
   _dirtyPageIds.clear();
@@ -53,7 +61,7 @@ export function markPageDirty(pageId) {
 }
 
 export function isPageDirty(pageId) {
-  return typeof pageId === 'string' && pageId ? _dirtyPageIds.has(pageId) : false;
+  return Boolean(pageId && (_dirtyPageIds.has(pageId) || _savingPageIds?.has(pageId)));
 }
 
 export function markPageDeleted(pageId) {
@@ -126,15 +134,16 @@ export function saveCurrentNotebook() {
     const deletedIds = Array.from(_deletedPageIds);
     const orderChanged = _orderDirty;
 
+    _savingPageIds = new Set(dirtyIds);
     _dirtyPageIds.clear();
     _deletedPageIds.clear();
     _orderDirty = false;
 
     return saveNotebookToDB(targetNb, dirtyIds, {
       deletedPageIds: deletedIds,
-      orderChanged,
-      preserveThumbnails: true
+      orderChanged
     }).then(() => {
+      if (_currentNotebook === targetNb) _savingPageIds = null;
       emit('session:notebook-saved', {
         notebookId: targetNb.id,
         stamp: String(targetNb.lastEditAt || targetNb.updatedAt || ''),
@@ -152,12 +161,13 @@ export function saveCurrentNotebook() {
       }
     }).catch(err => {
       if (_currentNotebook === targetNb) {
+        _savingPageIds = null;
         for (const id of dirtyIds) {
           if (!_deletedPageIds.has(id)) _dirtyPageIds.add(id);
         }
         for (const id of deletedIds) {
-          _deletedPageIds.add(id);
-          _dirtyPageIds.delete(id);
+          // An undo during the write may already have restored this page.
+          if (!_dirtyPageIds.has(id)) _deletedPageIds.add(id);
         }
         if (orderChanged) _orderDirty = true;
       }

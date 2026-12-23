@@ -115,6 +115,25 @@ describe('thumbnail-service shared keys, LRU cache, and race safety', () => {
     assert.equal(getCachedThumbnailSurface(key), null);
   });
 
+  it('releases results that arrive after leaving the view or clearing memory', async () => {
+    const key = buildPageThumbnailKey({ notebookId: 'old', pageId: 'p' });
+    for (const clear of [false, true]) {
+      const bitmap = makeSurface('obsolete');
+      let active = true;
+      registerThumbnailOffThreadRenderer(async () => {
+        if (clear) clearThumbnailMemoryCache();
+        else active = false;
+        return [{ key, bitmap }];
+      });
+      const result = await renderAndPersistThumbnailBatch(
+        [{ key, notebookId: 'old', pageId: 'p' }], { isCurrent: () => active }
+      );
+      assert.equal(bitmap.closed, true);
+      assert.equal(result.size, 0);
+      assert.equal(getCachedThumbnailSurface(key), null);
+    }
+  });
+
   it('evicts oldest LRU memory thumbnails beyond capacity and syncs stamp after save if Page 1 stayed clean', async () => {
     const surfaces = [];
     for (let i = 0; i < 125; i++) {

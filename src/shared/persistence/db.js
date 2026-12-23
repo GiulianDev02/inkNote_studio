@@ -514,20 +514,20 @@ export function saveNotebookToDB(notebook, dirtyPageIds = [], opts = {}) {
         ? new Set(dirtyPagesToPut.map((p) => p?.pageId).filter(Boolean))
         : null;
 
-      if (thumbsStore && (opts.replaceAllPages || deletedSet.size > 0 || (dirtyIdSet && dirtyIdSet.size > 0))) {
+      if (thumbsStore && opts.replaceAllPages) {
+        // Full replacements can remove arbitrary old pages.
         thumbsStore.index('by_notebook').openCursor(IDBKeyRange.only(notebook.id)).onsuccess = (ev) => {
           const cursor = ev.target.result;
           if (!cursor) return;
           const pid = cursor.value?.pageId;
-          const shouldDelete =
-            (opts.replaceAllPages && (!pid || !seenIds?.has(pid))) ||
-            (pid && deletedSet.has(pid)) ||
-            (pid && dirtyIdSet && dirtyIdSet.has(pid));
-          if (shouldDelete) {
-            cursor.delete();
-          }
+          if (!pid || !seenIds?.has(pid) || deletedSet.has(pid) || dirtyIdSet?.has(pid)) cursor.delete();
           cursor.continue();
         };
+      } else if (thumbsStore) {
+        // One indexed range per changed page in the same commit as its strokes.
+        const affected = new Set(deletedSet);
+        if (dirtyIdSet) for (const id of dirtyIdSet) affected.add(id);
+        for (const id of affected) _visitPageThumbnails(thumbsStore, notebook.id, id, cursor => cursor.delete());
       }
 
       if (opts.replaceAllPages) {
@@ -1315,6 +1315,19 @@ export function putThumbnailsBatchInDB(records = []) {
   });
 }
 
+// buildPageThumbnailKey starts with "notebookId|pageId|". The exclusive
+// upper bound replaces the final separator with the next UTF-16 code unit.
+function _visitPageThumbnails(store, notebookId, pageId, visit) {
+  const base = `${notebookId}|${pageId}`;
+  const range = IDBKeyRange.bound(base + '|', base + '}', false, true);
+  store.openCursor(range).onsuccess = event => {
+    const cursor = event.target.result;
+    if (!cursor) return;
+    if (cursor.value.notebookId === notebookId && cursor.value.pageId === pageId) visit(cursor);
+    cursor.continue();
+  };
+}
+
 export function updateThumbnailStampInDB(notebookId, pageId, stamp) {
   return new Promise((resolve) => {
     if (!notebookId || !pageId || !db || !db.objectStoreNames.contains('thumbnails')) {
@@ -1324,17 +1337,12 @@ export function updateThumbnailStampInDB(notebookId, pageId, stamp) {
     let updatedCount = 0;
     try {
       const tx = db.transaction('thumbnails', 'readwrite');
-      const idx = tx.objectStore('thumbnails').index('by_notebook');
-      idx.openCursor(IDBKeyRange.only(notebookId)).onsuccess = (ev) => {
-        const cursor = ev.target.result;
-        if (!cursor) return;
-        const val = cursor.value;
-        if (val && val.pageId === pageId && val.stamp !== stamp) {
-          cursor.update({ ...val, stamp: String(stamp || '') });
+      _visitPageThumbnails(tx.objectStore('thumbnails'), notebookId, pageId, cursor => {
+        if (cursor.value.stamp !== stamp) {
+          cursor.update({ ...cursor.value, stamp: String(stamp || '') });
           updatedCount++;
         }
-        cursor.continue();
-      };
+      });
       tx.oncomplete = () => resolve(updatedCount);
       tx.onerror = () => resolve(updatedCount);
       tx.onabort = () => resolve(updatedCount);
@@ -1379,15 +1387,10 @@ export function deletePageThumbnailsFromDB(notebookId, pageId) {
     let deleted = 0;
     try {
       const tx = db.transaction('thumbnails', 'readwrite');
-      tx.objectStore('thumbnails').index('by_notebook').openCursor(IDBKeyRange.only(notebookId)).onsuccess = (ev) => {
-        const cursor = ev.target.result;
-        if (!cursor) return;
-        if (cursor.value?.pageId === pageId) {
-          cursor.delete();
-          deleted++;
-        }
-        cursor.continue();
-      };
+      _visitPageThumbnails(tx.objectStore('thumbnails'), notebookId, pageId, cursor => {
+        cursor.delete();
+        deleted++;
+      });
       tx.oncomplete = () => resolve(deleted);
       tx.onerror = () => resolve(deleted);
       tx.onabort = () => resolve(deleted);
