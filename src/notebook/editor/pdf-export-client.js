@@ -131,7 +131,7 @@ export function terminatePdfExportWorker() {
   if (_worker) {
     try { _worker.terminate(); } catch {}
     _worker = null;
-    for (const p of _pending.values()) p.reject(new DOMException('PDF export stopped', 'AbortError'));
+    for (const p of _pending.values()) p.reject(new globalThis.DOMException('PDF export stopped', 'AbortError'));
     _pending.clear();
   }
 }

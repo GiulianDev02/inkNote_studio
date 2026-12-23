@@ -201,7 +201,9 @@ window.addEventListener('load', async () => {
     getInitialNewNotebookToolbarSettings
   });
   registerAuthLifecycleHandlers({
-    onBeforeAccountSwitch: async () => {
+    onBeforeAccountSwitch: async ({ manualLogout = false } = {}) => {
+      // Only a user-initiated logout can be cancelled before Firebase signs out.
+      if (manualLogout && getCurrentNotebook()) return returnToLibrary();
       const activeId = getActiveOrOpeningNotebookId();
       if (activeId || isEditorActive()) {
         try {
@@ -315,7 +317,8 @@ window.addEventListener('load', async () => {
     'notebook:saved': (payload) => {
       if (!shouldAcceptTabEventForOwner(payload, getActiveLibraryOwnerUid())) return;
       if (payload?.notebookId) {
-        invalidateNotebookThumbnails(payload.notebookId);
+        // IndexedDB is shared. The writing tab already removed stale variants.
+        invalidateNotebookThumbnails(payload.notebookId, { persistDelete: false });
       }
       const current = getCurrentNotebook();
       if (current && payload?.notebookId === current.id) {

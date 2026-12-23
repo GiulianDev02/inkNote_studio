@@ -314,31 +314,26 @@ export async function openNotebook(id) {
   try {
     nb = await loadNotebookWithPages(id);
   } catch (err) {
-    if (_openGuard.isCurrent(myToken)) {
-      _openGuard.finishOpen(myToken);
-      _closeOpenDialog();
-      if (!getCurrentNotebook()) {
-        setThumbnailMemoryCacheLimit(LIBRARY_THUMBNAIL_MEMORY_CACHE_LIMIT);
-        popEditorBackStateIfActive();
-      }
-    }
+    if (!_openGuard.isCurrent(myToken)) return false;
     console.error('[editor] load failed:', err);
     showToast('Errore nel caricamento del quaderno', '❌');
-    return;
   }
 
-  if (!_openGuard.isCurrent(myToken)) {
-    _closeOpenDialog();
-    return;
-  }
+  // A stale load must not close a newer request's progress dialog.
+  if (!_openGuard.isCurrent(myToken)) return false;
   if (!nb) {
     _openGuard.finishOpen(myToken);
     _closeOpenDialog();
     if (!getCurrentNotebook()) {
       setThumbnailMemoryCacheLimit(LIBRARY_THUMBNAIL_MEMORY_CACHE_LIMIT);
       popEditorBackStateIfActive();
+      if (document.getElementById('libraryView')?.classList.contains('hidden')) {
+        window.dispatchEvent(new CustomEvent('inknote:notebook-closed'));
+        document.getElementById('libraryView').classList.remove('hidden');
+        emit('library:refresh');
+      }
     }
-    return;
+    return false;
   }
 
   let wasUpgraded = false;

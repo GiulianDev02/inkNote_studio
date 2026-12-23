@@ -30,7 +30,6 @@ import {
 } from './lasso-overlay.js';
 import { pushHistory } from '../../history/history.js';
 import { scheduleSave } from '../../../shared/persistence/autosave.js';
-import { markPageDirty } from '../../../shared/persistence/session.js';
 import { getDefaultCanvasCursorForTool } from '../pen-cursor-helpers.js';
 
 export function computeClampedDragDelta(rawPoint, startPoint, startBBox, pageWidth = PAGE_WIDTH, pageHeight = PAGE_HEIGHT) {
@@ -311,9 +310,8 @@ export function createLassoDragController({
     setSelectionMenuInteracting(false, { skipMenuReveal });
 
     if (wasMoved) {
-      if (targetPage?.pageId) markPageDirty(targetPage.pageId);
+      scheduleSave({ pageId: targetPage?.pageId });
       pushHistory();
-      scheduleSave();
     }
   }
 

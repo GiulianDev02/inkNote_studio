@@ -359,16 +359,19 @@ async function _handleLogout() {
   _authBusyKind = 'logout';
   _updateAuthUI();
 
-  const progress = showProgressDialog('Disconnessione in corso...');
-  progress.update({ done: 0, total: 0, label: 'Salvataggio modifiche e chiusura sessione...' });
-  _lifecycleHandlers.onSetLoading?.(true, {
-    title: 'Disconnessione in corso...',
-    subtitle: 'Ripristino libreria senza account'
-  });
-
+  let progress;
   try {
     const prevUid = normalizeOwnerUid(authState.user?.uid);
-    await _lifecycleHandlers.onBeforeAccountSwitch?.({ prevUid, nextUid: null });
+    const allowed = await _lifecycleHandlers.onBeforeAccountSwitch?.({
+      prevUid, nextUid: null, manualLogout: true
+    });
+    if (allowed === false) return;
+    progress = showProgressDialog('Disconnessione in corso...');
+    progress.update({ done: 0, total: 0, label: 'Chiusura sessione...' });
+    _lifecycleHandlers.onSetLoading?.(true, {
+      title: 'Disconnessione in corso...',
+      subtitle: 'Ripristino libreria senza account'
+    });
     await signOutGoogle();
     closeAllAuthDropdowns();
     showToast('Disconnesso', '👋');
@@ -380,7 +383,7 @@ async function _handleLogout() {
     _authBusy = false;
     _authBusyKind = null;
     _updateAuthUI();
-    progress.close();
+    progress?.close();
   }
 }
 

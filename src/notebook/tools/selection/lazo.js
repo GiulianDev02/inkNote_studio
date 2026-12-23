@@ -70,7 +70,6 @@ import {
 } from '../shapes/segment-snap.js';
 import { pushHistory, syncHistoryToPage } from '../../history/history.js';
 import { scheduleSave } from '../../../shared/persistence/autosave.js';
-import { markPageDirty } from '../../../shared/persistence/session.js';
 import { packStrokes, unpackStrokes } from '../../../shared/persistence/serialization.js';
 import { emit } from '../../../shared/core/events.js';
 import {
@@ -834,9 +833,8 @@ export function endResizeSelection(pageData, wasMoved = false, { skipMenuReveal 
   }
   _setSelectionMenuInteracting(false, { skipMenuReveal });
   if (finalMoved) {
-    if (targetPage?.pageId) markPageDirty(targetPage.pageId);
+    scheduleSave({ pageId: targetPage?.pageId });
     pushHistory();
-    scheduleSave();
   }
   resetSelectionDragState();
 }
@@ -869,8 +867,7 @@ export function changeSelectionColor(newColor) {
   if (!hasLassoSelection()) return;
   previewSelectionColor(newColor);
   const current = _resolveSelectionPage();
-  if (current) markPageDirty(current.pageId);
-  scheduleSave();
+  scheduleSave({ pageId: current?.pageId });
   pushHistory();
 }
 
@@ -898,8 +895,7 @@ export function changeSelectionWidth(newWidth) {
   if (state.selectedStrokes.length === 0) return;
   previewSelectionWidth(newWidth);
   const current = _resolveSelectionPage();
-  if (current) markPageDirty(current.pageId);
-  scheduleSave();
+  scheduleSave({ pageId: current?.pageId });
   pushHistory();
 }
 
@@ -944,8 +940,7 @@ export function stepSelectionFontSize(delta) {
   updateSelectionMenuPosition();
 
   if (changed) {
-    if (current) markPageDirty(current.pageId);
-    scheduleSave();
+    scheduleSave({ pageId: current?.pageId });
     pushHistory();
   }
   return true;
@@ -1059,8 +1054,7 @@ export function changeSelectionStyle(newStyle) {
     redrawSelectionOverlay(current);
   }
   if (result.changed) {
-    if (current) markPageDirty(current.pageId);
-    scheduleSave();
+    scheduleSave({ pageId: current?.pageId });
     pushHistory();
   }
   return true;
@@ -1101,8 +1095,7 @@ export function deleteSelection() {
     invalidatePageTiles(current, dirtyRect || null);
     invalidatePageOverview(current);
   }
-  markPageDirty(current.pageId);
-  scheduleSave();
+  scheduleSave({ pageId: current?.pageId });
   pushHistory();
   _notifySelectionChanged();
   return true;
@@ -1173,8 +1166,7 @@ export function cutSelection() {
       invalidatePageTiles(current, dirtyRect || null);
       invalidatePageOverview(current);
     }
-    markPageDirty(current.pageId);
-    scheduleSave();
+    scheduleSave({ pageId: current?.pageId });
     pushHistory();
   }
   showPinnedPasteMenu({ prevMenuRect });
@@ -1311,8 +1303,7 @@ function _pasteItemsIntoPage(pageData, items, dx, dy, { atPoint = null } = {}) {
     redrawSelectionOverlay(pageData);
   }
   showSelectionMenu();
-  markPageDirty(pageData.pageId);
-  scheduleSave();
+  scheduleSave({ pageId: pageData?.pageId });
   pushHistory();
   _notifySelectionChanged(state.activeTool !== 'lasso');
   return true;

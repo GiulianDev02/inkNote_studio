@@ -45,7 +45,6 @@ import {
 import { updateToolbarSettings } from '../toolbar/toolbar-settings.js';
 import { pushHistory } from '../history/history.js';
 import { scheduleSave } from '../../shared/persistence/autosave.js';
-import { markPageDirty } from '../../shared/persistence/session.js';
 import {
   computeAnchoredPosition,
   getVisualViewportRect,
@@ -82,13 +81,6 @@ let _lastTapPt = null;
 
 function _notifyTextSelectionChanged() {
   window.dispatchEvent(new CustomEvent('inknote:text-selection-changed'));
-}
-
-function _notifyPageContentDirty(pageData) {
-  if (!pageData) return;
-  markPageDirty(pageData.pageId);
-  const key = pageData.pageId ?? pageData.index;
-  window.dispatchEvent(new CustomEvent('inknote:page-content-dirty', { detail: { key } }));
 }
 
 function _findBoxById(boxId) {
@@ -640,9 +632,8 @@ export function commitActiveTextBox({ deselect = false } = {}) {
     }
     _hideSelectionMenu();
     if (!textBox._isNewDraft) {
-      _notifyPageContentDirty(pageData);
+      scheduleSave({ pageId: pageData.pageId });
       pushHistory();
-      scheduleSave({ markDirty: false });
     }
     _notifyTextSelectionChanged();
     return true;
@@ -680,9 +671,8 @@ export function commitActiveTextBox({ deselect = false } = {}) {
   }
 
   if (changed) {
-    _notifyPageContentDirty(pageData);
+    scheduleSave({ pageId: pageData.pageId });
     pushHistory();
-    scheduleSave({ markDirty: false });
   }
 
   _notifyTextSelectionChanged();
@@ -763,9 +753,8 @@ export function deleteSelectedTextBox() {
   }
 
   if (!textBox._isNewDraft) {
-    _notifyPageContentDirty(pageData);
+    scheduleSave({ pageId: pageData.pageId });
     pushHistory();
-    scheduleSave({ markDirty: false });
   }
   _notifyTextSelectionChanged();
   return true;
@@ -837,9 +826,8 @@ export function applyTextStylePatch(patch) {
         updateTextSelectionMenuPosition();
       }
       if (!textBox._isNewDraft) {
-        _notifyPageContentDirty(pageData);
+        scheduleSave({ pageId: pageData.pageId });
         pushHistory();
-        scheduleSave({ markDirty: false });
       }
     }
   }
@@ -874,9 +862,8 @@ export function applyListPrefixToActiveText(listType) {
       updateTextSelectionMenuPosition();
     }
     if (!textBox._isNewDraft) {
-      _notifyPageContentDirty(pageData);
+      scheduleSave({ pageId: pageData.pageId });
       pushHistory();
-      scheduleSave({ markDirty: false });
     }
   }
   _notifyTextSelectionChanged();
@@ -1113,9 +1100,8 @@ export function endTextPointer(pageData) {
       drawTextBoxSelectionOnOverlay(targetPage, tb);
     }
     _showSelectionMenu();
-    _notifyPageContentDirty(targetPage);
+    scheduleSave({ pageId: targetPage.pageId });
     pushHistory();
-    scheduleSave({ markDirty: false });
   } else {
     _showSelectionMenu();
   }
