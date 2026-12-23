@@ -100,6 +100,7 @@ class ViewportCompositor {
     this._workerDebounceTimer = null;
     this._pruneTimer = null;
     this._lastPruneAt = 0;
+    this._pruneVisibleIndices = null;
     this._lastComposedFrame = null;
     this._pendingDirtyPage = null;
     this._pendingDirtyRect = null;
@@ -239,6 +240,7 @@ class ViewportCompositor {
     this._pendingSkipWorkerSchedule = false;
     this._pendingAllowDuringDrawing = false;
     this._lastPruneAt = 0;
+    this._pruneVisibleIndices = null;
     this._lastComposedFrame = null;
     this._pendingDirtyPage = null;
     this._pendingDirtyRect = null;
@@ -827,6 +829,8 @@ class ViewportCompositor {
     if (!vpEl || !canvas) return false;
 
     const { vpRect, visibleIndices, rectByIndex } = snapshotVisiblePageGeometry(vpEl);
+    // Keep an already scheduled pass aligned even on a reused frame.
+    this._pruneVisibleIndices = visibleIndices;
     if (!vpRect || !(vpRect.width > 0) || !(vpRect.height > 0)) return false;
 
     const {
@@ -1371,7 +1375,7 @@ class ViewportCompositor {
     redrawActiveLiveOverlays();
     const minPagesForPrune = (isIOS || perfTier === 'low') ? 2 : 4;
     if (!isMoving && !state.isDrawing && pages.length > minPagesForPrune) {
-      this._scheduleOffscreenMemoryPrune(visibleIndices, perfTier, minPagesForPrune);
+      this._scheduleOffscreenMemoryPrune(perfTier, minPagesForPrune);
     }
     return true;
   }
@@ -1693,33 +1697,28 @@ class ViewportCompositor {
     return { hadSkippedBlankTiles, hadBlurryFallback };
   }
 
-  _scheduleOffscreenMemoryPrune(visibleIndices, perfTier, minPagesForPrune = 4) {
+  _scheduleOffscreenMemoryPrune(perfTier, minPagesForPrune = 4) {
     if (this._pruneTimer !== null) return;
-    const now = Date.now();
-    const waitMs = Math.max(120, 800 - (now - this._lastPruneAt));
-    const visCopy = Array.isArray(visibleIndices) ? visibleIndices.slice() : [];
-    this._pruneTimer = setTimeout(() => {
+    let startIndex = 0;
+    const runSlice = () => {
       this._pruneTimer = null;
-      if (
-        state.isDrawing ||
-        viewport?.isPinching ||
-        viewport?.isPanning ||
-        viewport?.isMomentum ||
-        viewport?.isWheelScrolling
-      ) {
+      const pages = state.pages;
+      const visibleIndices = this._pruneVisibleIndices;
+      if (!visibleIndices?.length || !pages || pages.length <= minPagesForPrune) return;
+      if (state.isDrawing || state.currentStroke || this._isViewportMoving() || viewport?.isPanning) {
+        this._pruneTimer = setTimeout(runSlice, 200);
         return;
       }
-      const pages = Array.isArray(state.pages) ? state.pages : [];
-      if (pages.length <= minPagesForPrune) return;
-      this._lastPruneAt = Date.now();
-      const protectedPages = collectProtectedEditorPages(pages, state);
-      pruneOffscreenPagesMemory({
+      const deadline = performance.now() + 3;
+      const { nextIndex } = pruneOffscreenPagesMemory({
         pages,
-        visibleIndices: visCopy,
+        visibleIndices,
         activePageIndex: state.activePageIndex,
-        protectedPages,
+        protectedPages: collectProtectedEditorPages(pages, state),
         perfTier,
         packFn: packStrokes,
+        startIndex,
+        shouldYield: () => performance.now() >= deadline,
         canRecompactPage: (page) => (
           !isPageDirty(page.pageId) &&
           !hasPendingTileJobsForPage(page) &&
@@ -1727,7 +1726,15 @@ class ViewportCompositor {
           !this.getPendingOverlayStrokes(page)
         )
       });
-    }, waitMs);
+      if (nextIndex !== undefined) {
+        startIndex = nextIndex;
+        this._pruneTimer = setTimeout(runSlice, 16);
+      } else {
+        this._lastPruneAt = Date.now();
+      }
+    };
+    const waitMs = Math.max(120, 800 - (Date.now() - this._lastPruneAt));
+    this._pruneTimer = setTimeout(runSlice, waitMs);
   }
 }
 

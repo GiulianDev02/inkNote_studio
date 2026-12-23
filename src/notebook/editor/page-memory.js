@@ -193,7 +193,9 @@ export function pruneOffscreenPagesMemory({
   protectedPages = null,
   perfTier = 'balanced',
   canRecompactPage = null,
-  packFn = null
+  packFn = null,
+  startIndex = 0,
+  shouldYield = null
 } = {}) {
   const result = { evictedPages: 0, compactedPages: 0, compactedStrokes: 0 };
   if (!Array.isArray(pages) || pages.length === 0) return result;
@@ -219,7 +221,13 @@ export function pruneOffscreenPagesMemory({
     maxVis = safeActive;
   }
 
-  for (let i = 0; i < pages.length; i++) {
+  // Yield only between pages. A single page's references must be updated
+  // together and every slice must make progress even on slow hardware.
+  for (let i = startIndex; i < pages.length; i++) {
+    if (i > startIndex && shouldYield?.()) {
+      result.nextIndex = i;
+      break;
+    }
     const page = pages[i];
     if (!page) continue;
     if (protectedPages && protectedPages.has(page)) continue;

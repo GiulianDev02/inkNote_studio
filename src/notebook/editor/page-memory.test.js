@@ -81,6 +81,25 @@ describe('page-memory offscreen pruning & lossless re-compaction', () => {
   beforeEach(() => clearTileCache());
   afterEach(() => clearTileCache());
 
+  it('resumes at the next page and respects a viewport change between slices', () => {
+    const pages = Array.from({ length: 40 }, (_, i) => makeLazyPage(i));
+    const opts = { pages, packFn: packStrokes, perfTier: 'low' };
+    const first = pruneOffscreenPagesMemory({
+      ...opts, visibleIndices: [39], shouldYield: () => true
+    });
+    assert.equal(first.nextIndex, 1);
+    assert.equal(isPageStrokesUnpacked(pages[0]), false);
+    assert.equal(isPageStrokesUnpacked(pages[1]), true);
+    const rest = pruneOffscreenPagesMemory({
+      ...opts, startIndex: first.nextIndex, visibleIndices: [1],
+      protectedPages: new Set([pages[38]])
+    });
+    assert.equal(rest.nextIndex, undefined);
+    assert.equal(isPageStrokesUnpacked(pages[1]), true);
+    assert.equal(isPageStrokesUnpacked(pages[38]), true);
+    assert.equal(isPageStrokesUnpacked(pages[39]), false);
+  });
+
   it('evicts mid-distance JS caches and recompacts clean distant pages while preserving cached tile revisions', () => {
     const pages = [];
     for (let i = 0; i < 16; i++) {
