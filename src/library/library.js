@@ -1358,6 +1358,7 @@ async function _deleteNotebook(_e, id) {
 // ============================================================
 
 export function bindLibraryUI() {
+  window.addEventListener('inknote:notebook-opened', cancelPendingLibraryThumbnails);
   bindLibraryAuth();
 
   const newModalCtrl = _getNewNotebookModalController();

@@ -5,6 +5,7 @@
  * main thread fallback e `render.worker.js` su `OffscreenCanvas`).
  */
 
+import { peekPackedStrokes } from '../shared/persistence/lazy-strokes.js';
 import { unpackStroke } from '../shared/persistence/serialization.js';
 import {
   PORTRAIT_PAGE_WIDTH,
@@ -37,11 +38,18 @@ export function prepareThumbnailPagePayload(pageData) {
   if (!pageData || typeof pageData !== 'object') {
     return { strokes: [], textBoxes: [] };
   }
-  const rawStrokes = Array.isArray(pageData.strokes) ? pageData.strokes : [];
+  const lazy = peekPackedStrokes(pageData);
+  const rawStrokes = lazy ?? (Array.isArray(pageData.strokes) ? pageData.strokes : []);
   const strokes = [];
   for (let i = 0; i < rawStrokes.length; i++) {
     const raw = rawStrokes[i];
     if (!raw) continue;
+    // The painter already understands packed strokes. Let the worker expand
+    // them locally instead of waking a distant page in the editor.
+    if (lazy && raw.packed && !raw.points) {
+      strokes.push(raw);
+      continue;
+    }
     const stroke = (raw.packed && !raw.points) ? unpackStroke(raw) : raw;
     if (!stroke || !Array.isArray(stroke.points) || stroke.points.length === 0) continue;
     const pts = new Array(stroke.points.length);

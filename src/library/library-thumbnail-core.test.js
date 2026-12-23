@@ -1,6 +1,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 
+import { attachLazyStrokes, isPageStrokesUnpacked } from '../shared/persistence/lazy-strokes.js';
 import { packStroke } from '../shared/persistence/serialization.js';
 import {
   LIBRARY_THUMB_W,
@@ -34,6 +35,14 @@ describe('library-thumbnail-core (Worker & fallback safe)', () => {
     assert.deepEqual(payload.strokes[0].points[0], { x: 10, y: 20 });
     assert.equal(payload.textBoxes.length, 1);
     assert.equal(payload.textBoxes[0].text, 'Appunti fisica');
+  });
+
+  it('leaves distant notebook pages packed when building a preview', () => {
+    const raw = packStroke({ tool: 'pen', color: '#000000', size: 2, points: [{ x: 7, y: 1 }] });
+    const page = attachLazyStrokes({}, [raw], () => assert.fail('unexpected expansion'));
+    const payload = structuredClone(prepareThumbnailPagePayload(page));
+    assert.deepEqual(payload.strokes[0].packed, raw.packed);
+    assert.equal(isPageStrokesUnpacked(page), false);
   });
 
   it('paints background, strokes, and text onto a 2D surface without DOM globals', () => {

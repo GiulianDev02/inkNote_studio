@@ -99,82 +99,55 @@ export async function scheduleNotebookFirstPageThumbnails({
     }
   }
 
-  const lookups = [];
-  const entries = [];
-
-  for (let i = 0; i < items.length; i++) {
-    const item = items[i];
-    if (!item || !item.nb || !item.canvas) continue;
-    const pageId = pageIdMap.get(item.nb.id) || '__first__';
-    const expectedStamp = String(item.nb.lastEditAt || item.nb.updatedAt || '');
-    const key = buildPageThumbnailKeyForNotebook(item.nb, pageId, isDarkMode);
-
-    entries.push({
-      nb: item.nb,
-      canvas: item.canvas,
-      pageId,
-      key,
-      expectedStamp
-    });
-    lookups.push({
-      key,
-      expectedStamp,
+  const isCurrent = () => myToken === _renderToken;
+  _queue = items.filter(item => item?.nb && item.canvas).map(({ nb, canvas }) => {
+    const pageId = pageIdMap.get(nb.id) || '__first__';
+    return {
+      nb, canvas, pageId,
+      key: buildPageThumbnailKeyForNotebook(nb, pageId, isDarkMode),
+      expectedStamp: String(nb.lastEditAt || nb.updatedAt || ''),
       requireStampMatch: true,
       width: LIBRARY_THUMB_W,
       height: LIBRARY_THUMB_H
-    });
-  }
+    };
+  });
 
-  if (entries.length === 0) return;
-
-  const hits = await resolvePersistedThumbnailsBatch(lookups);
-  if (myToken !== _renderToken) return;
-
-  const missing = [];
-  for (let i = 0; i < entries.length; i++) {
-    const entry = entries[i];
-    const hit = hits.get(entry.key);
-    if (hit) {
-      if (entry.canvas && entry.canvas.isConnected !== false) {
-        _blitCanvas(hit, entry.canvas);
-      }
-    } else {
-      missing.push(entry);
-    }
-  }
-
-  if (missing.length === 0) return;
-
-  const resolvedPagesMap = firstPagesMap instanceof Map ? new Map(firstPagesMap) : new Map();
-  const idsToLoad = Array.from(new Set(
-    missing
-      .map((entry) => entry.nb.id)
-      .filter((id) => id && !resolvedPagesMap.has(id))
-  ));
-  if (idsToLoad.length > 0) {
-    try {
-      const loaded = await loadNotebookFirstPagesFromDB(idsToLoad);
-      for (const [nbId, pData] of loaded.entries()) {
-        resolvedPagesMap.set(nbId, pData);
-      }
-    } catch {
-      // Fallback: rendering sfondo/pattern senza tratti
-    }
-  }
-
-  if (myToken !== _renderToken) return;
-  _queue = missing;
-
+  // Consume each group before decoding the next. Otherwise the LRU can
+  // close the first bitmaps before they have been copied to their cards.
   const processBatch = async () => {
-    if (myToken !== _renderToken || _queue.length === 0) return;
+    if (!isCurrent() || !_queue.length) return;
+    const entries = _queue.splice(0, BATCH_SIZE).filter(e => e.canvas.isConnected !== false);
+    const hits = await resolvePersistedThumbnailsBatch(entries, { isCurrent });
+    if (!isCurrent()) return;
 
-    const batch = _queue.splice(0, BATCH_SIZE);
+    const batch = [];
+    const resolvedPagesMap = new Map();
+    const idsToLoad = new Set();
+    for (const entry of entries) {
+      const hit = hits.get(entry.key);
+      if (hit?.width) {
+        _blitCanvas(hit, entry.canvas);
+        continue;
+      }
+      batch.push(entry);
+      const page = firstPagesMap?.get?.(entry.nb.id);
+      if (page) resolvedPagesMap.set(entry.nb.id, page);
+      else idsToLoad.add(entry.nb.id);
+    }
+    if (idsToLoad.size) {
+      const loaded = await loadNotebookFirstPagesFromDB([...idsToLoad]).catch(() => new Map());
+      if (!isCurrent()) return;
+      for (const [id, page] of loaded) resolvedPagesMap.set(id, page);
+    }
+
     const toRenderByKey = new Map();
     const targetsByKey = new Map();
 
     for (let i = 0; i < batch.length; i++) {
       const entry = batch[i];
-      const pageData = resolvedPagesMap.get(entry.nb.id) || null;
+      const pageData = resolvedPagesMap.get(entry.nb.id);
+      // A transient read failure must never overwrite a cover with a blank.
+      if (!pageData) continue;
       const realPageId = pageData?.pageId || (entry.pageId !== '__first__' ? entry.pageId : null);
       const finalKey = realPageId
         ? buildPageThumbnailKeyForNotebook(entry.nb, realPageId, isDarkMode)
@@ -208,7 +181,7 @@ export async function scheduleNotebookFirstPageThumbnails({
     if (renderItems.length > 0) {
       const canPersistAll = renderItems.every((r) => !!r.pageId);
       const renderedMap = await renderAndPersistThumbnailBatch(renderItems, {
-        persist: canPersistAll
+        persist: canPersistAll, isCurrent
       });
       if (myToken !== _renderToken) return;
 

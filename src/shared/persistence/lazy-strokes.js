@@ -3,7 +3,7 @@
  *
  * Definisce una proprietà `strokes` con decompressione lazy su un oggetto pagina:
  * i tratti packed caricati da IndexedDB vengono espansi in oggetti punto solo al
- * primo accesso effettivo (rendering, modifica, export), evitando allocazioni
+ * primo accesso effettivo (rendering, modifica), evitando allocazioni
  * inutili all'apertura di quaderni con molte pagine.
  *
  * Supporta inoltre il controllo non invasivo (`isPageStrokesUnpacked`,
@@ -59,6 +59,7 @@ export function attachLazyStrokes(target, rawStrokes, unpackFn, opts = {}) {
   _lazyControllers.set(target, {
     isUnpacked: () => cached !== null,
     peek: () => cached,
+    peekRaw: () => pendingRaw,
     recompact: (packFn) => {
       if (cached === null || typeof packFn !== 'function' || cached.length === 0) {
         return 0;
@@ -95,6 +96,14 @@ export function peekUnpackedStrokes(target) {
   if (ctrl) return ctrl.peek();
   const desc = Object.getOwnPropertyDescriptor(target, 'strokes');
   return (desc && 'value' in desc && Array.isArray(desc.value)) ? desc.value : null;
+}
+
+/**
+ * Read-only source for thumbnails and export. Never transfer its buffers
+ * directly: a page and its undo history can share the same packed data.
+ */
+export function peekPackedStrokes(target) {
+  return _lazyControllers.get(target)?.peekRaw() ?? null;
 }
 
 /**

@@ -9,7 +9,7 @@
  *     (evita redraw inutili del compositor ad ogni toggle).
  *   - Cache condivisa in memoria + IndexedDB (`thumbnails` WebP 0.84) con Libreria:
  *     riaprire la sidebar o la libreria senza modifiche riusa la Pagina 1 già rasterizzata.
- *   - Disegno progressivo off-thread prioritizzato attorno a `activePageIndex`.
+ *   - Disegno progressivo delle sole anteprime vicine alla finestra visibile.
  *   - Rigenerazione con cooldown >= 1000 ms e rinvio automatico durante `state.isDrawing`.
  *
  * @see features/editor/pages.js — deletePage, movePage, scrollToPage
@@ -41,10 +41,8 @@ import {
   PAGE_THUMB_H,
   buildPageThumbnailKey,
   registerThumbnailOffThreadRenderer,
-  getCachedThumbnailSurface,
   resolvePersistedThumbnailsBatch,
   renderAndPersistThumbnailBatch,
-  getOrRenderSinglePageThumbnail,
   invalidateNotebookThumbnails,
   bindThumbnailInvalidationListeners
 } from '../../shared/persistence/thumbnail-service.js';
@@ -65,8 +63,8 @@ const THUMB_W = PAGE_THUMB_W;
 const THUMB_H = PAGE_THUMB_H;
 
 const PEN_SCROLL_THRESHOLD_PX = 6;
-const THUMB_SYNC_INITIAL_COUNT = 8;
-const THUMB_BATCH_SIZE = 6;
+const THUMB_BATCH_SIZE = 4;
+const THUMB_MARGIN_PX = 300;
 
 registerThumbnailOffThreadRenderer(renderLibraryThumbnailsOffThread);
 bindThumbnailInvalidationListeners();
@@ -96,12 +94,15 @@ const _contentRefreshScheduler = createThumbnailScheduler({
       if (targetKey != null) _dirtyThumbKeys.add(targetKey);
       return;
     }
-    void _updateThumbnail(targetKey);
+    _updateThumbnail(targetKey);
   }
 });
 
 // Batch progressivo per disegno thumbnail
-let _drawQueue = [];
+const _drawQueue = new Set();
+let _stopObservingThumbs = null;
+let _drawInFlight = false;
+let _drawDefer = null;
 let _drawBatchRaf = null;
 let _drawBatchToken = 0;
 
@@ -280,7 +281,7 @@ export function openPagesSidebar({ silent = false } = {}) {
     _highlightActivePage(true);
   } else if (_dirtyThumbKeys.size > 0) {
     for (const key of _dirtyThumbKeys) {
-      void _updateThumbnail(key);
+      _updateThumbnail(key);
     }
     _dirtyThumbKeys.clear();
     _highlightActivePage(true);
@@ -817,112 +818,130 @@ function _buildPageThumbSpec(pageData, canvas) {
 
 function _cancelDrawBatch() {
   _drawBatchToken++;
-  if (_drawBatchRaf !== null) {
-    cancelAnimationFrame(_drawBatchRaf);
-    _drawBatchRaf = null;
-  }
-  _drawQueue = [];
+  if (_drawBatchRaf !== null) cancelAnimationFrame(_drawBatchRaf);
+  if (_drawDefer !== null) clearTimeout(_drawDefer);
+  _drawBatchRaf = _drawDefer = null;
+  _drawInFlight = false;
+  _drawQueue.clear();
 }
 
-function _startProgressiveDraw() {
-  _cancelDrawBatch();
-  if (state.pages.length === 0) return;
+function _scheduleBatch() {
+  if (!_isOpen || !_drawQueue.size || _drawInFlight || _drawBatchRaf !== null || _drawDefer !== null) return;
+  if (state.isDrawing || state.currentStroke) {
+    _drawDefer = setTimeout(() => {
+      _drawDefer = null;
+      _scheduleBatch();
+    }, DEFAULT_THUMBNAIL_DRAW_DEFER_MS);
+    return;
+  }
+  _drawBatchRaf = requestAnimationFrame(_drawNextBatch);
+}
 
-  const active = Math.max(0, state.activePageIndex || 0);
-  const items = state.pages.map((page, i) => {
-    const key = page.pageId ?? i;
-    const canvas = _thumbCanvases.get(key) || _thumbCanvases.get(i);
-    return { page, canvas, key, dist: Math.abs(i - active), idx: i };
-  }).filter((item) => !!item.canvas);
+async function _drawNextBatch() {
+  _drawBatchRaf = null;
+  if (state.isDrawing || state.currentStroke) return _scheduleBatch();
+  const token = _drawBatchToken;
+  const isCurrent = () => _isOpen && token === _drawBatchToken;
+  const canWork = () => isCurrent() && !state.isDrawing && !state.currentStroke;
+  const batch = [];
+  for (const key of _drawQueue) {
+    _drawQueue.delete(key);
+    const canvas = _thumbCanvases.get(key);
+    const index = Number(canvas?.closest('.page-thumb')?.dataset.index);
+    const page = state.pages[index];
+    if (canvas && page && (page.pageId ?? index) === key) {
+      batch.push({ ..._buildPageThumbSpec(page, canvas), pageKey: key });
+    }
+    if (batch.length === THUMB_BATCH_SIZE) break;
+  }
+  if (!batch.length) return;
 
-  // Disegna prima le pagine visibili attorno alla pagina attiva
-  items.sort((a, b) => (a.dist - b.dist) || (a.idx - b.idx));
-
-  const missingSpecs = [];
-  for (let i = 0; i < items.length; i++) {
-    const item = items[i];
-    const spec = _buildPageThumbSpec(item.page, item.canvas);
-    const cached = getCachedThumbnailSurface(spec.key);
-    if (cached) {
-      _blitThumbSurface(cached, item.canvas);
-    } else {
-      missingSpecs.push({ ...spec, pageKey: item.key });
+  _drawInFlight = true;
+  const mounted = spec => _thumbCanvases.get(spec.pageKey) === spec.canvas;
+  const consume = (specs, hits) => {
+    const missing = [];
+    for (const spec of specs) {
+      if (!mounted(spec)) continue;
+      const surface = hits.get(spec.key);
+      if (!canWork()) _drawQueue.add(spec.pageKey);
+      else if (surface?.width) _blitThumbSurface(surface, spec.canvas);
+      else missing.push(spec);
+    }
+    return missing;
+  };
+  try {
+    const hits = await resolvePersistedThumbnailsBatch(batch, { isCurrent: canWork });
+    if (!isCurrent()) return;
+    const missing = consume(batch, hits);
+    if (!missing.length) return;
+    const rendered = await renderAndPersistThumbnailBatch(missing, {
+      persist: missing.every(s => s.notebookId && s.pageId),
+      isCurrent
+    });
+    if (isCurrent()) consume(missing, rendered);
+  } catch (error) {
+    if (isCurrent()) console.warn('[sidebar] Preview unavailable', error);
+  } finally {
+    if (isCurrent()) {
+      _drawInFlight = false;
+      _scheduleBatch();
     }
   }
+}
 
-  if (missingSpecs.length === 0) return;
+// Keep the sortable rows and their dimensions stable. Allocate canvases
+// only for rows in or just outside the scroll viewport.
+function _setThumbVisible(row, visible) {
+  const key = row.dataset.pageId || Number(row.dataset.index);
+  let canvas = _thumbCanvases.get(key);
+  if (!visible) {
+    if (!canvas) return;
+    _drawQueue.delete(key);
+    _thumbCanvases.delete(key);
+    canvas.width = canvas.height = 0;
+    canvas.remove();
+  } else if (!canvas) {
+    canvas = document.createElement('canvas');
+    canvas.className = 'page-thumb-canvas';
+    row.querySelector('.page-thumb-preview').appendChild(canvas);
+    _thumbCanvases.set(key, canvas);
+    _updateThumbnail(key);
+  }
+}
 
-  const myToken = ++_drawBatchToken;
-  void (async () => {
-    const dbHits = await resolvePersistedThumbnailsBatch(
-      missingSpecs.map((s) => ({
-        key: s.key,
-        width: s.width,
-        height: s.height
-      }))
-    );
-    if (!_isOpen || myToken !== _drawBatchToken) return;
-
-    const remaining = [];
-    for (let i = 0; i < missingSpecs.length; i++) {
-      const spec = missingSpecs[i];
-      const hit = dbHits.get(spec.key);
-      if (hit) {
-        _blitThumbSurface(hit, spec.canvas);
-      } else {
-        remaining.push(spec);
+function _observeThumbs(list) {
+  if (typeof IntersectionObserver !== 'undefined') {
+    const observer = new IntersectionObserver(entries => {
+      if (!_isOpen) return;
+      for (const entry of entries) {
+        if (entry.target.parentElement === list) _setThumbVisible(entry.target, entry.isIntersecting);
       }
+    }, { root: list, rootMargin: THUMB_MARGIN_PX + 'px 0px' });
+    for (const row of list.children) observer.observe(row);
+    return () => observer.disconnect();
+  }
+
+  const update = () => {
+    const { top, bottom } = list.getBoundingClientRect();
+    for (const row of list.children) {
+      const rect = row.getBoundingClientRect();
+      _setThumbVisible(row, rect.bottom >= top - THUMB_MARGIN_PX && rect.top <= bottom + THUMB_MARGIN_PX);
     }
-
-    if (remaining.length === 0) return;
-
-    const firstSlice = remaining.splice(0, THUMB_SYNC_INITIAL_COUNT);
-    const firstMap = await renderAndPersistThumbnailBatch(firstSlice, {
-      persist: firstSlice.every((s) => !!s.notebookId && !!s.pageId)
-    });
-    if (!_isOpen || myToken !== _drawBatchToken) return;
-
-    for (let i = 0; i < firstSlice.length; i++) {
-      const spec = firstSlice[i];
-      const surface = firstMap.get(spec.key);
-      if (surface) _blitThumbSurface(surface, spec.canvas);
-    }
-
-    if (remaining.length === 0) return;
-    _drawQueue = remaining.map((s) => ({ ...s, key: s.pageKey, thumbKey: s.key }));
-
-    const pump = async () => {
-      _drawBatchRaf = null;
-      if (!_isOpen || myToken !== _drawBatchToken || _drawQueue.length === 0) return;
-
-      const batch = _drawQueue.splice(0, THUMB_BATCH_SIZE).map((b) => ({
-        ...b,
-        key: b.thumbKey
-      }));
-      const renderedMap = await renderAndPersistThumbnailBatch(batch, {
-        persist: batch.every((s) => !!s.notebookId && !!s.pageId)
-      });
-      if (!_isOpen || myToken !== _drawBatchToken) return;
-
-      for (let i = 0; i < batch.length; i++) {
-        const spec = batch[i];
-        const surface = renderedMap.get(spec.key);
-        if (surface) _blitThumbSurface(surface, spec.canvas);
-      }
-      if (_drawQueue.length > 0) {
-        _drawBatchRaf = requestAnimationFrame(() => {
-          void pump();
-        });
-      }
-    };
-
-    _drawBatchRaf = requestAnimationFrame(() => {
-      void pump();
-    });
-  })();
+  };
+  update();
+  list.addEventListener('scroll', update, { passive: true });
+  window.addEventListener('resize', update);
+  return () => {
+    list.removeEventListener('scroll', update);
+    window.removeEventListener('resize', update);
+  };
 }
 
 function _clearThumbnailsDOM() {
+  _stopObservingThumbs?.();
+  _stopObservingThumbs = null;
+  if (_redrawAllRaf !== null) cancelAnimationFrame(_redrawAllRaf);
+  _redrawAllRaf = null;
   _cancelDrawBatch();
   _contentRefreshScheduler.cancelAll();
   if (_sortableInstance) {
@@ -953,15 +972,12 @@ export function refreshThumbnails() {
   state.pages.forEach((page, i) => {
     const thumb = _buildThumbElement(page, i);
     frag.appendChild(thumb);
-    const canvas = thumb.querySelector('.page-thumb-canvas');
-    const key = page.pageId ?? i;
-    _thumbCanvases.set(key, canvas);
   });
   list.appendChild(frag);
 
   _setupSortable();
   _highlightActivePage(true);
-  _startProgressiveDraw();
+  _stopObservingThumbs = _observeThumbs(list);
 }
 
 function _syncThumbsAfterReorder() {
@@ -1018,11 +1034,6 @@ function _buildThumbElement(pageData, index) {
 
   const preview = document.createElement('div');
   preview.className = 'page-thumb-preview';
-  const canvas = document.createElement('canvas');
-  canvas.className = 'page-thumb-canvas';
-  canvas.width = THUMB_W;
-  canvas.height = THUMB_H;
-  preview.appendChild(canvas);
 
   const footer = document.createElement('div');
   footer.className = 'page-thumb-footer';
@@ -1048,29 +1059,11 @@ function _buildThumbElement(pageData, index) {
   return div;
 }
 
-async function _updateThumbnail(pageKey) {
-  let page = null;
-  let canvas = null;
-
-  if (typeof pageKey === 'string') {
-    page = state.pages.find(p => p.pageId === pageKey) || null;
-    canvas = _thumbCanvases.get(pageKey) || null;
-  } else if (typeof pageKey === 'number') {
-    page = state.pages[pageKey] || null;
-    const key = page ? (page.pageId ?? pageKey) : pageKey;
-    canvas = _thumbCanvases.get(key) || _thumbCanvases.get(pageKey) || null;
-  }
-
-  if (!page || !canvas) return;
-
-  const spec = _buildPageThumbSpec(page, canvas);
-  const token = _drawBatchToken;
-  const surface = await getOrRenderSinglePageThumbnail({
-    ...spec,
-    persist: Boolean(spec.notebookId && spec.pageId)
-  });
-  if (!_isOpen || token !== _drawBatchToken || !surface) return;
-  _blitThumbSurface(surface, canvas);
+function _updateThumbnail(pageKey) {
+  const key = typeof pageKey === 'number' ? (state.pages[pageKey]?.pageId ?? pageKey) : pageKey;
+  if (!_thumbCanvases.has(key)) return;
+  _drawQueue.add(key);
+  _scheduleBatch();
 }
 
 function _scheduleRedrawAllThumbs() {
@@ -1084,7 +1077,8 @@ function _scheduleRedrawAllThumbs() {
 function _redrawAllThumbCanvases() {
   _thumbsNeedFullRedraw = false;
   _dirtyThumbKeys.clear();
-  _startProgressiveDraw();
+  _cancelDrawBatch();
+  for (const key of _thumbCanvases.keys()) _updateThumbnail(key);
 }
 
 // ============================================================
