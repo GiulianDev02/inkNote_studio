@@ -1,5 +1,9 @@
 # InkNote Studio — Changelog
 
+## v0.8.65 — 2026-12-24
+
+- La guida «Filtri e tratto» spiega in breve cosa cambia mentre scrivi, quando alzi la penna e sul foglio finito.
+
 ## v0.8.64 — 2026-12-24
 
 - Puoi regolare la scrittura senza rallentare il menu. Le modifiche si applicano quando premi Salva.

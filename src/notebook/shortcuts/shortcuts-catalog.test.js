@@ -108,14 +108,28 @@ describe('shortcuts-catalog', () => {
     const filterSections = getFilterGuideSections();
     assert.deepEqual(filterSections.map(s => s.id), [
       'live-tool-stabilization',
+      'input-calibration',
       'live-permanent-settings',
       'post-write-permanent',
+      'live-preview',
       'visual-rendering-only'
     ]);
 
     const allFilterTitles = filterSections.flatMap(s => s.items.map(i => i.title));
     const expectedKeywords = [
       'Stabilizzazione live',
+      'Metodo stabilizzazione live',
+      'Spessore costante sullo schermo',
+      'Auto-range pressione stilo',
+      'Elaborazione immediata della penna',
+      'Guardia anti-ripiegamento',
+      'Anti-rimbalzo esteso',
+      'Attacco dinamico penna',
+      'Trapezi + cerchi',
+      'Uniforma spessore',
+      'Variazione spessore da velocità',
+      'Pennino direzionale',
+      'Ridisegno coda live',
       'Effetto cordino',
       'Smorzamento pressione',
       'Scurisci al ripasso',
@@ -143,10 +157,13 @@ describe('shortcuts-catalog', () => {
         `Missing filter guide item covering "${kw}"`
       );
     }
+    const curve = filterSections.flatMap(s => s.items).find(item => item.title.includes('Interpolazione curve'));
+    assert.match(curve.description, /B-spline/);
     for (const section of filterSections) {
       for (const item of section.items) {
         assert.ok(item.title.trim().length > 4);
         assert.ok(item.description.trim().length > 40);
+        assert.ok(item.description.length <= 135, item.title);
       }
     }
   });

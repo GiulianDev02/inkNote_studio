@@ -2,19 +2,22 @@
 // NON modificare manualmente: viene rigenerato ad ogni `npm run build`.
 
 export const RELEASE_INFO = Object.freeze({
-  "version": "0.8.64",
-  "builtAt": "2026-12-24T09:39:37.123Z",
+  "version": "0.8.65",
+  "builtAt": "2026-12-24T10:05:07.851Z",
   "date": "2026-12-24",
   "currentNotes": [
-    "Puoi regolare la scrittura senza rallentare il menu. Le modifiche si applicano quando premi Salva.",
-    "Le pagine fuori schermo già compattate restano leggere quando salvi le impostazioni di scrittura.",
-    "La gomma ridisegna meno tratti sui fogli pieni, anche quando riprendi subito a scrivere.",
-    "Le registrazioni includono le impostazioni usate, i tempi della gomma e la ripresa della scrittura.",
-    "Nomi più chiari per l’elaborazione immediata della penna e il disegno con trapezi e cerchi."
+    "La guida «Filtri e tratto» spiega in breve cosa cambia mentre scrivi, quando alzi la penna e sul foglio finito."
   ],
-  "notesSourceVersion": "0.8.64",
+  "notesSourceVersion": "0.8.65",
   "hasExactChangelog": true,
   "releases": [
+    {
+      "version": "0.8.65",
+      "date": "2026-12-24",
+      "items": [
+        "La guida «Filtri e tratto» spiega in breve cosa cambia mentre scrivi, quando alzi la penna e sul foglio finito."
+      ]
+    },
     {
       "version": "0.8.64",
       "date": "2026-12-24",

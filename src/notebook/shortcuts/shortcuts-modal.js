@@ -129,7 +129,7 @@ function _refreshModalContent() {
     if (_activeTab === 'guide') {
       subtitleEl.textContent = 'Suggerimenti rapidi e funzioni nascoste dell\'app';
     } else if (_activeTab === 'filters') {
-      subtitleEl.textContent = 'Come agiscono i filtri su punti salvati, zoom, anteprima ed export PDF';
+      subtitleEl.textContent = 'In Impostazioni premi Salva, poi prova un filtro alla volta sul foglio.';
     } else {
       subtitleEl.textContent = `Tasti rapidi nell'editor quaderno · Modificatore principale: ${modLabel}`;
     }
