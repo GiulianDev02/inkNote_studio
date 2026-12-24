@@ -1,7 +1,16 @@
-# Algoritmo e Pipeline di Scrittura — InkNote Studio (`v0.8.63`)
+# Algoritmo e Pipeline di Scrittura — InkNote Studio (`v0.8.64`)
 
 > **Documento tecnico interno per sviluppatori.**  
 > Descrive l'intero flusso della pipeline di scrittura in ordine **sequenziale** e **parallelo**, indicando per ogni operazione il file sorgente, la funzione richiamata, le condizioni di esecuzione e i relativi flag di controllo A/B (`pipeline-config.js`).
+
+> **Nota `v0.8.64` — Gomma, ripresa della scrittura e impostazioni**
+>
+> - I controlli della finestra conservano la bozza fino a Salva, inclusi i ripristini. Il tema mantiene l’anteprima. Una conferma invia una sola modifica delle preferenze. Per invalidare le cache delle pagine compatte, `ensurePageTileMeta` legge il numero di tratti da `peekPackedStrokes`. Il riferimento resta nullo fino a `onReunpack`.
+> - `eraser.js` cerca i candidati nella griglia e raggruppa eliminazioni e frammenti per indice originale. `applyStrokeReplacements` conserva l’array di pagina e l’ordine dei tratti, aggiorna gli indici nelle celle e ricalcola le celle dei soli frammenti. Il compositor continua ad aggiornare subito il foglio. Nei ridisegni parziali `visibleClip` esclude l’inchiostro esterno ai pixel aggiornati con il margine dello strumento. Gli evidenziatori conservano il gruppo di opacità completo.
+> - `_scheduleWorkerPaint` riunisce i ridisegni di fondo richiesti dai risultati del worker durante un tratto e ricontrolla dopo 220 ms. Lo stesso ritaglio dei tratti si applica al primo rilascio dopo la gomma. `flushHistory` resta sincrono al cambio fra gomma e scrittura per separare i due passi di Annulla.
+> - Il JSON v3 mantiene le misure v2 e aggiunge `performance.timeline`. Le configurazioni includono le impostazioni globali e della barra strumenti all’avvio, alla ripresa e ai cambiamenti. `settingsId` le collega agli ultimi 40 tratti. Si conservano 128 configurazioni recenti più quelle ancora usate dai tratti e fino a 1.024 eventi. Le misure usano la base temporale di `performance.now()`. La registrazione resta facoltativa e locale.
+> - `rawBatches` e `moveBatches` contano i gruppi di punti effettivamente accodati. `eraseBatch` separa la modifica dal ridisegno. `afterEraseMs` misura l’intervallo fra fine della cancellazione e successivo ingresso penna. `resumeFrame` traccia le chiamate rAF per 500 ms dalla ripresa, anche fra tratti brevi, con il primo intervallo dal pointerdown. `pointerDown` comprende l’eventuale `flushHistory`. `commitRedraw` misura il ridisegno al rilascio e `scheduleTiles` la preparazione del lavoro grafico differito. Le durate possono sovrapporsi e non includono il tempo fisico del display.
+> - Restano invariati i filtri di scrittura, i valori iniziali e i limiti delle cache.
 
 > **Nota `v0.8.63` — Salvataggio, anteprime ed esportazione**
 >
