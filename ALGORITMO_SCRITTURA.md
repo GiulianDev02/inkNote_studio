@@ -1,7 +1,18 @@
-# Algoritmo e Pipeline di Scrittura — InkNote Studio (`v0.8.66`)
+# Algoritmo e Pipeline di Scrittura — InkNote Studio (`v0.8.67`)
 
 > **Documento tecnico interno per sviluppatori.**  
 > Descrive l'intero flusso della pipeline di scrittura in ordine **sequenziale** e **parallelo**, indicando per ogni operazione il file sorgente, la funzione richiamata, le condizioni di esecuzione e i relativi flag di controllo A/B (`pipeline-config.js`).
+
+> **Nota `v0.8.67` — Rilascio, gomma e calibrazione**
+>
+> - Se il rilascio aggiunge campioni, il renderer completa solo le larghezze di base mancanti. La compattazione conserva i punti per identità e in ordine. `remapCompactedWidths` riallinea il buffer alle nuove posizioni. Le curve ricalcolate invalidano la geometria. Pennino, estremità e uniformazione dipendono dai vicini e vengono risolti sulla sequenza finale.
+> - Durante un singolo aggiornamento sincrono di tile e anteprima, Penna e Stilografica riutilizzano i riempimenti `Path2D` del contorno finale. `stampGeometry` vive soltanto nel contesto di questo aggiornamento. Ogni superficie mantiene trasformazione, ritaglio e opacità. In assenza di `Path2D` si usa il disegno diretto. Il formato del quaderno e i budget delle cache restano invariati.
+> - La priorità resta la latenza durante il movimento. Restano invariati i percorsi dei worker di riconoscimento, post-smoothing e rendering. Il percorso sincrono breve usa le soglie di `shouldRunSyncFastCommit`. I filtri finali che usano il tratto completo possono cambiarne il profilo al rilascio.
+> - Durante il ridisegno parziale, `graphiteClip` limita i timbri di Matita al rettangolo da aggiornare con due unità di margine, entro le tile mancanti. La spina del tratto viene ancora percorsa per conservare la fase della grana. Origine del buffer, inclinazione, densità, indice dei timbri e opacità mantengono lo stesso riferimento. Il disegno live e la generazione delle tile complete restano invariati.
+> - Durante la registrazione, `eraseBatch` include `transientInkDraws` (disegni transitori del livello inchiostro), `pencilDraws` (quanti di questi sono Matita) e `pencilRedrawMs` (tempo sincrono delle chiamate di rendering della Matita, già incluso in `redrawMs`). Sono conteggi di chiamate, non di tratti univoci. Il tempo del worker, il completamento GPU e la presentazione a schermo non rientrano nella misura.
+> - Nel ridisegno parziale della gomma il gruppo di evidenziatori mantiene origine, ordine e calcolo dell’opacità. Si tracciano solo quelli che intersecano il rettangolo visibile con margine.
+> - In Calibrazione la curva e il riquadro di prova leggono la bozza. Solo Salva cambia le impostazioni del foglio. I controlli dipendenti dal dispositivo sono filtrati in base a piattaforma, capacità rilevate e API disponibili. La modalità sviluppatore li mostra anche quando non disponibili e conserva le preferenze.
+> - La diagnostica distingue la scrittura confermata da Tauri, l’annullamento, l’errore e il passaggio al gestore dei download del browser.
 
 > **Nota `v0.8.64` — Gomma, ripresa della scrittura e impostazioni**
 >
@@ -320,12 +331,12 @@ Allo scattare del frame display:
 
 ## 4. Configurazione pipeline (`pipeline-config.js` & UI)
 
-Le fasi numerate in Impostazioni → Avanzate riassumono il flusso di esecuzione. La v0.8.66 sposta i controlli senza cambiare la sequenza dei filtri, i valori iniziali o le preferenze salvate.
+Le fasi numerate in Impostazioni → Avanzate riassumono il flusso di esecuzione. La v0.8.67 raggruppa i controlli senza cambiare la sequenza dei filtri, i valori iniziali o le preferenze salvate.
 
-1. **Acquisizione**. Scrittura raccoglie gesti, puntatore, calibrazione rispetto allo zoom, adattamento della pressione ed elaborazione immediata.
+1. **Acquisizione**. Input raccoglie gesti, puntatore e zoom. Calibrazione regola la pressione. Avanzate include l’elaborazione immediata.
 2. **Pulizia**. La deduplica può fondere i punti vicini nello stesso gruppo. Il centroide dipende dalla deduplica.
 3. **Stabilizzazione**. Anti-jitter prima di Massa-molla o One Euro, poi correzione diagonali e guardia anti-ripiegamento. L’anti-rimbalzo esteso cambia le soglie della guardia. La correzione di atterraggio usa i primi tre punti su iOS e Android. Pressione e inclinazione seguono filtri separati.
-4. **Disegno**. Inchiostro raccoglie la calibrazione e la resa di curve e larghezze. L’interpolazione agisce anche durante la scrittura. La previsione resta temporanea. La vista diagnostica mostra i punti salvati dopo le correzioni.
+4. **Disegno**. Avanzate raccoglie le impostazioni di curve e larghezze. L’interpolazione agisce anche durante la scrittura. La previsione resta temporanea. La vista diagnostica mostra i punti salvati dopo le correzioni.
 5. **Rilascio**. Il riconoscimento, l’arrotondamento opzionale e la compattazione precedono il consolidamento definitivo secondo i percorsi della fase 3 descritta sopra.
 
 **In valutazione** raccoglie centroide, anti-jitter, anti-rimbalzo esteso e ridisegno della coda della Stilografica. Il colore tenue non indica lo stato del filtro. Il pannello mantiene le scelte dei controlli dipendenti quando il relativo controllo principale è spento.
@@ -333,7 +344,7 @@ Le fasi numerate in Impostazioni → Avanzate riassumono il flusso di esecuzione
 **Matita**. All’inizio dei nuovi tratti `createStrokeInkParams` salva gli estremi per ottenere un diametro nominale da 0,875 a 1,125 volte quello di base, prima di inclinazione, velocità e limite minimo. La pressione normalizzata resta disponibile per densità e opacità della grafite. I coefficienti sono memorizzati nei campi esistenti di `inkParams`. Lettura, copia, annullamento ed esportazione riutilizzano i coefficienti salvati senza ricalibrarli. Lo strumento di prova usa la stessa regola. Penna e Stilografica conservano le curve precedenti.
 
 - **Menu rapido dello strumento** (`toolbar.*`, `toolbar-settings.js`, per singolo strumento): spessore, opacità, stile tratto, **Scurisci al ripasso** (`cumulativeOverlap`, attivo da `v0.8.23` solo per Evidenziatore predefinito `false`), **Stabilizzazione live** (`30`), **Effetto cordino**, **Smorzamento pressione**, **Arrotondamento post-tratto** (`smoothing`, predefinito **`35`** per Penna/Matita/Stilografica e **`0`** per Evidenziatore) e algoritmo post-tratto (`auto` / `hybrid` / `polynomial`); inoltre nel menu rapido forme il riconoscimento lettere greche (`snapGreekLetters`) è disattivato di default (`false`, check esplicito `=== true`).
-- **Guida rapida (`shortcuts-modal.js` / `shortcuts-catalog.js`, `v0.7.42`)**: scheda dedicata **"Filtri e tratto"** (`#helpTabFilters`, aperta automaticamente dal pulsante `?` di Impostazioni quando l'utente è in `Scrittura`, `Inchiostro` o `Avanzate`) con spiegazione individuale orientata all'effetto pratico per tutti i controlli di strumento (`Stabilizzazione live`, `Effetto cordino`, `Smorzamento pressione`, `Scurisci al ripasso`), Gruppo 1 live, Gruppo 2 post-scrittura (`Arrotondamento`, `Metodo`, `Pulizia zoom-out`, `Compattazione`) e Gruppo 3 rendering/debug/PDF (`Interpolazione & Tensione Cardinal`, `Predizione punta`, `Predizione pre-contatto da hover`, `Inchiostro delegato`, `Ottimizza tratti precedenti`, `Mostra punti grezzi`).
+- **Guida rapida (`shortcuts-modal.js` / `shortcuts-catalog.js`, `v0.7.42`)**: scheda dedicata **"Filtri e tratto"** (`#helpTabFilters`, aperta automaticamente dal pulsante `?` di Impostazioni quando l'utente è in `Input`, `Calibrazione` o `Avanzate`) con spiegazione individuale orientata all'effetto pratico per tutti i controlli di strumento (`Stabilizzazione live`, `Effetto cordino`, `Smorzamento pressione`, `Scurisci al ripasso`), Gruppo 1 live, Gruppo 2 post-scrittura (`Arrotondamento`, `Metodo`, `Pulizia zoom-out`, `Compattazione`) e Gruppo 3 rendering/debug/PDF (`Interpolazione & Tensione Cardinal`, `Predizione punta`, `Predizione pre-contatto da hover`, `Inchiostro delegato`, `Ottimizza tratti precedenti`, `Mostra punti grezzi`).
 
 ---
 
