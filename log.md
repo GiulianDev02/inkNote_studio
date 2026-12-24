@@ -6,6 +6,8 @@
 - L’app riutilizza parte del disegno al rilascio della penna e ridisegna solo la grafite e le evidenziazioni vicine alla zona da aggiornare quando usi la gomma.
 - La diagnostica misura il tempo dedicato alla Matita durante la cancellazione. L’esportazione conferma il salvataggio sul desktop o indica dove controllare il download nel browser.
 
+La [guida tecnica](ALGORITMO_SCRITTURA.md) viene aggiornata ogni volta che cambia il funzionamento della scrittura.
+
 ## v0.8.66 — 2026-12-24
 
 - In Impostazioni trovi l’ordine dei filtri, le regolazioni per strumento e una sezione dedicata ai filtri in valutazione.

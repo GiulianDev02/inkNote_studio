@@ -1,6 +1,7 @@
 # Algoritmo e Pipeline di Scrittura — InkNote Studio (`v0.8.67`)
 
-> **Documento tecnico interno per sviluppatori.**  
+> **Documentazione tecnica per sviluppatori.** Il documento è pubblico e viene aggiornato su GitHub insieme alle modifiche alla pipeline di scrittura.
+>
 > Descrive l'intero flusso della pipeline di scrittura in ordine **sequenziale** e **parallelo**, indicando per ogni operazione il file sorgente, la funzione richiamata, le condizioni di esecuzione e i relativi flag di controllo A/B (`pipeline-config.js`).
 
 > **Nota `v0.8.67` — Rilascio, gomma e calibrazione**
