@@ -182,7 +182,7 @@ export function getFilterGuideSections() {
         },
         {
           title: 'Auto-range pressione stilo',
-          description: 'Adatta lo spessore alla forza che usi di solito. Spegnilo per mantenere una calibrazione fissa.'
+          description: 'Adatta la pressione alla forza che usi di solito. Spegnilo per mantenere una calibrazione fissa.'
         },
         {
           title: 'Elaborazione immediata della penna (sperimentale)',
@@ -194,7 +194,7 @@ export function getFilterGuideSections() {
         },
         {
           title: 'Tratto leggero e tratto pesante',
-          description: 'Regolano lo spessore minimo al tocco più leggero e quello massimo quando premi a fondo.'
+          description: 'Regolano la larghezza di Penna e Stilografica. Sulla Matita la pressione varia soprattutto la densità della grafite.'
         }
       ]
     },
@@ -208,12 +208,12 @@ export function getFilterGuideSections() {
           description: 'Scarta i punti quasi coincidenti per ridurre le piccole irregolarità quando la punta si muove poco.'
         },
         {
-          title: 'Fusione micro-cluster (centroide)',
+          title: 'Centroide dei punti vicini (Fusione micro-cluster)',
           description: 'Con Deduplica attiva, fa la media dei punti vicini per ridurre i piccoli nodi nelle curve lente.'
         },
         {
           title: 'Filtro base anti-jitter (0–100)',
-          description: 'Attenua i piccoli zig-zag anche con stabilizzazione a zero. Riducilo se le lettere strette perdono precisione.'
+          description: 'Prima dello stabilizzatore attenua i tremori dei punti. Prova la B-spline da sola se le lettere perdono precisione.'
         },
         {
           title: 'Smorzamento inclinazione stilo',
@@ -229,11 +229,11 @@ export function getFilterGuideSections() {
         },
         {
           title: 'Anti-rimbalzo esteso',
-          description: 'Con la guardia attiva, scarta anche ritorni più ampi. Spegnilo se taglia le punte di lettere come la «v».'
+          description: 'Estende la guardia ai ritorni più ampi. Spegnilo se taglia le punte di lettere come la «v».'
         },
         {
           title: 'Correzione atterraggio punta',
-          description: 'Riduce il piccolo uncino che può comparire appena appoggi la penna sullo schermo.'
+          description: 'Su iOS e Android riallinea il primo punto se i due successivi formano un uncino.'
         }
       ]
     },
@@ -305,7 +305,7 @@ export function getFilterGuideSections() {
           description: 'Con la curva Cardinal, aumenta la tensione per raddrizzare i segmenti o riducila per curve più ampie.'
         },
         {
-          title: 'Attacco dinamico penna',
+          title: 'Attacco dinamico penna (Stilografica)',
           description: 'Sulla stilografica assottiglia l’inizio dei tratti rapidi o leggeri. Da spento usa una riduzione fissa.'
         },
         {
@@ -398,7 +398,7 @@ export function getAppGuideSections(platformInfo) {
         },
         {
           title: 'Palmo automatico, auto-range e spessore sullo schermo',
-          description: 'La protezione palmo e nocche segue automaticamente la Mano Dominante scelta in Aspetto. In Input & Penna trovi inoltre «Auto-range pressione stilo», «Pallino puntatore» in hover e «Spessore costante sullo schermo» (mantiene identica a schermo la larghezza dei nuovi tratti a ogni zoom).'
+          description: 'In Scrittura trovi palmo e auto-range. In Inchiostro trovi «Spessore costante sullo schermo». Avanzate mostra l’ordine dei filtri e i controlli in valutazione.'
         }
       ]
     },

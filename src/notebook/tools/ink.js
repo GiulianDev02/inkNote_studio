@@ -103,7 +103,7 @@ import {
 import { runReleaseRecognitionCore } from './shapes/release-recognition-core.js';
 import {
   getPressureParams,
-  cloneInkParams,
+  createStrokeInkParams,
   resolvePressureNormalizationContext
 } from './ink/pen-style.js';
 import {
@@ -385,7 +385,7 @@ export function beginInkStroke(point, pageData = null, rawEvent = null, pointerD
     ...(curveTension !== undefined ? { curveTension } : {}),
     captureScale,
     ...(widthScale !== undefined ? { widthScale } : {}),
-    inkParams: cloneInkParams(startInkParams),
+    inkParams: createStrokeInkParams(state.activeTool, startInkParams),
     startTime: now,
     _lastMoveTime: now,
     _holdAnchorX: initialScreenPt ? initialScreenPt.x : point.x,

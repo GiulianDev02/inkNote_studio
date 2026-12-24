@@ -7,6 +7,7 @@ import {
   derivePressureParams,
   getPressureParams,
   cloneInkParams,
+  createStrokeInkParams,
   normalizePenPressure,
   resolvePressureNormalizationContext,
   normalizePenPressureFast,
@@ -72,6 +73,27 @@ describe('pen-style: cross-device pressure normalization, curve, tilt & nib cont
     for (let i = 1; i < pts.length; i++) {
       assert.ok(pts[i].y >= pts[i - 1].y, 'curve must be monotonically non-decreasing');
     }
+  });
+
+  it('limits pressure width on new pencil strokes and preserves tilt and previous snapshots', () => {
+    const width = (params, p, tilt = 0) => computeInkStrokeWidth('pencil', 4, p, tilt, 0, 1, params);
+    for (const pressureHeavy of [100, 340, 500]) {
+      const calibration = Object.freeze(derivePressureParams({ pressureHeavy }));
+      const snapshot = createStrokeInkParams('pencil', calibration);
+      const restored = cloneInkParams(JSON.parse(JSON.stringify(snapshot)));
+      assert.equal(width(restored, 0), 3.5);
+      assert.equal(width(restored, 1), 4.5);
+      assert.ok(width(restored, 0.5, 1) > 2 * width(restored, 0.5));
+      assert.equal(restored.curve, calibration.curve);
+      assert.equal(restored.speedWeight, calibration.speedWeight);
+      for (const tool of ['marker', 'pen', 'highlighter']) {
+        assert.deepEqual(createStrokeInkParams(tool, calibration), cloneInkParams(calibration));
+      }
+    }
+    const previous = cloneInkParams(derivePressureParams({ pressureHeavy: 340 }));
+    assert.equal(width(previous, 0), 4 * 0.68);
+    assert.equal(width(previous, 1), 4 * 3.4 * 0.82);
+    assert.equal(width(null, 1), width(previous, 1));
   });
 
   it('differentiates marker (Penna gentle pressure + thin feather), pen (Stilografica dynamic), and pencil (Matita strong tilt)', () => {

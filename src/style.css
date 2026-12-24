@@ -347,108 +347,71 @@ body.dark [data-confirm-checkbox]:checked {
   display: none;
 }
 
-#settingsModal [data-dev-option]:not(.hidden) {
-  border-radius: 0.625rem;
-  border: 1px solid rgba(153, 27, 27, 0.22);
-  background: rgba(153, 27, 27, 0.08);
-  padding: 0.5rem 0.625rem;
+/* The phase number describes execution order. Colour describes the purpose. */
+.ink-group { --group-color: #04765e; }
+.ink-group.ink-style { --group-color: #245ab4; }
+.ink-group.ink-fix { --group-color: #995107; }
+.ink-group.ink-test { --group-color: #7041ae; }
+.ink-group.ink-review { --group-color: #536073; }
+body.dark .ink-group { --group-color: #6ce3c2; }
+body.dark .ink-group.ink-style { --group-color: #95bdff; }
+body.dark .ink-group.ink-fix { --group-color: #ffc879; }
+body.dark .ink-group.ink-test { --group-color: #d3afff; }
+body.dark .ink-group.ink-review { --group-color: #c1ccdf; }
+.ink-group h4 {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 10px;
+  font-size: 13px;
+  font-weight: 650;
+  color: var(--ink-text-primary);
 }
-
-body.dark #settingsModal [data-dev-option]:not(.hidden) {
-  border-color: rgba(185, 28, 28, 0.28);
-  background: rgba(127, 29, 29, 0.22);
+.ink-group h4 span, .ink-step, .ink-order li::before {
+  color: var(--group-color);
+  font-weight: 650;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
 }
-
-#settingsModal :is(label[data-dev-option]:not(.hidden), [data-dev-option]:not(.hidden) label) > span > span:first-child,
-#settingsModal :is(label[data-dev-option]:not(.hidden), [data-dev-option]:not(.hidden) label) > span > span:first-child > span:first-child,
-#settingsModal [data-dev-option]:not(.hidden) .settings-section-label,
-#settingsModal [data-dev-option]:not(.hidden) span {
-  color: #854d0e;
+.ink-group h4 span, .ink-order li::before {
+  background: color-mix(in srgb, var(--group-color) 11%, transparent);
+  border-radius: 6px;
+  padding: 3px 7px;
 }
-
-#settingsModal :is(label[data-dev-option]:not(.hidden), [data-dev-option]:not(.hidden) label) > span > span:not(:first-child),
-#settingsModal :is(label[data-dev-option]:not(.hidden), [data-dev-option]:not(.hidden) label) > span > span:first-child > span:last-child:not(:first-child) {
-  color: rgba(113, 63, 18, 0.80);
+.ink-tools, .ink-order, .ink-note {
+  color: var(--ink-text-secondary);
+  font-size: 12px;
+  line-height: 1.5;
 }
-
-body.dark #settingsModal :is(label[data-dev-option]:not(.hidden), [data-dev-option]:not(.hidden) label) > span > span:first-child,
-body.dark #settingsModal :is(label[data-dev-option]:not(.hidden), [data-dev-option]:not(.hidden) label) > span > span:first-child > span:first-child,
-body.dark #settingsModal [data-dev-option]:not(.hidden) .settings-section-label,
-body.dark #settingsModal [data-dev-option]:not(.hidden) span {
-  color: #d4b96a;
+.ink-tools { display: grid; grid-template-columns: auto 1fr; gap: 6px 12px; }
+.ink-tools dt, .ink-order b { font-weight: 600; color: var(--ink-text-primary); }
+.ink-order { counter-reset: phase; margin: 12px 0; }
+.ink-order li { position: relative; padding-left: 38px; margin-block: 9px; }
+.ink-order li::before {
+  position: absolute;
+  left: 0;
+  top: 0;
+  counter-increment: phase;
+  content: counter(phase, decimal-leading-zero);
+  padding-block: 1px;
 }
-
-body.dark #settingsModal :is(label[data-dev-option]:not(.hidden), [data-dev-option]:not(.hidden) label) > span > span:not(:first-child),
-body.dark #settingsModal :is(label[data-dev-option]:not(.hidden), [data-dev-option]:not(.hidden) label) > span > span:first-child > span:last-child:not(:first-child) {
-  color: rgba(212, 185, 106, 0.72);
+.ink-step { border-top: 1px solid var(--ink-border); padding-top: 10px; }
+.ink-step b { margin-right: 5px; }
+#settingsModal .ink-group label > span > span.block { line-height: 1.45; }
+#settingsModal .ink-group label > span > span.text-\[10px\] { font-size: 11px; }
+#settingsModal .ink-group label > span > span.flex { flex-wrap: wrap; row-gap: 2px; }
+#settingsModal .ink-group input[type="checkbox"]:checked {
+  background-color: var(--group-color);
+  border-color: var(--group-color);
 }
-
-#settingsModal [data-dev-option]:not(.hidden) input[type="checkbox"] {
-  border-color: rgba(153, 27, 27, 0.28);
-  background-color: rgba(153, 27, 27, 0.10);
-}
-
-#settingsModal [data-dev-option]:not(.hidden) input[type="checkbox"]:checked {
-  border-color: #854d0e;
-  background-color: #a16207;
-}
-
-#settingsModal [data-dev-option]:not(.hidden) input[type="checkbox"]:checked::after {
-  background-color: #fef9c3;
-}
-
-body.dark #settingsModal [data-dev-option]:not(.hidden) input[type="checkbox"] {
-  border-color: rgba(212, 185, 106, 0.30);
-  background-color: rgba(15, 17, 21, 0.35);
-}
-
-body.dark #settingsModal [data-dev-option]:not(.hidden) input[type="checkbox"]:checked {
-  border-color: #b89c4e;
-  background-color: #9a7f38;
-}
-
-body.dark #settingsModal [data-dev-option]:not(.hidden) input[type="checkbox"]:checked::after {
-  background-color: #1f1a10;
-}
-
-#settingsModal [data-dev-option]:not(.hidden) .settings-divider,
-#settingsModal [data-dev-option]:not(.hidden).settings-divider {
-  border-top-color: rgba(153, 27, 27, 0.16);
-}
-
-body.dark #settingsModal [data-dev-option]:not(.hidden) .settings-divider,
-body.dark #settingsModal [data-dev-option]:not(.hidden).settings-divider {
-  border-top-color: rgba(212, 185, 106, 0.16);
-}
-
-#settingsModal [data-dev-option]:not(.hidden) .settings-card-inner {
-  border-color: rgba(153, 27, 27, 0.18);
-  background: rgba(153, 27, 27, 0.05);
-}
-
-body.dark #settingsModal [data-dev-option]:not(.hidden) .settings-card-inner {
-  border-color: rgba(212, 185, 106, 0.16);
-  background: rgba(15, 17, 21, 0.22);
-}
-
-#settingsModal [data-dev-option]:not(.hidden) > div > span:not(:first-child),
-#settingsModal [data-dev-option]:not(.hidden) .settings-card-inner > span:not(:first-child),
-#settingsModal [data-dev-option]:not(.hidden) p {
-  color: rgba(113, 63, 18, 0.80);
-}
-
-body.dark #settingsModal [data-dev-option]:not(.hidden) > div > span:not(:first-child),
-body.dark #settingsModal [data-dev-option]:not(.hidden) .settings-card-inner > span:not(:first-child),
-body.dark #settingsModal [data-dev-option]:not(.hidden) p {
-  color: rgba(212, 185, 106, 0.72);
-}
-
-#settingsModal [data-dev-option]:not(.hidden) input[type="range"] {
-  accent-color: #a16207;
-}
-
-body.dark #settingsModal [data-dev-option]:not(.hidden) input[type="range"] {
-  accent-color: #b89c4e;
+.settings-card.ink-review { border-style: dashed; }
+.ink-review label > span, .ink-review .ink-step { opacity: .86; }
+.ink-review:is(:hover, :focus-within, :active) label > span,
+.ink-review:is(:hover, :focus-within, :active) .ink-step { opacity: 1; }
+.ink-review label > span > span.block:not(.font-medium) { color: var(--ink-text-secondary); }
+#settingsModal label:has(> input:disabled) { cursor: not-allowed; }
+@media (prefers-contrast: more) {
+  .ink-review label > span, .ink-review .ink-step { opacity: 1; }
 }
 
 #settingsModal label:has(> input[type="checkbox"]) > span {
@@ -502,18 +465,13 @@ body.dark #settingsModal input[type="checkbox"]::after {
   border-color: var(--ink-accent);
 }
 
-body.dark #settingsModal input[type="checkbox"]:checked {
-  background-color: var(--ink-accent);
-  border-color: var(--ink-accent);
-}
-
 #settingsModal input[type="checkbox"]:checked::after {
   transform: translateX(13px);
   background-color: #ffffff;
 }
 
-body.dark #settingsModal input[type="checkbox"]:checked::after {
-  background-color: #ffffff;
+body.dark #settingsModal .ink-group input[type="checkbox"]:checked::after {
+  background-color: #161b23;
 }
 
 #settingsModal input[type="checkbox"]:focus-visible {
@@ -1454,7 +1412,7 @@ body.dark .settings-seg-btn:focus-visible,
 
 .settings-tablist {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(5, minmax(0, 1fr));
   gap: 3px;
   padding: 3px;
   border-radius: 10px;
@@ -1462,8 +1420,12 @@ body.dark .settings-seg-btn:focus-visible,
   border: 1px solid var(--ink-border);
 }
 
-@media (max-width: 470px) {
-  .settings-tablist { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+@media (max-width: 555px) {
+  .settings-tablist { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+  .settings-tablist .settings-tab { grid-column: span 2; padding-inline: 1px; font-size: 11px; }
+  .settings-tablist .settings-tab:nth-last-child(-n+2) { grid-column: span 3; }
+  #settingsModal .settings-modal-header, #settingsModal .settings-modal-footer,
+  #settingsModal .overflow-y-auto { padding-inline: 12px; }
 }
 
 .ink-diag-btn {

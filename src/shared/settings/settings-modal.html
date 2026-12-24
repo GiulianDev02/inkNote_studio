@@ -8,7 +8,7 @@
      role="dialog"
      aria-modal="true"
      aria-labelledby="settingsModalTitle">
-  <div class="bg-[var(--ink-bg-surface)] rounded-2xl max-w-md w-full shadow-lg border border-[var(--ink-border)] overflow-hidden flex flex-col">
+  <div class="bg-[var(--ink-bg-surface)] rounded-2xl max-w-xl w-full shadow-lg border border-[var(--ink-border)] overflow-hidden flex flex-col">
 
     <div class="settings-modal-header px-6 pt-5 pb-3 shrink-0 flex items-center justify-between gap-3">
       <h3 id="settingsModalTitle" class="text-[15px] font-semibold tracking-tight text-[var(--ink-text-primary)] flex items-center gap-2">
@@ -43,10 +43,13 @@
           Aspetto
         </button>
         <button type="button" class="settings-tab" role="tab" aria-selected="false" data-settings-tab="input">
-          Input &amp; Penna
+          Scrittura
         </button>
         <button type="button" class="settings-tab" role="tab" aria-selected="false" data-settings-tab="ink">
           Inchiostro
+        </button>
+        <button type="button" class="settings-tab" role="tab" aria-selected="false" data-settings-tab="advanced">
+          Avanzate
         </button>
         <button type="button" class="settings-tab" role="tab" aria-selected="false" data-settings-tab="diagnostics">
           Diagnostica
@@ -202,7 +205,7 @@
         </div>
       </div>
 
-      <!-- TAB 2: INPUT & PENNA -->
+      <!-- TAB 2: SCRITTURA -->
       <div class="space-y-4 text-xs hidden" data-settings-panel="input" role="tabpanel">
         <!-- Gesti, palmo e scorrimento (fuori dalla pipeline di inchiostro) -->
         <div class="settings-card space-y-2.5">
@@ -277,6 +280,245 @@
           </div>
         </div>
 
+        <section class="settings-card ink-group ink-base space-y-3">
+          <h4><span>01 · Acquisizione</span>Stilo e zoom</h4>
+          <label class="flex items-start gap-2.5 cursor-pointer">
+            <input type="checkbox" id="showPenCursorCheck" checked class="mt-0.5 shrink-0">
+            <span>
+              <span class="block font-medium text-[var(--ink-text-primary)]">Pallino puntatore della penna</span>
+              <span class="block text-[10px] text-[var(--ink-text-muted)]">Mostra un pallino proporzionale allo spessore quando la punta è in hover sopra il foglio. Scompare automaticamente a contatto e appena alzata la penna.</span>
+            </span>
+          </label>
+          <label data-dev-option class="hidden flex items-start gap-2.5 cursor-pointer">
+            <input type="checkbox" id="settingPipeDecoupleZoom" checked class="mt-0.5 shrink-0">
+            <span>
+              <span class="block font-medium text-[var(--ink-text-primary)]">Uniforma risposta allo schermo (qualsiasi zoom)</span>
+              <span class="block text-[10px] text-[var(--ink-text-muted)]">Adatta le soglie allo zoom per mantenere una risposta simile sullo schermo.</span>
+            </span>
+          </label>
+          <label data-dev-option class="hidden flex items-start gap-2.5 cursor-pointer">
+            <input type="checkbox" id="adaptivePressureCheck" checked class="mt-0.5 shrink-0">
+            <span>
+              <span class="block font-medium text-[var(--ink-text-primary)]">Auto-range pressione stilo</span>
+              <span class="block text-[10px] text-[var(--ink-text-muted)]">Adatta la pressione al tuo intervallo di forza prima di filtrare i punti. Spegni per una risposta fissa.</span>
+            </span>
+          </label>
+        </section>
+
+        <section class="settings-card ink-group ink-test space-y-3">
+          <h4><span>01 · Sperimentale</span>Frequenza di acquisizione</h4>
+          <label class="flex items-start gap-2.5 cursor-pointer">
+            <input type="checkbox" id="rawPointerUpdateCheck" class="mt-0.5 shrink-0">
+            <span>
+              <span class="block font-medium text-[var(--ink-text-primary)]">Elaborazione immediata della penna (sperimentale)</span>
+              <span class="block text-[10px] text-[var(--ink-text-muted)]">Elabora ogni gruppo appena arriva. Può ridurre il ritardo, ma aumenta il lavoro di disegno.</span>
+              <span id="rawPointerUpdateSupportHint" class="block text-[10px] text-[var(--ink-text-muted)] opacity-80 mt-0.5"></span>
+            </span>
+          </label>
+        </section>
+
+      </div>
+
+      <!-- TAB 3: INCHIOSTRO -->
+      <div class="space-y-3 text-xs hidden" data-settings-panel="ink" role="tabpanel">
+        <section class="settings-card ink-group ink-style space-y-3">
+          <h4><span>04 · Aspetto</span>Risposta alla pressione</h4>
+          <dl class="ink-tools">
+            <dt>Penna</dt><dd>Lo spessore resta stabile nella scrittura normale.</dd>
+            <dt>Stilografica</dt><dd>Premi per allargare il tratto. L’angolo del pennino ne varia il profilo.</dd>
+            <dt>Matita</dt><dd>Premi per infittire e scurire la grafite. Inclina la punta per sfumare.</dd>
+          </dl>
+          <label data-dev-option class="hidden flex items-start gap-2.5 cursor-pointer">
+            <input type="checkbox" id="screenConstantWidthCheck" class="mt-0.5 shrink-0">
+            <span>
+              <span class="block font-medium text-[var(--ink-text-primary)]">Spessore costante sullo schermo</span>
+              <span class="block text-[10px] text-[var(--ink-text-muted)]">Mantiene lo spessore visivo al momento della scrittura. Cambia la larghezza salvata dei nuovi tratti.</span>
+            </span>
+          </label>
+        </section>
+
+        <section class="settings-card ink-group ink-style space-y-3">
+          <h4><span>04 · Aspetto</span>Curve e spessore</h4>
+          <div>
+            <label for="curveInterpolationSelect" class="flex items-center justify-between gap-2 font-medium text-[var(--ink-text-primary)] mb-1">
+              <span>Interpolazione curve</span>
+              <span class="text-[9px] font-medium text-[var(--ink-text-muted)]">Solo nuovi tratti</span>
+            </label>
+            <select id="curveInterpolationSelect"
+                    class="w-full rounded-lg border border-[var(--ink-border-strong)] bg-[var(--ink-bg-surface)] px-2.5 py-1.5 text-xs font-medium text-[var(--ink-text-primary)] focus:outline-none">
+              <option value="catmull-rom">Catmull-Rom centripeta (Predefinito)</option>
+              <option value="cardinal">Cardinal Spline (Tensione regolabile)</option>
+              <option value="bspline">B-spline cubica (Stile PencilKit)</option>
+              <option value="quadratic">Quadratica morbida (Punti medi)</option>
+              <option value="linear">Lineare (Spezzata pura)</option>
+            </select>
+            <p class="text-[10px] text-[var(--ink-text-muted)] mt-1">
+              B-spline smussa il profilo, Catmull-Rom passa per i punti e Cardinal regola la tensione. La curva vale per i nuovi tratti, durante la scrittura e sul foglio.
+            </p>
+          </div>
+
+          <div id="curveTensionRow" class="hidden pt-1">
+            <label for="curveTensionSlider" class="flex items-center justify-between font-medium text-[var(--ink-text-primary)] mb-1">
+              <span>Tensione Cardinal</span>
+              <span id="curveTensionValue" class="settings-value">50%</span>
+            </label>
+            <input type="range" id="curveTensionSlider" min="0" max="100" value="50"
+                   class="w-full cursor-pointer" style="touch-action: pan-y;">
+            <p class="text-[10px] text-[var(--ink-text-muted)] mt-0.5">0% = curva ampia e morbida · 50% = naturale · 100% = segmenti dritti</p>
+          </div>
+          <label class="flex items-start gap-2.5 cursor-pointer">
+            <input type="checkbox" id="settingPipeWidthSmooth" checked class="mt-0.5 shrink-0">
+            <span class="min-w-0 flex-1">
+              <span class="flex items-baseline justify-between gap-2">
+                <span class="font-medium text-[var(--ink-text-primary)]">Uniforma spessore tratto</span>
+                <span class="shrink-0 text-[9px] font-medium text-[var(--ink-text-muted)]">Anche tratti esistenti</span>
+              </span>
+              <span class="block text-[10px] text-[var(--ink-text-muted)]">Attenua le variazioni di larghezza senza spostare i punti. Sulla Matita uniforma anche la resa della grafite.</span>
+            </span>
+          </label>
+          <div id="widthSmoothingStrengthRow" class="pl-6">
+            <label for="widthSmoothingStrengthSlider" class="flex items-center justify-between text-[11px] font-medium text-[var(--ink-text-primary)] mb-0.5">
+              <span>Intensità uniformazione spessore</span>
+              <span id="widthSmoothingStrengthValue" class="settings-value">35%</span>
+            </label>
+            <input type="range" id="widthSmoothingStrengthSlider" min="0" max="100" value="35"
+                   class="w-full cursor-pointer" style="touch-action: pan-y;">
+            <p class="text-[10px] text-[var(--ink-text-muted)]">0% = spento · 35% = equilibrato (default) · 100% = massimo</p>
+          </div>
+          <label class="flex items-start gap-2.5 cursor-pointer">
+            <input type="checkbox" id="settingPipeSpeedWidth" checked class="mt-0.5 shrink-0">
+            <span class="min-w-0 flex-1">
+              <span class="flex items-baseline justify-between gap-2">
+                <span class="font-medium text-[var(--ink-text-primary)]">Variazione spessore da velocità</span>
+                <span class="shrink-0 text-[9px] font-medium text-[var(--ink-text-muted)]">Anche tratti esistenti</span>
+              </span>
+              <span class="block text-[10px] text-[var(--ink-text-muted)]">Assottiglia il tratto quando acceleri. Regola il peso dell’effetto in «Influenza velocità».</span>
+            </span>
+          </label>
+          <div class="pt-2.5 settings-divider">
+            <label for="pressureSpeedWeightSlider" class="flex items-center justify-between font-medium text-[var(--ink-text-primary)] mb-1">
+              <span>Influenza velocità</span>
+              <span id="pressureSpeedWeightValue" class="settings-value">20</span>
+            </label>
+            <input type="range" id="pressureSpeedWeightSlider" min="0" max="100" value="20"
+                   class="w-full cursor-pointer" style="touch-action: pan-y;">
+            <p class="text-[10px] text-[var(--ink-text-muted)] mt-0.5">0 = spessore solo pressione · 100 = stile stilografica (assottiglia in velocità)</p>
+          </div>
+        </section>
+
+        <section class="settings-card ink-group ink-style space-y-3">
+          <h4><span>04 · Aspetto</span>Solo Stilografica</h4>
+          <label class="flex items-start gap-2.5 cursor-pointer">
+            <input type="checkbox" id="settingPipeDirectionalNib" checked class="mt-0.5 shrink-0">
+            <span class="min-w-0 flex-1">
+              <span class="flex items-baseline justify-between gap-2">
+                <span class="font-medium text-[var(--ink-text-primary)]">Pennino direzionale e rotazione (stilografica)</span>
+                <span class="shrink-0 text-[9px] font-medium text-[var(--ink-text-muted)]">Anche tratti esistenti</span>
+              </span>
+              <span class="block text-[10px] text-[var(--ink-text-muted)]">Adatta la larghezza alla direzione del tratto e alla rotazione, se lo stilo la rileva.</span>
+            </span>
+          </label>
+          <label class="flex items-start gap-2.5 cursor-pointer">
+            <input type="checkbox" id="settingPipeDynamicEntryTaper" class="mt-0.5 shrink-0">
+            <span class="min-w-0 flex-1">
+              <span class="flex items-baseline justify-between gap-2">
+                <span class="font-medium text-[var(--ink-text-primary)]">Attacco dinamico</span>
+                <span class="shrink-0 text-[9px] font-medium text-[var(--ink-text-muted)]">Anche tratti esistenti</span>
+              </span>
+              <span class="block text-[10px] text-[var(--ink-text-muted)]">Rende l’inizio più sottile se parti veloce o con poca pressione.</span>
+            </span>
+          </label>
+        </section>
+
+        <div class="flex items-center justify-between">
+          <span class="settings-section-label !mb-0">Calibrazione stilo</span>
+          <span id="inkPlatformBadge" class="text-[10px] font-medium px-2 py-0.5 rounded-md bg-[var(--ink-bg-subtle)] text-[var(--ink-text-muted)] border border-[var(--ink-border)]"></span>
+        </div>
+        <div class="settings-card space-y-3">
+          <div>
+            <label for="pressureSensitivitySlider" class="flex items-center justify-between font-medium text-[var(--ink-text-primary)] mb-1">
+              <span>Sensibilità pressione</span>
+              <span id="pressureSensitivityValue" class="settings-value">50</span>
+            </label>
+            <input type="range" id="pressureSensitivitySlider" min="0" max="100" value="50"
+                   class="w-full cursor-pointer" style="touch-action: pan-y;">
+            <p class="text-[10px] text-[var(--ink-text-muted)] mt-0.5">Guadagno forza penna (compensa Apple Pencil / tablet diversi)</p>
+          </div>
+
+          <div class="pt-2.5 settings-divider">
+            <label for="pressureLightSlider" class="flex items-center justify-between font-medium text-[var(--ink-text-primary)] mb-1">
+              <span>Tratto leggero</span>
+              <span id="pressureLightValue" class="settings-value">14</span>
+            </label>
+            <input type="range" id="pressureLightSlider" min="0" max="100" value="14"
+                   class="w-full cursor-pointer" style="touch-action: pan-y;">
+            <p class="text-[10px] text-[var(--ink-text-muted)] mt-0.5">Penna e Stilografica · spessore a pressione minima</p>
+          </div>
+
+          <div class="pt-2.5 settings-divider">
+            <label for="pressureHeavySlider" class="flex items-center justify-between font-medium text-[var(--ink-text-primary)] mb-1">
+              <span>Tratto pesante</span>
+              <span id="pressureHeavyValue" class="settings-value">340</span>
+            </label>
+            <input type="range" id="pressureHeavySlider" min="100" max="500" value="340"
+                   class="w-full cursor-pointer" style="touch-action: pan-y;">
+            <p class="text-[10px] text-[var(--ink-text-muted)] mt-0.5">Penna e Stilografica · spessore a pressione massima</p>
+          </div>
+
+          <div class="pt-2.5 settings-divider">
+            <label for="pressureCurveSlider" class="flex items-center justify-between font-medium text-[var(--ink-text-primary)] mb-1">
+              <span>Curva pressione</span>
+              <span id="pressureCurveValue" class="settings-value">34</span>
+            </label>
+            <input type="range" id="pressureCurveSlider" min="0" max="100" value="34"
+                   class="w-full cursor-pointer" style="touch-action: pan-y;">
+            <p class="text-[10px] text-[var(--ink-text-muted)] mt-0.5">0 = morbida (spessore rapido) · 100 = progressiva (solo forte pressione)</p>
+          </div>
+
+        </div>
+        <div class="settings-card !p-2.5">
+          <div class="flex items-center justify-between text-[10px] text-[var(--ink-text-muted)] mb-1">
+            <span>Curva di riferimento della pressione</span>
+            <span>Pressione →</span>
+          </div>
+          <svg id="pressureCurveSvg" viewBox="0 0 220 90" class="w-full h-20 block pointer-events-none select-none" aria-hidden="true">
+            <line x1="12" y1="78" x2="208" y2="78" stroke="var(--ink-border-strong)" stroke-width="1" />
+            <line x1="12" y1="45" x2="208" y2="45" stroke="var(--ink-border)" stroke-width="1" stroke-dasharray="3 3" />
+            <line x1="12" y1="12" x2="208" y2="12" stroke="var(--ink-border)" stroke-width="1" stroke-dasharray="3 3" />
+            <line x1="12" y1="78" x2="208" y2="12" stroke="var(--ink-border-strong)" stroke-width="1" stroke-dasharray="4 4" opacity="0.6" />
+            <path id="pressureCurveArea" d="" fill="rgba(37, 99, 235, 0.1)" />
+            <path id="pressureCurvePath" d="" fill="none" stroke="var(--ink-accent)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
+          </svg>
+        </div>
+
+        <div>
+          <span class="settings-section-label">Prova qui (solo nuovi tratti)</span>
+          <canvas id="pressureTestCanvas"
+                  class="w-full h-28 rounded-xl border border-[var(--ink-border)] bg-[var(--ink-bg-surface)]"
+                  style="touch-action:none;cursor:default;"></canvas>
+          <p class="text-[10px] text-[var(--ink-text-muted)] mt-1">Prova lo strumento selezionato con i valori salvati. Le modifiche alla calibrazione si applicano ai nuovi tratti dopo Salva.</p>
+        </div>
+
+        <div class="flex items-center justify-between pb-1">
+          <button id="resetPressureBtn" type="button"
+                  class="text-xs text-[var(--ink-text-secondary)] hover:text-[var(--ink-text-primary)] font-medium cursor-pointer transition-colors">Ripristina default</button>
+          <button id="clearPressureBtn" type="button"
+                  class="text-xs text-[var(--ink-text-secondary)] hover:text-rose-500 font-medium cursor-pointer transition-colors">Pulisci area</button>
+        </div>
+      </div>
+
+      <div class="space-y-3 text-xs hidden" data-settings-panel="advanced" role="tabpanel">
+        <section class="settings-card ink-group ink-base">
+          <h4>Come nasce il tratto</h4>
+          <ol class="ink-order">
+            <li><b>Acquisizione</b> Lo stilo invia posizione, pressione e inclinazione. Regola l’ingresso in Scrittura.</li>
+            <li><b>Pulizia</b> La deduplica seleziona i punti. Il centroide può unire quelli vicini nello stesso gruppo.</li>
+            <li><b>Stabilizzazione</b> L’anti-jitter precede Massa-molla o One Euro. Seguono le correzioni geometriche. Pressione e inclinazione si filtrano a parte.</li>
+            <li><b>Disegno</b> Inchiostro regola spessore e curva tra i punti. La B-spline ammorbidisce il profilo senza riscrivere le coordinate.</li>
+            <li><b>Rilascio</b> Se attivo, l’arrotondamento modifica il percorso salvato. La compattazione riduce i punti ridondanti.</li>
+          </ol>
+          <p class="ink-note">Nel menu dello strumento regoli stabilizzazione, smorzamento della pressione e arrotondamento finale.</p>
+        </section>
         <!-- Opzioni sviluppatore -->
         <div class="settings-card">
           <label class="flex items-start gap-2.5 cursor-pointer">
@@ -284,327 +526,193 @@
             <span>
               <span class="block font-medium text-[var(--ink-text-primary)]">Mostra opzioni sviluppatore</span>
               <span class="block text-[10px] text-[var(--ink-text-muted)] mt-0.5 leading-relaxed">
-                Mostra i filtri avanzati e diagnostici della pipeline di scrittura (calibrazione schermo, deduplica, compattazione, predizione, resa trapezi e vista punti grezzi). Spento di default.
+                Mostra i controlli tecnici nelle varie schede. Nasconderli conserva le scelte.
               </span>
             </span>
           </label>
         </div>
-
-        <!-- Filtri live e permanenti -->
-        <div class="settings-card space-y-2.5">
-          <div>
-            <span class="block font-semibold text-[var(--ink-text-primary)]">Filtri live e permanenti (in ordine di esecuzione)</span>
-            <span class="block text-[10px] text-[var(--ink-text-muted)] mt-0.5 leading-relaxed">
-              Agiscono mentre scrivi su cattura, coordinate, pressione, inclinazione o spessore: i nuovi tratti vengono salvati già modificati.
+        <section class="settings-card ink-group ink-base space-y-3">
+          <h4><span>02 · Base</span>Punti vicini</h4>
+          <label class="flex items-start gap-2.5 cursor-pointer">
+            <input type="checkbox" id="settingPipeDedup" checked class="mt-0.5 shrink-0">
+            <span>
+              <span class="block font-medium text-[var(--ink-text-primary)]">Deduplica campioni ravvicinati</span>
+              <span class="block text-[10px] text-[var(--ink-text-muted)]">Scarta punti quasi coincidenti. Per fare la media dei punti vicini, vedi «Centroide» in fondo a questa scheda.</span>
             </span>
-          </div>
+          </label>
+        </section>
 
-          <div class="space-y-2 pt-2 settings-divider">
-            <span class="settings-section-label">Cattura e calibrazione iniziale</span>
-
-            <label data-dev-option class="hidden flex items-start gap-2.5 cursor-pointer">
-              <input type="checkbox" id="settingPipeDecoupleZoom" checked class="mt-0.5 shrink-0">
-              <span>
-                <span class="block font-medium text-[var(--ink-text-primary)]">Uniforma risposta allo schermo (qualsiasi zoom)</span>
-                <span class="block text-[10px] text-[var(--ink-text-muted)]">Calibra cattura, soglie e stabilizzazione in millimetri reali sullo schermo quando lo zoom è diverso dal 100%.</span>
-              </span>
-            </label>
-
-            <label data-dev-option class="hidden flex items-start gap-2.5 cursor-pointer">
-              <input type="checkbox" id="screenConstantWidthCheck" class="mt-0.5 shrink-0">
-              <span>
-                <span class="block font-medium text-[var(--ink-text-primary)]">Spessore costante sullo schermo</span>
-                <span class="block text-[10px] text-[var(--ink-text-muted)]">Salva sul nuovo tratto una scala di spessore legata allo zoom in cui scrivi, mantenendo identico lo spessore visivo a schermo (non cambia le coordinate).</span>
-              </span>
-            </label>
-
-            <label data-dev-option class="hidden flex items-start gap-2.5 cursor-pointer">
-              <input type="checkbox" id="adaptivePressureCheck" checked class="mt-0.5 shrink-0">
-              <span>
-                <span class="block font-medium text-[var(--ink-text-primary)]">Auto-range pressione stilo</span>
-                <span class="block text-[10px] text-[var(--ink-text-muted)]">Adatta in tempo reale minimo e massimo della forza rilevata dallo stilo modificando la pressione salvata nei punti (consigliato su iPad/Apple Pencil; disattiva per risposta fissa 1:1).</span>
-              </span>
-            </label>
-
+        <section class="settings-card ink-group ink-fix space-y-3">
+          <h4><span>03 · Correzioni</span>Durante la scrittura</h4>
+          <label class="flex items-start gap-2.5 cursor-pointer">
+            <input type="checkbox" id="settingPipeTiltSmooth" checked class="mt-0.5 shrink-0">
+            <span>
+              <span class="block font-medium text-[var(--ink-text-primary)]">Smorzamento inclinazione stilo</span>
+              <span class="block text-[10px] text-[var(--ink-text-muted)]">Smorza i cambi di inclinazione per Matita e Stilografica. Non sposta il percorso.</span>
+            </span>
+          </label>
+          <div data-dev-option class="hidden space-y-1.5">
             <label class="flex items-start gap-2.5 cursor-pointer">
-              <input type="checkbox" id="rawPointerUpdateCheck" class="mt-0.5 shrink-0">
+              <input type="checkbox" id="settingPipeDiagonalWobble" class="mt-0.5 shrink-0">
               <span>
-                <span class="block font-medium text-[var(--ink-text-primary)]">Elaborazione immediata della penna (sperimentale)</span>
-                <span class="block text-[10px] text-[var(--ink-text-muted)]">Con lo stilo, elabora i punti appena arrivano e mantiene i filtri scelti. Può ridurre il ritardo o aumentare il carico della CPU. Si applica a penna, stilografica, matita ed evidenziatore.</span>
-                <span id="rawPointerUpdateSupportHint" class="block text-[10px] text-[var(--ink-text-muted)] opacity-80 mt-0.5"></span>
+                <span class="block font-medium text-[var(--ink-text-primary)]">Correzione diagonali (Surface / MPP)</span>
+                <span class="block text-[10px] text-[var(--ink-text-muted)]">Dopo la stabilizzazione, attenua le onde sulle diagonali lente e rifinisce al rilascio. Spegni se il tremolio aumenta.</span>
               </span>
             </label>
+            <div id="diagonalWobbleStrengthRow" class="pl-6">
+              <label for="diagonalWobbleStrengthSlider" class="flex items-center justify-between text-[11px] font-medium text-[var(--ink-text-primary)] mb-0.5">
+                <span>Intensità correzione diagonali</span>
+                <span id="diagonalWobbleStrengthValue" class="settings-value">65</span>
+              </label>
+              <input type="range" id="diagonalWobbleStrengthSlider" min="0" max="100" value="65"
+                     class="w-full cursor-pointer" style="touch-action: pan-y;">
+              <p class="text-[10px] text-[var(--ink-text-muted)]">0 = spento · 100 = correzione massima</p>
+            </div>
           </div>
+          <label class="flex items-start gap-2.5 cursor-pointer">
+            <input type="checkbox" id="settingPipeFoldbackGuard" checked class="mt-0.5 shrink-0">
+            <span>
+              <span class="block font-medium text-[var(--ink-text-primary)]">Guardia anti-ripiegamento live (alta frequenza)</span>
+              <span class="block text-[10px] text-[var(--ink-text-muted)]">Sui dispositivi ad alta frequenza scarta i piccoli ritorni prima di accettare il punto.</span>
+            </span>
+          </label>
+          <label class="flex items-start gap-2.5 cursor-pointer">
+            <input type="checkbox" id="settingPipeLandingFix" checked class="mt-0.5 shrink-0">
+            <span>
+              <span class="block font-medium text-[var(--ink-text-primary)]">Correzione atterraggio punta</span>
+              <span class="block text-[10px] text-[var(--ink-text-muted)]">Su iOS e Android riallinea l’inizio quando i primi tre punti formano un uncino.</span>
+            </span>
+          </label>
+        </section>
 
-          <div data-dev-option class="hidden space-y-2 pt-2 settings-divider">
-            <span class="settings-section-label">Pre-processing</span>
-
-            <label class="flex items-start gap-2.5 cursor-pointer">
-              <input type="checkbox" id="settingPipeDedup" checked class="mt-0.5 shrink-0">
-              <span>
-                <span class="block font-medium text-[var(--ink-text-primary)]">Deduplica campioni ravvicinati</span>
-                <span class="block text-[10px] text-[var(--ink-text-muted)]">Scarta micro-movimenti ridondanti nella fase iniziale.</span>
+        <section data-dev-option class="hidden settings-card ink-group ink-test space-y-3">
+          <h4><span>04 · Sperimentale</span>Disegno e anteprima</h4>
+          <label class="flex items-start gap-2.5 cursor-pointer">
+            <input type="checkbox" id="settingPipeQuadCircleFill" checked class="mt-0.5 shrink-0">
+            <span class="min-w-0 flex-1">
+              <span class="flex items-baseline justify-between gap-2">
+                <span class="font-medium text-[var(--ink-text-primary)]">Trapezi + cerchi in tracciato unico</span>
+                <span class="shrink-0 text-[9px] font-medium text-[var(--ink-text-muted)]">Anche tratti esistenti</span>
               </span>
-            </label>
+              <span class="block text-[10px] text-[var(--ink-text-muted)]">Cambia il riempimento di Penna e Stilografica. Prova il nastro continuo se i tratti lunghi rallentano al rilascio.</span>
+            </span>
+          </label>
+          <label id="settingPipePredictionRow" class="flex items-start gap-2.5 cursor-pointer">
+            <input type="checkbox" id="settingPipePrediction" class="mt-0.5 shrink-0">
+            <span>
+              <span class="block font-medium text-[var(--ink-text-primary)]">Predizione punta a schermo</span>
+              <span id="settingPipePredictionDesc" class="block text-[10px] text-[var(--ink-text-muted)]">Anticipa graficamente i prossimi millimetri per ridurre la latenza percepita (solo anteprima).</span>
+            </span>
+          </label>
 
+          <label id="settingPipeHoverPredictionRow" class="flex items-start gap-2.5 cursor-pointer">
+            <input type="checkbox" id="settingPipeHoverPrediction" class="mt-0.5 shrink-0">
+            <span>
+              <span class="block font-medium text-[var(--ink-text-primary)]">Predizione pre-contatto da hover</span>
+              <span id="settingPipeHoverPredictionDesc" class="block text-[10px] text-[var(--ink-text-muted)]">Usa la traiettoria in avvicinamento prima del tocco per anticipare l'attacco (solo anteprima, mai salvata).</span>
+            </span>
+          </label>
+
+          <label class="flex items-start gap-2.5 cursor-pointer pt-2 settings-divider">
+            <input type="checkbox" id="delegatedInkCheck" class="mt-0.5 shrink-0">
+            <span>
+              <span class="block font-medium text-[var(--ink-text-primary)]">Inchiostro delegato di sistema (bassa latenza)</span>
+              <span class="block text-[10px] text-[var(--ink-text-muted)]">Il sistema mostra una linea provvisoria per Penna e Stilografica al posto della predizione dell’app. Se vedi due tracce, disattivalo.</span>
+              <span id="delegatedInkSupportHint" class="block text-[10px] text-[var(--ink-text-muted)] opacity-80 mt-0.5"></span>
+            </span>
+          </label>
+        </section>
+
+        <section data-dev-option class="hidden settings-card ink-group ink-base space-y-3">
+          <h4><span>05 · Rilascio</span>Punti salvati</h4>
+          <label class="flex items-start gap-2.5 cursor-pointer">
+            <input type="checkbox" id="settingPipeZoomOutPostSmooth" checked class="mt-0.5 shrink-0">
+            <span>
+              <span class="block font-medium text-[var(--ink-text-primary)]">Pulizia automatica in zoom-out (&lt; 90%)</span>
+              <span class="block text-[10px] text-[var(--ink-text-muted)]">Rifinisce il percorso se hai scritto sotto il 90% di zoom. Non interviene a pagina ingrandita.</span>
+            </span>
+          </label>
+          <label class="flex items-start gap-2.5 cursor-pointer">
+            <input type="checkbox" id="settingPipePostCompaction" checked class="mt-0.5 shrink-0">
+            <span>
+              <span class="block font-medium text-[var(--ink-text-primary)]">Compattazione collineare post-tratto</span>
+              <span class="block text-[10px] text-[var(--ink-text-muted)]">Riduce i punti superflui sui tratti dritti dopo il rilascio preservando curve, pressione e angoli.</span>
+            </span>
+          </label>
+        </section>
+
+        <section class="settings-card ink-group ink-style space-y-3">
+          <h4><span>Compatibilità</span>Quaderni precedenti</h4>
+          <label class="flex items-start gap-2.5 cursor-pointer">
+            <input type="checkbox" id="settingPipePostSmooth" checked class="mt-0.5 shrink-0">
+            <span class="min-w-0 flex-1">
+              <span class="flex items-baseline justify-between gap-2">
+                <span class="font-medium text-[var(--ink-text-primary)]">Ottimizza tratti precedenti (rendering &amp; PDF)</span>
+                <span class="shrink-0 text-[9px] font-medium text-[var(--ink-text-muted)]">Solo tratti precedenti</span>
+              </span>
+              <span class="block text-[10px] text-[var(--ink-text-muted)]">Applica l'arrotondamento solo in visualizzazione ed export PDF ai tratti salvati in quaderni precedenti o non ancora consolidati, senza toccare i nuovi tratti.</span>
+            </span>
+          </label>
+          <div id="legacySmoothingStrengthRow" class="pl-6">
+            <label for="legacySmoothingStrengthSlider" class="flex items-center justify-between text-[11px] font-medium text-[var(--ink-text-primary)] mb-0.5">
+              <span>Livello ottimizzazione (scala strumento)</span>
+              <span id="legacySmoothingStrengthValue" class="settings-value">35%</span>
+            </label>
+            <input type="range" id="legacySmoothingStrengthSlider" min="0" max="100" value="35"
+                   class="w-full cursor-pointer" style="touch-action: pan-y;">
+            <p class="text-[10px] text-[var(--ink-text-muted)]">0% = nessuna forzatura · 35% = equilibrato · 100% = massimo (stessa scala 0–100% dello strumento, senza cordino)</p>
+          </div>
+        </section>
+
+        <section class="settings-card ink-group ink-review space-y-3">
+          <h4><span>In valutazione</span>Filtri da confrontare</h4>
+          <p class="ink-note">Provali uno alla volta sulla stessa parola. Il colore tenue indica che sono in valutazione, anche quando sono attivi.</p>
+          <div class="space-y-2">
+            <p class="ink-step"><b>02</b> Con la deduplica</p>
             <label class="flex items-start gap-2.5 cursor-pointer">
               <input type="checkbox" id="settingPipeCentroidMerge" checked class="mt-0.5 shrink-0">
               <span>
-                <span class="block font-medium text-[var(--ink-text-primary)]">Fusione micro-cluster (centroide)</span>
-                <span class="block text-[10px] text-[var(--ink-text-muted)]">Accorpa punti ravvicinati nel loro baricentro per ridurre il rumore.</span>
+                <span class="block font-medium text-[var(--ink-text-primary)]">Centroide dei punti vicini</span>
+                <span class="block text-[10px] text-[var(--ink-text-muted)]">Con la deduplica attiva, fonde i punti vicini dello stesso gruppo nella loro posizione media.</span>
               </span>
             </label>
           </div>
-
-          <div class="space-y-2 pt-2 settings-divider">
-            <span class="settings-section-label">Stabilizzazione e pulizia live</span>
-
-            <div class="space-y-1.5">
-              <label class="flex items-start gap-2.5 cursor-pointer">
-                <input type="checkbox" id="settingPipeBaseJitter" checked class="mt-0.5 shrink-0">
-                <span>
-                  <span class="block font-medium text-[var(--ink-text-primary)]">Filtro base anti-jitter micro-tremolii</span>
-                  <span class="block text-[10px] text-[var(--ink-text-muted)]">Attenua i micro-zig-zag e i tremori ad alta frequenza prima del filtro live preservando gli spigoli (spento allo 0%).</span>
-                </span>
+          <p class="ink-step"><b>03</b> Prima dello stabilizzatore</p>
+          <div class="space-y-1.5">
+            <label class="flex items-start gap-2.5 cursor-pointer">
+              <input type="checkbox" id="settingPipeBaseJitter" checked class="mt-0.5 shrink-0">
+              <span>
+                <span class="block font-medium text-[var(--ink-text-primary)]">Anti-jitter</span>
+                <span class="block text-[10px] text-[var(--ink-text-muted)]">Riduce i microtremori sui punti. Se usi già la B-spline, prova a spegnerlo e confronta le curve strette.</span>
+              </span>
+            </label>
+            <div id="baseJitterStrengthRow" class="pl-6">
+              <label for="baseJitterStrengthSlider" class="flex items-center justify-between text-[11px] font-medium text-[var(--ink-text-primary)] mb-0.5">
+                <span>Intensità anti-jitter</span>
+                <span id="baseJitterStrengthValue" class="settings-value">50</span>
               </label>
-              <div id="baseJitterStrengthRow" class="pl-6">
-                <label for="baseJitterStrengthSlider" class="flex items-center justify-between text-[11px] font-medium text-[var(--ink-text-primary)] mb-0.5">
-                  <span>Intensità anti-jitter</span>
-                  <span id="baseJitterStrengthValue" class="settings-value">50</span>
-                </label>
-                <input type="range" id="baseJitterStrengthSlider" min="0" max="100" value="50"
-                       class="w-full cursor-pointer" style="touch-action: pan-y;">
-                <p class="text-[10px] text-[var(--ink-text-muted)]">0 = spento · 50 = equilibrato (1.0 px) · 100 = deciso (1.8 px)</p>
-              </div>
-            </div>
-
-            <label class="flex items-start gap-2.5 cursor-pointer">
-              <input type="checkbox" id="settingPipeTiltSmooth" checked class="mt-0.5 shrink-0">
-              <span>
-                <span class="block font-medium text-[var(--ink-text-primary)]">Smorzamento inclinazione stilo</span>
-                <span class="block text-[10px] text-[var(--ink-text-muted)]">Rende più graduale l'inclinazione salvata di matita e stilografica.</span>
-              </span>
-            </label>
-
-            <div data-dev-option class="hidden space-y-1.5">
-              <label class="flex items-start gap-2.5 cursor-pointer">
-                <input type="checkbox" id="settingPipeDiagonalWobble" class="mt-0.5 shrink-0">
-                <span>
-                  <span class="block font-medium text-[var(--ink-text-primary)]">Correzione diagonali (Surface / MPP)</span>
-                  <span class="block text-[10px] text-[var(--ink-text-muted)]">Filtro ibrido indipendente: smorza in tempo reale il serpeggio lento sulle diagonali perpendicolarmente (zero ritardo della punta) e rifinisce prima del consolidamento al rilascio.</span>
-                </span>
-              </label>
-              <div id="diagonalWobbleStrengthRow" class="pl-6">
-                <label for="diagonalWobbleStrengthSlider" class="flex items-center justify-between text-[11px] font-medium text-[var(--ink-text-primary)] mb-0.5">
-                  <span>Intensità correzione diagonali</span>
-                  <span id="diagonalWobbleStrengthValue" class="settings-value">65</span>
-                </label>
-                <input type="range" id="diagonalWobbleStrengthSlider" min="0" max="100" value="65"
-                       class="w-full cursor-pointer" style="touch-action: pan-y;">
-                <p class="text-[10px] text-[var(--ink-text-muted)]">0 = spento · 65 = equilibrato (Surface/MPP) · 100 = deciso (protegge spigoli e linee H/V)</p>
-              </div>
-            </div>
-
-            <label class="flex items-start gap-2.5 cursor-pointer">
-              <input type="checkbox" id="settingPipeFoldbackGuard" checked class="mt-0.5 shrink-0">
-              <span>
-                <span class="block font-medium text-[var(--ink-text-primary)]">Guardia anti-ripiegamento live (alta frequenza)</span>
-                <span class="block text-[10px] text-[var(--ink-text-muted)]">Scarta i micro-rimbalzi acuti sui pannelli ad alta frequenza subito prima del salvataggio del punto.</span>
-              </span>
-            </label>
-          </div>
-
-          <div class="space-y-2 pt-2 settings-divider">
-            <span class="settings-section-label">Commit iniziale del tratto</span>
-
-            <label class="flex items-start gap-2.5 cursor-pointer">
-              <input type="checkbox" id="settingPipeLandingFix" checked class="mt-0.5 shrink-0">
-              <span>
-                <span class="block font-medium text-[var(--ink-text-primary)]">Correzione atterraggio punta</span>
-                <span class="block text-[10px] text-[var(--ink-text-muted)]">Attenua il micro-uncino al primissimo appoggio sullo schermo.</span>
-              </span>
-            </label>
-          </div>
-        </div>
-
-        <!-- Filtri post-scrittura permanenti -->
-        <div data-dev-option class="hidden settings-card space-y-2.5">
-          <div>
-            <span class="block font-semibold text-[var(--ink-text-primary)]">Filtri post-scrittura permanenti (al sollevamento penna)</span>
-            <span class="block text-[10px] text-[var(--ink-text-muted)] mt-0.5 leading-relaxed">
-              Eseguiti una volta sola al sollevamento dello stilo sui nuovi tratti: consolidano la geometria salvata (indipendenti dalle opzioni di rendering).
-            </span>
-          </div>
-
-          <div class="space-y-2 pt-2 settings-divider">
-            <div class="settings-card-inner px-2.5 py-2">
-              <span class="block font-medium text-[var(--ink-text-primary)]">Arrotondamento post-tratto dello strumento (0–100%)</span>
-              <span class="block text-[10px] text-[var(--ink-text-muted)] mt-0.5 leading-relaxed">
-                Regolabile nel menu di Penna, Stilografica e Matita: oltre lo 0% adatta le curve in modo permanente al rilascio secondo l'algoritmo scelto.
-              </span>
-            </div>
-
-            <label class="flex items-start gap-2.5 cursor-pointer">
-              <input type="checkbox" id="settingPipeZoomOutPostSmooth" checked class="mt-0.5 shrink-0">
-              <span>
-                <span class="block font-medium text-[var(--ink-text-primary)]">Pulizia automatica in zoom-out (&lt; 90%)</span>
-                <span class="block text-[10px] text-[var(--ink-text-muted)]">Quando scrivi rimpicciolito (&lt; 90%), compensa i campioni più radi applicando una rifinitura al rilascio (fino al 35% senza cordino, più micro-smussamento live allo 0%).</span>
-              </span>
-            </label>
-
-            <label class="flex items-start gap-2.5 cursor-pointer">
-              <input type="checkbox" id="settingPipePostCompaction" checked class="mt-0.5 shrink-0">
-              <span>
-                <span class="block font-medium text-[var(--ink-text-primary)]">Compattazione collineare post-tratto</span>
-                <span class="block text-[10px] text-[var(--ink-text-muted)]">Riduce i punti superflui sui tratti dritti dopo il rilascio preservando curve, pressione e angoli.</span>
-              </span>
-            </label>
-          </div>
-        </div>
-
-        <!-- Solo visualizzazione temporanea -->
-        <div class="settings-card space-y-2.5">
-          <div>
-            <span class="block font-semibold text-[var(--ink-text-primary)]">Solo visualizzazione temporanea (mentre usi la penna)</span>
-            <span class="block text-[10px] text-[var(--ink-text-muted)] mt-0.5 leading-relaxed">
-              Visibili solo in hover o durante il movimento della punta: spariscono a tratto completato e non modificano mai i punti né i tratti salvati.
-            </span>
-          </div>
-
-          <div class="space-y-2 pt-2 settings-divider">
-            <label class="flex items-start gap-2.5 cursor-pointer">
-              <input type="checkbox" id="showPenCursorCheck" checked class="mt-0.5 shrink-0">
-              <span>
-                <span class="block font-medium text-[var(--ink-text-primary)]">Pallino puntatore della penna</span>
-                <span class="block text-[10px] text-[var(--ink-text-muted)]">Mostra un pallino proporzionale allo spessore quando la punta è in hover sopra il foglio. Scompare automaticamente a contatto e appena alzata la penna.</span>
-              </span>
-            </label>
-
-            <label id="settingPipePredictionRow" data-dev-option class="hidden flex items-start gap-2.5 cursor-pointer">
-              <input type="checkbox" id="settingPipePrediction" class="mt-0.5 shrink-0">
-              <span>
-                <span class="block font-medium text-[var(--ink-text-primary)]">Predizione punta a schermo</span>
-                <span id="settingPipePredictionDesc" class="block text-[10px] text-[var(--ink-text-muted)]">Anticipa graficamente i prossimi millimetri per ridurre la latenza percepita (solo anteprima).</span>
-              </span>
-            </label>
-
-            <label id="settingPipeHoverPredictionRow" data-dev-option class="hidden flex items-start gap-2.5 cursor-pointer">
-              <input type="checkbox" id="settingPipeHoverPrediction" class="mt-0.5 shrink-0">
-              <span>
-                <span class="block font-medium text-[var(--ink-text-primary)]">Predizione pre-contatto da hover</span>
-                <span id="settingPipeHoverPredictionDesc" class="block text-[10px] text-[var(--ink-text-muted)]">Usa la traiettoria in avvicinamento prima del tocco per anticipare l'attacco (solo anteprima, mai salvata).</span>
-              </span>
-            </label>
-
-            <label data-dev-option class="hidden flex items-start gap-2.5 cursor-pointer pt-2 settings-divider">
-              <input type="checkbox" id="delegatedInkCheck" class="mt-0.5 shrink-0">
-              <span>
-                <span class="block font-medium text-[var(--ink-text-primary)]">Inchiostro delegato di sistema (bassa latenza)</span>
-                <span class="block text-[10px] text-[var(--ink-text-muted)]">Usa la predizione hardware diretta del browser/OS per penna e stilografica, sostituendo automaticamente la predizione software dell'app quando supportata (con ritorno automatico sulla matita o su dispositivi non compatibili).</span>
-                <span id="delegatedInkSupportHint" class="block text-[10px] text-[var(--ink-text-muted)] opacity-80 mt-0.5"></span>
-              </span>
-            </label>
-          </div>
-        </div>
-
-        <!-- Visualizzazione grafica del tratto -->
-        <div class="settings-card space-y-2.5">
-          <div>
-            <span class="block font-semibold text-[var(--ink-text-primary)]">Visualizzazione grafica del tratto (non modificano i punti salvati)</span>
-            <span class="block text-[10px] text-[var(--ink-text-muted)] mt-0.5 leading-relaxed">
-              Controllano come curve e spessori vengono disegnati a schermo ed export PDF senza alterare coordinate o pressione salvate. Alcune opzioni agiscono anche sui tratti già disegnati.
-            </span>
-          </div>
-
-          <div class="space-y-2.5 pt-2 settings-divider">
-            <div>
-              <label for="curveInterpolationSelect" class="flex items-center justify-between gap-2 font-medium text-[var(--ink-text-primary)] mb-1">
-                <span>Interpolazione curve</span>
-                <span class="text-[9px] font-medium text-[var(--ink-text-muted)]">Solo nuovi tratti</span>
-              </label>
-              <select id="curveInterpolationSelect"
-                      class="w-full rounded-lg border border-[var(--ink-border-strong)] bg-[var(--ink-bg-surface)] px-2.5 py-1.5 text-xs font-medium text-[var(--ink-text-primary)] focus:outline-none">
-                <option value="catmull-rom">Catmull-Rom centripeta (Predefinito)</option>
-                <option value="cardinal">Cardinal Spline (Tensione regolabile)</option>
-                <option value="bspline">B-spline cubica (Stile PencilKit)</option>
-                <option value="quadratic">Quadratica morbida (Punti medi)</option>
-                <option value="linear">Lineare (Spezzata pura)</option>
-              </select>
-              <p class="text-[10px] text-[var(--ink-text-muted)] mt-1">
-                Catmull-Rom passa per tutti i punti evitando loop; Cardinal regola la curvatura; B-spline cubica smorza i micro-tremolii con curvatura continua (stile PencilKit); Quadratica ammorbidisce gli angoli; Lineare unisce con segmenti dritti. La scelta viene salvata sul nuovo tratto e non cambia quelli esistenti.
-              </p>
-            </div>
-
-            <div id="curveTensionRow" class="hidden pt-1">
-              <label for="curveTensionSlider" class="flex items-center justify-between font-medium text-[var(--ink-text-primary)] mb-1">
-                <span>Tensione Cardinal</span>
-                <span id="curveTensionValue" class="settings-value">50%</span>
-              </label>
-              <input type="range" id="curveTensionSlider" min="0" max="100" value="50"
+              <input type="range" id="baseJitterStrengthSlider" min="0" max="100" value="50"
                      class="w-full cursor-pointer" style="touch-action: pan-y;">
-              <p class="text-[10px] text-[var(--ink-text-muted)] mt-0.5">0% = curva ampia e morbida · 50% = naturale · 100% = segmenti dritti</p>
-            </div>
-
-            <div class="space-y-2 pt-2 settings-divider">
-              <label class="flex items-start gap-2.5 cursor-pointer">
-                <input type="checkbox" id="settingPipeDynamicEntryTaper" class="mt-0.5 shrink-0">
-                <span class="min-w-0 flex-1">
-                  <span class="flex items-baseline justify-between gap-2">
-                    <span class="font-medium text-[var(--ink-text-primary)]">Attacco dinamico penna (velocità e pressione)</span>
-                    <span class="shrink-0 text-[9px] font-medium text-[var(--ink-text-muted)]">Anche tratti esistenti</span>
-                  </span>
-                  <span class="block text-[10px] text-[var(--ink-text-muted)]">Modula solo in visualizzazione lo spessore iniziale della penna: attacco più pieno nei tratti lenti e più affusolato nei tratti rapidi. Spento di default.</span>
-                </span>
-              </label>
-
-              <label data-dev-option class="hidden flex items-start gap-2.5 cursor-pointer">
-                <input type="checkbox" id="settingPipeQuadCircleFill" checked class="mt-0.5 shrink-0">
-                <span class="min-w-0 flex-1">
-                  <span class="flex items-baseline justify-between gap-2">
-                    <span class="font-medium text-[var(--ink-text-primary)]">Trapezi + cerchi in tracciato unico</span>
-                    <span class="shrink-0 text-[9px] font-medium text-[var(--ink-text-muted)]">Anche tratti esistenti</span>
-                  </span>
-                  <span class="block text-[10px] text-[var(--ink-text-muted)]">Disegna penna e stilografica con un solo riempimento di trapezi e dischi invece del nastro chiuso, per confrontare fluidità ed eliminare nodi/occhielli.</span>
-                </span>
-              </label>
-
-              <div class="space-y-1.5 pt-2 settings-divider">
-                <label class="flex items-start gap-2.5 cursor-pointer">
-                  <input type="checkbox" id="settingPipePostSmooth" checked class="mt-0.5 shrink-0">
-                  <span class="min-w-0 flex-1">
-                    <span class="flex items-baseline justify-between gap-2">
-                      <span class="font-medium text-[var(--ink-text-primary)]">Ottimizza tratti precedenti (rendering &amp; PDF)</span>
-                      <span class="shrink-0 text-[9px] font-medium text-[var(--ink-text-muted)]">Solo tratti precedenti</span>
-                    </span>
-                    <span class="block text-[10px] text-[var(--ink-text-muted)]">Applica l'arrotondamento solo in visualizzazione ed export PDF ai tratti salvati in quaderni precedenti o non ancora consolidati, senza toccare i nuovi tratti.</span>
-                  </span>
-                </label>
-                <div id="legacySmoothingStrengthRow" class="pl-6">
-                  <label for="legacySmoothingStrengthSlider" class="flex items-center justify-between text-[11px] font-medium text-[var(--ink-text-primary)] mb-0.5">
-                    <span>Livello ottimizzazione (scala strumento)</span>
-                    <span id="legacySmoothingStrengthValue" class="settings-value">35%</span>
-                  </label>
-                  <input type="range" id="legacySmoothingStrengthSlider" min="0" max="100" value="35"
-                         class="w-full cursor-pointer" style="touch-action: pan-y;">
-                  <p class="text-[10px] text-[var(--ink-text-muted)]">0% = nessuna forzatura · 35% = equilibrato · 100% = massimo (stessa scala 0–100% dello strumento, senza cordino)</p>
-                </div>
-              </div>
-
-              <div data-dev-option class="hidden space-y-1.5">
-                <label class="flex items-start gap-2.5 cursor-pointer">
-                  <input type="checkbox" id="settingPipeDisableVisualFilters" class="mt-0.5 shrink-0">
-                  <span class="min-w-0 flex-1">
-                    <span class="flex items-baseline justify-between gap-2">
-                      <span class="font-medium">Mostra punti grezzi / Disattiva filtri di visualizzazione (test)</span>
-                      <span class="shrink-0 text-[9px] font-medium">Anche tratti esistenti</span>
-                    </span>
-                    <span class="block text-[10px] mt-0.5 leading-relaxed">Disabilita spline, smussatura spessore, pulizia nodi, grana bordi e ottimizzazione tratti precedenti: disegna i punti salvati grezzi collegati punto-a-punto con marcatori arancioni sui vertici.</span>
-                  </span>
-                </label>
-              </div>
+              <p class="text-[10px] text-[var(--ink-text-muted)]">0 = spento · 50 = equilibrato (1.0 px) · 100 = deciso (1.8 px)</p>
             </div>
           </div>
-        </div>
+          <p class="ink-step"><b>03</b> Dopo lo stabilizzatore</p>
+          <label class="flex items-start gap-2.5 cursor-pointer">
+            <input type="checkbox" id="settingPipeExtendedFoldback" class="mt-0.5 shrink-0">
+            <span class="min-w-0 flex-1">
+              <span class="font-medium text-[var(--ink-text-primary)]">Anti-rimbalzo esteso</span>
+              <span class="block text-[10px] text-[var(--ink-text-muted)]">Richiede la guardia anti-ripiegamento. Scarta anche i ritorni più ampi. Può accorciare le punte delle lettere.</span>
+            </span>
+          </label>
+          <p class="ink-step"><b>04</b> Durante il disegno</p>
+          <label class="flex items-start gap-2.5 cursor-pointer">
+            <input type="checkbox" id="settingPipeLivePenTail" class="mt-0.5 shrink-0">
+            <span class="min-w-0 flex-1">
+              <span class="font-medium text-[var(--ink-text-primary)]">Ridisegno coda live (stilografica)</span>
+              <span class="block text-[10px] text-[var(--ink-text-muted)]">Ridisegna gli ultimi punti della Stilografica. Può uniformare lo spessore, ma richiede più lavoro mentre scrivi.</span>
+            </span>
+          </label>
+        </section>
 
       </div>
 
@@ -650,154 +758,20 @@
           </div>
           <p id="inputDiagFeedback" role="status" class="text-[11px] empty:hidden"></p>
         </div>
-      </div>
-
-      <!-- TAB 3: INCHIOSTRO -->
-      <div class="space-y-3 text-xs hidden" data-settings-panel="ink" role="tabpanel">
-        <div class="flex items-center justify-between">
-          <span class="settings-section-label !mb-0">Calibrazione Pressione &amp; Tratto</span>
-          <span id="inkPlatformBadge" class="text-[10px] font-medium px-2 py-0.5 rounded-md bg-[var(--ink-bg-subtle)] text-[var(--ink-text-muted)] border border-[var(--ink-border)]"></span>
-        </div>
-
-        <div class="settings-card space-y-3">
-          <div>
-            <label for="pressureSensitivitySlider" class="flex items-center justify-between font-medium text-[var(--ink-text-primary)] mb-1">
-              <span>Sensibilità pressione</span>
-              <span id="pressureSensitivityValue" class="settings-value">50</span>
-            </label>
-            <input type="range" id="pressureSensitivitySlider" min="0" max="100" value="50"
-                   class="w-full cursor-pointer" style="touch-action: pan-y;">
-            <p class="text-[10px] text-[var(--ink-text-muted)] mt-0.5">Guadagno forza penna (compensa Apple Pencil / tablet diversi)</p>
-          </div>
-
-          <div class="pt-2.5 settings-divider">
-            <label for="pressureLightSlider" class="flex items-center justify-between font-medium text-[var(--ink-text-primary)] mb-1">
-              <span>Tratto leggero</span>
-              <span id="pressureLightValue" class="settings-value">14</span>
-            </label>
-            <input type="range" id="pressureLightSlider" min="0" max="100" value="14"
-                   class="w-full cursor-pointer" style="touch-action: pan-y;">
-            <p class="text-[10px] text-[var(--ink-text-muted)] mt-0.5">Spessore minimo a pressione minima</p>
-          </div>
-
-          <div class="pt-2.5 settings-divider">
-            <label for="pressureHeavySlider" class="flex items-center justify-between font-medium text-[var(--ink-text-primary)] mb-1">
-              <span>Tratto pesante</span>
-              <span id="pressureHeavyValue" class="settings-value">340</span>
-            </label>
-            <input type="range" id="pressureHeavySlider" min="100" max="500" value="340"
-                   class="w-full cursor-pointer" style="touch-action: pan-y;">
-            <p class="text-[10px] text-[var(--ink-text-muted)] mt-0.5">Spessore massimo a pressione massima</p>
-          </div>
-
-          <div class="pt-2.5 settings-divider">
-            <label for="pressureCurveSlider" class="flex items-center justify-between font-medium text-[var(--ink-text-primary)] mb-1">
-              <span>Curva pressione</span>
-              <span id="pressureCurveValue" class="settings-value">34</span>
-            </label>
-            <input type="range" id="pressureCurveSlider" min="0" max="100" value="34"
-                   class="w-full cursor-pointer" style="touch-action: pan-y;">
-            <p class="text-[10px] text-[var(--ink-text-muted)] mt-0.5">0 = morbida (spessore rapido) · 100 = progressiva (solo forte pressione)</p>
-          </div>
-
-          <div class="pt-2.5 settings-divider">
-            <label for="pressureSpeedWeightSlider" class="flex items-center justify-between font-medium text-[var(--ink-text-primary)] mb-1">
-              <span>Influenza velocità</span>
-              <span id="pressureSpeedWeightValue" class="settings-value">20</span>
-            </label>
-            <input type="range" id="pressureSpeedWeightSlider" min="0" max="100" value="20"
-                   class="w-full cursor-pointer" style="touch-action: pan-y;">
-            <p class="text-[10px] text-[var(--ink-text-muted)] mt-0.5">0 = spessore solo pressione · 100 = stile stilografica (assottiglia in velocità)</p>
-          </div>
-        </div>
-
-        <div class="settings-card space-y-2">
+        <section data-dev-option class="hidden settings-card ink-group ink-test space-y-3">
+          <h4><span>04 · Diagnostica</span>Ispezione del tratto</h4>
           <label class="flex items-start gap-2.5 cursor-pointer">
-            <input type="checkbox" id="settingPipeWidthSmooth" checked class="mt-0.5 shrink-0">
+            <input type="checkbox" id="settingPipeDisableVisualFilters" class="mt-0.5 shrink-0">
             <span class="min-w-0 flex-1">
               <span class="flex items-baseline justify-between gap-2">
-                <span class="font-medium text-[var(--ink-text-primary)]">Uniforma spessore tratto</span>
-                <span class="shrink-0 text-[9px] font-medium text-[var(--ink-text-muted)]">Anche tratti esistenti</span>
+                <span class="font-medium">Mostra punti grezzi / Disattiva filtri di visualizzazione (test)</span>
+                <span class="shrink-0 text-[9px] font-medium">Anche tratti esistenti</span>
               </span>
-              <span class="block text-[10px] text-[var(--ink-text-muted)]">Smussa in visualizzazione ed export PDF le micro-oscillazioni di spessore (es. pellicole opache su iPad) senza alterare i punti salvati.</span>
+              <span class="block text-[10px] mt-0.5 leading-relaxed">Mostra i punti salvati prima della resa grafica. Le correzioni già incorporate nelle coordinate restano visibili.</span>
             </span>
           </label>
-          <div id="widthSmoothingStrengthRow" class="pl-6">
-            <label for="widthSmoothingStrengthSlider" class="flex items-center justify-between text-[11px] font-medium text-[var(--ink-text-primary)] mb-0.5">
-              <span>Intensità uniformazione spessore</span>
-              <span id="widthSmoothingStrengthValue" class="settings-value">35%</span>
-            </label>
-            <input type="range" id="widthSmoothingStrengthSlider" min="0" max="100" value="35"
-                   class="w-full cursor-pointer" style="touch-action: pan-y;">
-            <p class="text-[10px] text-[var(--ink-text-muted)]">0% = spento · 35% = equilibrato (default) · 100% = massimo</p>
-          </div>
-          <div class="pt-2 mt-2 border-t border-[var(--ink-border)] space-y-2">
-            <label class="flex items-start gap-2.5 cursor-pointer">
-              <input type="checkbox" id="settingPipeSpeedWidth" checked class="mt-0.5 shrink-0">
-              <span class="min-w-0 flex-1">
-                <span class="flex items-baseline justify-between gap-2">
-                  <span class="font-medium text-[var(--ink-text-primary)]">Variazione spessore da velocità</span>
-                  <span class="shrink-0 text-[9px] font-medium text-[var(--ink-text-muted)]">Anche tratti esistenti</span>
-                </span>
-                <span class="block text-[10px] text-[var(--ink-text-muted)]">Se disattivato, penna e matita ignorano gli scatti di velocità della pellicola opaca e usano solo pressione e inclinazione.</span>
-              </span>
-            </label>
-            <label class="flex items-start gap-2.5 cursor-pointer">
-              <input type="checkbox" id="settingPipeDirectionalNib" checked class="mt-0.5 shrink-0">
-              <span class="min-w-0 flex-1">
-                <span class="flex items-baseline justify-between gap-2">
-                  <span class="font-medium text-[var(--ink-text-primary)]">Pennino direzionale e rotazione (stilografica)</span>
-                  <span class="shrink-0 text-[9px] font-medium text-[var(--ink-text-muted)]">Anche tratti esistenti</span>
-                </span>
-                <span class="block text-[10px] text-[var(--ink-text-muted)]">Disattiva la modulazione per direzione locale e rotazione Apple Pencil Pro se noti variazioni lungo linee dritte.</span>
-              </span>
-            </label>
-            <label class="flex items-start gap-2.5 cursor-pointer">
-              <input type="checkbox" id="settingPipeLivePenTail" class="mt-0.5 shrink-0">
-              <span class="min-w-0 flex-1">
-                <span class="font-medium text-[var(--ink-text-primary)]">Ridisegno coda live (stilografica)</span>
-                <span class="block text-[10px] text-[var(--ink-text-muted)]">Ridisegna leggermente gli ultimi punti mentre scrivi per uniformare lo spessore prima del sollevamento.</span>
-              </span>
-            </label>
-            <label class="flex items-start gap-2.5 cursor-pointer">
-              <input type="checkbox" id="settingPipeExtendedFoldback" class="mt-0.5 shrink-0">
-              <span class="min-w-0 flex-1">
-                <span class="font-medium text-[var(--ink-text-primary)]">Anti-rimbalzo esteso (pellicola opaca)</span>
-                <span class="block text-[10px] text-[var(--ink-text-muted)]">Scarta anche micro-ritorni leggermente più ampi (fino a ~4 px) causati dall'attrito su pellicole effetto carta.</span>
-              </span>
-            </label>
-          </div>
-        </div>
+        </section>
 
-        <div class="settings-card !p-2.5">
-          <div class="flex items-center justify-between text-[10px] text-[var(--ink-text-muted)] mb-1">
-            <span>Risposta spessore / pressione</span>
-            <span>Pressione →</span>
-          </div>
-          <svg id="pressureCurveSvg" viewBox="0 0 220 90" class="w-full h-20 block pointer-events-none select-none" aria-hidden="true">
-            <line x1="12" y1="78" x2="208" y2="78" stroke="var(--ink-border-strong)" stroke-width="1" />
-            <line x1="12" y1="45" x2="208" y2="45" stroke="var(--ink-border)" stroke-width="1" stroke-dasharray="3 3" />
-            <line x1="12" y1="12" x2="208" y2="12" stroke="var(--ink-border)" stroke-width="1" stroke-dasharray="3 3" />
-            <line x1="12" y1="78" x2="208" y2="12" stroke="var(--ink-border-strong)" stroke-width="1" stroke-dasharray="4 4" opacity="0.6" />
-            <path id="pressureCurveArea" d="" fill="rgba(37, 99, 235, 0.1)" />
-            <path id="pressureCurvePath" d="" fill="none" stroke="var(--ink-accent)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
-          </svg>
-        </div>
-
-        <div>
-          <span class="settings-section-label">Prova qui (solo nuovi tratti)</span>
-          <canvas id="pressureTestCanvas"
-                  class="w-full h-28 rounded-xl border border-[var(--ink-border)] bg-[var(--ink-bg-surface)]"
-                  style="touch-action:none;cursor:default;"></canvas>
-          <p class="text-[10px] text-[var(--ink-text-muted)] mt-1">Disegna con la penna per calibrare. I tratti già scritti sul quaderno restano invariati.</p>
-        </div>
-
-        <div class="flex items-center justify-between pb-1">
-          <button id="resetPressureBtn" type="button"
-                  class="text-xs text-[var(--ink-text-secondary)] hover:text-[var(--ink-text-primary)] font-medium cursor-pointer transition-colors">Ripristina default</button>
-          <button id="clearPressureBtn" type="button"
-                  class="text-xs text-[var(--ink-text-secondary)] hover:text-rose-500 font-medium cursor-pointer transition-colors">Pulisci area</button>
-        </div>
       </div>
 
       <div class="settings-scroll-fade" aria-hidden="true"></div>

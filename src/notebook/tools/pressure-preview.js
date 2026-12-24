@@ -17,6 +17,7 @@ import { computeStrokeWidth } from '../render/stroke-renderer.js';
 import { renderPencilPreviewStroke } from '../render/pencil-grain.js';
 import { getDeviceProfile, getPenCapabilities, recordPenCapabilityEvent } from '../platform/profiles/index.js';
 import {
+  createStrokeInkParams,
   getPressureParams,
   normalizePenPressure,
   samplePressureCurve,
@@ -254,6 +255,7 @@ export function redrawPressureTest() {
     const pts = stroke.points;
     if (!pts || pts.length === 0) return;
 
+    const inkParams = createStrokeInkParams(stroke.tool, params);
     let lastValid = 0;
     const widths = pts.map((pt, idx) => {
       const pNorm = pt.rawPressure > 0
@@ -273,7 +275,7 @@ export function redrawPressureTest() {
       const prevPt = pts[idx > 0 ? idx - 1 : 0];
       const nextPt = pts[idx < pts.length - 1 ? idx + 1 : pts.length - 1];
       const nibMul = computeDirectionalNibFactor(nextPt.x - prevPt.x, nextPt.y - prevPt.y, stroke.tool);
-      const wRaw = computeStrokeWidth(stroke.tool, stroke.size, pNorm, tiltNorm, speedNorm, 1.0, null, params);
+      const wRaw = computeStrokeWidth(stroke.tool, stroke.size, pNorm, tiltNorm, speedNorm, 1.0, null, inkParams);
       return Math.max(minRenderWidth, wRaw * nibMul);
     });
 

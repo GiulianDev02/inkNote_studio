@@ -1,5 +1,10 @@
 # InkNote Studio — Changelog
 
+## v0.8.66 — 2026-12-24
+
+- In Impostazioni trovi l’ordine dei filtri, le regolazioni per strumento e una sezione dedicata ai filtri in valutazione.
+- Con la Matita, premendo di più scurisci la grafite con una lieve variazione di spessore. I tratti precedenti conservano il loro aspetto.
+
 ## v0.8.65 — 2026-12-24
 
 - La guida «Filtri e tratto» spiega in breve cosa cambia mentre scrivi, quando alzi la penna e sul foglio finito.

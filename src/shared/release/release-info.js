@@ -2,15 +2,24 @@
 // NON modificare manualmente: viene rigenerato ad ogni `npm run build`.
 
 export const RELEASE_INFO = Object.freeze({
-  "version": "0.8.65",
-  "builtAt": "2026-12-24T10:05:07.851Z",
+  "version": "0.8.66",
+  "builtAt": "2026-12-24T14:37:35.148Z",
   "date": "2026-12-24",
   "currentNotes": [
-    "La guida «Filtri e tratto» spiega in breve cosa cambia mentre scrivi, quando alzi la penna e sul foglio finito."
+    "In Impostazioni trovi l’ordine dei filtri, le regolazioni per strumento e una sezione dedicata ai filtri in valutazione.",
+    "Con la Matita, premendo di più scurisci la grafite con una lieve variazione di spessore. I tratti precedenti conservano il loro aspetto."
   ],
-  "notesSourceVersion": "0.8.65",
+  "notesSourceVersion": "0.8.66",
   "hasExactChangelog": true,
   "releases": [
+    {
+      "version": "0.8.66",
+      "date": "2026-12-24",
+      "items": [
+        "In Impostazioni trovi l’ordine dei filtri, le regolazioni per strumento e una sezione dedicata ai filtri in valutazione.",
+        "Con la Matita, premendo di più scurisci la grafite con una lieve variazione di spessore. I tratti precedenti conservano il loro aspetto."
+      ]
+    },
     {
       "version": "0.8.65",
       "date": "2026-12-24",

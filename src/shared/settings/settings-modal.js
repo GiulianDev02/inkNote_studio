@@ -119,7 +119,7 @@ export function mountSettingsModal() {
 }
 
 function _setActiveSettingsTab(tabId = 'appearance') {
-  const validTabs = new Set(['appearance', 'input', 'ink', 'diagnostics']);
+  const validTabs = new Set(['appearance', 'input', 'ink', 'advanced', 'diagnostics']);
   const nextTab = validTabs.has(tabId) ? tabId : 'appearance';
   _activeTab = nextTab;
   if (nextTab === 'diagnostics') refreshDiagnostics?.();
@@ -271,6 +271,7 @@ function _syncModalControlsFromSettings(s) {
   _syncLegacySmoothingStrengthState(pipe.enablePostSmoothing !== false);
   _setValue('widthSmoothingStrengthSlider', s.widthSmoothingStrength != null ? s.widthSmoothingStrength : DEFAULT_SETTINGS.widthSmoothingStrength);
   _syncWidthSmoothingStrengthState(pipe.enableWidthSmoothing !== false);
+  _syncDependentFilters();
   _syncPredictionControlsState(Boolean(pipe.enablePrediction), !!s.delegatedInk);
 
   _setValue('curveInterpolationSelect',  s.curveInterpolation || 'catmull-rom');
@@ -449,6 +450,17 @@ function _getIntValue(id, fallback) {
   return Number.isFinite(n) ? n : fallback;
 }
 function _setText(id, v)  { const el = document.getElementById(id); if (el) el.innerText = v; }
+// Keep the saved switch position even when its parent is temporarily off.
+function _syncDependentFilters() {
+  for (const [parent, child] of [
+    ['settingPipeDedup', 'settingPipeCentroidMerge'],
+    ['settingPipeFoldbackGuard', 'settingPipeExtendedFoldback']
+  ]) {
+    const control = document.getElementById(child);
+    if (control) control.disabled = !document.getElementById(parent)?.checked;
+  }
+}
+
 function _syncDeveloperOptionsVisibility(enabled) {
   const show = Boolean(enabled);
   document.querySelectorAll('#settingsModal [data-dev-option]').forEach((el) => {
@@ -606,7 +618,9 @@ function _bindAll() {
   PIPE_CHECK_FIELDS.forEach(([elId, key]) => {
     document.getElementById(elId)?.addEventListener('change', (e) => {
       const checked = !!e.target.checked;
-      if (key === 'enableBaseMicroJitterFilter') {
+      if (key === 'enableDedup' || key === 'enableLiveFoldbackGuard') {
+        _syncDependentFilters();
+      } else if (key === 'enableBaseMicroJitterFilter') {
         _syncBaseJitterStrengthState(checked);
       } else if (key === 'enableDiagonalWobbleFilter') {
         _syncDiagonalWobbleStrengthState(checked);
@@ -655,7 +669,7 @@ function _bindAll() {
   document.getElementById('closeSettingsBtn')  ?.addEventListener('click', () => closeSettingsModal());
   document.getElementById('resetPressureBtn')  ?.addEventListener('click', _resetPressureDefaults);
   document.getElementById('settingsHelpBtn')   ?.addEventListener('click', () => {
-    const tab = (_activeTab === 'input' || _activeTab === 'ink') ? 'filters' : 'guide';
+    const tab = ['input', 'ink', 'advanced'].includes(_activeTab) ? 'filters' : 'guide';
     emit('help:open', { tab });
   });
 

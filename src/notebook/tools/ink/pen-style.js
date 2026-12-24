@@ -110,6 +110,20 @@ export function cloneInkParams(params) {
   };
 }
 
+// Preserve the existing format and renderer for old strokes, copies and undo.
+// For a new pencil stroke the graphite still receives the full pressure signal.
+// Encode a narrow diameter range in the existing snapshot, before tilt and speed.
+const PENCIL_LIGHT_SCALE = 1.05;
+const PENCIL_HEAVY_SCALE = 0.82;
+export function createStrokeInkParams(tool, params) {
+  const snapshot = cloneInkParams(params);
+  if (tool === 'pencil') {
+    snapshot.lightMul = 0.875 / PENCIL_LIGHT_SCALE;
+    snapshot.heavyMul = 1.125 / PENCIL_HEAVY_SCALE;
+  }
+  return snapshot;
+}
+
 let _lastGainSens = NaN;
 let _lastUserGain = 1.0;
 
@@ -529,8 +543,8 @@ export function resolveInkWidthContext(tool, baseSize, inkParams = null, out = n
     ctx.curve = curve;
     ctx.effectiveSpeedW = speedWeight > 0 ? Math.min(0.48, speedWeight * 1.45 + 0.08) : 0;
   } else if (tool === 'pencil') {
-    const pencilLight = Math.max(0.68, lightMul * 1.05);
-    const pencilHeavy = Math.max(pencilLight + 0.25, Math.min(2.9, heavyMul * 0.82));
+    const pencilLight = Math.max(0.68, lightMul * PENCIL_LIGHT_SCALE);
+    const pencilHeavy = Math.max(pencilLight + 0.25, Math.min(2.9, heavyMul * PENCIL_HEAVY_SCALE));
     ctx.lightMul = pencilLight;
     ctx.range = pencilHeavy - pencilLight;
     ctx.curve = Math.max(0.65, curve * 0.85);
