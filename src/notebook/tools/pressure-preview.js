@@ -4,7 +4,7 @@
  * Controller lato notebook per l'anteprima live di curva e tratto nella modale
  * Impostazioni (`#pressureCurvePath`, `#pressureCurveArea`, `#pressureTestCanvas`).
  *
- * Legge i parametri correnti da `state.settings` tramite `getPressureParams()`
+ * Legge la bozza locale senza modificare le preferenze del quaderno
  * e reagisce a `settings:changed` e `settings:modal-opened`, così `shared/settings`
  * non dipende dai moduli di rendering o calibrazione di `notebook/`.
  */
@@ -18,7 +18,7 @@ import { renderPencilPreviewStroke } from '../render/pencil-grain.js';
 import { getDeviceProfile, getPenCapabilities, recordPenCapabilityEvent } from '../platform/profiles/index.js';
 import {
   createStrokeInkParams,
-  getPressureParams,
+  derivePressureParams,
   normalizePenPressure,
   samplePressureCurve,
   extractEventTilt,
@@ -53,12 +53,25 @@ function _isSettingsModalVisible() {
   return !!modal && !modal.classList.contains('hidden');
 }
 
+let previewDraft = null;
+function previewParams() {
+  if (previewDraft) return previewDraft;
+  const draft = {};
+  for (const key of ['pressureSensitivity', 'pressureLight', 'pressureHeavy', 'pressureCurve', 'pressureSpeedWeight']) {
+    const el = document.getElementById(key + 'Slider');
+    if (el) draft[key] = Number(el.value);
+  }
+  const adaptive = document.getElementById('adaptivePressureCheck')?.checked ?? state.settings?.adaptivePressure;
+  previewDraft = { ...derivePressureParams({ ...state.settings, ...draft }), adaptivePressure: adaptive };
+  return previewDraft;
+}
+
 export function renderPressureCurveSvg() {
   const pathEl = document.getElementById('pressureCurvePath');
   const areaEl = document.getElementById('pressureCurveArea');
   if (!pathEl || !areaEl) return;
 
-  const params = getPressureParams();
+  const params = previewParams();
   const pts = samplePressureCurve({ ...params, platform: state.platform.family }, 28);
   const left = 12, right = 208, bottom = 78, top = 12;
   const w = right - left;
@@ -85,11 +98,12 @@ function _onPressureTestDown(e) {
     : 'pen';
   recordPenCapabilityEvent(e);
   const caps = getPenCapabilities();
-  const params = getPressureParams();
+  const params = previewParams();
   const rawPressure = e.pressure || 0;
   const normP = normalizePenPressure(rawPressure, {
     platform: state.platform.family,
     sensitivity: params.sensitivity,
+    adaptivePressure: params.adaptivePressure,
     isDrawing: false,
     lastValidPressure: 0,
     hasDynamicPressure: caps.hasDynamicPressure,
@@ -129,7 +143,7 @@ function _onPressureTestMove(e) {
   const canvas = document.getElementById('pressureTestCanvas');
   if (!canvas) return;
   const rect = canvas.getBoundingClientRect();
-  const params = getPressureParams();
+  const params = previewParams();
   const events = extractPointerEventsBatch(e);
   if (events.length === 0) return;
   let added = false;
@@ -143,6 +157,7 @@ function _onPressureTestMove(e) {
     const normP = normalizePenPressure(rawPressure, {
       platform: state.platform.family,
       sensitivity: params.sensitivity,
+      adaptivePressure: params.adaptivePressure,
       isDrawing: true,
       lastValidPressure: cur._lastRawValidPressure,
       hasDynamicPressure: caps.hasDynamicPressure,
@@ -244,7 +259,7 @@ export function redrawPressureTest() {
   ctx.fillStyle = isDark ? '#131416' : '#ffffff';
   ctx.fillRect(0, 0, cssW, cssH);
 
-  const params = getPressureParams();
+  const params = previewParams();
   const caps = getPenCapabilities();
   const minRenderWidth = getDeviceProfile(state.platform.family).pressure.minRenderWidthPx;
   const all = _pressureTestState.current
@@ -262,6 +277,7 @@ export function redrawPressureTest() {
         ? normalizePenPressure(pt.rawPressure, {
             platform: state.platform.family,
             sensitivity: params.sensitivity,
+            adaptivePressure: params.adaptivePressure,
             isDrawing: idx > 0,
             lastValidPressure: lastValid,
             hasDynamicPressure: caps.hasDynamicPressure,
@@ -352,23 +368,28 @@ export function initSettingsPressurePreview() {
   if (_initialized) return;
   _initialized = true;
 
-  on('settings:modal-opened', () => {
-    _bindPreviewDom();
-    _refreshPreview();
-    requestAnimationFrame(_refreshPreview);
-  });
-
+  let previewFrame = null;
+  function schedulePreview() {
+    previewDraft = null;
+    if (previewFrame !== null) return;
+    previewFrame = requestAnimationFrame(() => {
+      previewFrame = null;
+      const panel = document.querySelector('[data-settings-panel="calibration"]');
+      if (!_isSettingsModalVisible() || !panel || panel.classList.contains('hidden')) return;
+      _bindPreviewDom();
+      _refreshPreview();
+    });
+  }
+  on('settings:pressure-preview', schedulePreview);
+  on('settings:modal-opened', schedulePreview);
   on('settings:tab-changed', ({ tab } = {}) => {
-    if (tab !== 'ink') return;
-    _bindPreviewDom();
-    _refreshPreview();
-    requestAnimationFrame(_refreshPreview);
+    if (tab === 'calibration') schedulePreview();
   });
 
   onSettingsChanged(({ changed }) => {
     if (!_isSettingsModalVisible()) return;
     if (Array.isArray(changed) && changed.some((k) => PRESSURE_KEYS.has(k))) {
-      _refreshPreview();
+      schedulePreview();
     }
   });
 }

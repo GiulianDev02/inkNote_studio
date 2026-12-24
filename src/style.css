@@ -358,7 +358,7 @@ body.dark .ink-group.ink-style { --group-color: #95bdff; }
 body.dark .ink-group.ink-fix { --group-color: #ffc879; }
 body.dark .ink-group.ink-test { --group-color: #d3afff; }
 body.dark .ink-group.ink-review { --group-color: #c1ccdf; }
-.ink-group h4 {
+.ink-fold > summary, .ink-group h4 {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
@@ -367,17 +367,35 @@ body.dark .ink-group.ink-review { --group-color: #c1ccdf; }
   font-weight: 650;
   color: var(--ink-text-primary);
 }
-.ink-group h4 span, .ink-step, .ink-order li::before {
+.ink-group h4 span, .ink-fold > summary span, .ink-step, .ink-order li::before {
   color: var(--group-color);
   font-weight: 650;
   font-size: 11px;
   font-variant-numeric: tabular-nums;
 }
-.ink-group h4 span, .ink-order li::before {
+.ink-group h4 span, .ink-fold > summary span, .ink-order li::before {
   background: color-mix(in srgb, var(--group-color) 11%, transparent);
   border-radius: 6px;
   padding: 3px 7px;
 }
+#settingsModal [data-pen-feature].hidden { display: none; }
+.ink-fold > summary { cursor: pointer; list-style: none; flex-wrap: nowrap; min-height: 24px; }
+.ink-fold > summary::-webkit-details-marker { display: none; }
+.ink-fold > summary span { white-space: nowrap; }
+.ink-fold > summary::after {
+  content: "";
+  margin: 0 5px 3px auto;
+  width: 7px;
+  height: 7px;
+  flex: none;
+  border: solid var(--ink-text-secondary);
+  border-width: 0 1.5px 1.5px 0;
+  transform: rotate(45deg);
+}
+.ink-fold[open] > summary::after { transform: rotate(225deg); margin-bottom: -2px; }
+.ink-fold[open] > summary { margin-bottom: 14px; }
+.ink-feature-hint { display: block; font-size: 11px; font-weight: 600; color: var(--ink-text-secondary); }
+#inputDiagFeedback { overflow-wrap: anywhere; font-weight: 500; }
 .ink-tools, .ink-order, .ink-note {
   color: var(--ink-text-secondary);
   font-size: 12px;

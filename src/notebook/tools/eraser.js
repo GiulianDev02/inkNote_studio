@@ -422,15 +422,26 @@ function performEraserBatch(pageData, points) {
   if (replacements.size) {
     _eraserGestureModified = true;
     applyStrokeReplacements(pageData, replacements);
-    if (diag) renderStart = performance.now();
-    viewportCompositor.invalidateAndRender(pageData, dirtyRect || null, {
-      allowSyncTransient: true,
-      allowDuringDrawing: true,
-      invalidateOverview: true,
-      scheduleWorkerRefetch: false,
-      preserveWorkerEpoch: true
-    });
+    if (diag) {
+      renderStart = performance.now();
+      diag.eraseRedraw = { transientInkDraws: 0, pencilDraws: 0, pencilRedrawMs: 0 };
+    }
+    try {
+      viewportCompositor.invalidateAndRender(pageData, dirtyRect || null, {
+        allowSyncTransient: true,
+        allowDuringDrawing: true,
+        invalidateOverview: true,
+        scheduleWorkerRefetch: false,
+        preserveWorkerEpoch: true
+      });
+    } finally {
+      if (diag) {
+        diag.eraseBatch(start, renderStart, candidateIndices.length, replacements.size, points.length, diag.eraseRedraw);
+        diag.eraseRedraw = null;
+      }
+    }
     if (pageData.pageId) markPageDirty(pageData.pageId);
+  } else {
+    diag?.eraseBatch(start, null, candidateIndices.length, 0, points.length);
   }
-  diag?.eraseBatch(start, renderStart, candidateIndices.length, replacements.size, points.length);
 }

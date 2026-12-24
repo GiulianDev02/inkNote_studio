@@ -37,6 +37,7 @@ import {
   clearDelegatedInkPresenter
 } from '../../notebook/render/delegated-ink.js';
 import { isRawPointerUpdateSupported } from '../../notebook/tools/raw-pointer-helpers.js';
+import { getPenCapabilities } from '../../notebook/platform/profiles/index.js';
 import { bindWritingDiagnostics } from './writing-diagnostics.js';
 
 let refreshDiagnostics;
@@ -119,9 +120,12 @@ export function mountSettingsModal() {
 }
 
 function _setActiveSettingsTab(tabId = 'appearance') {
-  const validTabs = new Set(['appearance', 'input', 'ink', 'advanced', 'diagnostics']);
+  const validTabs = new Set(['appearance', 'input', 'calibration', 'advanced', 'diagnostics']);
   const nextTab = validTabs.has(tabId) ? tabId : 'appearance';
   _activeTab = nextTab;
+  if (nextTab === 'advanced' || nextTab === 'input') {
+    _syncDeveloperOptionsVisibility(document.getElementById('showDeveloperOptionsCheck')?.checked);
+  }
   if (nextTab === 'diagnostics') refreshDiagnostics?.();
 
   document.querySelectorAll('#settingsModal [data-settings-tab]').forEach((btn) => {
@@ -286,6 +290,7 @@ function _syncModalControlsFromSettings(s) {
   _setValue('scrollSensitivitySlider',   s.scrollSensitivity);
 
   _refreshLabels();
+  if (_activeTab === 'calibration') emit('settings:pressure-preview');
 }
 
 export function openSettingsModal() {
@@ -301,7 +306,7 @@ export function openSettingsModal() {
     const plat = state.platform.family;
     platformBadge.textContent = plat === 'ios'
       ? 'Profilo iPad / Apple Pencil'
-      : (plat === 'android' ? 'Profilo Android' : 'Profilo Desktop / Surface');
+      : (plat === 'android' ? 'Profilo Android' : 'Profilo desktop');
   }
 
   const delegatedHint = document.getElementById('delegatedInkSupportHint');
@@ -320,7 +325,7 @@ export function openSettingsModal() {
 
   const winTipBox = document.getElementById('windowsTouchTipBox');
   if (winTipBox) {
-    const showWinTip = Boolean(state.platform?.os === 'windows' || state.platform?.isHybrid);
+    const showWinTip = state.platform?.os === 'windows';
     winTipBox.classList.toggle('hidden', !showWinTip);
   }
 
@@ -461,10 +466,44 @@ function _syncDependentFilters() {
   }
 }
 
+// A hidden flag keeps its saved value. Capability discovery can change after the
+// first pen contact, so recheck when opening the panel. Never gate input here.
 function _syncDeveloperOptionsVisibility(enabled) {
   const show = Boolean(enabled);
+  const { family, os, viewportClass } = state.platform || {};
+  const caps = getPenCapabilities();
+  const fast = family === 'ios' || caps.refreshTier === 'promotion' ||
+    (family !== 'desktop' && caps.pointerMedianDtMs > 0 && caps.pointerMedianDtMs <= 9.5);
+  const available = {
+    phone: viewportClass === 'phone',
+    landing: family === 'ios' || family === 'android',
+    diagonal: family === 'desktop' && os === 'windows',
+    raw: isRawPointerUpdateSupported(),
+    delegated: isDelegatedInkSupported(),
+    hover: caps.hoverSupported,
+    fast
+  };
   document.querySelectorAll('#settingsModal [data-dev-option]').forEach((el) => {
     el.classList.toggle('hidden', !show);
+  });
+  document.querySelectorAll('#settingsModal [data-pen-feature]').forEach((row) => {
+    const key = row.dataset.penFeature;
+    const supported = available[key];
+    row.classList.toggle('hidden', !show && !supported);
+    const label = row.querySelector('input')?.closest('label')?.querySelector('span');
+    if (!label || key === 'raw' || key === 'delegated') return;
+    let hint = label.querySelector('.ink-feature-hint');
+    if (!supported && show) {
+      if (!hint) {
+        hint = document.createElement('span');
+        hint.className = 'ink-feature-hint';
+        label.appendChild(hint);
+      }
+      hint.textContent = key === 'hover' ? 'Avvicinamento dello stilo non rilevato.'
+        : key === 'fast' ? 'Alta frequenza non rilevata.'
+        : key === 'diagonal' ? 'Consigliata solo per stilo Windows MPP.'
+        : 'Non disponibile su questo dispositivo.';
+    } else hint?.remove();
   });
 }
 function _syncCurveTensionVisibility(mode) {
@@ -551,10 +590,10 @@ function _syncPredictionControlsState(predictionEnabled, delegatedInkEnabled = f
   _syncHoverPredictionState(predictionEnabled, { overriddenByDelegatedInk });
 }
 
-const PRESSURE_FIELDS = ['pressureSensitivity', 'pressureLight', 'pressureHeavy', 'pressureCurve', 'pressureSpeedWeight'];
+const PRESSURE_FIELDS = ['pressureSensitivity', 'pressureLight', 'pressureHeavy', 'pressureCurve'];
 
 function _refreshLabels() {
-  for (const key of [...PRESSURE_FIELDS, 'baseJitterStrength', 'diagonalWobbleStrength', 'scrollSensitivity']) {
+  for (const key of [...PRESSURE_FIELDS, 'pressureSpeedWeight', 'baseJitterStrength', 'diagonalWobbleStrength', 'scrollSensitivity']) {
     _setText(key + 'Value', _getIntValue(key + 'Slider', DEFAULT_SETTINGS[key]));
   }
   for (const key of ['legacySmoothingStrength', 'widthSmoothingStrength', 'curveTension']) {
@@ -634,10 +673,14 @@ function _bindAll() {
     });
   });
 
-  for (const key of [...PRESSURE_FIELDS, 'baseJitterStrength', 'diagonalWobbleStrength',
+  for (const key of [...PRESSURE_FIELDS, 'pressureSpeedWeight', 'baseJitterStrength', 'diagonalWobbleStrength',
     'legacySmoothingStrength', 'widthSmoothingStrength', 'curveTension', 'scrollSensitivity']) {
     document.getElementById(key + 'Slider')?.addEventListener('input', _refreshLabels);
   }
+
+  document.querySelector('[data-settings-panel="calibration"]')?.addEventListener('input', () => {
+    emit('settings:pressure-preview');
+  });
 
   document.getElementById('curveInterpolationSelect')?.addEventListener('change', (e) => {
     const mode = e.target.value || 'catmull-rom';
@@ -669,7 +712,7 @@ function _bindAll() {
   document.getElementById('closeSettingsBtn')  ?.addEventListener('click', () => closeSettingsModal());
   document.getElementById('resetPressureBtn')  ?.addEventListener('click', _resetPressureDefaults);
   document.getElementById('settingsHelpBtn')   ?.addEventListener('click', () => {
-    const tab = ['input', 'ink', 'advanced'].includes(_activeTab) ? 'filters' : 'guide';
+    const tab = ['input', 'calibration', 'advanced'].includes(_activeTab) ? 'filters' : 'guide';
     emit('help:open', { tab });
   });
 
@@ -698,6 +741,8 @@ async function _resetAllSettings() {
 }
 
 function _resetPressureDefaults() {
+  document.getElementById('adaptivePressureCheck').checked = DEFAULT_SETTINGS.adaptivePressure;
   for (const key of PRESSURE_FIELDS) _setValue(key + 'Slider', DEFAULT_SETTINGS[key]);
   _refreshLabels();
+  emit('settings:pressure-preview');
 }

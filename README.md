@@ -2,12 +2,32 @@
 
 **InkNote Studio** è un'app web di note-taking a mano libera su canvas pensata per penna e stylus (Surface Pen, Apple Pencil e stilo Android), in stile GoodNotes. È sviluppata in Vanilla JS + ES Modules con Tailwind CSS, bundlata con Vite, funziona interamente in locale sul browser (IndexedDB) ed è predisposta anche per l'esecuzione desktop/offline.
 
-### Funzionalità principali
+## Funzionalità principali
+
 - **Scrittura e inchiostro**: penna, matita, stilografica ed evidenziatore con supporto a pressione, inclinazione, stili di tratto personalizzati, levigatura adattiva, palm rejection e profili calibrati per Desktop/Surface, iPadOS e Android.
 - **Forme, testo e lazo**: riconoscimento rapido di linee dritte, cerchi, rettangoli, triangoli e frecce, caselle di testo formattabili, gomma per tratto o precisa e selezione lazo mista (inchiostro + testo) per spostare, ridimensionare, ruotare o cambiare stile.
 - **Libreria, export e condivisione**: gestione di quaderni multipagina e raccolte con ricerca e preferiti, esportazione in **PDF** e backup `.inknote`, più accesso Google opzionale per inviare quaderni agli amici.
 
-> 📌 **Nota di riferimento algoritmo di scrittura**: la versione **`v0.8.21`** è considerata la base di riferimento con il miglior algoritmo di scrittura e predizione al momento.
+## Strumenti di scrittura
+
+| Strumento | Pressione e inclinazione | Resa sul foglio |
+| --- | --- | --- |
+| **Penna** | Una pressione leggera produce un segno sottile. Nella scrittura normale lo spessore si stabilizza rapidamente. L’inclinazione non lo allarga. | Inchiostro uniforme, adatto agli appunti. L’opacità iniziale è del 100%. |
+| **Stilografica** | Aumentando la pressione il tratto si allarga. Anche l’inclinazione influisce sulla larghezza. Con il pennino direzionale contano il verso del tratto e, se rilevata, la rotazione dello stilo. | Alterna linee sottili e piene. L’attacco e il rilascio modellano le estremità. L’opacità iniziale è del 100%. |
+| **Matita** | Premendo di più la grafite diventa più fitta e scura. Lo spessore varia poco. Inclinando lo stilo si usa il fianco della mina per sfumare. | La grana lascia intravedere la carta anche al 100% di opacità. Per i tratti creati dalla v0.8.66 in poi la sola pressione varia il diametro nominale di ±12,5%. I tratti precedenti conservano la risposta originale. |
+| **Evidenziatore** | La fascia mantiene una larghezza regolare, indipendente dalla pressione e dall’inclinazione. | L’opacità iniziale del 35% lascia leggibile il testo. I bordi leggermente irregolari simulano la punta sulla carta. Per sovrapporre passate più scure, attiva **Scurisci al ripasso**. |
+
+Nel **menu dello strumento** regoli spessore, colore, opacità e stabilizzazione. La **Gomma** elimina un tratto intero oppure solo la parte attraversata. Il **Lazo** seleziona insieme tratti e caselle di testo.
+
+### Regolare lo stilo
+
+- **Input** raccoglie zoom, gesti, scrittura con il dito e protezione dal palmo.
+- **Calibrazione** permette di provare la sensibilità, la curva di pressione e l’adattamento automatico nel riquadro di prova. Premi **Salva** per applicare le modifiche ai nuovi tratti.
+- **Avanzate** mostra l’ordine dei filtri e i controlli pertinenti al dispositivo. La modalità sviluppatore mostra anche quelli non disponibili o non ancora rilevati.
+
+Durante la scrittura la priorità è mantenere la punta reattiva. L’interpolazione, per esempio la B-spline, disegna la curva tra i punti già disponibili. Se abiliti l’arrotondamento dello strumento o un filtro finale in **Avanzate**, l’app può valutare l’intero percorso al rilascio e modificarne visibilmente la forma. Per confrontare il tratto dal vivo con quello salvato, prova prima senza queste rifiniture.
+
+La v0.8.21 resta il riferimento storico per i confronti. Per i dettagli della versione attuale consulta [Algoritmo di scrittura](ALGORITMO_SCRITTURA.md) e [Cronologia delle modifiche](log.md).
 
 ## Versione online
 [Apri InkNote Studio](https://inknote-studio.web.app/)

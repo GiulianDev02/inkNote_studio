@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 
 import {
   computeDynamicExitTaper,
+  remapCompactedWidths,
   computeFullStrokePointsAndWidths,
   drawIncrementalBatch,
   renderFullStroke,
@@ -2102,3 +2103,67 @@ describe('dynamic exit taper on fountain pen strokes', () => {
 
 
 
+
+describe('stroke commit reuse', () => {
+  const makeStroke = (tool) => ({
+    tool, color: '#222222', size: 5, opacity: 1, style: 'solid',
+    smoothing: 0, captureScale: 3, postBaked: true, curveInterpolation: 'bspline',
+    points: Array.from({ length: 16 }, (_, i) => ({
+      x: 10 + i * 4, y: 20 + Math.sin(i / 3), pressure: 0.1 + i * 0.04,
+      speed: i / 3, tiltX: 31, tiltY: 0, pointerType: 'pen'
+    }))
+  });
+  const ctx = {
+    beginPath() {}, moveTo() {}, lineTo() {}, closePath() {}, arc() {}, fill() {},
+    save() {}, restore() {}, setLineDash() {}, setTransform() {}
+  };
+  it('reuses retained samples and extends missing pointer-up widths exactly', () => {
+    for (const tool of ['marker', 'pen']) {
+      const stroke = makeStroke(tool);
+      const endpoint = stroke.points.pop();
+      drawIncrementalBatch(ctx, stroke, 1);
+      const live = stroke._liveWidths;
+      const buffer = live.baseWidths;
+      stroke.points.push(endpoint);
+      const retained = stroke.points.filter((_, i) => i !== 4 && i !== 7);
+      assert.equal(remapCompactedWidths(live, stroke.points, retained), live);
+      assert.equal(live.len, retained.length - 1);
+      stroke.points = retained;
+      const reused = computeFullStrokePointsAndWidths(stroke, 'desktop', 0);
+      assert.equal(live.len, retained.length);
+      assert.equal(live.baseWidths, buffer);
+      const cold = computeFullStrokePointsAndWidths({ ...stroke }, 'desktop', 0);
+      assert.deepEqual(reused.widths, cold.widths);
+      assert.equal(remapCompactedWidths(live, retained, retained.map(p => ({ ...p }))), null);
+    }
+  });
+
+  it('replays the same page-space path for tiles and overview only within one commit', () => {
+    const saved = globalThis.Path2D;
+    try {
+      globalThis.Path2D = class { moveTo() {} lineTo() {} arc() {} closePath() {} };
+      for (const useQuadCircleFill of [false, true]) {
+        const stroke = makeStroke('pen');
+        const opts = { useQuadCircleFill, stampGeometry: {} };
+        const fills = [];
+        const surface = { ...ctx, fill(path) { fills.push(path); } };
+        renderFullStroke(surface, stroke, false, null, opts);
+        const first = fills.splice(0);
+        assert.ok(first.length && first[0] instanceof Path2D);
+        renderFullStroke(surface, stroke, false, null, { ...opts, renderDpr: 0.5 });
+        assert.equal(fills.length, first.length);
+        first.forEach((path, i) => assert.equal(fills[i], path));
+        fills.length = 0;
+        renderFullStroke(surface, stroke, false, null, { ...opts, stampGeometry: {} });
+        assert.notEqual(fills[0], first[0]);
+        fills.length = 0;
+        invalidateStrokeBBox(stroke);
+        renderFullStroke(surface, stroke, false, null, opts);
+        assert.notEqual(fills[0], first[0]);
+      }
+    } finally {
+      if (saved === undefined) delete globalThis.Path2D;
+      else globalThis.Path2D = saved;
+    }
+  });
+});

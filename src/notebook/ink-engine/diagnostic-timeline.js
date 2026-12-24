@@ -18,6 +18,7 @@ export class DiagnosticTimeline {
     this.recovery = null;
     this.eraser = null;
     this.activeStroke = null;
+    this.eraseRedraw = null;
   }
 
   configure(reason, values) {
@@ -44,11 +45,14 @@ export class DiagnosticTimeline {
     this.event('eraseStart', this.eraser.startMs, this.eraser);
   }
 
-  eraseBatch(start, renderStart, candidates, changed, points) {
+  eraseBatch(start, renderStart, candidates, changed, points, redraw = null) {
     const end = performance.now();
     this.eraserBatches++;
     this.event('eraseBatch', start, {
       candidates, changed, points, mode: this.eraser?.mode, settingsId: this.current?.id,
+      transientInkDraws: redraw?.transientInkDraws ?? 0,
+      pencilDraws: redraw?.pencilDraws ?? 0,
+      pencilRedrawMs: round(redraw?.pencilRedrawMs ?? 0),
       editMs: round((renderStart ?? end) - start),
       redrawMs: renderStart === null ? 0 : round(end - renderStart)
     });

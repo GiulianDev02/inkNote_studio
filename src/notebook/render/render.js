@@ -28,6 +28,7 @@ import { renderFullStroke } from './stroke-renderer.js';
 import { computeHighlighterLayerParams, acquireClearedHighlighterLayer } from './highlighter-layer.js';
 import { TILE_SIZE, quantizeTileDpr, getTilesIntersectingRect } from './tiles/tile-math.js';
 import { getCachedTile, invalidatePageTiles } from './tiles/tile-cache.js';
+import { activeInkTiming } from '../ink-engine/input-diagnostics.js';
 import { querySpatialIndicesForRect } from '../ink-engine/spatial-index.js';
 import {
   SCRIBBLE_TARGET_COLOR,
@@ -231,6 +232,7 @@ export function renderTilesTransientOntoContext(
   if (candidateIndices.length === 0) return;
 
   const hlStrokes = [];
+  const visibleHl = visibleClip ? [] : hlStrokes;
   const inkStrokes = [];
   for (let k = 0; k < candidateIndices.length; k++) {
     const stroke = strokes[candidateIndices[k]];
@@ -244,7 +246,8 @@ export function renderTilesTransientOntoContext(
 
     // A partial compositor pass already clips to these exact backing pixels.
     // Keep the entire highlighter group for its shared opacity calculation.
-    if (visibleClip && stroke.tool !== 'highlighter' && !bboxesOverlap(raw, visibleClip, pad)) continue;
+    const visible = !visibleClip || bboxesOverlap(raw, visibleClip, pad);
+    if (!visible && stroke.tool !== 'highlighter') continue;
     let touchesUncached = false;
     for (let tIdx = 0; tIdx < uncachedTiles.length; tIdx++) {
       if (bboxesOverlap(raw, uncachedTiles[tIdx], pad)) {
@@ -258,16 +261,26 @@ export function renderTilesTransientOntoContext(
     const isTarget = Boolean(targetSet && targetSet.has(stroke));
     if (stroke.tool === 'highlighter' && !isTarget) {
       hlStrokes.push(stroke);
-    } else {
+      if (visibleClip && visible) visibleHl.push(stroke);
+    } else if (visible) {
       inkStrokes.push(stroke);
     }
   }
 
-  if (hlStrokes.length === 0 && inkStrokes.length === 0) return;
+  if (visibleHl.length === 0 && inkStrokes.length === 0) return;
 
   const rc = renderContext || buildTileRenderContext();
+  // For a partial repaint, only stamp graphite near the actual dirty pixels.
+  // Keep the original tile bounds for scratch compositing and the grain origin.
+  const graphiteClip = visibleClip ? {
+    minX: Math.max(unionRect.minX, visibleClip.minX - 2),
+    minY: Math.max(unionRect.minY, visibleClip.minY - 2),
+    maxX: Math.min(unionRect.maxX, visibleClip.maxX + 2),
+    maxY: Math.min(unionRect.maxY, visibleClip.maxY + 2)
+  } : null;
   const effectiveRenderOpts = buildStrokeRenderOptsFromContext(rc, {
     clipRect: unionRect,
+    graphiteClip,
     ...(renderOpts || {})
   });
 
@@ -279,7 +292,7 @@ export function renderTilesTransientOntoContext(
   }
   ctx.clip();
 
-  if (hlStrokes.length > 0) {
+  if (visibleHl.length > 0) {
     if (hlStrokes.length === 1) {
       renderFullStroke(ctx, hlStrokes[0], inkDark, null, effectiveRenderOpts);
     } else {
@@ -306,6 +319,8 @@ export function renderTilesTransientOntoContext(
         if (raw.maxY + pad > uMaxY) uMaxY = raw.maxY + pad;
       }
 
+      // Keep the layer origin and alpha identical to a full repaint. Moving
+      // the origin can change subpixel coverage along translucent edges.
       if (Number.isFinite(uMinX)) {
         const hlPx = Math.max(0, Math.floor(tx + uMinX * sx));
         const hlPy = Math.max(0, Math.floor(ty + uMinY * sy));
@@ -320,7 +335,10 @@ export function renderTilesTransientOntoContext(
             const hlCtx = layer.ctx;
             hlCtx.save();
             hlCtx.setTransform(sx, 0, 0, sy, tx - hlPx, ty - hlPy);
+            let nextVisible = 0;
             for (let i = 0; i < hlStrokes.length; i++) {
+              if (hlStrokes[i] !== visibleHl[nextVisible]) continue;
+              nextVisible++;
               renderFullStroke(hlCtx, hlStrokes[i], inkDark, null, {
                 ...effectiveRenderOpts,
                 opaqueHighlighter: true,
@@ -337,17 +355,20 @@ export function renderTilesTransientOntoContext(
             ctx.restore();
           }
         } else {
-          for (let i = 0; i < hlStrokes.length; i++) {
-            renderFullStroke(ctx, hlStrokes[i], inkDark, null, effectiveRenderOpts);
+          for (let i = 0; i < visibleHl.length; i++) {
+            renderFullStroke(ctx, visibleHl[i], inkDark, null, effectiveRenderOpts);
           }
         }
       }
     }
   }
 
+  const stats = activeInkTiming()?.timeline.eraseRedraw;
+  if (stats) stats.transientInkDraws += inkStrokes.length;
   for (let i = 0; i < inkStrokes.length; i++) {
     const stroke = inkStrokes[i];
     const isTarget = Boolean(targetSet && targetSet.has(stroke));
+    const pencilStart = stats && stroke.tool === 'pencil' ? performance.now() : null;
     renderFullStroke(
       ctx,
       stroke,
@@ -355,6 +376,10 @@ export function renderTilesTransientOntoContext(
       isTarget ? SCRIBBLE_TARGET_COLOR : null,
       effectiveRenderOpts
     );
+    if (pencilStart !== null) {
+      stats.pencilDraws++;
+      stats.pencilRedrawMs += performance.now() - pencilStart;
+    }
   }
 
   ctx.restore();

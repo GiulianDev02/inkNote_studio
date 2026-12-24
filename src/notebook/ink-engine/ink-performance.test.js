@@ -120,7 +120,7 @@ describe('diagnostic timeline', () => {
     cfg.app.inkPipeline.enableDedup = false;
     log.beginErase({ mode: 'stroke' });
     log.eraseBatch(1, null, 2, 0, 1);
-    log.eraseBatch(2, 3, 5, 1, 2);
+    log.eraseBatch(2, 3, 5, 1, 2, { transientInkDraws: 4, pencilDraws: 2, pencilRedrawMs: 1.23456 });
     log.endErase(true);
     const stroke = { strokeId: 7 };
     log.beginStroke(stroke);
@@ -143,7 +143,12 @@ describe('diagnostic timeline', () => {
     const { settings, events } = log.snapshot();
     assert.deepEqual(settings.map(x => x.app.inkPipeline.enableDedup), [true, false]);
     assert.deepEqual(events.filter(x => x.type === 'resumeFrame').map(e => e.gapMs), [16, 485]);
-    assert.equal(events.find(x => x.type === 'eraseBatch').redrawMs, 0);
+    const [idle, changed] = events.filter(x => x.type === 'eraseBatch');
+    assert.equal(idle.redrawMs, 0);
+    assert.equal(idle.pencilDraws, 0);
+    assert.equal(changed.pencilDraws, 2);
+    assert.equal(changed.transientInkDraws, 4);
+    assert.equal(changed.pencilRedrawMs, 1.235);
     log.endErase(true);
     log.pause();
     const resumed = { strokeId: 9 };

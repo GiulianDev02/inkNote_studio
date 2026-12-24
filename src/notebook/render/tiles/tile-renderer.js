@@ -59,6 +59,7 @@ export function buildStrokeRenderOptsFromContext(renderContext, extraOpts = null
           : {})
       }
     : {};
+  if (renderContext?.stampGeometry) base.stampGeometry = renderContext.stampGeometry;
   return extraOpts ? { ...base, ...extraOpts } : base;
 }
 

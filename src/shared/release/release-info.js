@@ -2,16 +2,26 @@
 // NON modificare manualmente: viene rigenerato ad ogni `npm run build`.
 
 export const RELEASE_INFO = Object.freeze({
-  "version": "0.8.66",
-  "builtAt": "2026-12-24T14:37:35.148Z",
+  "version": "0.8.67",
+  "builtAt": "2026-12-24T18:00:47.710Z",
   "date": "2026-12-24",
   "currentNotes": [
-    "In Impostazioni trovi l’ordine dei filtri, le regolazioni per strumento e una sezione dedicata ai filtri in valutazione.",
-    "Con la Matita, premendo di più scurisci la grafite con una lieve variazione di spessore. I tratti precedenti conservano il loro aspetto."
+    "Input raccoglie gesti e zoom. In Calibrazione puoi provare la pressione prima di salvare. Avanzate mostra i filtri per fase e dispositivo.",
+    "L’app riutilizza parte del disegno al rilascio della penna e ridisegna solo la grafite e le evidenziazioni vicine alla zona da aggiornare quando usi la gomma.",
+    "La diagnostica misura il tempo dedicato alla Matita durante la cancellazione. L’esportazione conferma il salvataggio sul desktop o indica dove controllare il download nel browser."
   ],
-  "notesSourceVersion": "0.8.66",
+  "notesSourceVersion": "0.8.67",
   "hasExactChangelog": true,
   "releases": [
+    {
+      "version": "0.8.67",
+      "date": "2026-12-24",
+      "items": [
+        "Input raccoglie gesti e zoom. In Calibrazione puoi provare la pressione prima di salvare. Avanzate mostra i filtri per fase e dispositivo.",
+        "L’app riutilizza parte del disegno al rilascio della penna e ridisegna solo la grafite e le evidenziazioni vicine alla zona da aggiornare quando usi la gomma.",
+        "La diagnostica misura il tempo dedicato alla Matita durante la cancellazione. L’esportazione conferma il salvataggio sul desktop o indica dove controllare il download nel browser."
+      ]
+    },
     {
       "version": "0.8.66",
       "date": "2026-12-24",

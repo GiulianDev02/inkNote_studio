@@ -394,11 +394,11 @@ export function getAppGuideSections(platformInfo) {
         },
         {
           title: 'Curva pressione su iPad e Surface',
-          description: 'In Impostazioni → Inchiostro regola sensibilità, curva e spessore. Premi Salva e prova la penna sul foglio.'
+          description: 'In Calibrazione regola sensibilità, curva e spessore. Prova il tratto nel riquadro e premi Salva per applicare le modifiche.'
         },
         {
           title: 'Palmo automatico, auto-range e spessore sullo schermo',
-          description: 'In Scrittura trovi palmo e auto-range. In Inchiostro trovi «Spessore costante sullo schermo». Avanzate mostra l’ordine dei filtri e i controlli in valutazione.'
+          description: 'In Input trovi palmo e «Spessore costante sullo schermo». In Calibrazione trovi auto-range. Avanzate raggruppa i filtri per fase e dispositivo.'
         }
       ]
     },

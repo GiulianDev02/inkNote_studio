@@ -18,8 +18,7 @@ import { showToast } from '../../shared/ui-components/toast.js';
 import {
   renderStrokeDot,
   getStrokeSmoothness,
-  invalidateStrokeLiveWidths,
-  invalidateStrokeRenderVectors
+  remapCompactedWidths
 } from '../render/stroke-renderer.js';
 import {
   clearOverlay,
@@ -42,7 +41,6 @@ import {
 import {
   getStrokeBBox,
   mergeDirtyBBox,
-  invalidateStrokePacked,
   invalidateStrokeBBox,
   setNonEnumerable,
   DEFAULT_CURVE_INTERPOLATION,
@@ -214,6 +212,20 @@ export function rollbackLastQuickTapDot({
   popLastHistorySnapshot(pageData.pageId);
   scheduleSave({ pageId: pageData.pageId });
   return true;
+}
+
+function _applyCompactedPoints(stroke, retained) {
+  const widths = remapCompactedWidths(stroke._liveWidths, stroke.points, retained);
+  stroke.points = retained;
+  // Also clears the packed data, width and render vector caches.
+  invalidateStrokeBBox(stroke);
+  if (widths) setNonEnumerable(stroke, '_liveWidths', widths);
+}
+
+function _buildStampContext() {
+  const rc = buildTileRenderContext();
+  rc.stampGeometry = {};
+  return rc;
 }
 
 function _ensureStrokePressureContext(stroke, preloadedParams = null, preloadedCaps = null) {
@@ -1154,9 +1166,6 @@ export function endInkStroke(pageData, opts = null) {
       });
       pts = stroke.points;
       invalidateStrokeBBox(stroke);
-      invalidateStrokePacked(stroke);
-      invalidateStrokeLiveWidths(stroke);
-      invalidateStrokeRenderVectors(stroke);
     } else {
       if (shouldCompactPostStroke(stroke, {
         snapped,
@@ -1167,12 +1176,8 @@ export function endInkStroke(pageData, opts = null) {
           strokeSize: getStrokeBaseSize(stroke)
         });
         if (compactedPts !== pts) {
-          stroke.points = compactedPts;
+          _applyCompactedPoints(stroke, compactedPts);
           pts = compactedPts;
-          invalidateStrokeBBox(stroke);
-          invalidateStrokePacked(stroke);
-          invalidateStrokeLiveWidths(stroke);
-          invalidateStrokeRenderVectors(stroke);
         }
       }
       stroke.postBaked = true;
@@ -1216,7 +1221,7 @@ export function endInkStroke(pageData, opts = null) {
   let commitNeedsSyncTransient = !canStampDirectly && stroke.tool !== 'pencil';
 
   if (canStampDirectly) {
-    const rc = buildTileRenderContext();
+    const rc = _buildStampContext();
     const isAndroid = state.platform?.family === 'android';
     stampRes = stampStrokeOntoCachedTiles(pageData, stroke, {
       inkDark: prewarmInkDark,
@@ -1427,7 +1432,7 @@ export function endInkStroke(pageData, opts = null) {
             strokeSize: getStrokeBaseSize(stroke)
           });
           if (compactedPts !== stroke.points) {
-            stroke.points = compactedPts;
+            _applyCompactedPoints(stroke, compactedPts);
             changed = true;
           }
         }
@@ -1435,10 +1440,7 @@ export function endInkStroke(pageData, opts = null) {
       }
       setNonEnumerable(stroke, '_postSmoothPending', false);
       if (changed) {
-        invalidateStrokeBBox(stroke);
-        invalidateStrokePacked(stroke);
-        invalidateStrokeLiveWidths(stroke);
-        invalidateStrokeRenderVectors(stroke);
+        if (needSyncStage4) invalidateStrokeBBox(stroke);
         invalidateSpatialIndex(pageData);
         _commitFinishedStrokeToCache(pageData, stroke, { dirtyRect, hadGeomChange: true });
         scheduleSave({ pageId: pageData.pageId });
@@ -1598,7 +1600,7 @@ function _commitFinishedStrokeToCache(pageData, stroke, { dirtyRect = null, hadG
   const isAndroid = state.platform?.family === 'android';
   const workerAvail = isTileWorkerAvailable();
   const activeTileDpr = _resolveActiveTileTargetDpr(perfTier, isIOS);
-  const rc = buildTileRenderContext();
+  const rc = _buildStampContext();
 
   const stamp = stroke.tool !== 'highlighter'
     ? stampStrokeOntoCachedTiles(pageData, stroke, {
@@ -1716,9 +1718,6 @@ function _applyWorkerSmoothedPoints(stroke, pageData, smoothedPoints) {
     enablePostCompaction: compactCfg.enablePostCompaction
   });
   invalidateStrokeBBox(stroke);
-  invalidateStrokePacked(stroke);
-  invalidateStrokeLiveWidths(stroke);
-  invalidateStrokeRenderVectors(stroke);
   invalidateSpatialIndex(pageData);
 
   _commitFinishedStrokeToCache(pageData, stroke, {
@@ -1760,11 +1759,7 @@ function _dispatchPostSmoothStrokeInWorker(stroke, pageData, origLen, origX0, or
           strokeSize: getStrokeBaseSize(stroke)
         });
         if (compacted !== stroke.points) {
-          stroke.points = compacted;
-          invalidateStrokeBBox(stroke);
-          invalidateStrokePacked(stroke);
-          invalidateStrokeLiveWidths(stroke);
-          invalidateStrokeRenderVectors(stroke);
+          _applyCompactedPoints(stroke, compacted);
           invalidateSpatialIndex(pageData);
           scheduleSave({ pageId: pageData.pageId });
           coalescePostBakeHistory(pageData.pageId);

@@ -590,6 +590,26 @@ function _ensureLiveBaseWidths(stroke, baseSize, inkParams, captureScale = 1.0, 
   return baseWidths;
 }
 
+// The compactor returns an ordered subset of the original point objects.
+// Base widths are point-local. Neighbour-dependent taper, nib and smoothing
+// must still run on the new sequence. Never carry widths across a fitted curve.
+export function remapCompactedWidths(cache, original, retained) {
+  if (!cache || cache.ptsRef !== original || cache.len > original.length ||
+      cache.len > cache.baseWidths.length || !retained.length) return null;
+  let src = 0;
+  let dst = 0;
+  while (src < cache.len && dst < retained.length) {
+    if (original[src] === retained[dst]) {
+      cache.baseWidths[dst++] = cache.baseWidths[src];
+    }
+    src++;
+  }
+  if (!dst || (dst < retained.length && cache.len === original.length)) return null;
+  cache.len = dst;
+  cache.ptsRef = retained;
+  return cache;
+}
+
 export function computeFullStrokePointsAndWidths(
   stroke,
   platformFamily = state.platform?.family,
@@ -751,9 +771,12 @@ export function computeFullStrokePointsAndWidths(
     liveCache.captureScale === captureScale &&
     liveCache.widthScale === widthScale &&
     liveCache.enableSpeed === enableSpeedWidthModulation &&
-    liveCache.len >= rn
+    liveCache.len > 0 && liveCache.len <= rn
   );
-  const liveBaseWidths = canReuseLiveBase ? liveCache.baseWidths : null;
+  // Pointer-up may append a final sample after the last incremental draw.
+  const liveBaseWidths = !canReuseLiveBase ? null : liveCache.len === rn
+    ? liveCache.baseWidths
+    : _ensureLiveBaseWidths(stroke, baseSize, inkParams, captureScale, widthScale, enableSpeedWidthModulation);
 
   const widths = new Float32Array(rn);
   const isPen = stroke.tool === 'pen';
@@ -952,6 +975,19 @@ function _renderRawStrokeDebug(ctx, stroke, forceTargetDark, overrideColor, opts
   }
 }
 
+// One synchronous commit can paint several tiles and the overview. Retain the
+// page-space fills only for that commit, preserving separate passes at corners.
+// Transforms, clipping, opacity and compositing are still applied per surface.
+class RibbonPathRecorder {
+  paths = [];
+  beginPath() { this.path = new Path2D(); }
+  moveTo(x, y) { this.path.moveTo(x, y); }
+  lineTo(x, y) { this.path.lineTo(x, y); }
+  arc(x, y, r, a, b, ccw = false) { this.path.arc(x, y, r, a, b, ccw); }
+  closePath() { this.path.closePath(); }
+  fill() { this.paths.push(this.path); }
+}
+
 export function renderFullStroke(ctx, stroke, forceTargetDark, overrideColor = null, opts = null) {
   const pts = stroke.points;
   const n = pts.length;
@@ -1092,7 +1128,7 @@ export function renderFullStroke(ctx, stroke, forceTargetDark, overrideColor = n
       ...(smoothedPressures ? { smoothedPressures } : {}),
       ...(Number.isFinite(opts?.renderDpr) ? { renderDpr: opts.renderDpr } : {}),
       ...(opts?.fastTransient ? { fastTransient: true } : {}),
-      ...(hasValidClip ? { clipRect: normClip } : {}),
+      ...(hasValidClip ? { clipRect: opts?.graphiteClip || normClip } : {}),
       ...curveOpts
     };
     const effOpacity = opaqueStroke ? 1.0 : opacity;
@@ -1166,30 +1202,24 @@ export function renderFullStroke(ctx, stroke, forceTargetDark, overrideColor = n
     ? Boolean(opts.useQuadCircleFill)
     : Boolean(pipeCfg.useQuadCircleFill);
   if (unified) {
+    const drawRibbon = useQuadCircleFill ? fillQuadCircleInkRibbon : fillContinuousInkRibbon;
     const _fillUnifiedPath = (targetCtx) => {
-      if (useQuadCircleFill && !disableVisualFilters) {
-        fillQuadCircleInkRibbon(
-          targetCtx,
-          renderPts,
-          widths,
-          smoothness,
-          platformFamily,
-          minRenderWidth,
-          renderCaps,
-          curveOpts
-        );
-      } else {
-        fillContinuousInkRibbon(
-          targetCtx,
-          renderPts,
-          widths,
-          smoothness,
-          platformFamily,
-          minRenderWidth,
-          renderCaps,
-          curveOpts
-        );
+      const memo = opts?.stampGeometry;
+      if (!memo || overrideColor || typeof Path2D !== 'function') {
+        drawRibbon(targetCtx, renderPts, widths, smoothness, platformFamily, minRenderWidth, renderCaps, curveOpts);
+        return;
       }
+      // The render context is constant during a commit. A different stroke,
+      // changed points or recomputed widths must never use the previous outline.
+      if (memo.widths !== widths || memo.points !== renderPts || memo.drawRibbon !== drawRibbon) {
+        const recorder = new RibbonPathRecorder();
+        drawRibbon(recorder, renderPts, widths, smoothness, platformFamily, minRenderWidth, renderCaps, curveOpts);
+        memo.widths = widths;
+        memo.points = renderPts;
+        memo.drawRibbon = drawRibbon;
+        memo.paths = recorder.paths;
+      }
+      for (const path of memo.paths) targetCtx.fill(path);
     };
 
     if (!overrideColor && !opaqueStroke && opacity < 0.999) {

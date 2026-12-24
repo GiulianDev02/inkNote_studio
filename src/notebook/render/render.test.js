@@ -201,3 +201,44 @@ describe('render.js & unified tile compositor primitives', () => {
     }
   });
 });
+
+it('skips highlighter geometry outside the eraser clip even on the same tile', () => {
+  const strokes = [30, 190].map((y, i) => ({
+    tool: 'highlighter', size: 3, color: '#ffaa00', opacity: i ? 0.7 : 0.3,
+    points: makePoints(8, 24, y)
+  }));
+  const page = { pageId: 'highlighter-clip', strokes, textBoxes: [] };
+  const tile = getTileBounds(0, 0, PAGE_WIDTH, PAGE_HEIGHT, 256);
+  const ctx = createMockMainCtx();
+  ctx.getTransform = () => ({ a: 2, b: 0, c: 0, d: 2, e: 0, f: 0 });
+  renderTilesTransientOntoContext(ctx, page, [tile], 2, false, {
+    visibleClip: { minX: 24, minY: 20, maxX: 50, maxY: 46 }
+  });
+  assert.ok(strokes[0]._hlPts);
+  assert.equal(strokes[1]._hlPts, undefined);
+});
+
+it('culls distant graphite within a long stroke without moving the visible samples', () => {
+  const stroke = {
+    tool: 'pencil', size: 5, opacity: 1, color: '#222222', captureScale: 3,
+    postBaked: true, curveInterpolation: 'bspline', points: makePoints(38, 12, 60)
+  };
+  const page = { pageId: 'graphite-clip', strokes: [stroke], textBoxes: [] };
+  const tile = getTileBounds(0, 0, PAGE_WIDTH, PAGE_HEIGHT, 256);
+  const clip = { minX: 85, minY: 40, maxX: 122, maxY: 80 };
+  const trace = visibleClip => {
+    const ctx = createMockMainCtx();
+    const samples = [];
+    // The headless pencil renderer exposes its spine as circular fills.
+    delete ctx.drawImage;
+    ctx.arc = (x, y, radius) => samples.push([x, y, radius]);
+    renderTilesTransientOntoContext(ctx, page, [tile], 3, false, { visibleClip });
+    return samples;
+  };
+  const full = trace(null);
+  const partial = trace(clip);
+  const inside = ([x]) => x >= clip.minX && x <= clip.maxX;
+  assert.ok(partial.some(inside));
+  assert.ok(partial.length < full.length);
+  assert.deepEqual(partial.filter(inside), full.filter(inside));
+});

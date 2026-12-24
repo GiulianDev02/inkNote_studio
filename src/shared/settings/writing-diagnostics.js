@@ -50,6 +50,7 @@ export function bindWritingDiagnostics(isVisible) {
   on('settings:changed', () => captureSettings('settings'));
   on('toolbar-settings:changed', () => captureSettings('toolbar'));
 
+  let exporting = false;
   function refresh() {
     const raw = getInputDiagSummary();
     const perf = getInkPerformanceSummary();
@@ -78,7 +79,9 @@ export function bindWritingDiagnostics(isVisible) {
       const prefix = raw.sampleCount ? el('StatusText').textContent + ' · ' : '';
       el('StatusText').textContent = prefix + 'Aggiornamenti gomma ' + raw.eraserBatches;
     }
-    el('CopyBtn').disabled = el('ExportBtn').disabled = !raw.sampleCount && !raw.eraserBatches && !count;
+    const empty = !raw.sampleCount && !raw.eraserBatches && !count;
+    el('CopyBtn').disabled = el('ExportBtn').disabled = exporting || empty;
+    el('ClearBtn').disabled = el('ToggleBtn').disabled = exporting;
   }
 
   let raf = null;
@@ -177,14 +180,32 @@ export function bindWritingDiagnostics(isVisible) {
     }
   });
   el('ExportBtn').addEventListener('click', async () => {
+    if (exporting) return;
+    exporting = true;
+    const feedback = el('Feedback');
+    feedback.textContent = 'Salvataggio del JSON in corso…';
+    el('ExportBtn').disabled = el('CopyBtn').disabled = true;
+    el('ClearBtn').disabled = el('ToggleBtn').disabled = true;
     try {
       const file = 'inknote-diagnostica-' + new Date().toISOString().replaceAll(':', '-') + '.json';
       const result = await saveExportFile(new TextEncoder().encode(exportInputDiagJSON()), file, {
         mimeType: 'application/json', extensions: ['json'], filterName: 'JSON'
       });
-      el('Feedback').textContent = result.cancelled ? 'Esportazione annullata' : 'Esportazione avviata';
+      if (result.cancelled) {
+        feedback.textContent = 'Esportazione annullata.';
+      } else if (result.saved && result.via === 'tauri') {
+        const name = result.path?.split(/[\\/]/).pop() || file;
+        feedback.textContent = 'JSON salvato correttamente · ' + name;
+      } else if (result.saved && result.via === 'browser') {
+        feedback.textContent = 'JSON inviato al browser. Verifica il file nei download · ' + file;
+      } else {
+        feedback.textContent = 'Salvataggio non confermato. Controlla la cartella di destinazione.';
+      }
     } catch {
-      el('Feedback').textContent = 'Esportazione non riuscita. Prova Copia JSON.';
+      feedback.textContent = 'Esportazione non riuscita. Riprova o usa Copia JSON.';
+    } finally {
+      exporting = false;
+      refresh();
     }
   });
   return refresh;
