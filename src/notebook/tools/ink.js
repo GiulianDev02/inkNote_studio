@@ -299,7 +299,7 @@ function _computeStrokeCommitDirtyRect(stroke, extraStrokes = null) {
   return dirty;
 }
 
-export function beginInkStroke(point, pageData = null, rawEvent = null) {
+export function beginInkStroke(point, pageData = null, rawEvent = null, pointerDownAt = null) {
   clearLineHoldTimer();
   flushDeferredCommittedStrokeOverlayClear();
   resetLastValidPenPressure();
@@ -437,6 +437,8 @@ export function beginInkStroke(point, pageData = null, rawEvent = null) {
   setNonEnumerable(state.currentStroke, '_lastCapturedTs', point.timeStamp || 0);
   if (isInputDiagRecording()) {
     const diagId = recordDiagStrokeStart({
+      pointerDownAt,
+      page: pageData,
       tool: state.currentStroke.tool,
       pointerType: point.pointerType,
       platform: startProfile.family,
@@ -840,6 +842,10 @@ export function moveInkStroke(pageData, e, opts = null, received = null) {
       syncDelegatedInkPresenter(presentationArea, { enabled: true });
     }
     const delegatedActive = delegatedWanted && isDelegatedInkReady(presentationArea);
+    if (delegatedActive && isInputDiagRecording()) {
+      const current = activeInkTiming()?.timeline.activeStroke;
+      if (current) current.delegatedInkReady = true;
+    }
 
     const activeStabAlgo = state.currentStroke._stabilizerAlgorithm || state.stabilizerAlgorithm;
     if (delegatedActive ||
@@ -1315,6 +1321,8 @@ export function endInkStroke(pageData, opts = null) {
 
   const commitDirtyRect = recognitionDirtyRect || _computeStrokeCommitDirtyRect(stroke, extraStrokes);
   resetLiveOverlayStrokeStyles();
+  const commitTimeline = activeInkTiming()?.timeline;
+  const commitStart = commitTimeline ? performance.now() : 0;
   viewportCompositor.renderNow({
     pageData,
     dirtyPage: pageData,
@@ -1322,6 +1330,7 @@ export function endInkStroke(pageData, opts = null) {
     allowSyncTransient: !isAsyncPendingCommit && (!workerAvailTiles || commitNeedsSyncTransient),
     skipWorkerSchedule: true
   });
+  commitTimeline?.work('commitRedraw', commitStart, stroke._diagStrokeId);
 
   if (!state.pendingShape && !(state.selectedStrokes && state.selectedStrokes.length > 0)) {
     const isOpaqueNonHl = (stroke.opacity == null || stroke.opacity >= 0.999) && stroke.tool !== 'highlighter';

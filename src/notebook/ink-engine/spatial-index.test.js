@@ -6,6 +6,7 @@ import {
   SPATIAL_COLS,
   SPATIAL_ROWS,
   SPATIAL_CELL_COUNT,
+  applyStrokeReplacements,
   ensureSpatialIndex,
   invalidateSpatialIndex,
   querySpatialIndicesForRect,
@@ -86,4 +87,34 @@ describe('ink-engine/spatial-index', () => {
       false
     );
   });
+});
+
+
+it('remaps erasures and splits without losing draw order, including growth and empty cells', () => {
+  const page = { strokes: Array.from({ length: 42 }, (_, i) =>
+    makeStroke(i * 16, 5, i * 16 + 75, 120 + i * 21)) };
+  const ref = page.strokes;
+  const index = ensureSpatialIndex(page);
+  const fragments = [makeStroke(25, 30, 25, 50), makeStroke(25, 110, 67, 151)];
+  for (const edits of [
+    new Map([[0, fragments], [1, fragments], [33, []]]),
+    new Map([[4, []], [28, [makeStroke(100, 25, 115, 40)]]]),
+    new Map([[1, fragments]])
+  ]) {
+    const expected = page.strokes.flatMap((stroke, i) => edits.get(i) ?? [stroke]);
+    applyStrokeReplacements(page, edits);
+    assert.equal(page.strokes, ref);
+    assert.equal(ensureSpatialIndex(page), index);
+    assert.deepEqual(page.strokes, expected);
+    const fresh = { strokes: expected };
+    for (let x = 0; x < 794; x += 64) {
+      for (let y = 0; y < 1123; y += 64) {
+        const rect = { x, y, w: 60, h: 60 };
+        assert.deepEqual(querySpatialIndicesForRect(page, rect, 0), querySpatialIndicesForRect(fresh, rect, 0));
+      }
+    }
+  }
+  applyStrokeReplacements(page, new Map(page.strokes.map((_, i) => [i, []])));
+  assert.equal(page.strokes.length, 0);
+  assert.ok(index.cells.every(cell => cell.length === 0));
 });

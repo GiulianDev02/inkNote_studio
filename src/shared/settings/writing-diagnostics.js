@@ -1,4 +1,9 @@
-import { state } from '../core/state.js';
+import { state, viewport } from '../core/state.js';
+import { DEFAULT_SETTINGS } from '../core/app-settings.js';
+import { on } from '../core/events.js';
+import { getToolbarSettingsForSave } from '../../notebook/toolbar/toolbar-settings.js';
+import { isRawPointerUpdateSupported } from '../../notebook/tools/raw-pointer-helpers.js';
+import { isDelegatedInkSupported } from '../../notebook/render/delegated-ink.js';
 import { saveExportFile } from '../platform/desktop-bridge.js';
 import { RELEASE_INFO } from '../release/release-info.js';
 import { getStartupDevicePerfTier } from '../../notebook/platform/profiles/index.js';
@@ -31,6 +36,20 @@ export function bindWritingDiagnostics(isVisible) {
     return { key, cells };
   });
 
+  function captureSettings(reason) {
+    const timeline = activeInkTiming()?.timeline;
+    if (!timeline) return;
+    const app = {};
+    for (const key of Object.keys(DEFAULT_SETTINGS)) app[key] = state.settings?.[key] ?? DEFAULT_SETTINGS[key];
+    timeline.configure(reason, {
+      app, toolbar: state.pages?.length ? getToolbarSettingsForSave() : null,
+      scale: viewport.scale, dark: state.isDarkMode, paperPattern: state.bgPattern,
+      hud: el('HudToggle').checked
+    });
+  }
+  on('settings:changed', () => captureSettings('settings'));
+  on('toolbar-settings:changed', () => captureSettings('toolbar'));
+
   function refresh() {
     const raw = getInputDiagSummary();
     const perf = getInkPerformanceSummary();
@@ -38,7 +57,7 @@ export function bindWritingDiagnostics(isVisible) {
     el('State').textContent = raw.recording ? 'In registrazione' : 'Inattiva';
     el('State').dataset.active = String(raw.recording);
     el('ToggleBtn').textContent = raw.recording ? 'Ferma registrazione'
-      : raw.sampleCount || count ? 'Riprendi registrazione' : 'Avvia registrazione';
+      : raw.sampleCount || raw.eraserBatches || count ? 'Riprendi registrazione' : 'Avvia registrazione';
     el('Count').textContent = count + (count === 1 ? ' aggiornamento' : ' aggiornamenti');
     for (const { key, cells } of rows) {
       for (const { stat, cell } of cells) cell.textContent = fmt(perf?.[key]?.[stat], 2);
@@ -55,7 +74,11 @@ export function bindWritingDiagnostics(isVisible) {
         'Timestamp ripetuti ' + fmt(100 * raw.flatTimestampRatio) + '%',
         raw.reversalsCount + ' inversioni', raw.preprocessDroppedCount + ' scarti'].join(' · ')
       : 'Nessun campione registrato';
-    el('CopyBtn').disabled = el('ExportBtn').disabled = !raw.sampleCount && !count;
+    if (raw.eraserBatches) {
+      const prefix = raw.sampleCount ? el('StatusText').textContent + ' · ' : '';
+      el('StatusText').textContent = prefix + 'Aggiornamenti gomma ' + raw.eraserBatches;
+    }
+    el('CopyBtn').disabled = el('ExportBtn').disabled = !raw.sampleCount && !raw.eraserBatches && !count;
   }
 
   let raf = null;
@@ -67,7 +90,8 @@ export function bindWritingDiagnostics(isVisible) {
     if (!timing) return;
     const drawing = Boolean(state.isDrawing && state.currentStroke && !document.hidden);
     timing.frame(ts, drawing);
-    if (drawing) raf = requestAnimationFrame(sampleFrame);
+    timing.timeline.recoveryFrame(ts);
+    if (drawing || timing.timeline.recovery) raf = requestAnimationFrame(sampleFrame);
   }
 
   function tick() {
@@ -94,16 +118,24 @@ export function bindWritingDiagnostics(isVisible) {
     }
   }
 
-  onInputDiagChange(({ recording }) => {
+  onInputDiagChange(({ recording }, reason) => {
     const timing = activeInkTiming();
     if (recording && !timing.context.version) {
       timing.context = {
         version: RELEASE_INFO.version, startedAt: new Date().toISOString(),
         tier: getStartupDevicePerfTier(), platform: state.platform?.family,
+        os: state.platform?.os, viewportClass: state.platform?.viewportClass,
+        physicalDensityRatio: state.platform?.physicalDensityRatio,
+        hardwareConcurrency: navigator.hardwareConcurrency ?? null,
+        deviceMemoryGiB: navigator.deviceMemory ?? null,
+        screenCssPx: [window.screen.width, window.screen.height],
+        rawPointerSupported: isRawPointerUpdateSupported(),
+        delegatedInkSupported: isDelegatedInkSupported(),
         dpr: window.devicePixelRatio, rawPointerRequested: !!state.settings?.useRawPointerUpdate,
         delegatedInkRequested: !!state.settings?.delegatedInk
       };
     }
+    if (recording && reason !== 'stroke') captureSettings(reason);
     if (recording && raf === null && state.isDrawing) raf = requestAnimationFrame(sampleFrame);
     if (recording && timer === null) {
       timer = setInterval(tick, 500);
@@ -116,7 +148,13 @@ export function bindWritingDiagnostics(isVisible) {
       if (isVisible()) refresh();
     }
   });
-  document.addEventListener('visibilitychange', () => activeInkTiming()?.resetPending());
+  document.addEventListener('visibilitychange', () => {
+    const clock = activeInkTiming();
+    if (!clock) return;
+    clock.resetPending();
+    clock.timeline.recovery = null;
+  });
+  el('HudToggle').addEventListener('change', () => captureSettings('hud'));
   el('HudToggle').addEventListener('change', tick);
   el('ToggleBtn').addEventListener('click', () => {
     el('Feedback').textContent = '';

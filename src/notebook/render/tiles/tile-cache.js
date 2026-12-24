@@ -6,6 +6,7 @@
  * di `ImageBitmap` / `<canvas>` alla rimozione o evacuazione.
  */
 
+import { peekPackedStrokes } from '../../../shared/persistence/lazy-strokes.js';
 import { getRawStrokeBBox, setNonEnumerable } from '../stroke-geometry.js';
 import { PAGE_WIDTH, PAGE_HEIGHT, getStrokeBaseSize } from '../canvas-helpers.js';
 import { createCanvasSurface, releaseCanvasSurface } from '../canvas-factory.js';
@@ -130,11 +131,14 @@ function _evictToBudget(incomingPixels, perfTier = 'balanced', isIOS = false, is
  * Rileva automaticamente eventuali sostituzioni dell'array `pageData.strokes`
  * (es. Undo/Redo/Pulisci) anche se il caller non ha invalidato esplicitamente.
  */
-export function ensurePageTileMeta(pageData) {
+export function ensurePageTileMeta(pageData, options = null) {
   if (!pageData || typeof pageData !== 'object') return null;
   const pageKey = _resolvePageKey(pageData);
-  const strokes = Array.isArray(pageData.strokes) ? pageData.strokes : null;
-  const strokesLen = strokes ? strokes.length : 0;
+  // Settings changes invalidate every page. Never trigger a lazy unpack
+  // just to bump a revision. onReunpack will reconnect the expanded array.
+  const packed = options?.skipUnpack ? peekPackedStrokes(pageData) : null;
+  const strokes = !packed && Array.isArray(pageData.strokes) ? pageData.strokes : null;
+  const strokesLen = packed?.length ?? strokes?.length ?? 0;
 
   let meta = pageData._tileMeta;
   if (!meta || meta.pageKey !== pageKey) {
@@ -240,15 +244,13 @@ export function invalidatePageTiles(pageData, rect = null, { preserveWorkerEpoch
   if (!pageData || typeof pageData !== 'object') return 0;
 
   if (!rect) {
-    const meta = ensurePageTileMeta(pageData);
+    const meta = ensurePageTileMeta(pageData, { skipUnpack: true });
     if (!meta) return 0;
     meta.pageRev++;
     meta.workerEpoch = (meta.workerEpoch || 1) + 1;
     meta.workerDirtyOps = 0;
     meta.overviewVersion = (meta.overviewVersion || 1) + 1;
     meta.tileRevs = Object.create(null);
-    meta.strokesRef = Array.isArray(pageData.strokes) ? pageData.strokes : null;
-    meta.strokesLen = meta.strokesRef ? meta.strokesRef.length : 0;
     const prefix = `${meta.pageKey}|`;
     let dropped = 0;
     for (const [k, entry] of _cache.entries()) {

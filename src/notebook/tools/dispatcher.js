@@ -281,6 +281,7 @@ export function attachPointerListeners(pageData) {
 }
 
 export function handlePointerDown(e, pageData) {
+  const pointerDownAt = activeInkTiming() ? performance.now() : null;
   _markPenActivity(e);
   _cancelLassoLongPress();
   if (e.target && e.target.closest &&
@@ -399,7 +400,13 @@ export function handlePointerDown(e, pageData) {
   }
 
   const isEraserGesture = penEraser || state.activeTool === 'eraser';
-  if (isEraserGesture !== _lastGestureWasEraser) flushHistory();
+  if (isEraserGesture !== _lastGestureWasEraser) {
+    // Keep an undo boundary before the first new stroke.
+    const diag = activeInkTiming()?.timeline;
+    const start = diag ? performance.now() : 0;
+    flushHistory();
+    diag?.work('flushHistory', start);
+  }
   _gestureUsedEraser = false;
 
   resetPointPool();
@@ -474,7 +481,10 @@ export function handlePointerDown(e, pageData) {
     return beginEraserStroke(point, pageData);
   }
 
-  return beginInkStroke(point, pageData, e);
+  const diag = activeInkTiming()?.timeline;
+  const result = beginInkStroke(point, pageData, e, pointerDownAt);
+  diag?.work('pointerDown', pointerDownAt, diag.activeStroke?.strokeId);
+  return result;
 }
 
 export function handlePointerMove(e, pageData) {

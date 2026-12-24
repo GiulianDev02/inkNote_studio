@@ -13,6 +13,7 @@
  *     edit locali (gomma/commit/undo) senza flicker
  */
 
+import { activeInkTiming } from '../ink-engine/input-diagnostics.js';
 import { state, viewport } from '../../shared/core/state.js';
 import { PAGE_WIDTH, PAGE_HEIGHT, isPaperDark } from '../render/canvas-helpers.js';
 import {
@@ -97,6 +98,7 @@ class ViewportCompositor {
     this._pendingSyncUncached = false;
     this._pendingSkipWorkerSchedule = false;
     this._pendingAllowDuringDrawing = false;
+    this._workerPaintTimer = null;
     this._workerDebounceTimer = null;
     this._pruneTimer = null;
     this._lastPruneAt = 0;
@@ -180,6 +182,10 @@ class ViewportCompositor {
   }
 
   _clearPendingTimers() {
+    if (this._workerPaintTimer !== null) {
+      clearTimeout(this._workerPaintTimer);
+      this._workerPaintTimer = null;
+    }
     if (this._raf !== null && typeof cancelAnimationFrame === 'function') {
       cancelAnimationFrame(this._raf);
       this._raf = null;
@@ -403,6 +409,20 @@ class ViewportCompositor {
     this.scheduleRender();
   }
 
+  // A worker already in flight can finish after the next pointerdown.
+  // Coalesce only background repaints. Direct ink/eraser feedback stays synchronous.
+  _scheduleWorkerPaint() {
+    if (this._workerPaintTimer !== null) return;
+    if (!state.isDrawing && !state.currentStroke) {
+      this.scheduleRender();
+      return;
+    }
+    this._workerPaintTimer = setTimeout(() => {
+      this._workerPaintTimer = null;
+      this._scheduleWorkerPaint();
+    }, 220);
+  }
+
   _schedulePrefetchRingForPage({
     page,
     vis,
@@ -433,7 +453,7 @@ class ViewportCompositor {
       priority: 'low',
       onComplete: (_donePage, applied = 0) => {
         if (applied > 0 && this._needsProgressiveBatchRedraw) {
-          this.scheduleRender();
+          this._scheduleWorkerPaint();
         }
       }
     });
@@ -484,13 +504,13 @@ class ViewportCompositor {
       priority: pageIndex === state.activePageIndex ? 'high' : 'normal',
       onTileBatch: () => {
         if (this._needsProgressiveBatchRedraw) {
-          this.scheduleBatchRender();
+          this._scheduleWorkerPaint();
         }
       },
       onComplete: (_donePage, applied = 0) => {
         const clearedTileFill = this._clearPendingTileFillStrokes(page);
         if (applied > 0 || clearedTileFill || this._needsProgressiveBatchRedraw || this._pendingSyncTransientPages.has(page)) {
-          this.scheduleRender();
+          this._scheduleWorkerPaint();
         }
         if (!this._isViewportMoving() && !state.isDrawing) {
           this._schedulePrefetchRingForPage({
@@ -545,7 +565,7 @@ class ViewportCompositor {
       onComplete: (_donePage, applied = 0) => {
         const clearedTileFill = this._clearPendingTileFillStrokes(page);
         if (applied > 0 || clearedTileFill) {
-          this.scheduleRender();
+          this._scheduleWorkerPaint();
         }
       }
     });
@@ -674,13 +694,16 @@ class ViewportCompositor {
     }
     this._workerDebounceTimer = setTimeout(() => {
       this._workerDebounceTimer = null;
-      if (state.isDrawing) {
+      if (state.isDrawing || state.currentStroke) {
         if (this._pendingDeferredWorkerPages.size > 0) {
           this.scheduleDeferredWorkerRefresh(null, 280);
         }
         return;
       }
+      const diag = activeInkTiming()?.timeline;
+      const start = diag ? performance.now() : 0;
       this._flushDeferredWorkerRefresh();
+      diag?.work('scheduleTiles', start);
     }, Math.max(16, delayMs));
   }
 
@@ -1518,6 +1541,7 @@ class ViewportCompositor {
           if (transientTiles.length > 0) {
             renderContext = buildTileRenderContext();
             renderTilesTransientOntoContext(ctx, page, transientTiles, tileTargetDpr, inkDark, {
+              visibleClip: subRect,
               selectedSet: excludedSetForTransient,
               targetSet,
               renderContext
@@ -1600,6 +1624,7 @@ class ViewportCompositor {
         if (transientTiles.length > 0) {
           if (!renderContext) renderContext = buildTileRenderContext();
           renderTilesTransientOntoContext(ctx, page, transientTiles, tileTargetDpr, inkDark, {
+            visibleClip: subRect,
             selectedSet: excludedSetForTransient,
             targetSet,
             renderContext

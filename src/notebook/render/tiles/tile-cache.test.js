@@ -1,6 +1,8 @@
 import { describe, it, beforeEach, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 
+import { attachLazyStrokes, recompactLazyStrokes, peekPackedStrokes } from '../../../shared/persistence/lazy-strokes.js';
+import { invalidatePageOverview } from './page-overview-cache.js';
 import { PAGE_WIDTH, PAGE_HEIGHT } from '../canvas-helpers.js';
 import {
   TILE_SIZE,
@@ -780,3 +782,26 @@ describe('tile-cache & tile-renderer', () => {
   });
 });
 
+
+
+it('invalidates settings-dependent tiles and previews without expanding offscreen pages', () => {
+  let reads = 0;
+  const page = attachLazyStrokes({ pageId: 'packed-settings' }, [{ id: 1 }], packed => {
+    reads++;
+    return packed.slice();
+  }, { onReunpack: syncPageTileMetaStrokesRef });
+  for (let i = 0; i < 2; i++) {
+    invalidatePageTiles(page);
+    invalidatePageOverview(page);
+    assert.equal(reads, i);
+    assert.equal(page._tileMeta.strokesRef, null);
+    assert.equal(page._tileMeta.strokesLen, 1);
+    assert.equal(peekPackedStrokes(page).length, 1);
+    const rev = page._tileMeta.pageRev;
+    const strokes = page.strokes;
+    assert.equal(ensurePageTileMeta(page).strokesRef, strokes);
+    assert.equal(page._tileMeta.pageRev, rev);
+    assert.equal(recompactLazyStrokes(page, items => items.slice()), 1);
+    page._tileMeta.strokesRef = null;
+  }
+});

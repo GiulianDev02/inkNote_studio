@@ -329,8 +329,8 @@
             <label class="flex items-start gap-2.5 cursor-pointer">
               <input type="checkbox" id="rawPointerUpdateCheck" class="mt-0.5 shrink-0">
               <span>
-                <span class="block font-medium text-[var(--ink-text-primary)]">Input grezzo immediato — pointerrawupdate (test A/B)</span>
-                <span class="block text-[10px] text-[var(--ink-text-muted)]">Solo per penna, stilografica, matita ed evidenziatore con stilo: acquisisce e disegna i campioni appena arrivano dal driver senza attendere il refresh dello schermo (può ridurre il lag su Chromium/Surface, ma aumenta leggermente il carico CPU). Spento di default.</span>
+                <span class="block font-medium text-[var(--ink-text-primary)]">Elaborazione immediata della penna (sperimentale)</span>
+                <span class="block text-[10px] text-[var(--ink-text-muted)]">Con lo stilo, elabora i punti appena arrivano e mantiene i filtri scelti. Può ridurre il ritardo o aumentare il carico della CPU. Si applica a penna, stilografica, matita ed evidenziatore.</span>
                 <span id="rawPointerUpdateSupportHint" class="block text-[10px] text-[var(--ink-text-muted)] opacity-80 mt-0.5"></span>
               </span>
             </label>
@@ -561,7 +561,7 @@
                 <input type="checkbox" id="settingPipeQuadCircleFill" checked class="mt-0.5 shrink-0">
                 <span class="min-w-0 flex-1">
                   <span class="flex items-baseline justify-between gap-2">
-                    <span class="font-medium text-[var(--ink-text-primary)]">Trapezi + cerchi in tracciato unico (test A/B)</span>
+                    <span class="font-medium text-[var(--ink-text-primary)]">Trapezi + cerchi in tracciato unico</span>
                     <span class="shrink-0 text-[9px] font-medium text-[var(--ink-text-muted)]">Anche tratti esistenti</span>
                   </span>
                   <span class="block text-[10px] text-[var(--ink-text-muted)]">Disegna penna e stilografica con un solo riempimento di trapezi e dischi invece del nastro chiuso, per confrontare fluidità ed eliminare nodi/occhielli.</span>
@@ -615,7 +615,7 @@
             <span id="inputDiagState" class="rounded-full px-2 py-1 text-[10px] bg-[var(--ink-bg-subtle)]"></span>
           </div>
           <p class="text-[11px] leading-relaxed text-[var(--ink-text-muted)]">
-            Avvia la registrazione, chiudi le impostazioni e scrivi. La latenza software va dall’evento di movimento ai comandi di disegno. Il tempo del display è escluso.
+            Avvia la registrazione e scrivi. Se hai modificato i filtri, premi Salva prima di provarli. La latenza software va dall’evento di movimento ai comandi di disegno. Il tempo del display è escluso.
           </p>
           <div class="flex items-center gap-2">
             <button type="button" id="inputDiagToggleBtn" class="ink-diag-btn flex-1">Avvia registrazione</button>
@@ -642,7 +642,7 @@
           <h3 class="font-semibold">Dati locali</h3>
           <p id="inputDiagStatusText" class="text-[11px] leading-relaxed"></p>
           <p class="text-[10px] text-[var(--ink-text-muted)] leading-relaxed">
-            Il JSON include fino a 16.384 aggiornamenti e gli ultimi 600 campioni con coordinate, pressione e inclinazione. I dati possono riprodurre la grafia. Restano in memoria fino a quando li svuoti o ricarichi l’app.
+            Il JSON include le impostazioni applicate, il profilo del dispositivo, i tempi della gomma, fino a 16.384 aggiornamenti e gli ultimi 600 campioni con coordinate, pressione e inclinazione. I dati possono riprodurre la grafia. Restano in memoria fino a quando li svuoti o ricarichi l’app.
           </p>
           <div class="flex gap-2">
             <button type="button" id="inputDiagExportBtn" class="ink-diag-btn flex-1">Esporta JSON</button>

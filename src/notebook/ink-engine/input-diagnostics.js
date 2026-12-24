@@ -36,10 +36,10 @@ let _nextStrokeId = 1;
 let _batchCounter = 0;
 const _onChangeListeners = new Set();
 
-function _notifyChange() {
+function _notifyChange(reason = 'stroke') {
   for (const fn of _onChangeListeners) {
     try {
-      fn(getDiagStatus());
+      fn(getDiagStatus(), reason);
     } catch {
       // ignore listener errors
     }
@@ -77,12 +77,13 @@ export function startInputDiag({ maxSamples = DEFAULT_MAX_DIAG_SAMPLES, clear = 
   timing ??= new InkPerformance();
   timing.resetPending();
   _recording = true;
-  _notifyChange();
+  _notifyChange(timing.timeline.sequence ? 'resume' : 'start');
   return getDiagStatus();
 }
 
 export function stopInputDiag() {
   timing?.resetPending();
+  timing?.timeline.pause();
   _recording = false;
   _notifyChange();
   return getDiagStatus();
@@ -97,7 +98,15 @@ export function clearInputDiag() {
   _strokes = [];
   _activeStrokeId = 0;
   _batchCounter = 0;
-  _notifyChange();
+  _notifyChange('clear');
+}
+
+// Only call on the current, already materialized page at gesture start.
+export function getDiagnosticPageStats(page) {
+  const strokes = page.strokes || [];
+  let points = 0;
+  for (const stroke of strokes) points += stroke?.points?.length || 0;
+  return { index: page.index, strokes: strokes.length, points, textBoxes: page.textBoxes?.length || 0 };
 }
 
 export function recordDiagStrokeStart(meta = null) {
@@ -129,6 +138,9 @@ export function recordDiagStrokeStart(meta = null) {
       useQuadCircleFill: meta.pipeline.useQuadCircleFill !== false
     } : null
   });
+  const stroke = _strokes.at(-1);
+  if (meta?.page) stroke.page = getDiagnosticPageStats(meta.page);
+  timing.timeline.beginStroke(stroke, meta?.pointerDownAt);
   if (_strokes.length > 40) _strokes.shift();
   _notifyChange();
   return strokeId;
@@ -195,6 +207,7 @@ export function recordDiagStrokeEnd({ strokeId = _activeStrokeId, pointCount = 0
     }
   }
   _activeStrokeId = 0;
+  timing.timeline.activeStroke = null;
   _notifyChange();
 }
 
@@ -291,6 +304,7 @@ export function getInputDiagSummary() {
   const r3 = (v) => Math.round(v * 1000) / 1000;
   return {
     recording: _recording,
+    eraserBatches: timing?.timeline.eraserBatches || 0,
     strokeCount: _strokes.length,
     sampleCount: n,
     batchCount: _batches.length,
@@ -313,10 +327,10 @@ export function getInputDiagSummary() {
 
 export function getInputDiagSnapshot() {
   return {
-    version: 2,
+    version: 3,
     performance: timing?.snapshot() ?? null,
     summary: getInputDiagSummary(),
-    strokes: _strokes.slice(),
+    strokes: _strokes.map(stroke => ({ ...stroke })),
     batches: ordered(_batches, batchCursor),
     samples: ordered(_samples, sampleCursor).map(entry => ({ ...entry }))
   };

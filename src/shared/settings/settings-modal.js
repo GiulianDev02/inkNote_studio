@@ -16,7 +16,7 @@
 import { state } from '../core/state.js';
 import { emit } from '../core/events.js';
 import {
-  DEFAULT_SETTINGS, getSettings, updateSettings, resetSettings
+  DEFAULT_SETTINGS, getSettings, updateSettings
 } from '../core/app-settings.js';
 import { closeAllFloatingMenus } from '../ui-components/floating-menu.js';
 import { registerModal } from '../ui-components/modal.js';
@@ -48,8 +48,16 @@ let _isOpen  = false;
 let _isResetConfirmOpen = false;
 let _settingsModalCtrl = null;
 let _activeTab = 'appearance';
-/** @type {typeof DEFAULT_SETTINGS|null} */
-let _draftSnapshot = null;
+// I controlli conservano la bozza. Solo il tema ha un'anteprima globale.
+let _previewTheme = null;
+let _resetPending = false;
+
+function _discardDraft() {
+  if (_previewTheme !== null) updateSettings({ theme: _previewTheme }, { persist: true });
+  _previewTheme = null;
+  _resetPending = false;
+  _isOpen = false;
+}
 
 const PIPE_CHECK_FIELDS = Object.freeze([
   ['settingPipeDedup', 'enableDedup'],
@@ -92,11 +100,7 @@ function _ensureModalController() {
   _settingsModalCtrl = registerModal(modal, {
     id: 'settingsModal',
     onClose: () => {
-      if (_draftSnapshot) {
-        updateSettings(_draftSnapshot, { persist: true });
-      }
-      _draftSnapshot = null;
-      _isOpen = false;
+      _discardDraft();
     }
   });
   return _settingsModalCtrl;
@@ -287,16 +291,8 @@ export function openSettingsModal() {
   closeAllFloatingMenus();
   mountSettingsModal();
 
-  if (!_isOpen) {
-    const snap = getSettings();
-    _draftSnapshot = {
-      ...snap,
-      pagesSidebar: { ...(snap.pagesSidebar || {}) },
-      inkPipeline: { ...(snap.inkPipeline || {}) }
-    };
-    _isOpen = true;
-  }
-
+  if (_isOpen) return;
+  _isOpen = true;
   _syncModalControlsFromSettings(getSettings());
 
   const platformBadge = document.getElementById('inkPlatformBadge');
@@ -342,22 +338,18 @@ export function openSettingsModal() {
 
 export function closeSettingsModal({ cancel = true } = {}) {
   if (!cancel) {
-    _draftSnapshot = null;
+    _previewTheme = null;
   }
   const ctrl = _ensureModalController();
   if (ctrl && ctrl.isOpen()) {
     ctrl.close(cancel ? 'programmatic' : 'confirm');
     return;
   }
-  if (cancel && _draftSnapshot) {
-    updateSettings(_draftSnapshot, { persist: true });
-  }
-  _draftSnapshot = null;
-  _isOpen = false;
+  _discardDraft();
 }
 
 export function confirmSettings() {
-  const s = getSettings();
+  const s = _resetPending ? DEFAULT_SETTINGS : getSettings();
   const theme        = _getValue('settingTheme')      ?? s.theme;
   const printTheme   = _getValue('settingPrintTheme') ?? s.printTheme;
   const handedness   = _getValue('settingHandedness') || s.handedness;
@@ -409,6 +401,8 @@ export function confirmSettings() {
   }
 
   updateSettings({
+    ...(_resetPending ? DEFAULT_SETTINGS : {}),
+    scrollSensitivity: _getIntValue('scrollSensitivitySlider', s.scrollSensitivity),
     theme,
     printTheme,
     handedness,
@@ -545,19 +539,20 @@ function _syncPredictionControlsState(predictionEnabled, delegatedInkEnabled = f
   _syncHoverPredictionState(predictionEnabled, { overriddenByDelegatedInk });
 }
 
+const PRESSURE_FIELDS = ['pressureSensitivity', 'pressureLight', 'pressureHeavy', 'pressureCurve', 'pressureSpeedWeight'];
+
 function _refreshLabels() {
-  const s = getSettings();
-  _setText('baseJitterStrengthValue',  s.baseJitterStrength != null ? s.baseJitterStrength : DEFAULT_SETTINGS.baseJitterStrength);
-  _setText('diagonalWobbleStrengthValue', s.diagonalWobbleStrength != null ? s.diagonalWobbleStrength : DEFAULT_SETTINGS.diagonalWobbleStrength);
-  _setText('legacySmoothingStrengthValue', `${s.legacySmoothingStrength != null ? s.legacySmoothingStrength : DEFAULT_SETTINGS.legacySmoothingStrength}%`);
-  _setText('widthSmoothingStrengthValue', `${s.widthSmoothingStrength != null ? s.widthSmoothingStrength : DEFAULT_SETTINGS.widthSmoothingStrength}%`);
-  _setText('curveTensionValue',        `${Math.round((s.curveTension != null ? s.curveTension : 0.5) * 100)}%`);
-  _setText('pressureSensitivityValue', s.pressureSensitivity);
-  _setText('pressureLightValue',       s.pressureLight);
-  _setText('pressureHeavyValue',       s.pressureHeavy);
-  _setText('pressureCurveValue',       s.pressureCurve);
-  _setText('pressureSpeedWeightValue', s.pressureSpeedWeight);
-  _setText('scrollSensitivityValue',   s.scrollSensitivity);
+  for (const key of [...PRESSURE_FIELDS, 'baseJitterStrength', 'diagonalWobbleStrength', 'scrollSensitivity']) {
+    _setText(key + 'Value', _getIntValue(key + 'Slider', DEFAULT_SETTINGS[key]));
+  }
+  for (const key of ['legacySmoothingStrength', 'widthSmoothingStrength', 'curveTension']) {
+    _setText(key + 'Value', _getIntValue(key + 'Slider', 0) + '%');
+  }
+}
+
+function _previewSelectedTheme(theme) {
+  _previewTheme ??= getSettings().theme;
+  updateSettings({ theme }, { persist: false });
 }
 
 // ------------------------------------------------------------
@@ -582,94 +577,35 @@ function _bindAll() {
         const val = segBtn.dataset.segValue;
         _syncSegmentedGroup(groupId, val);
         if (groupId === 'settingTheme') {
-          updateSettings({ theme: val }, { persist: false });
-        } else if (groupId === 'settingUndoRedoSize') {
-          updateSettings({ undoRedoSize: val }, { persist: false });
+          _previewSelectedTheme(val);
         } else if (groupId === 'settingHandedness') {
-          _syncSegmentedGroup('settingHandedness', val);
-          const next = updateSettings({ handedness: val === 'left' ? 'left' : 'right' }, { persist: false });
-          _syncPalmRejectionCardState(next.palmRejection !== false, next.handedness);
-        } else if (groupId === 'settingPagesSidebarPosition') {
-          updateSettings(
-            { pagesSidebar: { ...getSettings().pagesSidebar, position: val === 'right' ? 'right' : 'left' } },
-            { persist: true }
-          );
+          _syncPalmRejectionCardState(!document.getElementById('palmRejectionCheck')?.checked, val);
         }
       });
     });
   });
 
-  document.getElementById('settingAutoHideDock')
-    ?.addEventListener('change', (e) => {
-      updateSettings({ autoHideDock: !!e.target.checked }, { persist: false });
-    });
+  document.getElementById('palmRejectionCheck')?.addEventListener('change', (e) => {
+    _syncPalmRejectionCardState(!e.target.checked, _getValue('settingHandedness'));
+  });
 
-  document.getElementById('settingLibraryShowTextBelow')
-    ?.addEventListener('change', (e) => {
-      updateSettings({ libraryShowTextBelow: !!e.target.checked }, { persist: false });
-    });
-
-  document.getElementById('settingLibraryShowPagePreview')
-    ?.addEventListener('change', (e) => {
-      updateSettings({ libraryShowPagePreview: !!e.target.checked }, { persist: false });
-    });
-
-  document.getElementById('palmRejectionCheck')
-    ?.addEventListener('change', (e) => {
-      const next = updateSettings({ palmRejection: !e.target.checked }, { persist: false });
-      _syncPalmRejectionCardState(next.palmRejection !== false, next.handedness);
-    });
-
-  document.getElementById('horizontalScrollLockCheck')
-    ?.addEventListener('change', (e) => {
-      updateSettings({ horizontalScrollLock: !!e.target.checked }, { persist: false });
-    });
-
-  document.getElementById('invertDoubleTapZoomCheck')
-    ?.addEventListener('change', (e) => {
-      updateSettings({ invertDoubleTapZoom: !!e.target.checked }, { persist: false });
-    });
-
-  document.getElementById('adaptivePressureCheck')
-    ?.addEventListener('change', (e) => {
-      updateSettings({ adaptivePressure: !!e.target.checked }, { persist: false });
-    });
-
-  document.getElementById('showPenCursorCheck')
-    ?.addEventListener('change', (e) => {
-      updateSettings({ showPenCursor: !!e.target.checked }, { persist: false });
-    });
-
-  document.getElementById('screenConstantWidthCheck')
-    ?.addEventListener('change', (e) => {
-      updateSettings({ screenConstantWidth: !!e.target.checked }, { persist: false });
-    });
-
-  document.getElementById('delegatedInkCheck')
-    ?.addEventListener('change', (e) => {
-      const enabled = !!e.target.checked;
-      if (!enabled) clearDelegatedInkPresenter();
-      const next = updateSettings({ delegatedInk: enabled }, { persist: false });
-      const pipe = next.inkPipeline || DEFAULT_SETTINGS.inkPipeline || {};
-      _syncPredictionControlsState(Boolean(pipe.enablePrediction), enabled);
-    });
-
-  document.getElementById('rawPointerUpdateCheck')
-    ?.addEventListener('change', (e) => {
-      updateSettings({ useRawPointerUpdate: !!e.target.checked }, { persist: false });
-    });
+  function syncPrediction() {
+    _syncPredictionControlsState(
+      !!document.getElementById('settingPipePrediction')?.checked,
+      !!document.getElementById('delegatedInkCheck')?.checked
+    );
+  }
+  document.getElementById('delegatedInkCheck')?.addEventListener('change', syncPrediction);
 
   document.getElementById('showDeveloperOptionsCheck')
     ?.addEventListener('change', (e) => {
       const enabled = !!e.target.checked;
       _syncDeveloperOptionsVisibility(enabled);
-      updateSettings({ showDeveloperOptions: enabled }, { persist: false });
     });
 
   PIPE_CHECK_FIELDS.forEach(([elId, key]) => {
     document.getElementById(elId)?.addEventListener('change', (e) => {
       const checked = !!e.target.checked;
-      const curSettings = getSettings();
       if (key === 'enableBaseMicroJitterFilter') {
         _syncBaseJitterStrengthState(checked);
       } else if (key === 'enableDiagonalWobbleFilter') {
@@ -679,79 +615,19 @@ function _bindAll() {
       } else if (key === 'enableWidthSmoothing') {
         _syncWidthSmoothingStrengthState(checked);
       } else if (key === 'enablePrediction') {
-        _syncPredictionControlsState(checked, !!curSettings.delegatedInk);
+        syncPrediction();
       }
-      const current = curSettings.inkPipeline || DEFAULT_SETTINGS.inkPipeline;
-      updateSettings({
-        inkPipeline: { ...current, [key]: checked }
-      }, { persist: false });
     });
   });
 
-  document.getElementById('baseJitterStrengthSlider')?.addEventListener('input', (e) => {
-    const val = parseInt(e.target.value, 10);
-    if (!Number.isFinite(val)) return;
-    updateSettings({ baseJitterStrength: val }, { persist: false });
-    _setText('baseJitterStrengthValue', val);
-  });
-
-  document.getElementById('diagonalWobbleStrengthSlider')?.addEventListener('input', (e) => {
-    const val = parseInt(e.target.value, 10);
-    if (!Number.isFinite(val)) return;
-    updateSettings({ diagonalWobbleStrength: val }, { persist: false });
-    _setText('diagonalWobbleStrengthValue', val);
-  });
-
-  document.getElementById('legacySmoothingStrengthSlider')?.addEventListener('input', (e) => {
-    const val = parseInt(e.target.value, 10);
-    if (!Number.isFinite(val)) return;
-    updateSettings({ legacySmoothingStrength: val }, { persist: false });
-    _setText('legacySmoothingStrengthValue', `${val}%`);
-  });
-
-  document.getElementById('widthSmoothingStrengthSlider')?.addEventListener('input', (e) => {
-    const val = parseInt(e.target.value, 10);
-    if (!Number.isFinite(val)) return;
-    updateSettings({ widthSmoothingStrength: val }, { persist: false });
-    _setText('widthSmoothingStrengthValue', `${val}%`);
-  });
+  for (const key of [...PRESSURE_FIELDS, 'baseJitterStrength', 'diagonalWobbleStrength',
+    'legacySmoothingStrength', 'widthSmoothingStrength', 'curveTension', 'scrollSensitivity']) {
+    document.getElementById(key + 'Slider')?.addEventListener('input', _refreshLabels);
+  }
 
   document.getElementById('curveInterpolationSelect')?.addEventListener('change', (e) => {
     const mode = e.target.value || 'catmull-rom';
     _syncCurveTensionVisibility(mode);
-    updateSettings({ curveInterpolation: mode }, { persist: false });
-  });
-
-  document.getElementById('curveTensionSlider')?.addEventListener('input', (e) => {
-    const pct = parseInt(e.target.value, 10);
-    const val = Number.isFinite(pct) ? Math.max(0, Math.min(100, pct)) / 100 : 0.5;
-    updateSettings({ curveTension: val }, { persist: false });
-    _setText('curveTensionValue', `${Math.round(val * 100)}%`);
-  });
-
-  [
-    'pressureSensitivitySlider',
-    'pressureLightSlider',
-    'pressureHeavySlider',
-    'pressureCurveSlider',
-    'pressureSpeedWeightSlider'
-  ].forEach(id => {
-    document.getElementById(id)?.addEventListener('input', () => {
-      const s = getSettings();
-      updateSettings({
-        pressureSensitivity: _getIntValue('pressureSensitivitySlider', s.pressureSensitivity),
-        pressureLight:       _getIntValue('pressureLightSlider', s.pressureLight),
-        pressureHeavy:       _getIntValue('pressureHeavySlider', s.pressureHeavy),
-        pressureCurve:       _getIntValue('pressureCurveSlider', s.pressureCurve),
-        pressureSpeedWeight: _getIntValue('pressureSpeedWeightSlider', s.pressureSpeedWeight)
-      }, { persist: false });
-      _refreshLabels();
-    });
-  });
-
-  document.getElementById('scrollSensitivitySlider')?.addEventListener('input', (e) => {
-    updateSettings({ scrollSensitivity: parseInt(e.target.value, 10) }, { persist: false });
-    _setText('scrollSensitivityValue', e.target.value);
   });
 
   document.getElementById('settingsFullscreenBtn')?.addEventListener('click', () => {
@@ -799,25 +675,15 @@ async function _resetAllSettings() {
       zIndexClass: 'z-[120]'
     });
     if (!confirmed || !_isOpen) return;
-    const next = resetSettings({ persist: false });
-    _syncModalControlsFromSettings(next);
+    _resetPending = true;
+    _previewSelectedTheme(DEFAULT_SETTINGS.theme);
+    _syncModalControlsFromSettings(DEFAULT_SETTINGS);
   } finally {
     _isResetConfirmOpen = false;
   }
 }
 
 function _resetPressureDefaults() {
-  updateSettings({
-    pressureSensitivity: DEFAULT_SETTINGS.pressureSensitivity,
-    pressureLight:       DEFAULT_SETTINGS.pressureLight,
-    pressureHeavy:       DEFAULT_SETTINGS.pressureHeavy,
-    pressureCurve:       DEFAULT_SETTINGS.pressureCurve,
-    pressureSpeedWeight: DEFAULT_SETTINGS.pressureSpeedWeight
-  }, { persist: false });
-  _setValue('pressureSensitivitySlider', DEFAULT_SETTINGS.pressureSensitivity);
-  _setValue('pressureLightSlider',       DEFAULT_SETTINGS.pressureLight);
-  _setValue('pressureHeavySlider',       DEFAULT_SETTINGS.pressureHeavy);
-  _setValue('pressureCurveSlider',       DEFAULT_SETTINGS.pressureCurve);
-  _setValue('pressureSpeedWeightSlider', DEFAULT_SETTINGS.pressureSpeedWeight);
+  for (const key of PRESSURE_FIELDS) _setValue(key + 'Slider', DEFAULT_SETTINGS[key]);
   _refreshLabels();
 }

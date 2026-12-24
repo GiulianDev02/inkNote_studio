@@ -1,3 +1,5 @@
+import { DiagnosticTimeline } from './diagnostic-timeline.js';
+
 // One row per live overlay update. Times share the performance.now() origin.
 // Prediction can run before or after a flush, so its CPU cost is independent.
 const fields = ['eventMs', 'strokeId', 'batchId', 'rawUpdate', 'points',
@@ -53,6 +55,7 @@ export class InkPerformance {
     this.skipped = this.invalid = 0;
     this.cacheMiB = this.peakCacheMiB = null;
     this.context = {};
+    this.timeline = new DiagnosticTimeline();
     this.resetPending();
   }
 
@@ -92,6 +95,11 @@ export class InkPerformance {
     this.strokeId = strokeId;
     this.batchId = batchId;
     this.rawUpdate = rawUpdate;
+    const stroke = this.timeline.activeStroke;
+    if (stroke && stroke.strokeId === strokeId) {
+      if (rawUpdate) stroke.rawBatches++;
+      else stroke.moveBatches++;
+    }
   }
 
   finish(start, filteredFrom, renderFrom, end, points, drawn) {
@@ -153,6 +161,7 @@ export class InkPerformance {
       rows.push(fields.map((_, col) => round(data[offset + col])));
     }
     return {
+      timeline: this.timeline.snapshot(),
       context: { ...this.context }, capacity, totalUpdates: total,
       skippedWithoutDraw: this.skipped, invalidTimestamps: this.invalid,
       definition: 'Latest dispatched move timestamp to live canvas command completion per flush. Excludes GPU/display. Prediction timed independently.',

@@ -36,6 +36,62 @@ export function invalidateSpatialIndex(pageData) {
   }
 }
 
+function addToCells(cells, stroke, sIdx) {
+  const raw = getRawStrokeBBox(stroke);
+  if (!raw) return;
+  const c0 = Math.max(0, Math.min(SPATIAL_COLS - 1, Math.floor(raw.minX / SPATIAL_CELL_SIZE)));
+  const c1 = Math.max(0, Math.min(SPATIAL_COLS - 1, Math.floor(raw.maxX / SPATIAL_CELL_SIZE)));
+  const r0 = Math.max(0, Math.min(SPATIAL_ROWS - 1, Math.floor(raw.minY / SPATIAL_CELL_SIZE)));
+  const r1 = Math.max(0, Math.min(SPATIAL_ROWS - 1, Math.floor(raw.maxY / SPATIAL_CELL_SIZE)));
+  for (let r = r0; r <= r1; r++) {
+    const rowOffset = r * SPATIAL_COLS;
+    for (let c = c0; c <= c1; c++) {
+      cells[rowOffset + c].push(sIdx);
+    }
+  }
+}
+
+// The eraser replaces whole strokes or splits them into new fragments. Keep
+// untouched cell memberships and remap their positions once per input batch.
+export function applyStrokeReplacements(pageData, replacements) {
+  if (!replacements.size) return;
+  const index = ensureSpatialIndex(pageData);
+  const strokes = index.strokesRef;
+  const next = [];
+  const added = [];
+  // No query can interleave with this synchronous edit. Reuse the marks as
+  // an old -> new index map, reserving zero for removed strokes.
+  const map = index.visitMarks;
+  for (let i = 0; i < strokes.length; i++) {
+    const parts = replacements.get(i);
+    if (!parts) {
+      next.push(strokes[i]);
+      map[i] = next.length;
+    } else {
+      map[i] = 0;
+      for (const part of parts) {
+        added.push(next.length);
+        next.push(part);
+      }
+    }
+  }
+  for (const bucket of index.cells) {
+    let dst = 0;
+    for (let i = 0; i < bucket.length; i++) {
+      const pos = map[bucket[i]];
+      if (pos) bucket[dst++] = pos - 1;
+    }
+    bucket.length = dst;
+  }
+  for (const i of added) addToCells(index.cells, next[i], i);
+  strokes.length = next.length;
+  for (let i = 0; i < next.length; i++) strokes[i] = next[i];
+  index.strokesLen = next.length;
+  if (map.length < next.length) index.visitMarks = new Uint32Array(next.length + 32);
+  else map.fill(0);
+  index.visitId = 0;
+}
+
 export function ensureSpatialIndex(pageData) {
   if (!pageData || typeof pageData !== 'object') return null;
   const strokes = Array.isArray(pageData.strokes) ? pageData.strokes : null;
@@ -61,18 +117,7 @@ export function ensureSpatialIndex(pageData) {
   if (strokes && strokesLen > 0) {
     for (let sIdx = 0; sIdx < strokesLen; sIdx++) {
       const stroke = strokes[sIdx];
-      const raw = getRawStrokeBBox(stroke);
-      if (!raw) continue;
-      const c0 = Math.max(0, Math.min(SPATIAL_COLS - 1, Math.floor(raw.minX / SPATIAL_CELL_SIZE)));
-      const c1 = Math.max(0, Math.min(SPATIAL_COLS - 1, Math.floor(raw.maxX / SPATIAL_CELL_SIZE)));
-      const r0 = Math.max(0, Math.min(SPATIAL_ROWS - 1, Math.floor(raw.minY / SPATIAL_CELL_SIZE)));
-      const r1 = Math.max(0, Math.min(SPATIAL_ROWS - 1, Math.floor(raw.maxY / SPATIAL_CELL_SIZE)));
-      for (let r = r0; r <= r1; r++) {
-        const rowOffset = r * SPATIAL_COLS;
-        for (let c = c0; c <= c1; c++) {
-          cells[rowOffset + c].push(sIdx);
-        }
-      }
+      addToCells(cells, stroke, sIdx);
     }
   }
 

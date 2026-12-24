@@ -202,6 +202,7 @@ export function renderTilesTransientOntoContext(
   drawDpr,
   inkDark,
   {
+    visibleClip = null,
     selectedSet = null,
     targetSet = null,
     renderContext = null,
@@ -241,6 +242,9 @@ export function renderTilesTransientOntoContext(
       ? Math.max(24, baseSize * 2.5 + 10)
       : Math.max(20, baseSize * 2 + 12);
 
+    // A partial compositor pass already clips to these exact backing pixels.
+    // Keep the entire highlighter group for its shared opacity calculation.
+    if (visibleClip && stroke.tool !== 'highlighter' && !bboxesOverlap(raw, visibleClip, pad)) continue;
     let touchesUncached = false;
     for (let tIdx = 0; tIdx < uncachedTiles.length; tIdx++) {
       if (bboxesOverlap(raw, uncachedTiles[tIdx], pad)) {

@@ -109,3 +109,63 @@ describe('software latency for live ink', () => {
     clearInputDiag();
   });
 });
+
+
+describe('diagnostic timeline', () => {
+  it('associates actual input, erasure and recovery frames with a stable settings snapshot', () => {
+    const clock = new InkPerformance();
+    const log = clock.timeline;
+    const cfg = { app: { inkPipeline: { enableDedup: true } } };
+    log.configure('start', cfg);
+    cfg.app.inkPipeline.enableDedup = false;
+    log.beginErase({ mode: 'stroke' });
+    log.eraseBatch(1, null, 2, 0, 1);
+    log.eraseBatch(2, 3, 5, 1, 2);
+    log.endErase(true);
+    const stroke = { strokeId: 7 };
+    log.beginStroke(stroke);
+    clock.queue(5, 6, 7, 7, 1, true);
+    clock.queue(8, 9, 10, 7, 2, false);
+    assert.equal(stroke.rawBatches, 1);
+    assert.equal(stroke.moveBatches, 1);
+    assert.ok(stroke.afterEraseMs >= 0);
+    const start = log.recovery.start;
+    log.recoveryFrame(start + 16);
+    log.recoveryFrame(start + 501);
+    log.recoveryFrame(start + 601);
+    assert.equal(log.recovery, null);
+    log.configure('settings', cfg);
+    const next = { strokeId: 8 };
+    log.beginStroke(next);
+    assert.equal(next.afterEraseMs, undefined);
+    assert.equal(stroke.settingsId, 1);
+    assert.equal(next.settingsId, 2);
+    const { settings, events } = log.snapshot();
+    assert.deepEqual(settings.map(x => x.app.inkPipeline.enableDedup), [true, false]);
+    assert.deepEqual(events.filter(x => x.type === 'resumeFrame').map(e => e.gapMs), [16, 485]);
+    assert.equal(events.find(x => x.type === 'eraseBatch').redrawMs, 0);
+    log.endErase(true);
+    log.pause();
+    const resumed = { strokeId: 9 };
+    log.beginStroke(resumed);
+    assert.equal(resumed.afterEraseMs, undefined);
+    clock.clear();
+    assert.equal(clock.timeline.snapshot().settings.length, 0);
+  });
+
+  it('bounds events while keeping settings for retained strokes after slider changes', () => {
+    const log = new InkPerformance().timeline;
+    log.configure('start', { app: { widthSmoothingStrength: 35 } });
+    log.beginStroke({ strokeId: 1 });
+    for (let i = 0; i < 1100; i++) {
+      log.configure('toolbar', { width: i });
+      log.event('test', i);
+    }
+    const { settings, events } = log.snapshot();
+    assert.equal(settings.length, 129);
+    assert.equal(settings[0].id, 1);
+    assert.equal(events.length, 1024);
+    assert.equal(events[0].atMs, 76);
+    assert.equal(events.at(-1).atMs, 1099);
+  });
+});

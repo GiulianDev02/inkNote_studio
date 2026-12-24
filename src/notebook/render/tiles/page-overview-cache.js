@@ -292,7 +292,7 @@ export function blitCachedPageOverviewOntoContext(ctx, entry, inkDark) {
 }
 
 export function invalidatePageOverview(pageData) {
-  const meta = ensurePageTileMeta(pageData);
+  const meta = ensurePageTileMeta(pageData, { skipUnpack: true });
   if (!meta) return false;
   const old = _overviewCache.get(meta.pageKey);
   if (!old) return false;

@@ -2,18 +2,30 @@
 // NON modificare manualmente: viene rigenerato ad ogni `npm run build`.
 
 export const RELEASE_INFO = Object.freeze({
-  "version": "0.8.63",
-  "builtAt": "2026-12-23T18:01:02.429Z",
-  "date": "2026-12-23",
+  "version": "0.8.64",
+  "builtAt": "2026-12-24T09:39:37.123Z",
+  "date": "2026-12-24",
   "currentNotes": [
-    "Se il salvataggio fallisce, puoi restare nel quaderno, riprovare o esportare una copia con le ultime modifiche.",
-    "Le anteprime si aggiornano anche dopo le modifiche al testo e si caricano gradualmente mentre scorri.",
-    "I quaderni lunghi richiedono meno memoria durante la consultazione delle pagine e l’esportazione in PDF.",
-    "Corretta la navigazione con il tasto Indietro quando apri l’app dal file HTML."
+    "Puoi regolare la scrittura senza rallentare il menu. Le modifiche si applicano quando premi Salva.",
+    "Le pagine fuori schermo già compattate restano leggere quando salvi le impostazioni di scrittura.",
+    "La gomma ridisegna meno tratti sui fogli pieni, anche quando riprendi subito a scrivere.",
+    "Le registrazioni includono le impostazioni usate, i tempi della gomma e la ripresa della scrittura.",
+    "Nomi più chiari per l’elaborazione immediata della penna e il disegno con trapezi e cerchi."
   ],
-  "notesSourceVersion": "0.8.63",
+  "notesSourceVersion": "0.8.64",
   "hasExactChangelog": true,
   "releases": [
+    {
+      "version": "0.8.64",
+      "date": "2026-12-24",
+      "items": [
+        "Puoi regolare la scrittura senza rallentare il menu. Le modifiche si applicano quando premi Salva.",
+        "Le pagine fuori schermo già compattate restano leggere quando salvi le impostazioni di scrittura.",
+        "La gomma ridisegna meno tratti sui fogli pieni, anche quando riprendi subito a scrivere.",
+        "Le registrazioni includono le impostazioni usate, i tempi della gomma e la ripresa della scrittura.",
+        "Nomi più chiari per l’elaborazione immediata della penna e il disegno con trapezi e cerchi."
+      ]
+    },
     {
       "version": "0.8.63",
       "date": "2026-12-23",
