@@ -48,12 +48,12 @@ import {
 import { getDefaultCanvasCursorForTool } from './pen-cursor-helpers.js';
 import { viewportCompositor } from '../editor/viewport-compositor.js';
 import { clearPredictions } from '../render/prediction.js';
-import { flushHistory, pushHistory, syncHistoryToPage } from '../history/history.js';
+import { flushHistory, hasPendingHistoryBoundary, pushHistory, syncHistoryToPage } from '../history/history.js';
 import { scheduleSave } from '../../shared/persistence/autosave.js';
 import { finalizePendingShape } from './shapes/shapes.js';
 import { syncShapePreviewLiveCallback } from './shapes/shape-preview.js';
 import { resolveRecognitionPhysScale } from './shapes/recognition-scale.js';
-import { resetScribbleState } from './scribble.js';
+import { cancelScribble, resetScribbleState } from './scribble.js';
 import {
   clearSelection, applyResizeSelection, endResizeSelection,
   beginLasso, moveLasso, endLasso, flushLassoFrame,
@@ -400,7 +400,7 @@ export function handlePointerDown(e, pageData) {
   }
 
   const isEraserGesture = penEraser || state.activeTool === 'eraser';
-  if (isEraserGesture !== _lastGestureWasEraser) {
+  if (isEraserGesture !== _lastGestureWasEraser || hasPendingHistoryBoundary()) {
     // Keep an undo boundary before the first new stroke.
     const diag = activeInkTiming()?.timeline;
     const start = diag ? performance.now() : 0;
@@ -1027,8 +1027,7 @@ export function handlePointerCancel(e, pageData) {
       state.pendingShape = null;
       syncShapePreviewLiveCallback();
     } else if (action === 'scribble') {
-      resetScribbleState();
-      viewportCompositor.renderNow({ pageData, allowSyncTransient: true });
+      cancelScribble();
     } else if (action === 'lasso-path') {
       state.lassoPath = [];
       flushLassoFrame(pageData);

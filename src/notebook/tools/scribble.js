@@ -2,9 +2,8 @@
 // SCRIBBLE-TO-ERASE
 // ============================================================
 
+import { findStrokesIntersectingScribble } from './scribble-hit-test.js';
 import { state, viewport } from '../../shared/core/state.js';
-import { getStrokeBaseSize } from '../render/canvas-helpers.js';
-import { fastHypot } from '../../shared/core/helpers.js';
 import { viewportCompositor } from '../editor/viewport-compositor.js';
 import {
   clearOverlay,
@@ -12,10 +11,12 @@ import {
   beginViewportLivePageTransform,
   endViewportLivePageTransform
 } from '../render/canvas-overlay.js';
-import { invalidateTilesForStroke } from '../render/tiles/tile-cache.js';
-import { querySpatialIndicesForRect, invalidateSpatialIndex } from '../ink-engine/spatial-index.js';
-import { getRawStrokeBBox, invalidateStrokeBBox, mergeDirtyBBox } from '../render/stroke-geometry.js';
-import { pushHistory } from '../history/history.js';
+import { SCRIBBLE_TARGET_COLOR, buildStrokeRenderOptsFromContext } from '../render/tiles/tile-renderer.js';
+import { renderFullStroke } from '../render/stroke-renderer.js';
+import { buildTileRenderContext } from '../render/render.js';
+import { activeInkTiming, recordDiagStrokeEnd } from '../ink-engine/input-diagnostics.js';
+import { applyEraseEdit, includeErasedStroke } from './erase-edit.js';
+import { flushHistory, pushHistory } from '../history/history.js';
 import { scheduleSave } from '../../shared/persistence/autosave.js';
 import {
   resolveRecognitionPhysScale
@@ -28,10 +29,6 @@ import {
 } from './scribble-recognition.js';
 
 export { isScribbleShape, isScribbleAllowedForTool };
-
-const SCRIBBLE_HIT_RADIUS = 6;
-const SCRIBBLE_BBOX_PAD = 16;
-const SCRIBBLE_STROKE_WEIGHT = 0.6;
 
 // Throttle temporale: invece di controllare ogni 3 punti (che con la
 // penna a 240Hz significa ogni 12ms — troppo frequente — e con batch
@@ -46,6 +43,7 @@ const SCRIBBLE_TARGET_INTERVAL_MS = 40;
 
 let _lastScribbleTargetCheckTime = 0;
 let _lastScribbleCheckTime = 0;
+let _previewCount = 0;
 
 const SCRIBBLE_ERASE_COLOR = 'rgba(220, 38, 38, 0.6)';
 
@@ -87,10 +85,21 @@ export function drawScribbleStroke(ctx, stroke, dpr = 1, { preserveTransform = f
 }
 
 export function resetScribbleState() {
+  _previewCount = 0;
   state.scribbleMode = false;
   state.scribbleTargets = [];
   _lastScribbleTargetCheckTime = 0;
   _lastScribbleCheckTime = 0;
+}
+
+export function cancelScribble() {
+  const strokeId = state.currentStroke?._diagStrokeId;
+  resetScribbleState();
+  const diag = activeInkTiming()?.timeline;
+  if (diag && strokeId) {
+    diag.event('scribbleCancel', performance.now(), { strokeId });
+    recordDiagStrokeEnd({ strokeId, outcome: 'scribbleCancel' });
+  }
 }
 
 export function checkForScribble(pageData) {
@@ -133,140 +142,50 @@ export function checkForScribble(pageData) {
   };
   const physScale = resolveRecognitionPhysScale(recogOpts);
 
-  const _drawScribbleOnLive = () => {
-    clearOverlay(pageData);
-    const tx = beginViewportLivePageTransform(pageData);
-    if (!tx || !tx.ctx) return;
-    try {
-      markOverlayDirty(pageData);
-      drawScribbleStroke(tx.ctx, state.currentStroke, tx.effectiveDpr || 1, { preserveTransform: true });
-    } finally {
-      endViewportLivePageTransform(tx);
-    }
-  };
-
-  if (!state.scribbleMode) {
+  const diag = activeInkTiming()?.timeline;
+  const first = !state.scribbleMode;
+  const start = performance.now();
+  if (first) {
     if (!isScribbleShape(pts, durationMs, recogOpts)) return;
     state.scribbleMode = true;
-    state.scribbleTargets = findStrokesIntersectingScribble(pts, pageData, physScale);
-    _lastScribbleTargetCheckTime = performance.now();
-    viewportCompositor.renderNow({ pageData, allowSyncTransient: true });
-    _drawScribbleOnLive();
-  } else {
-    const now = performance.now();
-    if (now - _lastScribbleTargetCheckTime < SCRIBBLE_TARGET_INTERVAL_MS) return;
-    _lastScribbleTargetCheckTime = now;
-    const prevTargets = state.scribbleTargets;
-    const newTargets = findStrokesIntersectingScribble(pts, pageData, physScale);
-    if (newTargets.length !== prevTargets.length) {
-      state.scribbleTargets = newTargets;
-      viewportCompositor.renderNow({ pageData, allowSyncTransient: true });
-      _drawScribbleOnLive();
+    state.scribbleTargets = [];
+    _previewCount = 0;
+  } else if (start - _lastScribbleTargetCheckTime < SCRIBBLE_TARGET_INTERVAL_MS) return;
+  _lastScribbleTargetCheckTime = start;
+  const hitStart = diag ? performance.now() : 0;
+  // Include the segment that connects the previous sample to this batch.
+  const from = _previewCount > 0 ? _previewCount - 1 : 0;
+  const hits = findStrokesIntersectingScribble(pts, pageData, physScale, from);
+  _previewCount = pts.length;
+  const added = [];
+  for (const index of hits) {
+    const target = pageData.strokes[index];
+    if (!state.scribbleTargets.includes(target)) {
+      state.scribbleTargets.push(target);
+      added.push(target);
     }
   }
-}
-
-function _computeStrokesDirtyRect(strokes) {
-  if (!Array.isArray(strokes) || strokes.length === 0) return null;
-  let dirty = null;
-  for (let i = 0; i < strokes.length; i++) {
-    const s = strokes[i];
-    if (!s) continue;
-    const raw = getRawStrokeBBox(s);
-    if (!raw) continue;
-    const baseSize = getStrokeBaseSize(s);
-    const pad = s.tool === 'highlighter'
-      ? Math.max(24, baseSize * 2.5 + 12)
-      : Math.max(20, baseSize * 2.5 + 14);
-    dirty = mergeDirtyBBox(dirty, raw.minX - pad, raw.maxX + pad, raw.minY - pad, raw.maxY + pad);
-  }
-  return dirty;
-}
-
-function pointToSegmentDistSq(px, py, ax, ay, bx, by) {
-  const dx = bx - ax, dy = by - ay;
-  const lenSq = dx * dx + dy * dy;
-  if (lenSq < 0.0001) {
-    const ex = px - ax, ey = py - ay;
-    return ex * ex + ey * ey;
-  }
-  let t = ((px - ax) * dx + (py - ay) * dy) / lenSq;
-  if (t < 0) t = 0; else if (t > 1) t = 1;
-  const cx = ax + t * dx, cy = ay + t * dy;
-  const ex = px - cx, ey = py - cy;
-  return ex * ex + ey * ey;
-}
-
-function findStrokesIntersectingScribble(scribblePoints, pageData, physScale = 1.0) {
-  if (scribblePoints.length === 0 || pageData.strokes.length === 0) return [];
-
-  const effHitRadius = Math.max(3.5, Math.min(12, SCRIBBLE_HIT_RADIUS / Math.max(0.5, physScale)));
-  const effBboxPad = Math.max(SCRIBBLE_BBOX_PAD, effHitRadius + 10);
-
-  let sbMinX = Infinity, sbMaxX = -Infinity, sbMinY = Infinity, sbMaxY = -Infinity;
-  for (let i = 0; i < scribblePoints.length; i++) {
-    const p = scribblePoints[i];
-    if (p.x < sbMinX) sbMinX = p.x; if (p.x > sbMaxX) sbMaxX = p.x;
-    if (p.y < sbMinY) sbMinY = p.y; if (p.y > sbMaxY) sbMaxY = p.y;
-  }
-  sbMinX -= effBboxPad; sbMaxX += effBboxPad;
-  sbMinY -= effBboxPad; sbMaxY += effBboxPad;
-
-  const segCount = Math.max(0, scribblePoints.length - 1);
-  const segAX = new Float64Array(segCount);
-  const segAY = new Float64Array(segCount);
-  const segBX = new Float64Array(segCount);
-  const segBY = new Float64Array(segCount);
-  const segMidX = new Float64Array(segCount);
-  const segMidY = new Float64Array(segCount);
-  const segHalfLen = new Float64Array(segCount);
-  for (let i = 0; i < segCount; i++) {
-    const a = scribblePoints[i];
-    const b = scribblePoints[i + 1];
-    segAX[i] = a.x;
-    segAY[i] = a.y;
-    segBX[i] = b.x;
-    segBY[i] = b.y;
-    segMidX[i] = (a.x + b.x) * 0.5;
-    segMidY[i] = (a.y + b.y) * 0.5;
-    segHalfLen[i] = fastHypot(b.x - a.x, b.y - a.y) * 0.5;
-  }
-
-  const candidateIndices = querySpatialIndicesForRect(
-    pageData,
-    { minX: sbMinX, maxX: sbMaxX, minY: sbMinY, maxY: sbMaxY },
-    effBboxPad + 32
-  );
-  const targets = [];
-  for (let k = 0; k < candidateIndices.length; k++) {
-    const stroke = pageData.strokes[candidateIndices[k]];
-    if (!stroke) continue;
-    const raw = getRawStrokeBBox(stroke);
-    if (!raw) continue;
-    if (raw.maxX < sbMinX || raw.minX > sbMaxX || raw.maxY < sbMinY || raw.minY > sbMaxY) continue;
-
-    const strokeR = getStrokeBaseSize(stroke) * SCRIBBLE_STROKE_WEIGHT;
-    const threshold = effHitRadius + strokeR;
-    const thresholdSq = threshold * threshold;
-
-    let hit = false;
-    const pts = stroke.points;
-    for (let pIdx = 0; pIdx < pts.length; pIdx++) {
-      const sp = pts[pIdx];
-      for (let i = 0; i < segCount; i++) {
-        const quickR = segHalfLen[i] + threshold;
-        const dmx = sp.x - segMidX[i];
-        const dmy = sp.y - segMidY[i];
-        if (dmx * dmx + dmy * dmy > quickR * quickR) continue;
-
-        const dSq = pointToSegmentDistSq(sp.x, sp.y, segAX[i], segAY[i], segBX[i], segBY[i]);
-        if (dSq < thresholdSq) { hit = true; break; }
+  const drawStart = diag ? performance.now() : 0;
+  // The base page stays untouched. Subsequent segments are already painted
+  // by tool-shared, so only newly intersected strokes need highlighting.
+  if (first || added.length) {
+    if (first) clearOverlay(pageData);
+    const tx = beginViewportLivePageTransform(pageData);
+    if (tx?.ctx) {
+      try {
+        markOverlayDirty(pageData);
+        if (added.length) {
+          const opts = buildStrokeRenderOptsFromContext(buildTileRenderContext());
+          for (const target of added) renderFullStroke(tx.ctx, target, false, SCRIBBLE_TARGET_COLOR, opts);
+        }
+        if (first) drawScribbleStroke(tx.ctx, state.currentStroke, tx.effectiveDpr || 1, { preserveTransform: true });
+      } finally {
+        endViewportLivePageTransform(tx);
       }
-      if (hit) break;
     }
-    if (hit) targets.push(stroke);
   }
-  return targets;
+  diag?.scribblePreview(start, hitStart, drawStart, state.currentStroke._diagStrokeId,
+    first, pts.length, added.length, state.scribbleTargets.length);
 }
 
 export function finalizeScribble(pageData) {
@@ -279,36 +198,37 @@ export function finalizeScribble(pageData) {
     platform: state.platform?.family || 'desktop',
     physicalDensityRatio: state.platform?.physicalDensityRatio ?? null
   });
-  const targets = findStrokesIntersectingScribble(
-    state.currentStroke ? state.currentStroke.points : [],
-    pageData,
-    physScale
-  );
-  const prevTargets = Array.isArray(state.scribbleTargets) ? state.scribbleTargets : [];
-  const affected = new Set([...prevTargets, ...targets]);
-  const dirtyRect = _computeStrokesDirtyRect(Array.from(affected));
-  if (targets.length > 0) {
-    for (const t of targets) {
-      invalidateTilesForStroke(pageData, t);
-      invalidateStrokeBBox(t);
-    }
-    pageData.strokes = pageData.strokes.filter(s => !targets.includes(s));
-    invalidateSpatialIndex(pageData);
-    scheduleSave({ pageId: pageData?.pageId });
-    pushHistory();
+  const diag = activeInkTiming()?.timeline;
+  const start = diag ? performance.now() : 0;
+  const strokeId = state.currentStroke?._diagStrokeId;
+  const points = state.currentStroke?.points || [];
+  // Recheck the whole gesture against the current page on release. Preview
+  // indices must never be trusted after asynchronous recognition or an edit.
+  const indices = findStrokesIntersectingScribble(points, pageData, physScale);
+  const hitsDone = diag ? performance.now() : 0;
+  const replacements = new Map();
+  let rect = null;
+  for (const index of indices) {
+    replacements.set(index, []);
+    rect = includeErasedStroke(rect, pageData.strokes[index]);
   }
-  state.scribbleMode = false;
-  state.scribbleTargets = [];
-  _lastScribbleTargetCheckTime = 0;
-  _lastScribbleCheckTime = 0;
+  resetScribbleState();
   clearOverlay(pageData);
-  if (targets.length > 0) {
-    viewportCompositor.invalidateAndRender(pageData, dirtyRect || null, {
-      allowSyncTransient: true,
-      delayWorkerMs: 550
-    });
-  } else if (prevTargets.length > 0) {
-    viewportCompositor.renderNow({ pageData, allowSyncTransient: true });
+  let stats = null;
+  let historyMs = 0;
+  if (replacements.size) {
+    // Separate preceding ink and the next stroke, even inside the debounce.
+    const beforeHistory = diag ? performance.now() : 0;
+    flushHistory();
+    if (diag) historyMs = performance.now() - beforeHistory;
+    stats = applyEraseEdit(pageData, replacements, rect, diag);
+    pushHistory({ delayMs: 260, isolate: true });
+    scheduleSave({ pageId: pageData.pageId });
+    if (pageData.strokes.length) viewportCompositor.scheduleDeferredWorkerRefresh(pageData, 180);
+  }
+  if (diag) {
+    diag.scribbleEnd(start, hitsDone, strokeId, points.length, replacements.size, stats, historyMs);
+    if (strokeId) recordDiagStrokeEnd({ strokeId, pointCount: 0, outcome: 'scribble' });
   }
   return true;
 }

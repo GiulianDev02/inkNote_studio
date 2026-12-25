@@ -8,6 +8,8 @@ import { saveExportFile } from '../platform/desktop-bridge.js';
 import { RELEASE_INFO } from '../release/release-info.js';
 import { getStartupDevicePerfTier } from '../../notebook/platform/profiles/index.js';
 import { getThumbnailCachePixels } from '../persistence/thumbnail-service.js';
+import { computeVisiblePageSubRect } from '../../notebook/editor/viewport-compositor-helpers.js';
+import { PAGE_WIDTH, PAGE_HEIGHT } from '../../notebook/render/canvas-helpers.js';
 import { measurePointMemory } from '../../notebook/ink-engine/ink-memory.js';
 import { getTileCacheStats } from '../../notebook/render/tiles/tile-cache.js';
 import { getPageOverviewCacheStats } from '../../notebook/render/tiles/page-overview-cache.js';
@@ -111,7 +113,10 @@ export function bindWritingDiagnostics(isVisible) {
       if (!state.isDrawing && !state.currentStroke && !document.hidden && state.pages?.[pageIndex] &&
           (!samples.length || at - samples[samples.length - 1].at >= 1500)) {
         const canvas = document.getElementById('viewportCompositorCanvas');
-        samples.push({ at, pageIndex, ...measurePointMemory(state.pages[pageIndex]),
+        const page = state.pages[pageIndex];
+        const visible = computeVisiblePageSubRect(page.wrapper?.getBoundingClientRect?.(),
+          document.getElementById('viewport')?.getBoundingClientRect?.(), PAGE_WIDTH, PAGE_HEIGHT);
+        samples.push({ at, pageIndex, scale: viewport.scale, ...measurePointMemory(page, visible),
           tilePixels: tiles, overviewPixels: overviews, thumbnailPixels: getThumbnailCachePixels(),
           viewportPixels: canvas ? canvas.width * canvas.height : 0,
           estimatedJsHeapBytes: performance.memory?.usedJSHeapSize ?? null });

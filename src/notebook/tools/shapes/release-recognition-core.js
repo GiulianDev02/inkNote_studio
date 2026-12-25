@@ -5,6 +5,7 @@
  * al rilascio della penna (eseguibile sia nel Web Worker dedicato sia su main thread).
  */
 
+import { pointStride } from '../../../shared/persistence/point-format.js';
 import { getRawStrokeBBox, bboxesOverlap } from '../../render/stroke-geometry.js';
 import {
   resolveRecognitionPhysScale,
@@ -143,8 +144,21 @@ export function buildReleaseCandidateSnapshots(strokePoints, existingStrokes, re
 
     let include = inRecentTail;
     let vis = null;
-    if (!include && strokeBox && s?._deferredPoints && !s._postSmoothCache &&
-        !bboxesOverlap(getRawStrokeBBox(s), strokeBox, pad)) continue;
+    const packed = s?._deferredPoints;
+    if (packed && !s._postSmoothCache) {
+      // Shape recognition needs XY only, including the last 30 strokes even
+      // when they are far off screen. Do not materialize their point objects.
+      if (!include && (!strokeBox || packed.count < 2 ||
+          !bboxesOverlap(getRawStrokeBBox(s), strokeBox, pad))) continue;
+      const stride = pointStride(packed);
+      const points = new Array(packed.count);
+      for (let j = 0; j < points.length; j++) {
+        points[j] = { x: packed.packed[j * stride], y: packed.packed[j * stride + 1] };
+      }
+      candidates.push({ origIndex: i, origLen: packed.count, postBaked: s.postBaked === true, points });
+      targetRefs.set(i, s);
+      continue;
+    }
     if (!include && strokeBox && s && Array.isArray(s.points) && s.points.length >= 2) {
       vis = getVisibleStrokePoints(s);
       const box = _computePointArrayBBox(vis.points);

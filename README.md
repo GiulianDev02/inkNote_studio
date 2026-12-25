@@ -78,6 +78,10 @@ flowchart TD
 
 **Che cosa viene riutilizzato?** Se i punti e lo stile sono compatibili, InkNote può riprendere gli spessori calcolati durante la scrittura. La cache geometrica conserva i calcoli utili al disegno. La cache dei riquadri (*tile*) conserva le porzioni di pagina già disegnate. Entrambe si possono ricostruire dai dati del quaderno.
 
+### Cancellazione con uno scarabocchio
+
+Quando InkNote riconosce lo scarabocchio, mostra in rosso i tratti interessati sul livello temporaneo di scrittura. Al rilascio verifica quali tratti hai toccato e aggiorna la zona come farebbe la gomma per tratto. Se il gesto viene interrotto, sparisce solo l’anteprima. Con **Annulla** recuperi insieme tutti i tratti rimossi dal gesto.
+
 ### Pagine dense e zoom
 
 Quando ingrandisci la pagina, l’editor prepara i punti dei tratti visibili e una zona vicina nella direzione dello scorrimento. Conserva per un po’ anche i tratti appena usciti dallo schermo, così puoi tornare sulla stessa riga.

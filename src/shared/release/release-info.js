@@ -2,24 +2,34 @@
 // NON modificare manualmente: viene rigenerato ad ogni `npm run build`.
 
 export const RELEASE_INFO = Object.freeze({
-  "version": "0.8.70",
-  "builtAt": "2026-12-25T09:37:14.252Z",
+  "version": "0.8.71",
+  "builtAt": "2026-12-25T11:09:54.554Z",
   "date": "2026-12-25",
   "currentNotes": [
-    "I nuovi tratti occupano meno spazio. I quaderni esistenti si aprono come prima. In Libreria puoi selezionare un quaderno e scegliere **Ottimizza** per creare una copia più leggera.",
-    "Le anteprime mancanti vengono richieste di nuovo e il foglio si ridisegna quando il dispositivo ripristina la grafica.",
-    "La diagnostica registra anche l’uso della memoria per i tratti e le anteprime."
+    "Quando scarabocchi per cancellare, l’anteprima evidenzia i tratti senza ridisegnare il foglio. Al rilascio si aggiorna solo la zona interessata quando possibile.",
+    "Sulle pagine dense l’app può liberare memoria anche se continui a scrivere allo stesso livello di zoom.",
+    "La diagnostica distingue lo scarabocchio dalla gomma e misura la ripresa della scrittura."
   ],
-  "notesSourceVersion": "0.8.70",
+  "notesSourceVersion": "0.8.71",
   "hasExactChangelog": true,
   "releases": [
+    {
+      "version": "0.8.71",
+      "date": "2026-12-25",
+      "items": [
+        "Quando scarabocchi per cancellare, l’anteprima evidenzia i tratti senza ridisegnare il foglio. Al rilascio si aggiorna solo la zona interessata quando possibile.",
+        "Sulle pagine dense l’app può liberare memoria anche se continui a scrivere allo stesso livello di zoom.",
+        "La diagnostica distingue lo scarabocchio dalla gomma e misura la ripresa della scrittura."
+      ]
+    },
     {
       "version": "0.8.70",
       "date": "2026-12-25",
       "items": [
         "I nuovi tratti occupano meno spazio. I quaderni esistenti si aprono come prima. In Libreria puoi selezionare un quaderno e scegliere **Ottimizza** per creare una copia più leggera.",
         "Le anteprime mancanti vengono richieste di nuovo e il foglio si ridisegna quando il dispositivo ripristina la grafica.",
-        "La diagnostica registra anche l’uso della memoria per i tratti e le anteprime."
+        "La diagnostica registra anche l’uso della memoria per i tratti e le anteprime.",
+        "Due schemi nel README mostrano come gli strumenti rispondono alla pressione e come il tratto arriva sullo schermo."
       ]
     },
     {

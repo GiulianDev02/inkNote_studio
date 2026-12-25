@@ -201,13 +201,14 @@ export function recordDiagBatchSummary({
   };
 }
 
-export function recordDiagStrokeEnd({ strokeId = _activeStrokeId, pointCount = 0 } = {}) {
+export function recordDiagStrokeEnd({ strokeId = _activeStrokeId, pointCount = 0, outcome = null } = {}) {
   if (!_recording) return;
   timing.resetPending();
   const targetId = strokeId || _activeStrokeId;
   for (let i = _strokes.length - 1; i >= 0; i--) {
     if (_strokes[i].strokeId === targetId) {
       _strokes[i].endPointCount = pointCount;
+      if (outcome) _strokes[i].outcome = outcome;
       break;
     }
   }

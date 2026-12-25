@@ -11,11 +11,11 @@ import { interpolatedTwist } from '../../shared/core/stylus-data.js';
 
 import { activeInkTiming, getDiagnosticPageStats } from '../ink-engine/input-diagnostics.js';
 import { state, viewport } from '../../shared/core/state.js';
-import { PAGE_WIDTH, getStrokeBaseSize } from '../render/canvas-helpers.js';
-import { querySpatialIndicesForRect, applyStrokeReplacements } from '../ink-engine/spatial-index.js';
+import { PAGE_WIDTH } from '../render/canvas-helpers.js';
+import { querySpatialIndicesForRect } from '../ink-engine/spatial-index.js';
 import { getRawStrokeBBox, mergeDirtyBBox } from '../render/stroke-geometry.js';
-import { viewportCompositor } from '../editor/viewport-compositor.js';
-import { markPageDirty } from '../../shared/persistence/session.js';
+import { applyEraseEdit, erasePadding, includeErasedStroke } from './erase-edit.js';
+import { pointStride } from '../../shared/persistence/point-format.js';
 import { getEraserRadius } from '../toolbar/toolbar-settings.js';
 import {
   getCanvasCoords,
@@ -231,7 +231,6 @@ function performEraserBatch(pageData, points) {
   if (!points || points.length === 0) return;
   const diag = activeInkTiming()?.timeline;
   const start = diag ? performance.now() : 0;
-  let renderStart = null;
   const mode = state.eraserMode;
   const radius = getEraserRadius();
   const radiusSq = radius * radius;
@@ -265,13 +264,6 @@ function performEraserBatch(pageData, points) {
   const replacements = new Map();
   let dirtyRect = null;
 
-  const _strokePad = (stroke) => {
-    const baseSize = getStrokeBaseSize(stroke);
-    return stroke.tool === 'highlighter'
-      ? Math.max(28, baseSize * 3 + 12)
-      : Math.max(28, baseSize * 4.5 + 16);
-  };
-
   const candidateIndices = querySpatialIndicesForRect(
     pageData,
     { minX: batchMinX, maxX: batchMaxX, minY: batchMinY, maxY: batchMaxY },
@@ -282,46 +274,40 @@ function performEraserBatch(pageData, points) {
     for (let k = 0; k < candidateIndices.length; k++) {
       const sIdx = candidateIndices[k];
       const stroke = pageData.strokes[sIdx];
-      if (!stroke) continue;
-      if (!stroke.points?.length) continue;
-      if (!strokeBBoxOverlaps(stroke)) continue;
+      if (!stroke || !strokeBBoxOverlaps(stroke)) continue;
 
+      // Probe packed coordinates directly, including temporary Float64 points.
+      const source = stroke._deferredPoints;
       let hit = false;
-      if (stroke.points.length === 1) {
+      if (source) {
+        const buf = source.packed;
+        const stride = pointStride(source);
+        if (source.count === 1) hit = isPointErased(buf[0], buf[1], points, radiusSq);
+        for (let j = stride; j < buf.length && !hit; j += stride) {
+          hit = segmentHitsEraser(buf[j-stride], buf[j-stride+1], buf[j], buf[j+1]);
+        }
+      } else if (stroke.points.length === 1) {
         hit = isPointErased(stroke.points[0].x, stroke.points[0].y, points, radiusSq);
       } else {
-        for (let i = 0; i < stroke.points.length - 1; i++) {
-          const a = stroke.points[i];
-          const b = stroke.points[i + 1];
-          if (segmentHitsEraser(a.x, a.y, b.x, b.y)) {
-            hit = true;
-            break;
-          }
+        for (let i = 1; i < stroke.points.length && !hit; i++) {
+          const a = stroke.points[i-1], b = stroke.points[i];
+          hit = segmentHitsEraser(a.x, a.y, b.x, b.y);
         }
       }
       if (hit) {
         replacements.set(sIdx, []);
-        const raw = getRawStrokeBBox(stroke);
-        if (raw) {
-          const pad = _strokePad(stroke);
-          dirtyRect = mergeDirtyBBox(
-            dirtyRect,
-            raw.minX - pad,
-            raw.maxX + pad,
-            raw.minY - pad,
-            raw.maxY + pad
-          );
-        }
+        dirtyRect = includeErasedStroke(dirtyRect, stroke);
       }
     }
   } else {
     const subStep = Math.max(3, radius * 0.35);
     for (const sIdx of candidateIndices) {
       const stroke = pageData.strokes[sIdx];
-      const pts = stroke?.points;
-      if (!pts?.length || !strokeBBoxOverlaps(stroke)) continue;
+      if (!stroke || !strokeBBoxOverlaps(stroke)) continue;
+      const pts = stroke.points;
+      if (!pts?.length) continue;
 
-      const sPad = _strokePad(stroke);
+      const sPad = erasePadding(stroke);
 
       if (pts.length === 1) {
         if (isPointErased(pts[0].x, pts[0].y, points, radiusSq)) {
@@ -425,29 +411,7 @@ function performEraserBatch(pageData, points) {
     }
   }
 
-  if (replacements.size) {
-    _eraserGestureModified = true;
-    applyStrokeReplacements(pageData, replacements);
-    if (diag) {
-      renderStart = performance.now();
-      diag.eraseRedraw = { transientInkDraws: 0, pencilDraws: 0, pencilRedrawMs: 0 };
-    }
-    try {
-      viewportCompositor.invalidateAndRender(pageData, dirtyRect || null, {
-        allowSyncTransient: true,
-        allowDuringDrawing: true,
-        invalidateOverview: true,
-        scheduleWorkerRefetch: false,
-        preserveWorkerEpoch: true
-      });
-    } finally {
-      if (diag) {
-        diag.eraseBatch(start, renderStart, candidateIndices.length, replacements.size, points.length, diag.eraseRedraw);
-        diag.eraseRedraw = null;
-      }
-    }
-    if (pageData.pageId) markPageDirty(pageData.pageId);
-  } else {
-    diag?.eraseBatch(start, null, candidateIndices.length, 0, points.length);
-  }
+  if (replacements.size) _eraserGestureModified = true;
+  const stats = applyEraseEdit(pageData, replacements, dirtyRect, diag);
+  diag?.eraseBatch(start, stats?.started ?? null, candidateIndices.length, replacements.size, points.length, stats);
 }

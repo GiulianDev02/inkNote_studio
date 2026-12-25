@@ -56,7 +56,7 @@ export class InkPerformance {
     this.cacheMiB = this.peakCacheMiB = null;
     this.context = {};
     this.memory = { samples: [], surfaces: {}, window: {
-      expanded: 0, compacted: 0, warmMs: 0, releaseMs: 0
+      expanded: 0, compacted: 0, warmMs: 0, releaseMs: 0, skippedPendingOrUnsaved: 0, skippedMismatch: 0
     } };
     this.timeline = new DiagnosticTimeline();
     this.resetPending();
@@ -136,6 +136,15 @@ export class InkPerformance {
     data[offset + 9] = renderFrom - filteredFrom;
     data[offset + 10] = end - renderFrom;
     data[offset + 11] = end - this.eventTime;
+    const recovery = this.timeline.recovery;
+    if (recovery && recovery.strokeId === this.strokeId && !recovery.firstDraw) {
+      recovery.firstDraw = true;
+      this.timeline.event('resumeFirstMove', end, {
+        strokeId: this.strokeId, source: recovery.source,
+        elapsedMs: round(end - recovery.start), inputMs: round(received - this.eventTime),
+        softwareMs: round(end - this.eventTime)
+      });
+    }
   }
 
   summary(limit = this.updates.capacity) {

@@ -1,5 +1,11 @@
 # InkNote Studio — Changelog
 
+## v0.8.71 — 2026-12-25
+
+- Quando scarabocchi per cancellare, l’anteprima evidenzia i tratti senza ridisegnare il foglio. Al rilascio si aggiorna solo la zona interessata quando possibile.
+- Sulle pagine dense l’app può liberare memoria anche se continui a scrivere allo stesso livello di zoom.
+- La diagnostica distingue lo scarabocchio dalla gomma e misura la ripresa della scrittura.
+
 ## v0.8.70 — 2026-12-25
 
 - I nuovi tratti occupano meno spazio. I quaderni esistenti si aprono come prima. In Libreria puoi selezionare un quaderno e scegliere **Ottimizza** per creare una copia più leggera.

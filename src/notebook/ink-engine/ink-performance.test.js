@@ -174,3 +174,28 @@ describe('diagnostic timeline', () => {
     assert.equal(events.at(-1).atMs, 1099);
   });
 });
+
+it('separates scribble preview, release and first live update after a deletion', () => {
+  const clock = new InkPerformance();
+  const log = clock.timeline;
+  const start = performance.now();
+  log.scribblePreview(start, start, start, 8, true, 80, 1, 1);
+  log.scribbleEnd(start, start, 8, 100, 1, {
+    started: 120, ended: 129, pass: 'partial', redrawPixels: 2000, inkMs: 3.75
+  });
+  log.beginStroke({ strokeId: 9 });
+  const now = log.recovery.start;
+  for (let i = 1; i <= 2; i++) {
+    clock.queue(now + i, now + i + 1, now + i + 2, 9, i, false);
+    clock.finish(now + 4, now + 5, now + 6, now + 7, 1, true);
+  }
+  const events = log.snapshot().events;
+  assert.deepEqual(events.map(x => x.type), ['scribbleRecognized','scribbleEnd','resumeInk','resumeFirstMove']);
+  assert.equal(events[1].redrawMs, 9);
+  assert.equal(events[1].redrawPixels, 2000);
+  assert.equal(events[3].source, 'scribble');
+  assert.equal(events[3].softwareMs, 6);
+  log.scribbleEnd(start, start, 9, 40, 0, null);
+  log.beginStroke({ strokeId: 10 });
+  assert.equal(log.recovery, null);
+});

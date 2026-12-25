@@ -143,3 +143,20 @@ test('a budgeted pass resumes, then yields to edits and ignores pages closed or 
   t.mock.timers.tick(1000);
   assert.deepEqual(cold(page.strokes), [false, true, true, true]);
 });
+
+test('editing at constant zoom schedules only an idle release after the last edit', t => {
+  const { page } = fixture();
+  const s = page.strokes;
+  void s[2].points;
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
+  const scheduler = createStrokeWindowScheduler({
+    busy: () => false, moving: () => false, current: p => p === page, now: Date.now
+  });
+  scheduler.releaseAfterEdit([{ page, vis: left }], 'balanced');
+  t.mock.timers.tick(500);
+  scheduler.releaseAfterEdit([{ page, vis: left }], 'balanced');
+  t.mock.timers.tick(500);
+  assert.deepEqual(cold(s), [true, true, false, true]);
+  t.mock.timers.tick(500);
+  assert.ok(cold(s).every(Boolean));
+});

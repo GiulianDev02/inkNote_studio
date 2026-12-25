@@ -100,6 +100,12 @@ const HISTORY_DRAWING_DEFER_MS = 320;
 const MAX_CONTINUOUS_DRAW_MS = 8000;
 
 let _pushHistoryTimer = null;
+// Separate a completed gesture from the next edit, even with the same tool.
+let _pendingBoundary = false;
+
+export function hasPendingHistoryBoundary() {
+  return _pendingBoundary;
+}
 let _idlePushId = null;
 let _idlePushIsRic = false;
 let _lastSnapshotTime = 0;
@@ -322,6 +328,10 @@ export function pushHistory(opts = null) {
     _doPushHistory();
     return;
   }
+  if (opts?.isolate) {
+    _pendingBoundary = true;
+    updateUndoRedoUI();
+  }
   if (_pushHistoryTimer) clearTimeout(_pushHistoryTimer);
 
   const now = performance.now();
@@ -380,6 +390,7 @@ function _scheduleIdlePush() {
 }
 
 function _doPushHistory() {
+  _pendingBoundary = false;
   if (historyState.isRestoring) return;
 
   const page = _resolveHistoryPage();
@@ -524,6 +535,7 @@ export function dropPageHistory(pageId) {
   _pageHistories.delete(pageId);
   if (_cachedHeadPageId === pageId) _invalidateCachedHead();
   if (_activeHistoryPageId === pageId) {
+    _pendingBoundary = false;
     if (_pushHistoryTimer) { clearTimeout(_pushHistoryTimer); _pushHistoryTimer = null; }
     _cancelIdlePush();
     _batchStartTime = 0;
@@ -573,6 +585,7 @@ export function syncHistoryToPage() {
 }
 
 export function resetHistory() {
+  _pendingBoundary = false;
   if (_pushHistoryTimer) { clearTimeout(_pushHistoryTimer); _pushHistoryTimer = null; }
   _cancelIdlePush();
   _batchStartTime = 0;
@@ -718,8 +731,8 @@ function _applySnapshot(snap, prevSnap = null) {
 export function updateUndoRedoUI() {
   const undoBtn = document.getElementById('undoBtn');
   const redoBtn = document.getElementById('redoBtn');
-  if (undoBtn) undoBtn.disabled = historyState.index <= 0;
-  if (redoBtn) redoBtn.disabled = historyState.index >= historyState.stack.length - 1;
+  if (undoBtn) undoBtn.disabled = historyState.index <= 0 && !_pendingBoundary;
+  if (redoBtn) redoBtn.disabled = _pendingBoundary || historyState.index >= historyState.stack.length - 1;
 }
 
 export function handleHistoryKeyboard(e, { skipGuard = false } = {}) {

@@ -1,8 +1,17 @@
-# Algoritmo e Pipeline di Scrittura — InkNote Studio (`v0.8.70`)
+# Algoritmo e Pipeline di Scrittura — InkNote Studio (`v0.8.71`)
 
 > **Documentazione tecnica per sviluppatori.** Il documento è pubblico e viene aggiornato su GitHub insieme alle modifiche alla pipeline di scrittura.
 >
 > Descrive l'intero flusso della pipeline di scrittura in ordine **sequenziale** e **parallelo**, indicando per ogni operazione il file sorgente, la funzione richiamata, le condizioni di esecuzione e i relativi flag di controllo A/B (`pipeline-config.js`).
+
+## Cancellazione e memoria nella v0.8.71
+
+- **Anteprima**. Dopo il riconoscimento, `tools/scribble.js` usa il canvas live per il gesto e i bersagli rossi. Gli aggiornamenti aggiungono i nuovi bersagli. Il disegno originale resta sotto l’anteprima. L’annullamento del gesto pulisce il livello temporaneo.
+- **Rilascio**. `scribble-hit-test.js` ricontrolla il gesto completo sugli indici correnti. Per lo scribble e la gomma per tratto bastano le coordinate dei punti anche in formato compatto. La gomma parziale apre i punti dei candidati dopo il controllo dei limiti.
+- **Ridisegno**. `tools/erase-edit.js` applica le sostituzioni in un solo passaggio, aggiorna l’indice spaziale e invalida i riquadri nella zona dei tratti rimossi, con margini per lo spessore. Se il fotogramma precedente non è riutilizzabile o la zona è troppo ampia resta possibile una ricomposizione completa. Il compositor può rinviare un aggiornamento richiesto dal solo worker quando la penna è già tornata sul foglio.
+- **Cronologia**. Se ci sono bersagli, lo scribble chiude le modifiche precedenti e accoda un singolo passo dopo 260 ms. Un nuovo gesto o Annulla anticipano la registrazione se ancora pendente. Uno scribble senza bersagli non crea un passo.
+- **Memoria**. Dopo una modifica locale la finestra dei tratti può rilasciare punti lontani anche a vista ferma dopo 850 ms di quiete. Il riconoscimento delle forme può leggere le coordinate compatte senza espandere i tratti vicini. La diagnostica distingue i tratti espansi fuori vista e i casi senza limiti noti o copia compatta utilizzabile. Restano invariati formato, grana, filtri di scrittura e budget delle cache.
+- **Misure**. Nella timeline, `scribbleRecognized`, `scribblePreview`, `scribbleCancel` e `scribbleEnd` distinguono gli esiti. `historyMs` misura la chiusura delle modifiche precedenti. `pencilRedrawMs` è già incluso in `inkMs`. `resumeInk`, `resumeFirstMove` e `resumeFrame` indicano la sorgente della cancellazione. Gli intervalli fra gesti includono il tempo dell’utente. I tempi software non misurano il ritardo fisico penna-schermo.
 
 ## Fase 2 nella v0.8.70
 

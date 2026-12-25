@@ -2,8 +2,13 @@ import { peekPackedStrokes, peekUnpackedStrokes } from '../../shared/persistence
 
 // Count attached point buffers once. Never open a lazy page or deferred
 // stroke to collect telemetry. JS objects and graphics allocations are separate.
-export function measurePointMemory(page) {
+export function measurePointMemory(page, visible = null) {
   const result = { compactStrokes: 0, expandedStrokes: 0, compactPoints: 0, expandedPoints: 0, pointBufferBytes: 0 };
+  if (visible) {
+    result.expandedOutsideView = 0;
+    result.expandedPending = 0;
+    result.expandedWithoutSnapshot = 0;
+  }
   const seen = new Set();
   function countBuffers(source) {
     if (!source) return;
@@ -24,6 +29,17 @@ export function measurePointMemory(page) {
     } else {
       result.expandedStrokes++;
       result.expandedPoints += stroke.points?.length || 0;
+      if (visible) {
+        const bounds = stroke._bbox;
+        if (!bounds || bounds.len !== stroke.points?.length) {
+          result.unknownBounds = (result.unknownBounds || 0) + 1;
+        } else if (bounds.maxX < visible.minX || bounds.minX > visible.maxX ||
+                   bounds.maxY < visible.minY || bounds.minY > visible.maxY) {
+          result.expandedOutsideView++;
+        }
+        if (stroke._postSmoothPending || stroke._awaitingCommit || stroke._pendingTileFill) result.expandedPending++;
+        if (!stroke._packedCache) result.expandedWithoutSnapshot++;
+      }
     }
     if (compact !== stroke._packedCache) countBuffers(stroke._packedCache);
   }

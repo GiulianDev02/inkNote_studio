@@ -33,7 +33,10 @@ export function updateStrokeWindow(strokes, rect, {
     const s = strokes[i];
     if (!s) continue;
     if (release ? s._deferredPoints : !s._deferredPoints) continue;
-    if (release && (!s._packedCache || s._postSmoothPending || s._awaitingCommit || s._pendingTileFill)) continue;
+    if (release && (!s._packedCache || s._postSmoothPending || s._awaitingCommit || s._pendingTileFill)) {
+      if (stats) stats.skippedPendingOrUnsaved++;
+      continue;
+    }
     // Very long gestures stay demand-driven rather than monopolising a slice.
     if ((release ? s._packedCache.count : s._deferredPoints.count) > 4096) continue;
     const bounds = getRawStrokeBBox(s);
@@ -48,7 +51,10 @@ export function updateStrokeWindow(strokes, rect, {
     }
     if (nearby) continue;
     const source = compactPointSource(s);
-    if (!source) continue;
+    if (!source) {
+      if (stats) stats.skippedMismatch++;
+      continue;
+    }
     evictStrokeRenderCaches(s);
     deferPoints(s, source);
     if (stats) stats.compacted++;
@@ -124,6 +130,17 @@ export function createStrokeWindowScheduler({ busy, moving, current, now = () =>
       }
       release = false;
       if (timer === null) schedule(16);
+    },
+    releaseAfterEdit(entries, perfTier) {
+      // Preserve scheduled prefetch. Never re-expand points just to erase.
+      settledAt = now() + SETTLE_MS;
+      if (timer !== null && !release) return;
+      if (timer !== null) clearTimeout(timer);
+      views = entries.map(({ page, vis }) => ({ page, vis }));
+      index = cursor = 0;
+      release = true;
+      tier = perfTier;
+      schedule(SETTLE_MS);
     },
     forget(page) {
       previous.delete(page);

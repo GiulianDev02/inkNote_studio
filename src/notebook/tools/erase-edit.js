@@ -1,0 +1,45 @@
+import { applyStrokeReplacements } from '../ink-engine/spatial-index.js';
+import { getStrokeBaseSize } from '../render/canvas-helpers.js';
+import { getRawStrokeBBox, mergeDirtyBBox } from '../render/stroke-geometry.js';
+import { viewportCompositor } from '../editor/viewport-compositor.js';
+import { markPageDirty } from '../../shared/persistence/session.js';
+
+export function erasePadding(stroke) {
+  const size = getStrokeBaseSize(stroke);
+  return stroke.tool === 'highlighter'
+    ? Math.max(28, size * 3 + 12)
+    : Math.max(28, size * 4.5 + 16);
+}
+
+export function includeErasedStroke(rect, stroke) {
+  const raw = getRawStrokeBBox(stroke);
+  if (!raw) return rect;
+  const pad = erasePadding(stroke);
+  return mergeDirtyBBox(rect, raw.minX - pad, raw.maxX + pad, raw.minY - pad, raw.maxY + pad);
+}
+
+// Both tools keep the stroke array and spatial index alive. A single tile
+// invalidation covers all replacements. The caller owns the undo boundary.
+export function applyEraseEdit(page, replacements, dirtyRect, timeline) {
+  if (!replacements.size) return null;
+  applyStrokeReplacements(page, replacements);
+  if (page.pageId) markPageDirty(page.pageId);
+  const started = timeline ? performance.now() : 0;
+  const stats = timeline ? {
+    transientInkDraws: 0, pencilDraws: 0, pencilRedrawMs: 0,
+    inkMs: 0, highlighterMs: 0, redrawPixels: 0, pass: 'none'
+  } : null;
+  if (timeline) timeline.eraseRedraw = stats;
+  try {
+    viewportCompositor.invalidateAndRender(page, dirtyRect, {
+      allowSyncTransient: true,
+      allowDuringDrawing: true,
+      invalidateOverview: true,
+      scheduleWorkerRefetch: false,
+      preserveWorkerEpoch: true
+    });
+  } finally {
+    if (timeline) timeline.eraseRedraw = null;
+  }
+  return stats && { ...stats, started, ended: performance.now() };
+}

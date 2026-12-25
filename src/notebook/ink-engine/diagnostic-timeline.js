@@ -2,6 +2,18 @@
 const round = value => Math.round(value * 1000) / 1000;
 const LIMIT = 128;
 
+function redrawDetails(redraw) {
+  return {
+    pass: redraw?.pass ?? 'none',
+    redrawPixels: redraw?.redrawPixels ?? 0,
+    transientInkDraws: redraw?.transientInkDraws ?? 0,
+    inkMs: round(redraw?.inkMs ?? 0),
+    highlighterMs: round(redraw?.highlighterMs ?? 0),
+    pencilDraws: redraw?.pencilDraws ?? 0,
+    pencilRedrawMs: round(redraw?.pencilRedrawMs ?? 0)
+  };
+}
+
 export class DiagnosticTimeline {
   constructor() {
     this.settings = [];
@@ -19,6 +31,7 @@ export class DiagnosticTimeline {
     this.eraser = null;
     this.activeStroke = null;
     this.eraseRedraw = null;
+    this.eraseSource = null;
   }
 
   configure(reason, values) {
@@ -50,15 +63,35 @@ export class DiagnosticTimeline {
     this.eraserBatches++;
     this.event('eraseBatch', start, {
       candidates, changed, points, mode: this.eraser?.mode, settingsId: this.current?.id,
-      transientInkDraws: redraw?.transientInkDraws ?? 0,
-      pencilDraws: redraw?.pencilDraws ?? 0,
-      pencilRedrawMs: round(redraw?.pencilRedrawMs ?? 0),
+      ...redrawDetails(redraw),
       editMs: round((renderStart ?? end) - start),
       redrawMs: renderStart === null ? 0 : round(end - renderStart)
     });
   }
 
+  scribblePreview(start, hitStart, drawStart, strokeId, first, points, added, targets) {
+    this.event(first ? 'scribbleRecognized' : 'scribblePreview', start, {
+      strokeId, settingsId: this.current?.id, points, added, targets,
+      recognitionMs: first ? round(hitStart - start) : 0,
+      hitTestMs: round(drawStart - hitStart), previewMs: round(performance.now() - drawStart)
+    });
+  }
+
+  scribbleEnd(start, hitsDone, strokeId, points, changed, redraw, historyMs = 0) {
+    const now = performance.now();
+    this.event('scribbleEnd', start, {
+      strokeId, settingsId: this.current?.id, points, changed, ...redrawDetails(redraw),
+      hitTestMs: round(hitsDone - start), historyMs: round(historyMs),
+      redrawMs: redraw ? round(redraw.ended - redraw.started) : 0,
+      durationMs: round(now - start)
+    });
+    this.recovery = null;
+    this.lastErase = changed ? now : null;
+    this.eraseSource = 'scribble';
+  }
+
   endErase(modified) {
+    this.eraseSource = 'eraser';
     const now = performance.now();
     this.event('eraseEnd', now, { modified });
     this.lastErase = modified ? now : null;
@@ -75,14 +108,14 @@ export class DiagnosticTimeline {
     const now = Math.max(this.lastErase, pointerDownAt ?? performance.now());
     stroke.afterEraseMs = round(now - this.lastErase);
     this.lastErase = null;
-    this.recovery = { start: now, until: now + 500, last: now };
-    this.event('resumeInk', now, { strokeId: stroke.strokeId, afterEraseMs: stroke.afterEraseMs });
+    this.recovery = { start: now, until: now + 500, last: now, strokeId: stroke.strokeId, source: this.eraseSource };
+    this.event('resumeInk', now, { source: this.eraseSource, strokeId: stroke.strokeId, afterEraseMs: stroke.afterEraseMs });
   }
 
   recoveryFrame(now) {
     const recovery = this.recovery;
     if (!recovery || now <= recovery.last) return;
-    this.event('resumeFrame', now, { elapsedMs: round(now - recovery.start), gapMs: round(now - recovery.last) });
+    this.event('resumeFrame', now, { strokeId: recovery.strokeId, source: recovery.source, elapsedMs: round(now - recovery.start), gapMs: round(now - recovery.last) });
     recovery.last = now;
     if (now >= recovery.until) this.recovery = null;
   }

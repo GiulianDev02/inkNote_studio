@@ -293,6 +293,8 @@ export function renderTilesTransientOntoContext(
   }
   ctx.clip();
 
+  const stats = activeInkTiming()?.timeline.eraseRedraw;
+  const hlStart = stats ? performance.now() : 0;
   if (visibleHl.length > 0) {
     if (hlStrokes.length === 1) {
       renderFullStroke(ctx, hlStrokes[0], inkDark, null, effectiveRenderOpts);
@@ -364,8 +366,11 @@ export function renderTilesTransientOntoContext(
     }
   }
 
-  const stats = activeInkTiming()?.timeline.eraseRedraw;
-  if (stats) stats.transientInkDraws += inkStrokes.length;
+  const inkStart = stats ? performance.now() : 0;
+  if (stats) {
+    stats.highlighterMs += inkStart - hlStart;
+    stats.transientInkDraws += inkStrokes.length;
+  }
   for (let i = 0; i < inkStrokes.length; i++) {
     const stroke = inkStrokes[i];
     const isTarget = Boolean(targetSet && targetSet.has(stroke));
@@ -383,6 +388,7 @@ export function renderTilesTransientOntoContext(
     }
   }
 
+  if (stats) stats.inkMs += performance.now() - inkStart;
   ctx.restore();
 }
 
@@ -405,11 +411,7 @@ function _renderPageStrokesWithTileCache(
   const selectedList = (!isExport && state.selectedStrokes && state.selectedStrokes.length > 0)
     ? state.selectedStrokes
     : null;
-  const targetList = (!isExport && state.scribbleMode && state.scribbleTargets && state.scribbleTargets.length > 0)
-    ? state.scribbleTargets
-    : null;
   const selectedSet = selectedList ? new Set(selectedList) : null;
-  const targetSet = targetList ? new Set(targetList) : null;
 
   const family = state.platform?.family || 'desktop';
   const tierCfg = getTierPipelineConfig({
@@ -428,8 +430,7 @@ function _renderPageStrokesWithTileCache(
   for (let i = 0; i < tiles.length; i++) {
     const tile = tiles[i];
     const hasOverlayTouch =
-      tileIntersectsOverlaySet(tile, selectedList) ||
-      tileIntersectsOverlaySet(tile, targetList);
+      tileIntersectsOverlaySet(tile, selectedList);
 
     if (useCache && !hasOverlayTouch) {
       let entry = getCachedTile(pageData, tile.tx, tile.ty, tileTargetDpr, inkDark, {
@@ -461,7 +462,6 @@ function _renderPageStrokesWithTileCache(
 
   renderTilesTransientOntoContext(ctx, pageData, uncachedTiles, drawDpr, inkDark, {
     selectedSet,
-    targetSet,
     renderContext,
     renderOpts
   });

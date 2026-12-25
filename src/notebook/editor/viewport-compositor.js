@@ -52,7 +52,6 @@ import {
 } from '../render/tiles/page-overview-cache.js';
 import {
   blitCachedTileOntoContext,
-  SCRIBBLE_TARGET_COLOR,
   buildStrokeRenderOptsFromContext
 } from '../render/tiles/tile-renderer.js';
 import { renderFullStroke } from '../render/stroke-renderer.js';
@@ -357,6 +356,9 @@ class ViewportCompositor {
     if (typeof requestAnimationFrame !== 'function') {
       return this.renderVisiblePages(opts);
     }
+    // A worker can finish while idle, then lose the race to pointerdown
+    // before rAF. Never postpone an explicit viewport or edit request.
+    this._workerOnly = this._raf === null ? !!opts.workerOnly : this._workerOnly && !!opts.workerOnly;
     if (opts.syncUncached) {
       this._pendingSyncUncached = true;
     }
@@ -405,6 +407,10 @@ class ViewportCompositor {
       this._pendingDirtyPage = null;
       this._pendingDirtyRect = null;
       this._pendingDirtyForceFull = false;
+      if (this._workerOnly && (state.isDrawing || state.currentStroke)) {
+        this._scheduleWorkerPaint();
+        return;
+      }
       this.renderVisiblePages({
         syncUncached,
         skipWorkerSchedule,
@@ -425,7 +431,7 @@ class ViewportCompositor {
   _scheduleWorkerPaint() {
     if (this._workerPaintTimer !== null) return;
     if (!state.isDrawing && !state.currentStroke) {
-      this.scheduleRender();
+      this.scheduleRender({ workerOnly: true });
       return;
     }
     this._workerPaintTimer = setTimeout(() => {
@@ -985,11 +991,7 @@ class ViewportCompositor {
     const selectedList = (state.selectedStrokes && state.selectedStrokes.length > 0)
       ? state.selectedStrokes
       : null;
-    const targetList = (state.scribbleMode && state.scribbleTargets && state.scribbleTargets.length > 0)
-      ? state.scribbleTargets
-      : null;
     const selectedSet = selectedList ? new Set(selectedList) : null;
-    const targetSet = targetList ? new Set(targetList) : null;
     const selectedTextSet = (Array.isArray(state.selectedTextBoxes) && state.selectedTextBoxes.length > 0)
       ? new Set(state.selectedTextBoxes)
       : null;
@@ -1002,15 +1004,19 @@ class ViewportCompositor {
       inkDark,
       bgPatternKey: `${state.bgPattern || ''}|${state.paperColor || ''}|${state.patternColor || ''}|${state.showMargins !== false}`,
       visibleKey: visKeyParts.join(';'),
-      hasActiveOverlay: Boolean(selectedList || targetList || selectedTextSet),
+      hasActiveOverlay: Boolean(selectedList || selectedTextSet),
       isMoving
     };
 
     if (this._lastComposedFrame?.visibleKey !== nextFrame.visibleKey ||
         this._lastComposedFrame?.isMoving !== isMoving || sizeChanged) {
       this._strokeWindow.update(visEntries, perfTier);
+    } else if (dirtyRect && allowDuringDrawing) {
+      // A transient erase pass can wake neighbours after the last pan.
+      this._strokeWindow.releaseAfterEdit(visEntries, perfTier);
     }
 
+    const edit = activeInkTiming()?.timeline.eraseRedraw;
     const resolvedDirtyPage = dirtyPage || (dirtyRect ? pageData : null);
     if (
       resolvedDirtyPage &&
@@ -1049,12 +1055,14 @@ class ViewportCompositor {
             allowDuringDrawing,
             isMoving,
             selectedList,
-            targetList,
             selectedSet,
-            targetSet,
             selectedTextSet
           });
           if (partialResult) {
+            if (edit) {
+              edit.pass = 'partial';
+              edit.redrawPixels = dirtyBox.pw * dirtyBox.ph;
+            }
             if (partialResult.hadSkippedBlankTiles || partialResult.hadBlurryFallback) {
               this._needsProgressiveBatchRedraw = true;
             }
@@ -1070,6 +1078,10 @@ class ViewportCompositor {
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.clearRect(0, 0, pxW, pxH);
     ctx.restore();
+    if (edit) {
+      edit.pass = 'full';
+      edit.redrawPixels = pxW * pxH;
+    }
 
     let hadSkippedBlankTiles = false;
     let hadBlurryFallback = false;
@@ -1133,7 +1145,7 @@ class ViewportCompositor {
       if (strokes.length > 0) {
         const overviewEntry = getCachedPageOverview(page, inkDark, { allowStale: true });
 
-        if (isOverviewZoom && !selectedList && !targetList) {
+        if (isOverviewZoom && !selectedList) {
           if (overviewEntry) {
             if (!overviewEntry.isStale) {
               this._clearPendingTileFillStrokes(page);
@@ -1179,7 +1191,6 @@ class ViewportCompositor {
               if (!renderContext) renderContext = buildTileRenderContext();
               renderTilesTransientOntoContext(ctx, page, transientTiles, tileTargetDpr, inkDark, {
                 selectedSet: excludedSetForTransient,
-                targetSet,
                 renderContext
               });
             }
@@ -1206,8 +1217,7 @@ class ViewportCompositor {
           for (let t = 0; t < tiles.length; t++) {
             const tile = tiles[t];
             const hasOverlayTouch =
-              tileIntersectsOverlaySet(tile, selectedList) ||
-              tileIntersectsOverlaySet(tile, targetList);
+              tileIntersectsOverlaySet(tile, selectedList);
 
             if (hasOverlayTouch) {
               transientTiles.push(tile);
@@ -1269,7 +1279,6 @@ class ViewportCompositor {
             const useFastTransient = Boolean(isMoving || state.isDrawing || allowDuringDrawing);
             renderTilesTransientOntoContext(ctx, page, transientTiles, tileTargetDpr, inkDark, {
               selectedSet: excludedSetForTransient,
-              targetSet,
               renderContext,
               renderOpts: useFastTransient ? { fastTransient: true } : undefined
             });
@@ -1360,7 +1369,6 @@ class ViewportCompositor {
           })) {
             continue;
           }
-          const isTarget = Boolean(targetSet && targetSet.has(ps));
           const shouldClipToUncached = Boolean(
             ps._pendingTileFill &&
             !isOverviewZoom &&
@@ -1381,7 +1389,7 @@ class ViewportCompositor {
             ctx,
             ps,
             inkDark,
-            isTarget ? SCRIBBLE_TARGET_COLOR : null,
+            null,
             pendingBaseOpts
           );
           if (shouldClipToUncached) {
@@ -1454,9 +1462,7 @@ class ViewportCompositor {
       allowDuringDrawing = false,
       isMoving,
       selectedList = null,
-      targetList = null,
       selectedSet = null,
-      targetSet = null,
       selectedTextSet = null
     }
   ) {
@@ -1534,7 +1540,7 @@ class ViewportCompositor {
     if (strokes.length > 0) {
       const overviewEntry = getCachedPageOverview(page, inkDark, { allowStale: true });
 
-      if (isOverviewZoom && !selectedList && !targetList) {
+      if (isOverviewZoom && !selectedList) {
         if (overviewEntry) {
           if (!overviewEntry.isStale) {
             this._clearPendingTileFillStrokes(page);
@@ -1580,7 +1586,6 @@ class ViewportCompositor {
             renderTilesTransientOntoContext(ctx, page, transientTiles, tileTargetDpr, inkDark, {
               visibleClip: subRect,
               selectedSet: excludedSetForTransient,
-              targetSet,
               renderContext
             });
           }
@@ -1604,8 +1609,7 @@ class ViewportCompositor {
         for (let t = 0; t < tiles.length; t++) {
           const tile = tiles[t];
           const hasOverlayTouch =
-            tileIntersectsOverlaySet(tile, selectedList) ||
-            tileIntersectsOverlaySet(tile, targetList);
+            tileIntersectsOverlaySet(tile, selectedList);
           if (hasOverlayTouch) {
             transientTiles.push(tile);
             pendingFillClipTiles.push(tile);
@@ -1663,7 +1667,6 @@ class ViewportCompositor {
           renderTilesTransientOntoContext(ctx, page, transientTiles, tileTargetDpr, inkDark, {
             visibleClip: subRect,
             selectedSet: excludedSetForTransient,
-            targetSet,
             renderContext
           });
         }
@@ -1714,7 +1717,6 @@ class ViewportCompositor {
         })) {
           continue;
         }
-        const isTarget = Boolean(targetSet && targetSet.has(ps));
         const shouldClipToUncached = Boolean(
           ps._pendingTileFill &&
           !isOverviewZoom &&
@@ -1731,7 +1733,7 @@ class ViewportCompositor {
           }
           ctx.clip();
         }
-        renderFullStroke(ctx, ps, inkDark, isTarget ? SCRIBBLE_TARGET_COLOR : null, pendingBaseOpts);
+        renderFullStroke(ctx, ps, inkDark, null, pendingBaseOpts);
         if (shouldClipToUncached) {
           ctx.restore();
         }
