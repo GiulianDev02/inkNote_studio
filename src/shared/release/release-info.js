@@ -3,7 +3,7 @@
 
 export const RELEASE_INFO = Object.freeze({
   "version": "0.8.78",
-  "builtAt": "2026-12-25T22:30:12.827Z",
+  "builtAt": "2026-12-25T22:41:43.719Z",
   "date": "2026-12-25",
   "currentNotes": [
     "Migliorata la fluidità della scrittura dopo l’uso della gomma o dello scarabocchio su pagine fitte, evitando ricostruzioni ripetute dell’anteprima panoramica e reset della cache durante le pause brevi.",

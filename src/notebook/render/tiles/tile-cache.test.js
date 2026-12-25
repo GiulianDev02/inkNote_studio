@@ -24,6 +24,8 @@ import {
   setProtectedTilePageKey,
   getTileRevisionTokens,
   invalidatePageTiles,
+  flushDeferredWorkerEpochGC,
+  WORKER_DIRTY_OPS_GC_THRESHOLD,
   invalidateTilesForStroke,
   getCachedTile,
   buildLod0EntryFromSource,
@@ -740,19 +742,21 @@ describe('tile-cache & tile-renderer', () => {
     assert.ok(getCachedTile(pageData, 0, 0, 1.0, false, { allowFallbackDpr: false }), 'patched fallback lod1 tile must stay warm in cache');
   });
 
-  it('preserves workerEpoch on surgical invalidations with preserveWorkerEpoch and lazily bumps at 64 ops', () => {
+  it('preserves workerEpoch on surgical invalidations with preserveWorkerEpoch and defers GC until gesture end at threshold', () => {
     const pageData = { pageId: 'eraser-epoch-page', strokes: [makeStroke(10, 10, 40, 40)] };
     const meta = ensurePageTileMeta(pageData);
     const startEpoch = meta.workerEpoch;
 
-    for (let i = 0; i < 63; i++) {
+    for (let i = 0; i < WORKER_DIRTY_OPS_GC_THRESHOLD; i++) {
       invalidatePageTiles(pageData, { minX: 0, minY: 0, maxX: 40, maxY: 40 }, { preserveWorkerEpoch: true });
       assert.equal(meta.workerEpoch, startEpoch);
     }
+    assert.equal(meta.workerDirtyOps, WORKER_DIRTY_OPS_GC_THRESHOLD);
 
-    invalidatePageTiles(pageData, { minX: 0, minY: 0, maxX: 40, maxY: 40 }, { preserveWorkerEpoch: true });
+    assert.equal(flushDeferredWorkerEpochGC(pageData), true);
     assert.equal(meta.workerEpoch, startEpoch + 1);
     assert.equal(meta.workerDirtyOps, 0);
+    assert.equal(flushDeferredWorkerEpochGC(pageData), false);
   });
 
   it('evicts mismatched inkDark tile immediately and trims cache to active page on background cleanup', () => {
