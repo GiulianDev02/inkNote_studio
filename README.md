@@ -10,6 +10,26 @@
 
 ## Strumenti di scrittura
 
+### Come cambia il segno con la pressione
+
+In **Calibrazione** regoli la risposta dello stilo. Lo strumento scelto decide come usare la pressione. Prova a tracciare la stessa linea premendo sempre di più, a velocità e inclinazione costanti.
+
+```mermaid
+flowchart TD
+    A["Pressione rilevata dallo stilo"] --> B["Calibrazione del dispositivo"]
+    B --> C["Pressione normalizzata<br/>da 0 a 100%"]
+    C --> D["Penna"]
+    C --> E["Stilografica"]
+    C --> F["Matita"]
+    C --> G["Evidenziatore"]
+    D --> H["Spessore quasi<br/>uniforme"]
+    E --> I["Da un filo sottile<br/>a un tratto pieno"]
+    F --> J["Grafite più fitta<br/>e più scura"]
+    G --> K["Larghezza<br/>costante"]
+
+    style C fill:#2563a6,stroke:#1d4e89,color:#fff
+```
+
 | Strumento | Pressione e inclinazione | Resa sul foglio |
 | --- | --- | --- |
 | **Penna** | Una pressione leggera produce un segno sottile. Nella scrittura normale lo spessore si stabilizza rapidamente. L’inclinazione non lo allarga. | Inchiostro uniforme, adatto agli appunti. L’opacità iniziale è del 100%. |
@@ -19,31 +39,65 @@
 
 Nel **menu dello strumento** regoli spessore, colore, opacità e stabilizzazione. La **Gomma** elimina un tratto intero oppure solo la parte attraversata. Il **Lazo** seleziona insieme tratti e caselle di testo.
 
-### Salvataggio dei tratti nella v0.8.70
-
-La scrittura mantiene le impostazioni e la resa della v0.8.69. Nei nuovi tratti, le informazioni costanti vengono memorizzate una volta sola. Penna omette l’inclinazione, mentre Matita e Stilografica la conservano. Il formato compatto riduce lo spazio locale dei punti. Il vantaggio sulla memoria dell’intera app dipende dal quaderno e dalle cache grafiche.
-
-Puoi continuare a scrivere sui vecchi quaderni. Per ridurre anche lo spazio occupato dai tratti precedenti usa **Libreria → Seleziona → un quaderno → Ottimizza → Crea copia ottimizzata**. L’originale resta disponibile. Serve spazio per entrambe le versioni, che da quel momento sono indipendenti. L’aggiornamento dell’archivio locale richiede InkNote 0.8.70 o successivo anche se non crei copie. Prima di tornare a una versione precedente esporta un backup dall’app aggiornata.
-
-### Pagine dense e zoom nella v0.8.69
-
-Quando ingrandisci la pagina, l’editor prepara i punti dei tratti visibili e una zona vicina nella direzione dello scorrimento. Conserva per un po’ anche i tratti appena usciti dallo schermo, così puoi tornare sulla stessa riga. I quaderni esistenti si aprono senza conversione.
-
-I nuovi tratti di **Penna** non registrano l’inclinazione nel quaderno. La Matita e la Stilografica continuano a usarla. Il formato del file è invariato.
-
-### Scrittura essenziale nella v0.8.68
-
-La deduplica elimina i campioni molto vicini. Per seguire direttamente la punta, imposta la stabilizzazione a zero e disattiva il cordino nello strumento. La curva usa i punti già ricevuti. L’arrotondamento finale rimane facoltativo.
-
-Per un confronto, apri **Avanzate → Mostra opzioni sviluppatore → Confronto con la scrittura precedente**, attiva i filtri precedenti e salva. A parità di penna e zoom, prova tratti rapidi, diagonali lente e piccoli occhielli. L’opzione **Ottimizza tratti precedenti** resta separata e riguarda la visualizzazione e il PDF dei tratti storici.
-
 ### Regolare lo stilo
 
 - **Input** raccoglie zoom, gesti, scrittura con il dito e protezione dal palmo.
 - **Calibrazione** permette di provare la sensibilità, la curva di pressione e l’adattamento automatico nel riquadro di prova. Premi **Salva** per applicare le modifiche ai nuovi tratti.
 - **Avanzate** mostra l’ordine dei filtri e i controlli pertinenti al dispositivo. La modalità sviluppatore mostra anche quelli non disponibili o non ancora rilevati.
 
-Durante la scrittura la priorità è mantenere la punta reattiva. L’interpolazione, per esempio la B-spline, disegna la curva tra i punti già disponibili. Se abiliti l’arrotondamento dello strumento o un filtro finale in **Avanzate**, l’app può valutare l’intero percorso al rilascio e modificarne visibilmente la forma. Per confrontare il tratto dal vivo con quello salvato, prova prima senza queste rifiniture.
+## Dalla punta allo schermo
+
+Mentre scrivi, InkNote disegna la parte nuova del tratto con i punti già disponibili. Quando sollevi la punta (`pointerup`), può valutare l’intero percorso. Lo schema segue la scrittura a mano libera, escludendo il riconoscimento di forme e i gesti di cancellazione.
+
+```mermaid
+flowchart TD
+    A["Campioni dello stilo"] --> B["Doppio buffer"]
+    B --> C["Deduplica e stabilizzazione<br/>se attiva"]
+    C --> D["Tratto in corso"]
+    D -->|Durante il movimento| E["Curva e spessori<br/>calcolati per segmenti"]
+    E --> F["Canvas live"]
+    D -->|Al rilascio · pointerup| H{"Filtri finali<br/>da applicare?"}
+    H -->|No| I["Consolidamento diretto"]
+    H -->|Sì, tratto breve| K["Rifinitura immediata"]
+    H -->|Sì, tratto complesso| L["Rifinitura nel worker<br/>se disponibile"]
+    I --> M["Tratto definitivo"]
+    K --> M
+    L --> M
+    M --> O["Cache geometrica"]
+    E -.->|Spessori compatibili| O
+    M --> N[("Quaderno<br/>punti e stile")]
+    O --> P["Cache dei riquadri · tile"]
+    P --> Q["Pagina sullo schermo"]
+
+    style D fill:#2563a6,stroke:#1d4e89,color:#fff
+    style M fill:#238636,stroke:#196c2e,color:#fff
+    style O fill:#925c12,stroke:#76490d,color:#fff
+```
+
+**Perché il tratto può cambiare al rilascio?** La B-spline interpola i punti via via che arrivano. L’arrotondamento dello strumento e i filtri post-scrittura in **Avanzate** possono invece modificare anche la parte già disegnata. Per confrontare il tratto live con quello definitivo, prova prima con le rifiniture disattivate.
+
+**Che cosa viene riutilizzato?** Se i punti e lo stile sono compatibili, InkNote può riprendere gli spessori calcolati durante la scrittura. La cache geometrica conserva i calcoli utili al disegno. La cache dei riquadri (*tile*) conserva le porzioni di pagina già disegnate. Entrambe si possono ricostruire dai dati del quaderno.
+
+### Pagine dense e zoom
+
+Quando ingrandisci la pagina, l’editor prepara i punti dei tratti visibili e una zona vicina nella direzione dello scorrimento. Conserva per un po’ anche i tratti appena usciti dallo schermo, così puoi tornare sulla stessa riga.
+
+### Salvataggio e compatibilità
+
+Dalla v0.8.70 i nuovi tratti memorizzano una sola volta le informazioni costanti. La Penna omette l’inclinazione, mentre la Matita e la Stilografica la conservano. Il formato compatto riduce lo spazio locale dei punti. Il vantaggio sulla memoria dell’intera app dipende dal quaderno e dalle cache grafiche.
+
+Puoi continuare a scrivere sui vecchi quaderni senza convertirli. Due opzioni hanno nomi simili e scopi diversi.
+
+- **Libreria → Seleziona → un quaderno → Ottimizza → Crea copia ottimizzata** riduce lo spazio occupato dai tratti precedenti nella copia. La copia è indipendente dall’originale e richiede spazio aggiuntivo.
+- **Ottimizza tratti precedenti** modifica la resa dei tratti storici sullo schermo e nel PDF.
+
+> **Compatibilità.** L’archivio locale aggiornato richiede InkNote 0.8.70 o successivo anche se non crei copie. Prima di tornare a una versione precedente esporta un backup dall’app aggiornata.
+
+### Confrontare le impostazioni di scrittura
+
+La deduplica elimina i campioni molto vicini. Per seguire direttamente la punta, imposta la stabilizzazione a zero e disattiva il cordino nello strumento.
+
+Per un confronto, apri **Avanzate → Mostra opzioni sviluppatore → Confronto con la scrittura precedente**, attiva i filtri precedenti e salva. A parità di penna e zoom, prova tratti rapidi, diagonali lente e piccoli occhielli.
 
 La v0.8.21 resta il riferimento storico per i confronti. Per i dettagli della versione attuale consulta [Algoritmo di scrittura](ALGORITMO_SCRITTURA.md) e [Cronologia delle modifiche](log.md).
 

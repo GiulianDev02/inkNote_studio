@@ -5,6 +5,7 @@
 - I nuovi tratti occupano meno spazio. I quaderni esistenti si aprono come prima. In Libreria puoi selezionare un quaderno e scegliere **Ottimizza** per creare una copia più leggera.
 - Le anteprime mancanti vengono richieste di nuovo e il foglio si ridisegna quando il dispositivo ripristina la grafica.
 - La diagnostica registra anche l’uso della memoria per i tratti e le anteprime.
+- Due schemi nel README mostrano come gli strumenti rispondono alla pressione e come il tratto arriva sullo schermo.
 
 ## v0.8.69 — 2026-12-25
 
