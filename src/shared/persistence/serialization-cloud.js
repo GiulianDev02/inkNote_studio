@@ -109,6 +109,7 @@ export function compressPage(strokesPacked, textBoxes = []) {
   const payload = (strokesPacked || []).filter(Boolean).map(raw => {
     const item = prepareCloudStrokePayload(raw);
     transfer.push(item.packedBuffer);
+    if (item.twist instanceof Float32Array) transfer.push(item.twist.buffer);
     return item;
   });
   return _call('compressPage', {

@@ -120,6 +120,7 @@ import {
 } from '../ink-engine/input-diagnostics.js';
 import { resolveSubEventContactState } from './raw-pointer-helpers.js';
 import { copyRawAnchorPoint } from './filters/preprocess.js';
+import { pencilSeed } from '../../shared/core/stylus-data.js';
 import { createLiveFilter } from './filters/live-filter.js';
 import { consumeHoverPreContactTrail, clearHoverBuffer } from '../ink-engine/hover-buffer.js';
 import {
@@ -361,6 +362,7 @@ export function beginInkStroke(point, pageData = null, rawEvent = null, pointerD
   const screenPoints = coordSpace === 'screen' ? [initialScreenPt] : null;
   const startStabilizerAlgorithm = normalizeStabilizerAlgorithm(state.stabilizerAlgorithm);
   const liveFilter = createLiveFilter({
+    essential: !startPipelineCfg.useLegacyLiveFilters,
     initialPoint: initialScreenPt || point,
     platform: startProfile,
     caps: startCaps,
@@ -398,6 +400,9 @@ export function beginInkStroke(point, pageData = null, rawEvent = null, pointerD
     captureScale,
     ...(widthScale !== undefined ? { widthScale } : {}),
     inkParams: createStrokeInkParams(state.activeTool, startInkParams),
+    ...(state.activeTool === 'pencil'
+      ? { grainSeed: pencilSeed(initialPt.x, initialPt.y, state.strokeWidth) }
+      : {}),
     startTime: now,
     _lastMoveTime: now,
     _holdAnchorX: initialScreenPt ? initialScreenPt.x : point.x,

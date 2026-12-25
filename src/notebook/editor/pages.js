@@ -59,7 +59,7 @@ import { hidePenCursor } from '../tools/pen-cursor.js';
 import { unpackStrokes } from '../../shared/persistence/serialization.js';
 import { attachLazyStrokes } from '../../shared/persistence/lazy-strokes.js';
 import { evictPageRenderCaches } from './page-memory.js';
-import { getInkPipelineConfig, getChangedRenderPipelineKeys } from '../tools/filters/pipeline-config.js';
+import { getInkPipelineConfig, getChangedRenderPipelineKeys, resolveActivePipeline } from '../tools/filters/pipeline-config.js';
 
 let _resolutionRefreshTimer = null;
 let _resolutionRefreshRaf = null;
@@ -996,15 +996,15 @@ function restorePageFromSnapshot(snap) {
 
 on('history:restore', restorePageFromSnapshot);
 
-on('settings:changed', ({ changed, settings, before } = {}) => {
+on('settings:changed', ({ changed, before } = {}) => {
   if (!Array.isArray(changed) || changed.length === 0) return;
   if (state.pages.length === 0) return;
 
-  const pipeChanged = changed.includes('inkPipeline');
+  const pipeChanged = changed.includes('inkPipeline') || changed.includes('showDeveloperOptions');
   const changedRenderPipeKeys = pipeChanged
-    ? getChangedRenderPipelineKeys(before?.inkPipeline, settings?.inkPipeline || getInkPipelineConfig())
+    ? getChangedRenderPipelineKeys(resolveActivePipeline(before?.inkPipeline, before?.showDeveloperOptions), getInkPipelineConfig())
     : [];
-  const activePipe = settings?.inkPipeline || getInkPipelineConfig();
+  const activePipe = getInkPipelineConfig();
   const diagStrengthChanged =
     changed.includes('diagonalWobbleStrength') &&
     activePipe.enableDiagonalWobbleFilter === true;

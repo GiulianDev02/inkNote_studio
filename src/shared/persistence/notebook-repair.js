@@ -277,6 +277,7 @@ export function repairStrokeRecord(stroke) {
     if (meta.widthScale !== undefined && meta.widthScale !== 1) out.widthScale = meta.widthScale;
     if (stroke.isShape) out.isShape = true;
     if (stroke.postBaked) out.postBaked = true;
+    if (stroke.tool === 'pencil' && Number.isInteger(stroke.grainSeed)) out.grainSeed = stroke.grainSeed >>> 0;
     if (stroke.cumulativeOverlap) out.cumulativeOverlap = true;
     if (meta.inkParams) out.inkParams = meta.inkParams;
     if (stroke.twist instanceof Float32Array && stroke.twist.length >= rawCount) {

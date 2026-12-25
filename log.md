@@ -1,5 +1,11 @@
 # InkNote Studio — Changelog
 
+## v0.8.68 — 2026-12-25
+
+- La scrittura segue la punta con meno correzioni automatiche. Puoi confrontare i filtri precedenti nelle opzioni sviluppatore.
+- Le curve già in corso si raccordano meglio quando lo stilo ha inviato altri punti.
+- Backup e sincronizzazione conservano la rotazione dello stilo quando disponibile e la trama usata dalla Matita.
+
 ## v0.8.67 — 2026-12-24
 
 - Input raccoglie gesti e zoom. In Calibrazione puoi provare la pressione prima di salvare. Avanzate mostra i filtri per fase e dispositivo.

@@ -398,8 +398,8 @@
           <summary>Come nasce il tratto</summary>
           <ol class="ink-order">
             <li><b>Acquisizione</b> Lo stilo invia posizione, pressione e inclinazione. La pressione si regola in Calibrazione.</li>
-            <li><b>Pulizia</b> La deduplica seleziona i punti. Il centroide può unire quelli vicini nello stesso gruppo.</li>
-            <li><b>Stabilizzazione</b> L’anti-jitter precede Massa-molla o One Euro. Seguono le correzioni geometriche. Pressione e inclinazione si filtrano a parte.</li>
+            <li><b>Pulizia</b> La deduplica scarta i campioni quasi coincidenti.</li>
+            <li><b>Stabilizzazione</b> A zero, senza cordino, la punta segue i punti accettati. Puoi regolare lo stabilizzatore nel singolo strumento.</li>
             <li><b>Disegno</b> La curva collega i punti e lo spessore definisce il profilo. La B-spline ammorbidisce il profilo senza riscrivere le coordinate.</li>
             <li><b>Rilascio</b> Se attivo, l’arrotondamento modifica il percorso salvato. La compattazione riduce i punti ridondanti.</li>
           </ol>
@@ -439,52 +439,20 @@
               <input type="checkbox" id="settingPipeDedup" checked class="mt-0.5 shrink-0">
               <span>
                 <span class="block font-medium text-[var(--ink-text-primary)]">Deduplica campioni ravvicinati</span>
-                <span class="block text-[10px] text-[var(--ink-text-muted)]">Scarta punti quasi coincidenti. Per fare la media dei punti vicini, vedi «Centroide» in fondo a questa scheda.</span>
+                <span class="block text-[10px] text-[var(--ink-text-muted)]">Elimina i campioni troppo vicini senza fare la media delle posizioni.</span>
               </span>
             </label>
           </div>
         </details>
 
         <details class="settings-card ink-group ink-fix ink-fold">
-          <summary><span>03</span>Stabilizzazione e correzioni</summary>
+          <summary><span>03</span>Inclinazione dello stilo</summary>
           <div class="space-y-3">
             <label class="flex items-start gap-2.5 cursor-pointer">
               <input type="checkbox" id="settingPipeTiltSmooth" checked class="mt-0.5 shrink-0">
               <span>
                 <span class="block font-medium text-[var(--ink-text-primary)]">Smorzamento inclinazione stilo</span>
                 <span class="block text-[10px] text-[var(--ink-text-muted)]">Smorza i cambi di inclinazione per Matita e Stilografica. Non sposta il percorso.</span>
-              </span>
-            </label>
-            <div data-pen-feature="diagonal" class="space-y-1.5">
-              <label class="flex items-start gap-2.5 cursor-pointer">
-                <input type="checkbox" id="settingPipeDiagonalWobble" class="mt-0.5 shrink-0">
-                <span>
-                  <span class="block font-medium text-[var(--ink-text-primary)]">Correzione diagonali (Surface / MPP)</span>
-                  <span class="block text-[10px] text-[var(--ink-text-muted)]">Dopo la stabilizzazione, attenua le onde sulle diagonali lente e rifinisce al rilascio. Spegni se il tremolio aumenta.</span>
-                </span>
-              </label>
-              <div id="diagonalWobbleStrengthRow" class="pl-6">
-                <label for="diagonalWobbleStrengthSlider" class="flex items-center justify-between text-[11px] font-medium text-[var(--ink-text-primary)] mb-0.5">
-                  <span>Intensità correzione diagonali</span>
-                  <span id="diagonalWobbleStrengthValue" class="settings-value">65</span>
-                </label>
-                <input type="range" id="diagonalWobbleStrengthSlider" min="0" max="100" value="65"
-                       class="w-full cursor-pointer" style="touch-action: pan-y;">
-                <p class="text-[10px] text-[var(--ink-text-muted)]">0 = spento · 100 = correzione massima</p>
-              </div>
-            </div>
-            <label data-pen-feature="fast" class="flex items-start gap-2.5 cursor-pointer">
-              <input type="checkbox" id="settingPipeFoldbackGuard" checked class="mt-0.5 shrink-0">
-              <span>
-                <span class="block font-medium text-[var(--ink-text-primary)]">Guardia anti-ripiegamento live (alta frequenza)</span>
-                <span class="block text-[10px] text-[var(--ink-text-muted)]">Sui dispositivi ad alta frequenza scarta i piccoli ritorni prima di accettare il punto.</span>
-              </span>
-            </label>
-            <label data-pen-feature="landing" class="flex items-start gap-2.5 cursor-pointer">
-              <input type="checkbox" id="settingPipeLandingFix" checked class="mt-0.5 shrink-0">
-              <span>
-                <span class="block font-medium text-[var(--ink-text-primary)]">Correzione atterraggio punta</span>
-                <span class="block text-[10px] text-[var(--ink-text-muted)]">Su iOS e Android riallinea l’inizio quando i primi tre punti formano un uncino.</span>
               </span>
             </label>
           </div>
@@ -662,10 +630,15 @@
           </div>
         </details>
 
-        <details class="settings-card ink-group ink-review ink-fold">
-          <summary><span>In valutazione</span>Filtri da confrontare</summary>
+        <details class="settings-card ink-group ink-fold hidden" data-dev-option>
+          <summary><span>Test</span>Confronto con la scrittura precedente</summary>
           <div class="space-y-3">
-            <p class="ink-note">Provali uno alla volta sulla stessa parola. Il colore tenue indica che sono in valutazione, anche quando sono attivi.</p>
+            <label class="flex items-start gap-2.5 cursor-pointer">
+              <input type="checkbox" id="settingLegacyLive" class="mt-0.5 shrink-0">
+              <span>Usa i filtri precedenti sui nuovi tratti</span>
+            </label>
+            <p class="ink-note">Di norma la punta segue subito i campioni validi. Attiva il confronto per provare le correzioni qui sotto. Disattivando le opzioni sviluppatore torni alla scrittura essenziale.</p>
+            <fieldset id="legacyLiveControls" class="space-y-3" disabled hidden>
             <div class="space-y-2">
               <p class="ink-step"><b>02</b> Con la deduplica</p>
               <label class="flex items-start gap-2.5 cursor-pointer">
@@ -695,6 +668,38 @@
                 <p class="text-[10px] text-[var(--ink-text-muted)]">0 = spento · 50 = equilibrato (1.0 px) · 100 = deciso (1.8 px)</p>
               </div>
             </div>
+            <div data-pen-feature="diagonal" class="space-y-1.5">
+              <label class="flex items-start gap-2.5 cursor-pointer">
+                <input type="checkbox" id="settingPipeDiagonalWobble" class="mt-0.5 shrink-0">
+                <span>
+                  <span class="block font-medium text-[var(--ink-text-primary)]">Correzione diagonali (Surface / MPP)</span>
+                  <span class="block text-[10px] text-[var(--ink-text-muted)]">Dopo la stabilizzazione, attenua le onde sulle diagonali lente e rifinisce al rilascio. Spegni se il tremolio aumenta.</span>
+                </span>
+              </label>
+              <div id="diagonalWobbleStrengthRow" class="pl-6">
+                <label for="diagonalWobbleStrengthSlider" class="flex items-center justify-between text-[11px] font-medium text-[var(--ink-text-primary)] mb-0.5">
+                  <span>Intensità correzione diagonali</span>
+                  <span id="diagonalWobbleStrengthValue" class="settings-value">65</span>
+                </label>
+                <input type="range" id="diagonalWobbleStrengthSlider" min="0" max="100" value="65"
+                       class="w-full cursor-pointer" style="touch-action: pan-y;">
+                <p class="text-[10px] text-[var(--ink-text-muted)]">0 = spento · 100 = correzione massima</p>
+              </div>
+            </div>
+            <label data-pen-feature="fast" class="flex items-start gap-2.5 cursor-pointer">
+              <input type="checkbox" id="settingPipeFoldbackGuard" checked class="mt-0.5 shrink-0">
+              <span>
+                <span class="block font-medium text-[var(--ink-text-primary)]">Guardia anti-ripiegamento live (alta frequenza)</span>
+                <span class="block text-[10px] text-[var(--ink-text-muted)]">Sui dispositivi ad alta frequenza scarta i piccoli ritorni prima di accettare il punto.</span>
+              </span>
+            </label>
+            <label data-pen-feature="landing" class="flex items-start gap-2.5 cursor-pointer">
+              <input type="checkbox" id="settingPipeLandingFix" checked class="mt-0.5 shrink-0">
+              <span>
+                <span class="block font-medium text-[var(--ink-text-primary)]">Correzione atterraggio punta</span>
+                <span class="block text-[10px] text-[var(--ink-text-muted)]">Su iOS e Android riallinea l’inizio quando i primi tre punti formano un uncino.</span>
+              </span>
+            </label>
             <p data-pen-feature="fast" class="ink-step"><b>03</b> Dopo lo stabilizzatore</p>
             <label data-pen-feature="fast" class="flex items-start gap-2.5 cursor-pointer">
               <input type="checkbox" id="settingPipeExtendedFoldback" class="mt-0.5 shrink-0">
@@ -711,6 +716,7 @@
                 <span class="block text-[10px] text-[var(--ink-text-muted)]">Ridisegna gli ultimi punti della Stilografica. Può uniformare lo spessore, ma richiede più lavoro mentre scrivi.</span>
               </span>
             </label>
+            </fieldset>
           </div>
         </details>
 

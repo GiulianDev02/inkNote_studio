@@ -16,8 +16,8 @@ import {
 import { state } from '../../../shared/core/state.js';
 
 describe('tools/filters/pipeline-config: flags & normalization', () => {
-  it('enables core pipeline stages and low-latency prediction by default', () => {
-    assert.equal(INK_PIPELINE_KEYS.length, 21);
+  it('keeps legacy corrections opt-in and prediction off', () => {
+    assert.equal(INK_PIPELINE_KEYS.length, 22);
     assert.equal(INK_PIPELINE_KEYS.includes('enableBaseMicroJitterFilter'), true);
     assert.equal(INK_PIPELINE_KEYS.includes('enableLiveFoldbackGuard'), true);
     assert.equal(INK_PIPELINE_KEYS.includes('enableExtendedFoldbackGuard'), true);
@@ -40,6 +40,7 @@ describe('tools/filters/pipeline-config: flags & normalization', () => {
     );
     for (const key of INK_PIPELINE_KEYS) {
       if (
+        key === 'useLegacyLiveFilters' ||
         key === 'disableVisualFilters' ||
         key === 'enableExtendedFoldbackGuard' ||
         key === 'enableDiagonalWobbleFilter' ||

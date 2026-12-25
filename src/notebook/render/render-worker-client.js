@@ -137,6 +137,7 @@ function _prepareWorkerStrokeDelta(page, batchStrokes) {
       rec.curveTension === s.curveTension &&
       rec.captureScale === s.captureScale &&
       rec.widthScale === s.widthScale &&
+      rec.grainSeed === s.grainSeed &&
       rec.postBaked === Boolean(s.postBaked) &&
       rec.cumulativeOverlap === Boolean(s.cumulativeOverlap) &&
       rec.isShape === Boolean(s.isShape) &&
@@ -173,6 +174,7 @@ function _prepareWorkerStrokeDelta(page, batchStrokes) {
           curveTension: s?.curveTension,
           captureScale: s?.captureScale,
           widthScale: s?.widthScale,
+          grainSeed: s?.grainSeed,
           postBaked: Boolean(s?.postBaked),
           cumulativeOverlap: Boolean(s?.cumulativeOverlap),
           isShape: Boolean(s?.isShape),

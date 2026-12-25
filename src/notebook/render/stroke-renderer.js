@@ -1679,6 +1679,16 @@ export function drawIncrementalBatch(ctx, stroke, fromIdx, dpr = 1, offsetX = 0,
     _batchCurveOptsScratch.disableVisualFilters = baseCurveOpts.disableVisualFilters;
     _batchCurveOptsScratch.disableZeroSparseCurve = Boolean(baseCurveOpts.disableZeroSparseCurve);
     _batchCurveOptsScratch.rollingTailRedraw = Boolean(opts?.rollingTailRedraw);
+    let tip = null;
+    if (sliceEnd < n && opts?.liveSegment && !opts.rollingTailRedraw) {
+      tip = stroke._liveCurveTip;
+      if (!tip) {
+        tip = { x: 0, y: 0, end: 0 };
+        setNonEnumerable(stroke, '_liveCurveTip', tip);
+      }
+      tip.end = sliceEnd;
+    }
+    _batchCurveOptsScratch.tipOut = tip;
     if (useQuadCircleFill && !disableVisualFilters) {
       fillQuadCircleBatchRibbon(ctx, displayPts, firstSegEnd, sliceEnd, batchWidths, minRenderWidth, _batchCurveOptsScratch);
     } else {

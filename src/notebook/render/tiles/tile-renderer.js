@@ -208,6 +208,7 @@ export function serializeStrokeForRenderWorker(stroke) {
       ? { widthScale: stroke.widthScale }
       : {}),
     ...(stroke.postBaked ? { postBaked: true } : {}),
+    ...(Number.isInteger(stroke.grainSeed) ? { grainSeed: stroke.grainSeed } : {}),
     ...(stroke.cumulativeOverlap ? { cumulativeOverlap: true } : {}),
     isShape: !!stroke.isShape,
     inkParams: stroke.inkParams ? { ...stroke.inkParams } : null,
@@ -361,6 +362,7 @@ export function encodeTileBatchStrokes(strokes, { fullPrecision = false } = {}) 
         ? { widthScale: stroke.widthScale }
         : {}),
       ...(stroke.postBaked ? { postBaked: true } : {}),
+      ...(Number.isInteger(stroke.grainSeed) ? { grainSeed: stroke.grainSeed } : {}),
       ...(stroke.cumulativeOverlap ? { cumulativeOverlap: true } : {}),
       isShape: !!stroke.isShape,
       inkParams: stroke.inkParams ? { ...stroke.inkParams } : null,
@@ -421,6 +423,7 @@ export function decodeTileBatchStrokes({ strokeMetas = [], packedPoints = null }
       captureScale: m.captureScale || 1.0,
       ...(m.widthScale != null ? { widthScale: m.widthScale } : {}),
       ...(m.postBaked ? { postBaked: true } : {}),
+      ...(Number.isInteger(m.grainSeed) ? { grainSeed: m.grainSeed } : {}),
       ...(m.cumulativeOverlap ? { cumulativeOverlap: true } : {}),
       isShape: !!m.isShape,
       inkParams: m.inkParams || null,

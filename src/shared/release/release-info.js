@@ -2,17 +2,26 @@
 // NON modificare manualmente: viene rigenerato ad ogni `npm run build`.
 
 export const RELEASE_INFO = Object.freeze({
-  "version": "0.8.67",
-  "builtAt": "2026-12-24T18:00:47.710Z",
-  "date": "2026-12-24",
+  "version": "0.8.68",
+  "builtAt": "2026-12-25T00:38:39.826Z",
+  "date": "2026-12-25",
   "currentNotes": [
-    "Input raccoglie gesti e zoom. In Calibrazione puoi provare la pressione prima di salvare. Avanzate mostra i filtri per fase e dispositivo.",
-    "L’app riutilizza parte del disegno al rilascio della penna e ridisegna solo la grafite e le evidenziazioni vicine alla zona da aggiornare quando usi la gomma.",
-    "La diagnostica misura il tempo dedicato alla Matita durante la cancellazione. L’esportazione conferma il salvataggio sul desktop o indica dove controllare il download nel browser."
+    "La scrittura segue la punta con meno correzioni automatiche. Puoi confrontare i filtri precedenti nelle opzioni sviluppatore.",
+    "Le curve già in corso si raccordano meglio quando lo stilo ha inviato altri punti.",
+    "Backup e sincronizzazione conservano la rotazione dello stilo quando disponibile e la trama usata dalla Matita."
   ],
-  "notesSourceVersion": "0.8.67",
+  "notesSourceVersion": "0.8.68",
   "hasExactChangelog": true,
   "releases": [
+    {
+      "version": "0.8.68",
+      "date": "2026-12-25",
+      "items": [
+        "La scrittura segue la punta con meno correzioni automatiche. Puoi confrontare i filtri precedenti nelle opzioni sviluppatore.",
+        "Le curve già in corso si raccordano meglio quando lo stilo ha inviato altri punti.",
+        "Backup e sincronizzazione conservano la rotazione dello stilo quando disponibile e la trama usata dalla Matita."
+      ]
+    },
     {
       "version": "0.8.67",
       "date": "2026-12-24",

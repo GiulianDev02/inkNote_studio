@@ -53,6 +53,7 @@ export function createLiveFilter({
   positionModeler = null,
   pressureSmoother = null,
   tiltSmoother = null,
+  essential = false,
   committedPoints = null
 } = {}) {
   const activeCoordSpace = coordSpace === 'screen' ? 'screen' : 'page';
@@ -64,27 +65,27 @@ export function createLiveFilter({
   const defaultBaseJitterStrength = normalizeBaseJitterStrength(baseJitterStrength);
   const defaultDiagonalWobbleStrength = normalizeDiagonalWobbleStrength(diagonalWobbleStrength);
   const hintDt = dtMsHint ?? caps?.pointerMedianDtMs ?? caps?.frameMedianDtMs ?? null;
-  const baseJitter = baseJitterFilter || createBaseJitterFilter(initialPoint, {
+  const baseJitter = essential ? null : baseJitterFilter || createBaseJitterFilter(initialPoint, {
     platform,
     dtMsHint: hintDt,
     physicalDensityRatio,
     strength: defaultBaseJitterStrength
   });
-  const diagWobble = diagonalWobbleFilter || createDiagonalWobbleLiveFilter(initialPoint, {
+  const diagWobble = essential ? null : diagonalWobbleFilter || createDiagonalWobbleLiveFilter(initialPoint, {
     platform,
     physicalDensityRatio,
     strength: defaultDiagonalWobbleStrength
   });
 
   // Istanzia esclusivamente lo stabilizzatore Stage 3a scelto (zero allocazioni/stato incrociato)
-  let stab = stabilizer || (defaultStabilizerAlgorithm === 'one-euro'
+  let stab = stabilizer || (!essential && defaultStabilizerAlgorithm === 'one-euro'
     ? createStrokeStabilizer(initialPoint, {
         platform,
         dtMsHint: hintDt,
         physicalDensityRatio
       })
     : null);
-  let springModeler = positionModeler || (defaultStabilizerAlgorithm === 'spring'
+  let springModeler = positionModeler || (!essential && defaultStabilizerAlgorithm === 'spring'
     ? createPositionModeler(initialPoint, {
         platform,
         dtMsHint: hintDt,
@@ -309,12 +310,6 @@ export function createLiveFilter({
       const filterScale = activeCoordSpace === 'screen' ? 1.0 : effScale;
       const filterDecouple = activeCoordSpace === 'screen' ? true : decoupleZoom;
       const effDensity = overrideDensity !== undefined ? overrideDensity : physicalDensityRatio;
-      const effBaseJitterStrength = overrideBaseJitterStrength !== undefined
-        ? normalizeBaseJitterStrength(overrideBaseJitterStrength)
-        : defaultBaseJitterStrength;
-      const effDiagWobbleStrength = overrideDiagWobbleStrength !== undefined
-        ? normalizeDiagonalWobbleStrength(overrideDiagWobbleStrength)
-        : defaultDiagonalWobbleStrength;
       _lastFlushScale = effScale;
       _lastFlushStab = effStab;
       _lastFlushStabilizerAlgo = effStabAlgo;
@@ -325,25 +320,33 @@ export function createLiveFilter({
       if (cfg.enableBaseMicroJitterFilter !== false && baseJitter) {
         _baseJitterOpts.scale = filterScale;
         _baseJitterOpts.decoupleZoom = filterDecouple;
-        _baseJitterOpts.strength = effBaseJitterStrength;
+        _baseJitterOpts.strength = overrideBaseJitterStrength === undefined
+          ? defaultBaseJitterStrength : normalizeBaseJitterStrength(overrideBaseJitterStrength);
         _baseJitterOpts.physicalDensityRatio = effDensity;
         stage25Point = baseJitter.filterSample(rawPoint, _baseJitterOpts);
       }
 
       let filt;
-      if (useSpring) {
+      // Zero lookahead. Deduplication already ran once on the current batch.
+      if (essential && effStab < 0.005 && !lazyString) {
+        filt = _stage3aScratch;
+        filt.accepted = true;
+        filt.x = rawPoint.x;
+        filt.y = rawPoint.y;
+        filt.dtMs = _resolveDtMs(rawPoint);
+      } else if (useSpring) {
         _springOpts.stabilization = effStab;
         _springOpts.scale = filterScale;
         _springOpts.decoupleZoom = filterDecouple;
         _springOpts.physicalDensityRatio = effDensity;
-        filt = _ensureSpring(stage25Point).filterPoint(stage25Point, _springOpts);
+        filt = _ensureSpring(initialPoint).filterPoint(stage25Point, _springOpts);
       } else {
         _oneEuroOpts.stabilization = effStab;
         _oneEuroOpts.scale = filterScale;
         _oneEuroOpts.decoupleZoom = filterDecouple;
         _oneEuroOpts.lazyString = !!lazyString;
         _oneEuroOpts.physicalDensityRatio = effDensity;
-        filt = _ensureOneEuro(stage25Point).filterPoint(stage25Point, _oneEuroOpts);
+        filt = _ensureOneEuro(initialPoint).filterPoint(stage25Point, _oneEuroOpts);
       }
 
       const dtMs = filt.dtMs || _resolveDtMs(rawPoint);
@@ -376,55 +379,61 @@ export function createLiveFilter({
       _accumAcceptDtMs = 0;
 
       const effPointer = rawPoint.pointerType || pointerType || 'pen';
-      _diagInputScratch.x = filt.x;
-      _diagInputScratch.y = filt.y;
-      _diagInputScratch.pointerType = effPointer;
-      _diagInputScratch.timeStamp = rawPoint.timeStamp || 0;
-      _diagOpts.enabled = cfg.enableDiagonalWobbleFilter === true;
-      _diagOpts.strength = effDiagWobbleStrength;
-      _diagOpts.pointerType = effPointer;
-      _diagOpts.scale = filterScale;
-      _diagOpts.decoupleZoom = filterDecouple;
-      _diagOpts.dtMs = acceptedDtMs;
-      _diagOpts.physicalDensityRatio = effDensity;
-      const diagOut = diagWobble.filterPoint(_diagInputScratch, _diagOpts);
-
-      const outX = diagOut.x;
-      const outY = diagOut.y;
+      let outX = filt.x;
+      let outY = filt.y;
+      if (diagWobble) {
+        _diagInputScratch.x = filt.x;
+        _diagInputScratch.y = filt.y;
+        _diagInputScratch.pointerType = effPointer;
+        _diagInputScratch.timeStamp = rawPoint.timeStamp || 0;
+        _diagOpts.enabled = cfg.enableDiagonalWobbleFilter === true;
+        _diagOpts.strength = overrideDiagWobbleStrength === undefined
+          ? defaultDiagonalWobbleStrength : normalizeDiagonalWobbleStrength(overrideDiagWobbleStrength);
+        _diagOpts.pointerType = effPointer;
+        _diagOpts.scale = filterScale;
+        _diagOpts.decoupleZoom = filterDecouple;
+        _diagOpts.dtMs = acceptedDtMs;
+        _diagOpts.physicalDensityRatio = effDensity;
+        const diagOut = diagWobble.filterPoint(_diagInputScratch, _diagOpts);
+        outX = diagOut.x;
+        outY = diagOut.y;
+      }
 
       const lastCommitted = _getLastCommittedPoint();
-      const prevCommitted = _getPrevCommittedPoint();
-      const isConfirmedStandardDesktop = platform === 'desktop' && caps?.refreshTier === 'standard';
-      const isHighHzDevice = platform === 'ios' || caps?.refreshTier === 'promotion' ||
-        (!isConfirmedStandardDesktop && Number.isFinite(hintDt) && hintDt > 0 && hintDt <= 9.5);
-      const isHighHzSample = isHighHzDevice ||
-        (!isConfirmedStandardDesktop && dtMs > 0 && dtMs <= 9.5 && acceptedDtMs <= 9.5);
-      if (cfg.enableLiveFoldbackGuard !== false && isHighHzSample && lastCommitted && prevCommitted) {
-        const l1x = lastCommitted.x - prevCommitted.x;
-        const l1y = lastCommitted.y - prevCommitted.y;
-        const l2x = outX - lastCommitted.x;
-        const l2y = outY - lastCommitted.y;
-        const l1 = fastHypot(l1x, l1y);
-        const l2 = fastHypot(l2x, l2y);
-        if (effDensity !== _cachedFoldDensity) {
-          _cachedFoldDensity = effDensity;
-          _cachedFoldRelPhys = resolveRelativePhysicalDensity(platform, effDensity);
-        }
-        const relPhys = _cachedFoldRelPhys;
-        const geomDiv = filterDecouple ? filterScale : 1.0;
-        const effUnit = relPhys / geomDiv;
-        const extFold = cfg.enableExtendedFoldbackGuard === true;
-        const maxFoldPx = (extFold ? 4.2 : (platform === 'ios' ? 2.4 : 2.15)) * effUnit;
-        const maxFoldRatio = extFold
-          ? Math.max(l1 * 1.65, 3.2 * effUnit)
-          : Math.max(l1 * 1.35, 1.55 * effUnit);
-        const foldDotThreshold = extFold ? -0.35 : -0.45;
-        if (l1 > 1e-4 && l2 > 1e-4 && l2 <= maxFoldPx && l2 <= maxFoldRatio) {
-          const dot = (l1x * l2x + l1y * l2y) / (l1 * l2);
-          if (dot < foldDotThreshold) {
-            const foldDist = fastHypot(outX - prevCommitted.x, outY - prevCommitted.y);
-            if (foldDist <= Math.max(l1, (extFold ? 3.2 : 1.55) * effUnit)) {
-              return null;
+      if (!essential && cfg.enableLiveFoldbackGuard !== false) {
+        const prevCommitted = _getPrevCommittedPoint();
+        const isConfirmedStandardDesktop = platform === 'desktop' && caps?.refreshTier === 'standard';
+        const isHighHzDevice = platform === 'ios' || caps?.refreshTier === 'promotion' ||
+          (!isConfirmedStandardDesktop && Number.isFinite(hintDt) && hintDt > 0 && hintDt <= 9.5);
+        const isHighHzSample = isHighHzDevice ||
+          (!isConfirmedStandardDesktop && dtMs > 0 && dtMs <= 9.5 && acceptedDtMs <= 9.5);
+        if (isHighHzSample && lastCommitted && prevCommitted) {
+          const l1x = lastCommitted.x - prevCommitted.x;
+          const l1y = lastCommitted.y - prevCommitted.y;
+          const l2x = outX - lastCommitted.x;
+          const l2y = outY - lastCommitted.y;
+          const l1 = fastHypot(l1x, l1y);
+          const l2 = fastHypot(l2x, l2y);
+          if (effDensity !== _cachedFoldDensity) {
+            _cachedFoldDensity = effDensity;
+            _cachedFoldRelPhys = resolveRelativePhysicalDensity(platform, effDensity);
+          }
+          const relPhys = _cachedFoldRelPhys;
+          const geomDiv = filterDecouple ? filterScale : 1.0;
+          const effUnit = relPhys / geomDiv;
+          const extFold = cfg.enableExtendedFoldbackGuard === true;
+          const maxFoldPx = (extFold ? 4.2 : (platform === 'ios' ? 2.4 : 2.15)) * effUnit;
+          const maxFoldRatio = extFold
+            ? Math.max(l1 * 1.65, 3.2 * effUnit)
+            : Math.max(l1 * 1.35, 1.55 * effUnit);
+          const foldDotThreshold = extFold ? -0.35 : -0.45;
+          if (l1 > 1e-4 && l2 > 1e-4 && l2 <= maxFoldPx && l2 <= maxFoldRatio) {
+            const dot = (l1x * l2x + l1y * l2y) / (l1 * l2);
+            if (dot < foldDotThreshold) {
+              const foldDist = fastHypot(outX - prevCommitted.x, outY - prevCommitted.y);
+              if (foldDist <= Math.max(l1, (extFold ? 3.2 : 1.55) * effUnit)) {
+                return null;
+              }
             }
           }
         }

@@ -22,6 +22,7 @@ import {
   prepareSegmentCurve,
   evalSegmentCurveInto
 } from './stroke-geometry.js';
+import { isGrainSeed, pencilSeed } from '../../shared/core/stylus-data.js';
 import { state } from '../../shared/core/state.js';
 import { parseHexRgb } from './canvas-helpers.js';
 import { fastHypot } from '../../shared/core/helpers.js';
@@ -196,9 +197,10 @@ export function releasePencilGrainCaches() {
 }
 
 export function computeStrokeSeed(stroke) {
+  if (isGrainSeed(stroke?.grainSeed)) return stroke.grainSeed;
   const p0 = stroke?.points && stroke.points[0];
   if (!p0) return 0x5F3759DF;
-  return (((p0.x * 100) | 0) ^ ((p0.y * 100) | 0) ^ (((stroke.size || 0) * 97) | 0) ^ 0x5F3759DF) >>> 0;
+  return pencilSeed(p0.x, p0.y, stroke.size);
 }
 
 export function resolvePencilGrainTier(pressure) {

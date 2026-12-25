@@ -133,6 +133,30 @@ function _isMicroRebound(prevX, prevY, prevLen, nextPt, nextLen, dotPrevNext, mi
 }
 
 /**
+ * One pass over the current buffer, with one read-only anchor across flushes.
+ * Keep the first real pressure even if its coordinates match pointerdown.
+ * Do not mutate samples from the input pool or delay the tip by one frame.
+ */
+export function filterEssentialBatch(batch, anchor, minDist, pendingPressure, out) {
+  out.length = 0;
+  let previous = anchor;
+  const threshold = minDist > 0 ? minDist * minDist : 0;
+  for (const pt of batch) {
+    if (!pt) continue;
+    if (pendingPressure && !pt._pressureFallback) {
+      pendingPressure = false;
+    } else if (previous && threshold) {
+      const dx = pt.x - previous.x;
+      const dy = pt.y - previous.y;
+      if (dx * dx + dy * dy < threshold) continue;
+    }
+    out.push(pt);
+    previous = pt;
+  }
+  return out;
+}
+
+/**
  * Applica deduplica, soppressione micro-rimbalzi 240Hz e/o fusione centroide a un batch
  * di punti grezzi del frame rAF rispetto all'ultimo punto grezzo accettato (`lastRawAnchor`)
  * e ritorna l'array filtrato (riutilizzando `out` se fornito).

@@ -127,6 +127,10 @@ export function recordDiagStrokeStart(meta = null) {
     startTs: Number.isFinite(meta?.timeStamp) ? meta.timeStamp : 0,
     endPointCount: 0,
     pipeline: meta?.pipeline ? {
+      useLegacyLiveFilters: Boolean(meta.pipeline.useLegacyLiveFilters),
+      enableCentroidMerge: Boolean(meta.pipeline.enableCentroidMerge),
+      enableLiveFoldbackGuard: Boolean(meta.pipeline.enableLiveFoldbackGuard),
+      enableLandingFix: Boolean(meta.pipeline.enableLandingFix),
       enableDedup: Boolean(meta.pipeline.enableDedup),
       enableBaseMicroJitterFilter: Boolean(meta.pipeline.enableBaseMicroJitterFilter),
       enableDiagonalWobbleFilter: Boolean(meta.pipeline.enableDiagonalWobbleFilter),

@@ -60,7 +60,16 @@ function _discardDraft() {
   _isOpen = false;
 }
 
+function syncLegacyControls() {
+  const controls = document.getElementById('legacyLiveControls');
+  if (!controls) return;
+  const active = document.getElementById('settingLegacyLive')?.checked === true;
+  controls.hidden = !active;
+  controls.disabled = !active;
+}
+
 const PIPE_CHECK_FIELDS = Object.freeze([
+  ['settingLegacyLive', 'useLegacyLiveFilters'],
   ['settingPipeDedup', 'enableDedup'],
   ['settingPipeCentroidMerge', 'enableCentroidMerge'],
   ['settingPipeBaseJitter', 'enableBaseMicroJitterFilter'],
@@ -267,6 +276,7 @@ function _syncModalControlsFromSettings(s) {
     }
   }
 
+  syncLegacyControls();
   _setValue('baseJitterStrengthSlider',  s.baseJitterStrength != null ? s.baseJitterStrength : DEFAULT_SETTINGS.baseJitterStrength);
   _syncBaseJitterStrengthState(pipe.enableBaseMicroJitterFilter !== false);
   _setValue('diagonalWobbleStrengthSlider', s.diagonalWobbleStrength != null ? s.diagonalWobbleStrength : DEFAULT_SETTINGS.diagonalWobbleStrength);
@@ -387,6 +397,7 @@ export function confirmSettings() {
   const devOptsEl = document.getElementById('showDeveloperOptionsCheck');
   const showDeveloperOptions = devOptsEl ? !!devOptsEl.checked : s.showDeveloperOptions === true;
   const inkPipeline  = _readInkPipelineFromModal(s.inkPipeline);
+  if (!showDeveloperOptions) inkPipeline.useLegacyLiveFilters = false;
 
   const baseJitterStrength     = _getIntValue('baseJitterStrengthSlider', s.baseJitterStrength);
   const diagonalWobbleStrength = _getIntValue('diagonalWobbleStrengthSlider', s.diagonalWobbleStrength);
@@ -657,6 +668,7 @@ function _bindAll() {
   PIPE_CHECK_FIELDS.forEach(([elId, key]) => {
     document.getElementById(elId)?.addEventListener('change', (e) => {
       const checked = !!e.target.checked;
+      if (key === 'useLegacyLiveFilters') syncLegacyControls();
       if (key === 'enableDedup' || key === 'enableLiveFoldbackGuard') {
         _syncDependentFilters();
       } else if (key === 'enableBaseMicroJitterFilter') {

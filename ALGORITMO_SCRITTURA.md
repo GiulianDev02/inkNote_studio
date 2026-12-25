@@ -1,8 +1,24 @@
-# Algoritmo e Pipeline di Scrittura — InkNote Studio (`v0.8.67`)
+# Algoritmo e Pipeline di Scrittura — InkNote Studio (`v0.8.68`)
 
 > **Documentazione tecnica per sviluppatori.** Il documento è pubblico e viene aggiornato su GitHub insieme alle modifiche alla pipeline di scrittura.
 >
 > Descrive l'intero flusso della pipeline di scrittura in ordine **sequenziale** e **parallelo**, indicando per ogni operazione il file sorgente, la funzione richiamata, le condizioni di esecuzione e i relativi flag di controllo A/B (`pipeline-config.js`).
+
+## Percorso attivo nella v0.8.68
+
+Questa sezione aggiorna la sequenza storica descritta sotto. Il confronto con i filtri precedenti richiede **sia** la modalità sviluppatore **sia** `useLegacyLiveFilters`. Le vecchie preferenze da sole non riattivano le correzioni. `resolveActivePipeline` seleziona la configurazione effettiva usata per la cattura e il disegno.
+
+1. Il doppio buffer riceve campioni reali, anche con input immediato. `filterEssentialBatch` usa il punto accettato precedente come riferimento di sola lettura. Scarta i duplicati con la soglia adattiva dello schermo e recupera il primo valore reale di pressione. Nessuna media del centroide, inversione, correzione di atterraggio, anti-jitter, guardia anti-ripiegamento o compensazione delle diagonali nel percorso essenziale.
+2. `createLiveFilter` inizializza lo stabilizzatore selezionato solo quando serve. A zero e senza cordino conserva le coordinate e calcola il tempo dagli eventi. Pressione, inclinazione, velocità e stile restano indipendenti. La registrazione indica la configurazione effettiva per tratto.
+3. Il disegno incrementale usa subito i punti disponibili. Se il limite di disegno precede la fine del buffer, entrambi i riempimenti possono usare il punto seguente per la tangente. Il raccordo della B-spline interna conserva il vero estremo interpolato. La predizione opzionale riparte dallo stesso punto. Senza campioni futuri la punta resta provvisoria. Il motore non introduce un frame di attesa. La Matita conserva il ridisegno locale e la fase delle impronte.
+4. Al rilascio restano disponibili i filtri espliciti del singolo strumento e il lavoro asincrono sul tratto completo. `postBaked` evita di ripetere il consolidamento. L’opzione per i vecchi tratti resta distinta.
+
+### Dati e compatibilità
+
+- **Punto**. Il formato locale mantiene sette Float32 e l’eventuale canale di rotazione. Il formato cloud mantiene i nove byte di base per campione prima di gzip. Per la gomma parziale l’interpolazione angolare segue l’arco più breve.
+- **Tratto**. Si decide dai campioni dello stilo, anche quando si cambia dispositivo durante la scrittura di un quaderno. La rotazione assente o sempre nulla non occupa dati opzionali. Una rotazione costante non nulla è un singolo valore nei metadati cloud. La Matita conserva `grainSeed` tra cronologia, tile, salvataggio e sincronizzazione. Per i vecchi tratti il seme deriva dalla posizione iniziale prima della quantizzazione. Le coordinate e la pressione cloud restano quantizzate.
+- **Pagina**. Se la rotazione varia, `twist: true` nei metadati identifica i tratti con campioni. In coda alla pagina, dopo le eventuali caselle di testo, il blocco facoltativo `TWST` contiene lunghezza in byte e Float32 little-endian in ordine di tratto. Il lettore valida la lunghezza. I vecchi lettori ignorano il blocco e possono perderlo risalvando. Nessuna modifica alle pagine prive di rotazione e grafite.
+- **Quaderno**. Restano invariati ordine e proprietà del quaderno. I profili hardware e le cache di rendering rimangono locali. Nessuna migrazione automatica dei vecchi documenti.
 
 > **Nota `v0.8.67` — Rilascio, gomma e calibrazione**
 >

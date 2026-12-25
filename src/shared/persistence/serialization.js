@@ -10,6 +10,7 @@
  */
 
 import { setNonEnumerable, isLegacyBlackColor } from '../core/helpers.js';
+import { isGrainSeed } from '../core/stylus-data.js';
 import { repairStrokeRecord } from './notebook-repair.js';
 
 export const PACKED_STRIDE = 7;
@@ -107,6 +108,7 @@ export function packStroke(s) {
     if (widthScale !== undefined) out.widthScale = widthScale;
     if (s.isShape) out.isShape = true;
     if (s.postBaked) out.postBaked = true;
+    if (s.tool === 'pencil' && isGrainSeed(s.grainSeed)) out.grainSeed = s.grainSeed;
     if (s.cumulativeOverlap) out.cumulativeOverlap = true;
     if (inkParams) out.inkParams = inkParams;
     if (s.twist instanceof Float32Array && s.twist.length > 0) out.twist = s.twist;
@@ -153,6 +155,7 @@ export function packStroke(s) {
       cached.captureScale === captureScale &&
       cached.widthScale === widthScale &&
       Boolean(cached.isShape) === isShape &&
+      cached.grainSeed === s.grainSeed &&
       Boolean(cached.postBaked) === Boolean(s.postBaked) &&
       Boolean(cached.cumulativeOverlap) === Boolean(s.cumulativeOverlap) &&
       _sameInkParams(cached.inkParams, inkParams) &&
@@ -195,6 +198,7 @@ export function packStroke(s) {
   if (widthScale !== undefined) packed.widthScale = widthScale;
   if (isShape) packed.isShape = true;
   if (s.postBaked) packed.postBaked = true;
+  if (s.tool === 'pencil' && isGrainSeed(s.grainSeed)) packed.grainSeed = s.grainSeed;
   if (s.cumulativeOverlap) packed.cumulativeOverlap = true;
   if (inkParams) packed.inkParams = inkParams;
   setNonEnumerable(s, '_packedCache', packed);
@@ -242,6 +246,7 @@ export function unpackStroke(rawStroke) {
     if (widthScale !== undefined) out.widthScale = widthScale;
     if (s.isShape) out.isShape = true;
     if (s.postBaked) out.postBaked = true;
+    if (s.tool === 'pencil' && isGrainSeed(s.grainSeed)) out.grainSeed = s.grainSeed;
     if (s.cumulativeOverlap) out.cumulativeOverlap = true;
     if (inkParams) out.inkParams = inkParams;
     return out;
@@ -284,6 +289,7 @@ export function unpackStroke(rawStroke) {
   if (captureScale !== undefined) out.captureScale = captureScale;
   if (widthScale !== undefined) out.widthScale = widthScale;
   if (s.postBaked) out.postBaked = true;
+  if (s.tool === 'pencil' && isGrainSeed(s.grainSeed)) out.grainSeed = s.grainSeed;
   if (s.cumulativeOverlap) out.cumulativeOverlap = true;
   if (s.isShape) out.isShape = true;
   if (inkParams) out.inkParams = inkParams;
@@ -304,6 +310,7 @@ export function unpackStroke(rawStroke) {
   if (captureScale !== undefined) packedRef.captureScale = captureScale;
   if (widthScale !== undefined) packedRef.widthScale = widthScale;
   if (s.postBaked) packedRef.postBaked = true;
+  if (s.tool === 'pencil' && isGrainSeed(s.grainSeed)) packedRef.grainSeed = s.grainSeed;
   if (s.cumulativeOverlap) packedRef.cumulativeOverlap = true;
   if (s.isShape) packedRef.isShape = true;
   if (inkParams) packedRef.inkParams = inkParams;

@@ -1,3 +1,4 @@
+import { interpolatedTwist } from '../../shared/core/stylus-data.js';
 /**
  * @module features/tools/eraser
  *
@@ -218,6 +219,7 @@ function cloneStrokeSegment(stroke, points) {
       : {}),
     ...(stroke.isShape !== undefined ? { isShape: stroke.isShape } : {}),
     ...(stroke.postBaked ? { postBaked: true } : {}),
+    ...(Number.isInteger(stroke.grainSeed) ? { grainSeed: stroke.grainSeed } : {}),
     ...(stroke.cumulativeOverlap ? { cumulativeOverlap: true } : {}),
     ...(stroke.inkParams ? { inkParams: cloneInkParams(stroke.inkParams) } : {}),
     points
@@ -392,6 +394,9 @@ function performEraserBatch(pageData, points) {
                 tiltX: txA + (txB - txA) * t,
                 tiltY: tyA + (tyB - tyA) * t,
                 speed: spdA + (spdB - spdA) * t,
+                ...((a.twist || b.twist) ? { twist: interpolatedTwist(a.twist, b.twist, t) } : {}),
+                ...(Number.isFinite(a.timeStamp) && Number.isFinite(b.timeStamp)
+                  ? { timeStamp: a.timeStamp + (b.timeStamp - a.timeStamp) * t } : {}),
                 ...(ptType ? { pointerType: ptType } : {})
               };
 

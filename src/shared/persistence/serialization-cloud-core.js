@@ -23,6 +23,7 @@
  *   → gzip di tutto
  */
 
+import { isGrainSeed, normalizedTwist, pencilSeed } from '../core/stylus-data.js';
 import { isLegacyBlackColor } from '../core/helpers.js';
 import { PACKED_STRIDE, packStroke, unpackStroke } from './serialization.js';
 
@@ -63,6 +64,19 @@ export function prepareCloudStrokePayload(raw) {
     packedBuffer: copy.buffer,
     count: safeCount
   };
+  if (s.tool === 'pencil' && safeCount) {
+    out.grainSeed = isGrainSeed(s.grainSeed) ? s.grainSeed : pencilSeed(copy[0], copy[1], s.size);
+  }
+  // Constant rotation is stroke metadata. Only varying rotation needs samples.
+  if (safeCount && s.twist instanceof Float32Array && s.twist.length >= safeCount) {
+    const first = normalizedTwist(s.twist[0]);
+    let variable = false;
+    for (let i = 1; i < safeCount; i++) {
+      if (normalizedTwist(s.twist[i]) !== first) { variable = true; break; }
+    }
+    if (variable) out.twist = s.twist.slice(0, safeCount);
+    else if (first) out.twist = first;
+  }
   if (Number.isFinite(s.smoothing)) {
     out.smoothing = s.smoothing;
   }
@@ -230,6 +244,8 @@ async function gunzip(bytes) {
   return new Uint8Array(await new Response(stream).arrayBuffer());
 }
 
+// Appended *after* the optional text trailer. Earlier readers stop there.
+const TWIST_MAGIC = 0x54535754; // TWST (little endian)
 const TEXTBOX_TRAILER_MAGIC = 0x54585442; // "TXTB"
 const VALID_TEXT_FONTS = new Set(['sans', 'serif', 'mono', 'hand']);
 const VALID_TEXT_ALIGNS = new Set(['left', 'center', 'right']);
@@ -284,6 +300,7 @@ export async function compressPageBundle(strokes, textBoxes = []) {
   const metaBuffers = [];
   const strokeBounds = [];
   let totalMetaLen = 0;
+  let twistBytes = 0;
   for (const s of list) {
     const bounds = _computeStrokeAxisBounds(s);
     strokeBounds.push(bounds);
@@ -325,6 +342,13 @@ export async function compressPageBundle(strokes, textBoxes = []) {
     if (s.inkParams && typeof s.inkParams === 'object') {
       metaObj.inkParams = s.inkParams;
     }
+    if (s.tool === 'pencil' && isGrainSeed(s.grainSeed)) metaObj.grainSeed = s.grainSeed;
+    if (s.twist instanceof Float32Array && s.twist.length === s.count) {
+      metaObj.twist = true;
+      twistBytes += s.count * 4;
+    } else if (Number.isFinite(s.twist) && s.twist !== 0) {
+      metaObj.twist = normalizedTwist(s.twist);
+    }
     if (bounds.rx) metaObj.rx = bounds.rx;
     if (bounds.ry) metaObj.ry = bounds.ry;
     const metaBytes = encoder.encode(JSON.stringify(metaObj));
@@ -338,7 +362,7 @@ export async function compressPageBundle(strokes, textBoxes = []) {
     : null;
   const trailerLen = tbBytes ? (4 + 4 + tbBytes.length) : 0;
 
-  const totalLen = 4 + totalMetaLen + totalPoints * QUANT_STRIDE + trailerLen;
+  const totalLen = 4 + totalMetaLen + totalPoints * QUANT_STRIDE + trailerLen + (twistBytes ? 8 + twistBytes : 0);
   const buffer = new Uint8Array(totalLen);
   const dv = new DataView(buffer.buffer);
 
@@ -361,6 +385,16 @@ export async function compressPageBundle(strokes, textBoxes = []) {
     buffer.set(tbBytes, o); o += tbBytes.length;
   }
 
+  if (twistBytes) {
+    dv.setUint32(o, TWIST_MAGIC, true); o += 4;
+    dv.setUint32(o, twistBytes, true); o += 4;
+    for (const s of list) {
+      if (!(s.twist instanceof Float32Array) || s.twist.length !== s.count) continue;
+      for (let i = 0; i < s.count; i++, o += 4) {
+        dv.setFloat32(o, normalizedTwist(s.twist[i]), true);
+      }
+    }
+  }
   return gzip(buffer);
 }
 
@@ -390,6 +424,7 @@ export async function decompressPageBundle(compressedBuf) {
   const decoder = new TextDecoder();
   const strokes = [];
 
+  const variableTwists = [];
   for (let i = 0; i < strokeCount; i++) {
     const metaLen = dv.getUint16(o, true); o += 2;
     const metaBytes = raw.subarray(o, o + metaLen); o += metaLen;
@@ -441,6 +476,11 @@ export async function decompressPageBundle(compressedBuf) {
     if (meta.inkParams && typeof meta.inkParams === 'object') {
       strokeEntry.inkParams = meta.inkParams;
     }
+    if (meta.tool === 'pencil' && isGrainSeed(meta.grainSeed)) strokeEntry.grainSeed = meta.grainSeed;
+    if (meta.twist === true) variableTwists.push(strokeEntry);
+    else if (Number.isFinite(meta.twist) && meta.twist !== 0) {
+      strokeEntry.twist = new Float32Array(pointCount).fill(normalizedTwist(meta.twist));
+    }
     strokes.push(strokeEntry);
   }
 
@@ -457,10 +497,23 @@ export async function decompressPageBundle(compressedBuf) {
         } catch {
           textBoxes = [];
         }
+        o += tbLen;
       }
     }
   }
 
+  if (variableTwists.length) {
+    const expected = variableTwists.reduce((n, s) => n + 4 * s.count, 0);
+    if (o + 8 + expected > raw.length || dv.getUint32(o, true) !== TWIST_MAGIC ||
+        dv.getUint32(o + 4, true) !== expected) {
+      throw new Error('Dati di rotazione della penna incompleti');
+    }
+    o += 8;
+    for (const s of variableTwists) {
+      s.twist = new Float32Array(s.count);
+      for (let i = 0; i < s.count; i++, o += 4) s.twist[i] = normalizedTwist(dv.getFloat32(o, true));
+    }
+  }
   return { strokes, textBoxes };
 }
 

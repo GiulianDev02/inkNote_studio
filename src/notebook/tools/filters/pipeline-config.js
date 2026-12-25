@@ -9,6 +9,8 @@
 import { state } from '../../../shared/core/state.js';
 
 export const DEFAULT_INK_PIPELINE_CONFIG = Object.freeze({
+  // Solo per confronti espliciti in modalità sviluppatore.
+  useLegacyLiveFilters: false,
   // Stage 2: Pre-processing
   enableDedup: true,
   enableCentroidMerge: true,
@@ -166,6 +168,7 @@ export function getChangedRenderPipelineKeys(beforePipe, nextPipe) {
 export function normalizeInkPipelineConfig(raw) {
   const src = raw && typeof raw === 'object' ? raw : {};
   return {
+    useLegacyLiveFilters: src.useLegacyLiveFilters === true,
     enableDedup: src.enableDedup !== false,
     enableCentroidMerge: src.enableCentroidMerge !== false,
     enableBaseMicroJitterFilter: src.enableBaseMicroJitterFilter !== false,
@@ -190,19 +193,36 @@ export function normalizeInkPipelineConfig(raw) {
   };
 }
 
+// Keep old settings for controlled comparisons. Never implicitly turn them
+// on when opening a notebook or importing preferences from a previous build.
+export function resolveActivePipeline(raw, developer = false) {
+  const active = normalizeInkPipelineConfig(raw);
+  if (!developer || !active.useLegacyLiveFilters) {
+    active.useLegacyLiveFilters = false;
+    active.enableCentroidMerge = false;
+    active.enableBaseMicroJitterFilter = false;
+    active.enableLandingFix = false;
+    active.enableLiveFoldbackGuard = false;
+    active.enableExtendedFoldbackGuard = false;
+    active.enableDiagonalWobbleFilter = false;
+    active.enableLivePenTailRedraw = false;
+  }
+  return active;
+}
+
 let _cachedBaseRef = null;
+let _cachedDeveloper = false;
 let _cachedNormalized = null;
 
 export function getInkPipelineConfig(override = null) {
   const base = state.settings?.inkPipeline || DEFAULT_INK_PIPELINE_CONFIG;
-  if (!override || typeof override !== 'object') {
-    if (base === _cachedBaseRef && _cachedNormalized) {
-      return _cachedNormalized;
-    }
-    const normalized = Object.freeze(normalizeInkPipelineConfig(base));
+  const developer = state.settings?.showDeveloperOptions === true;
+  if (base !== _cachedBaseRef || developer !== _cachedDeveloper || !_cachedNormalized) {
+    _cachedNormalized = Object.freeze(resolveActivePipeline(base, developer));
     _cachedBaseRef = base;
-    _cachedNormalized = normalized;
-    return normalized;
+    _cachedDeveloper = developer;
   }
-  return normalizeInkPipelineConfig({ ...base, ...override });
+  return override && typeof override === 'object'
+    ? resolveActivePipeline({ ...base, ...override }, developer)
+    : _cachedNormalized;
 }

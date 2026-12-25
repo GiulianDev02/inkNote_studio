@@ -946,7 +946,8 @@ function drawPredictionOverlay(pageData, events, rect, bridgePoints, opts) {
   const drawnIdx = (Number.isFinite(stroke._drawnIdx) && stroke._drawnIdx > 0) ? (stroke._drawnIdx | 0) : stroke.points.length;
   const anchorIdx = drawnIdx < stroke.points.length ? Math.max(0, drawnIdx - 1) : (stroke.points.length - 1);
   const uncommittedCount = (stroke.points.length - 1) - anchorIdx;
-  const anchorPt = stroke.points[anchorIdx];
+  const anchorPt = uncommittedCount > 0 && stroke._liveCurveTip?.end === drawnIdx
+    ? stroke._liveCurveTip : stroke.points[anchorIdx];
   const bridgeLen = Array.isArray(bridgePoints) ? bridgePoints.length : 0;
   const predLen = hasNativePredicted ? events.length : 0;
   _ensurePredCapacity(2 + uncommittedCount + bridgeLen + predLen + 3);

@@ -66,6 +66,7 @@ import {
   copyRawAnchorPoint,
   resolvePreprocessDedupThreshold,
   resolvePreprocessReboundThreshold,
+  filterEssentialBatch,
   preprocessInputBatch,
   applyLandingHookFix
 } from './filters/preprocess.js';
@@ -249,6 +250,7 @@ function _ensureStrokeLivePipeline(stroke, rawPoint, preloadedProfile = null, pr
   }
   const caps = preloadedCaps || getPenCapabilities();
   const filter = createLiveFilter({
+    essential: !getInkPipelineConfig().useLegacyLiveFilters,
     initialPoint: firstPt,
     platform: profile,
     caps,
@@ -282,7 +284,7 @@ function _appendCommittedPoint(stroke, committedPt, pageData, profile, pipelineC
     pagePt = screenPointToPage(committedPt, rect, {});
     stroke.points.push(pagePt);
 
-    if (applyLandingHookFix(stroke._screenPoints, profile, effStab, {
+    if (pipelineCfg?.enableLandingFix && applyLandingHookFix(stroke._screenPoints, profile, effStab, {
       enableLandingFix: pipelineCfg ? pipelineCfg.enableLandingFix : true,
       coordSpace: 'screen'
     })) {
@@ -301,7 +303,7 @@ function _appendCommittedPoint(stroke, committedPt, pageData, profile, pipelineC
   } else {
     pagePt = committedPt;
     stroke.points.push(pagePt);
-    if (applyLandingHookFix(stroke.points, profile, effStab, {
+    if (pipelineCfg?.enableLandingFix && applyLandingHookFix(stroke.points, profile, effStab, {
       enableLandingFix: pipelineCfg ? pipelineCfg.enableLandingFix : true,
       scale: viewport.scale,
       decoupleZoom: pipelineCfg ? pipelineCfg.decoupleZoom : true
@@ -597,9 +599,8 @@ function _flushOverlayForActiveStroke(pageData, drawnIdx) {
       });
     }
 
-    // Opzione 1: per pen/marker solidi evitiamo clearRect/rebase continui sul canvas
-    // desynchronized. Ogni segmento scritto ha già il vicino p3 reale (ritardo di 1 solo
-    // vertice nascosto dal ponte in .prediction-canvas).
+    // Append immediately through the newest real sample. A predicted bridge
+    // can cover one provisional endpoint only while prediction is active.
     if (isSolidAppendOnly) {
       if (targetEnd < stroke.points.length && drawnIdx === 0 && targetEnd === 1) {
         stroke._drawnIdx = 1;
@@ -705,7 +706,7 @@ function _processFlushedBatch(pageData, batch) {
     physicalDensityRatio: state.platform?.physicalDensityRatio ?? null,
     coordSpace
   });
-  const reboundDist = resolvePreprocessReboundThreshold(batchProfile, batchCaps, {
+  const reboundDist = !pipelineCfg.useLegacyLiveFilters ? 0 : resolvePreprocessReboundThreshold(batchProfile, batchCaps, {
     scale: viewport.scale,
     decoupleZoom: pipelineCfg.decoupleZoom,
     enableDedup: pipelineCfg.enableDedup,
@@ -713,15 +714,18 @@ function _processFlushedBatch(pageData, batch) {
     coordSpace
   });
 
-  const preprocessed = preprocessInputBatch(batch, {
-    lastRawAnchor: stroke._lastRawAcceptedPt || null,
-    pendingInitialPressure: Boolean(stroke._pendingInitialPressure),
-    minDist,
-    reboundDist,
-    enableDedup: pipelineCfg.enableDedup,
-    enableCentroidMerge: pipelineCfg.enableCentroidMerge,
-    out: _preprocessedBatchScratch
-  });
+  const preprocessed = !pipelineCfg.useLegacyLiveFilters
+    ? filterEssentialBatch(batch, stroke._lastRawAcceptedPt, minDist,
+        stroke._pendingInitialPressure, _preprocessedBatchScratch)
+    : preprocessInputBatch(batch, {
+      lastRawAnchor: stroke._lastRawAcceptedPt || null,
+      pendingInitialPressure: Boolean(stroke._pendingInitialPressure),
+      minDist,
+      reboundDist,
+      enableDedup: pipelineCfg.enableDedup,
+      enableCentroidMerge: pipelineCfg.enableCentroidMerge,
+      out: _preprocessedBatchScratch
+    });
 
   if (isInputDiagRecording()) {
     recordDiagBatchSummary({

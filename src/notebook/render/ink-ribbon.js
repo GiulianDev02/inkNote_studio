@@ -1456,6 +1456,30 @@ export function fillContinuousInkRibbon(targetCtx, renderPts, widths, smoothness
   _fillContinuousOutlineFromBuffers(targetCtx, res);
 }
 
+// A B-spline endpoint inside a buffered stroke is usually not the raw
+// control point. Never draw a spur back to it. The optional bridge must
+// continue from the same endpoint, without holding up input.
+function finishBatchTip(lastP, lastR, disableVisualFilters, spineMinDist, tipOut) {
+  if (tipOut) {
+    tipOut.x = lastP.x;
+    tipOut.y = lastP.y;
+  }
+  if (_spineLen >= 2) {
+    const tailIdx = _spineLen - 1;
+    if (!disableVisualFilters && fastHypot(lastP.x - _spineX[tailIdx], lastP.y - _spineY[tailIdx]) < spineMinDist) {
+      _spineX[tailIdx] = lastP.x;
+      _spineY[tailIdx] = lastP.y;
+      _spineR[tailIdx] = lastR;
+    } else if (_spineX[tailIdx] !== lastP.x || _spineY[tailIdx] !== lastP.y) {
+      if (_spineLen >= _spineCap) _growSpine(_spineLen + 1);
+      _spineX[_spineLen] = lastP.x;
+      _spineY[_spineLen] = lastP.y;
+      _spineR[_spineLen] = lastR;
+      _spineLen++;
+    }
+  }
+}
+
 function _computeBatchRibbonBuffers(pts, firstSegEnd, n, widthSource, minRenderWidth = 0.22, opts = null) {
   if (!pts || firstSegEnd >= n) return null;
   const startIdx = Math.max(firstSegEnd - 1, 0);
@@ -1490,6 +1514,7 @@ function _computeBatchRibbonBuffers(pts, firstSegEnd, n, widthSource, minRenderW
 
   const batchCaps = (opts && opts.caps) || getPenCapabilities();
   const smoothness = (opts && Number.isFinite(opts.smoothness)) ? opts.smoothness : 0;
+  let bufferedTip = null;
   const useSpline = !isLinearMode && !(opts && opts.disableZeroSparseCurve);
 
   // Calcola la tangente entrante effettiva in `pts[startIdx]` coerente con la spina precedente
@@ -1546,7 +1571,7 @@ function _computeBatchRibbonBuffers(pts, firstSegEnd, n, widthSource, minRenderW
       const sp0 = pts[startIdx >= 1 ? startIdx - 1 : 0];
       const sp1 = pts[startIdx];
       const sp2 = pts[startIdx + 1];
-      const sp3 = pts[startIdx + 2 < n ? startIdx + 2 : n - 1];
+      const sp3 = pts[Math.min(startIdx + 2, pts.length - 1)];
       const sLen0 = fastHypot(sp2.x - sp1.x, sp2.y - sp1.y);
       const sOpts0 = (opts && opts.platform ? opts : { ...(opts || {}), platform });
       prepareSegmentCurve(_ribbonSegCurve, sp0, sp1, sp2, sp3, sLen0, smoothness, sOpts0);
@@ -1576,6 +1601,7 @@ function _computeBatchRibbonBuffers(pts, firstSegEnd, n, widthSource, minRenderW
         evalSegmentCurveInto(_ribbonPtB, p1, p2, _ribbonSegCurve, t1);
         _pushSpineNode(_ribbonPtB.x, _ribbonPtB.y, Math.max(minR, wb * 0.5), spineMinDistSq);
       }
+      if (i === n - 1 && n < pts.length && _ribbonSegCurve.isBSpline) bufferedTip = _ribbonPtB;
     }
   } else {
     for (let i = startIdx; i < n; i++) {
@@ -1584,23 +1610,10 @@ function _computeBatchRibbonBuffers(pts, firstSegEnd, n, widthSource, minRenderW
     }
   }
 
-  const lastP = pts[n - 1];
+  const lastP = bufferedTip || pts[n - 1];
   const lastW = isFn ? widthSource(n - 1) : widthSource[n - 1];
   const lastR = Math.max(minR, lastW * 0.5);
-  if (_spineLen >= 2) {
-    const tailIdx = _spineLen - 1;
-    if (!disableVisualFilters && fastHypot(lastP.x - _spineX[tailIdx], lastP.y - _spineY[tailIdx]) < spineMinDist) {
-      _spineX[tailIdx] = lastP.x;
-      _spineY[tailIdx] = lastP.y;
-      _spineR[tailIdx] = lastR;
-    } else if (_spineX[tailIdx] !== lastP.x || _spineY[tailIdx] !== lastP.y) {
-      if (_spineLen >= _spineCap) _growSpine(_spineLen + 1);
-      _spineX[_spineLen] = lastP.x;
-      _spineY[_spineLen] = lastP.y;
-      _spineR[_spineLen] = lastR;
-      _spineLen++;
-    }
-  }
+  finishBatchTip(lastP, lastR, disableVisualFilters, spineMinDist, opts?.tipOut);
 
   const m = _spineLen;
   if (m < 2) {
@@ -1809,6 +1822,7 @@ export function fillQuadCircleBatchRibbon(targetCtx, pts, firstSegEnd, n, widthS
   const spineMinDistSq = spineMinDist * spineMinDist;
   const batchCaps = (opts && opts.caps) || getPenCapabilities();
   const smoothness = (opts && Number.isFinite(opts.smoothness)) ? opts.smoothness : 0;
+  let bufferedTip = null;
   const useSpline = !isLinearMode && !(opts && opts.disableZeroSparseCurve);
 
   if (useSpline) {
@@ -1817,7 +1831,7 @@ export function fillQuadCircleBatchRibbon(targetCtx, pts, firstSegEnd, n, widthS
       const sp0 = pts[startIdx >= 1 ? startIdx - 1 : 0];
       const sp1 = pts[startIdx];
       const sp2 = pts[startIdx + 1];
-      const sp3 = pts[startIdx + 2 < n ? startIdx + 2 : n - 1];
+      const sp3 = pts[Math.min(startIdx + 2, pts.length - 1)];
       const sLen0 = fastHypot(sp2.x - sp1.x, sp2.y - sp1.y);
       const sOpts0 = (opts && opts.platform ? opts : { ...(opts || {}), platform });
       prepareSegmentCurve(_ribbonSegCurve, sp0, sp1, sp2, sp3, sLen0, smoothness, sOpts0);
@@ -1830,7 +1844,9 @@ export function fillQuadCircleBatchRibbon(targetCtx, pts, firstSegEnd, n, widthS
       const p0 = pts[i >= 2 ? i - 2 : 0];
       const p1 = pts[i - 1];
       const p2 = pts[i];
-      const p3 = pts[i + 1 < n ? i + 1 : n - 1];
+      // n limits painting, not the available control points. Use an already
+      // buffered neighbour without drawing it or waiting for the next event.
+      const p3 = pts[Math.min(i + 1, pts.length - 1)];
       const w1 = isFn ? widthSource(i - 1) : widthSource[i - 1];
       const w2 = isFn ? widthSource(i) : widthSource[i];
       const segLen = fastHypot(p2.x - p1.x, p2.y - p1.y);
@@ -1847,6 +1863,7 @@ export function fillQuadCircleBatchRibbon(targetCtx, pts, firstSegEnd, n, widthS
         evalSegmentCurveInto(_ribbonPtB, p1, p2, _ribbonSegCurve, t1);
         _pushSpineNode(_ribbonPtB.x, _ribbonPtB.y, Math.max(minR, wb * 0.5), spineMinDistSq);
       }
+      if (i === n - 1 && n < pts.length && _ribbonSegCurve.isBSpline) bufferedTip = _ribbonPtB;
     }
   } else {
     for (let i = startIdx; i < n; i++) {
@@ -1855,23 +1872,10 @@ export function fillQuadCircleBatchRibbon(targetCtx, pts, firstSegEnd, n, widthS
     }
   }
 
-  const lastP = pts[n - 1];
+  const lastP = bufferedTip || pts[n - 1];
   const lastW = isFn ? widthSource(n - 1) : widthSource[n - 1];
   const lastR = Math.max(minR, lastW * 0.5);
-  if (_spineLen >= 2) {
-    const tailIdx = _spineLen - 1;
-    if (!disableVisualFilters && fastHypot(lastP.x - _spineX[tailIdx], lastP.y - _spineY[tailIdx]) < spineMinDist) {
-      _spineX[tailIdx] = lastP.x;
-      _spineY[tailIdx] = lastP.y;
-      _spineR[tailIdx] = lastR;
-    } else if (_spineX[tailIdx] !== lastP.x || _spineY[tailIdx] !== lastP.y) {
-      if (_spineLen >= _spineCap) _growSpine(_spineLen + 1);
-      _spineX[_spineLen] = lastP.x;
-      _spineY[_spineLen] = lastP.y;
-      _spineR[_spineLen] = lastR;
-      _spineLen++;
-    }
-  }
+  finishBatchTip(lastP, lastR, disableVisualFilters, spineMinDist, opts?.tipOut);
 
   if (_spineLen === 0) return;
   if (_spineLen === 1) {

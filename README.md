@@ -19,6 +19,12 @@
 
 Nel **menu dello strumento** regoli spessore, colore, opacità e stabilizzazione. La **Gomma** elimina un tratto intero oppure solo la parte attraversata. Il **Lazo** seleziona insieme tratti e caselle di testo.
 
+### Scrittura essenziale nella v0.8.68
+
+La deduplica elimina i campioni molto vicini. Per seguire direttamente la punta, imposta la stabilizzazione a zero e disattiva il cordino nello strumento. La curva usa i punti già ricevuti. L’arrotondamento finale rimane facoltativo.
+
+Per un confronto, apri **Avanzate → Mostra opzioni sviluppatore → Confronto con la scrittura precedente**, attiva i filtri precedenti e salva. A parità di penna e zoom, prova tratti rapidi, diagonali lente e piccoli occhielli. L’opzione **Ottimizza tratti precedenti** resta separata e riguarda la visualizzazione e il PDF dei tratti storici.
+
 ### Regolare lo stilo
 
 - **Input** raccoglie zoom, gesti, scrittura con il dito e protezione dal palmo.
