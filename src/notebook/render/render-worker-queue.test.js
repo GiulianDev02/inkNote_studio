@@ -12,7 +12,10 @@ import {
   insertTileJobByPriority,
   requeueTileJobFront,
   drainTileQueueCallbacks,
-  shouldRestartPrewarmQueue
+  shouldRestartPrewarmQueue,
+  takeNextReadyTileJob,
+  getNextTileJobDelayMs,
+  deferLowPriorityOverviewJobs
 } from './render-worker-queue.js';
 
 describe('render/render-worker-queue: priority ordering and race-free active job superseding', () => {
@@ -236,5 +239,30 @@ describe('render/render-worker-queue: priority ordering and race-free active job
     assert.equal(shouldRestartPrewarmQueue({ ...idleAfterStalePause, hasCurrentStroke: true }), false);
     assert.equal(shouldRestartPrewarmQueue({ ...idleAfterStalePause, hasDrawResumeTimer: true }), false);
     assert.equal(shouldRestartPrewarmQueue({ ...idleAfterStalePause, queueLength: 0 }), false);
+  });
+
+  it('honors per-job notBeforeTs delays and defers low-priority overview jobs without blocking ready tile jobs', () => {
+    const deferredOv = { id: 'ov-low', kind: 'overview', priority: 'low', notBeforeTs: 1500 };
+    const highOv = { id: 'ov-high', kind: 'overview', priority: 'high', notBeforeTs: 0 };
+    const readyTile = { id: 'tile-norm', kind: 'tiles', priority: 'normal', notBeforeTs: 100 };
+    const queue = [deferredOv, readyTile, highOv];
+
+    assert.equal(getNextTileJobDelayMs([], 1000), null);
+    assert.equal(getNextTileJobDelayMs([deferredOv], 1000), 500);
+    assert.equal(getNextTileJobDelayMs(queue, 1000), 0);
+
+    // Ready tile job runs before deferred low-priority overview
+    assert.equal(takeNextReadyTileJob(queue, 1000)?.id, 'tile-norm');
+    assert.equal(takeNextReadyTileJob(queue, 1000)?.id, 'ov-high');
+    assert.equal(takeNextReadyTileJob(queue, 1000), null);
+    assert.equal(queue.length, 1);
+
+    // Deferring low-priority overview bumps notBeforeTs forward on resume
+    const bumped = deferLowPriorityOverviewJobs([deferredOv, highOv], 1200, 1500);
+    assert.equal(bumped, 1);
+    assert.equal(deferredOv.notBeforeTs, 2700);
+    assert.equal(highOv.notBeforeTs, 0);
+    assert.equal(getNextTileJobDelayMs([deferredOv], 1200), 1500);
+    assert.equal(takeNextReadyTileJob([deferredOv], 2700)?.id, 'ov-low');
   });
 });

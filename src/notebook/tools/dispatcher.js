@@ -64,7 +64,8 @@ import {
   showPasteContextMenu, hidePasteContextMenu, isPasteContextMenuOpen
 } from './selection/lazo.js';
 import { clearOverlay, resetLiveOverlayStrokeStyles } from '../render/canvas-overlay.js';
-import { activeInkTiming } from '../ink-engine/input-diagnostics.js';
+import { activeInkTiming, isInputDiagRecording, recordDiagStrokeEnd } from '../ink-engine/input-diagnostics.js';
+import { flushDeferredWorkerEpochGC } from '../render/tiles/tile-cache.js';
 import { beginInkStroke, moveInkStroke, appendRecoveredDipPoints, endInkStroke } from './ink.js';
 import {
   beginTextPointer, moveTextPointer, endTextPointer,
@@ -128,6 +129,14 @@ function _markPenActivity(e) {
 
 function _scheduleEraserTileRebuild(pageData) {
   if (!pageData || !Array.isArray(pageData.strokes) || pageData.strokes.length === 0) return;
+  const prevDirtyOps = pageData._tileMeta?.workerDirtyOps || 0;
+  if (flushDeferredWorkerEpochGC(pageData)) {
+    activeInkTiming()?.timeline.event('workerEpochGc', performance.now(), {
+      source: 'eraser',
+      prevDirtyOps,
+      workerEpoch: pageData._tileMeta?.workerEpoch || 1
+    });
+  }
   viewportCompositor.scheduleDeferredWorkerRefresh(pageData, 180);
 }
 
@@ -1033,6 +1042,17 @@ export function handlePointerCancel(e, pageData) {
       flushLassoFrame(pageData);
     }
 
+    const cancelledStroke = state.currentStroke;
+    if (isInputDiagRecording() && cancelledStroke?._diagStrokeId) {
+      const ptCount = cancelledStroke.points?.length || 0;
+      const outcome = `pointercancel:${action}`;
+      recordDiagStrokeEnd({ strokeId: cancelledStroke._diagStrokeId, pointCount: ptCount, outcome });
+      activeInkTiming()?.timeline.event('pointerCancel', performance.now(), {
+        strokeId: cancelledStroke._diagStrokeId,
+        action,
+        points: ptCount
+      });
+    }
     state.currentStroke = null;
     resetLiveOverlayStrokeStyles();
     clearOverlay(pageData);

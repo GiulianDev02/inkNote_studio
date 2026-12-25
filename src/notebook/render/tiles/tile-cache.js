@@ -232,13 +232,28 @@ export function getTileRevisionTokens(pageData, tx, ty) {
   };
 }
 
-const WORKER_DIRTY_OPS_GC_THRESHOLD = 64;
+export const WORKER_DIRTY_OPS_GC_THRESHOLD = 256;
+
+/**
+ * Esegue il GC pigro della cache tratti del Render Worker (incrementando `workerEpoch`)
+ * solo a fine gesto / inattività, evitando reset ripetuti durante una singola cancellazione.
+ */
+export function flushDeferredWorkerEpochGC(pageData, minDirtyOps = WORKER_DIRTY_OPS_GC_THRESHOLD) {
+  if (!pageData || typeof pageData !== 'object') return false;
+  const meta = pageData._tileMeta;
+  if (!meta) return false;
+  const dirtyOps = meta.workerDirtyOps || 0;
+  if (dirtyOps < minDirtyOps) return false;
+  meta.workerEpoch = (meta.workerEpoch || 1) + 1;
+  meta.workerDirtyOps = 0;
+  return true;
+}
 
 /**
  * Invalida tutte le tile (intera pagina) oppure le sole tile che intersecano `rect`
  * su tutte le bande piramidali (`lod0`, `lod1`, `lod2`).
  * Con `preserveWorkerEpoch: true` evita di svuotare la cache tratti del Render Worker
- * sui batch locali (es. gomma), eseguendo GC pigro solo ogni `WORKER_DIRTY_OPS_GC_THRESHOLD` operazioni.
+ * sui batch locali (es. gomma); la pulizia viene rimandata a fine gesto via `flushDeferredWorkerEpochGC`.
  */
 export function invalidatePageTiles(pageData, rect = null, { preserveWorkerEpoch = false } = {}) {
   if (!pageData || typeof pageData !== 'object') return 0;
@@ -266,13 +281,7 @@ export function invalidatePageTiles(pageData, rect = null, { preserveWorkerEpoch
   const meta = _ensurePageTileMetaForExplicitSync(pageData);
   if (!meta) return 0;
   if (preserveWorkerEpoch) {
-    const nextOps = (meta.workerDirtyOps || 0) + 1;
-    if (nextOps >= WORKER_DIRTY_OPS_GC_THRESHOLD) {
-      meta.workerEpoch = (meta.workerEpoch || 1) + 1;
-      meta.workerDirtyOps = 0;
-    } else {
-      meta.workerDirtyOps = nextOps;
-    }
+    meta.workerDirtyOps = (meta.workerDirtyOps || 0) + 1;
   } else {
     meta.workerEpoch = (meta.workerEpoch || 1) + 1;
     meta.workerDirtyOps = 0;

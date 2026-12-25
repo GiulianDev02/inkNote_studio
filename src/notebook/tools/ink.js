@@ -148,7 +148,7 @@ import { fastHypot } from '../../shared/core/helpers.js';
 import {
   getPendingBatchPoints, scheduleFlush, flushRawPointerBatchNow,
   isPredictionSupported, drawPredictions, clearLineHoldTimer,
-  cancelPredictionIdleClear
+  cancelPredictionIdleClear, noteRawPointerMoveForHold
 } from './tool-shared.js';
 
 let _lastQuickTapTouchCommit = null;
@@ -851,6 +851,9 @@ export function moveInkStroke(pageData, e, opts = null, received = null) {
     return;
   }
   if (queuedCount > 0) {
+    if (!state.pendingShape && !state.scribbleMode) {
+      noteRawPointerMoveForHold(stroke, e.clientX, e.clientY, cachedProfile);
+    }
     cancelPredictionIdleClear();
     scheduleFlush(pageData);
   }
@@ -988,11 +991,31 @@ export function endInkStroke(pageData, opts = null) {
 
   const surfaceEl = getPageSurfaceElement(pageData);
   if (!surfaceEl) {
+    const abortedStroke = state.currentStroke;
+    if (isInputDiagRecording() && abortedStroke?._diagStrokeId) {
+      const ptCount = abortedStroke.points?.length || 0;
+      recordDiagStrokeEnd({ strokeId: abortedStroke._diagStrokeId, pointCount: ptCount, outcome: 'aborted' });
+      activeInkTiming()?.timeline.event('strokeEnd', performance.now(), {
+        strokeId: abortedStroke._diagStrokeId,
+        outcome: 'aborted',
+        points: ptCount
+      });
+    }
     state.currentStroke = null;
     return 'aborted';
   }
 
   if (state.pendingShape) {
+    const shapeStroke = state.currentStroke;
+    if (isInputDiagRecording() && shapeStroke?._diagStrokeId) {
+      const ptCount = shapeStroke.points?.length || 0;
+      recordDiagStrokeEnd({ strokeId: shapeStroke._diagStrokeId, pointCount: ptCount, outcome: 'pendingShape' });
+      activeInkTiming()?.timeline.event('strokeEnd', performance.now(), {
+        strokeId: shapeStroke._diagStrokeId,
+        outcome: 'pendingShape',
+        points: ptCount
+      });
+    }
     finalizePendingShape();
     return 'pendingShape';
   }
@@ -1004,6 +1027,15 @@ export function endInkStroke(pageData, opts = null) {
   }
 
   if (!state.currentStroke || state.currentStroke.points.length < 1) {
+    const emptyStroke = state.currentStroke;
+    if (isInputDiagRecording() && emptyStroke?._diagStrokeId) {
+      recordDiagStrokeEnd({ strokeId: emptyStroke._diagStrokeId, pointCount: 0, outcome: 'empty' });
+      activeInkTiming()?.timeline.event('strokeEnd', performance.now(), {
+        strokeId: emptyStroke._diagStrokeId,
+        outcome: 'empty',
+        points: 0
+      });
+    }
     state.currentStroke = null;
     return 'empty';
   }

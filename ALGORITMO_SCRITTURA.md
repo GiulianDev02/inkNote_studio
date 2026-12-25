@@ -1,8 +1,18 @@
-# Algoritmo e Pipeline di Scrittura — InkNote Studio (`v0.8.76`)
+# Algoritmo e Pipeline di Scrittura — InkNote Studio (`v0.8.78`)
 
 > **Documentazione tecnica per sviluppatori.** Il documento è pubblico e viene aggiornato su GitHub insieme alle modifiche alla pipeline di scrittura.
 >
 > Descrive l'intero flusso della pipeline di scrittura in ordine **sequenziale** e **parallelo**, indicando per ogni operazione il file sorgente, la funzione richiamata, le condizioni di esecuzione e i relativi flag di controllo A/B (`pipeline-config.js`).
+
+## Ripresa post-gomma, coda overview, Hold-to-Snap e diagnostica worker nella v0.8.78
+
+- **Coda worker e anteprima panoramica (`render-worker-queue.js`, `render-worker-client.js`, `viewport-compositor.js`)**:
+  - Ogni job accodato conserva `notBeforeTs` (`takeNextReadyTileJob`, `getNextTileJobDelayMs`, `deferLowPriorityOverviewJobs`). Alla ripresa dopo `RESUME_DELAY_MS` (`220 ms`), i job `overview` a priorità `low` vengono posticipati di almeno `OVERVIEW_IDLE_DELAY_MS` (`1500 ms`), così partono solo in vera quiete mentre le tile visibili restano rapide.
+  - La pianificazione panoramica a zoom ravvicinato in `viewport-compositor.js` passa da `1200 ms` a `1500 ms`.
+  - In `_processOverviewJob`, se l’utente riprende a scrivere mentre il worker sta terminando il render panoramico ma `pageRev` e `overviewVersion` della pagina sono ancora identici, il bitmap già pronto viene installato in `page-overview-cache.js` invece di essere scartato e riaccodato (eliminando il loop di rebuild ripetuti); il repaint viene saltato mentre il disegno è attivo.
+- **GC pigro della cache tratti del worker (`tile-cache.js`, `dispatcher.js`, `scribble.js`)**: `WORKER_DIRTY_OPS_GC_THRESHOLD` sale da `64` a `256` e `invalidatePageTiles(..., { preserveWorkerEpoch: true })` incrementa solo `meta.workerDirtyOps` senza resettare `workerEpoch` a metà cancellazione. `flushDeferredWorkerEpochGC` esegue l’eventuale reset a fine gesto di gomma o scarabocchio.
+- **Protezione Hold-to-Snap dagli stalli `rAF` (`tool-shared.js`, `ink.js`)**: `noteRawPointerMoveForHold` aggiorna `_lastMoveTime` e cancella `_holdSnapTimer` anche sui veri `pointermove` (senza attendere `rAF`), e il callback del timer ricontrolla `HOLD_SNAP_DELAY_MS - (now - lastMove)` ri-armandosi se `remaining > 16 ms`.
+- **Nuovi eventi diagnostici (`render-worker-client.js`, `tool-shared.js`, `ink.js`, `dispatcher.js`, `scribble.js`)**: la timeline registra `workerJob` (`kind`, `priority`, `outcome`, `durationMs`, `strokes`, `newStrokes`, `tiles`, `applied`, `pageRev`, `workerEpoch`, `workerDirtyOps`, `queueLen`), `workerEpochGc`, `holdSnap`, `strokeEnd` (`pendingShape` / `aborted` / `empty`) e `pointerCancel`, senza alcun overhead a registrazione spenta.
 
 ## Riempimento ibrido separato e selettore `inkFillMode` nella v0.8.76
 

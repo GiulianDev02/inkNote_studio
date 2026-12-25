@@ -7,7 +7,10 @@ import {
   getTileRevisionTokens,
   installCachedTile,
   getCachedTile,
-  clearTileCache
+  clearTileCache,
+  invalidatePageTiles,
+  flushDeferredWorkerEpochGC,
+  WORKER_DIRTY_OPS_GC_THRESHOLD
 } from './tiles/tile-cache.js';
 import { getTileBounds } from './tiles/tile-math.js';
 import {
@@ -242,3 +245,21 @@ it('culls distant graphite within a long stroke without moving the visible sampl
   assert.ok(partial.length < full.length);
   assert.deepEqual(partial.filter(inside), full.filter(inside));
 });
+
+it('defers worker epoch GC during erase batches until flushDeferredWorkerEpochGC runs at gesture end', () => {
+  const page = { pageId: 'epoch-gc-test', strokes: [], textBoxes: [] };
+  const rect = { minX: 10, minY: 10, maxX: 40, maxY: 40 };
+  invalidatePageTiles(page, rect, { preserveWorkerEpoch: true });
+  const initialEpoch = page._tileMeta.workerEpoch;
+
+  for (let i = 1; i < WORKER_DIRTY_OPS_GC_THRESHOLD + 20; i++) {
+    invalidatePageTiles(page, rect, { preserveWorkerEpoch: true });
+    assert.equal(page._tileMeta.workerEpoch, initialEpoch, 'workerEpoch must stay stable mid-gesture');
+  }
+
+  assert.equal(flushDeferredWorkerEpochGC(page), true);
+  assert.equal(page._tileMeta.workerEpoch, initialEpoch + 1);
+  assert.equal(page._tileMeta.workerDirtyOps, 0);
+  assert.equal(flushDeferredWorkerEpochGC(page), false);
+});
+

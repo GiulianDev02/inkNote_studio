@@ -2,15 +2,33 @@
 // NON modificare manualmente: viene rigenerato ad ogni `npm run build`.
 
 export const RELEASE_INFO = Object.freeze({
-  "version": "0.8.76",
-  "builtAt": "2026-12-25T21:26:03.894Z",
+  "version": "0.8.78",
+  "builtAt": "2026-12-25T22:30:12.827Z",
   "date": "2026-12-25",
   "currentNotes": [
-    "Nelle impostazioni del tratto è ora disponibile un menu a tendina per scegliere tra **Nastro continuo**, **Trapezi e cerchi** e il nuovo riempimento **Ibrido (cerchi selettivi a blocchi)** per Penna e Stilografica."
+    "Migliorata la fluidità della scrittura dopo l’uso della gomma o dello scarabocchio su pagine fitte, evitando ricostruzioni ripetute dell’anteprima panoramica e reset della cache durante le pause brevi.",
+    "Il riconoscimento delle forme con punta ferma non scatta più per errore quando l’aggiornamento dello schermo subisce un breve ritardo mentre la penna si muove.",
+    "La diagnostica registra ora anche tempi ed esiti dei lavori in background e i tratti interrotti o trasformati in forma."
   ],
-  "notesSourceVersion": "0.8.76",
+  "notesSourceVersion": "0.8.78",
   "hasExactChangelog": true,
   "releases": [
+    {
+      "version": "0.8.78",
+      "date": "2026-12-25",
+      "items": [
+        "Migliorata la fluidità della scrittura dopo l’uso della gomma o dello scarabocchio su pagine fitte, evitando ricostruzioni ripetute dell’anteprima panoramica e reset della cache durante le pause brevi.",
+        "Il riconoscimento delle forme con punta ferma non scatta più per errore quando l’aggiornamento dello schermo subisce un breve ritardo mentre la penna si muove.",
+        "La diagnostica registra ora anche tempi ed esiti dei lavori in background e i tratti interrotti o trasformati in forma."
+      ]
+    },
+    {
+      "version": "0.8.77",
+      "date": "2026-12-25",
+      "items": [
+        "Spostata l’opzione per l’uscita diretta del foglio live dalla scheda Diagnostica a **Avanzate → Rendering e anteprima** (visibile con le opzioni sviluppatore) e chiarite le descrizioni per distinguerla dall’input immediato della penna."
+      ]
+    },
     {
       "version": "0.8.76",
       "date": "2026-12-25",

@@ -15,6 +15,7 @@ import { SCRIBBLE_TARGET_COLOR, buildStrokeRenderOptsFromContext } from '../rend
 import { renderFullStroke } from '../render/stroke-renderer.js';
 import { buildTileRenderContext } from '../render/render.js';
 import { activeInkTiming, recordDiagStrokeEnd } from '../ink-engine/input-diagnostics.js';
+import { flushDeferredWorkerEpochGC } from '../render/tiles/tile-cache.js';
 import { applyEraseEdit, includeErasedStroke } from './erase-edit.js';
 import { flushHistory, pushHistory } from '../history/history.js';
 import { scheduleSave } from '../../shared/persistence/autosave.js';
@@ -224,7 +225,17 @@ export function finalizeScribble(pageData) {
     stats = applyEraseEdit(pageData, replacements, rect, diag);
     pushHistory({ delayMs: 260, isolate: true });
     scheduleSave({ pageId: pageData.pageId });
-    if (pageData.strokes.length) viewportCompositor.scheduleDeferredWorkerRefresh(pageData, 180);
+    if (pageData.strokes.length) {
+      const prevDirtyOps = pageData._tileMeta?.workerDirtyOps || 0;
+      if (flushDeferredWorkerEpochGC(pageData)) {
+        diag?.event('workerEpochGc', performance.now(), {
+          source: 'scribble',
+          prevDirtyOps,
+          workerEpoch: pageData._tileMeta?.workerEpoch || 1
+        });
+      }
+      viewportCompositor.scheduleDeferredWorkerRefresh(pageData, 180);
+    }
   }
   if (diag) {
     diag.scribbleEnd(start, hitsDone, strokeId, points.length, replacements.size, stats, historyMs);

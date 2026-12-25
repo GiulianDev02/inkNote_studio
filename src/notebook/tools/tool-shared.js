@@ -132,6 +132,26 @@ function _hasHoldSnapEnabled() {
   return state.snapLines !== false || _hasGeometricHoldShapesEnabled();
 }
 
+export function noteRawPointerMoveForHold(stroke, clientX, clientY, profile = null) {
+  if (!stroke || !Number.isFinite(clientX) || !Number.isFinite(clientY)) return;
+  const effProfile = profile || stroke._deviceProfile || getDeviceProfile(state.platform?.family);
+  const holdTol = getHoldMoveTolerancePx(1.0, effProfile, state.platform?.physicalDensityRatio ?? null);
+  if (stroke._rawHoldX === undefined) {
+    setNonEnumerable(stroke, '_rawHoldX', clientX);
+    setNonEnumerable(stroke, '_rawHoldY', clientY);
+    stroke._lastMoveTime = performance.now();
+    return;
+  }
+  const dx = clientX - stroke._rawHoldX;
+  const dy = clientY - stroke._rawHoldY;
+  if (fastHypot(dx, dy) > holdTol) {
+    stroke._rawHoldX = clientX;
+    stroke._rawHoldY = clientY;
+    stroke._lastMoveTime = performance.now();
+    clearLineHoldTimer();
+  }
+}
+
 function _armShapeHoldTimer(pageData, stroke, delayMs) {
   clearLineHoldTimer();
   _holdPageData = pageData;
@@ -142,13 +162,32 @@ function _armShapeHoldTimer(pageData, stroke, delayMs) {
     if (!targetPage || !state.isDrawing || state.pendingShape || state.scribbleMode) return;
     if (state.currentStroke !== stroke) return;
     if (!_hasHoldSnapEnabled() || !SHAPE_CAPABLE_TOOLS.includes(state.activeTool)) return;
+    const now = performance.now();
+    const lastMove = stroke._lastMoveTime || stroke.startTime || now;
+    const remaining = HOLD_SNAP_DELAY_MS - (now - lastMove);
+    if (remaining > 16) {
+      _armShapeHoldTimer(targetPage, stroke, remaining);
+      return;
+    }
     const pts = stroke.points;
     if (!pts || pts.length < 4) return;
     if (state.snapLines !== false && trySnapLineDuringDraw(targetPage, stroke)) {
+      activeInkTiming()?.timeline.event('holdSnap', now, {
+        strokeId: stroke._diagStrokeId || 0,
+        kind: 'line',
+        points: pts.length,
+        idleMs: Math.round(now - lastMove)
+      });
       if (navigator.vibrate) { try { navigator.vibrate(10); } catch {} }
       return;
     }
     if (_hasGeometricHoldShapesEnabled() && pts.length >= 8 && trySnapGeometricShapeDuringDraw(targetPage, stroke)) {
+      activeInkTiming()?.timeline.event('holdSnap', now, {
+        strokeId: stroke._diagStrokeId || 0,
+        kind: 'shape',
+        points: pts.length,
+        idleMs: Math.round(now - lastMove)
+      });
       if (navigator.vibrate) { try { navigator.vibrate(10); } catch {} }
     }
   }, delayMs);

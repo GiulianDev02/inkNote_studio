@@ -697,7 +697,7 @@ class ViewportCompositor {
           pageIndex: idx,
           inkDark,
           priority: 'low',
-          delayMs: 1200
+          delayMs: 1500
         });
       }
     }
@@ -1373,7 +1373,7 @@ class ViewportCompositor {
                   pageIndex: i,
                   inkDark,
                   priority: 'low',
-                  delayMs: 1200
+                  delayMs: 1500
                 });
               }
             }

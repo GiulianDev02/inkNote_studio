@@ -49,16 +49,31 @@ import {
   insertTileJobByPriority,
   requeueTileJobFront,
   drainTileQueueCallbacks,
-  shouldRestartPrewarmQueue
+  shouldRestartPrewarmQueue,
+  takeNextReadyTileJob,
+  getNextTileJobDelayMs,
+  deferLowPriorityOverviewJobs
 } from './render-worker-queue.js';
+import { activeInkTiming } from '../ink-engine/input-diagnostics.js';
 
 export { getTilePrewarmBatchSize };
 
 // Micro-batch adattivi al tier hardware: pausa di scrittura snella (220ms) per
-// riprendere rapidamente appena l'utente solleva la stilo.
+// le tile visibili, mentre l'overview a pagina intera (low) attende vera quiete (1500ms).
 const RESUME_DELAY_MS = 220;
+const OVERVIEW_IDLE_DELAY_MS = 1500;
 const MAX_WORKER_CONSECUTIVE_FAILURES = 3;
 const WORKER_RETRY_BACKOFF_MS = 2500;
+
+function _recordWorkerJobDiag(startMs, fields) {
+  const diag = activeInkTiming()?.timeline;
+  if (!diag) return;
+  diag.event('workerJob', startMs, {
+    ...fields,
+    durationMs: Math.round((performance.now() - startMs) * 1000) / 1000,
+    queueLen: _prewarmQueue.length
+  });
+}
 
 let _worker = null;
 let _workerFailed = false;
@@ -377,8 +392,8 @@ export function setRenderWorkerDrawingPaused(paused) {
     _drawResumeTimer = null;
     if (state.isDrawing || state.currentStroke) return;
     _pausedForDrawing = false;
-    _clearScheduleDelayTimer();
-    _drainPrewarmQueue();
+    deferLowPriorityOverviewJobs(_prewarmQueue, Date.now(), OVERVIEW_IDLE_DELAY_MS);
+    _scheduleNextPrewarmFromQueue();
   }, RESUME_DELAY_MS);
 }
 
@@ -442,6 +457,22 @@ function _enqueuePrewarmTimer(delayMs) {
     if (_pausedForDrawing || state.isDrawing) return;
     _drainPrewarmQueue();
   }, safeDelay);
+}
+
+function _scheduleNextPrewarmFromQueue() {
+  if (_pausedForDrawing || state.isDrawing || state.currentStroke) return;
+  const nextDelay = getNextTileJobDelayMs(_prewarmQueue, Date.now());
+  if (nextDelay === null) {
+    _clearScheduleDelayTimer();
+    return;
+  }
+  if (nextDelay <= 0) {
+    _clearScheduleDelayTimer();
+    _drainPrewarmQueue();
+    return;
+  }
+  _clearScheduleDelayTimer();
+  _enqueuePrewarmTimer(nextDelay);
 }
 
 /**
@@ -515,9 +546,15 @@ export function schedulePageTilesInWorker(page, {
     onComplete,
     renderContext
   });
+  const safeDelay = Number.isFinite(delayMs) && delayMs > 0 ? delayMs : 0;
   if (reconciled?.reused) {
     if (_activePrewarmJob !== reconciled.job) {
-      _enqueuePrewarmTimer(delayMs);
+      if (safeDelay <= 0) {
+        reconciled.job.notBeforeTs = 0;
+      } else {
+        reconciled.job.notBeforeTs = Math.min(reconciled.job.notBeforeTs || Infinity, Date.now() + safeDelay);
+      }
+      _enqueuePrewarmTimer(safeDelay);
     }
     return;
   }
@@ -541,6 +578,7 @@ export function schedulePageTilesInWorker(page, {
     cursor: 0,
     inkDark: !!inkDark,
     cancelGen: _cancelGen,
+    notBeforeTs: safeDelay > 0 ? Date.now() + safeDelay : 0,
     superseded: false,
     onTileBatch,
     onComplete: mergedOnComplete,
@@ -548,7 +586,7 @@ export function schedulePageTilesInWorker(page, {
   };
 
   insertTileJobByPriority(_prewarmQueue, jobEntry);
-  _enqueuePrewarmTimer(delayMs);
+  _enqueuePrewarmTimer(safeDelay);
 }
 
 export function schedulePageOverviewInWorker(page, {
@@ -573,6 +611,7 @@ export function schedulePageOverviewInWorker(page, {
     return;
   }
 
+  const safeDelay = Number.isFinite(delayMs) && delayMs > 0 ? delayMs : 0;
   const jobEntry = {
     kind: 'overview',
     page,
@@ -580,13 +619,14 @@ export function schedulePageOverviewInWorker(page, {
     inkDark: !!inkDark,
     priority,
     cancelGen: _cancelGen,
+    notBeforeTs: safeDelay > 0 ? Date.now() + safeDelay : 0,
     superseded: false,
     onComplete: mergedOnComplete,
     renderContext
   };
 
   insertTileJobByPriority(_prewarmQueue, jobEntry);
-  _enqueuePrewarmTimer(delayMs);
+  _enqueuePrewarmTimer(safeDelay);
 }
 
 async function _processTileJobBatch(job) {
@@ -678,9 +718,14 @@ async function _processTileJobBatch(job) {
     return { paused: true, applied: 0 };
   }
 
+  const meta = ensurePageTileMeta(page);
+  const diagStart = activeInkTiming()?.timeline ? performance.now() : 0;
   let results = null;
+  let lastNewStrokes = 0;
+  let outcome = 'applied';
   for (let attempt = 0; attempt < 2; attempt++) {
     const delta = _prepareWorkerStrokeDelta(page, batchStrokes);
+    lastNewStrokes = delta.newStrokeIds.length;
     const workerTasks = tasks.map((t) => ({
       tx: t.tx,
       ty: t.ty,
@@ -708,13 +753,16 @@ async function _processTileJobBatch(job) {
 
     if (results && results.cacheMiss === true) {
       if (job.superseded || job.pruned || job.cancelGen !== _cancelGen) {
+        if (diagStart) _recordWorkerJobDiag(diagStart, { kind: 'tiles', priority: job.priority, outcome: 'cancelled', strokes: batchStrokes.length, newStrokes: lastNewStrokes, tiles: tasks.length, applied: 0, pageRev: meta?.pageRev || 0, workerEpoch: meta?.workerEpoch || 1, workerDirtyOps: meta?.workerDirtyOps || 0 });
         return { cancelled: true, applied: 0 };
       }
+      if (diagStart) _recordWorkerJobDiag(diagStart, { kind: 'tiles', priority: job.priority, outcome: 'cacheMiss', strokes: batchStrokes.length, newStrokes: lastNewStrokes, tiles: tasks.length, applied: 0, pageRev: meta?.pageRev || 0, workerEpoch: meta?.workerEpoch || 1, workerDirtyOps: meta?.workerDirtyOps || 0 });
       _workerSyncedPages.delete(page);
       continue;
     }
 
     if (!Array.isArray(results)) {
+      if (diagStart) _recordWorkerJobDiag(diagStart, { kind: 'tiles', priority: job.priority, outcome: 'empty', strokes: batchStrokes.length, newStrokes: lastNewStrokes, tiles: tasks.length, applied: 0, pageRev: meta?.pageRev || 0, workerEpoch: meta?.workerEpoch || 1, workerDirtyOps: meta?.workerDirtyOps || 0 });
       return { done: true, applied: 0 };
     }
 
@@ -722,12 +770,14 @@ async function _processTileJobBatch(job) {
 
     if (job.pruned || job.cancelGen !== _cancelGen) {
       _releaseResultBitmaps(results);
+      if (diagStart) _recordWorkerJobDiag(diagStart, { kind: 'tiles', priority: job.priority, outcome: 'cancelled', strokes: batchStrokes.length, newStrokes: lastNewStrokes, tiles: tasks.length, applied: 0, pageRev: meta?.pageRev || 0, workerEpoch: meta?.workerEpoch || 1, workerDirtyOps: meta?.workerDirtyOps || 0 });
       return { cancelled: true, applied: 0 };
     }
 
     if (_pausedForDrawing || expectedGen !== _prewarmGen) {
       job.cursor = batchStartCursor;
       _releaseResultBitmaps(results);
+      if (diagStart) _recordWorkerJobDiag(diagStart, { kind: 'tiles', priority: job.priority, outcome: 'paused', strokes: batchStrokes.length, newStrokes: lastNewStrokes, tiles: tasks.length, applied: 0, pageRev: meta?.pageRev || 0, workerEpoch: meta?.workerEpoch || 1, workerDirtyOps: meta?.workerDirtyOps || 0 });
       return { paused: true, applied: 0 };
     }
     break;
@@ -735,6 +785,7 @@ async function _processTileJobBatch(job) {
 
   if (!Array.isArray(results)) {
     job.cursor = batchStartCursor;
+    if (diagStart) _recordWorkerJobDiag(diagStart, { kind: 'tiles', priority: job.priority, outcome: 'empty', strokes: batchStrokes.length, newStrokes: lastNewStrokes, tiles: tasks.length, applied: 0, pageRev: meta?.pageRev || 0, workerEpoch: meta?.workerEpoch || 1, workerDirtyOps: meta?.workerDirtyOps || 0 });
     return { done: true, applied: 0 };
   }
 
@@ -756,6 +807,8 @@ async function _processTileJobBatch(job) {
     }
   }
   job._applied = (job._applied || 0) + applied;
+  if (applied === 0) outcome = 'stale';
+  if (diagStart) _recordWorkerJobDiag(diagStart, { kind: 'tiles', priority: job.priority, outcome, strokes: batchStrokes.length, newStrokes: lastNewStrokes, tiles: tasks.length, applied, pageRev: meta?.pageRev || 0, workerEpoch: meta?.workerEpoch || 1, workerDirtyOps: meta?.workerDirtyOps || 0 });
   if (installedEntries.length > 0 && job.onTileBatch && !job.pruned && job.cancelGen === _cancelGen) {
     job.onTileBatch(page, installedEntries);
   }
@@ -799,9 +852,13 @@ async function _processOverviewJob(job) {
     return { done: true, applied: 0 };
   }
 
+  const diagStart = activeInkTiming()?.timeline ? performance.now() : 0;
   let res = null;
+  let lastNewStrokes = 0;
+  let pausedDuringWork = false;
   for (let attempt = 0; attempt < 2; attempt++) {
     const delta = _prepareWorkerStrokeDelta(page, batchStrokes);
+    lastNewStrokes = delta.newStrokeIds.length;
     const transfer = delta.packedPoints.byteLength > 0 ? [delta.packedPoints.buffer] : undefined;
     const expectedGen = _prewarmGen;
     res = await _callWorker('renderPageOverview', {
@@ -830,31 +887,47 @@ async function _processOverviewJob(job) {
 
     if (res && res.cacheMiss === true) {
       if (job.superseded || job.cancelGen !== _cancelGen) {
+        if (diagStart) _recordWorkerJobDiag(diagStart, { kind: 'overview', priority: job.priority, outcome: 'cancelled', strokes: batchStrokes.length, newStrokes: lastNewStrokes, applied: 0, pageRev, workerEpoch: meta?.workerEpoch || 1, workerDirtyOps: meta?.workerDirtyOps || 0 });
         return { cancelled: true, applied: 0 };
       }
+      if (diagStart) _recordWorkerJobDiag(diagStart, { kind: 'overview', priority: job.priority, outcome: 'cacheMiss', strokes: batchStrokes.length, newStrokes: lastNewStrokes, applied: 0, pageRev, workerEpoch: meta?.workerEpoch || 1, workerDirtyOps: meta?.workerDirtyOps || 0 });
       _workerSyncedPages.delete(page);
       continue;
     }
 
-    if (!res) return { done: true, applied: 0 };
+    if (!res) {
+      if (diagStart) _recordWorkerJobDiag(diagStart, { kind: 'overview', priority: job.priority, outcome: 'empty', strokes: batchStrokes.length, newStrokes: lastNewStrokes, applied: 0, pageRev, workerEpoch: meta?.workerEpoch || 1, workerDirtyOps: meta?.workerDirtyOps || 0 });
+      return { done: true, applied: 0 };
+    }
 
     delta.commit();
 
     if (job.superseded || job.cancelGen !== _cancelGen) {
       if (res.inkBitmap) releaseCanvasSurface(res.inkBitmap);
       if (res.hlBitmap) releaseCanvasSurface(res.hlBitmap);
+      if (diagStart) _recordWorkerJobDiag(diagStart, { kind: 'overview', priority: job.priority, outcome: 'cancelled', strokes: batchStrokes.length, newStrokes: lastNewStrokes, applied: 0, pageRev, workerEpoch: meta?.workerEpoch || 1, workerDirtyOps: meta?.workerDirtyOps || 0 });
       return { cancelled: true, applied: 0 };
     }
 
-    if (_pausedForDrawing || expectedGen !== _prewarmGen) {
-      if (res.inkBitmap) releaseCanvasSurface(res.inkBitmap);
-      if (res.hlBitmap) releaseCanvasSurface(res.hlBitmap);
-      return { paused: true, applied: 0 };
+    pausedDuringWork = Boolean(_pausedForDrawing || expectedGen !== _prewarmGen);
+    if (pausedDuringWork) {
+      // Non scartare né riaccodare un'overview ormai già rasterizzata se la pagina
+      // non è cambiata: installarla in cache evita il loop di ricostruzioni ripetute.
+      const liveMeta = ensurePageTileMeta(page);
+      if (!liveMeta || liveMeta.pageRev !== pageRev || (liveMeta.overviewVersion || 1) !== overviewVersion) {
+        if (res.inkBitmap) releaseCanvasSurface(res.inkBitmap);
+        if (res.hlBitmap) releaseCanvasSurface(res.hlBitmap);
+        if (diagStart) _recordWorkerJobDiag(diagStart, { kind: 'overview', priority: job.priority, outcome: 'stale', strokes: batchStrokes.length, newStrokes: lastNewStrokes, applied: 0, pageRev, workerEpoch: meta?.workerEpoch || 1, workerDirtyOps: meta?.workerDirtyOps || 0 });
+        return { done: true, applied: 0 };
+      }
     }
     break;
   }
 
-  if (!res || res.cacheMiss === true) return { done: true, applied: 0 };
+  if (!res || res.cacheMiss === true) {
+    if (diagStart) _recordWorkerJobDiag(diagStart, { kind: 'overview', priority: job.priority, outcome: 'empty', strokes: batchStrokes.length, newStrokes: lastNewStrokes, applied: 0, pageRev, workerEpoch: meta?.workerEpoch || 1, workerDirtyOps: meta?.workerDirtyOps || 0 });
+    return { done: true, applied: 0 };
+  }
 
   const entry = installCachedPageOverview(
     page,
@@ -865,7 +938,20 @@ async function _processOverviewJob(job) {
   );
   const applied = entry ? 1 : 0;
   job._applied = (job._applied || 0) + applied;
-  return { done: true, applied };
+  if (diagStart) {
+    _recordWorkerJobDiag(diagStart, {
+      kind: 'overview',
+      priority: job.priority,
+      outcome: applied ? (pausedDuringWork ? 'pausedKept' : 'applied') : 'stale',
+      strokes: batchStrokes.length,
+      newStrokes: lastNewStrokes,
+      applied,
+      pageRev,
+      workerEpoch: meta?.workerEpoch || 1,
+      workerDirtyOps: meta?.workerDirtyOps || 0
+    });
+  }
+  return { done: true, applied, pausedDuringWork };
 }
 
 async function _drainPrewarmQueue() {
@@ -884,8 +970,9 @@ async function _drainPrewarmQueue() {
     while (_prewarmQueue.length > 0) {
       if (_pausedForDrawing || state.isDrawing) break;
 
-      const job = _prewarmQueue.shift();
-      if (!job || job.superseded || job.cancelGen !== _cancelGen || !job.page || !Array.isArray(job.page.strokes)) {
+      const job = takeNextReadyTileJob(_prewarmQueue, Date.now());
+      if (!job) break;
+      if (job.superseded || job.cancelGen !== _cancelGen || !job.page || !Array.isArray(job.page.strokes)) {
         continue;
       }
 
@@ -910,6 +997,9 @@ async function _drainPrewarmQueue() {
           continue;
         }
         if (res.paused) {
+          if (job.kind === 'overview' && job.priority === 'low') {
+            job.notBeforeTs = Date.now() + OVERVIEW_IDLE_DELAY_MS;
+          }
           requeueTileJobFront(_prewarmQueue, job);
           shouldRestartAfterPaused = true;
           break;
@@ -918,12 +1008,13 @@ async function _drainPrewarmQueue() {
           const cb = job.onComplete;
           const donePage = job.page;
           const doneApplied = job._applied || 0;
+          const skipPaint = Boolean(res.pausedDuringWork && (_pausedForDrawing || state.isDrawing));
           job.onComplete = null;
           job.onTileBatch = null;
           job.page = null;
           job.tiles = null;
           job.renderContext = null;
-          if (cb) {
+          if (cb && !skipPaint) {
             try { cb(donePage, doneApplied); } catch {}
           }
         } else {
@@ -931,12 +1022,21 @@ async function _drainPrewarmQueue() {
         }
       }
     }
-  } catch {
+  } catch (err) {
     // Silenzioso: se il worker fallisce, le callback vengono drenate e il main thread renderizza comunque
+    const diag = activeInkTiming()?.timeline;
+    if (diag) {
+      diag.event('workerJob', performance.now(), {
+        kind: _activePrewarmJob?.kind || 'unknown',
+        outcome: 'error',
+        error: String(err?.message || err || 'unknown').slice(0, 80)
+      });
+    }
     _flushDrainedCallbacks(_activePrewarmJob);
     _activePrewarmJob = null;
   } finally {
     _prewarmActive = false;
+    const nextDelay = getNextTileJobDelayMs(_prewarmQueue, Date.now());
     if (shouldRestartPrewarmQueue({
       pausedForDrawing: _pausedForDrawing,
       isDrawing: state.isDrawing,
@@ -945,7 +1045,15 @@ async function _drainPrewarmQueue() {
       queueLength: _prewarmQueue.length,
       sawPaused: shouldRestartAfterPaused
     })) {
-      _enqueuePrewarmTimer(16);
+      _enqueuePrewarmTimer(Math.max(16, nextDelay ?? 16));
+    } else if (
+      nextDelay !== null &&
+      !_pausedForDrawing &&
+      !state.isDrawing &&
+      !state.currentStroke &&
+      _drawResumeTimer === null
+    ) {
+      _enqueuePrewarmTimer(Math.max(16, nextDelay));
     }
   }
 }

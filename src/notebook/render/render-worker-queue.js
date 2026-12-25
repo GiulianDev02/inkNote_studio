@@ -320,3 +320,56 @@ export function shouldRestartPrewarmQueue({
     queueLength > 0
   );
 }
+
+/**
+ * Estrae il primo job in coda pronto per l'esecuzione (`!(job.notBeforeTs > now)`),
+ * preservando l'ordine di priorità senza far saltare in avanti i job differiti.
+ */
+export function takeNextReadyTileJob(queue, now = Date.now()) {
+  if (!Array.isArray(queue) || queue.length === 0) return null;
+  for (let i = 0; i < queue.length; i++) {
+    const job = queue[i];
+    if (!job || !(job.notBeforeTs > now)) {
+      queue.splice(i, 1);
+      return job;
+    }
+  }
+  return null;
+}
+
+/**
+ * Restituisce l'attesa minima in millisecondi per il prossimo job in coda
+ * (`0` se almeno un job è già pronto, `null` se la coda è vuota).
+ */
+export function getNextTileJobDelayMs(queue, now = Date.now()) {
+  if (!Array.isArray(queue) || queue.length === 0) return null;
+  let minDelay = Infinity;
+  for (let i = 0; i < queue.length; i++) {
+    const job = queue[i];
+    if (!job || !(job.notBeforeTs > now)) return 0;
+    const wait = job.notBeforeTs - now;
+    if (wait < minDelay) minDelay = wait;
+  }
+  return Number.isFinite(minDelay) ? Math.max(0, minDelay) : null;
+}
+
+/**
+ * Posticipa i job di overview a bassa priorità già accodati così non partano
+ * subito alla breve ripresa (`RESUME_DELAY_MS`) tra un tratto e il successivo.
+ */
+export function deferLowPriorityOverviewJobs(queue, now = Date.now(), minDelayMs = 1500) {
+  if (!Array.isArray(queue) || queue.length === 0 || !(minDelayMs > 0)) return 0;
+  const targetTs = now + minDelayMs;
+  let count = 0;
+  for (let i = 0; i < queue.length; i++) {
+    const job = queue[i];
+    if (job && job.kind === 'overview' && job.priority === 'low') {
+      if (!(job.notBeforeTs >= targetTs)) {
+        job.notBeforeTs = targetTs;
+        count++;
+      }
+    }
+  }
+  return count;
+}
+

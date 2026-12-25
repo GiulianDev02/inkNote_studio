@@ -1,5 +1,11 @@
 # InkNote Studio — Changelog
 
+## v0.8.78 — 2026-12-25
+
+- Migliorata la fluidità della scrittura dopo l’uso della gomma o dello scarabocchio su pagine fitte, evitando ricostruzioni ripetute dell’anteprima panoramica e reset della cache durante le pause brevi.
+- Il riconoscimento delle forme con punta ferma non scatta più per errore quando l’aggiornamento dello schermo subisce un breve ritardo mentre la penna si muove.
+- La diagnostica registra ora anche tempi ed esiti dei lavori in background e i tratti interrotti o trasformati in forma.
+
 ## v0.8.77 — 2026-12-25
 
 - Spostata l’opzione per l’uscita diretta del foglio live dalla scheda Diagnostica a **Avanzate → Rendering e anteprima** (visibile con le opzioni sviluppatore) e chiarite le descrizioni per distinguerla dall’input immediato della penna.
