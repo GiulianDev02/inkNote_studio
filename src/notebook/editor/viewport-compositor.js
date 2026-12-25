@@ -13,6 +13,7 @@
  *     edit locali (gomma/commit/undo) senza flicker
  */
 
+import { strokePointCount } from '../../shared/persistence/stroke-points.js';
 import { activeInkTiming } from '../ink-engine/input-diagnostics.js';
 import { state, viewport } from '../../shared/core/state.js';
 import { PAGE_WIDTH, PAGE_HEIGHT, isPaperDark } from '../render/canvas-helpers.js';
@@ -66,6 +67,7 @@ import {
 import { isPageDirty } from '../../shared/persistence/session.js';
 import { packStrokes } from '../../shared/persistence/serialization.js';
 import { collectProtectedEditorPages, pruneOffscreenPagesMemory } from './page-memory.js';
+import { createStrokeWindowScheduler } from './stroke-window.js';
 import { snapshotVisiblePageGeometry } from './page-layout-geometry.js';
 import {
   computeViewportBackingDpr,
@@ -83,6 +85,12 @@ import {
 
 class ViewportCompositor {
   constructor() {
+    this._strokeWindow = createStrokeWindowScheduler({
+      busy: () => Boolean(state.isDrawing || state.currentStroke || state.pendingShape ||
+        state.selectedStrokes?.length || state.scribbleMode || state.lassoPath?.length),
+      moving: () => this._isViewportMoving() || viewport.isPanning,
+      current: page => page && state.pages[page.index] === page
+    });
     this._raf = null;
     this._transitionRaf = null;
     this._transitionEndAt = 0;
@@ -228,6 +236,7 @@ class ViewportCompositor {
   }
 
   reset() {
+    this._strokeWindow.reset();
     this._clearPendingTimers();
     this.stopTransitionSync();
     cancelBackgroundPagePrewarm();
@@ -270,6 +279,7 @@ class ViewportCompositor {
 
   forgetPage(pageData) {
     if (!pageData) return;
+    this._strokeWindow.forget(pageData);
     this._scheduledJobs.delete(pageData);
     this._scheduledJobKeys.delete(pageData);
     this._scheduledPrefetchJobs.delete(pageData);
@@ -974,6 +984,11 @@ class ViewportCompositor {
       isMoving
     };
 
+    if (this._lastComposedFrame?.visibleKey !== nextFrame.visibleKey ||
+        this._lastComposedFrame?.isMoving !== isMoving || sizeChanged) {
+      this._strokeWindow.update(visEntries, perfTier);
+    }
+
     const resolvedDirtyPage = dirtyPage || (dirtyRect ? pageData : null);
     if (
       resolvedDirtyPage &&
@@ -1082,7 +1097,7 @@ class ViewportCompositor {
         for (let s = 0; s < strokes.length; s++) {
           const st = strokes[s];
           if (!st) continue;
-          totalPts += Array.isArray(st.points) ? st.points.length : 0;
+          totalPts += strokePointCount(st);
           if (st.tool === 'pencil') pencilCount++;
           if (pencilCount >= 4 || totalPts > 1500) {
             hasHeavyOrPencil = true;
@@ -1446,7 +1461,7 @@ class ViewportCompositor {
       for (let s = 0; s < strokes.length; s++) {
         const st = strokes[s];
         if (!st) continue;
-        totalPts += Array.isArray(st.points) ? st.points.length : 0;
+        totalPts += strokePointCount(st);
         if (st.tool === 'pencil') pencilCount++;
         if (pencilCount >= 4 || totalPts > 1500) {
           hasHeavyOrPencil = true;

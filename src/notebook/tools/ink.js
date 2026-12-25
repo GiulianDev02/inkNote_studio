@@ -385,6 +385,9 @@ export function beginInkStroke(point, pageData = null, rawEvent = null, pointerD
 
   state.currentStroke = {
     tool: state.activeTool,
+    // Preserve historical marker samples on resave. Only new ballpoint
+    // strokes opt out of persisting tilt in the fixed-width record.
+    ...(state.activeTool === 'marker' ? { _omitTilt: true } : {}),
     color: state.currentColor,
     size: state.strokeWidth,
     opacity: state.currentOpacity != null ? state.currentOpacity : 1.0,

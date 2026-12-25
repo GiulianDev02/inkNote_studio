@@ -4,6 +4,7 @@
  * UNDO / REDO — snapshot per-pagina (identificati da pageId), debounced 800ms.
  */
 
+import { referenceToken, readPackedSample } from '../../shared/persistence/stroke-points.js';
 import { state } from '../../shared/core/state.js';
 import { emit } from '../../shared/core/events.js';
 import { scheduleSave } from '../../shared/persistence/autosave.js';
@@ -143,23 +144,25 @@ function _touchPageEntry(pageId, entry) {
   }
 }
 
+const probeFirst = {}, probeMiddle = {}, probeLast = {};
+
 function _getStrokeHashCached(s) {
   if (!s || typeof s !== 'object') return 0;
-  const pts = s.points;
-  if (!Array.isArray(pts)) {
-    return computeStrokeHash(s);
-  }
-  const len = pts.length;
-  const p0 = len > 0 ? pts[0] : null;
-  const pMid = len > 2 ? pts[len >> 1] : null;
-  const pL = len > 1 ? pts[len - 1] : p0;
+  const source = s._deferredPoints;
+  const pts = source ? null : s.points;
+  if (!source && !Array.isArray(pts)) return computeStrokeHash(s);
+  const pointsRef = referenceToken(source || pts);
+  const len = source ? source.count : pts.length;
+  const p0 = source ? readPackedSample(source, 0, probeFirst) : pts[0];
+  const pMid = len > 2 ? (source ? readPackedSample(source, len >> 1, probeMiddle) : pts[len >> 1]) : null;
+  const pL = len > 1 ? (source ? readPackedSample(source, len - 1, probeLast) : pts[len - 1]) : p0;
   const cached = _strokeHashCache.get(s);
   const p0p = p0 && p0.pressure != null ? p0.pressure : 0.5;
   const pMp = pMid && pMid.pressure != null ? pMid.pressure : 0.5;
   const pLp = pL && pL.pressure != null ? pL.pressure : 0.5;
   if (
     cached &&
-    cached.pointsRef === pts &&
+    cached.pointsRef === pointsRef &&
     cached.pointsLen === len &&
     cached.x0 === (p0 ? p0.x : NaN) &&
     cached.y0 === (p0 ? p0.y : NaN) &&
@@ -180,7 +183,7 @@ function _getStrokeHashCached(s) {
   }
   const hash = computeStrokeHash(s);
   _strokeHashCache.set(s, {
-    pointsRef: pts,
+    pointsRef,
     pointsLen: len,
     x0: p0 ? p0.x : NaN,
     y0: p0 ? p0.y : NaN,
@@ -214,10 +217,10 @@ function _computeStateHash(page = _resolveHistoryPage()) {
 
 function _packStrokeCached(s) {
   if (!s || typeof s !== 'object') return s;
+  if (s._deferredPoints) return packStroke(s);
   const pts = s.points;
-  if (!Array.isArray(pts)) {
-    return packStroke(s);
-  }
+  if (!Array.isArray(pts)) return packStroke(s);
+  const pointsRef = referenceToken(pts);
   const len = pts.length;
   const p0 = len > 0 ? pts[0] : null;
   const pMid = len > 2 ? pts[len >> 1] : null;
@@ -226,7 +229,7 @@ function _packStrokeCached(s) {
   const cached = _packedStrokeCache.get(s);
   if (
     cached &&
-    cached.pointsRef === pts &&
+    cached.pointsRef === pointsRef &&
     cached.pointsLen === len &&
     cached.x0 === (p0 ? p0.x : NaN) &&
     cached.y0 === (p0 ? p0.y : NaN) &&
@@ -258,7 +261,7 @@ function _packStrokeCached(s) {
   }
   const packed = packStroke(s);
   _packedStrokeCache.set(s, {
-    pointsRef: pts,
+    pointsRef,
     pointsLen: len,
     x0: p0 ? p0.x : NaN,
     y0: p0 ? p0.y : NaN,

@@ -5,6 +5,7 @@
  * al rilascio della penna (eseguibile sia nel Web Worker dedicato sia su main thread).
  */
 
+import { getRawStrokeBBox, bboxesOverlap } from '../../render/stroke-geometry.js';
 import {
   resolveRecognitionPhysScale,
   scalePointsToRecognitionSpace,
@@ -142,6 +143,8 @@ export function buildReleaseCandidateSnapshots(strokePoints, existingStrokes, re
 
     let include = inRecentTail;
     let vis = null;
+    if (!include && strokeBox && s?._deferredPoints && !s._postSmoothCache &&
+        !bboxesOverlap(getRawStrokeBBox(s), strokeBox, pad)) continue;
     if (!include && strokeBox && s && Array.isArray(s.points) && s.points.length >= 2) {
       vis = getVisibleStrokePoints(s);
       const box = _computePointArrayBBox(vis.points);

@@ -6,6 +6,7 @@
  * condivisi con il compositor unificato su viewport.
  */
 
+import { strokePointCount } from '../../shared/persistence/stroke-points.js';
 import {
   getRawStrokeBBox,
   bboxesOverlap,
@@ -236,7 +237,7 @@ export function renderTilesTransientOntoContext(
   const inkStrokes = [];
   for (let k = 0; k < candidateIndices.length; k++) {
     const stroke = strokes[candidateIndices[k]];
-    if (!stroke || !Array.isArray(stroke.points) || stroke.points.length === 0) continue;
+    if (!strokePointCount(stroke)) continue;
     const raw = getRawStrokeBBox(stroke);
     if (!raw) continue;
     const baseSize = getStrokeBaseSize(stroke);

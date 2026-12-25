@@ -11,6 +11,7 @@
  * mantenendo le tile 100% indipendenti da pattern carta, tema sfondo e caselle di testo.
  */
 
+import { decodePoints, PACKED_STRIDE, strokePointCount } from '../../../shared/persistence/stroke-points.js';
 import { getRawStrokeBBox, bboxesOverlap, setNonEnumerable } from '../stroke-geometry.js';
 import { getStrokeBaseSize } from '../canvas-helpers.js';
 import { renderFullStroke } from '../stroke-renderer.js';
@@ -98,7 +99,7 @@ export function collectTileStrokes(
   for (let k = 0; k < iterLen; k++) {
     const i = candidateIndices ? candidateIndices[k] : k;
     const stroke = strokes[i];
-    if (!stroke || !Array.isArray(stroke.points) || stroke.points.length === 0) continue;
+    if (!strokePointCount(stroke)) continue;
     const raw = getRawStrokeBBox(stroke);
     if (!raw) continue;
     const baseSize = getStrokeBaseSize(stroke);
@@ -148,8 +149,9 @@ function _hydratePostSmoothCache(stroke) {
 }
 
 export function serializeStrokeForRenderWorker(stroke) {
-  if (!stroke || !Array.isArray(stroke.points)) return null;
-  const pts = stroke.points;
+  if (!stroke) return null;
+  const pts = stroke._deferredPoints ? decodePoints(stroke._deferredPoints) : stroke.points;
+  if (!Array.isArray(pts)) return null;
   const points = new Array(pts.length);
   for (let i = 0; i < pts.length; i++) {
     const p = pts[i];
@@ -265,6 +267,21 @@ function _packPointsIntoBatch(pts, buf, startFloatIdx, baseTsMs) {
   }
 }
 
+// The first seven worker channels match storage. Copy, never transfer
+// the page's buffer. Time offsets and rotation are separate channels.
+function _copyDeferredBatch(source, dest, offset) {
+  const { packed, count, twist, times } = source;
+  const base = times?.find(t => t > 0) || 0;
+  for (let i = 0; i < count; i++) {
+    const j = offset + i * WORKER_PACKED_STRIDE;
+    for (let k = 0; k < PACKED_STRIDE; k++) dest[j+k] = packed[i * PACKED_STRIDE + k];
+    dest[j+7] = base ? (times[i] > 0 ? times[i] - base : NaN) : 0;
+    const tw = twist?.[i];
+    dest[j+8] = times ? (tw || 0) : (Number.isFinite(tw) ? ((tw % 360) + 360) % 360 : 0);
+  }
+  return base;
+}
+
 function _unpackPointsFromBatch(buf, floatOffset, count, baseTsMs) {
   const points = new Array(count);
   for (let i = 0; i < count; i++) {
@@ -300,8 +317,8 @@ export function encodeTileBatchStrokes(strokes, { fullPrecision = false } = {}) 
   let totalPoints = 0;
   for (let i = 0; i < strokes.length; i++) {
     const s = strokes[i];
-    if (!s || !Array.isArray(s.points)) continue;
-    totalPoints += s.points.length;
+    if (!s) continue;
+    totalPoints += strokePointCount(s);
     const cachedSmooth = s._postSmoothCache;
     if (cachedSmooth && typeof cachedSmooth.key === 'string' && Array.isArray(cachedSmooth.points)) {
       totalPoints += cachedSmooth.points.length;
@@ -314,16 +331,22 @@ export function encodeTileBatchStrokes(strokes, { fullPrecision = false } = {}) 
 
   for (let i = 0; i < strokes.length; i++) {
     const stroke = strokes[i];
-    if (!stroke || !Array.isArray(stroke.points)) {
+    const source = stroke?._deferredPoints;
+    const pts = source ? null : stroke?.points;
+    if (!source && !Array.isArray(pts)) {
       strokeMetas[i] = null;
       continue;
     }
-    const pts = stroke.points;
-    const count = pts.length;
+    const count = source ? source.count : pts.length;
     const offset = floatCursor;
-    const baseTsMs = _resolveBaseTimestampMs(pts);
+    let baseTsMs = 0;
     if (count > 0) {
-      _packPointsIntoBatch(pts, packedPoints, offset, baseTsMs);
+      if (source) {
+        baseTsMs = _copyDeferredBatch(source, packedPoints, offset);
+      } else {
+        baseTsMs = _resolveBaseTimestampMs(pts);
+        _packPointsIntoBatch(pts, packedPoints, offset, baseTsMs);
+      }
       floatCursor += count * WORKER_PACKED_STRIDE;
     }
 

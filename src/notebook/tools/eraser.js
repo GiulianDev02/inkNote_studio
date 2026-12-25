@@ -201,6 +201,7 @@ function isPointErased(px, py, eraserPoints, radiusSq) {
 function cloneStrokeSegment(stroke, points) {
   return {
     tool: stroke.tool,
+    ...(stroke._omitTilt ? { _omitTilt: true } : {}),
     color: stroke.color,
     size: stroke.size,
     ...(stroke.opacity !== undefined ? { opacity: stroke.opacity } : {}),

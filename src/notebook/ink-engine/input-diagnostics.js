@@ -7,6 +7,7 @@
  * Pure module: zero DOM dependencies so it can be unit-tested in Node.
  */
 
+import { strokePointCount } from '../../shared/persistence/stroke-points.js';
 import { InkPerformance } from './ink-performance.js';
 
 let timing = null;
@@ -105,7 +106,7 @@ export function clearInputDiag() {
 export function getDiagnosticPageStats(page) {
   const strokes = page.strokes || [];
   let points = 0;
-  for (const stroke of strokes) points += stroke?.points?.length || 0;
+  for (const stroke of strokes) points += strokePointCount(stroke);
   return { index: page.index, strokes: strokes.length, points, textBoxes: page.textBoxes?.length || 0 };
 }
 

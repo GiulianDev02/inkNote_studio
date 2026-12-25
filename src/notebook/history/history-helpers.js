@@ -4,6 +4,8 @@
  * Funzioni pure di hashing per la deduplicazione degli snapshot Undo/Redo.
  */
 
+import { PACKED_STRIDE } from '../../shared/persistence/stroke-points.js';
+
 export function hashString(h, str) {
   let out = h | 0;
   const s = typeof str === 'string' ? str : String(str ?? '');
@@ -15,15 +17,24 @@ export function hashString(h, str) {
 
 export function computeStrokeHash(s) {
   if (!s) return 0;
-  const pts = Array.isArray(s.points) ? s.points : [];
+  const source = s._deferredPoints;
+  const pts = !source && Array.isArray(s.points) ? s.points : [];
+  const count = source ? source.count : pts.length;
   let h = hashString(0, s.tool || 'pen');
-  h = ((h * 31) + (pts.length | 0)) | 0;
+  h = ((h * 31) + (count | 0)) | 0;
   h = ((h * 31) + (s.size | 0)) | 0;
   h = ((h * 31) + (((s.opacity != null ? s.opacity : 1.0) * 1000) | 0)) | 0;
   h = hashString(h, s.style || 'solid');
   h = hashString(h, s.color || '#000000');
 
-  for (let k = 0; k < pts.length; k++) {
+  for (let k = 0; k < count; k++) {
+    if (source) {
+      const o = k * PACKED_STRIDE;
+      h = ((h * 31) + Math.round(source.packed[o] * 100)) | 0;
+      h = ((h * 31) + Math.round(source.packed[o+1] * 100)) | 0;
+      h = ((h * 31) + Math.round(source.packed[o+2] * 1000)) | 0;
+      continue;
+    }
     const pt = pts[k];
     if (!pt) continue;
     h = ((h * 31) + Math.round((pt.x || 0) * 100)) | 0;

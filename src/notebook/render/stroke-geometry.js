@@ -5,6 +5,7 @@
  * per tratti (strokes), selezione lazo e hit-testing broad-phase.
  */
 
+import { PACKED_STRIDE } from '../../shared/persistence/stroke-points.js';
 import {
   getDeviceProfile,
   getAdaptiveSegmentSteps,
@@ -20,11 +21,11 @@ export { setNonEnumerable };
  * Se `stroke.points.length` è cambiato (es. tratto in corso), ricalcola automaticamente.
  */
 export function getRawStrokeBBox(stroke) {
-  const pts = stroke && stroke.points;
-  if (!pts || pts.length === 0) return null;
-
+  const source = stroke?._deferredPoints;
+  const pts = source ? null : stroke?.points;
+  const n = source ? source.count : pts?.length;
+  if (!n) return null;
   const cached = stroke._bbox;
-  const n = pts.length;
   if (cached && cached.len === n) {
     return cached;
   }
@@ -34,12 +35,13 @@ export function getRawStrokeBBox(stroke) {
   let minY = Infinity;
   let maxY = -Infinity;
   for (let i = 0; i < n; i++) {
-    const p = pts[i];
-    if (!p || !Number.isFinite(p.x) || !Number.isFinite(p.y)) continue;
-    if (p.x < minX) minX = p.x;
-    if (p.x > maxX) maxX = p.x;
-    if (p.y < minY) minY = p.y;
-    if (p.y > maxY) maxY = p.y;
+    const x = source ? source.packed[i * PACKED_STRIDE] : pts[i]?.x;
+    const y = source ? source.packed[i * PACKED_STRIDE + 1] : pts[i]?.y;
+    if (!Number.isFinite(x) || !Number.isFinite(y)) continue;
+    if (x < minX) minX = x;
+    if (x > maxX) maxX = x;
+    if (y < minY) minY = y;
+    if (y > maxY) maxY = y;
   }
 
   if (!Number.isFinite(minX) || !Number.isFinite(minY)) {

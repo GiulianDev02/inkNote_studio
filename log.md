@@ -1,5 +1,10 @@
 # InkNote Studio — Changelog
 
+## v0.8.69 — 2026-12-25
+
+- Nelle pagine fitte, l’app prepara i tratti vicini alla zona visibile e libera memoria dopo lo scorrimento.
+- I nuovi tratti di Penna non salvano più l’inclinazione. Matita, Stilografica e tratti precedenti conservano i loro dati.
+
 ## v0.8.68 — 2026-12-25
 
 - La scrittura segue la punta con meno correzioni automatiche. Puoi confrontare i filtri precedenti nelle opzioni sviluppatore.

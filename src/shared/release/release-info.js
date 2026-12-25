@@ -2,17 +2,24 @@
 // NON modificare manualmente: viene rigenerato ad ogni `npm run build`.
 
 export const RELEASE_INFO = Object.freeze({
-  "version": "0.8.68",
-  "builtAt": "2026-12-25T00:38:39.826Z",
+  "version": "0.8.69",
+  "builtAt": "2026-12-25T01:34:55.439Z",
   "date": "2026-12-25",
   "currentNotes": [
-    "La scrittura segue la punta con meno correzioni automatiche. Puoi confrontare i filtri precedenti nelle opzioni sviluppatore.",
-    "Le curve già in corso si raccordano meglio quando lo stilo ha inviato altri punti.",
-    "Backup e sincronizzazione conservano la rotazione dello stilo quando disponibile e la trama usata dalla Matita."
+    "Nelle pagine fitte, l’app prepara i tratti vicini alla zona visibile e libera memoria dopo lo scorrimento.",
+    "I nuovi tratti di Penna non salvano più l’inclinazione. Matita, Stilografica e tratti precedenti conservano i loro dati."
   ],
-  "notesSourceVersion": "0.8.68",
+  "notesSourceVersion": "0.8.69",
   "hasExactChangelog": true,
   "releases": [
+    {
+      "version": "0.8.69",
+      "date": "2026-12-25",
+      "items": [
+        "Nelle pagine fitte, l’app prepara i tratti vicini alla zona visibile e libera memoria dopo lo scorrimento.",
+        "I nuovi tratti di Penna non salvano più l’inclinazione. Matita, Stilografica e tratti precedenti conservano i loro dati."
+      ]
+    },
     {
       "version": "0.8.68",
       "date": "2026-12-25",

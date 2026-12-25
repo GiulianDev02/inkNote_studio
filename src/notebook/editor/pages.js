@@ -56,7 +56,7 @@ import { getVisiblePageCenterSearchData, invalidatePageLayoutCache } from './pag
 import { invalidateStrokeRect } from '../tools/pointer-utils.js';
 import { hideEraserCursor } from '../tools/eraser.js';
 import { hidePenCursor } from '../tools/pen-cursor.js';
-import { unpackStrokes } from '../../shared/persistence/serialization.js';
+import { unpackEditorStrokes } from '../../shared/persistence/serialization.js';
 import { attachLazyStrokes } from '../../shared/persistence/lazy-strokes.js';
 import { evictPageRenderCaches } from './page-memory.js';
 import { getInkPipelineConfig, getChangedRenderPipelineKeys, resolveActivePipeline } from '../tools/filters/pipeline-config.js';
@@ -98,7 +98,7 @@ export function createNewPageDOM(
     textBoxes
   };
 
-  attachLazyStrokes(pageData, initialStrokes, unpackStrokes, {
+  attachLazyStrokes(pageData, initialStrokes, unpackEditorStrokes, {
     alreadyUnpacked: !!opts.alreadyUnpacked,
     onReunpack: (page, unpackedStrokes) => syncPageTileMetaStrokesRef(page, unpackedStrokes)
   });
@@ -927,7 +927,7 @@ function restorePageFromSnapshot(snap) {
       const patched = applyStrokeDiffToLiveArray(
         page.strokes,
         snap._strokeDiff,
-        (packedStroke) => unpackStrokes([packedStroke])[0]
+        (packedStroke) => unpackEditorStrokes([packedStroke])[0]
       );
       if (patched) {
         page.strokes = patched;
@@ -938,7 +938,7 @@ function restorePageFromSnapshot(snap) {
     }
   }
   if (!usedIncremental) {
-    page.strokes = unpackStrokes(snap.strokes || []);
+    page.strokes = unpackEditorStrokes(snap.strokes || []);
     invalidateSpatialIndex(page);
   }
 

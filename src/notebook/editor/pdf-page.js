@@ -1,3 +1,4 @@
+import { strokePointCount } from '../../shared/persistence/stroke-points.js';
 import { peekPackedStrokes } from '../../shared/persistence/lazy-strokes.js';
 import { unpackStrokes } from '../../shared/persistence/serialization.js';
 import {
@@ -73,7 +74,7 @@ export function preparePdfPage(page, index) {
     });
     return { page: { ...fields, packed }, transfer };
   }
-  const strokes = (page?.strokes || []).filter(s => s?.points?.length);
+  const strokes = (page?.strokes || []).filter(s => strokePointCount(s));
   const batch = encodeTileBatchStrokes(strokes, { fullPrecision: true });
   return { page: { ...fields, batch }, transfer: [batch.packedPoints.buffer] };
 }

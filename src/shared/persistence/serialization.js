@@ -13,7 +13,8 @@ import { setNonEnumerable, isLegacyBlackColor } from '../core/helpers.js';
 import { isGrainSeed } from '../core/stylus-data.js';
 import { repairStrokeRecord } from './notebook-repair.js';
 
-export const PACKED_STRIDE = 7;
+import { PACKED_STRIDE, decodePoints, deferPoints } from './stroke-points.js';
+export { PACKED_STRIDE };
 
 const PT_PEN = 0;
 const PT_TOUCH = 1;
@@ -29,15 +30,6 @@ function _pointerTypeToInt(pt) {
     case 'mouse':  return PT_MOUSE;
     case 'eraser': return PT_ERASER;
     default:       return PT_PEN;
-  }
-}
-
-function _intToPointerType(n) {
-  switch (n) {
-    case PT_TOUCH:  return 'touch';
-    case PT_MOUSE:  return 'mouse';
-    case PT_ERASER: return 'eraser';
-    default:        return 'pen';
   }
 }
 
@@ -90,7 +82,7 @@ export function packStroke(s) {
   const widthScale = (Number.isFinite(s.widthScale) && s.widthScale > 0 && s.widthScale !== 1)
     ? s.widthScale
     : undefined;
-  if (!s.points && s.packed) {
+  if (!s._deferredPoints && !s.points && s.packed) {
     const out = {
       tool: s.tool,
       color: s.color,
@@ -114,15 +106,16 @@ export function packStroke(s) {
     if (s.twist instanceof Float32Array && s.twist.length > 0) out.twist = s.twist;
     return out;
   }
-  const pts = s.points;
-  const n = pts ? pts.length : 0;
+  const deferred = s._deferredPoints;
+  const pts = deferred ? null : s.points;
+  const n = deferred ? deferred.count : (pts ? pts.length : 0);
   const opacity = s.opacity != null ? s.opacity : 1.0;
   const style = s.style || 'solid';
   const isShape = !!s.isShape;
 
   const cached = s._packedCache;
   let hasTwist = false;
-  for (let i = 0; i < n; i++) {
+  for (let i = 0; !deferred && i < n; i++) {
     const tw = pts[i]?.twist;
     if (Number.isFinite(tw) && tw !== 0) {
       hasTwist = true;
@@ -130,6 +123,7 @@ export function packStroke(s) {
     }
   }
   const sameTwist = (() => {
+    if (deferred) return true;
     const cTwist = cached?.twist;
     if (!hasTwist) return !cTwist;
     if (!(cTwist instanceof Float32Array) || cTwist.length !== n) return false;
@@ -163,7 +157,14 @@ export function packStroke(s) {
     return cached;
   }
 
+  // A metadata edit may have invalidated the snapshot. Rebuild only this stroke.
+  if (deferred) {
+    void s.points;
+    return packStroke(s);
+  }
+
   const buf = new Float32Array(n * PACKED_STRIDE);
+  const omitTilt = s.tool === 'marker' && s._omitTilt;
   const twistBuf = hasTwist ? new Float32Array(n) : null;
   for (let i = 0; i < n; i++) {
     const p = pts[i];
@@ -171,8 +172,10 @@ export function packStroke(s) {
     buf[o]     = p.x;
     buf[o + 1] = p.y;
     buf[o + 2] = p.pressure != null ? p.pressure : 0.5;
-    buf[o + 3] = p.tiltX || 0;
-    buf[o + 4] = p.tiltY || 0;
+    if (!omitTilt) {
+      buf[o + 3] = p.tiltX || 0;
+      buf[o + 4] = p.tiltY || 0;
+    }
     buf[o + 5] = p.speed || 0;
     buf[o + 6] = _pointerTypeToInt(p.pointerType);
     if (twistBuf) {
@@ -205,7 +208,7 @@ export function packStroke(s) {
   return packed;
 }
 
-export function unpackStroke(rawStroke) {
+export function unpackStroke(rawStroke, defer = false) {
   if (!rawStroke) return rawStroke;
   const repaired = repairStrokeRecord(rawStroke);
   if (repaired.dropped || !repaired.stroke) return null;
@@ -260,28 +263,7 @@ export function unpackStroke(rawStroke) {
   const twistBuf = (s.twist instanceof Float32Array && s.twist.length >= n)
     ? s.twist
     : null;
-  const pts = new Array(n);
-  for (let i = 0; i < n; i++) {
-    const o = i * PACKED_STRIDE;
-    const pt = {
-      x: buf[o],
-      y: buf[o + 1],
-      pressure: buf[o + 2],
-      tiltX: buf[o + 3],
-      tiltY: buf[o + 4],
-      speed: buf[o + 5],
-      pointerType: _intToPointerType(buf[o + 6])
-    };
-    if (twistBuf) {
-      const tw = twistBuf[i];
-      if (Number.isFinite(tw) && tw !== 0) {
-        pt.twist = ((tw % 360) + 360) % 360;
-      }
-    }
-    pts[i] = pt;
-  }
-
-  const out = { tool: s.tool, color, size: s.size, opacity, style, points: pts };
+  const out = { tool: s.tool, color, size: s.size, opacity, style };
   if (smoothing !== undefined) out.smoothing = smoothing;
   if (smoothingAlgorithm !== undefined) out.smoothingAlgorithm = smoothingAlgorithm;
   if (curveInterpolation !== undefined) out.curveInterpolation = curveInterpolation;
@@ -315,6 +297,8 @@ export function unpackStroke(rawStroke) {
   if (s.isShape) packedRef.isShape = true;
   if (inkParams) packedRef.inkParams = inkParams;
   setNonEnumerable(out, '_packedCache', packedRef);
+  if (defer === true) deferPoints(out, packedRef);
+  else out.points = decodePoints(packedRef);
   return out;
 }
 
@@ -326,12 +310,18 @@ export function packStrokes(strokes) {
   return out;
 }
 
-export function unpackStrokes(strokes) {
+// Only editor pages need the transparent accessor. Exports and callers that
+// explicitly request unpacked data keep the ordinary array representation.
+export function unpackEditorStrokes(strokes) {
+  return unpackStrokes(strokes, true);
+}
+
+export function unpackStrokes(strokes, defer = false) {
   if (!Array.isArray(strokes)) return [];
   const n = strokes.length;
   const out = [];
   for (let i = 0; i < n; i++) {
-    const unpacked = unpackStroke(strokes[i]);
+    const unpacked = unpackStroke(strokes[i], defer === true);
     if (unpacked) out.push(unpacked);
   }
   return out;

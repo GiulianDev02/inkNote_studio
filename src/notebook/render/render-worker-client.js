@@ -8,6 +8,7 @@
  *   - Rilascio sicuro degli `ImageBitmap` scartati + fallback trasparente su main thread
  */
 
+import { referenceToken, strokePointCount, readPackedSample } from '../../shared/persistence/stroke-points.js';
 import RenderWorker from './render.worker.js?worker&inline';
 import { state, viewport } from '../../shared/core/state.js';
 import {
@@ -84,6 +85,8 @@ function _resetWorkerSyncCache() {
   _workerSyncedPages = new WeakMap();
 }
 
+const probeFirst = {}, probeMiddle = {}, probeLast = {};
+
 function _prepareWorkerStrokeDelta(page, batchStrokes) {
   const meta = ensurePageTileMeta(page);
   const cacheKey = meta
@@ -106,23 +109,25 @@ function _prepareWorkerStrokeDelta(page, batchStrokes) {
   for (let i = 0; i < batchStrokes.length; i++) {
     const s = batchStrokes[i];
     const rec = s ? syncState.strokes.get(s) : null;
-    const pts = s?.points;
-    const len = pts ? pts.length : 0;
-    const p0 = len > 0 ? pts[0] : null;
-    const pMid = len > 2 ? pts[len >> 1] : null;
-    const pL = len > 1 ? pts[len - 1] : p0;
+    const source = s?._deferredPoints;
+    const pts = source ? null : s?.points;
+    const pointsRef = referenceToken(source || pts);
+    const len = strokePointCount(s);
+    const p0 = source ? readPackedSample(source, 0, probeFirst) : pts?.[0];
+    const pMid = len > 2 ? (source ? readPackedSample(source, len >> 1, probeMiddle) : pts[len >> 1]) : null;
+    const pL = len > 1 ? (source ? readPackedSample(source, len - 1, probeLast) : pts[len - 1]) : p0;
     const x0 = p0 ? p0.x : NaN;
     const y0 = p0 ? p0.y : NaN;
     const xMid = pMid ? pMid.x : NaN;
     const yMid = pMid ? pMid.y : NaN;
     const xL = pL ? pL.x : NaN;
     const yL = pL ? pL.y : NaN;
-    const smoothRef = s?._postSmoothCache || null;
-    const smoothKey = smoothRef ? smoothRef.key : null;
+    const smoothRef = referenceToken(s?._postSmoothCache);
+    const smoothKey = s?._postSmoothCache?.key ?? null;
     const inkParamsRef = s?.inkParams || null;
     if (
       rec &&
-      rec.pointsRef === pts &&
+      rec.pointsRef === pointsRef &&
       rec.pointsLen === len &&
       rec.smoothRef === smoothRef &&
       rec.smoothKey === smoothKey &&
@@ -159,7 +164,7 @@ function _prepareWorkerStrokeDelta(page, batchStrokes) {
         s,
         {
           workerStrokeId: id,
-          pointsRef: pts,
+          pointsRef,
           pointsLen: len,
           smoothRef,
           smoothKey,
@@ -593,7 +598,7 @@ async function _processTileJobBatch(job) {
     let localIdx = strokeLookup.get(origIdx);
     if (localIdx != null) return localIdx;
     const rawStroke = page.strokes[origIdx];
-    if (!rawStroke || !Array.isArray(rawStroke.points)) return -1;
+    if (!strokePointCount(rawStroke)) return -1;
     localIdx = batchStrokes.length;
     batchStrokes.push(rawStroke);
     strokeLookup.set(origIdx, localIdx);
@@ -621,7 +626,7 @@ async function _processTileJobBatch(job) {
         break;
       }
       if (s?.tool === 'pencil') hasPencilStroke = true;
-      tilePointsCount += Array.isArray(s?.points) ? s.points.length : 0;
+      tilePointsCount += strokePointCount(s);
     }
     if (touchesPendingSmooth) continue;
 
@@ -782,7 +787,7 @@ async function _processOverviewJob(job) {
   const inkIndices = [];
   for (let i = 0; i < strokes.length; i++) {
     const s = strokes[i];
-    if (!s || !Array.isArray(s.points) || s.points.length === 0) continue;
+    if (!strokePointCount(s)) continue;
     const localIdx = batchStrokes.length;
     batchStrokes.push(s);
     if (s.tool === 'highlighter') hlIndices.push(localIdx);

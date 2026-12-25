@@ -1,8 +1,16 @@
-# Algoritmo e Pipeline di Scrittura — InkNote Studio (`v0.8.68`)
+# Algoritmo e Pipeline di Scrittura — InkNote Studio (`v0.8.69`)
 
 > **Documentazione tecnica per sviluppatori.** Il documento è pubblico e viene aggiornato su GitHub insieme alle modifiche alla pipeline di scrittura.
 >
 > Descrive l'intero flusso della pipeline di scrittura in ordine **sequenziale** e **parallelo**, indicando per ogni operazione il file sorgente, la funzione richiamata, le condizioni di esecuzione e i relativi flag di controllo A/B (`pipeline-config.js`).
+
+## Memoria dei tratti nella v0.8.69
+
+1. **Apertura e cronologia.** La pagina resta caricata su richiesta. Al primo accesso, `unpackEditorStrokes` valida i record e installa sui tratti compatti un accessore per `points`. Il primo strumento che legge un tratto ottiene subito tutti i punti. L’oggetto tratto e la sua posizione nell’array restano invariati. I record storici già espressi come oggetti continuano a funzionare.
+2. **Indice e rendering.** `getRawStrokeBBox` può leggere le coordinate direttamente dal buffer. L’indice spaziale continua a coprire tutta la pagina. La cronologia, la diagnostica e il conteggio dei punti per le tile evitano l’espansione. Le cache della cronologia e del worker confrontano identificatori debolmente associati agli array, senza trattenere i punti rilasciati. Per tile, panoramica e PDF, `encodeTileBatchStrokes` copia i canali in un buffer trasferibile separato. Le miniature possono inviare i record compatti al worker.
+3. **Scorrimento.** Il compositor passa le aree visibili a `stroke-window.js`. Da 1,5×, il precaricamento comprende 48 unità di pagina di margine e fino ad altre 48 nella direzione di movimento. Le operazioni sono differite e suddivise in intervalli con obiettivo di 0,75 ms in movimento e 2 ms da fermo. Il disegno attivo, la selezione, lo scribble e le forme pendenti sospendono il lavoro. I tratti oltre 4096 punti restano su richiesta e sono esclusi dalla ricompattazione parziale.
+4. **Rientro e rilascio.** Dopo 850 ms di stabilità, la fascia conservata è di 96, 128 o 160 unità per i profili low, balanced e high. Un tratto distante può tornare compatto solo quando ha una copia valida e coerente e non è in attesa di completamento. Per i punti appena scritti con timestamp, una copia temporanea Float64 mantiene precisione e tempi durante questa sessione. Le tile e le loro revisioni non cambiano. Resta separata la gestione delle pagine completamente fuori vista.
+5. **Salvataggio.** I nuovi tratti di Penna (`marker`) non persistono i valori di inclinazione. Le due posizioni riservate restano a zero per mantenere sette Float32 per punto e la compatibilità con il formato corrente. Il risparmio riguarda gli oggetti in RAM. La rimozione fisica dei canali richiederà il nuovo formato. I vecchi record conservano le inclinazioni già registrate. Acquisizione, curva, pressione e grana non cambiano.
 
 ## Percorso attivo nella v0.8.68
 

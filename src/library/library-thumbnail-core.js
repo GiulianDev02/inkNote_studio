@@ -6,7 +6,7 @@
  */
 
 import { peekPackedStrokes } from '../shared/persistence/lazy-strokes.js';
-import { unpackStroke } from '../shared/persistence/serialization.js';
+import { packStroke, unpackStroke } from '../shared/persistence/serialization.js';
 import {
   PORTRAIT_PAGE_WIDTH,
   PORTRAIT_PAGE_HEIGHT,
@@ -46,6 +46,11 @@ export function prepareThumbnailPagePayload(pageData) {
     if (!raw) continue;
     // The painter already understands packed strokes. Let the worker expand
     // them locally instead of waking a distant page in the editor.
+    if (raw._deferredPoints) {
+      // The thumbnail worker needs only the drawing style and coordinates.
+      strokes.push(packStroke(raw));
+      continue;
+    }
     if (lazy && raw.packed && !raw.points) {
       strokes.push(raw);
       continue;
@@ -192,7 +197,9 @@ export function paintLibraryThumbnailOntoSurface(targetCanvas, { nb, pageData, i
 
     for (let i = 0; i < rawStrokes.length; i++) {
       const raw = rawStrokes[i];
-      const stroke = (raw && raw.packed && !raw.points) ? unpackStroke(raw) : raw;
+      const stroke = raw?._deferredPoints
+        ? unpackStroke(packStroke(raw))
+        : ((raw && raw.packed && !raw.points) ? unpackStroke(raw) : raw);
       const pts = stroke?.points;
       if (!pts || pts.length === 0) continue;
 

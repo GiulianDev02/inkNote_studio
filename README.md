@@ -19,6 +19,12 @@
 
 Nel **menu dello strumento** regoli spessore, colore, opacità e stabilizzazione. La **Gomma** elimina un tratto intero oppure solo la parte attraversata. Il **Lazo** seleziona insieme tratti e caselle di testo.
 
+### Pagine dense e zoom nella v0.8.69
+
+Quando ingrandisci la pagina, l’editor prepara i punti dei tratti visibili e una zona vicina nella direzione dello scorrimento. Conserva per un po’ anche i tratti appena usciti dallo schermo, così puoi tornare sulla stessa riga. I quaderni esistenti si aprono senza conversione.
+
+I nuovi tratti di **Penna** non registrano l’inclinazione nel quaderno. La Matita e la Stilografica continuano a usarla. Il formato del file è invariato.
+
 ### Scrittura essenziale nella v0.8.68
 
 La deduplica elimina i campioni molto vicini. Per seguire direttamente la punta, imposta la stabilizzazione a zero e disattiva il cordino nello strumento. La curva usa i punti già ricevuti. L’arrotondamento finale rimane facoltativo.
