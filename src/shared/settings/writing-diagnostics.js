@@ -10,6 +10,7 @@ import { getStartupDevicePerfTier } from '../../notebook/platform/profiles/index
 import { getThumbnailCachePixels } from '../persistence/thumbnail-service.js';
 import { computeVisiblePageSubRect } from '../../notebook/editor/viewport-compositor-helpers.js';
 import { PAGE_WIDTH, PAGE_HEIGHT } from '../../notebook/render/canvas-helpers.js';
+import { readLiveCanvasAttributes } from '../../notebook/render/canvas-overlay.js';
 import { measurePointMemory } from '../../notebook/ink-engine/ink-memory.js';
 import { getTileCacheStats } from '../../notebook/render/tiles/tile-cache.js';
 import { getPageOverviewCacheStats } from '../../notebook/render/tiles/page-overview-cache.js';
@@ -96,7 +97,8 @@ export function bindWritingDiagnostics(isVisible) {
     raf = null;
     if (!timing) return;
     const drawing = Boolean(state.isDrawing && state.currentStroke && !document.hidden);
-    timing.frame(ts, drawing);
+    timing.frame(ts, drawing, performance.now());
+    if (drawing && !timing.context.liveCanvas) timing.context.liveCanvas = readLiveCanvasAttributes();
     timing.timeline.recoveryFrame(ts);
     if (drawing || timing.timeline.recovery) raf = requestAnimationFrame(sampleFrame);
   }

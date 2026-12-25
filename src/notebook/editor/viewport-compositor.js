@@ -95,6 +95,7 @@ class ViewportCompositor {
     this._transitionRaf = null;
     this._transitionEndAt = 0;
     this._jobGen = 1;
+    this._settingsRefreshGen = null;
     this._scheduledJobs = new WeakMap();
     this._scheduledJobKeys = new WeakMap();
     this._scheduledPrefetchJobs = new WeakMap();
@@ -243,6 +244,7 @@ class ViewportCompositor {
     clearPageOverviewCache();
     setProtectedTilePageKey(null);
     this._jobGen++;
+    this._settingsRefreshGen = null;
     this._scheduledJobs = new WeakMap();
     this._scheduledJobKeys = new WeakMap();
     this._scheduledPrefetchJobs = new WeakMap();
@@ -271,6 +273,7 @@ class ViewportCompositor {
 
   invalidateWorkerJobs() {
     this._jobGen++;
+    this._settingsRefreshGen = null;
     this._scheduledJobs = new WeakMap();
     this._scheduledJobKeys = new WeakMap();
     this._scheduledPrefetchJobs = new WeakMap();
@@ -407,6 +410,7 @@ class ViewportCompositor {
       this._pendingDirtyPage = null;
       this._pendingDirtyRect = null;
       this._pendingDirtyForceFull = false;
+      if (this._workerOnly && this._settingsRefreshGen !== null) return;
       if (this._workerOnly && (state.isDrawing || state.currentStroke)) {
         this._scheduleWorkerPaint();
         return;
@@ -429,7 +433,7 @@ class ViewportCompositor {
   // A worker already in flight can finish after the next pointerdown.
   // Coalesce only background repaints. Direct ink/eraser feedback stays synchronous.
   _scheduleWorkerPaint() {
-    if (this._workerPaintTimer !== null) return;
+    if (this._settingsRefreshGen !== null || this._workerPaintTimer !== null) return;
     if (!state.isDrawing && !state.currentStroke) {
       this.scheduleRender({ workerOnly: true });
       return;
@@ -768,27 +772,67 @@ class ViewportCompositor {
     }
   }
 
+  // Keep the last complete frame while new tiles are prepared. The first
+  // paint lets the settings dialog close before any synchronous fallback.
+  scheduleSettingsRefresh() {
+    this.invalidateWorkerJobs();
+    cancelBackgroundPagePrewarm();
+    const generation = this._jobGen;
+    this._settingsRefreshGen = generation;
+    const run = async (prepared = false) => {
+      if (this._settingsRefreshGen !== generation) return;
+      if (!state.pages.length) {
+        this._settingsRefreshGen = null;
+        return;
+      }
+      if (state.isDrawing || state.currentStroke || this._isViewportMoving()) {
+        setTimeout(() => run(prepared), 120);
+        return;
+      }
+      if (!prepared) {
+        try {
+          await this._prepareVisiblePages(1600);
+        } catch {
+          // A failed worker still needs a complete local redraw.
+        }
+        // Recheck generation and pen activity after the asynchronous job.
+        return run(true);
+      }
+      this._settingsRefreshGen = null;
+      this.renderNow({ syncUncached: true });
+    };
+    if (typeof requestAnimationFrame === 'function') {
+      requestAnimationFrame(() => requestAnimationFrame(() => run()));
+    } else {
+      setTimeout(() => run(), 0);
+    }
+  }
+
   /**
    * Pre-rasterizza le tile visibili all'apertura del quaderno (con attesa limitata sul Worker)
    * e compone subito il primo frame completo prima di chiudere il dialog di caricamento.
    */
   async ensureVisiblePagesPrepared({ timeoutMs = 1600 } = {}) {
     if (typeof document === 'undefined') return false;
-    const pages = Array.isArray(state.pages) ? state.pages : [];
-    if (pages.length === 0) return true;
+    if (!state.pages?.length) return true;
+    if (!document.getElementById('viewport')) return false;
+    const ready = await this._prepareVisiblePages(timeoutMs);
+    this.renderNow({ syncUncached: ready });
+    return true;
+  }
 
+  async _prepareVisiblePages(timeoutMs) {
+    const pages = state.pages;
     const vpEl = document.getElementById('viewport');
     if (!vpEl) return false;
 
     const { vpRect, visibleIndices, rectByIndex } = snapshotVisiblePageGeometry(vpEl);
     if (!vpRect || visibleIndices.length === 0) {
-      this.renderNow({ syncUncached: true });
       return true;
     }
 
     const workerOk = isTileWorkerAvailable();
     if (!workerOk) {
-      this.renderNow({ syncUncached: true });
       return true;
     }
 
@@ -842,17 +886,16 @@ class ViewportCompositor {
       }));
     }
 
-    let timedOut = false;
-    if (jobPromises.length > 0) {
-      const raceOutcome = await Promise.race([
-        Promise.all(jobPromises).then(() => 'done'),
-        new Promise((resolve) => setTimeout(() => resolve('timeout'), Math.max(200, timeoutMs)))
+    if (!jobPromises.length) return true;
+    let timer;
+    try {
+      return await Promise.race([
+        Promise.all(jobPromises).then(() => true),
+        new Promise(resolve => { timer = setTimeout(() => resolve(false), Math.max(200, timeoutMs)); })
       ]);
-      timedOut = raceOutcome === 'timeout';
+    } finally {
+      clearTimeout(timer);
     }
-
-    this.renderNow({ syncUncached: !timedOut });
-    return true;
   }
 
   renderVisiblePages({

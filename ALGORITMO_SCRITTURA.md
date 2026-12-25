@@ -1,8 +1,24 @@
-# Algoritmo e Pipeline di Scrittura — InkNote Studio (`v0.8.72`)
+# Algoritmo e Pipeline di Scrittura — InkNote Studio (`v0.8.73`)
 
 > **Documentazione tecnica per sviluppatori.** Il documento è pubblico e viene aggiornato su GitHub insieme alle modifiche alla pipeline di scrittura.
 >
 > Descrive l'intero flusso della pipeline di scrittura in ordine **sequenziale** e **parallelo**, indicando per ogni operazione il file sorgente, la funzione richiamata, le condizioni di esecuzione e i relativi flag di controllo A/B (`pipeline-config.js`).
+
+## Diagnostica e cambio delle impostazioni nella v0.8.73
+
+Durante la registrazione, per ogni tratto si separano i timestamp di `requestAnimationFrame` dall’ora di ingresso nella callback rilevata con `performance.now()`. La timeline conserva gli intervalli di almeno 50 ms su uno dei due orologi. `firstFrameDelay` segnala l’attesa dal contatto alla prima callback, `frameGap` un salto tra i timestamp dei frame e `callbackGap` una pausa tra callback senza un salto equivalente dei timestamp.
+
+| Campo | Significato |
+| --- | --- |
+| `gapMs` | Distanza tra timestamp di frame consecutivi nello stesso tratto. Assente come misura al primo frame (`null`) |
+| `callbackAtMs`, `callbackGapMs` | Ora di ingresso e attesa dall’ingresso precedente o dal contatto per il primo frame |
+| `fromDownMs` | Tempo dal contatto all’ingresso nella callback |
+| `drawsSinceCallback` | Aggiornamenti live registrati nell’intervallo, anche se il buffer circolare ha superato la capacità |
+| `performance.context.liveCanvas` | Prima lettura disponibile delle dimensioni e degli attributi effettivi del canvas live. Un attributo `null` indica che il motore non lo espone |
+
+Questi dati non misurano il momento di presentazione fisica dei pixel. Il conteggio indica lavoro inviato al canvas. La raccolta non cambia campionamento, filtri o geometria del tratto.
+
+Quando Salva richiede di rigenerare la resa, `scheduleSettingsRefresh()` lascia visibile il fotogramma precedente e avvia la preparazione delle tile visibili dopo la chiusura del menu. Il compositor accorpa gli aggiornamenti del worker e ricontrolla la generazione, il movimento della vista e la presenza di un tratto attivo prima di ricomporre. Una nuova richiesta invalida la precedente. Se il worker manca, fallisce o supera 1600 ms, le tile mancanti possono ancora richiedere un ridisegno sincrono a penna sollevata.
 
 ## Fasi 3A e 3B del refactoring nella v0.8.72
 

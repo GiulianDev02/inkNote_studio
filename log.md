@@ -1,5 +1,10 @@
 # InkNote Studio — Changelog
 
+## v0.8.73 — 2026-12-25
+
+- Dopo aver salvato le impostazioni di ispezione del tratto, il menu può chiudersi subito. Il foglio rimane visibile durante l’aggiornamento.
+- La registrazione ora aiuta a distinguere le pause all’inizio della scrittura da quelle che arrivano a tratto già avviato.
+
 ## v0.8.72 — 2026-12-25
 
 - Durante la cancellazione, la gomma e lo scarabocchio possono riutilizzare i contorni dei tratti vicini e il percorso della grafite.

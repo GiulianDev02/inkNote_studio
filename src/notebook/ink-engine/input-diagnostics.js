@@ -147,7 +147,7 @@ export function getDiagnosticPageStats(page) {
 
 export function recordDiagStrokeStart(meta = null) {
   if (!_recording) return 0;
-  timing.resetPending();
+  timing.resetPending(meta?.pointerDownAt);
   const strokeId = _nextStrokeId++;
   _activeStrokeId = strokeId;
   _batchCounter = 0;

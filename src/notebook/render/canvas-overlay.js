@@ -87,6 +87,21 @@ export function redrawActiveLiveOverlays() {
   return true;
 }
 
+// Read the actual attributes without creating or resizing a canvas for telemetry.
+export function readLiveCanvasAttributes() {
+  if (!_cachedCtx || !_cachedCanvas?.width || !_cachedCanvas?.height) return null;
+  try {
+    const attrs = _cachedCtx.getContextAttributes?.();
+    return {
+      width: _cachedCanvas.width, height: _cachedCanvas.height,
+      desynchronized: attrs?.desynchronized ?? null,
+      willReadFrequently: attrs?.willReadFrequently ?? null
+    };
+  } catch {
+    return null;
+  }
+}
+
 export function acquireViewportLiveContext(canvas, { family = 'desktop', isSafari = false } = {}) {
   if (!canvas || typeof canvas.getContext !== 'function') return null;
   const allowDesync = family === 'desktop' && !isSafari;

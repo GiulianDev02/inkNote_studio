@@ -251,3 +251,29 @@ it('collects long tasks only while recording and drains the observer on stop', (
     else delete globalThis.PerformanceObserver;
   }
 });
+
+it('separates frame timestamps, callback entry and raw draws without counting lifted time', () => {
+  const clock = new InkPerformance(2);
+  clock.resetPending(100);
+  clock.timeline.beginStroke({ strokeId: 48, tool: 'pencil' });
+  clock.frame(103, true, 165);
+  for (let i = 0; i < 81; i++) {
+    const t = 166 + i * 5;
+    clock.queue(t, t, t, 48, i, true, t);
+    clock.finish(t, t, t, t + 1, 1, true);
+  }
+  clock.frame(571, true, 575);
+  clock.frame(588, true, 654);
+  clock.frame(700, false, 710);
+  clock.frame(9000, true, 9001);
+  const snap = clock.snapshot();
+  const events = snap.timeline.events;
+  assert.deepEqual(events.map(x => x.type), ['firstFrameDelay', 'frameGap', 'callbackGap']);
+  assert.equal(events[0].callbackGapMs, 65);
+  assert.equal(events[1].gapMs, 468);
+  assert.equal(events[1].callbackGapMs, 410);
+  assert.equal(events[1].fromDownMs, 475);
+  assert.equal(events[1].drawsSinceCallback, 81);
+  assert.equal(events[2].drawsSinceCallback, 0);
+  assert.deepEqual(snap.frameIntervalsMs, [468, 17]);
+});

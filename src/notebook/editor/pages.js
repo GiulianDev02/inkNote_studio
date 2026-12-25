@@ -1038,8 +1038,7 @@ on('settings:changed', ({ changed, before } = {}) => {
         evictPageRenderCaches(state.pages[i]);
       }
     }
-    viewportCompositor.invalidateWorkerJobs();
-    viewportCompositor.renderNow({ syncUncached: true });
+    viewportCompositor.scheduleSettingsRefresh();
   }
 
   if (changed.includes('horizontalScrollLock')) {

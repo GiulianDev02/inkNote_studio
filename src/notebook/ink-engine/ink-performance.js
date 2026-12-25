@@ -68,7 +68,10 @@ export class InkPerformance {
     counters[key] = (counters[key] || 0) + 1;
   }
 
-  resetPending() {
+  resetPending(pointerDownAt = null) {
+    this.downAt = Number.isFinite(pointerDownAt) ? pointerDownAt : null;
+    this.lastCallback = this.downAt;
+    this.drawsAtCallback = this.updates.total;
     this.received = this.lastFrame = this.lastSample = null;
     this.oldest = Infinity;
     this.lastDraw = null;
@@ -82,15 +85,32 @@ export class InkPerformance {
     this.lastSample = time;
   }
 
-  frame(time, drawing) {
-    if (drawing && this.lastFrame !== null && time > this.lastFrame) {
-      const gap = time - this.lastFrame;
-      this.frames.write(gap);
-      if (gap >= 50) this.timeline.event('frameGap', time, {
-        strokeId: this.timeline.activeStroke?.strokeId, gapMs: round(gap)
+  // The rAF timestamp and actual callback entry can diverge. Neither tells
+  // us when a particular canvas command reached the physical display.
+  frame(time, drawing, callbackAt = time) {
+    if (!drawing) {
+      this.lastCallback = this.lastFrame = this.downAt = null;
+      this.drawsAtCallback = this.updates.total;
+      return;
+    }
+    const gap = this.lastFrame === null ? null : time - this.lastFrame;
+    const elapsed = this.lastCallback === null ? null : callbackAt - this.lastCallback;
+    if (gap > 0) this.frames.write(gap);
+    if (gap >= 50 || elapsed >= 50) {
+      const type = gap === null ? 'firstFrameDelay' : gap >= 50 ? 'frameGap' : 'callbackGap';
+      this.timeline.event(type, time, {
+        strokeId: this.timeline.activeStroke?.strokeId,
+        tool: this.timeline.activeStroke?.tool,
+        gapMs: gap === null ? null : round(gap),
+        callbackAtMs: round(callbackAt),
+        callbackGapMs: elapsed === null ? null : round(elapsed),
+        fromDownMs: this.downAt === null ? null : round(callbackAt - this.downAt),
+        drawsSinceCallback: this.updates.total - this.drawsAtCallback
       });
     }
-    this.lastFrame = drawing ? time : null;
+    this.lastFrame = time;
+    this.lastCallback = callbackAt;
+    this.drawsAtCallback = this.updates.total;
   }
 
   cache(pixels) {

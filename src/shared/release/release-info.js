@@ -2,16 +2,24 @@
 // NON modificare manualmente: viene rigenerato ad ogni `npm run build`.
 
 export const RELEASE_INFO = Object.freeze({
-  "version": "0.8.72",
-  "builtAt": "2026-12-25T18:21:57.123Z",
+  "version": "0.8.73",
+  "builtAt": "2026-12-25T20:01:27.234Z",
   "date": "2026-12-25",
   "currentNotes": [
-    "Durante la cancellazione, la gomma e lo scarabocchio possono riutilizzare i contorni dei tratti vicini e il percorso della grafite.",
-    "La registrazione conserva più eventi e segnala le pause durante la scrittura, anche quando molti punti arrivano insieme."
+    "Dopo aver salvato le impostazioni di ispezione del tratto, il menu può chiudersi subito. Il foglio rimane visibile durante l’aggiornamento.",
+    "La registrazione ora aiuta a distinguere le pause all’inizio della scrittura da quelle che arrivano a tratto già avviato."
   ],
-  "notesSourceVersion": "0.8.72",
+  "notesSourceVersion": "0.8.73",
   "hasExactChangelog": true,
   "releases": [
+    {
+      "version": "0.8.73",
+      "date": "2026-12-25",
+      "items": [
+        "Dopo aver salvato le impostazioni di ispezione del tratto, il menu può chiudersi subito. Il foglio rimane visibile durante l’aggiornamento.",
+        "La registrazione ora aiuta a distinguere le pause all’inizio della scrittura da quelle che arrivano a tratto già avviato."
+      ]
+    },
     {
       "version": "0.8.72",
       "date": "2026-12-25",
