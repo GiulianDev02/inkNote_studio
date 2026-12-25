@@ -1,3 +1,4 @@
+import { activeInkTiming } from '../ink-engine/input-diagnostics.js';
 import { peekUnpackedStrokes } from '../../shared/persistence/lazy-strokes.js';
 import { compactPointSource, deferPoints } from '../../shared/persistence/stroke-points.js';
 import { getRawStrokeBBox, bboxesOverlap } from '../render/stroke-geometry.js';
@@ -23,9 +24,12 @@ export function warmRect(vis, previous) {
 export function updateStrokeWindow(strokes, rect, {
   release = false, perfTier = 'balanced', start = 0, shouldYield = null
 } = {}) {
+  const stats = activeInkTiming()?.memory.window;
+  const started = stats ? performance.now() : 0;
   const pad = release ? (KEEP_PAD[perfTier] || KEEP_PAD.balanced) : WARM_PAD;
-  for (let i = start; i < strokes.length; i++) {
-    if (i > start && shouldYield?.()) return i;
+  let i = start;
+  for (; i < strokes.length; i++) {
+    if (i > start && shouldYield?.()) break;
     const s = strokes[i];
     if (!s) continue;
     if (release ? s._deferredPoints : !s._deferredPoints) continue;
@@ -36,7 +40,10 @@ export function updateStrokeWindow(strokes, rect, {
     if (!bounds) continue;
     const nearby = bboxesOverlap(bounds, rect, pad);
     if (!release) {
-      if (nearby) void s.points;
+      if (nearby) {
+        void s.points;
+        if (stats) stats.expanded++;
+      }
       continue;
     }
     if (nearby) continue;
@@ -44,8 +51,10 @@ export function updateStrokeWindow(strokes, rect, {
     if (!source) continue;
     evictStrokeRenderCaches(s);
     deferPoints(s, source);
+    if (stats) stats.compacted++;
   }
-  return null;
+  if (stats) stats[release ? 'releaseMs' : 'warmMs'] += performance.now() - started;
+  return i < strokes.length ? i : null;
 }
 
 export function createStrokeWindowScheduler({ busy, moving, current, now = () => performance.now() }) {

@@ -39,6 +39,7 @@ import {
 import {
   ensurePageTileMeta,
   getCachedTile,
+  clearTileCache,
   invalidatePageTiles,
   setProtectedTilePageKey
 } from '../render/tiles/tile-cache.js';
@@ -65,7 +66,7 @@ import {
   hasPendingTileJobsForPage
 } from '../render/render-worker-client.js';
 import { isPageDirty } from '../../shared/persistence/session.js';
-import { packStrokes } from '../../shared/persistence/serialization.js';
+import { packEditorStrokes as packStrokes } from '../../shared/persistence/serialization.js';
 import { collectProtectedEditorPages, pruneOffscreenPagesMemory } from './page-memory.js';
 import { createStrokeWindowScheduler } from './stroke-window.js';
 import { snapshotVisiblePageGeometry } from './page-layout-geometry.js';
@@ -860,6 +861,27 @@ class ViewportCompositor {
     const vpEl = document.getElementById('viewport');
     const canvas = document.getElementById('viewportCompositorCanvas');
     if (!vpEl || !canvas) return false;
+    if (canvas !== this._observedCanvas) {
+      this._observedCanvas = canvas;
+      const invalidate = () => {
+        this._lastComposedFrame = null;
+        this.invalidateWorkerJobs();
+        cancelBackgroundPagePrewarm();
+      };
+      canvas.addEventListener?.('contextlost', () => {
+        if (canvas !== this._observedCanvas) return;
+        activeInkTiming()?.recordSurface('viewportLost');
+        invalidate();
+      });
+      canvas.addEventListener?.('contextrestored', () => {
+        if (canvas !== this._observedCanvas) return;
+        activeInkTiming()?.recordSurface('viewportRestored');
+        invalidate();
+        clearTileCache();
+        clearPageOverviewCache();
+        this.scheduleRender({ allowDuringDrawing: true });
+      });
+    }
 
     const { vpRect, visibleIndices, rectByIndex } = snapshotVisiblePageGeometry(vpEl);
     // Keep an already scheduled pass aligned even on a reused frame.
@@ -896,7 +918,7 @@ class ViewportCompositor {
     if (canvas.height !== pxH) canvas.height = pxH;
 
     const ctx = canvas.getContext?.('2d');
-    if (!ctx) {
+    if (!ctx || ctx.isContextLost?.()) {
       this._lastComposedFrame = null;
       return false;
     }

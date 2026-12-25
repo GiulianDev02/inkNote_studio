@@ -11,7 +11,8 @@
  * mantenendo le tile 100% indipendenti da pattern carta, tema sfondo e caselle di testo.
  */
 
-import { decodePoints, PACKED_STRIDE, strokePointCount } from '../../../shared/persistence/stroke-points.js';
+import { copyChannels } from '../../../shared/persistence/point-format.js';
+import { decodePoints, strokePointCount } from '../../../shared/persistence/stroke-points.js';
 import { getRawStrokeBBox, bboxesOverlap, setNonEnumerable } from '../stroke-geometry.js';
 import { getStrokeBaseSize } from '../canvas-helpers.js';
 import { renderFullStroke } from '../stroke-renderer.js';
@@ -267,16 +268,17 @@ function _packPointsIntoBatch(pts, buf, startFloatIdx, baseTsMs) {
   }
 }
 
-// The first seven worker channels match storage. Copy, never transfer
+// The first seven worker channels match legacy storage. Copy, never transfer
 // the page's buffer. Time offsets and rotation are separate channels.
 function _copyDeferredBatch(source, dest, offset) {
-  const { packed, count, twist, times } = source;
+  const { count, twist, times, fixedTwist } = source;
+  copyChannels(source, dest, offset, WORKER_PACKED_STRIDE);
+  if (!times && !twist && !fixedTwist) return 0;
   const base = times?.find(t => t > 0) || 0;
   for (let i = 0; i < count; i++) {
     const j = offset + i * WORKER_PACKED_STRIDE;
-    for (let k = 0; k < PACKED_STRIDE; k++) dest[j+k] = packed[i * PACKED_STRIDE + k];
     dest[j+7] = base ? (times[i] > 0 ? times[i] - base : NaN) : 0;
-    const tw = twist?.[i];
+    const tw = twist?.[i] ?? fixedTwist;
     dest[j+8] = times ? (tw || 0) : (Number.isFinite(tw) ? ((tw % 360) + 360) % 360 : 0);
   }
   return base;

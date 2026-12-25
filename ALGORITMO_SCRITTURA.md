@@ -1,8 +1,26 @@
-# Algoritmo e Pipeline di Scrittura — InkNote Studio (`v0.8.69`)
+# Algoritmo e Pipeline di Scrittura — InkNote Studio (`v0.8.70`)
 
 > **Documentazione tecnica per sviluppatori.** Il documento è pubblico e viene aggiornato su GitHub insieme alle modifiche alla pipeline di scrittura.
 >
 > Descrive l'intero flusso della pipeline di scrittura in ordine **sequenziale** e **parallelo**, indicando per ogni operazione il file sorgente, la funzione richiamata, le condizioni di esecuzione e i relativi flag di controllo A/B (`pipeline-config.js`).
+
+## Fase 2 nella v0.8.70
+
+L’acquisizione, i filtri, la curva, i parametri grafici, la grana e la gestione del rilascio restano quelli della v0.8.69. La scelta dei canali avviene al salvataggio del tratto in cronologia o in archivio. Il percorso di input resta invariato.
+
+| Dati locali | Posizione e costo |
+| --- | --- |
+| x, y, pressione, velocità | 4 Float32 per punto, 16 byte |
+| Inclinazione | Omessa sui nuovi tratti di Penna. Altrimenti due valori per tratto se costanti, due Float32 aggiuntivi per punto se variabili |
+| Rotazione | Assente se nulla, un valore per tratto se costante, un Float32 per punto se variabile |
+| Tipo di puntatore | Un codice per tratto. Con più tipi sullo stesso tratto resta il formato precedente |
+| Strumento, colore, curva, spessore, opacità, seme della grana | Metadati del tratto come nella v0.8.69 |
+
+**Archivio.** IndexedDB passa da 6 a 7 per impedire a vecchi client di riscrivere dati in un formato che non conoscono. La struttura del quaderno resta alla versione 4. In una pagina possono convivere tratti storici a 7 Float32 e tratti con `pointFormat: 2` e `stride` 4 o 6. Il lettore rifiuta i formati sconosciuti. `copyChannels` ricostruisce i canali per worker, PDF, backup e sincronizzazione. Il trasporto mantiene la quantizzazione precedente, il blocco di rotazione e un indicatore per ripristinare il formato compatto. Il risparmio locale sui buffer non si applica automaticamente al backup compresso.
+
+**Conversione facoltativa.** La Libreria crea un quaderno separato in una singola transazione, pagina per pagina. Verifica ordine e numero di pagine, ricostruisce i canali e confronta i valori con il formato Float32 precedente, incluse le vecchie inclinazioni. Se occorre riparare i dati, manca spazio o nessun tratto è convertibile, la copia viene annullata. Il database originale non viene riscritto dalla conversione.
+
+**Recupero grafico e diagnostica.** Una miniatura mancante viene ritentata dopo 250, 750 e 1500 ms, solo fuori dalla scrittura. Dal secondo tentativo si può disegnare sul thread principale. Il ripristino del canvas del foglio invalida il fotogramma, i lavori pendenti e le cache grafiche derivate, quindi richiede un ridisegno. In registrazione, `performance.memory.samples` mantiene gli ultimi 120 campioni a riposo, distanziati di almeno 1,5 s. Conta i punti della pagina attiva e i byte dei relativi buffer distinti, separando i pixel di tile, panoramiche, miniature e canvas principale. La stima heap è facoltativa. `window` misura gli interventi della finestra di precaricamento e rilascio, `surfaces` conta perdite, ripristini e tentativi. I contatori non misurano la VRAM fisica.
 
 ## Memoria dei tratti nella v0.8.69
 
@@ -10,7 +28,7 @@
 2. **Indice e rendering.** `getRawStrokeBBox` può leggere le coordinate direttamente dal buffer. L’indice spaziale continua a coprire tutta la pagina. La cronologia, la diagnostica e il conteggio dei punti per le tile evitano l’espansione. Le cache della cronologia e del worker confrontano identificatori debolmente associati agli array, senza trattenere i punti rilasciati. Per tile, panoramica e PDF, `encodeTileBatchStrokes` copia i canali in un buffer trasferibile separato. Le miniature possono inviare i record compatti al worker.
 3. **Scorrimento.** Il compositor passa le aree visibili a `stroke-window.js`. Da 1,5×, il precaricamento comprende 48 unità di pagina di margine e fino ad altre 48 nella direzione di movimento. Le operazioni sono differite e suddivise in intervalli con obiettivo di 0,75 ms in movimento e 2 ms da fermo. Il disegno attivo, la selezione, lo scribble e le forme pendenti sospendono il lavoro. I tratti oltre 4096 punti restano su richiesta e sono esclusi dalla ricompattazione parziale.
 4. **Rientro e rilascio.** Dopo 850 ms di stabilità, la fascia conservata è di 96, 128 o 160 unità per i profili low, balanced e high. Un tratto distante può tornare compatto solo quando ha una copia valida e coerente e non è in attesa di completamento. Per i punti appena scritti con timestamp, una copia temporanea Float64 mantiene precisione e tempi durante questa sessione. Le tile e le loro revisioni non cambiano. Resta separata la gestione delle pagine completamente fuori vista.
-5. **Salvataggio.** I nuovi tratti di Penna (`marker`) non persistono i valori di inclinazione. Le due posizioni riservate restano a zero per mantenere sette Float32 per punto e la compatibilità con il formato corrente. Il risparmio riguarda gli oggetti in RAM. La rimozione fisica dei canali richiederà il nuovo formato. I vecchi record conservano le inclinazioni già registrate. Acquisizione, curva, pressione e grana non cambiano.
+5. **Salvataggio.** I nuovi tratti di Penna (`marker`) non persistono i valori di inclinazione. Le due posizioni riservate restano a zero per mantenere sette Float32 per punto e la compatibilità con il formato corrente. Il risparmio riguarda gli oggetti in RAM. Dalla v0.8.70 i nuovi tratti usano il formato selettivo descritto sopra. I vecchi record conservano le inclinazioni già registrate. Acquisizione, curva, pressione e grana non cambiano.
 
 ## Percorso attivo nella v0.8.68
 

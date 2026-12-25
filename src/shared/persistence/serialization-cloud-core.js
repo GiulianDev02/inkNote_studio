@@ -23,6 +23,8 @@
  *   → gzip di tutto
  */
 
+import { MAX_VALID_COORD, MAX_POINTS_PER_STROKE } from './notebook-repair.js';
+import { copyChannels, compactLegacy, validateLayout } from './point-format.js';
 import { isGrainSeed, normalizedTwist, pencilSeed } from '../core/stylus-data.js';
 import { isLegacyBlackColor } from '../core/helpers.js';
 import { PACKED_STRIDE, packStroke, unpackStroke } from './serialization.js';
@@ -51,7 +53,10 @@ export function prepareCloudStrokePayload(raw) {
   const s = needsUpgrade ? packStroke(unpackStroke(raw)) : raw;
   // Copia il buffer: gli strokes originali servono ancora al main thread
   // (IDB, rendering). Non possiamo trasferirli direttamente.
-  const copy = new Float32Array(s.packed || 0);
+  if (s.pointFormat != null) validateLayout(s, MAX_POINTS_PER_STROKE, MAX_VALID_COORD);
+  const copy = s.pointFormat === 2
+    ? copyChannels(s, new Float32Array(s.count * PACKED_STRIDE))
+    : new Float32Array(s.packed || 0);
   const maxByBuf = Math.floor(copy.length / PACKED_STRIDE);
   const safeCount = Math.max(0, Math.min(s.count != null ? s.count : maxByBuf, maxByBuf));
 
@@ -64,6 +69,8 @@ export function prepareCloudStrokePayload(raw) {
     packedBuffer: copy.buffer,
     count: safeCount
   };
+  if (s.pointFormat === 2) out.compactLocal = true;
+  if (s.fixedTwist) out.twist = s.fixedTwist;
   if (s.tool === 'pencil' && safeCount) {
     out.grainSeed = isGrainSeed(s.grainSeed) ? s.grainSeed : pencilSeed(copy[0], copy[1], s.size);
   }
@@ -311,6 +318,7 @@ export async function compressPageBundle(strokes, textBoxes = []) {
       opacity: s.opacity != null ? s.opacity : 1.0,
       style: s.style || 'solid'
     };
+    if (s.compactLocal) metaObj.compactLocal = true;
     if (Number.isFinite(s.smoothing)) {
       metaObj.smoothing = s.smoothing;
     }
@@ -481,6 +489,7 @@ export async function decompressPageBundle(compressedBuf) {
     else if (Number.isFinite(meta.twist) && meta.twist !== 0) {
       strokeEntry.twist = new Float32Array(pointCount).fill(normalizedTwist(meta.twist));
     }
+    if (meta.compactLocal) strokeEntry.compactLocal = true;
     strokes.push(strokeEntry);
   }
 
@@ -513,6 +522,11 @@ export async function decompressPageBundle(compressedBuf) {
       s.twist = new Float32Array(s.count);
       for (let i = 0; i < s.count; i++, o += 4) s.twist[i] = normalizedTwist(dv.getFloat32(o, true));
     }
+  }
+  for (let i = 0; i < strokes.length; i++) {
+    if (!strokes[i].compactLocal) continue;
+    delete strokes[i].compactLocal;
+    strokes[i] = compactLegacy(strokes[i]);
   }
   return { strokes, textBoxes };
 }

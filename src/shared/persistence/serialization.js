@@ -9,6 +9,7 @@
  *     undefined → default tool, style undefined → 'solid'
  */
 
+import { compactLegacy, copyChannels, pointStride, copyLayout, chooseLayout, storeTwist, deviceCode } from './point-format.js';
 import { setNonEnumerable, isLegacyBlackColor } from '../core/helpers.js';
 import { isGrainSeed } from '../core/stylus-data.js';
 import { repairStrokeRecord } from './notebook-repair.js';
@@ -16,22 +17,8 @@ import { repairStrokeRecord } from './notebook-repair.js';
 import { PACKED_STRIDE, decodePoints, deferPoints } from './stroke-points.js';
 export { PACKED_STRIDE };
 
-const PT_PEN = 0;
-const PT_TOUCH = 1;
-const PT_MOUSE = 2;
-const PT_ERASER = 3;
-
 const HIGHLIGHTER_DEFAULT_COLOR = '#FFEB3B';
 const HIGHLIGHTER_LEGACY_OPACITY = 0.4;
-
-function _pointerTypeToInt(pt) {
-  switch (pt) {
-    case 'touch':  return PT_TOUCH;
-    case 'mouse':  return PT_MOUSE;
-    case 'eraser': return PT_ERASER;
-    default:       return PT_PEN;
-  }
-}
 
 function _cloneInkParamsOptional(p) {
   if (!p || typeof p !== 'object') return null;
@@ -69,7 +56,15 @@ function _normalizeStrokeCurveTension(mode, tension) {
   return Math.round(clamped * 100) / 100;
 }
 
-export function packStroke(s) {
+export function packEditorStroke(s) {
+  return packStroke(s, true);
+}
+
+export function packEditorStrokes(strokes) {
+  return Array.isArray(strokes) ? strokes.map(packEditorStroke) : [];
+}
+
+export function packStroke(s, editor = false) {
   if (!s) return s;
   const inkParams = _cloneInkParamsOptional(s.inkParams);
   const smoothing = Number.isFinite(s.smoothing) ? s.smoothing : undefined;
@@ -90,7 +85,7 @@ export function packStroke(s) {
       opacity: s.opacity != null ? s.opacity : 1.0,
       style: s.style || 'solid',
       packed: s.packed,
-      count: s.count != null ? s.count : ((s.packed.length / PACKED_STRIDE) | 0)
+      count: s.count != null ? s.count : ((s.packed.length / pointStride(s)) | 0)
     };
     if (smoothing !== undefined) out.smoothing = smoothing;
     if (smoothingAlgorithm !== undefined) out.smoothingAlgorithm = smoothingAlgorithm;
@@ -104,7 +99,7 @@ export function packStroke(s) {
     if (s.cumulativeOverlap) out.cumulativeOverlap = true;
     if (inkParams) out.inkParams = inkParams;
     if (s.twist instanceof Float32Array && s.twist.length > 0) out.twist = s.twist;
-    return out;
+    return copyLayout(s, out);
   }
   const deferred = s._deferredPoints;
   const pts = deferred ? null : s.points;
@@ -125,7 +120,8 @@ export function packStroke(s) {
   const sameTwist = (() => {
     if (deferred) return true;
     const cTwist = cached?.twist;
-    if (!hasTwist) return !cTwist;
+    if (!hasTwist) return !cTwist && !cached?.fixedTwist;
+    if (cached?.fixedTwist) return pts.every(p => Math.fround((((p.twist || 0) % 360) + 360) % 360) === cached.fixedTwist);
     if (!(cTwist instanceof Float32Array) || cTwist.length !== n) return false;
     for (let i = 0; i < n; i++) {
       const tw = pts[i]?.twist;
@@ -160,24 +156,27 @@ export function packStroke(s) {
   // A metadata edit may have invalidated the snapshot. Rebuild only this stroke.
   if (deferred) {
     void s.points;
-    return packStroke(s);
+    return packStroke(s, editor);
   }
 
-  const buf = new Float32Array(n * PACKED_STRIDE);
   const omitTilt = s.tool === 'marker' && s._omitTilt;
+  const selective = s._pointFormat === 2 || (editor === true && s._pointFormat !== 1);
+  const layout = selective && n ? chooseLayout(pts, omitTilt) : null;
+  const stride = layout ? layout.stride : PACKED_STRIDE;
+  const buf = new Float32Array(n * stride);
   const twistBuf = hasTwist ? new Float32Array(n) : null;
   for (let i = 0; i < n; i++) {
     const p = pts[i];
-    const o = i * PACKED_STRIDE;
+    const o = i * stride;
     buf[o]     = p.x;
     buf[o + 1] = p.y;
     buf[o + 2] = p.pressure != null ? p.pressure : 0.5;
-    if (!omitTilt) {
+    if (stride !== 4 && !omitTilt) {
       buf[o + 3] = p.tiltX || 0;
       buf[o + 4] = p.tiltY || 0;
     }
-    buf[o + 5] = p.speed || 0;
-    buf[o + 6] = _pointerTypeToInt(p.pointerType);
+    buf[o + (stride === 4 ? 3 : 5)] = p.speed || 0;
+    if (!layout) buf[o + 6] = deviceCode(p.pointerType);
     if (twistBuf) {
       const tw = p.twist;
       twistBuf[i] = (Number.isFinite(tw) && tw !== 0) ? (((tw % 360) + 360) % 360) : 0;
@@ -192,7 +191,8 @@ export function packStroke(s) {
     packed: buf,
     count: n
   };
-  if (twistBuf) packed.twist = twistBuf;
+  if (layout) copyLayout(layout, packed);
+  storeTwist(packed, twistBuf);
   if (smoothing !== undefined) packed.smoothing = smoothing;
   if (smoothingAlgorithm !== undefined) packed.smoothingAlgorithm = smoothingAlgorithm;
   if (curveInterpolation !== undefined) packed.curveInterpolation = curveInterpolation;
@@ -241,6 +241,7 @@ export function unpackStroke(rawStroke, defer = false) {
 
   if (!s.packed) {
     const out = { tool: s.tool, color, size: s.size, opacity, style, points: s.points };
+    setNonEnumerable(out, '_pointFormat', 1);
     if (smoothing !== undefined) out.smoothing = smoothing;
     if (smoothingAlgorithm !== undefined) out.smoothingAlgorithm = smoothingAlgorithm;
     if (curveInterpolation !== undefined) out.curveInterpolation = curveInterpolation;
@@ -256,7 +257,7 @@ export function unpackStroke(rawStroke, defer = false) {
   }
 
   const buf = s.packed;
-  const maxFromBuf = buf ? ((buf.length / PACKED_STRIDE) | 0) : 0;
+  const maxFromBuf = buf ? ((buf.length / pointStride(s)) | 0) : 0;
   const n = (Number.isFinite(s.count) && s.count >= 0)
     ? Math.min(s.count | 0, maxFromBuf)
     : maxFromBuf;
@@ -284,6 +285,8 @@ export function unpackStroke(rawStroke, defer = false) {
     packed: buf,
     count: n
   };
+  copyLayout(s, packedRef);
+  setNonEnumerable(out, '_pointFormat', s.pointFormat || 1);
   if (twistBuf) packedRef.twist = twistBuf;
   if (smoothing !== undefined) packedRef.smoothing = smoothing;
   if (smoothingAlgorithm !== undefined) packedRef.smoothingAlgorithm = smoothingAlgorithm;
@@ -325,4 +328,25 @@ export function unpackStrokes(strokes, defer = false) {
     if (unpacked) out.push(unpacked);
   }
   return out;
+}
+// Manual conversion is deliberately stricter than normal repair. Never
+// silently discard samples or replace a missing channel in an optimized copy.
+export function optimizeStrokeCopy(raw) {
+  const { stroke, changed, dropped } = repairStrokeRecord(raw);
+  if (!stroke || dropped || changed ||
+      (stroke.packed && (stroke.packed.length !== stroke.count * pointStride(stroke) ||
+       (stroke.twist && stroke.twist.length !== stroke.count)))) {
+    throw new Error('Apri il quaderno per verificare i tratti prima della conversione.');
+  }
+  if (stroke.pointFormat === 2) return raw;
+  const source = stroke.packed ? stroke : packStroke(stroke);
+  const result = compactLegacy(source);
+  if (result === source) return raw;
+  const restored = copyChannels(result, new Float32Array(source.packed.length));
+  if (restored.some((v, i) => v !== source.packed[i]) ||
+      source.twist?.some((v, i) => v !== (result.twist?.[i] ?? result.fixedTwist ?? 0))) {
+    throw new Error('Verifica dei tratti non riuscita.');
+  }
+  repairStrokeRecord(result);
+  return result;
 }

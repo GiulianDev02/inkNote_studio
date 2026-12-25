@@ -2,16 +2,26 @@
 // NON modificare manualmente: viene rigenerato ad ogni `npm run build`.
 
 export const RELEASE_INFO = Object.freeze({
-  "version": "0.8.69",
-  "builtAt": "2026-12-25T01:34:55.439Z",
+  "version": "0.8.70",
+  "builtAt": "2026-12-25T09:37:14.252Z",
   "date": "2026-12-25",
   "currentNotes": [
-    "Nelle pagine fitte, l’app prepara i tratti vicini alla zona visibile e libera memoria dopo lo scorrimento.",
-    "I nuovi tratti di Penna non salvano più l’inclinazione. Matita, Stilografica e tratti precedenti conservano i loro dati."
+    "I nuovi tratti occupano meno spazio. I quaderni esistenti si aprono come prima. In Libreria puoi selezionare un quaderno e scegliere **Ottimizza** per creare una copia più leggera.",
+    "Le anteprime mancanti vengono richieste di nuovo e il foglio si ridisegna quando il dispositivo ripristina la grafica.",
+    "La diagnostica registra anche l’uso della memoria per i tratti e le anteprime."
   ],
-  "notesSourceVersion": "0.8.69",
+  "notesSourceVersion": "0.8.70",
   "hasExactChangelog": true,
   "releases": [
+    {
+      "version": "0.8.70",
+      "date": "2026-12-25",
+      "items": [
+        "I nuovi tratti occupano meno spazio. I quaderni esistenti si aprono come prima. In Libreria puoi selezionare un quaderno e scegliere **Ottimizza** per creare una copia più leggera.",
+        "Le anteprime mancanti vengono richieste di nuovo e il foglio si ridisegna quando il dispositivo ripristina la grafica.",
+        "La diagnostica registra anche l’uso della memoria per i tratti e le anteprime."
+      ]
+    },
     {
       "version": "0.8.69",
       "date": "2026-12-25",

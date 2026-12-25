@@ -1,6 +1,7 @@
+import { pointStride, LEGACY_STRIDE } from './point-format.js';
 import { setNonEnumerable } from '../core/helpers.js';
 
-export const PACKED_STRIDE = 7;
+export const PACKED_STRIDE = LEGACY_STRIDE;
 const POINTERS = ['pen', 'touch', 'mouse', 'eraser'];
 
 // History and worker cache entries outlive a viewport. Compare identities
@@ -22,7 +23,7 @@ export function strokePointCount(stroke) {
 
 // Cache probes need only three channels. Callers own their scratch objects.
 export function readPackedSample(source, i, out) {
-  const j = i * PACKED_STRIDE;
+  const j = i * pointStride(source);
   out.x = source.packed[j];
   out.y = source.packed[j + 1];
   out.pressure = source.packed[j + 2];
@@ -31,13 +32,16 @@ export function readPackedSample(source, i, out) {
 
 function readPackedPoint(source, i) {
   const b = source.packed;
-  const j = i * PACKED_STRIDE;
+  const j = i * pointStride(source);
+  const stride = pointStride(source);
   const point = {
     x: b[j], y: b[j + 1], pressure: b[j + 2],
-    tiltX: b[j + 3], tiltY: b[j + 4], speed: b[j + 5],
-    pointerType: POINTERS[b[j + 6]] || 'pen'
+    tiltX: stride === 4 ? source.fixedTiltX || 0 : b[j + 3],
+    tiltY: stride === 4 ? source.fixedTiltY || 0 : b[j + 4],
+    speed: b[j + (stride === 4 ? 3 : 5)],
+    pointerType: POINTERS[stride === 7 ? b[j + 6] : source.pointer] || 'pen'
   };
-  const twist = source.twist?.[i];
+  const twist = source.twist?.[i] ?? source.fixedTwist;
   if (source.times) {
     point.timeStamp = source.times[i];
     if (twist) point.twist = twist;
@@ -93,23 +97,26 @@ export function compactPointSource(stroke) {
   if (!saved || stroke._deferredPoints || stroke._postSmoothPending ||
       stroke._awaitingCommit || stroke._pendingTileFill || stroke._pipeline) return null;
   const pts = stroke.points;
-  if (!pts?.length || pts.length !== saved.count || saved.packed.length !== pts.length * PACKED_STRIDE) return null;
+  const stride = pointStride(saved);
+  if (!pts?.length || pts.length !== saved.count || saved.packed.length !== pts.length * stride) return null;
   const timed = Number.isFinite(pts[0].timeStamp);
   const b = saved.packed;
   const omitTilt = timed && stroke.tool === 'marker' && stroke._omitTilt;
   const eq = timed ? Math.fround : exact;
   // Never reuse a stale record, including after an in-place edit.
   for (let i = 0; i < pts.length; i++) {
-    const p = pts[i], j = i * PACKED_STRIDE;
-    if (p.pointerType !== POINTERS[b[j + 6]] || (timed ? !Number.isFinite(p.timeStamp) : p.timeStamp !== undefined)) return null;
+    const p = pts[i], j = i * stride;
+    const tx = stride === 4 ? saved.fixedTiltX || 0 : b[j+3];
+    const ty = stride === 4 ? saved.fixedTiltY || 0 : b[j+4];
+    if (p.pointerType !== POINTERS[stride === 7 ? b[j + 6] : saved.pointer] || (timed ? !Number.isFinite(p.timeStamp) : p.timeStamp !== undefined)) return null;
     if (eq(p.x) !== b[j] || eq(p.y) !== b[j+1] || eq(p.pressure) !== b[j+2] ||
-        (!omitTilt && (eq(p.tiltX) !== b[j+3] || eq(p.tiltY) !== b[j+4])) || eq(p.speed) !== b[j+5] ||
-        eq(p.twist || 0) !== (saved.twist?.[i] || 0)) return null;
+        (!omitTilt && (eq(p.tiltX) !== tx || eq(p.tiltY) !== ty)) || eq(p.speed) !== b[j + (stride === 4 ? 3 : 5)] ||
+        eq(p.twist || 0) !== (saved.twist?.[i] ?? saved.fixedTwist ?? 0)) return null;
   }
   if (!timed) return saved;
-  const packed = new Float64Array(b.length);
+  const packed = new Float64Array(pts.length * PACKED_STRIDE);
   const times = new Float64Array(pts.length);
-  const twist = saved.twist ? new Float64Array(pts.length) : null;
+  const twist = saved.twist || saved.fixedTwist ? new Float64Array(pts.length) : null;
   for (let i = 0; i < pts.length; i++) {
     const p = pts[i], j = i * PACKED_STRIDE;
     packed[j] = p.x;
@@ -118,7 +125,7 @@ export function compactPointSource(stroke) {
     packed[j+3] = p.tiltX;
     packed[j+4] = p.tiltY;
     packed[j+5] = p.speed;
-    packed[j+6] = b[j+6];
+    packed[j+6] = stride === 7 ? b[j+6] : saved.pointer;
     times[i] = p.timeStamp;
     if (twist) twist[i] = p.twist || 0;
   }

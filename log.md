@@ -1,5 +1,11 @@
 # InkNote Studio — Changelog
 
+## v0.8.70 — 2026-12-25
+
+- I nuovi tratti occupano meno spazio. I quaderni esistenti si aprono come prima. In Libreria puoi selezionare un quaderno e scegliere **Ottimizza** per creare una copia più leggera.
+- Le anteprime mancanti vengono richieste di nuovo e il foglio si ridisegna quando il dispositivo ripristina la grafica.
+- La diagnostica registra anche l’uso della memoria per i tratti e le anteprime.
+
 ## v0.8.69 — 2026-12-25
 
 - Nelle pagine fitte, l’app prepara i tratti vicini alla zona visibile e libera memoria dopo lo scorrimento.

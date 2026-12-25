@@ -1,3 +1,4 @@
+import { activeInkTiming } from '../ink-engine/input-diagnostics.js';
 /**
  * @module features/pages-sidebar/pages-sidebar
  *
@@ -756,15 +757,50 @@ function _setupSortable() {
 // RENDER THUMBNAILS (cache condivisa + IDB WebP + Worker batch)
 // ============================================================
 
-function _blitThumbSurface(sourceSurface, targetCanvas) {
-  if (!sourceSurface || !targetCanvas) return;
-  if (typeof sourceSurface.width === 'number' && sourceSurface.width === 0) return;
-  if (targetCanvas.isConnected === false) return;
-  const ctx = targetCanvas.getContext('2d');
-  if (!ctx) return;
-  ctx.setTransform(1, 0, 0, 1, 0, 0);
-  ctx.clearRect(0, 0, targetCanvas.width, targetCanvas.height);
-  ctx.drawImage(sourceSurface, 0, 0, targetCanvas.width, targetCanvas.height);
+const _retries = new Map();
+
+function _clearRetry(canvas) {
+  const entry = _retries.get(canvas);
+  if (entry) clearTimeout(entry.timer);
+  _retries.delete(canvas);
+}
+
+function _retryThumb({ pageKey, canvas }, token) {
+  if (!_isOpen || _thumbCanvases.get(pageKey) !== canvas) return;
+  const previous = _retries.get(canvas);
+  if (previous?.timer) return;
+  const count = previous?.count || 0;
+  if (count >= 3) {
+    activeInkTiming()?.recordSurface('thumbnailFailed');
+    _clearRetry(canvas);
+    return;
+  }
+  activeInkTiming()?.recordSurface('thumbnailRetry');
+  const entry = { count: count + 1 };
+  entry.timer = setTimeout(() => {
+    entry.timer = null;
+    if (_isOpen && token === _drawBatchToken && _thumbCanvases.get(pageKey) === canvas) {
+      _updateThumbnail(pageKey);
+    } else _clearRetry(canvas);
+  }, [250, 750, 1500][count]);
+  _retries.set(canvas, entry);
+}
+
+function _blitThumbSurface(source, canvas) {
+  if (!source?.width || !source.height || !canvas?.isConnected) return false;
+  const ctx = canvas.getContext('2d');
+  if (!ctx || ctx.isContextLost?.()) return false;
+  ctx.save();
+  try {
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.globalCompositeOperation = 'copy';
+    ctx.drawImage(source, 0, 0, canvas.width, canvas.height);
+    return true;
+  } catch {
+    return false;
+  } finally {
+    ctx.restore();
+  }
 }
 
 function _buildPageThumbSpec(pageData, canvas) {
@@ -818,6 +854,7 @@ function _buildPageThumbSpec(pageData, canvas) {
 
 function _cancelDrawBatch() {
   _drawBatchToken++;
+  for (const canvas of _retries.keys()) _clearRetry(canvas);
   if (_drawBatchRaf !== null) cancelAnimationFrame(_drawBatchRaf);
   if (_drawDefer !== null) clearTimeout(_drawDefer);
   _drawBatchRaf = _drawDefer = null;
@@ -864,23 +901,29 @@ async function _drawNextBatch() {
       if (!mounted(spec)) continue;
       const surface = hits.get(spec.key);
       if (!canWork()) _drawQueue.add(spec.pageKey);
-      else if (surface?.width) _blitThumbSurface(surface, spec.canvas);
+      else if (_blitThumbSurface(surface, spec.canvas)) _clearRetry(spec.canvas);
       else missing.push(spec);
     }
     return missing;
   };
   try {
-    const hits = await resolvePersistedThumbnailsBatch(batch, { isCurrent: canWork });
+    // Skip a failed cached surface when retrying, then regenerate at idle.
+    const lookups = batch.filter(s => !_retries.has(s.canvas));
+    const hits = await resolvePersistedThumbnailsBatch(lookups, { isCurrent: canWork });
     if (!isCurrent()) return;
     const missing = consume(batch, hits);
     if (!missing.length) return;
     const rendered = await renderAndPersistThumbnailBatch(missing, {
       persist: missing.every(s => s.notebookId && s.pageId),
-      isCurrent
+      forceMainThread: missing.some(s => _retries.get(s.canvas)?.count >= 2),
+      isCurrent: canWork
     });
-    if (isCurrent()) consume(missing, rendered);
+    if (isCurrent()) for (const spec of consume(missing, rendered)) _retryThumb(spec, token);
   } catch (error) {
-    if (isCurrent()) console.warn('[sidebar] Preview unavailable', error);
+    if (isCurrent()) {
+      console.warn('[sidebar] Preview unavailable', error);
+      for (const spec of batch) _retryThumb(spec, token);
+    }
   } finally {
     if (isCurrent()) {
       _drawInFlight = false;
@@ -897,12 +940,20 @@ function _setThumbVisible(row, visible) {
   if (!visible) {
     if (!canvas) return;
     _drawQueue.delete(key);
+    _clearRetry(canvas);
     _thumbCanvases.delete(key);
     canvas.width = canvas.height = 0;
     canvas.remove();
   } else if (!canvas) {
     canvas = document.createElement('canvas');
     canvas.className = 'page-thumb-canvas';
+    canvas.addEventListener('contextlost', () => activeInkTiming()?.recordSurface('thumbnailLost'));
+    canvas.addEventListener('contextrestored', () => {
+      if (_thumbCanvases.get(key) !== canvas) return;
+      activeInkTiming()?.recordSurface('thumbnailRestored');
+      _clearRetry(canvas);
+      _updateThumbnail(key);
+    });
     row.querySelector('.page-thumb-preview').appendChild(canvas);
     _thumbCanvases.set(key, canvas);
     _updateThumbnail(key);

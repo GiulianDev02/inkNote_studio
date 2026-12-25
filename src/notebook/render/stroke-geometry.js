@@ -5,7 +5,7 @@
  * per tratti (strokes), selezione lazo e hit-testing broad-phase.
  */
 
-import { PACKED_STRIDE } from '../../shared/persistence/stroke-points.js';
+import { pointStride } from '../../shared/persistence/point-format.js';
 import {
   getDeviceProfile,
   getAdaptiveSegmentSteps,
@@ -22,6 +22,7 @@ export { setNonEnumerable };
  */
 export function getRawStrokeBBox(stroke) {
   const source = stroke?._deferredPoints;
+  const stride = source ? pointStride(source) : 0;
   const pts = source ? null : stroke?.points;
   const n = source ? source.count : pts?.length;
   if (!n) return null;
@@ -35,8 +36,8 @@ export function getRawStrokeBBox(stroke) {
   let minY = Infinity;
   let maxY = -Infinity;
   for (let i = 0; i < n; i++) {
-    const x = source ? source.packed[i * PACKED_STRIDE] : pts[i]?.x;
-    const y = source ? source.packed[i * PACKED_STRIDE + 1] : pts[i]?.y;
+    const x = source ? source.packed[i * stride] : pts[i]?.x;
+    const y = source ? source.packed[i * stride + 1] : pts[i]?.y;
     if (!Number.isFinite(x) || !Number.isFinite(y)) continue;
     if (x < minX) minX = x;
     if (x > maxX) maxX = x;

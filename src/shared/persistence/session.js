@@ -6,7 +6,7 @@ import { state } from '../core/state.js';
 import { emit } from '../core/events.js';
 import { generatePageId } from '../core/helpers.js';
 import { saveNotebookToDB, getActiveLibraryOwnerUid } from './db.js';
-import { packStrokes } from './serialization.js';
+import { packEditorStrokes as packStrokes } from './serialization.js';
 import { broadcastTabEvent } from '../core/tab-sync.js';
 
 let _getToolbarSettingsForSave = () => (_currentNotebook?.toolbarSettings ?? null);

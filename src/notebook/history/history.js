@@ -8,7 +8,7 @@ import { referenceToken, readPackedSample } from '../../shared/persistence/strok
 import { state } from '../../shared/core/state.js';
 import { emit } from '../../shared/core/events.js';
 import { scheduleSave } from '../../shared/persistence/autosave.js';
-import { packStroke } from '../../shared/persistence/serialization.js';
+import { packEditorStroke as packStroke } from '../../shared/persistence/serialization.js';
 import { normalizeTextBoxes } from '../tools/text-helpers.js';
 import { isAnyModalOpen } from '../../shared/ui-components/modal.js';
 import { computeHistoryStateHash, computeStrokeHash } from './history-helpers.js';

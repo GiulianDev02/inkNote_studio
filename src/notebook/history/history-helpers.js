@@ -4,7 +4,7 @@
  * Funzioni pure di hashing per la deduplicazione degli snapshot Undo/Redo.
  */
 
-import { PACKED_STRIDE } from '../../shared/persistence/stroke-points.js';
+import { pointStride } from '../../shared/persistence/point-format.js';
 
 export function hashString(h, str) {
   let out = h | 0;
@@ -18,6 +18,7 @@ export function hashString(h, str) {
 export function computeStrokeHash(s) {
   if (!s) return 0;
   const source = s._deferredPoints;
+  const stride = source ? pointStride(source) : 0;
   const pts = !source && Array.isArray(s.points) ? s.points : [];
   const count = source ? source.count : pts.length;
   let h = hashString(0, s.tool || 'pen');
@@ -29,7 +30,7 @@ export function computeStrokeHash(s) {
 
   for (let k = 0; k < count; k++) {
     if (source) {
-      const o = k * PACKED_STRIDE;
+      const o = k * stride;
       h = ((h * 31) + Math.round(source.packed[o] * 100)) | 0;
       h = ((h * 31) + Math.round(source.packed[o+1] * 100)) | 0;
       h = ((h * 31) + Math.round(source.packed[o+2] * 1000)) | 0;

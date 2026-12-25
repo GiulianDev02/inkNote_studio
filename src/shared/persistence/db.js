@@ -16,7 +16,9 @@ import {
 } from './db-scope-helpers.js';
 
 const DB_NAME = 'InkNoteStudioDB';
-const DB_VERSION = 6;
+// Older builds assume every packed record has seven floats. Fail closed on
+// downgrade, without rewriting the existing pages during the schema upgrade.
+const DB_VERSION = 7;
 export const CURRENT_NOTEBOOK_FORMAT = 4;
 
 let db = null;
@@ -1397,5 +1399,74 @@ export function deletePageThumbnailsFromDB(notebookId, pageId) {
     } catch {
       resolve(0);
     }
+  });
+}
+// One atomic copy, one page in JS at a time. Never use put() on a source key.
+// Queue the next request inside onsuccess so IDB cannot commit a partial copy.
+export function createCompactNotebookCopy(sourceId, title, convert, progress) {
+  return new Promise((resolve, reject) => {
+    if (!db) return reject(_dbUnavailableError());
+    const owner = _activeOwnerUid;
+    const id = generatePageId().replace(/^pg_/, 'nb_');
+    const tx = db.transaction(['notebooks', 'pages', 'pageOrders'], 'readwrite');
+    const notebooks = tx.objectStore('notebooks');
+    const pages = tx.objectStore('pages');
+    const orders = tx.objectStore('pageOrders');
+    let failure = null;
+    let converted = 0;
+    const abort = err => {
+      failure = err;
+      tx.abort();
+    };
+    tx.onabort = () => reject(failure || tx.error || new Error('Copia non completata'));
+    tx.oncomplete = () => {
+      if (owner) emit('db:item-saved', { kind: 'notebooks', id, ownerUid: owner });
+      resolve({ id, converted });
+    };
+    const meta = notebooks.get(sourceId);
+    const orderReq = orders.get(sourceId);
+    const countReq = pages.index('notebookId').count(IDBKeyRange.only(sourceId));
+    countReq.onsuccess = () => {
+      const src = meta.result;
+      const order = orderReq.result?.order;
+      if (!src || !belongsToOwner(src, owner) || owner !== _activeOwnerUid ||
+          !order?.length || _dedupOrder(order).length !== order.length || countReq.result !== order.length ||
+          (Number.isInteger(src.pageCount) && src.pageCount !== order.length)) {
+        abort(new Error('Apri il quaderno e verifica le pagine prima di ottimizzarlo.'));
+        return;
+      }
+      const copyOrder = [];
+      const next = () => {
+        if (owner !== _activeOwnerUid) return abort(new Error('Account cambiato.'));
+        const index = copyOrder.length;
+        if (index === order.length) {
+          if (!converted) return abort(new Error('Nessun tratto da ottimizzare. Nessuna copia creata.'));
+          const now = new Date().toISOString();
+          notebooks.add({ ...src, id, title, isFavorite: false, pageCount: index,
+            createdAt: now, updatedAt: now, lastEditAt: now, formatVersion: CURRENT_NOTEBOOK_FORMAT });
+          orders.add({ notebookId: id, order: copyOrder });
+          return;
+        }
+        const read = pages.get([sourceId, order[index]]);
+        read.onsuccess = () => {
+          try {
+            const page = read.result;
+            if (!page || !Array.isArray(page.strokes)) throw new Error('Pagina incompleta.');
+            const pageId = generatePageId();
+            const strokes = page.strokes.map(s => {
+              const result = convert(s);
+              if (result !== s) converted++;
+              return result;
+            });
+            copyOrder.push(pageId);
+            progress?.(index + 1, order.length);
+            pages.add({ ...page, notebookId: id, pageId, strokes }).onsuccess = next;
+          } catch (error) {
+            abort(error);
+          }
+        };
+      };
+      next();
+    };
   });
 }

@@ -10,6 +10,7 @@
  * incoerenti, tipi invalidi, coordinate fuori scala).
  */
 
+import { validateLayout } from './point-format.js';
 import { clamp, isLegacyBlackColor } from '../core/helpers.js';
 import { normalizeTextBoxes } from '../../notebook/tools/text-helpers.js';
 
@@ -168,6 +169,12 @@ export function repairStrokeRecord(stroke) {
   }
 
   const meta = _sanitizeScalarMeta(stroke);
+  if (stroke.pointFormat != null) {
+    validateLayout(stroke, MAX_POINTS_PER_STROKE, MAX_VALID_COORD);
+    if (!meta.changed) return { stroke, changed: false, dropped: false };
+    const { changed: _changed, ...fields } = meta;
+    return { stroke: { ...stroke, ...fields }, changed: true, dropped: false };
+  }
 
   if (stroke.packed !== undefined && stroke.packed !== null) {
     const { buf, coerced } = _coerceFloat32Buffer(stroke.packed);

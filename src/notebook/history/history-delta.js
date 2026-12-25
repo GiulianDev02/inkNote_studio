@@ -40,6 +40,9 @@ export function arePackedStrokesEqual(a, b) {
     a.opacity !== b.opacity ||
     a.style !== b.style ||
     a.count !== b.count ||
+    a.pointFormat !== b.pointFormat || a.stride !== b.stride ||
+    a.pointer !== b.pointer || a.fixedTiltX !== b.fixedTiltX || a.fixedTiltY !== b.fixedTiltY ||
+    a.fixedTwist !== b.fixedTwist || !_sameTypedArray(a.twist, b.twist) ||
     a.smoothing !== b.smoothing ||
     a.smoothingAlgorithm !== b.smoothingAlgorithm ||
     a.curveInterpolation !== b.curveInterpolation ||
@@ -245,6 +248,7 @@ const DEFAULT_PACKED_STRIDE = 7;
 const MAX_INCREMENTAL_DIRTY_STROKES = 64;
 
 export function computePackedStrokeBBox(packedStroke, stride = DEFAULT_PACKED_STRIDE) {
+  if (packedStroke?.pointFormat === 2) stride = packedStroke.stride;
   const packed = packedStroke?.packed;
   const count = packedStroke?.count != null
     ? (packedStroke.count | 0)

@@ -5,11 +5,14 @@
  * e importazione backup.
  */
 
+import { optimizeStrokeCopy } from '../shared/persistence/serialization.js';
 import { generatePageId } from '../shared/core/helpers.js';
 import { showToast } from '../shared/ui-components/toast.js';
 import { showConfirmDialog } from '../shared/ui-components/confirm-dialog.js';
 import {
   loadAllNotebooksFromDB,
+  createCompactNotebookCopy,
+  isQuotaExceededError,
   saveNotebookToDB,
   loadNotebookWithPages,
   loadAllFoldersFromDB,
@@ -218,6 +221,41 @@ export function createLibrarySelectionActionsController({
     }
   };
 
+  const optimizeSelection = async () => {
+    const ids = [...getSelectedNotebookIds()];
+    if (getIsDuplicating() || ids.length !== 1 || getSelectedFolderIds().size) return;
+    const src = getCachedNotebooks().find(nb => nb.id === ids[0]);
+    if (!src) return;
+    const ok = await showConfirmDialog({
+      title: 'Ottimizzare «' + src.title + '»?',
+      message: 'La copia usa meno memoria per i tratti senza cambiare la scrittura. Richiede InkNote aggiornato. L’originale resta in libreria, quindi servirà spazio per entrambi.',
+      confirmText: 'Crea copia ottimizzata'
+    });
+    if (!ok || getIsDuplicating()) return;
+    setIsDuplicating(true);
+    updateSelectionBar();
+    const progress = showProgressDialog('Ottimizzazione del quaderno');
+    try {
+      await waitForPendingSaves();
+      const names = new Set(getCachedNotebooks().map(nb => (nb.title || '').toLowerCase()));
+      const base = (src.title || 'Quaderno') + ' (ottimizzato)';
+      const title = names.has(base.toLowerCase()) ? generateDuplicateTitle(base, names) : base;
+      const result = await createCompactNotebookCopy(src.id, title, optimizeStrokeCopy,
+        (done, total) => progress.update({ done, total, label: 'Verifica pagina ' + done + ' di ' + total }));
+      exitSelectionMode();
+      broadcastTabEvent('library:mutated', { source: 'compact-copy' });
+      renderLibraryView();
+      showToast('Copia creata · ' + result.converted + ' tratti ottimizzati', 'file');
+    } catch (err) {
+      showToast(isQuotaExceededError(err) ? 'Spazio insufficiente per la copia. Originale intatto.'
+        : (err.message || 'Copia non completata. Originale intatto.'), '⚠️');
+    } finally {
+      progress.close();
+      setIsDuplicating(false);
+      updateSelectionBar();
+    }
+  };
+
   const sendSelection = async () => {
     const cachedNotebooks = getCachedNotebooks();
     const ids = collectNotebookIdsInSelection({
@@ -356,6 +394,7 @@ export function createLibrarySelectionActionsController({
 
   return {
     duplicateSelection,
+    optimizeSelection,
     sendSelection,
     exportSelection,
     deleteSelection

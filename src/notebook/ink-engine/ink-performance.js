@@ -55,8 +55,16 @@ export class InkPerformance {
     this.skipped = this.invalid = 0;
     this.cacheMiB = this.peakCacheMiB = null;
     this.context = {};
+    this.memory = { samples: [], surfaces: {}, window: {
+      expanded: 0, compacted: 0, warmMs: 0, releaseMs: 0
+    } };
     this.timeline = new DiagnosticTimeline();
     this.resetPending();
+  }
+
+  recordSurface(key) {
+    const counters = this.memory.surfaces;
+    counters[key] = (counters[key] || 0) + 1;
   }
 
   resetPending() {
@@ -161,6 +169,7 @@ export class InkPerformance {
       rows.push(fields.map((_, col) => round(data[offset + col])));
     }
     return {
+      memory: structuredClone(this.memory),
       timeline: this.timeline.snapshot(),
       context: { ...this.context }, capacity, totalUpdates: total,
       skippedWithoutDraw: this.skipped, invalidTimestamps: this.invalid,

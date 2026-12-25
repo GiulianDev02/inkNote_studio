@@ -19,6 +19,12 @@
 
 Nel **menu dello strumento** regoli spessore, colore, opacità e stabilizzazione. La **Gomma** elimina un tratto intero oppure solo la parte attraversata. Il **Lazo** seleziona insieme tratti e caselle di testo.
 
+### Salvataggio dei tratti nella v0.8.70
+
+La scrittura mantiene le impostazioni e la resa della v0.8.69. Nei nuovi tratti, le informazioni costanti vengono memorizzate una volta sola. Penna omette l’inclinazione, mentre Matita e Stilografica la conservano. Il formato compatto riduce lo spazio locale dei punti. Il vantaggio sulla memoria dell’intera app dipende dal quaderno e dalle cache grafiche.
+
+Puoi continuare a scrivere sui vecchi quaderni. Per ridurre anche lo spazio occupato dai tratti precedenti usa **Libreria → Seleziona → un quaderno → Ottimizza → Crea copia ottimizzata**. L’originale resta disponibile. Serve spazio per entrambe le versioni, che da quel momento sono indipendenti. L’aggiornamento dell’archivio locale richiede InkNote 0.8.70 o successivo anche se non crei copie. Prima di tornare a una versione precedente esporta un backup dall’app aggiornata.
+
 ### Pagine dense e zoom nella v0.8.69
 
 Quando ingrandisci la pagina, l’editor prepara i punti dei tratti visibili e una zona vicina nella direzione dello scorrimento. Conserva per un po’ anche i tratti appena usciti dallo schermo, così puoi tornare sulla stessa riga. I quaderni esistenti si aprono senza conversione.

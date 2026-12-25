@@ -7,6 +7,8 @@ import { isDelegatedInkSupported } from '../../notebook/render/delegated-ink.js'
 import { saveExportFile } from '../platform/desktop-bridge.js';
 import { RELEASE_INFO } from '../release/release-info.js';
 import { getStartupDevicePerfTier } from '../../notebook/platform/profiles/index.js';
+import { getThumbnailCachePixels } from '../persistence/thumbnail-service.js';
+import { measurePointMemory } from '../../notebook/ink-engine/ink-memory.js';
 import { getTileCacheStats } from '../../notebook/render/tiles/tile-cache.js';
 import { getPageOverviewCacheStats } from '../../notebook/render/tiles/page-overview-cache.js';
 import {
@@ -100,7 +102,21 @@ export function bindWritingDiagnostics(isVisible) {
   function tick() {
     const timing = activeInkTiming();
     if (timing) {
-      timing.cache(getTileCacheStats().totalPixels + getPageOverviewCacheStats().totalPixels);
+      const tiles = getTileCacheStats().totalPixels;
+      const overviews = getPageOverviewCacheStats().totalPixels;
+      timing.cache(tiles + overviews);
+      const samples = timing.memory.samples;
+      const at = Math.round(performance.now());
+      const pageIndex = state.activePageIndex;
+      if (!state.isDrawing && !state.currentStroke && !document.hidden && state.pages?.[pageIndex] &&
+          (!samples.length || at - samples[samples.length - 1].at >= 1500)) {
+        const canvas = document.getElementById('viewportCompositorCanvas');
+        samples.push({ at, pageIndex, ...measurePointMemory(state.pages[pageIndex]),
+          tilePixels: tiles, overviewPixels: overviews, thumbnailPixels: getThumbnailCachePixels(),
+          viewportPixels: canvas ? canvas.width * canvas.height : 0,
+          estimatedJsHeapBytes: performance.memory?.usedJSHeapSize ?? null });
+        if (samples.length > 120) samples.shift();
+      }
     }
     hud.hidden = !timing || !el('HudToggle').checked || isVisible() || !state.pages?.length;
     if (!hud.hidden) {

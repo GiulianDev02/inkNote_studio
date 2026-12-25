@@ -594,6 +594,11 @@ function _updateSelectionBar() {
     notebooks: _cachedNotebooks
   });
   if (moveBtn) moveBtn.disabled = count === 0;
+  const optimize = document.getElementById('selectionOptimizeBtn');
+  if (optimize) {
+    optimize.hidden = selectedNotebookIds.size !== 1 || selectedFolderIds.size !== 0;
+    optimize.disabled = _isDuplicating;
+  }
   if (duplicateBtn) duplicateBtn.disabled = count === 0 || _isDuplicating;
   if (sendBtn) sendBtn.disabled = sendableNbIds.length === 0;
   if (exportBtn) exportBtn.disabled = count === 0;
@@ -1446,6 +1451,7 @@ export function bindLibraryUI() {
   });
   document.getElementById('selectionSelectAllBtn')?.addEventListener('click', _selectAll);
   document.getElementById('selectionMoveBtn')?.addEventListener('click', _handleMoveSelection);
+  document.getElementById('selectionOptimizeBtn')?.addEventListener('click', () => selectionActionsCtrl.optimizeSelection());
   document.getElementById('selectionDuplicateBtn')?.addEventListener('click', () => selectionActionsCtrl.duplicateSelection());
   document.getElementById('selectionSendBtn')?.addEventListener('click', () => selectionActionsCtrl.sendSelection());
   document.getElementById('selectionExportBtn')?.addEventListener('click', () => selectionActionsCtrl.exportSelection());
@@ -1744,7 +1750,7 @@ export function bindLibraryUI() {
   document.addEventListener('click', (e) => {
     if (!_selectionMode) return;
     if (isAnyModalOpen()) return;
-    if (e.target.closest('.notebook-card, .folder-card, #libraryHeader, #libraryControlsWrap, #librarySelectionBar, #libraryMobileMenu, #librarySizeBar')) return;
+    if (e.target.closest('[data-confirm-cancel], [data-confirm-ok], .notebook-card, .folder-card, #libraryHeader, #libraryControlsWrap, #librarySelectionBar, #libraryMobileMenu, #librarySizeBar')) return;
     _exitSelectionMode();
   });
 

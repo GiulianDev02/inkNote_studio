@@ -150,11 +150,17 @@ export function setThumbnailMemoryCacheLimit(limit) {
   return _memoryCacheLimit;
 }
 
+export function getThumbnailCachePixels() {
+  let total = 0;
+  for (const surface of _memoryCache.values()) total += (surface.width * surface.height) || 0;
+  return total;
+}
+
 export function getCachedThumbnailSurface(key, { expectedStamp = null, requireStampMatch = false } = {}) {
   if (!key) return null;
   const cached = _memoryCache.get(key);
   if (!cached) return null;
-  if (typeof cached.width === 'number' && cached.width === 0) {
+  if (cached.width === 0 || cached.height === 0) {
     _memoryCache.delete(key);
     _memoryMeta.delete(key);
     return null;
@@ -442,7 +448,7 @@ async function _defaultMainThreadBatchRender(items) {
  * Renderizza off-thread un batch di miniature, salva in cache LRU + IndexedDB (WebP 0.84)
  * e scarta eventuali risultati resi obsoleti da modifiche concorrenti alla pagina.
  */
-export async function renderAndPersistThumbnailBatch(items = [], { persist = true, isCurrent = () => true } = {}) {
+export async function renderAndPersistThumbnailBatch(items = [], { persist = true, isCurrent = () => true, forceMainThread = false } = {}) {
   const resolved = new Map();
   if (!Array.isArray(items) || items.length === 0) return resolved;
 
@@ -476,7 +482,7 @@ export async function renderAndPersistThumbnailBatch(items = [], { persist = tru
 
   if (workerItems.length === 0) return resolved;
 
-  const renderer = _offThreadRenderer || _defaultMainThreadBatchRender;
+  const renderer = (!forceMainThread && _offThreadRenderer) || _defaultMainThreadBatchRender;
   const rendered = await renderer(workerItems);
   if (!Array.isArray(rendered) || rendered.length === 0) return resolved;
 
