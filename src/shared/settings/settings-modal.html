@@ -423,8 +423,8 @@
             <label data-pen-feature="raw" class="flex items-start gap-2.5 cursor-pointer">
               <input type="checkbox" id="rawPointerUpdateCheck" class="mt-0.5 shrink-0">
               <span>
-                <span class="block font-medium text-[var(--ink-text-primary)]">Elaborazione immediata della penna (sperimentale)</span>
-                <span class="block text-[10px] text-[var(--ink-text-muted)]">Elabora ogni gruppo appena arriva. Può ridurre il ritardo, ma aumenta il lavoro di disegno.</span>
+                <span class="block font-medium text-[var(--ink-text-primary)]">Input immediato dalla penna (sperimentale)</span>
+                <span class="block text-[10px] text-[var(--ink-text-muted)]">Decide quando leggere i movimenti dello stilo: subito appena arrivano, invece di aspettare il normale turno del browser. Riduce il ritardo iniziale, ma moltiplica gli aggiornamenti al secondo.</span>
                 <span id="rawPointerUpdateSupportHint" class="block text-[10px] text-[var(--ink-text-muted)] opacity-80 mt-0.5"></span>
               </span>
             </label>
@@ -588,6 +588,15 @@
                 <span class="block font-medium text-[var(--ink-text-primary)]">Inchiostro delegato di sistema (bassa latenza)</span>
                 <span class="block text-[10px] text-[var(--ink-text-muted)]">Il sistema mostra una linea provvisoria per Penna e Stilografica al posto della predizione dell’app. Se vedi due tracce, disattivalo.</span>
                 <span id="delegatedInkSupportHint" class="block text-[10px] text-[var(--ink-text-muted)] opacity-80 mt-0.5"></span>
+              </span>
+            </label>
+
+            <label data-dev-option class="hidden flex items-start gap-2.5 cursor-pointer pt-2 settings-divider">
+              <input type="checkbox" id="desynchronizedLiveCanvasCheck" checked class="mt-0.5 shrink-0">
+              <span class="min-w-0 flex-1">
+                <span class="block font-medium text-[var(--ink-text-primary)]">Uscita diretta del foglio live (bassa latenza)</span>
+                <span class="block text-[10px] text-[var(--ink-text-muted)]">Decide come inviare il tratto allo schermo: lo mostra subito senza attendere il resto della pagina (solo desktop non-Safari). Su alcuni driver rende la penna più reattiva, su altri può causare scatti o brevi blocchi.</span>
+                <span id="desynchronizedLiveCanvasHint" class="block text-[10px] text-[var(--ink-text-muted)] opacity-80 mt-0.5"></span>
               </span>
             </label>
           </div>
@@ -778,14 +787,6 @@
                 <span class="shrink-0 text-[9px] font-medium">Anche tratti esistenti</span>
               </span>
               <span class="block text-[10px] mt-0.5 leading-relaxed">Mostra i punti salvati prima della resa grafica. Le correzioni già incorporate nelle coordinate restano visibili.</span>
-            </span>
-          </label>
-          <label class="flex items-start gap-2.5 cursor-pointer pt-2 border-t border-[var(--ink-border)]/40">
-            <input type="checkbox" id="desynchronizedLiveCanvasCheck" checked class="mt-0.5 shrink-0">
-            <span class="min-w-0 flex-1">
-              <span class="block font-medium">Canvas live desincronizzato (bassa latenza)</span>
-              <span class="block text-[10px] mt-0.5 leading-relaxed">Chiede al browser di mostrare subito il tratto in corso saltando la coda grafica (attivo solo su desktop non-Safari). Può ridurre il ritardo della penna, ma su alcuni driver può causare brevi blocchi: disattivalo per confrontare la modalità standard sincronizzata.</span>
-              <span id="desynchronizedLiveCanvasHint" class="block text-[10px] opacity-80 mt-0.5"></span>
             </span>
           </label>
         </section>

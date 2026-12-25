@@ -1,5 +1,9 @@
 # InkNote Studio — Changelog
 
+## v0.8.77 — 2026-12-25
+
+- Spostata l’opzione per l’uscita diretta del foglio live dalla scheda Diagnostica a **Avanzate → Rendering e anteprima** (visibile con le opzioni sviluppatore) e chiarite le descrizioni per distinguerla dall’input immediato della penna.
+
 ## v0.8.76 — 2026-12-25
 
 - Nelle impostazioni del tratto è ora disponibile un menu a tendina per scegliere tra **Nastro continuo**, **Trapezi e cerchi** e il nuovo riempimento **Ibrido (cerchi selettivi a blocchi)** per Penna e Stilografica.
