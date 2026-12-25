@@ -1703,9 +1703,15 @@ class ViewportCompositor {
     page._activePendingFillTotalTiles = 0;
     if (pendingStrokes.length > 0) {
       if (!renderContext) renderContext = buildTileRenderContext();
+      // Finalized strokes can still be waiting for their first worker tile.
+      // They are excluded from the transient pass and painted exactly once here.
+      const editStats = activeInkTiming()?.timeline.eraseRedraw;
       const pendingBaseOpts = buildStrokeRenderOptsFromContext(renderContext, {
         renderDpr: tileTargetDpr,
-        skipPostSmooth: true
+        skipPostSmooth: true,
+        reuseEditGeometry: true,
+        pendingDabClip: subRect,
+        editStats
       });
       for (let p = 0; p < pendingStrokes.length; p++) {
         const ps = pendingStrokes[p];
@@ -1733,7 +1739,21 @@ class ViewportCompositor {
           }
           ctx.clip();
         }
+        const started = editStats ? performance.now() : 0;
         renderFullStroke(ctx, ps, inkDark, null, pendingBaseOpts);
+        if (editStats) {
+          const elapsed = performance.now() - started;
+          editStats.pendingDraws = (editStats.pendingDraws || 0) + 1;
+          if (ps.tool === 'highlighter') editStats.highlighterMs += elapsed;
+          else {
+            editStats.inkMs += elapsed;
+            editStats.transientInkDraws++;
+            if (ps.tool === 'pencil') {
+              editStats.pencilDraws++;
+              editStats.pencilRedrawMs += elapsed;
+            }
+          }
+        }
         if (shouldClipToUncached) {
           ctx.restore();
         }

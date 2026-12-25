@@ -8,6 +8,7 @@
  * senza dipendenze circolari.
  */
 
+import { dropEditGeometry, getEditGeometry, keepEditGeometry } from './edit-geometry.js';
 import {
   setNonEnumerable,
   computePlatformSegmentSteps,
@@ -519,6 +520,7 @@ export function invalidateStrokeLiveWidths(stroke) {
     setNonEnumerable(stroke, '_liveWidths', null);
   }
   if (stroke._renderVectorsCache !== undefined && stroke._renderVectorsCache !== null) {
+    dropEditGeometry(stroke._renderVectorsCache.widths);
     setNonEnumerable(stroke, '_renderVectorsCache', null);
   }
 }
@@ -526,6 +528,7 @@ export function invalidateStrokeLiveWidths(stroke) {
 export function invalidateStrokeRenderVectors(stroke) {
   if (!stroke || typeof stroke !== 'object') return;
   if (stroke._renderVectorsCache !== undefined && stroke._renderVectorsCache !== null) {
+    dropEditGeometry(stroke._renderVectorsCache.widths);
     setNonEnumerable(stroke, '_renderVectorsCache', null);
   }
 }
@@ -861,6 +864,7 @@ export function computeFullStrokePointsAndWidths(
   }
 
   if (stroke && typeof stroke === 'object') {
+    if (cachedVec) dropEditGeometry(cachedVec.widths);
     setNonEnumerable(stroke, '_renderVectorsCache', {
       flagsMask,
       platform: resolvedPlatform,
@@ -979,11 +983,12 @@ function _renderRawStrokeDebug(ctx, stroke, forceTargetDark, overrideColor, opts
 // page-space fills only for that commit, preserving separate passes at corners.
 // Transforms, clipping, opacity and compositing are still applied per surface.
 class RibbonPathRecorder {
+  cost = 0;
   paths = [];
   beginPath() { this.path = new Path2D(); }
-  moveTo(x, y) { this.path.moveTo(x, y); }
-  lineTo(x, y) { this.path.lineTo(x, y); }
-  arc(x, y, r, a, b, ccw = false) { this.path.arc(x, y, r, a, b, ccw); }
+  moveTo(x, y) { this.cost += 32; this.path.moveTo(x, y); }
+  lineTo(x, y) { this.cost += 32; this.path.lineTo(x, y); }
+  arc(x, y, r, a, b, ccw = false) { this.cost += 192; this.path.arc(x, y, r, a, b, ccw); }
   closePath() { this.path.closePath(); }
   fill() { this.paths.push(this.path); }
 }
@@ -1101,6 +1106,17 @@ export function renderFullStroke(ctx, stroke, forceTargetDark, overrideColor = n
     physicalDensityRatio
   });
 
+  // Reuse only finalized, short local neighbours. The vector cache owns
+  // points/pressure/width validity. Subdivision and curve mode are separate.
+  const editKey = opts?.reuseEditGeometry && !overrideColor && !opts.fastTransient &&
+      stroke !== state.currentStroke &&
+      !stroke._postSmoothPending && !stroke._awaitingCommit && rn <= 2048 &&
+      stroke._renderVectorsCache?.widths === widths
+    ? [platformFamily, renderCaps?.perfTier, renderCaps?.refreshTier, minRenderWidth,
+        smoothness, curveOpts.curveInterpolation, curveOpts.curveTension,
+        curveOpts.captureScale, curveOpts.physicalDensityRatio, curveOpts.disableZeroSparseCurve,
+        opts.renderDpr].join('|')
+    : null;
   const opaqueStroke = !!(opts && opts.opaqueStroke);
 
   const normClip = (opts && opts.clipRect && typeof opts.clipRect === 'object')
@@ -1122,6 +1138,7 @@ export function renderFullStroke(ctx, stroke, forceTargetDark, overrideColor = n
   if (stroke.tool === 'pencil' && !overrideColor) {
     const resolved = getEffectiveColor(stroke.color, forceTargetDark);
     const pencilOpts = {
+      editKey, editStats: opts?.editStats, pendingDabClip: opts?.pendingDabClip,
       platformFamily,
       caps: renderCaps,
       cumulativeOverlap: Boolean(stroke.cumulativeOverlap),
@@ -1204,6 +1221,18 @@ export function renderFullStroke(ctx, stroke, forceTargetDark, overrideColor = n
   if (unified) {
     const drawRibbon = useQuadCircleFill ? fillQuadCircleInkRibbon : fillContinuousInkRibbon;
     const _fillUnifiedPath = (targetCtx) => {
+      if (editKey && typeof Path2D === 'function') {
+        const key = editKey + (useQuadCircleFill ? '|quad' : '|ribbon');
+        let paths = getEditGeometry(widths, key, opts.editStats, false);
+        if (!paths) {
+          const recorder = new RibbonPathRecorder();
+          drawRibbon(recorder, renderPts, widths, smoothness, platformFamily, minRenderWidth, renderCaps, curveOpts);
+          paths = recorder.paths;
+          keepEditGeometry(widths, key, paths, recorder.cost + paths.length * 128);
+        }
+        for (const path of paths) targetCtx.fill(path);
+        return;
+      }
       const memo = opts?.stampGeometry;
       if (!memo || overrideColor || typeof Path2D !== 'function') {
         drawRibbon(targetCtx, renderPts, widths, smoothness, platformFamily, minRenderWidth, renderCaps, curveOpts);

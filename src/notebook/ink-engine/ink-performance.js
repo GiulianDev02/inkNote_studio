@@ -3,7 +3,8 @@ import { DiagnosticTimeline } from './diagnostic-timeline.js';
 // One row per live overlay update. Times share the performance.now() origin.
 // Prediction can run before or after a flush, so its CPU cost is independent.
 const fields = ['eventMs', 'strokeId', 'batchId', 'rawUpdate', 'points',
-  'inputMs', 'captureMs', 'bufferMs', 'preprocessMs', 'filterMs', 'renderMs', 'softwareMs'];
+  'inputMs', 'captureMs', 'bufferMs', 'preprocessMs', 'filterMs', 'renderMs', 'softwareMs',
+  'oldestSampleMs', 'drawGapMs'];
 const round = value => Math.round(value * 1000) / 1000;
 
 class TimingRing {
@@ -69,6 +70,8 @@ export class InkPerformance {
 
   resetPending() {
     this.received = this.lastFrame = this.lastSample = null;
+    this.oldest = Infinity;
+    this.lastDraw = null;
   }
 
   // Only actual DOM timestamps, never the interpolated points used by filters.
@@ -81,7 +84,11 @@ export class InkPerformance {
 
   frame(time, drawing) {
     if (drawing && this.lastFrame !== null && time > this.lastFrame) {
-      this.frames.write(time - this.lastFrame);
+      const gap = time - this.lastFrame;
+      this.frames.write(gap);
+      if (gap >= 50) this.timeline.event('frameGap', time, {
+        strokeId: this.timeline.activeStroke?.strokeId, gapMs: round(gap)
+      });
     }
     this.lastFrame = drawing ? time : null;
   }
@@ -91,12 +98,19 @@ export class InkPerformance {
     this.peakCacheMiB = Math.max(this.peakCacheMiB || 0, this.cacheMiB);
   }
 
-  queue(eventTime, received, captured, strokeId, batchId, rawUpdate) {
+  queue(eventTime, received, captured, strokeId, batchId, rawUpdate, oldestSample = eventTime) {
+    if (this.strokeId !== strokeId) {
+      this.oldest = Infinity;
+      this.lastDraw = null;
+    }
     this.received = null;
     if (!(eventTime > 0 && eventTime <= received && received <= captured && Number.isFinite(captured))) {
       this.invalid++;
+      this.oldest = Infinity;
       return;
     }
+    // More than one dispatched move can feed a single rAF flush.
+    if (oldestSample > 0 && oldestSample <= received) this.oldest = Math.min(this.oldest, oldestSample);
     this.eventTime = eventTime;
     this.received = received;
     this.captured = captured;
@@ -112,6 +126,8 @@ export class InkPerformance {
 
   finish(start, filteredFrom, renderFrom, end, points, drawn) {
     const received = this.received;
+    const oldest = this.oldest;
+    this.oldest = Infinity;
     this.received = null;
     if (received === null) return;
     if (!drawn) {
@@ -136,6 +152,18 @@ export class InkPerformance {
     data[offset + 9] = renderFrom - filteredFrom;
     data[offset + 10] = end - renderFrom;
     data[offset + 11] = end - this.eventTime;
+    const age = Number.isFinite(oldest) ? end - oldest : NaN;
+    const gap = this.lastDraw === null ? NaN : end - this.lastDraw;
+    data[offset + 12] = age;
+    data[offset + 13] = gap;
+    this.lastDraw = end;
+    if (age >= 50 || gap >= 50 || end - this.eventTime >= 50) {
+      this.timeline.event('slowUpdate', end, {
+        strokeId: this.strokeId, batchId: this.batchId, points,
+        tool: this.timeline.activeStroke?.tool, settingsId: this.timeline.current?.id,
+        oldestSampleMs: round(age), drawGapMs: round(gap), softwareMs: round(end - this.eventTime)
+      });
+    }
     const recovery = this.timeline.recovery;
     if (recovery && recovery.strokeId === this.strokeId && !recovery.firstDraw) {
       recovery.firstDraw = true;
@@ -150,7 +178,8 @@ export class InkPerformance {
   summary(limit = this.updates.capacity) {
     const result = {};
     for (let i = 5; i < fields.length; i++) {
-      result[fields[i]] = stats(this.updates.read(i, limit));
+      const values = this.updates.read(i, limit);
+      result[fields[i]] = stats(i < 12 ? values : values.filter(Number.isFinite));
     }
     result.predictionMs = stats(this.predictions.read(0, limit));
     const intervals = this.frames.read(0, limit);
@@ -175,14 +204,14 @@ export class InkPerformance {
     const rows = [];
     for (let i = Math.max(0, total - capacity); i < total; i++) {
       const offset = (i % capacity) * fields.length;
-      rows.push(fields.map((_, col) => round(data[offset + col])));
+      rows.push(fields.map((_, col) => Number.isFinite(data[offset + col]) ? round(data[offset + col]) : null));
     }
     return {
       memory: structuredClone(this.memory),
       timeline: this.timeline.snapshot(),
       context: { ...this.context }, capacity, totalUpdates: total,
       skippedWithoutDraw: this.skipped, invalidTimestamps: this.invalid,
-      definition: 'Latest dispatched move timestamp to live canvas command completion per flush. Excludes GPU/display. Prediction timed independently.',
+      definition: 'softwareMs starts at the latest dispatched move. oldestSampleMs starts at the oldest valid original sample in this flush. drawGapMs is the interval between consecutive live draws of the same stroke, including pauses. All end at canvas command completion, excluding GPU/display. Prediction timed independently.',
       summary: this.summary(), columns: fields.slice(), rows,
       frameIntervalsMs: Array.from(this.frames.read(), round),
       predictionCallsMs: Array.from(this.predictions.read(), round)

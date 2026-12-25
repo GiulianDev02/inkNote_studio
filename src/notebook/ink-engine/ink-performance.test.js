@@ -14,7 +14,7 @@ describe('software latency for live ink', () => {
     clock.predictions.write(2);
     clock.finish(110, 111, 113, 117, 5, true);
     const snap = clock.snapshot();
-    assert.deepEqual(snap.rows, [[100, 1, 2, 0, 5, 3, 1, 6, 1, 2, 4, 17]]);
+    assert.deepEqual(snap.rows, [[100, 1, 2, 0, 5, 3, 1, 6, 1, 2, 4, 17, 27, null]]);
     assert.equal(snap.summary.softwareMs.mean, 17);
     assert.equal(snap.summary.predictionMs.mean, 2);
     assert.equal(snap.summary.frameMs, null);
@@ -140,7 +140,8 @@ describe('diagnostic timeline', () => {
     assert.equal(next.afterEraseMs, undefined);
     assert.equal(stroke.settingsId, 1);
     assert.equal(next.settingsId, 2);
-    const { settings, events } = log.snapshot();
+    const { settings, events, omittedEvents } = log.snapshot();
+    assert.equal(omittedEvents, 0);
     assert.deepEqual(settings.map(x => x.app.inkPipeline.enableDedup), [true, false]);
     assert.deepEqual(events.filter(x => x.type === 'resumeFrame').map(e => e.gapMs), [16, 485]);
     const [idle, changed] = events.filter(x => x.type === 'eraseBatch');
@@ -162,16 +163,17 @@ describe('diagnostic timeline', () => {
     const log = new InkPerformance().timeline;
     log.configure('start', { app: { widthSmoothingStrength: 35 } });
     log.beginStroke({ strokeId: 1 });
-    for (let i = 0; i < 1100; i++) {
+    for (let i = 0; i < 4200; i++) {
       log.configure('toolbar', { width: i });
       log.event('test', i);
     }
-    const { settings, events } = log.snapshot();
+    const { settings, events, omittedEvents } = log.snapshot();
     assert.equal(settings.length, 129);
     assert.equal(settings[0].id, 1);
-    assert.equal(events.length, 1024);
-    assert.equal(events[0].atMs, 76);
-    assert.equal(events.at(-1).atMs, 1099);
+    assert.equal(events.length, 4096);
+    assert.equal(omittedEvents, 104);
+    assert.equal(events[0].atMs, 104);
+    assert.equal(events.at(-1).atMs, 4199);
   });
 });
 
@@ -198,4 +200,54 @@ it('separates scribble preview, release and first live update after a deletion',
   log.scribbleEnd(start, start, 9, 40, 0, null);
   log.beginStroke({ strokeId: 10 });
   assert.equal(log.recovery, null);
+});
+
+it('separates coalesced age, last event latency and gaps without counting pen lifts', () => {
+  const clock = new InkPerformance(5);
+  clock.queue(100, 101, 102, 27, 1, false, 95);
+  clock.finish(103, 104, 105, 108, 4, true);
+  clock.queue(230, 231, 232, 27, 2, false, 109);
+  clock.queue(590, 593, 595, 27, 3, false, 235);
+  clock.finish(596, 597, 598, 602, 121, true);
+  clock.resetPending();
+  clock.queue(1000, 1001, 1002, 28, 1, true, Infinity);
+  clock.finish(1003, 1004, 1005, 1006, 1, true);
+  clock.frame(1030, true);
+  clock.frame(1130, true);
+  const { rows, summary, timeline } = clock.snapshot();
+  assert.deepEqual(rows[1].slice(11), [12, 493, 494]);
+  assert.deepEqual(rows[2].slice(12), [null, null]);
+  assert.equal(summary.drawGapMs.count, 1);
+  assert.equal(summary.oldestSampleMs.count, 2);
+  assert.deepEqual(timeline.events.map(x => x.type), ['slowUpdate', 'frameGap']);
+});
+
+it('collects long tasks only while recording and drains the observer on stop', () => {
+  const previous = Object.getOwnPropertyDescriptor(globalThis, 'PerformanceObserver');
+  const listeners = [];
+  let disconnected = 0;
+  class Observer {
+    static supportedEntryTypes = ['longtask'];
+    constructor(callback) { listeners.push(callback); }
+    observe() {}
+    takeRecords() { return [{ startTime: performance.now(), duration: 78 }]; }
+    disconnect() { disconnected++; }
+  }
+  Object.defineProperty(globalThis, 'PerformanceObserver', { value: Observer, configurable: true });
+  try {
+    startInputDiag();
+    clearInputDiag();
+    listeners[0]({ getEntries: () => [{ startTime: performance.now(), duration: 99 }] });
+    stopInputDiag();
+    listeners[1]({ getEntries: () => [{ startTime: performance.now(), duration: 100 }] });
+    const { timeline } = getInputDiagSnapshot().performance;
+    assert.equal(timeline.longTasksSupported, true);
+    assert.deepEqual(timeline.events.map(e => e.durationMs), [78]);
+    assert.equal(disconnected, 2);
+  } finally {
+    stopInputDiag();
+    clearInputDiag();
+    if (previous) Object.defineProperty(globalThis, 'PerformanceObserver', previous);
+    else delete globalThis.PerformanceObserver;
+  }
 });

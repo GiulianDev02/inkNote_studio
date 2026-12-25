@@ -5,6 +5,7 @@
  * per tratti (strokes), selezione lazo e hit-testing broad-phase.
  */
 
+import { dropEditGeometry } from './edit-geometry.js';
 import { pointStride } from '../../shared/persistence/point-format.js';
 import {
   getDeviceProfile,
@@ -96,6 +97,7 @@ export function invalidateStrokeBBox(stroke) {
     setNonEnumerable(stroke, '_liveWidths', null);
   }
   if (stroke._renderVectorsCache !== undefined && stroke._renderVectorsCache !== null) {
+    dropEditGeometry(stroke._renderVectorsCache.widths);
     setNonEnumerable(stroke, '_renderVectorsCache', null);
   }
   invalidateStrokePacked(stroke);
@@ -107,6 +109,8 @@ export function invalidateStrokeBBox(stroke) {
  */
 export function translateStrokeInPlace(stroke, dx, dy) {
   if (!stroke || (dx === 0 && dy === 0)) return;
+  // A translation preserves widths but moves every cached page-space path.
+  if (stroke._renderVectorsCache) dropEditGeometry(stroke._renderVectorsCache.widths);
   const pts = stroke.points;
   if (Array.isArray(pts)) {
     for (let i = 0; i < pts.length; i++) {

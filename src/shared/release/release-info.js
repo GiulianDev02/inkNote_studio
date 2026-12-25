@@ -2,17 +2,24 @@
 // NON modificare manualmente: viene rigenerato ad ogni `npm run build`.
 
 export const RELEASE_INFO = Object.freeze({
-  "version": "0.8.71",
-  "builtAt": "2026-12-25T11:09:54.554Z",
+  "version": "0.8.72",
+  "builtAt": "2026-12-25T18:21:57.123Z",
   "date": "2026-12-25",
   "currentNotes": [
-    "Quando scarabocchi per cancellare, l’anteprima evidenzia i tratti senza ridisegnare il foglio. Al rilascio si aggiorna solo la zona interessata quando possibile.",
-    "Sulle pagine dense l’app può liberare memoria anche se continui a scrivere allo stesso livello di zoom.",
-    "La diagnostica distingue lo scarabocchio dalla gomma e misura la ripresa della scrittura."
+    "Durante la cancellazione, la gomma e lo scarabocchio possono riutilizzare i contorni dei tratti vicini e il percorso della grafite.",
+    "La registrazione conserva più eventi e segnala le pause durante la scrittura, anche quando molti punti arrivano insieme."
   ],
-  "notesSourceVersion": "0.8.71",
+  "notesSourceVersion": "0.8.72",
   "hasExactChangelog": true,
   "releases": [
+    {
+      "version": "0.8.72",
+      "date": "2026-12-25",
+      "items": [
+        "Durante la cancellazione, la gomma e lo scarabocchio possono riutilizzare i contorni dei tratti vicini e il percorso della grafite.",
+        "La registrazione conserva più eventi e segnala le pause durante la scrittura, anche quando molti punti arrivano insieme."
+      ]
+    },
     {
       "version": "0.8.71",
       "date": "2026-12-25",

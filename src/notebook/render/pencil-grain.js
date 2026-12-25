@@ -31,6 +31,7 @@ import {
   getPenCapabilities,
   resolveRelativePhysicalDensity
 } from '../platform/profiles/index.js';
+import { clearEditGeometry, getEditGeometry, keepEditGeometry } from './edit-geometry.js';
 import { createCanvasSurface, releaseCanvasSurface } from './canvas-factory.js';
 
 const IS_BROWSER_MAIN = typeof window !== 'undefined' && typeof document !== 'undefined';
@@ -187,6 +188,7 @@ function _releaseCacheMap(map) {
 }
 
 export function releasePencilGrainCaches() {
+  clearEditGeometry();
   _clearPencilGrainIdleTimer();
   _releaseCacheMap(_graphiteTileCache);
   _releaseCacheMap(_graphiteStampCache);
@@ -729,7 +731,9 @@ function _stampGraphiteDab(
   const stretch = tilt > 0.22 ? 1.0 + (tilt - 0.22) * 1.85 : 1.0;
   const minor = Math.max(1.2, diameter * (tilt > 0.22 ? 1.28 : 1.12));
   const major = minor * stretch;
-  const boundR = major * 0.58;
+  // Pending strokes used to stamp their entire length. For this path use
+  // the rotated rectangle's half diagonal plus jitter and filtering margin.
+  const boundR = normClip?.pending ? major * 0.71 + 4 : major * 0.58;
 
   if (normClip) {
     if (
@@ -914,6 +918,9 @@ function _renderStampSpine(
     return 3;
   };
 
+  // Do not skip whole segments here: their accumulated spacing and random
+  // sequence must be identical to an unclipped pending overlay.
+  const dabClip = normClip || (opts?.pendingDabClip ? { ...opts.pendingDabClip, pending: true } : null);
   let rem = initialRem;
   let dabCount = initialDabCount;
 
@@ -927,7 +934,7 @@ function _renderStampSpine(
         ctx, img0,
         _pSpineX[0], _pSpineY[0], w0, p0,
         _pSpineT[0], _pSpineTX[0], _pSpineTY[0],
-        opacity, dabCount++, seed, normClip, fastMode
+        opacity, dabCount++, seed, dabClip, fastMode
       );
     }
   }
@@ -993,7 +1000,7 @@ function _renderStampSpine(
               if (img) {
                 _stampGraphiteDab(
                   ctx, img, px, py, pw, pp, pt, ptx, pty,
-                  opacity, dabCount, seed, normClip, fastMode
+                  opacity, dabCount, seed, dabClip, fastMode
                 );
               }
               dabCount++;
@@ -1021,7 +1028,7 @@ function _renderStampSpine(
             if (img) {
               _stampGraphiteDab(
                 ctx, img, px, py, pw, pp, pt, ptx, pty,
-                opacity, dabCount, seed, normClip, fastMode
+                opacity, dabCount, seed, dabClip, fastMode
               );
             }
             dabCount++;
@@ -1151,8 +1158,33 @@ export function renderPencilIncrementalSegment(ctx, stroke, pts, batchWidths, fi
   }
 }
 
+// Full strokes do not use live vertex checkpoints. Store only the seven
+// Float32 channels needed to replay the same dabs with any clip or colour.
+function fullPencilSpine(pts, widths, smoothness, opts) {
+  const key = opts?.editKey;
+  if (!key) return _buildPencilSpineSoA(pts, widths, 1, pts.length - 1, smoothness, opts);
+  const cached = getEditGeometry(widths, key, opts.editStats, true);
+  if (cached) {
+    const n = cached.length / 7;
+    _pSpineLen = 0;
+    _ensurePSpineCap(n);
+    const channels = [_pSpineX, _pSpineY, _pSpineW, _pSpineP, _pSpineT, _pSpineTX, _pSpineTY];
+    for (let i = 0; i < channels.length; i++) channels[i].set(cached.subarray(i * n, (i + 1) * n));
+    _pSpineLen = n;
+    return n;
+  }
+  const n = _buildPencilSpineSoA(pts, widths, 1, pts.length - 1, smoothness, opts);
+  if (n && n <= 3072) {
+    const data = new Float32Array(7 * n);
+    const channels = [_pSpineX, _pSpineY, _pSpineW, _pSpineP, _pSpineT, _pSpineTX, _pSpineTY];
+    for (let i = 0; i < channels.length; i++) data.set(channels[i].subarray(0, n), i * n);
+    keepEditGeometry(widths, key, data, data.byteLength);
+  }
+  return n;
+}
+
 export function renderPencilGraphiteStroke(ctx, stroke, pts, widths, smoothness, resolvedColor, opacity, opts = null) {
-  const m = _buildPencilSpineSoA(pts, widths, 1, pts.length - 1, smoothness, opts);
+  const m = fullPencilSpine(pts, widths, smoothness, opts);
   if (m === 0) return;
 
   const normClip = _normalizePencilClipRect(opts?.clipRect);

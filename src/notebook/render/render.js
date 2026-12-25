@@ -294,6 +294,10 @@ export function renderTilesTransientOntoContext(
   ctx.clip();
 
   const stats = activeInkTiming()?.timeline.eraseRedraw;
+  if (visibleClip && !targetSet && !renderOpts?.fastTransient) {
+    effectiveRenderOpts.reuseEditGeometry = true;
+    effectiveRenderOpts.editStats = stats;
+  }
   const hlStart = stats ? performance.now() : 0;
   if (visibleHl.length > 0) {
     if (hlStrokes.length === 1) {

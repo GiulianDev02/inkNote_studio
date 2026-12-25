@@ -1,6 +1,7 @@
 // All times share the performance.now() origin. Only allocated while recording.
 const round = value => Math.round(value * 1000) / 1000;
 const LIMIT = 128;
+const EVENT_LIMIT = 4096;
 
 function redrawDetails(redraw) {
   return {
@@ -9,6 +10,10 @@ function redrawDetails(redraw) {
     transientInkDraws: redraw?.transientInkDraws ?? 0,
     inkMs: round(redraw?.inkMs ?? 0),
     highlighterMs: round(redraw?.highlighterMs ?? 0),
+    pendingDraws: redraw?.pendingDraws ?? 0,
+    geometryHits: redraw?.geometryHits ?? 0,
+    geometryMisses: redraw?.geometryMisses ?? 0,
+    pencilGeometryHits: redraw?.pencilGeometryHits ?? 0,
     pencilDraws: redraw?.pencilDraws ?? 0,
     pencilRedrawMs: round(redraw?.pencilRedrawMs ?? 0)
   };
@@ -19,6 +24,8 @@ export class DiagnosticTimeline {
     this.settings = [];
     this.events = [];
     this.cursor = 0;
+    this.totalEvents = 0;
+    this.longTasksSupported = false;
     this.sequence = 0;
     this.eraserBatches = 0;
     this.strokeSettings = new Map();
@@ -43,9 +50,10 @@ export class DiagnosticTimeline {
   }
 
   event(type, at, fields = {}) {
-    const index = this.events.length < 1024 ? this.events.length : this.cursor;
+    this.totalEvents++;
+    const index = this.events.length < EVENT_LIMIT ? this.events.length : this.cursor;
     this.events[index] = { type, atMs: round(at), ...fields };
-    this.cursor = (index + 1) % 1024;
+    this.cursor = (index + 1) % EVENT_LIMIT;
   }
 
   work(type, start, strokeId) {
@@ -127,10 +135,13 @@ export class DiagnosticTimeline {
       if (cfg) all.set(cfg.id, cfg);
     }
     const events = this.events.slice(this.cursor).concat(this.events.slice(0, this.cursor));
+    const retained = events.filter(e => !e.settingsId || all.has(e.settingsId));
     return JSON.parse(JSON.stringify({
+      longTasksSupported: this.longTasksSupported,
+      capacity: EVENT_LIMIT, totalEvents: this.totalEvents, omittedEvents: this.totalEvents - retained.length,
       settings: [...all.values()].sort((a, b) => a.id - b.id),
       totalConfigurations: this.sequence, eraserBatches: this.eraserBatches,
-      events: events.filter(e => !e.settingsId || all.has(e.settingsId)).sort((a, b) => a.atMs - b.atMs)
+      events: retained.sort((a, b) => a.atMs - b.atMs)
     }));
   }
 }

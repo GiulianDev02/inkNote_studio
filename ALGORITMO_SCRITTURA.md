@@ -1,8 +1,33 @@
-# Algoritmo e Pipeline di Scrittura — InkNote Studio (`v0.8.71`)
+# Algoritmo e Pipeline di Scrittura — InkNote Studio (`v0.8.72`)
 
 > **Documentazione tecnica per sviluppatori.** Il documento è pubblico e viene aggiornato su GitHub insieme alle modifiche alla pipeline di scrittura.
 >
 > Descrive l'intero flusso della pipeline di scrittura in ordine **sequenziale** e **parallelo**, indicando per ogni operazione il file sorgente, la funzione richiamata, le condizioni di esecuzione e i relativi flag di controllo A/B (`pipeline-config.js`).
+
+## Fasi 3A e 3B del refactoring nella v0.8.72
+
+### Tempi di acquisizione
+
+Con la registrazione attiva, `ink.js` legge il timestamp originale dei campioni accettati. `InkPerformance` conserva il minimo tra gli eventi confluiti nello stesso aggiornamento, prima dei filtri. Quando non c’è un disegno il minimo viene scartato. Le prime dodici colonne del JSON restano invariate.
+
+| Campo | Intervallo misurato |
+| --- | --- |
+| `softwareMs` | Dall’ultimo evento di movimento alla fine dei comandi canvas |
+| `oldestSampleMs` | Dal campione originale valido più vecchio del gruppo allo stesso istante. Vale `null` se manca il timestamp |
+| `drawGapMs` | Tra due aggiornamenti disegnati dello stesso tratto, incluse eventuali pause della mano. Vale `null` al primo aggiornamento |
+
+Le statistiche escludono i valori mancanti. I tempi non comprendono la presentazione a schermo. A partire da 50 ms vengono registrati `slowUpdate` a fine disegno e `frameGap` al secondo fotogramma. Se il browser segnala le attività lunghe, `longTask` riporta l’inizio e la durata sullo stesso asse temporale, senza URL né dati della pagina. L’osservatore è attivo solo durante la registrazione. Una sovrapposizione temporale è un indizio da verificare. La timeline contiene fino a 4096 eventi e indica `longTasksSupported`, `totalEvents` e `omittedEvents`.
+
+### Geometria nei ridisegni locali
+
+`renderTilesTransientOntoContext` abilita la cache per i vicini già consolidati nelle passate con ritaglio locale. La chiave comprende il buffer degli spessori, rinnovato al ricalcolo dei vettori, e i parametri della curva e della suddivisione. Lo spostamento con il lazo scarta la geometria anche quando gli spessori restano validi.
+
+- Penna e Stilografica riutilizzano i contorni in coordinate pagina tramite `Path2D` dove disponibile. Nastro e trapezi con cerchi hanno chiavi distinte.
+- Matita conserva sette canali Float32 del percorso interpolato. Il disegno applica di nuovo ritaglio, seme, pressione, inclinazione, opacità e grana. Il costo dei singoli timbri resta presente.
+- `edit-geometry.js` mantiene al massimo 192 voci con un budget stimato di 1,5 MiB e un limite di 96 KiB per voce. Il costo dei percorsi nativi è stimato per comando. La cache non conserva riferimenti ai tratti, alle pagine o alle immagini. La ricompattazione libera le voci dei tratti, il rilascio delle cache grafiche svuota la cache.
+- `geometryHits`, `pencilGeometryHits` (sottoinsieme) e `geometryMisses` contano rispettivamente riusi, riusi della grafite e richieste senza voce valida negli eventi di cancellazione. Il primo disegno di una geometria richiede ancora il calcolo. `pendingDraws` conta i tratti del livello temporaneo in attesa dei riquadri, già inclusi nei tempi per strumento. Quelli ancora in elaborazione non entrano nella cache. Per i tratti a Matita su questo livello si saltano i timbri interamente esterni alla zona sporca, mantenendo la progressione della grana.
+
+Restano invariati campionamento, filtri, disegno live, consolidamento al rilascio, formato e budget delle tile. La fase 3C del refactoring resta separata dalla fase di rilascio del tratto descritta nel diagramma storico.
 
 ## Cancellazione e memoria nella v0.8.71
 

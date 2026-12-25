@@ -9,6 +9,7 @@
  *      lontane dal viewport senza perdere cache di tile o revisioni (`syncPageTileMetaStrokesRef`).
  */
 
+import { dropEditGeometry } from '../render/edit-geometry.js';
 import { setNonEnumerable } from '../render/stroke-geometry.js';
 import { invalidateSpatialIndex } from '../ink-engine/spatial-index.js';
 import {
@@ -36,6 +37,7 @@ export function evictStrokeRenderCaches(stroke) {
   let cleared = false;
 
   if (stroke._renderVectorsCache !== undefined && stroke._renderVectorsCache !== null) {
+    dropEditGeometry(stroke._renderVectorsCache.widths);
     setNonEnumerable(stroke, '_renderVectorsCache', null);
     cleared = true;
   }

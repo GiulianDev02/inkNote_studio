@@ -603,6 +603,7 @@ const _moveState = {
   diagActive: false,
   diagStrokeId: 0,
   diagBatchIdx: 0,
+  diagOldest: Infinity,
   diagSampleCount: 0
 };
 const _moveCaptureOpts = {
@@ -657,6 +658,10 @@ function _moveOnCapturedPoint(pt, source) {
   }
   if (_moveState.diagActive) {
     _moveState.diagSampleCount++;
+    // Use the original coalesced timestamp, before interpolation by input-buffer.
+    if (source.timeStamp > 0 && source.timeStamp < _moveState.diagOldest) {
+      _moveState.diagOldest = source.timeStamp;
+    }
     if (pt.pointerType === 'pen') activeInkTiming()?.penSample(source.timeStamp);
     diagPoint.strokeId = _moveState.diagStrokeId;
     diagPoint.batchIdx = _moveState.diagBatchIdx;
@@ -786,6 +791,7 @@ export function moveInkStroke(pageData, e, opts = null, received = null) {
   _moveState.diagStrokeId = _moveState.diagActive ? (stroke._diagStrokeId || 0) : 0;
   _moveState.diagBatchIdx = _moveState.diagActive ? nextDiagBatchIndex() : 0;
   _moveState.diagSampleCount = 0;
+  _moveState.diagOldest = Infinity;
 
   const minExclusiveTs = useRawMode
     ? (fromRawUpdate
@@ -807,7 +813,7 @@ export function moveInkStroke(pageData, e, opts = null, received = null) {
   const queuedCount = capturePointerEventBatchToBuffer(e, surfaceEl, _moveCaptureOpts);
   if (_moveState.diagActive && queuedCount > 0 && received !== null) {
     activeInkTiming().queue(e.timeStamp, received, performance.now(),
-      _moveState.diagStrokeId, _moveState.diagBatchIdx, fromRawUpdate);
+      _moveState.diagStrokeId, _moveState.diagBatchIdx, fromRawUpdate, _moveState.diagOldest);
   }
   const lastBatchTs = _moveState.lastBatchTs;
   _moveState.parentEvent = null;

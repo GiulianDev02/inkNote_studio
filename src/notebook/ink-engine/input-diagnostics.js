@@ -11,6 +11,35 @@ import { strokePointCount } from '../../shared/persistence/stroke-points.js';
 import { InkPerformance } from './ink-performance.js';
 
 let timing = null;
+let stopLongTasks = null;
+
+// The browser delivers entries asynchronously. Keep original start times, never
+// attribute them to the stroke active at callback time or store page metadata.
+function observeLongTasks(timeline) {
+  const Observer = globalThis.PerformanceObserver;
+  if (!Observer?.supportedEntryTypes?.includes('longtask')) return null;
+  const since = performance.now();
+  let active = true;
+  function collect(entries) {
+    if (!active) return;
+    for (const entry of entries) {
+      if (entry.startTime >= since) timeline.event('longTask', entry.startTime, { durationMs: entry.duration });
+    }
+  }
+  try {
+    const observer = new Observer(list => collect(list.getEntries()));
+    observer.observe({ type: 'longtask' });
+    timeline.longTasksSupported = true;
+    return () => {
+      collect(observer.takeRecords());
+      active = false;
+      observer.disconnect();
+    };
+  } catch {
+    return null;
+  }
+}
+
 export function activeInkTiming() {
   return _recording ? timing : null;
 }
@@ -78,11 +107,14 @@ export function startInputDiag({ maxSamples = DEFAULT_MAX_DIAG_SAMPLES, clear = 
   timing ??= new InkPerformance();
   timing.resetPending();
   _recording = true;
+  stopLongTasks ??= observeLongTasks(timing.timeline);
   _notifyChange(timing.timeline.sequence ? 'resume' : 'start');
   return getDiagStatus();
 }
 
 export function stopInputDiag() {
+  stopLongTasks?.();
+  stopLongTasks = null;
   timing?.resetPending();
   timing?.timeline.pause();
   _recording = false;
@@ -92,8 +124,11 @@ export function stopInputDiag() {
 
 export function clearInputDiag() {
   sampleCursor = batchCursor = 0;
-  if (_recording) timing.clear();
-  else timing = null;
+  if (_recording) {
+    stopLongTasks?.();
+    timing.clear();
+    stopLongTasks = observeLongTasks(timing.timeline);
+  } else timing = null;
   _samples = [];
   _batches = [];
   _strokes = [];

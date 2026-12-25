@@ -1,5 +1,10 @@
 # InkNote Studio — Changelog
 
+## v0.8.72 — 2026-12-25
+
+- Durante la cancellazione, la gomma e lo scarabocchio possono riutilizzare i contorni dei tratti vicini e il percorso della grafite.
+- La registrazione conserva più eventi e segnala le pause durante la scrittura, anche quando molti punti arrivano insieme.
+
 ## v0.8.71 — 2026-12-25
 
 - Quando scarabocchi per cancellare, l’anteprima evidenzia i tratti senza ridisegnare il foglio. Al rilascio si aggiorna solo la zona interessata quando possibile.
