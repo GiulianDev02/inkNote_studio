@@ -73,6 +73,7 @@ export const DEFAULT_SETTINGS = {
   screenConstantWidth: false,
   delegatedInk: false,
   useRawPointerUpdate: false,
+  useDesynchronizedLiveCanvas: true,
   curveInterpolation: DEFAULT_CURVE_INTERPOLATION,
   curveTension: DEFAULT_CURVE_TENSION,
   baseJitterStrength: DEFAULT_BASE_JITTER_STRENGTH,
@@ -206,6 +207,7 @@ function _normalizeSettings(raw) {
   out.screenConstantWidth = !!out.screenConstantWidth;
   out.delegatedInk = !!out.delegatedInk;
   out.useRawPointerUpdate = !!out.useRawPointerUpdate;
+  out.useDesynchronizedLiveCanvas = out.useDesynchronizedLiveCanvas !== false;
   const rawPipe = (raw && typeof raw.inkPipeline === 'object' && raw.inkPipeline) ? raw.inkPipeline : null;
   const legacySplineOff = rawPipe && rawPipe.enableSplineCurves === false && raw?.curveInterpolation === undefined;
   out.curveInterpolation = normalizeCurveInterpolation(legacySplineOff ? 'linear' : out.curveInterpolation);

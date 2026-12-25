@@ -98,7 +98,12 @@ export function bindWritingDiagnostics(isVisible) {
     if (!timing) return;
     const drawing = Boolean(state.isDrawing && state.currentStroke && !document.hidden);
     timing.frame(ts, drawing, performance.now());
-    if (drawing && !timing.context.liveCanvas) timing.context.liveCanvas = readLiveCanvasAttributes();
+    if (drawing) {
+      const attrs = readLiveCanvasAttributes();
+      if (attrs && (!timing.context.liveCanvas || timing.context.liveCanvas.desynchronized !== attrs.desynchronized)) {
+        timing.context.liveCanvas = attrs;
+      }
+    }
     timing.timeline.recoveryFrame(ts);
     if (drawing || timing.timeline.recovery) raf = requestAnimationFrame(sampleFrame);
   }
@@ -158,7 +163,8 @@ export function bindWritingDiagnostics(isVisible) {
         rawPointerSupported: isRawPointerUpdateSupported(),
         delegatedInkSupported: isDelegatedInkSupported(),
         dpr: window.devicePixelRatio, rawPointerRequested: !!state.settings?.useRawPointerUpdate,
-        delegatedInkRequested: !!state.settings?.delegatedInk
+        delegatedInkRequested: !!state.settings?.delegatedInk,
+        desynchronizedLiveRequested: state.settings?.useDesynchronizedLiveCanvas !== false
       };
     }
     if (recording && reason !== 'stroke') captureSettings(reason);

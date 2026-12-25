@@ -553,16 +553,19 @@
               </span>
             </label>
             <h4 class="settings-divider pt-2">Rendering e anteprima</h4>
-            <label class="flex items-start gap-2.5 cursor-pointer">
-              <input type="checkbox" id="settingPipeQuadCircleFill" checked class="mt-0.5 shrink-0">
-              <span class="min-w-0 flex-1">
-                <span class="flex items-baseline justify-between gap-2">
-                  <span class="font-medium text-[var(--ink-text-primary)]">Trapezi + cerchi in tracciato unico</span>
-                  <span class="shrink-0 text-[9px] font-medium text-[var(--ink-text-muted)]">Anche tratti esistenti</span>
-                </span>
-                <span class="block text-[10px] text-[var(--ink-text-muted)]">Cambia il riempimento di Penna e Stilografica. Prova il nastro continuo se i tratti lunghi rallentano al rilascio.</span>
-              </span>
-            </label>
+            <div class="space-y-1.5">
+              <label for="settingPipeInkFillMode" class="flex items-baseline justify-between gap-2">
+                <span class="font-medium text-[var(--ink-text-primary)]">Riempimento tratto</span>
+                <span class="shrink-0 text-[9px] font-medium text-[var(--ink-text-muted)]">Anche tratti esistenti</span>
+              </label>
+              <select id="settingPipeInkFillMode"
+                      class="w-full rounded-lg border border-[var(--ink-border-strong)] bg-[var(--ink-bg-surface)] px-2.5 py-1.5 text-xs font-medium text-[var(--ink-text-primary)] focus:outline-none">
+                <option value="continuous">Nastro continuo</option>
+                <option value="quadCircle">Trapezi e cerchi</option>
+                <option value="hybrid">Ibrido (cerchi selettivi a blocchi)</option>
+              </select>
+              <span class="block text-[10px] text-[var(--ink-text-muted)]">Vale per Penna e Stilografica. L’ibrido mantiene le curve morbide riducendo i cerchi superflui e spezzando i tratti lunghi.</span>
+            </div>
             <label id="settingPipePredictionRow" class="flex items-start gap-2.5 cursor-pointer">
               <input type="checkbox" id="settingPipePrediction" class="mt-0.5 shrink-0">
               <span>
@@ -775,6 +778,14 @@
                 <span class="shrink-0 text-[9px] font-medium">Anche tratti esistenti</span>
               </span>
               <span class="block text-[10px] mt-0.5 leading-relaxed">Mostra i punti salvati prima della resa grafica. Le correzioni già incorporate nelle coordinate restano visibili.</span>
+            </span>
+          </label>
+          <label class="flex items-start gap-2.5 cursor-pointer pt-2 border-t border-[var(--ink-border)]/40">
+            <input type="checkbox" id="desynchronizedLiveCanvasCheck" checked class="mt-0.5 shrink-0">
+            <span class="min-w-0 flex-1">
+              <span class="block font-medium">Canvas live desincronizzato (bassa latenza)</span>
+              <span class="block text-[10px] mt-0.5 leading-relaxed">Chiede al browser di mostrare subito il tratto in corso saltando la coda grafica (attivo solo su desktop non-Safari). Può ridurre il ritardo della penna, ma su alcuni driver può causare brevi blocchi: disattivalo per confrontare la modalità standard sincronizzata.</span>
+              <span id="desynchronizedLiveCanvasHint" class="block text-[10px] opacity-80 mt-0.5"></span>
             </span>
           </label>
         </section>

@@ -1,5 +1,17 @@
 # InkNote Studio — Changelog
 
+## v0.8.76 — 2026-12-25
+
+- Nelle impostazioni del tratto è ora disponibile un menu a tendina per scegliere tra **Nastro continuo**, **Trapezi e cerchi** e il nuovo riempimento **Ibrido (cerchi selettivi a blocchi)** per Penna e Stilografica.
+
+## v0.8.75 — 2026-12-25
+
+- Risolto un caso in cui l’aggiornamento in background del foglio poteva restare fermo dopo un tratto rapido, lasciando anteprime o porzioni della pagina non aggiornate.
+
+## v0.8.74 — 2026-12-25
+
+- Nelle opzioni sviluppatore di Diagnostica è ora possibile attivare o disattivare il disegno immediato desincronizzato del foglio per confrontare fluidità e brevi blocchi della penna.
+
 ## v0.8.73 — 2026-12-25
 
 - Dopo aver salvato le impostazioni di ispezione del tratto, il menu può chiudersi subito. Il foglio rimane visibile durante l’aggiornamento.

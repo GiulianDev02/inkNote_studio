@@ -54,7 +54,8 @@ export function buildStrokeRenderOptsFromContext(renderContext, extraOpts = null
               enableWidthSmoothing: pipe.enableWidthSmoothing !== false,
               enableSpeedWidthModulation: pipe.enableSpeedWidthModulation !== false,
               enableDirectionalNib: pipe.enableDirectionalNib !== false,
-              useQuadCircleFill: Boolean(pipe.useQuadCircleFill),
+              inkFillMode: pipe.inkFillMode || (pipe.useQuadCircleFill === false ? 'continuous' : 'quadCircle'),
+              useQuadCircleFill: pipe.inkFillMode ? pipe.inkFillMode === 'quadCircle' : Boolean(pipe.useQuadCircleFill),
               enableDynamicEntryTaper: Boolean(pipe.enableDynamicEntryTaper),
               disableVisualFilters: Boolean(pipe.disableVisualFilters)
             }

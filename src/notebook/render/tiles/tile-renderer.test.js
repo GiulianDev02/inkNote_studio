@@ -176,6 +176,7 @@ describe('tile-renderer transferable Float32Array batch encoding', () => {
     assert.equal(opts.disableVisualFilters, true);
     assert.equal(opts.enableDiagonalWobbleFilter, true);
     assert.equal(opts.enableWidthSmoothing, false);
+    assert.equal(opts.inkFillMode, 'quadCircle');
     assert.equal(opts.useQuadCircleFill, true);
     assert.equal(opts.enableDynamicEntryTaper, true);
   });

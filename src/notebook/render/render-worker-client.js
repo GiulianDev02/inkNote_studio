@@ -48,7 +48,8 @@ import {
   pruneTileJobs,
   insertTileJobByPriority,
   requeueTileJobFront,
-  drainTileQueueCallbacks
+  drainTileQueueCallbacks,
+  shouldRestartPrewarmQueue
 } from './render-worker-queue.js';
 
 export { getTilePrewarmBatchSize };
@@ -878,6 +879,7 @@ async function _drainPrewarmQueue() {
   }
 
   _prewarmActive = true;
+  let shouldRestartAfterPaused = false;
   try {
     while (_prewarmQueue.length > 0) {
       if (_pausedForDrawing || state.isDrawing) break;
@@ -909,6 +911,7 @@ async function _drainPrewarmQueue() {
         }
         if (res.paused) {
           requeueTileJobFront(_prewarmQueue, job);
+          shouldRestartAfterPaused = true;
           break;
         }
         if (res.done) {
@@ -934,6 +937,16 @@ async function _drainPrewarmQueue() {
     _activePrewarmJob = null;
   } finally {
     _prewarmActive = false;
+    if (shouldRestartPrewarmQueue({
+      pausedForDrawing: _pausedForDrawing,
+      isDrawing: state.isDrawing,
+      hasCurrentStroke: Boolean(state.currentStroke),
+      hasDrawResumeTimer: _drawResumeTimer !== null,
+      queueLength: _prewarmQueue.length,
+      sawPaused: shouldRestartAfterPaused
+    })) {
+      _enqueuePrewarmTimer(16);
+    }
   }
 }
 

@@ -285,6 +285,10 @@ describe('canvas-overlay unified #viewportLiveCanvas & dirty bbox clearing', () 
     assert.deepEqual(acquireViewportLiveContext(win.canvas, { family: 'desktop', isSafari: false }), { kind: 'desync' });
     assert.deepEqual(win.calls, [{ type: '2d', opts: { desynchronized: true } }]);
 
+    const winSync = record();
+    assert.deepEqual(acquireViewportLiveContext(winSync.canvas, { family: 'desktop', isSafari: false, desynchronized: false }), { kind: 'sync' });
+    assert.deepEqual(winSync.calls, [{ type: '2d', opts: undefined }]);
+
     const safari = record();
     assert.deepEqual(acquireViewportLiveContext(safari.canvas, { family: 'desktop', isSafari: true }), { kind: 'sync' });
     assert.deepEqual(safari.calls, [{ type: '2d', opts: undefined }]);

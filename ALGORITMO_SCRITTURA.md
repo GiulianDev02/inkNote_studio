@@ -1,8 +1,25 @@
-# Algoritmo e Pipeline di Scrittura — InkNote Studio (`v0.8.73`)
+# Algoritmo e Pipeline di Scrittura — InkNote Studio (`v0.8.76`)
 
 > **Documentazione tecnica per sviluppatori.** Il documento è pubblico e viene aggiornato su GitHub insieme alle modifiche alla pipeline di scrittura.
 >
 > Descrive l'intero flusso della pipeline di scrittura in ordine **sequenziale** e **parallelo**, indicando per ogni operazione il file sorgente, la funzione richiamata, le condizioni di esecuzione e i relativi flag di controllo A/B (`pipeline-config.js`).
+
+## Riempimento ibrido separato e selettore `inkFillMode` nella v0.8.76
+
+I due algoritmi esistenti (`fillContinuousInkRibbon` e `fillQuadCircleInkRibbon` in `ink-ribbon.js`) restano invariati. È stato aggiunto il modulo indipendente `src/notebook/render/ink-ribbon-hybrid.js` (*Cerchi selettivi a blocchi*), che riusa i soli helper di costruzione della spina esportati da `ink-ribbon.js` (`populateInkRibbonSpine` e `populateInkRibbonBatchSpine`).
+
+- **Configurazione (`pipeline-config.js`)**: introdotta la chiave `inkFillMode` (`'continuous' | 'quadCircle' | 'hybrid'`, default `'quadCircle'`), aggiunta a `RENDER_AFFECTING_PIPELINE_KEYS`. La chiave storica `useQuadCircleFill` rimane sincronizzata (`inkFillMode === 'quadCircle'`) e viene letta come fallback di migrazione (`false → 'continuous'`, altrimenti `'quadCircle'`).
+- **UI (`settings-modal.html` / `settings-modal.js`)**: il checkbox `#settingPipeQuadCircleFill` è sostituito dalla dropdown `#settingPipeInkFillMode` con le 3 opzioni (*Nastro continuo*, *Trapezi e cerchi*, *Ibrido (cerchi selettivi a blocchi)*).
+- **Algoritmo `ink-ribbon-hybrid.js`**: emette il disco `arc()` solo su estremità, confini tra blocchi, salti di raggio (`>= 18%`), segmenti degeneri/contenuti, curve con `dot <= 0.90` o quando la freccia esterna `r * (1 - cos(θ/2)) >= 0.12 px`. Sopra i `48` nodi suddivide il tratto in blocchi da `36` nodi (con coda `< 12` accorpata) in `fill()` separate quando il target è opaco o già isolato (`allowMultiFill`), sigillando ogni giuntura con un disco obbligatorio sul nodo di confine condiviso. Su target semitrasparenti diretti (`overrideColor` o `globalAlpha < 0.999`) mantiene una sola `fill()` con dischi deduplicati.
+- **Instradamento e cache (`stroke-renderer.js`, `tile-renderer.js`, `input-diagnostics.js`)**: `resolveEffectiveInkFillMode` instrada `renderFullStroke` e `drawIncrementalBatch`, `edit-geometry.js` usa la chiave distinta `|hybrid` accanto a `|ribbon` e `|quad`, `buildStrokeRenderOptsFromContext` propaga `inkFillMode` al Render Worker e la diagnostica registra `inkFillMode` nei metadati del tratto.
+
+## Opzione sviluppatore `desynchronized` sul canvas live nella v0.8.74
+
+In *Impostazioni → Diagnostica* (sezione protetta da `showDeveloperOptions` tramite `data-dev-option`) è stato aggiunto il controllo `#desynchronizedLiveCanvasCheck`, collegato alla preferenza globale `useDesynchronizedLiveCanvas` in `app-settings.js` (default `true` per preservare il comportamento esistente su desktop non-Safari).
+
+- `canvas-overlay.js :: acquireViewportLiveContext` richiede `{ desynchronized: true }` solo quando `useDesynchronizedLiveCanvas !== false`, `family === 'desktop'` e `!isSafari`; altrimenti acquisisce il contesto 2D standard sincronizzato.
+- Poiché gli attributi del contesto 2D restano vincolati per tutta la vita del nodo `<canvas>`, `syncViewportLiveCanvasMode()` (e il controllo interno a `getViewportLiveSurface()` fuori dal disegno attivo) clona e sostituisce `#viewportLiveCanvas` quando la modalità richiesta cambia al salvataggio delle impostazioni.
+- `writing-diagnostics.js` registra `desynchronizedLiveRequested` in `performance.context` e aggiorna `performance.context.liveCanvas` se l’attributo effettivo `desynchronized` cambia durante la stessa sessione di registrazione. Campionamento, filtri, geometria dei tratti e coda del worker restano invariati.
 
 ## Diagnostica e cambio delle impostazioni nella v0.8.73
 

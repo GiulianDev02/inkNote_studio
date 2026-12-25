@@ -11,7 +11,8 @@ import {
   pruneTileJobs,
   insertTileJobByPriority,
   requeueTileJobFront,
-  drainTileQueueCallbacks
+  drainTileQueueCallbacks,
+  shouldRestartPrewarmQueue
 } from './render-worker-queue.js';
 
 describe('render/render-worker-queue: priority ordering and race-free active job superseding', () => {
@@ -216,5 +217,24 @@ describe('render/render-worker-queue: priority ordering and race-free active job
       pendingTiles: [t0]
     });
     assert.equal(mismatch, null);
+  });
+
+  it('restarts prewarm queue only when a paused batch returns after drawing ended with no pending resume timer', () => {
+    const idleAfterStalePause = {
+      pausedForDrawing: false,
+      isDrawing: false,
+      hasCurrentStroke: false,
+      hasDrawResumeTimer: false,
+      queueLength: 1,
+      sawPaused: true
+    };
+    assert.equal(shouldRestartPrewarmQueue(idleAfterStalePause), true);
+
+    assert.equal(shouldRestartPrewarmQueue({ ...idleAfterStalePause, sawPaused: false }), false);
+    assert.equal(shouldRestartPrewarmQueue({ ...idleAfterStalePause, pausedForDrawing: true }), false);
+    assert.equal(shouldRestartPrewarmQueue({ ...idleAfterStalePause, isDrawing: true }), false);
+    assert.equal(shouldRestartPrewarmQueue({ ...idleAfterStalePause, hasCurrentStroke: true }), false);
+    assert.equal(shouldRestartPrewarmQueue({ ...idleAfterStalePause, hasDrawResumeTimer: true }), false);
+    assert.equal(shouldRestartPrewarmQueue({ ...idleAfterStalePause, queueLength: 0 }), false);
   });
 });

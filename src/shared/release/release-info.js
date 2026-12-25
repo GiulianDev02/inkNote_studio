@@ -2,16 +2,36 @@
 // NON modificare manualmente: viene rigenerato ad ogni `npm run build`.
 
 export const RELEASE_INFO = Object.freeze({
-  "version": "0.8.73",
-  "builtAt": "2026-12-25T20:01:27.234Z",
+  "version": "0.8.76",
+  "builtAt": "2026-12-25T21:26:03.894Z",
   "date": "2026-12-25",
   "currentNotes": [
-    "Dopo aver salvato le impostazioni di ispezione del tratto, il menu può chiudersi subito. Il foglio rimane visibile durante l’aggiornamento.",
-    "La registrazione ora aiuta a distinguere le pause all’inizio della scrittura da quelle che arrivano a tratto già avviato."
+    "Nelle impostazioni del tratto è ora disponibile un menu a tendina per scegliere tra **Nastro continuo**, **Trapezi e cerchi** e il nuovo riempimento **Ibrido (cerchi selettivi a blocchi)** per Penna e Stilografica."
   ],
-  "notesSourceVersion": "0.8.73",
+  "notesSourceVersion": "0.8.76",
   "hasExactChangelog": true,
   "releases": [
+    {
+      "version": "0.8.76",
+      "date": "2026-12-25",
+      "items": [
+        "Nelle impostazioni del tratto è ora disponibile un menu a tendina per scegliere tra **Nastro continuo**, **Trapezi e cerchi** e il nuovo riempimento **Ibrido (cerchi selettivi a blocchi)** per Penna e Stilografica."
+      ]
+    },
+    {
+      "version": "0.8.75",
+      "date": "2026-12-25",
+      "items": [
+        "Risolto un caso in cui l’aggiornamento in background del foglio poteva restare fermo dopo un tratto rapido, lasciando anteprime o porzioni della pagina non aggiornate."
+      ]
+    },
+    {
+      "version": "0.8.74",
+      "date": "2026-12-25",
+      "items": [
+        "Nelle opzioni sviluppatore di Diagnostica è ora possibile attivare o disattivare il disegno immediato desincronizzato del foglio per confrontare fluidità e brevi blocchi della penna."
+      ]
+    },
     {
       "version": "0.8.73",
       "date": "2026-12-25",

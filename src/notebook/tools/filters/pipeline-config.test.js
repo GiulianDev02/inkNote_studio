@@ -5,7 +5,10 @@ import {
   DEFAULT_INK_PIPELINE_CONFIG,
   DEFAULT_WIDTH_SMOOTHING_STRENGTH,
   INK_PIPELINE_KEYS,
+  INK_FILL_MODES,
   RENDER_AFFECTING_PIPELINE_KEYS,
+  normalizeInkFillMode,
+  resolveEffectiveInkFillMode,
   applyStrokeWidthSmoothing,
   applyStrokePressureSmoothing,
   getChangedRenderPipelineKeys,
@@ -17,7 +20,7 @@ import { state } from '../../../shared/core/state.js';
 
 describe('tools/filters/pipeline-config: flags & normalization', () => {
   it('keeps legacy corrections opt-in and prediction off', () => {
-    assert.equal(INK_PIPELINE_KEYS.length, 22);
+    assert.equal(INK_PIPELINE_KEYS.length, 23);
     assert.equal(INK_PIPELINE_KEYS.includes('enableBaseMicroJitterFilter'), true);
     assert.equal(INK_PIPELINE_KEYS.includes('enableLiveFoldbackGuard'), true);
     assert.equal(INK_PIPELINE_KEYS.includes('enableExtendedFoldbackGuard'), true);
@@ -27,6 +30,7 @@ describe('tools/filters/pipeline-config: flags & normalization', () => {
     assert.equal(INK_PIPELINE_KEYS.includes('enableSpeedWidthModulation'), true);
     assert.equal(INK_PIPELINE_KEYS.includes('enableDirectionalNib'), true);
     assert.equal(INK_PIPELINE_KEYS.includes('enableLivePenTailRedraw'), true);
+    assert.equal(INK_PIPELINE_KEYS.includes('inkFillMode'), true);
     assert.equal(INK_PIPELINE_KEYS.includes('useQuadCircleFill'), true);
     assert.equal(INK_PIPELINE_KEYS.includes('enableDynamicEntryTaper'), true);
     assert.equal(INK_PIPELINE_KEYS.includes('disableVisualFilters'), true);
@@ -39,7 +43,9 @@ describe('tools/filters/pipeline-config: flags & normalization', () => {
       'enableBaseMicroJitterFilter sits between CentroidMerge and LandingFix'
     );
     for (const key of INK_PIPELINE_KEYS) {
-      if (
+      if (key === 'inkFillMode') {
+        assert.equal(DEFAULT_INK_PIPELINE_CONFIG[key], 'quadCircle');
+      } else if (
         key === 'useLegacyLiveFilters' ||
         key === 'disableVisualFilters' ||
         key === 'enableExtendedFoldbackGuard' ||
@@ -89,7 +95,16 @@ describe('tools/filters/pipeline-config: flags & normalization', () => {
     assert.equal(normalizeInkPipelineConfig({ disableVisualFilters: 'yes' }).disableVisualFilters, false);
     assert.equal(normalizeInkPipelineConfig({ useQuadCircleFill: undefined }).useQuadCircleFill, true);
     assert.equal(normalizeInkPipelineConfig({ useQuadCircleFill: false }).useQuadCircleFill, false);
+    assert.equal(normalizeInkPipelineConfig({ useQuadCircleFill: false }).inkFillMode, 'continuous');
     assert.equal(normalizeInkPipelineConfig({ useQuadCircleFill: 'yes' }).useQuadCircleFill, true);
+    assert.deepEqual(INK_FILL_MODES, ['continuous', 'quadCircle', 'hybrid']);
+    assert.equal(normalizeInkFillMode('hybrid'), 'hybrid');
+    assert.equal(normalizeInkFillMode(undefined, false), 'continuous');
+    assert.equal(normalizeInkFillMode('invalid', true), 'quadCircle');
+    assert.equal(normalizeInkPipelineConfig({ inkFillMode: 'hybrid' }).inkFillMode, 'hybrid');
+    assert.equal(normalizeInkPipelineConfig({ inkFillMode: 'hybrid' }).useQuadCircleFill, false);
+    assert.equal(resolveEffectiveInkFillMode({ inkFillMode: 'hybrid' }, { useQuadCircleFill: true }), 'hybrid');
+    assert.equal(resolveEffectiveInkFillMode({ useQuadCircleFill: false }, { inkFillMode: 'hybrid' }), 'continuous');
     assert.equal(normalizeInkPipelineConfig({ enableDynamicEntryTaper: true }).enableDynamicEntryTaper, true);
     assert.equal(normalizeInkPipelineConfig({ enableDynamicEntryTaper: 'yes' }).enableDynamicEntryTaper, false);
     assert.equal(normalized.enableCentroidMerge, true);
@@ -208,11 +223,12 @@ describe('tools/filters/pipeline-config: flags & normalization', () => {
       enableWidthSmoothing: false,
       enableSpeedWidthModulation: false,
       enableDirectionalNib: false,
+      inkFillMode: 'hybrid',
       useQuadCircleFill: false
     };
     assert.deepEqual(
       getChangedRenderPipelineKeys(base, visualChanged).sort(),
-      ['enableDirectionalNib', 'enableDynamicEntryTaper', 'enableSpeedWidthModulation', 'enableWidthSmoothing', 'useQuadCircleFill']
+      ['enableDirectionalNib', 'enableDynamicEntryTaper', 'enableSpeedWidthModulation', 'enableWidthSmoothing', 'inkFillMode', 'useQuadCircleFill']
     );
 
     assert.deepEqual(

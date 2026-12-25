@@ -297,3 +297,26 @@ export function drainTileQueueCallbacks(queue, activeJob = null) {
   }
   return callbacks;
 }
+
+/**
+ * Indica se, al termine di `_drainPrewarmQueue()`, occorre riavviare la coda
+ * dopo un ritorno `{ paused: true }` arrivato quando la scrittura è già finita
+ * e `_drawResumeTimer` non è più armato.
+ */
+export function shouldRestartPrewarmQueue({
+  pausedForDrawing = false,
+  isDrawing = false,
+  hasCurrentStroke = false,
+  hasDrawResumeTimer = false,
+  queueLength = 0,
+  sawPaused = false
+} = {}) {
+  return Boolean(
+    sawPaused &&
+    !pausedForDrawing &&
+    !isDrawing &&
+    !hasCurrentStroke &&
+    !hasDrawResumeTimer &&
+    queueLength > 0
+  );
+}

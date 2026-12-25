@@ -1802,8 +1802,8 @@ export function fillQuadCircleInkRibbon(targetCtx, renderPts, widths, smoothness
   _fillSpineWithQuadsAndCircles(targetCtx, m, minRenderWidth);
 }
 
-export function fillQuadCircleBatchRibbon(targetCtx, pts, firstSegEnd, n, widthSource, minRenderWidth = 0.22, opts = null) {
-  if (!targetCtx || !pts || firstSegEnd >= n) return;
+function _populateBatchSpineBuffers(pts, firstSegEnd, n, widthSource, minRenderWidth = 0.22, opts = null) {
+  if (!pts || firstSegEnd >= n) return null;
   const startIdx = Math.max(firstSegEnd - 1, 0);
   const minR = Math.max(0.10, minRenderWidth * 0.5);
   const isFn = typeof widthSource === 'function';
@@ -1877,18 +1877,42 @@ export function fillQuadCircleBatchRibbon(targetCtx, pts, firstSegEnd, n, widthS
   const lastR = Math.max(minR, lastW * 0.5);
   finishBatchTip(lastP, lastR, disableVisualFilters, spineMinDist, opts?.tipOut);
 
-  if (_spineLen === 0) return;
-  if (_spineLen === 1) {
-    if (fastHypot(lastP.x - _spineX[0], lastP.y - _spineY[0]) >= 0.02) {
-      const cr = Math.max(lastR, 0.25);
+  return { m: _spineLen, x: _spineX, y: _spineY, r: _spineR, lastP, lastR };
+}
+
+export function populateInkRibbonSpine(renderPts, widths, smoothness, platform, minRenderWidth = 0.22, capsOverride = null, opts = null) {
+  const prep = _populateContinuousSpineBuffers(renderPts, widths, smoothness, platform, minRenderWidth, capsOverride, opts);
+  if (!prep) return null;
+  return {
+    m: _spineLen,
+    x: _spineX,
+    y: _spineY,
+    r: _spineR,
+    fallbackX: prep.fallbackX,
+    fallbackY: prep.fallbackY,
+    fallbackR: prep.fallbackR
+  };
+}
+
+export function populateInkRibbonBatchSpine(pts, firstSegEnd, n, widthSource, minRenderWidth = 0.22, opts = null) {
+  return _populateBatchSpineBuffers(pts, firstSegEnd, n, widthSource, minRenderWidth, opts);
+}
+
+export function fillQuadCircleBatchRibbon(targetCtx, pts, firstSegEnd, n, widthSource, minRenderWidth = 0.22, opts = null) {
+  if (!targetCtx) return;
+  const spine = _populateBatchSpineBuffers(pts, firstSegEnd, n, widthSource, minRenderWidth, opts);
+  if (!spine || spine.m === 0) return;
+  if (spine.m === 1) {
+    if (fastHypot(spine.lastP.x - spine.x[0], spine.lastP.y - spine.y[0]) >= 0.02) {
+      const cr = Math.max(spine.lastR, 0.25);
       targetCtx.beginPath();
-      targetCtx.moveTo(lastP.x + cr, lastP.y);
-      targetCtx.arc(lastP.x, lastP.y, cr, 0, Math.PI * 2, false);
+      targetCtx.moveTo(spine.lastP.x + cr, spine.lastP.y);
+      targetCtx.arc(spine.lastP.x, spine.lastP.y, cr, 0, Math.PI * 2, false);
       targetCtx.fill();
     }
     return;
   }
-  _fillSpineWithQuadsAndCircles(targetCtx, _spineLen, minRenderWidth);
+  _fillSpineWithQuadsAndCircles(targetCtx, spine.m, minRenderWidth);
 }
 
 /**

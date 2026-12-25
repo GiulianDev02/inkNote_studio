@@ -38,6 +38,8 @@ import {
 } from '../../notebook/render/delegated-ink.js';
 import { isRawPointerUpdateSupported } from '../../notebook/tools/raw-pointer-helpers.js';
 import { getPenCapabilities } from '../../notebook/platform/profiles/index.js';
+import { syncViewportLiveCanvasMode } from '../../notebook/render/canvas-overlay.js';
+import { normalizeInkFillMode } from '../../notebook/tools/filters/pipeline-config.js';
 import { bindWritingDiagnostics } from './writing-diagnostics.js';
 
 let refreshDiagnostics;
@@ -88,7 +90,6 @@ const PIPE_CHECK_FIELDS = Object.freeze([
   ['settingPipeSpeedWidth', 'enableSpeedWidthModulation'],
   ['settingPipeDirectionalNib', 'enableDirectionalNib'],
   ['settingPipeLivePenTail', 'enableLivePenTailRedraw'],
-  ['settingPipeQuadCircleFill', 'useQuadCircleFill'],
   ['settingPipeDynamicEntryTaper', 'enableDynamicEntryTaper'],
   ['settingPipeDisableVisualFilters', 'disableVisualFilters']
 ]);
@@ -99,6 +100,12 @@ function _readInkPipelineFromModal(fallback = null) {
     const [elId, key] = PIPE_CHECK_FIELDS[i];
     const el = document.getElementById(elId);
     if (el) base[key] = !!el.checked;
+  }
+  const fillModeEl = document.getElementById('settingPipeInkFillMode');
+  if (fillModeEl) {
+    const mode = normalizeInkFillMode(fillModeEl.value);
+    base.inkFillMode = mode;
+    base.useQuadCircleFill = mode === 'quadCircle';
   }
   return base;
 }
@@ -261,6 +268,8 @@ function _syncModalControlsFromSettings(s) {
   if (delegatedInkEl) delegatedInkEl.checked = !!s.delegatedInk;
   const rawPtrEl = document.getElementById('rawPointerUpdateCheck');
   if (rawPtrEl) rawPtrEl.checked = !!s.useRawPointerUpdate;
+  const desyncLiveEl = document.getElementById('desynchronizedLiveCanvasCheck');
+  if (desyncLiveEl) desyncLiveEl.checked = s.useDesynchronizedLiveCanvas !== false;
   const devOptsEl = document.getElementById('showDeveloperOptionsCheck');
   const showDevOpts = s.showDeveloperOptions === true;
   if (devOptsEl) devOptsEl.checked = showDevOpts;
@@ -274,6 +283,10 @@ function _syncModalControlsFromSettings(s) {
         ? Boolean(pipe[key])
         : Boolean(DEFAULT_SETTINGS.inkPipeline?.[key]);
     }
+  }
+  const fillModeEl = document.getElementById('settingPipeInkFillMode');
+  if (fillModeEl) {
+    fillModeEl.value = normalizeInkFillMode(pipe.inkFillMode, pipe.useQuadCircleFill);
   }
 
   syncLegacyControls();
@@ -331,6 +344,14 @@ export function openSettingsModal() {
     rawPtrHint.textContent = isRawPointerUpdateSupported()
       ? 'Supportato su questo browser/dispositivo. Quando spento, la scrittura resta sul solo pointermove + VSync.'
       : 'Non supportato da questo browser/dispositivo: resterà attivo solo pointermove + VSync.';
+  }
+
+  const desyncHint = document.getElementById('desynchronizedLiveCanvasHint');
+  if (desyncHint) {
+    const canDesync = state.platform?.family === 'desktop' && !state.platform?.isSafari;
+    desyncHint.textContent = canDesync
+      ? 'Disponibile su questo dispositivo. La modifica ricrea il canvas live al salvataggio.'
+      : 'Non utilizzato su questo browser/dispositivo: resta attiva la modalità standard sincronizzata.';
   }
 
   const winTipBox = document.getElementById('windowsTouchTipBox');
@@ -394,6 +415,8 @@ export function confirmSettings() {
   const delegatedInk = delegatedInkEl ? !!delegatedInkEl.checked : !!s.delegatedInk;
   const rawPtrEl = document.getElementById('rawPointerUpdateCheck');
   const useRawPointerUpdate = rawPtrEl ? !!rawPtrEl.checked : !!s.useRawPointerUpdate;
+  const desyncLiveEl = document.getElementById('desynchronizedLiveCanvasCheck');
+  const useDesynchronizedLiveCanvas = desyncLiveEl ? !!desyncLiveEl.checked : s.useDesynchronizedLiveCanvas !== false;
   const devOptsEl = document.getElementById('showDeveloperOptionsCheck');
   const showDeveloperOptions = devOptsEl ? !!devOptsEl.checked : s.showDeveloperOptions === true;
   const inkPipeline  = _readInkPipelineFromModal(s.inkPipeline);
@@ -437,6 +460,7 @@ export function confirmSettings() {
     screenConstantWidth,
     delegatedInk,
     useRawPointerUpdate,
+    useDesynchronizedLiveCanvas,
     showDeveloperOptions,
     curveInterpolation,
     curveTension,
@@ -452,6 +476,7 @@ export function confirmSettings() {
     pressureSpeedWeight
   }, { persist: true });
 
+  syncViewportLiveCanvasMode();
   closeSettingsModal({ cancel: false });
 }
 

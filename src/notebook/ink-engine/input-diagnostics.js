@@ -175,7 +175,10 @@ export function recordDiagStrokeStart(meta = null) {
       enableDirectionalNib: meta.pipeline.enableDirectionalNib !== false,
       enableLivePenTailRedraw: Boolean(meta.pipeline.enableLivePenTailRedraw),
       enableExtendedFoldbackGuard: Boolean(meta.pipeline.enableExtendedFoldbackGuard),
-      useQuadCircleFill: meta.pipeline.useQuadCircleFill !== false
+      inkFillMode: meta.pipeline.inkFillMode || (meta.pipeline.useQuadCircleFill === false ? 'continuous' : 'quadCircle'),
+      useQuadCircleFill: meta.pipeline.inkFillMode
+        ? meta.pipeline.inkFillMode === 'quadCircle'
+        : meta.pipeline.useQuadCircleFill !== false
     } : null
   });
   const stroke = _strokes.at(-1);

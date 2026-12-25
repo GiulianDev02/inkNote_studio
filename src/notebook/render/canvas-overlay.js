@@ -37,6 +37,7 @@ let _cachedStyleOpacity = null;
 let _cachedStyleBlendMode = null;
 let _cachedPageEl = null;
 let _cachedPageRect = null;
+let _cachedDesyncRequested = null;
 let _pendingDeferredClear = null;
 
 function _invalidateOverlayLayoutCache() {
@@ -102,9 +103,50 @@ export function readLiveCanvasAttributes() {
   }
 }
 
-export function acquireViewportLiveContext(canvas, { family = 'desktop', isSafari = false } = {}) {
+function _shouldUseDesynchronizedLiveCanvas(family = 'desktop', isSafari = false) {
+  return state.settings?.useDesynchronizedLiveCanvas !== false && family === 'desktop' && !isSafari;
+}
+
+function _replaceLiveCanvasElement(canvas) {
+  if (!canvas || typeof canvas.cloneNode !== 'function' || typeof canvas.replaceWith !== 'function') {
+    return canvas;
+  }
+  const fresh = canvas.cloneNode(false);
+  fresh.width = 0;
+  fresh.height = 0;
+  canvas.replaceWith(fresh);
+  _cachedCanvas = null;
+  _cachedCtx = null;
+  _cachedPrewarmedCanvas = null;
+  _cachedStyleOpacity = null;
+  _cachedStyleBlendMode = null;
+  _cachedDesyncRequested = null;
+  return fresh;
+}
+
+export function syncViewportLiveCanvasMode() {
+  if (_testLiveSurface || typeof document === 'undefined') return false;
+  if (state.isDrawing || state.currentStroke) return false;
+  const canvas = (_cachedCanvas && _cachedCanvas.isConnected)
+    ? _cachedCanvas
+    : document.getElementById('viewportLiveCanvas');
+  if (!canvas) return false;
+  const family = state.platform?.family || 'desktop';
+  const isSafari = Boolean(state.platform?.isSafari);
+  const wantDesync = _shouldUseDesynchronizedLiveCanvas(family, isSafari);
+  if (_cachedCanvas === canvas && _cachedCtx && _cachedDesyncRequested !== null && _cachedDesyncRequested !== wantDesync) {
+    _replaceLiveCanvasElement(canvas);
+    return true;
+  }
+  if (!_cachedCtx) {
+    _cachedDesyncRequested = null;
+  }
+  return false;
+}
+
+export function acquireViewportLiveContext(canvas, { family = 'desktop', isSafari = false, desynchronized = true } = {}) {
   if (!canvas || typeof canvas.getContext !== 'function') return null;
-  const allowDesync = family === 'desktop' && !isSafari;
+  const allowDesync = Boolean(desynchronized) && family === 'desktop' && !isSafari;
   if (allowDesync) {
     try {
       const desyncCtx = canvas.getContext('2d', { desynchronized: true });
@@ -125,13 +167,14 @@ export function getViewportLiveSurface({ createIfNeeded = true } = {}) {
   const vpEl = (_cachedVpEl && _cachedVpEl.isConnected)
     ? _cachedVpEl
     : document.getElementById('viewport');
-  const canvas = (_cachedCanvas && _cachedCanvas.isConnected)
+  let canvas = (_cachedCanvas && _cachedCanvas.isConnected)
     ? _cachedCanvas
     : document.getElementById('viewportLiveCanvas');
   if (!vpEl || !canvas) {
     _cachedVpEl = null;
     _cachedCanvas = null;
     _cachedCtx = null;
+    _cachedDesyncRequested = null;
     _invalidateOverlayLayoutCache();
     return null;
   }
@@ -199,6 +242,15 @@ export function getViewportLiveSurface({ createIfNeeded = true } = {}) {
     _cachedFamily = family;
   }
 
+  const wantDesync = _shouldUseDesynchronizedLiveCanvas(family, isSafari);
+  if (!isDrawing &&
+      _cachedCanvas === canvas &&
+      _cachedCtx &&
+      _cachedDesyncRequested !== null &&
+      _cachedDesyncRequested !== wantDesync) {
+    canvas = _replaceLiveCanvasElement(canvas);
+  }
+
   const pxW = Math.max(1, Math.round(vpRect.width * backingDpr));
   const pxH = Math.max(1, Math.round(vpRect.height * backingDpr));
   if (createIfNeeded && (canvas.width !== pxW || canvas.height !== pxH)) {
@@ -209,12 +261,17 @@ export function getViewportLiveSurface({ createIfNeeded = true } = {}) {
 
   const ctx = (_cachedCanvas === canvas && _cachedCtx)
     ? _cachedCtx
-    : acquireViewportLiveContext(canvas, { family, isSafari });
+    : acquireViewportLiveContext(canvas, {
+        family,
+        isSafari,
+        desynchronized: state.settings?.useDesynchronizedLiveCanvas !== false
+      });
   if (!ctx) return null;
 
   _cachedVpEl = vpEl;
   _cachedCanvas = canvas;
   _cachedCtx = ctx;
+  _cachedDesyncRequested = wantDesync;
 
   return {
     vpEl,
@@ -260,6 +317,7 @@ export function disposeViewportLiveCanvas() {
   _cachedPrewarmedCanvas = null;
   _cachedStyleOpacity = null;
   _cachedStyleBlendMode = null;
+  _cachedDesyncRequested = null;
   _invalidateOverlayLayoutCache();
   if (!canvas) return;
   canvas.style.opacity = '';

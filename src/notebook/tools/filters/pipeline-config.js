@@ -42,7 +42,9 @@ export const DEFAULT_INK_PIPELINE_CONFIG = Object.freeze({
   enableDirectionalNib: true,
   enableLivePenTailRedraw: false,
 
-  // Test A/B rendering: riempimento unico trapezi + cerchi invece del nastro chiuso
+  // Modalità riempimento per Penna e Stilografica: 'continuous' | 'quadCircle' | 'hybrid'
+  // `useQuadCircleFill` resta sincronizzato per retrocompatibilità con vecchie preferenze/test.
+  inkFillMode: 'quadCircle',
   useQuadCircleFill: true,
 
   // Solo visualizzazione: attacco dinamico della penna modulato da velocità e salita pressione
@@ -51,6 +53,26 @@ export const DEFAULT_INK_PIPELINE_CONFIG = Object.freeze({
   // Diagnostica A/B: disabilita tutti i filtri grafici mostrando i punti grezzi salvati
   disableVisualFilters: false
 });
+
+export const INK_FILL_MODES = Object.freeze(['continuous', 'quadCircle', 'hybrid']);
+
+export function normalizeInkFillMode(value, legacyQuadCircle = undefined) {
+  if (value === 'continuous' || value === 'quadCircle' || value === 'hybrid') {
+    return value;
+  }
+  if (legacyQuadCircle === false) return 'continuous';
+  return 'quadCircle';
+}
+
+export function resolveEffectiveInkFillMode(opts, pipeCfg) {
+  if (opts?.inkFillMode === 'continuous' || opts?.inkFillMode === 'quadCircle' || opts?.inkFillMode === 'hybrid') {
+    return opts.inkFillMode;
+  }
+  if (opts?.useQuadCircleFill !== undefined) {
+    return opts.useQuadCircleFill ? 'quadCircle' : 'continuous';
+  }
+  return normalizeInkFillMode(pipeCfg?.inkFillMode, pipeCfg?.useQuadCircleFill);
+}
 
 export const DEFAULT_WIDTH_SMOOTHING_STRENGTH = 35;
 
@@ -146,6 +168,7 @@ export const RENDER_AFFECTING_PIPELINE_KEYS = Object.freeze([
   'enableWidthSmoothing',
   'enableSpeedWidthModulation',
   'enableDirectionalNib',
+  'inkFillMode',
   'useQuadCircleFill',
   'enableDynamicEntryTaper',
   'disableVisualFilters'
@@ -167,6 +190,7 @@ export function getChangedRenderPipelineKeys(beforePipe, nextPipe) {
 
 export function normalizeInkPipelineConfig(raw) {
   const src = raw && typeof raw === 'object' ? raw : {};
+  const inkFillMode = normalizeInkFillMode(src.inkFillMode, src.useQuadCircleFill);
   return {
     useLegacyLiveFilters: src.useLegacyLiveFilters === true,
     enableDedup: src.enableDedup !== false,
@@ -187,7 +211,8 @@ export function normalizeInkPipelineConfig(raw) {
     enableSpeedWidthModulation: src.enableSpeedWidthModulation !== false,
     enableDirectionalNib: src.enableDirectionalNib !== false,
     enableLivePenTailRedraw: src.enableLivePenTailRedraw === true,
-    useQuadCircleFill: src.useQuadCircleFill !== false,
+    inkFillMode,
+    useQuadCircleFill: inkFillMode === 'quadCircle',
     enableDynamicEntryTaper: src.enableDynamicEntryTaper === true,
     disableVisualFilters: src.disableVisualFilters === true
   };

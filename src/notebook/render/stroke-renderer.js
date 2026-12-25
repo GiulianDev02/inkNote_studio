@@ -27,6 +27,7 @@ import { normalizeDiagonalWobbleStrength } from '../tools/filters/diagonal-wobbl
 import { buildLiveOverlayDisplayPoints } from '../tools/filters/live-overlay-filter.js';
 import {
   getInkPipelineConfig,
+  resolveEffectiveInkFillMode,
   normalizeWidthSmoothingStrength,
   applyStrokeWidthSmoothing,
   applyStrokePressureSmoothing
@@ -60,6 +61,10 @@ import {
   fillQuadCircleBatchRibbon,
   fillConstantWidthRibbonPass
 } from './ink-ribbon.js';
+import {
+  fillHybridInkRibbon,
+  fillHybridBatchRibbon
+} from './ink-ribbon-hybrid.js';
 import { computeCumulativeOverlapPasses } from './overlap-passes.js';
 import {
   computeStrokeSeed as _strokeSeed,
@@ -1215,18 +1220,24 @@ export function renderFullStroke(ctx, stroke, forceTargetDark, overrideColor = n
   }
 
   const unified = overrideColor != null || canUnifyFill(stroke.tool);
-  const useQuadCircleFill = opts?.useQuadCircleFill !== undefined
-    ? Boolean(opts.useQuadCircleFill)
-    : Boolean(pipeCfg.useQuadCircleFill);
+  const inkFillMode = resolveEffectiveInkFillMode(opts, pipeCfg);
   if (unified) {
-    const drawRibbon = useQuadCircleFill ? fillQuadCircleInkRibbon : fillContinuousInkRibbon;
+    const drawRibbon = inkFillMode === 'quadCircle'
+      ? fillQuadCircleInkRibbon
+      : (inkFillMode === 'hybrid' ? fillHybridInkRibbon : fillContinuousInkRibbon);
+    const cacheSuffix = inkFillMode === 'quadCircle'
+      ? '|quad'
+      : (inkFillMode === 'hybrid' ? '|hybrid' : '|ribbon');
+    const ribbonOpts = (inkFillMode === 'hybrid' && overrideColor)
+      ? { ...curveOpts, allowMultiFill: false }
+      : curveOpts;
     const _fillUnifiedPath = (targetCtx) => {
       if (editKey && typeof Path2D === 'function') {
-        const key = editKey + (useQuadCircleFill ? '|quad' : '|ribbon');
+        const key = editKey + cacheSuffix;
         let paths = getEditGeometry(widths, key, opts.editStats, false);
         if (!paths) {
           const recorder = new RibbonPathRecorder();
-          drawRibbon(recorder, renderPts, widths, smoothness, platformFamily, minRenderWidth, renderCaps, curveOpts);
+          drawRibbon(recorder, renderPts, widths, smoothness, platformFamily, minRenderWidth, renderCaps, ribbonOpts);
           paths = recorder.paths;
           keepEditGeometry(widths, key, paths, recorder.cost + paths.length * 128);
         }
@@ -1235,7 +1246,7 @@ export function renderFullStroke(ctx, stroke, forceTargetDark, overrideColor = n
       }
       const memo = opts?.stampGeometry;
       if (!memo || overrideColor || typeof Path2D !== 'function') {
-        drawRibbon(targetCtx, renderPts, widths, smoothness, platformFamily, minRenderWidth, renderCaps, curveOpts);
+        drawRibbon(targetCtx, renderPts, widths, smoothness, platformFamily, minRenderWidth, renderCaps, ribbonOpts);
         return;
       }
       // The render context is constant during a commit. A different stroke,
@@ -1692,10 +1703,8 @@ export function drawIncrementalBatch(ctx, stroke, fromIdx, dpr = 1, offsetX = 0,
     batchWidths = styled;
   }
 
-  // Scrittura live: nastro continuo curvo oppure riempimento unico trapezi + cerchi (test A/B)
-  const useQuadCircleFill = opts?.useQuadCircleFill !== undefined
-    ? Boolean(opts.useQuadCircleFill)
-    : Boolean(pipeCfg.useQuadCircleFill);
+  // Scrittura live: nastro continuo, trapezi + cerchi oppure ibrido (cerchi selettivi a blocchi)
+  const inkFillMode = resolveEffectiveInkFillMode(opts, pipeCfg);
   if (unified) {
     _batchCurveOptsScratch.smoothness = smoothness;
     _batchCurveOptsScratch.platform = profile.family;
@@ -1708,6 +1717,7 @@ export function drawIncrementalBatch(ctx, stroke, fromIdx, dpr = 1, offsetX = 0,
     _batchCurveOptsScratch.disableVisualFilters = baseCurveOpts.disableVisualFilters;
     _batchCurveOptsScratch.disableZeroSparseCurve = Boolean(baseCurveOpts.disableZeroSparseCurve);
     _batchCurveOptsScratch.rollingTailRedraw = Boolean(opts?.rollingTailRedraw);
+    _batchCurveOptsScratch.allowMultiFill = !(ctx.globalAlpha < 0.999);
     let tip = null;
     if (sliceEnd < n && opts?.liveSegment && !opts.rollingTailRedraw) {
       tip = stroke._liveCurveTip;
@@ -1718,8 +1728,10 @@ export function drawIncrementalBatch(ctx, stroke, fromIdx, dpr = 1, offsetX = 0,
       tip.end = sliceEnd;
     }
     _batchCurveOptsScratch.tipOut = tip;
-    if (useQuadCircleFill && !disableVisualFilters) {
+    if (inkFillMode === 'quadCircle' && !disableVisualFilters) {
       fillQuadCircleBatchRibbon(ctx, displayPts, firstSegEnd, sliceEnd, batchWidths, minRenderWidth, _batchCurveOptsScratch);
+    } else if (inkFillMode === 'hybrid' && !disableVisualFilters) {
+      fillHybridBatchRibbon(ctx, displayPts, firstSegEnd, sliceEnd, batchWidths, minRenderWidth, _batchCurveOptsScratch);
     } else {
       fillContinuousBatchRibbon(ctx, displayPts, firstSegEnd, sliceEnd, batchWidths, minRenderWidth, _batchCurveOptsScratch);
     }
