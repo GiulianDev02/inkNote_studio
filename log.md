@@ -1,5 +1,10 @@
 # InkNote Studio — Changelog
 
+## v0.8.84 — 2026-12-26
+
+- Nel pannello impostazioni della matita lo slider **Durezza mina** è ora posizionato subito sotto **Opacità** e prima di **Stile tratto**.
+- Nei diversi strumenti di scrittura l’opzione **Effetto cordino (Disegno)** ha ora la stessa larghezza del menu a tendina **Metodo stabilizzazione live**.
+
 ## v0.8.83 — 2026-12-26
 
 - La matita risponde ora in modo leggermente più ricco e scuro alle pressioni leggere e medie, mantenendo invariata la resa a pressione massima e la grana della carta.

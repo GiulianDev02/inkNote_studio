@@ -2,17 +2,33 @@
 // NON modificare manualmente: viene rigenerato ad ogni `npm run build`.
 
 export const RELEASE_INFO = Object.freeze({
-  "version": "0.8.82",
-  "builtAt": "2026-12-26T17:56:56.632Z",
+  "version": "0.8.84",
+  "builtAt": "2026-12-26T18:39:14.696Z",
   "date": "2026-12-26",
   "currentNotes": [
-    "Ridotti drasticamente gli scatti durante scrittura e spostamento della pagina: i riquadri già completati in background vengono ora conservati anche se riprendi a scrivere prima che il lavoro termini, evitando ricalcoli ripetuti.",
-    "I riquadri più densi vengono elaborati uno alla volta e l’aggiornamento in background dopo i tratti normali attende una pausa più ampia (anche durante lo spostamento del foglio).",
-    "Migliorata l’efficienza della matita mantenendo identica la resa visiva e preparando subito tutte le fasce di grana per evitare il rallentamento iniziale."
+    "Nel pannello impostazioni della matita lo slider **Durezza mina** è ora posizionato subito sotto **Opacità** e prima di **Stile tratto**.",
+    "Nei diversi strumenti di scrittura l’opzione **Effetto cordino (Disegno)** ha ora la stessa larghezza del menu a tendina **Metodo stabilizzazione live**."
   ],
-  "notesSourceVersion": "0.8.82",
+  "notesSourceVersion": "0.8.84",
   "hasExactChangelog": true,
   "releases": [
+    {
+      "version": "0.8.84",
+      "date": "2026-12-26",
+      "items": [
+        "Nel pannello impostazioni della matita lo slider **Durezza mina** è ora posizionato subito sotto **Opacità** e prima di **Stile tratto**.",
+        "Nei diversi strumenti di scrittura l’opzione **Effetto cordino (Disegno)** ha ora la stessa larghezza del menu a tendina **Metodo stabilizzazione live**."
+      ]
+    },
+    {
+      "version": "0.8.83",
+      "date": "2026-12-26",
+      "items": [
+        "La matita risponde ora in modo leggermente più ricco e scuro alle pressioni leggere e medie, mantenendo invariata la resa a pressione massima e la grana della carta.",
+        "Aggiunto lo slider **Durezza mina** nelle impostazioni della matita (`3H`, `2H`, `H`, `HB`, `B`, `2B`, `4B`, predefinito `HB`) per passare da un tratto più duro e chiaro a uno più morbido e scuro.",
+        "Ogni nuovo tratto di matita conserva la propria gradazione anche quando cambi la durezza per i tratti successivi."
+      ]
+    },
     {
       "version": "0.8.82",
       "date": "2026-12-26",

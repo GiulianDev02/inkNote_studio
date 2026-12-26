@@ -551,6 +551,14 @@
       <input type="range" id="toolOpacitySlider" min="10" max="100" value="100" class="w-full">
     </div>
 
+    <div id="pencilHardnessRow" class="tool-config-field hidden" title="Gradazione mina della matita: 3H più dura e chiara, HB bilanciata, 4B più morbida e scura">
+      <div class="tool-config-field-head">
+        <label for="pencilHardnessSlider" class="tool-config-label">Durezza mina</label>
+        <span id="pencilHardnessValue" class="ui-dock-value tabular-nums">HB</span>
+      </div>
+      <input type="range" id="pencilHardnessSlider" min="0" max="6" step="1" value="3" class="w-full" aria-label="Durezza mina matita">
+    </div>
+
     <div id="strokeStyleRow" class="tool-config-field tool-config-style-block">
       <span class="tool-config-label">Stile tratto</span>
       <div class="tool-config-styles">
@@ -589,14 +597,6 @@
       </label>
     </div>
 
-    <div id="pencilHardnessRow" class="tool-config-field hidden" title="Gradazione mina della matita: 3H più dura e chiara, HB bilanciata, 4B più morbida e scura">
-      <div class="tool-config-field-head">
-        <label for="pencilHardnessSlider" class="tool-config-label">Durezza mina</label>
-        <span id="pencilHardnessValue" class="ui-dock-value tabular-nums">HB</span>
-      </div>
-      <input type="range" id="pencilHardnessSlider" min="0" max="6" step="1" value="3" class="w-full" aria-label="Durezza mina matita">
-    </div>
-
     <details id="toolConfigAdvancedDetails" class="tool-config-advanced">
       <summary class="tool-config-advanced-summary" title="Filtri permanenti sulle coordinate e sulla pressione salvate nel tratto">
         <span>Filtri avanzati</span>
@@ -622,7 +622,7 @@
         </div>
 
         <div class="tool-config-field -mt-1">
-          <label class="ui-dock-toggle -mx-1 w-[calc(100%+0.5rem)] justify-between" title="Tira il tratto con un cordino virtuale calibrato (da 0 px a raggio controllato in base allo slider): ideale per disegno lento e curve ferme">
+          <label class="ui-dock-toggle w-full justify-between" title="Tira il tratto con un cordino virtuale calibrato (da 0 px a raggio controllato in base allo slider): ideale per disegno lento e curve ferme">
             <span class="tool-config-label">Effetto cordino (Disegno)</span>
             <input type="checkbox" id="lazyStringToggle" class="ui-dock-checkbox">
           </label>
