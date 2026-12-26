@@ -1,5 +1,12 @@
 # InkNote Studio — Changelog
 
+## v0.8.89 — 2026-12-26
+
+- Aggiunto il pannello **Calibra scrittura…** (sotto *Lettere greche*) per personalizzare in locale tutte le 17 lettere greche e i 12 simboli matematici, inclusa la freccia di conseguenza (`⇒`).
+- Per ogni simbolo puoi salvare fino a 3 esempi (anche a più tratti), scegliere se **aggiungerli** al riconoscimento esistente o **sostituirlo** (utile per evitare falsi positivi), vedere le anteprime e rimuovere singoli campioni.
+- Ottimizzato il riconoscimento al rilascio: i controlli rapidi restano immediati, i simboli multi-tratto controllano solo i tratti vicini e le verifiche più pesanti girano in background.
+- Aggiunta nel `README.md` una sezione dedicata alla calibrazione personale dei simboli e al riconoscimento a due passaggi.
+
 ## v0.8.88 — 2026-12-26
 
 - Semplificate le impostazioni. Diagnostica e prove di scrittura sono ora riunite in Avanzate, sotto Opzioni sviluppatore.

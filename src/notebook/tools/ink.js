@@ -1146,6 +1146,8 @@ export function endInkStroke(pageData, opts = null) {
     } else if (SHAPE_CAPABLE_TOOLS.includes(strokeTool)) {
       const prepared = collectReleaseRecognitionPayload(stroke, pageData);
       if (prepared) {
+        const flags = prepared.payload?.flags || {};
+        const needsHeavyStage = Boolean(flags.allowGreek || flags.hasCalibrated);
         const cands = prepared.payload?.candidates;
         const candCount = Array.isArray(cands) ? cands.length : 0;
         let candPts = 0;
@@ -1160,9 +1162,12 @@ export function endInkStroke(pageData, opts = null) {
           candidatePointCount: candPts
         });
         if (canRunFastSyncRecog) {
-          const syncRes = runReleaseRecognitionCore(prepared.payload);
-          if (syncRes && syncRes.matched) {
-            const applied = applyReleaseRecognitionResult(stroke, pageData, syncRes, {
+          const fastRes = runReleaseRecognitionCore({
+            ...prepared.payload,
+            stage: needsHeavyStage ? 'fast' : 'all'
+          });
+          if (fastRes && fastRes.matched) {
+            const applied = applyReleaseRecognitionResult(stroke, pageData, fastRes, {
               targetRefs: prepared.targetRefs,
               extraStrokes,
               renderUpdates: true
@@ -1171,6 +1176,40 @@ export function endInkStroke(pageData, opts = null) {
               snapped = true;
               recognitionDirtyRect = applied.dirtyRect || null;
               recognitionHadUpdates = Boolean(applied.hasMultiStrokeUpdates);
+            }
+          } else if (needsHeavyStage) {
+            const heavyPayload = {
+              ...prepared.payload,
+              stage: 'heavy',
+              flags: {
+                ...flags,
+                deferStraightToHeavy: Boolean(flags.allowLines && flags.hasMultiStrokeCalibrated && candCount > 0)
+              }
+            };
+            if (isRecognitionWorkerAvailable()) {
+              recogPlan = {
+                payload: heavyPayload,
+                targetRefs: prepared.targetRefs,
+                userProfile: prepared.userProfile || null
+              };
+              offloadRecognition = true;
+            } else {
+              const heavyRes = runReleaseRecognitionCore({
+                ...heavyPayload,
+                userProfile: prepared.userProfile || null
+              });
+              if (heavyRes && heavyRes.matched) {
+                const applied = applyReleaseRecognitionResult(stroke, pageData, heavyRes, {
+                  targetRefs: prepared.targetRefs,
+                  extraStrokes,
+                  renderUpdates: true
+                });
+                if (applied.applied) {
+                  snapped = true;
+                  recognitionDirtyRect = applied.dirtyRect || null;
+                  recognitionHadUpdates = Boolean(applied.hasMultiStrokeUpdates);
+                }
+              }
             }
           }
         } else if (isRecognitionWorkerAvailable()) {
@@ -1513,7 +1552,9 @@ export function endInkStroke(pageData, opts = null) {
         return;
       }
       const recogResult = combined && 'recogResult' in combined ? combined.recogResult : combined;
-      const res = recogResult === null ? runReleaseRecognitionCore(recogPlan.payload) : recogResult;
+      const res = recogResult === null
+        ? runReleaseRecognitionCore({ ...recogPlan.payload, userProfile: recogPlan.userProfile || null })
+        : recogResult;
       if (res && res.matched) {
         const applied = applyReleaseRecognitionResult(stroke, pageData, res, {
           targetRefs: recogPlan.targetRefs,

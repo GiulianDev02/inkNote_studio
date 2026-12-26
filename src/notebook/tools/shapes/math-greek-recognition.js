@@ -1872,7 +1872,18 @@ function _matchSummationOrUpperSigmaCore(pts) {
   return best;
 }
 
+function _toSkipSet(skipSymbolIds) {
+  if (!skipSymbolIds) return null;
+  if (skipSymbolIds instanceof Set) return skipSymbolIds.size > 0 ? skipSymbolIds : null;
+  if (Array.isArray(skipSymbolIds) && skipSymbolIds.length > 0) return new Set(skipSymbolIds);
+  return null;
+}
+
 export function matchSummationOrUpperSigma(rawPts, opts = {}) {
+  const skipSet = _toSkipSet(opts.skipSymbolIds);
+  if (skipSet && (skipSet.has('summation') && skipSet.has('greek_sigma_upper'))) return null;
+  if (skipSet && skipSet.has('summation') && !opts.allowUpperSigma) return null;
+  if (skipSet && opts.allowUpperSigma && skipSet.has('greek_sigma_upper')) return null;
   if (!Array.isArray(rawPts) || rawPts.length < 2) return null;
   const physScale = resolveRecognitionPhysScale(opts);
   const needScale = Math.abs(physScale - 1.0) >= 1e-4;
@@ -1988,7 +1999,7 @@ function _matchIntegralCore(pts) {
   return best;
 }
 
-function _collectBracketCandidatesInFrame(orderedPts, origM, candidates) {
+function _collectBracketCandidatesInFrame(orderedPts, origM, candidates, skipSet = null) {
   const m = computeMetrics(orderedPts);
   if (m.h < 16 || m.h > 520 || m.w < 4) return;
   const aspectHW = m.h / Math.max(m.w, 1);
@@ -2012,6 +2023,8 @@ function _collectBracketCandidatesInFrame(orderedPts, origM, candidates) {
   // 1. Parentesi quadre [ e ]
   if (m.w >= 5 && aspectHW <= 13.5 && wrongDirLen <= m.h * 0.16) {
     for (const side of ['[', ']']) {
+      const id = side === '[' ? 'bracket_left' : 'bracket_right';
+      if (skipSet && skipSet.has(id)) continue;
       const err = fitSquareBracketScore(orderedPts, m, side);
       if (err <= 0.088) {
         const renderW = Math.min(Math.max(m.w, 6), Math.max(10, origM.h * 0.28));
@@ -2033,6 +2046,7 @@ function _collectBracketCandidatesInFrame(orderedPts, origM, candidates) {
   if (m.w >= 6 && aspectHW <= 9.5) {
     for (const side of ['{', '}']) {
       const isLeft = side === '{';
+      if (skipSet && skipSet.has(isLeft ? 'brace_left' : 'brace_right')) continue;
       let cuspIdx = -1;
       let cuspExt = isLeft ? Infinity : -Infinity;
       for (let i = 0; i < orderedPts.length; i++) {
@@ -2101,6 +2115,7 @@ function _collectBracketCandidatesInFrame(orderedPts, origM, candidates) {
       const ny = -cdx / cLen;
       for (const side of ['(', ')']) {
         const isLeft = side === '(';
+        if (skipSet && skipSet.has(isLeft ? 'paren_left' : 'paren_right')) continue;
         let maxBow = 0;
         let maxOpp = 0;
         let peakRy = 0.5;
@@ -2151,28 +2166,38 @@ function _collectBracketCandidatesInFrame(orderedPts, origM, candidates) {
   }
 }
 
-function _recognizeMathSymbolSingleStrokeCore(pts) {
+function _recognizeMathSymbolSingleStrokeCore(pts, skipSet = null) {
   if (!Array.isArray(pts) || pts.length < 6) return null;
   const res = resamplePath(pts, TEMPLATE_SAMPLES);
   const origM = computeMetrics(res);
 
   // 1. Sommatoria ∑ (controlla prima delle parentesi)
-  const sumMatch = _matchSummationOrUpperSigmaCore(res);
-  if (sumMatch) return sumMatch;
+  if (!skipSet || !skipSet.has('summation')) {
+    const sumMatch = _matchSummationOrUpperSigmaCore(res);
+    if (sumMatch) return sumMatch;
+  }
 
   // 2. Parentesi (), [], {} e Integrale ∫
   const candidates = [];
-  const intMatch = _matchIntegralCore(res);
-  if (intMatch) candidates.push(intMatch);
+  if (!skipSet || !skipSet.has('integral')) {
+    const intMatch = _matchIntegralCore(res);
+    if (intMatch) candidates.push(intMatch);
+  }
 
-  const goingDown = res[res.length - 1].y >= res[0].y;
-  const ordered = goingDown ? res : [...res].reverse();
+  const skipAllBrackets = skipSet &&
+    skipSet.has('paren_left') && skipSet.has('paren_right') &&
+    skipSet.has('bracket_left') && skipSet.has('bracket_right') &&
+    skipSet.has('brace_left') && skipSet.has('brace_right');
+  if (!skipAllBrackets) {
+    const goingDown = res[res.length - 1].y >= res[0].y;
+    const ordered = goingDown ? res : [...res].reverse();
 
-  // Valuta sia nel frame originale sia nel frame raddrizzato dall'inclinazione della scrittura
-  _collectBracketCandidatesInFrame(ordered, origM, candidates);
-  const deskew = _buildVerticalDeskewFrame(ordered, ordered[0], ordered[ordered.length - 1], origM.cx, origM.cy, 26);
-  if (deskew.tiltRad !== 0) {
-    _collectBracketCandidatesInFrame(deskew.pts, origM, candidates);
+    // Valuta sia nel frame originale sia nel frame raddrizzato dall'inclinazione della scrittura
+    _collectBracketCandidatesInFrame(ordered, origM, candidates, skipSet);
+    const deskew = _buildVerticalDeskewFrame(ordered, ordered[0], ordered[ordered.length - 1], origM.cx, origM.cy, 26);
+    if (deskew.tiltRad !== 0) {
+      _collectBracketCandidatesInFrame(deskew.pts, origM, candidates, skipSet);
+    }
   }
 
   if (candidates.length === 0) return null;
@@ -2182,10 +2207,11 @@ function _recognizeMathSymbolSingleStrokeCore(pts) {
 
 export function recognizeMathSymbolSingleStroke(rawPts, opts = {}) {
   if (!Array.isArray(rawPts) || rawPts.length < 6) return null;
+  const skipSet = _toSkipSet(opts.skipSymbolIds);
   const physScale = resolveRecognitionPhysScale(opts);
   const needScale = Math.abs(physScale - 1.0) >= 1e-4;
   const pts = needScale ? scalePointsToRecognitionSpace(rawPts, physScale) : rawPts;
-  const res = _recognizeMathSymbolSingleStrokeCore(pts);
+  const res = _recognizeMathSymbolSingleStrokeCore(pts, skipSet);
   if (!res || !needScale) return res;
   return {
     ...res,
@@ -2216,7 +2242,7 @@ function _bestDistractorScore(normUser, normRev) {
   return best;
 }
 
-function _recognizeGreekSingleStrokeCore(pts) {
+function _recognizeGreekSingleStrokeCore(pts, skipSet = null) {
   if (!Array.isArray(pts) || pts.length < 6) return null;
   const m = computeMetrics(pts);
   if (m.diag < 14 || m.diag > 280) return null;
@@ -2249,7 +2275,7 @@ function _recognizeGreekSingleStrokeCore(pts) {
   const candidates = [];
 
   // 1. Δ (Delta maiuscola a base orizzontale)
-  if (m.diag >= 20 && aspectWH >= 0.55 && aspectWH <= 1.85 && closureRatio <= 0.18) {
+  if ((!skipSet || !skipSet.has('delta_upper')) && m.diag >= 20 && aspectWH >= 0.55 && aspectWH <= 1.85 && closureRatio <= 0.18) {
     const basePts = pts.filter(p => p.y >= m.maxY - m.h * 0.18);
     const apexPts = pts.filter(p => p.y <= m.minY + m.h * 0.20);
     if (basePts.length >= 2 && apexPts.length >= 1) {
@@ -2291,6 +2317,7 @@ function _recognizeGreekSingleStrokeCore(pts) {
 
   // Helper stile $Q/$P con peso direzione + Chamfer + nuvola di punti di riferimento e margine sui distrattori latini
   const tryTemplate = (key, maxDist, cfg) => {
+    if (skipSet && skipSet.has(key)) return;
     if (m.diag < (cfg.minDiag || 20)) return;
     if (aspectWH < cfg.minAspect || aspectWH > cfg.maxAspect) return;
     if (cfg.check && !cfg.check()) return;
@@ -2635,10 +2662,11 @@ function _recognizeGreekSingleStrokeCore(pts) {
 
 export function recognizeGreekSingleStroke(rawPts, opts = {}) {
   if (!Array.isArray(rawPts) || rawPts.length < 6) return null;
+  const skipSet = _toSkipSet(opts.skipSymbolIds);
   const physScale = resolveRecognitionPhysScale(opts);
   const needScale = Math.abs(physScale - 1.0) >= 1e-4;
   const pts = needScale ? scalePointsToRecognitionSpace(rawPts, physScale) : rawPts;
-  const res = _recognizeGreekSingleStrokeCore(pts);
+  const res = _recognizeGreekSingleStrokeCore(pts, skipSet);
   if (!res || !needScale) return res;
   return {
     ...res,
@@ -2922,7 +2950,7 @@ function _matchBetaTwoStroke(stemBar, bellies) {
   return { stemPoints, bellyPoints };
 }
 
-function _recognizeGreekMultiStrokeCore(newPts, existingStrokes) {
+function _recognizeGreekMultiStrokeCore(newPts, existingStrokes, skipSet = null) {
   if (!Array.isArray(newPts) || !Array.isArray(existingStrokes) || existingStrokes.length === 0) {
     return null;
   }
@@ -2960,7 +2988,7 @@ function _recognizeGreekMultiStrokeCore(newPts, existingStrokes) {
   };
 
   // --- Ordine standard β in 2 tratti: stelo esistente + doppia pancia nuova ---
-  if (newBetaBellies) {
+  if (newBetaBellies && (!skipSet || !skipSet.has('beta_2stroke'))) {
     for (let i = existingStrokes.length - 1; i >= lookbackStart; i--) {
       const oldBar = isStraightBar(existingStrokes[i]?.points, { minLen: 16 });
       const betaMatch = _matchBetaTwoStroke(oldBar, newBetaBellies);
@@ -2982,7 +3010,7 @@ function _recognizeGreekMultiStrokeCore(newPts, existingStrokes) {
       const oldBar = isStraightBar(existingStrokes[i]?.points, { minLen: 12 });
       if (!oldBar) continue;
 
-      if (_matchThetaGeometry(newOval, oldBar)) {
+      if ((!skipSet || !skipSet.has('theta_2stroke')) && _matchThetaGeometry(newOval, oldBar)) {
         return {
           id: 'theta_2stroke',
           symbol: 'θ',
@@ -2997,7 +3025,7 @@ function _recognizeGreekMultiStrokeCore(newPts, existingStrokes) {
           points: sampleEllipse(newOval.cx, newOval.cy, newOval.rx, newOval.ry, 40, 0, Math.PI * 2)
         };
       }
-      if (_matchPhiGeometry(newOval, oldBar)) {
+      if ((!skipSet || !skipSet.has('phi_2stroke')) && _matchPhiGeometry(newOval, oldBar)) {
         const clean = buildPhiClean(newOval, oldBar);
         return {
           id: 'phi_2stroke',
@@ -3011,7 +3039,7 @@ function _recognizeGreekMultiStrokeCore(newPts, existingStrokes) {
     }
   }
 
-  if (newCup) {
+  if (newCup && (!skipSet || !skipSet.has('psi_2stroke'))) {
     for (let i = existingStrokes.length - 1; i >= lookbackStart; i--) {
       const oldBar = isStraightBar(existingStrokes[i]?.points, { minLen: 12 });
       if (!oldBar || !_matchPsiGeometry(newCup, oldBar)) continue;
@@ -3030,7 +3058,7 @@ function _recognizeGreekMultiStrokeCore(newPts, existingStrokes) {
   if (!bar) return null;
 
   // --- Ordine inverso β in 2 tratti: doppia pancia esistente + stelo verticale nuovo ---
-  if (bar.angleDeg >= 60 && bar.h >= 18) {
+  if (bar.angleDeg >= 60 && bar.h >= 18 && (!skipSet || !skipSet.has('beta_2stroke'))) {
     for (let i = existingStrokes.length - 1; i >= lookbackStart; i--) {
       const oldBellies = isBetaDoubleBelliesStroke(existingStrokes[i]?.points);
       const betaMatch = _matchBetaTwoStroke(bar, oldBellies);
@@ -3047,7 +3075,7 @@ function _recognizeGreekMultiStrokeCore(newPts, existingStrokes) {
   }
 
   // --- Ordine standard con barra nuova: θ, φ, ψ ---
-  if (bar.angleDeg <= 26) {
+  if (bar.angleDeg <= 26 && (!skipSet || !skipSet.has('theta_2stroke'))) {
     for (let i = existingStrokes.length - 1; i >= lookbackStart; i--) {
       const oval = isClosedOvalStroke(existingStrokes[i]?.points);
       if (!_matchThetaGeometry(oval, bar)) continue;
@@ -3073,7 +3101,7 @@ function _recognizeGreekMultiStrokeCore(newPts, existingStrokes) {
   if (bar.angleDeg >= 64) {
     for (let i = existingStrokes.length - 1; i >= lookbackStart; i--) {
       const oval = isClosedOvalStroke(existingStrokes[i]?.points);
-      if (_matchPhiGeometry(oval, bar)) {
+      if ((!skipSet || !skipSet.has('phi_2stroke')) && _matchPhiGeometry(oval, bar)) {
         const clean = buildPhiClean(oval, bar);
         return {
           id: 'phi_2stroke',
@@ -3086,7 +3114,7 @@ function _recognizeGreekMultiStrokeCore(newPts, existingStrokes) {
       }
 
       const ucup = isUCupStroke(existingStrokes[i]?.points);
-      if (_matchPsiGeometry(ucup, bar)) {
+      if ((!skipSet || !skipSet.has('psi_2stroke')) && _matchPsiGeometry(ucup, bar)) {
         const clean = buildPsiClean(ucup, bar);
         return {
           id: 'psi_2stroke',
@@ -3101,7 +3129,8 @@ function _recognizeGreekMultiStrokeCore(newPts, existingStrokes) {
   }
 
   // --- 4. π in 3 tratti (qualsiasi ordine: tetto ultimo OPPURE una gamba per ultima) ---
-  if (bar.angleDeg <= 22 && bar.w >= 14) {
+  if (!skipSet || !skipSet.has('pi_3stroke')) {
+    if (bar.angleDeg <= 22 && bar.w >= 14) {
     const legCands = [];
     for (let i = existingStrokes.length - 1; i >= lookbackStart; i--) {
       const leg = isStraightBar(existingStrokes[i]?.points, { minLen: 12 });
@@ -3156,8 +3185,10 @@ function _recognizeGreekMultiStrokeCore(newPts, existingStrokes) {
     }
   }
 
+  }
+
   // --- 5. λ a 2 tratti (qualsiasi ordine tra diagonale `\` e gamba `/`) ---
-  if (bar.angleDeg >= 28 && bar.angleDeg <= 80) {
+  if (bar.angleDeg >= 28 && bar.angleDeg <= 80 && (!skipSet || !skipSet.has('lambda_2stroke'))) {
     for (let i = existingStrokes.length - 1; i >= lookbackStart; i--) {
       const oldBar = isStraightBar(existingStrokes[i]?.points, { minLen: 12 });
       if (!oldBar) continue;
@@ -3197,10 +3228,11 @@ export function recognizeGreekMultiStroke(newPts, existingStrokes, opts = {}) {
   if (!Array.isArray(newPts) || !Array.isArray(existingStrokes) || existingStrokes.length === 0) {
     return null;
   }
+  const skipSet = _toSkipSet(opts.skipSymbolIds);
   const physScale = resolveRecognitionPhysScale(opts);
   const needScale = Math.abs(physScale - 1.0) >= 1e-4;
   if (!needScale) {
-    return _recognizeGreekMultiStrokeCore(newPts, existingStrokes);
+    return _recognizeGreekMultiStrokeCore(newPts, existingStrokes, skipSet);
   }
   const lookbackStart = Math.max(0, existingStrokes.length - 3);
   const scaledNewPts = scalePointsToRecognitionSpace(newPts, physScale);
@@ -3209,7 +3241,7 @@ export function recognizeGreekMultiStroke(newPts, existingStrokes, opts = {}) {
       ? { ...s, points: scalePointsToRecognitionSpace(s.points, physScale) }
       : s
   ));
-  const res = _recognizeGreekMultiStrokeCore(scaledNewPts, scaledSlice);
+  const res = _recognizeGreekMultiStrokeCore(scaledNewPts, scaledSlice, skipSet);
   if (!res) return null;
   return {
     ...res,
@@ -3454,7 +3486,7 @@ function _buildCleanApproxWavePoints(cx, yCenter, halfW, amp) {
   return out;
 }
 
-function _recognizeMathMultiStrokeCore(newPts, existingStrokes) {
+function _recognizeMathMultiStrokeCore(newPts, existingStrokes, skipSet = null) {
   if (!Array.isArray(newPts) || !Array.isArray(existingStrokes) || existingStrokes.length === 0) {
     return null;
   }
@@ -3464,7 +3496,7 @@ function _recognizeMathMultiStrokeCore(newPts, existingStrokes) {
   const bar = !newWave ? isStraightBar(newPts, { minLen: 11, maxRmsFactor: 0.085, minPathRatio: 0.88 }) : null;
 
   // 1. Simbolo `≈` (2 onde orizzontali parallele sovrapposte: controlla prima di `=`)
-  if (newWave) {
+  if (newWave && (!skipSet || !skipSet.has('approx_2stroke'))) {
     for (let i = existingStrokes.length - 1; i >= lookbackStart; i--) {
       const oldWave = isWavyTildeStroke(existingStrokes[i]?.points);
       if (!oldWave) continue;
@@ -3498,7 +3530,7 @@ function _recognizeMathMultiStrokeCore(newPts, existingStrokes) {
   }
 
   // 2. Simbolo `≠` (3 tratti in qualsiasi ordine: `=` + `/` oppure `/` + barre)
-  if (bar && existingStrokes.length >= 2) {
+  if (bar && existingStrokes.length >= 2 && (!skipSet || !skipSet.has('not_equal_3stroke'))) {
     // Caso A: il nuovo tratto è il taglio diagonale `/` su 2 barre orizzontali parallele
     if (bar.angleDeg >= 26 && bar.angleDeg <= 84 && bar.len >= 15) {
       const hBars = [];
@@ -3579,7 +3611,7 @@ function _recognizeMathMultiStrokeCore(newPts, existingStrokes) {
   }
 
   // 3. Simbolo `=` (2 barre orizzontali parallele sovrapposte)
-  if (bar && bar.angleDeg <= 18 && bar.len >= 12 && bar.len <= 115) {
+  if (bar && bar.angleDeg <= 18 && bar.len >= 12 && bar.len <= 115 && (!skipSet || !skipSet.has('equals_2stroke'))) {
     let bestEq = null;
     for (let i = existingStrokes.length - 1; i >= lookbackStart; i--) {
       const prevPts = existingStrokes[i]?.points;
@@ -3616,10 +3648,11 @@ export function recognizeMathMultiStroke(newPts, existingStrokes, opts = {}) {
   if (!Array.isArray(newPts) || !Array.isArray(existingStrokes) || existingStrokes.length === 0) {
     return null;
   }
+  const skipSet = _toSkipSet(opts.skipSymbolIds);
   const physScale = resolveRecognitionPhysScale(opts);
   const needScale = Math.abs(physScale - 1.0) >= 1e-4;
   if (!needScale) {
-    return _recognizeMathMultiStrokeCore(newPts, existingStrokes);
+    return _recognizeMathMultiStrokeCore(newPts, existingStrokes, skipSet);
   }
   const lookbackStart = Math.max(0, existingStrokes.length - 8);
   const scaledNewPts = scalePointsToRecognitionSpace(newPts, physScale);
@@ -3628,7 +3661,7 @@ export function recognizeMathMultiStroke(newPts, existingStrokes, opts = {}) {
       ? { ...s, points: scalePointsToRecognitionSpace(s.points, physScale) }
       : s
   ));
-  const res = _recognizeMathMultiStrokeCore(scaledNewPts, scaledSlice);
+  const res = _recognizeMathMultiStrokeCore(scaledNewPts, scaledSlice, skipSet);
   if (!res) return null;
   return {
     ...res,
@@ -3641,4 +3674,138 @@ export function recognizeMathMultiStroke(newPts, existingStrokes, opts = {}) {
       : [],
     points: unscalePointsFromRecognitionSpace(res.points, physScale)
   };
+}
+
+/**
+ * Genera la geometria vettoriale canonica pulita di qualsiasi simbolo calibrabile
+ * (17 lettere greche + 12 simboli matematici inclusa `⇒`) nel riquadro `bbox`.
+ */
+export function buildCanonicalSymbolGeometry(symbolId, bbox) {
+  if (!bbox || !Number.isFinite(bbox.minX) || !Number.isFinite(bbox.minY)) return null;
+  const x0 = bbox.minX;
+  const y0 = bbox.minY;
+  const w = Math.max(8, bbox.w || (bbox.maxX - bbox.minX) || 16);
+  const h = Math.max(8, bbox.h || (bbox.maxY - bbox.minY) || 16);
+  const cx = x0 + w * 0.5;
+  const cy = y0 + h * 0.5;
+
+  if (GREEK_UNIT_TEMPLATES[symbolId]) {
+    return {
+      points: evalUnitCurve(GREEK_UNIT_TEMPLATES[symbolId], x0, y0, w, h),
+      extraHeads: []
+    };
+  }
+
+  switch (symbolId) {
+    case 'delta_upper':
+      return {
+        points: buildCornerPolyline([
+          { x: cx, y: y0 },
+          { x: x0 + w, y: y0 + h },
+          { x: x0, y: y0 + h },
+          { x: cx, y: y0 }
+        ], 5),
+        extraHeads: []
+      };
+    case 'sigmaUpper':
+    case 'summation':
+      return {
+        points: buildCornerPolyline([
+          { x: x0 + w, y: y0 },
+          { x: x0, y: y0 },
+          { x: x0 + w * 0.54, y: cy },
+          { x: x0, y: y0 + h },
+          { x: x0 + w, y: y0 + h }
+        ], 5),
+        extraHeads: []
+      };
+    case 'integral': {
+      const renderW = Math.min(Math.max(w, 8), Math.max(12, h * 0.28));
+      return {
+        points: evalUnitCurve(buildIntegralRenderUnit(), cx - renderW * 0.5, y0, renderW, h),
+        extraHeads: []
+      };
+    }
+    case 'paren_left':
+    case 'paren_right': {
+      const side = symbolId === 'paren_left' ? '(' : ')';
+      const renderW = Math.min(Math.max(w, Math.min(12, h * 0.12)), Math.max(8, h * 0.20));
+      return {
+        points: evalUnitCurve(buildRoundParenRenderUnit(side), cx - renderW * 0.5, y0, renderW, h),
+        extraHeads: []
+      };
+    }
+    case 'bracket_left':
+    case 'bracket_right': {
+      const side = symbolId === 'bracket_left' ? '[' : ']';
+      const renderW = Math.min(Math.max(w, 8), Math.max(12, h * 0.28));
+      const verts = evalUnitCurve(buildSquareBracketUnit(side), cx - renderW * 0.5, y0, renderW, h);
+      return {
+        points: buildCornerPolyline(verts, 5),
+        extraHeads: []
+      };
+    }
+    case 'brace_left':
+    case 'brace_right': {
+      const side = symbolId === 'brace_left' ? '{' : '}';
+      const renderW = Math.min(Math.max(w, Math.min(18, h * 0.18)), Math.max(12, h * 0.28));
+      return {
+        points: evalUnitCurve(buildCurlyBraceUnit(side), cx - renderW * 0.5, y0, renderW, h),
+        extraHeads: []
+      };
+    }
+    case 'equals_2stroke': {
+      const halfW = Math.max(10, w * 0.5);
+      const sep = Math.max(5, Math.min(18, h * 0.48));
+      return {
+        points: buildCornerPolyline([{ x: cx - halfW, y: cy - sep * 0.5 }, { x: cx + halfW, y: cy - sep * 0.5 }], 4),
+        extraHeads: [{
+          points: buildCornerPolyline([{ x: cx - halfW, y: cy + sep * 0.5 }, { x: cx + halfW, y: cy + sep * 0.5 }], 4)
+        }]
+      };
+    }
+    case 'not_equal_3stroke': {
+      const halfW = Math.max(10, w * 0.48);
+      const sep = Math.max(6, Math.min(16, h * 0.34));
+      return {
+        points: buildCornerPolyline([{ x: cx - halfW, y: cy - sep * 0.5 }, { x: cx + halfW, y: cy - sep * 0.5 }], 4),
+        extraHeads: [
+          { points: buildCornerPolyline([{ x: cx - halfW, y: cy + sep * 0.5 }, { x: cx + halfW, y: cy + sep * 0.5 }], 4) },
+          { points: buildCornerPolyline([{ x: cx + halfW * 0.55, y: y0 }, { x: cx - halfW * 0.55, y: y0 + h }], 4) }
+        ]
+      };
+    }
+    case 'approx_2stroke': {
+      const halfW = Math.max(10, w * 0.5);
+      const sep = Math.max(6, Math.min(18, h * 0.46));
+      const amp = Math.max(2.0, Math.min(4.5, h * 0.16));
+      return {
+        points: _buildCleanApproxWavePoints(cx, cy - sep * 0.5, halfW, amp),
+        extraHeads: [{
+          points: _buildCleanApproxWavePoints(cx, cy + sep * 0.5, halfW, amp)
+        }]
+      };
+    }
+    case 'implication_arrow': {
+      const shaftEnd = x0 + w * 0.86;
+      const barRight = x0 + w * 0.80;
+      const sep = Math.max(6, Math.min(18, h * 0.42));
+      const headW = Math.max(8, w * 0.30);
+      return {
+        points: buildCornerPolyline([{ x: x0, y: cy - sep * 0.5 }, { x: barRight, y: cy - sep * 0.5 }], 4),
+        extraHeads: [
+          { points: buildCornerPolyline([{ x: x0, y: cy + sep * 0.5 }, { x: barRight, y: cy + sep * 0.5 }], 4) },
+          {
+            points: buildCornerPolyline([
+              { x: shaftEnd - headW, y: cy - Math.max(7, h * 0.46) },
+              { x: x0 + w, y: cy },
+              { x: shaftEnd - headW, y: cy + Math.max(7, h * 0.46) }
+            ], 4)
+          }
+        ]
+      };
+    }
+    default:
+      return null;
+  }
 }

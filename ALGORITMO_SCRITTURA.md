@@ -1,4 +1,4 @@
-# Algoritmo e Pipeline di Scrittura — InkNote Studio (`v0.8.88`)
+# Algoritmo e Pipeline di Scrittura — InkNote Studio (`v0.8.89`)
 
 > **Guida tecnica leggibile** alla pipeline di scrittura, cancellazione, rendering e memoria di InkNote Studio.
 > La panoramica in alto usa schemi **Mermaid**; clicca sulle sezioni richiudibili per approfondire file, parametri e dettagli interni.
@@ -191,6 +191,17 @@ La registrazione (`input-diagnostics.js`, `diagnostic-timeline.js`) è opzionale
 ## Modifiche recenti alla pipeline
 
 <details open>
+<summary><strong>v0.8.89 — Calibrazione locale dei simboli e cascata di riconoscimento ottimizzata</strong></summary>
+
+- **Cascata a due stadi e bivio di linearità (`release-recognition-core.js`, `ink.js`)**: `stage: 'fast'` resta sincrono sul thread principale quando la pagina è leggera (frecce, simboli matematici multi-tratto e a 1 tratto, lettere greche multi-tratto vicine e linea dritta), saltando i riconoscitori di curve quando `isStraightLineLikeFast` rileva un segmento dritto e saltando i controlli multi-tratto se non esistono tratti vicini entro `~72 px`.
+- **Simbolo `⇒` in matematica multi-tratto**: `implication_arrow` viene ora governato da `allowMath` (insieme a `=`, `≠`, `≈`), portando i simboli matematici a 12.
+- **Profilo calligrafico locale (`user-symbol-profile.js`, `symbol-calibration-modal.js`, `recognition.worker.js`)**: fino a 3 campioni multi-tratto (max 3 tratti ciascuno, 32 punti XY normalizzati per tratto) per ciascuna delle 17 lettere greche e dei 12 simboli matematici, salvati esclusivamente in `localStorage` (`inknote_user_symbol_profile_v1`). Il profilo viene sincronizzato una sola volta nella cache del worker tramite `setUserSymbolProfile`.
+- **Modalità `add` / `replace` per singolo simbolo**: in modalità `replace` il riconoscitore integrato salta quel singolo ID tramite `skipSymbolIds`, evitando doppi controlli e falsi positivi (es. su `(` `)` o `{` `}`).
+- **Fase pesante nel worker (`stage: 'heavy'`)**: solo se la fase rapida non ha fatto match e servono lettere greche a 1 tratto, `Σ`, profilo personale o post-smoothing, parte un’unica chiamata `recognizeAndSmoothInWorker` (riconoscimento prima dello smoothing).
+
+</details>
+
+<details>
 <summary><strong>v0.8.88 — Opzioni sviluppatore</strong></summary>
 
 - In **Avanzate**, un solo gruppo riunisce diagnostica e ispezione, acquisizione e pulizia dei punti, rendering e anteprima, confronto con i filtri precedenti. I controlli non disponibili sono disabilitati.

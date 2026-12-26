@@ -2,16 +2,26 @@
 // NON modificare manualmente: viene rigenerato ad ogni `npm run build`.
 
 export const RELEASE_INFO = Object.freeze({
-  "version": "0.8.88",
-  "builtAt": "2026-12-26T21:45:59.323Z",
+  "version": "0.8.89",
+  "builtAt": "2026-12-26T23:35:13.149Z",
   "date": "2026-12-26",
   "currentNotes": [
-    "Semplificate le impostazioni. Diagnostica e prove di scrittura sono ora riunite in Avanzate, sotto Opzioni sviluppatore.",
-    "Disattivando la modalità sviluppatore si fermano anche la registrazione e l’ispezione del tratto."
+    "Aggiunto il pannello **Calibra scrittura…** (sotto *Lettere greche*) per personalizzare in locale tutte le 17 lettere greche e i 12 simboli matematici, inclusa la freccia di conseguenza (`⇒`).",
+    "Per ogni simbolo puoi salvare fino a 3 esempi (anche a più tratti), scegliere se **aggiungerli** al riconoscimento esistente o **sostituirlo** (utile per evitare falsi positivi), vedere le anteprime e rimuovere singoli campioni.",
+    "Ottimizzato il riconoscimento al rilascio: i controlli rapidi restano immediati, i simboli multi-tratto controllano solo i tratti vicini e le verifiche più pesanti girano in background."
   ],
-  "notesSourceVersion": "0.8.88",
+  "notesSourceVersion": "0.8.89",
   "hasExactChangelog": true,
   "releases": [
+    {
+      "version": "0.8.89",
+      "date": "2026-12-26",
+      "items": [
+        "Aggiunto il pannello **Calibra scrittura…** (sotto *Lettere greche*) per personalizzare in locale tutte le 17 lettere greche e i 12 simboli matematici, inclusa la freccia di conseguenza (`⇒`).",
+        "Per ogni simbolo puoi salvare fino a 3 esempi (anche a più tratti), scegliere se **aggiungerli** al riconoscimento esistente o **sostituirlo** (utile per evitare falsi positivi), vedere le anteprime e rimuovere singoli campioni.",
+        "Ottimizzato il riconoscimento al rilascio: i controlli rapidi restano immediati, i simboli multi-tratto controllano solo i tratti vicini e le verifiche più pesanti girano in background."
+      ]
+    },
     {
       "version": "0.8.88",
       "date": "2026-12-26",

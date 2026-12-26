@@ -58,6 +58,10 @@ import {
   clearCurrentPage
 } from '../editor/pages.js';
 import { pushHistory } from '../history/history.js';
+import {
+  openSymbolCalibrationModal,
+  updateCalibrateSymbolsBadge
+} from '../tools/shapes/symbol-calibration-modal.js';
 import { scheduleSave } from '../../shared/persistence/autosave.js';
 import { viewportCompositor } from '../editor/viewport-compositor.js';
 import { setCanvasCursor } from '../tools/pointer-utils.js';
@@ -1981,6 +1985,7 @@ export function applySnapTogglesToUI() {
     btn.classList.toggle('active', isActive);
     btn.setAttribute('aria-pressed', isActive ? 'true' : 'false');
   });
+  updateCalibrateSymbolsBadge();
 }
 
 // ============================================================
@@ -2848,6 +2853,13 @@ function _setupDockButtons() {
     ?.addEventListener('change', toggleSnapMathSymbols);
   document.getElementById('snapGreekLettersToggle')
     ?.addEventListener('change', toggleSnapGreekLetters);
+  document.getElementById('openSymbolCalibrationBtn')
+    ?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const pop = document.getElementById('shapesPopover');
+      if (pop) pop.classList.add('hidden');
+      openSymbolCalibrationModal();
+    });
   document.getElementById('snapEndpointsToggle')
     ?.addEventListener('change', toggleSnapEndpoints);
   document.getElementById('snapMidpointsToggle')

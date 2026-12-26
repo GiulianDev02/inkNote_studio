@@ -5,7 +5,7 @@
 ## Funzionalità principali
 
 - **Scrittura e inchiostro**: penna, matita, stilografica ed evidenziatore con supporto a pressione, inclinazione, stili di tratto personalizzati, levigatura adattiva, palm rejection e profili calibrati per Desktop/Surface, iPadOS e Android.
-- **Forme, testo e lazo**: riconoscimento rapido di linee dritte, cerchi, rettangoli, triangoli e frecce, caselle di testo formattabili, gomma per tratto o precisa e selezione lazo mista (inchiostro + testo) per spostare, ridimensionare, ruotare o cambiare stile.
+- **Forme, simboli, testo e lazo**: riconoscimento rapido di linee dritte, cerchi, rettangoli, triangoli, frecce, lettere greche e simboli matematici (inclusa `⇒`) con calibrazione personale locale, caselle di testo formattabili, gomma per tratto o precisa e selezione lazo mista (inchiostro + testo) per spostare, ridimensionare, ruotare o cambiare stile.
 - **Libreria, export e condivisione**: gestione di quaderni multipagina e raccolte con ricerca e preferiti, esportazione in **PDF** e backup `.inknote`, più accesso Google opzionale per inviare quaderni agli amici.
 
 ## Strumenti di scrittura
@@ -44,6 +44,46 @@ Nel **menu dello strumento** regoli spessore, colore, opacità e stabilizzazione
 - **Input** raccoglie zoom, gesti, scrittura con il dito e protezione dal palmo.
 - **Calibrazione** permette di provare la sensibilità, la curva di pressione e l’adattamento automatico nel riquadro di prova. Premi **Salva** per applicare le modifiche ai nuovi tratti.
 - **Avanzate** raccoglie inclinazione, curve, spessore e rifiniture. Attiva **Modalità sviluppatore** per mostrare **Opzioni sviluppatore** con i controlli tecnici, la diagnostica e il confronto con i filtri precedenti.
+
+### Calibrazione personale dei simboli e riconoscimento
+
+Apri **Forme → Calibra scrittura…** (sotto **Lettere greche**) per adattare il riconoscimento alla tua grafia.
+
+- **29 simboli personalizzabili**: 17 lettere greche (`α β γ δ ε ζ θ λ μ π σ φ ψ ω Δ Σ Ω`) e 12 simboli matematici (`( ) [ ] { } ∑ ∫ = ≠ ≈ ⇒`). La freccia di conseguenza (`⇒`) fa parte dei simboli matematici multi-tratto.
+- **Modalità Scelta singola o Guidata**: scegli liberamente quale simbolo addestrare oppure seguili in ordine.
+- **Fino a 3 esempi per simbolo**: ciascun esempio può essere composto da **1 a 3 tratti** (colorati in sequenza per distinguere l’ordine).
+- **Aggiungi o Sostituisci (per singolo simbolo)**:
+  - **Aggiungi**: mantiene il riconoscimento integrato e affianca i tuoi esempi.
+  - **Sostituisci**: usa **solo** i tuoi esempi e disattiva il riconoscimento integrato di quel simbolo (utile per ridurre i falsi positivi tra forme simili).
+- **Gestisci salvati**: mostra le anteprime dei campioni salvati, permette di cambiare al volo tra **Aggiungi** e **Sostituisci**, eliminare singoli esempi o simboli e azzerare tutto con conferma in due passaggi.
+- **Privacy**: il profilo personale viene salvato **solo in locale sul dispositivo**. Non viene sincronizzato sul cloud né incluso nei backup `.inknote`.
+
+#### Come funziona il riconoscimento al rilascio
+
+Per mantenere la scrittura reattiva, InkNote valuta il tratto in **due passaggi**:
+
+```mermaid
+flowchart TD
+    A["Rilascio del tratto · pointerup"] --> B["Fase rapida · thread principale"]
+    B --> B1["Verifica linea dritta e<br/>vicinanza di altri tratti"]
+    B1 --> B2["Matematica multi-tratto (= ≠ ≈ ⇒),<br/>frecce 1–3 tratti, () [] {} ∑ ∫<br/>e snap rette molto dritte"]
+    B2 -->|Riconosciuto| OK["Sostituisce con forma/simbolo"]
+    B2 -->|Non riconosciuto| C{"Lettere greche o<br/>simboli calibrati attivi?"}
+    C -->|No| END["Leviga e consolida il tratto"]
+    C -->|Sì| D["Fase avanzata · in background"]
+    D --> D1["Confronto con i tuoi campioni<br/>+ eventuali rette rimandate<br/>+ lettere greche integrate"]
+    D1 -->|Riconosciuto| OK
+    D1 -->|Non riconosciuto| END
+
+    style B fill:#2563a6,stroke:#1d4e89,color:#fff
+    style D fill:#925c12,stroke:#76490d,color:#fff
+    style OK fill:#238636,stroke:#196c2e,color:#fff
+```
+
+- **Fase rapida (immediata)**: controlla i simboli geometrici più leggeri e cerca combinazioni multi-tratto solo tra i tratti vicini. Sulle linee quasi perfette salta i test superflui per frecce a un tratto e simboli matematici curvi.
+- **Fase avanzata (in background)**: parte solo se la fase rapida non trova corrispondenze e almeno una tra lettere greche o calibrazione personale è attiva. Salta le versioni integrate dei simboli impostati su **Sostituisci**.
+- **Snap delle rette**: restano attivi entrambi i comportamenti esistenti, sia il mantenimento fermo della punta per raddrizzare la linea sia lo snap automatico al rilascio delle rette molto dritte (che viene rimandato alla fase avanzata se nei dintorni ci sono simboli calibrati multi-tratto).
+
 
 ## Dalla punta allo schermo
 
