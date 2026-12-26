@@ -7,6 +7,11 @@ on:
         description: 'Tag release (opzionale: se vuoto usa v<versione di package.json>)'
         required: false
         default: ''
+      prerelease:
+        description: 'Pubblica come pre-release (aggiunge automaticamente -test al tag se manca un suffisso)'
+        required: false
+        type: boolean
+        default: false
       deploy_firebase:
         description: 'Pubblica anche il sito Web/PWA su Firebase Hosting (salta con avviso se mancano i secrets)'
         required: false
@@ -49,16 +54,27 @@ jobs:
 
       - name: Resolve release tag
         id: prep
+        env:
+          INPUT_TAG: ${{ github.event.inputs.tag }}
+          INPUT_PRERELEASE: ${{ github.event.inputs.prerelease }}
         run: |
-          TAG="${{ github.event.inputs.tag }}"
+          TAG="$INPUT_TAG"
           if [ -z "$TAG" ]; then
             PKG_VER="$(node -p "require('./package.json').version")"
             TAG="v${PKG_VER}"
           fi
-          case "$TAG" in
-            *-*) PRERELEASE="true" ;;
-            *) PRERELEASE="false" ;;
-          esac
+          if [ "$INPUT_PRERELEASE" = "true" ]; then
+            PRERELEASE="true"
+            case "$TAG" in
+              *-*) ;;
+              *) TAG="${TAG}-test" ;;
+            esac
+          else
+            case "$TAG" in
+              *-*) PRERELEASE="true" ;;
+              *) PRERELEASE="false" ;;
+            esac
+          fi
           echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
           echo "prerelease=${PRERELEASE}" >> "$GITHUB_OUTPUT"
 

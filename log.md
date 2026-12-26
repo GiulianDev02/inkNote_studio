@@ -4,6 +4,7 @@
 
 - Ampliata la diagnostica (attiva solo durante la registrazione, senza rallentare la scrittura normale) per distinguere meglio eventuali attese tra il disegno in background, lo schermo e l’uso di memoria.
 - La diagnostica rileva ora anche i dettagli dei fotogrammi lenti e il carico di timbri della matita nei riquadri generati in background.
+- Aggiunta un’opzione per avviare direttamente il rilascio unificato in modalità pre-release senza dover aggiungere manualmente il suffisso `-test`.
 
 ## v0.8.84 — 2026-12-26
 
