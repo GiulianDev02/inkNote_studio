@@ -1,8 +1,15 @@
-# Algoritmo e Pipeline di Scrittura — InkNote Studio (`v0.8.79`)
+# Algoritmo e Pipeline di Scrittura — InkNote Studio (`v0.8.80`)
 
 > **Documentazione tecnica per sviluppatori.** Il documento è pubblico e viene aggiornato su GitHub insieme alle modifiche alla pipeline di scrittura.
 >
 > Descrive l'intero flusso della pipeline di scrittura in ordine **sequenziale** e **parallelo**, indicando per ogni operazione il file sorgente, la funzione richiamata, le condizioni di esecuzione e i relativi flag di controllo A/B (`pipeline-config.js`).
+
+## Cache LRU senza timer brevi, overview differita e cursore gomma immediato nella v0.8.80
+
+- **Grana matita e mappa carta (`pencil-grain.js`)**: rimosso il timer di svuotamento automatico dopo `15 s` (`MAIN_SCRATCH_IDLE_MS`). La cache resta governata esclusivamente dai limiti LRU (`GRAPHITE_TILE_CACHE_MAX = 24`, `GRAPHITE_STAMP_CACHE_MAX = 16`) e dal rilascio esplicito su background, chiusura o cambio quaderno (`releasePencilGrainCaches()`). La mappa statica `_paperHeightField` (~144 KB) resta residente anche dopo il rilascio delle superfici grafiche, evitando ricalcoli sincroni da `39–65 ms` sul primo ridisegno matita dopo una pausa.
+- **Worker di rendering (`render.worker.js`)**: rimosso il timer di svuotamento automatico dopo `10 s` (`WORKER_SCRATCH_IDLE_MS`) che cancellava `_workerStrokeCache` e la grana grafite del worker durante le pause brevi causando `cacheMiss` completi. Restano invariati i limiti LRU per pagina/scratch (`MAX_CACHED_STROKE_PAGES_*`, `MAX_TILE_SCRATCH_VARIANTS_*`) e la pulizia esplicita tramite messaggio `releaseScratch` su background/cambio quaderno.
+- **Invalidazione `overview` a fine gesto gomma (`erase-edit.js`, `eraser.js`, `dispatcher.js`)**: `applyEraseEdit` accetta `{ invalidateOverview = true }`. Durante i batch live di `eraser.js` passa `false`; `invalidatePageOverview(pageData)` viene chiamato una sola volta in `_scheduleEraserTileRebuild` al termine del gesto. `scribble.js` mantiene il comportamento singolo al rilascio.
+- **Cursore gomma sincrono al tocco (`eraser.js`, `style.css`)**: `updateEraserCursor` applica subito posizione, diametro e classe `.visible` quando `reason` è `down` o `enter` oppure se il cursore era nascosto (annullando eventuali `rAF` pendenti), continuando a coalescare nel frame i successivi `move` già visibili. Rimossa la transizione `opacity 0.10s ease` su `.eraser-cursor` e allineato `will-change` a `left, top, width, height`.
 
 ## Diagnostica estesa gomma, cursore e worker attivo nella v0.8.79
 

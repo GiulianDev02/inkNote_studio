@@ -24,7 +24,6 @@ import {
   paintLibraryThumbnailOntoSurface
 } from '../../library/library-thumbnail-core.js';
 
-const WORKER_SCRATCH_IDLE_MS = 10000;
 const MAX_TILE_SCRATCH_VARIANTS_DESKTOP = 4;
 const MAX_TILE_SCRATCH_VARIANTS_COMPACT = 2;
 const MAX_CACHED_STROKE_PAGES_DESKTOP = 3;
@@ -55,23 +54,7 @@ const _tileInkScratchPool = new Map();
 const _tileHlScratchPool = new Map();
 let _overviewInkScratch = null;
 let _overviewHlScratch = null;
-let _idleReleaseTimer = null;
 const _workerStrokeCache = new Map();
-
-function _clearWorkerIdleTimer() {
-  if (_idleReleaseTimer !== null) {
-    clearTimeout(_idleReleaseTimer);
-    _idleReleaseTimer = null;
-  }
-}
-
-function _scheduleWorkerIdleRelease() {
-  _clearWorkerIdleTimer();
-  _idleReleaseTimer = setTimeout(() => {
-    _idleReleaseTimer = null;
-    _releaseWorkerScratchSurfaces(true);
-  }, WORKER_SCRATCH_IDLE_MS);
-}
 
 function _releasePoolSurfaces(pool) {
   for (const surface of pool.values()) {
@@ -81,7 +64,6 @@ function _releasePoolSurfaces(pool) {
 }
 
 function _releaseWorkerScratchSurfaces(clearStrokeCache = true) {
-  _clearWorkerIdleTimer();
   releaseCanvasSurface(_scratch);
   _releasePoolSurfaces(_tileInkScratchPool);
   _releasePoolSurfaces(_tileHlScratchPool);
@@ -262,9 +244,7 @@ self.onmessage = async (e) => {
     }
 
     if (type === 'renderPageTiles') {
-      _clearWorkerIdleTimer();
-      try {
-        const { tasks = [], renderContext = null } = e.data;
+      const { tasks = [], renderContext = null } = e.data;
         const resolved = _resolveTaskStrokesFromPayload(e.data);
         const results = [];
         const transfer = [];
@@ -354,22 +334,17 @@ self.onmessage = async (e) => {
         }
 
         self.postMessage({ id, ok: true, result: results }, transfer);
-        } catch (err) {
-          for (let t = 0; t < transfer.length; t++) {
-            releaseCanvasSurface(transfer[t]);
-          }
-          throw err;
+      } catch (err) {
+        for (let t = 0; t < transfer.length; t++) {
+          releaseCanvasSurface(transfer[t]);
         }
-      } finally {
-        _scheduleWorkerIdleRelease();
+        throw err;
       }
       return;
     }
 
     if (type === 'renderPageOverview') {
-      _clearWorkerIdleTimer();
-      try {
-        const { task = null, renderContext = null } = e.data;
+      const { task = null, renderContext = null } = e.data;
         if (!task || !(task.dpr > 0)) {
           self.postMessage({ id, ok: true, result: null });
           return;
@@ -447,22 +422,17 @@ self.onmessage = async (e) => {
               hlLayerAlpha: rendered.hlLayerAlpha || 0
             }
           }, transfer);
-        } catch (err) {
-          for (let t = 0; t < transfer.length; t++) {
-            releaseCanvasSurface(transfer[t]);
-          }
-          throw err;
+      } catch (err) {
+        for (let t = 0; t < transfer.length; t++) {
+          releaseCanvasSurface(transfer[t]);
         }
-      } finally {
-        _scheduleWorkerIdleRelease();
+        throw err;
       }
       return;
     }
 
     if (type === 'renderLibraryThumbnails') {
-      _clearWorkerIdleTimer();
-      try {
-        const { items = [] } = e.data;
+      const { items = [] } = e.data;
         const results = [];
         const transfer = [];
         try {
@@ -493,14 +463,11 @@ self.onmessage = async (e) => {
           }
 
           self.postMessage({ id, ok: true, result: results }, transfer);
-        } catch (err) {
-          for (let t = 0; t < transfer.length; t++) {
-            releaseCanvasSurface(transfer[t]);
-          }
-          throw err;
+      } catch (err) {
+        for (let t = 0; t < transfer.length; t++) {
+          releaseCanvasSurface(transfer[t]);
         }
-      } finally {
-        _scheduleWorkerIdleRelease();
+        throw err;
       }
       return;
     }

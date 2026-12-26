@@ -34,10 +34,6 @@ import {
 import { clearEditGeometry, getEditGeometry, keepEditGeometry } from './edit-geometry.js';
 import { createCanvasSurface, releaseCanvasSurface } from './canvas-factory.js';
 
-const IS_BROWSER_MAIN = typeof window !== 'undefined' && typeof document !== 'undefined';
-const MAIN_SCRATCH_IDLE_MS = 15000;
-const IDLE_RESCHEDULE_THROTTLE_MS = 3000;
-
 export const GRAPHITE_TILE_SIZE = 192;
 export const GRAPHITE_DENSITY_TIERS = 4;
 const GRAPHITE_TILE_CACHE_MAX = 24;
@@ -65,35 +61,6 @@ const _graphiteStampCache = new Map();
 let _graphitePatternCache = new WeakMap();
 let _liveDabState = new WeakMap();
 let _paperHeightField = null;
-let _pencilGrainIdleTimer = null;
-let _lastIdleScheduleMs = 0;
-
-function _clearPencilGrainIdleTimer() {
-  if (_pencilGrainIdleTimer !== null) {
-    clearTimeout(_pencilGrainIdleTimer);
-    _pencilGrainIdleTimer = null;
-  }
-  _lastIdleScheduleMs = 0;
-}
-
-function _schedulePencilGrainIdleRelease() {
-  if (!IS_BROWSER_MAIN) return;
-  const now = typeof performance !== 'undefined' && typeof performance.now === 'function'
-    ? performance.now()
-    : Date.now();
-  if (_pencilGrainIdleTimer !== null && (now - _lastIdleScheduleMs) < IDLE_RESCHEDULE_THROTTLE_MS) {
-    return;
-  }
-  if (_pencilGrainIdleTimer !== null) {
-    clearTimeout(_pencilGrainIdleTimer);
-  }
-  _lastIdleScheduleMs = now;
-  _pencilGrainIdleTimer = setTimeout(() => {
-    _pencilGrainIdleTimer = null;
-    _lastIdleScheduleMs = 0;
-    releasePencilGrainCaches();
-  }, MAIN_SCRATCH_IDLE_MS);
-}
 
 // Buffer SoA leggeri per la spina curva (nessun contorno/miter/loop-collapse pesante)
 let _pSpineCap = 256;
@@ -189,12 +156,10 @@ function _releaseCacheMap(map) {
 
 export function releasePencilGrainCaches() {
   clearEditGeometry();
-  _clearPencilGrainIdleTimer();
   _releaseCacheMap(_graphiteTileCache);
   _releaseCacheMap(_graphiteStampCache);
   _graphitePatternCache = new WeakMap();
   _liveDabState = new WeakMap();
-  _paperHeightField = null;
   _trimPencilScratchIfOversized();
 }
 
@@ -345,7 +310,6 @@ function _getGraphiteTileEntry(hexColor, tier = 1) {
   if (cached) {
     _graphiteTileCache.delete(key);
     _graphiteTileCache.set(key, cached);
-    _schedulePencilGrainIdleRelease();
     return cached;
   }
 
@@ -388,7 +352,6 @@ function _getGraphiteTileEntry(hexColor, tier = 1) {
   const entry = { canvas, bitmap: null };
   _graphiteTileCache.set(key, entry);
   _promoteCanvasToBitmap(_graphiteTileCache, key, entry);
-  _schedulePencilGrainIdleRelease();
   return entry;
 }
 
@@ -407,7 +370,6 @@ function _getGraphiteStampAtlasEntry(hexColor, tier = 1) {
   if (cached) {
     _graphiteStampCache.delete(key);
     _graphiteStampCache.set(key, cached);
-    _schedulePencilGrainIdleRelease();
     return cached;
   }
 
@@ -505,7 +467,6 @@ function _getGraphiteStampAtlasEntry(hexColor, tier = 1) {
   const entry = { canvas: atlas, bitmap: null };
   _graphiteStampCache.set(key, entry);
   _promoteCanvasToBitmap(_graphiteStampCache, key, entry);
-  _schedulePencilGrainIdleRelease();
   return entry;
 }
 

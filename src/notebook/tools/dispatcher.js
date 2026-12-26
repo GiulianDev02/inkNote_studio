@@ -66,6 +66,7 @@ import {
 import { clearOverlay, resetLiveOverlayStrokeStyles } from '../render/canvas-overlay.js';
 import { activeInkTiming, isInputDiagRecording, recordDiagStrokeEnd } from '../ink-engine/input-diagnostics.js';
 import { flushDeferredWorkerEpochGC } from '../render/tiles/tile-cache.js';
+import { invalidatePageOverview } from '../render/tiles/page-overview-cache.js';
 import { beginInkStroke, moveInkStroke, appendRecoveredDipPoints, endInkStroke } from './ink.js';
 import {
   beginTextPointer, moveTextPointer, endTextPointer,
@@ -138,6 +139,7 @@ function _scheduleEraserTileRebuild(pageData) {
       workerEpoch: pageData._tileMeta?.workerEpoch || 1
     });
   }
+  invalidatePageOverview(pageData);
   viewportCompositor.scheduleDeferredWorkerRefresh(pageData, 180);
 }
 

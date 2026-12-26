@@ -117,16 +117,25 @@ function _applyEraserCursorFrame(rafTs) {
 }
 
 export function updateEraserCursor(e, pageData, reason = '') {
-  ensureEraserCursor();
+  const el = ensureEraserCursor();
   _eraserCursorLastX = e.clientX;
   _eraserCursorLastY = e.clientY;
   _eraserCursorPageData = pageData;
   const effReason = reason || (e?.type === 'pointerdown' ? 'down' : (e?.type === 'pointerenter' ? 'enter' : 'move'));
-  if (activeInkTiming() && (_eraserCursorRaf === null || effReason === 'down')) {
-    if (_eraserCursorQueuedAt === 0 || effReason === 'down') {
+  const needsImmediate = effReason === 'down' || effReason === 'enter' || !el.classList.contains('visible');
+  if (activeInkTiming() && (_eraserCursorRaf === null || needsImmediate)) {
+    if (_eraserCursorQueuedAt === 0 || needsImmediate) {
       _eraserCursorQueuedAt = performance.now();
       _eraserCursorQueuedReason = effReason;
     }
+  }
+  if (needsImmediate) {
+    if (_eraserCursorRaf !== null) {
+      cancelAnimationFrame(_eraserCursorRaf);
+      _eraserCursorRaf = null;
+    }
+    _applyEraserCursorFrame(Number.NaN);
+    return;
   }
   if (_eraserCursorRaf === null) {
     _eraserCursorRaf = requestAnimationFrame(_applyEraserCursorFrame);
@@ -571,6 +580,6 @@ function performEraserBatch(pageData, points, diagExtra = null) {
   }
 
   if (replacements.size) _eraserGestureModified = true;
-  const stats = applyEraseEdit(pageData, replacements, dirtyRect, diag);
+  const stats = applyEraseEdit(pageData, replacements, dirtyRect, diag, { invalidateOverview: false });
   diag?.eraseBatch(start, stats?.started ?? null, candidateIndices.length, replacements.size, points.length, stats, diagExtra);
 }

@@ -20,7 +20,7 @@ export function includeErasedStroke(rect, stroke) {
 
 // Both tools keep the stroke array and spatial index alive. A single tile
 // invalidation covers all replacements. The caller owns the undo boundary.
-export function applyEraseEdit(page, replacements, dirtyRect, timeline) {
+export function applyEraseEdit(page, replacements, dirtyRect, timeline, { invalidateOverview = true } = {}) {
   if (!replacements.size) return null;
   applyStrokeReplacements(page, replacements);
   if (page.pageId) markPageDirty(page.pageId);
@@ -34,7 +34,7 @@ export function applyEraseEdit(page, replacements, dirtyRect, timeline) {
     viewportCompositor.invalidateAndRender(page, dirtyRect, {
       allowSyncTransient: true,
       allowDuringDrawing: true,
-      invalidateOverview: true,
+      invalidateOverview,
       scheduleWorkerRefetch: false,
       preserveWorkerEpoch: true
     });
