@@ -37,6 +37,28 @@ let _eraserCursorRaf = null;
 let _eraserCursorLastX = 0;
 let _eraserCursorLastY = 0;
 let _eraserCursorPageData = null;
+let _eraserCursorQueuedAt = 0;
+let _eraserCursorQueuedReason = '';
+
+function _readEraserCursorDiagState() {
+  const el = _eraserCursorEl || (typeof document !== 'undefined' ? document.getElementById('eraserCursor') : null);
+  if (!el) return { cursorExists: false, cursorVisible: false, cursorOpacity: null, cursorRafPending: _eraserCursorRaf !== null };
+  let cursorOpacity = null;
+  if (typeof getComputedStyle === 'function') {
+    const parsed = Number.parseFloat(getComputedStyle(el).opacity);
+    if (Number.isFinite(parsed)) cursorOpacity = Math.round(parsed * 1000) / 1000;
+  }
+  return {
+    cursorExists: true,
+    cursorVisible: el.classList.contains('visible'),
+    cursorOpacity,
+    cursorRafPending: _eraserCursorRaf !== null
+  };
+}
+
+export function getEraserCursorDiagState() {
+  return _readEraserCursorDiagState();
+}
 
 function ensureEraserCursor() {
   if (_eraserCursorEl) return _eraserCursorEl;
@@ -51,12 +73,20 @@ function ensureEraserCursor() {
   return el;
 }
 
-function _applyEraserCursorFrame() {
+function _applyEraserCursorFrame(rafTs) {
   _eraserCursorRaf = null;
+  const entryNow = activeInkTiming() ? performance.now() : 0;
+  const queuedAt = _eraserCursorQueuedAt;
+  const reason = _eraserCursorQueuedReason;
+  _eraserCursorQueuedAt = 0;
+  _eraserCursorQueuedReason = '';
   const el = _eraserCursorEl;
   const pageData = _eraserCursorPageData;
   const surfaceEl = getPageSurfaceElement(pageData);
   if (!el || !surfaceEl) return;
+
+  const diag = activeInkTiming()?.timeline;
+  const before = diag ? _readEraserCursorDiagState() : null;
 
   const rect = getCanvasRect(surfaceEl);
 
@@ -69,13 +99,35 @@ function _applyEraserCursorFrame() {
   el.style.left = `${_eraserCursorLastX}px`;
   el.style.top = `${_eraserCursorLastY}px`;
   el.classList.add('visible');
+
+  if (diag && queuedAt > 0) {
+    const rafWaitMs = Math.round((entryNow - queuedAt) * 1000) / 1000;
+    if (reason === 'down' || !before?.cursorVisible || rafWaitMs >= 20) {
+      diag.eraseCursorFrame(entryNow, {
+        reason: reason || 'move',
+        rafTs: Number.isFinite(rafTs) ? Math.round(rafTs * 1000) / 1000 : null,
+        rafWaitMs,
+        rafClockLagMs: Number.isFinite(rafTs) ? Math.round((entryNow - rafTs) * 1000) / 1000 : null,
+        wasVisible: Boolean(before?.cursorVisible),
+        opacityBefore: before?.cursorOpacity ?? null,
+        diameterPx: Math.round(diameter * 10) / 10
+      });
+    }
+  }
 }
 
-export function updateEraserCursor(e, pageData) {
+export function updateEraserCursor(e, pageData, reason = '') {
   ensureEraserCursor();
   _eraserCursorLastX = e.clientX;
   _eraserCursorLastY = e.clientY;
   _eraserCursorPageData = pageData;
+  const effReason = reason || (e?.type === 'pointerdown' ? 'down' : (e?.type === 'pointerenter' ? 'enter' : 'move'));
+  if (activeInkTiming() && (_eraserCursorRaf === null || effReason === 'down')) {
+    if (_eraserCursorQueuedAt === 0 || effReason === 'down') {
+      _eraserCursorQueuedAt = performance.now();
+      _eraserCursorQueuedReason = effReason;
+    }
+  }
   if (_eraserCursorRaf === null) {
     _eraserCursorRaf = requestAnimationFrame(_applyEraserCursorFrame);
   }
@@ -86,6 +138,8 @@ export function hideEraserCursor() {
     cancelAnimationFrame(_eraserCursorRaf);
     _eraserCursorRaf = null;
   }
+  _eraserCursorQueuedAt = 0;
+  _eraserCursorQueuedReason = '';
   _eraserCursorPageData = null;
   if (_eraserCursorEl) _eraserCursorEl.classList.remove('visible');
 }
@@ -116,15 +170,40 @@ let _eraserRaf = null;
 let _eraserRafPage = null;
 let _pendingEraserPoints = [];
 let _eraserGestureModified = false;
+let _eraserDiagState = null;
 
-function _flushEraserFrame() {
+function _r1(v) { return Number.isFinite(v) ? Math.round(v * 10) / 10 : null; }
+function _r3(v) { return Number.isFinite(v) ? Math.round(v * 1000) / 1000 : null; }
+
+function _flushEraserFrame(rafTs) {
   _eraserRaf = null;
   const page = _eraserRafPage;
   _eraserRafPage = null;
   if (!page || _pendingEraserPoints.length === 0) return;
   const pts = _pendingEraserPoints;
   _pendingEraserPoints = [];
-  performEraserBatch(page, pts);
+  let diagMeta = null;
+  const ds = _eraserDiagState;
+  if (ds && activeInkTiming()) {
+    const entryNow = performance.now();
+    const rafWaitMs = ds.batchQueuedAt > 0 ? _r3(entryNow - ds.batchQueuedAt) : 0;
+    const eventDtMs = (ds.batchLastEventTs > 0 && ds.prevBatchEventTs > 0)
+      ? _r3(ds.batchLastEventTs - ds.prevBatchEventTs)
+      : null;
+    diagMeta = {
+      rafWaitMs,
+      rafClockLagMs: Number.isFinite(rafTs) ? _r3(entryNow - rafTs) : null,
+      eventDtMs,
+      distPx: _r1(ds.batchDistPx),
+      fromDownMs: _r3(entryNow - ds.downAtMs),
+      cursorVisible: _readEraserCursorDiagState().cursorVisible
+    };
+    if (ds.batchLastEventTs > 0) ds.prevBatchEventTs = ds.batchLastEventTs;
+    ds.batchQueuedAt = 0;
+    ds.batchDistPx = 0;
+    ds.batchLastEventTs = 0;
+  }
+  performEraserBatch(page, pts, diagMeta);
 }
 
 export function flushEraserFrame(pageData = null) {
@@ -149,38 +228,118 @@ export function cancelEraserFrame() {
   }
   _eraserRafPage = null;
   _pendingEraserPoints.length = 0;
+  _eraserDiagState = null;
 }
 
-export function consumeEraserModified() {
+export function consumeEraserModified(extra = null) {
   const modified = _eraserGestureModified;
-  activeInkTiming()?.timeline.endErase(modified);
+  activeInkTiming()?.timeline.endErase(modified, extra);
   _eraserGestureModified = false;
+  _eraserDiagState = null;
   return modified;
 }
 
-export function beginEraserStroke(point, pageData) {
+export function beginEraserStroke(point, pageData, diagInfo = null) {
   cancelEraserFrame();
   _eraserGestureModified = false;
   const diag = activeInkTiming()?.timeline;
-  if (diag) diag.beginErase({
-    mode: state.eraserMode, radius: getEraserRadius(), hardware: !!state._penEraserActive,
-    scale: viewport.scale, page: getDiagnosticPageStats(pageData)
-  });
-  performEraserBatch(pageData, [{ x: point.x, y: point.y }]);
+  if (diag) {
+    const downAtMs = performance.now();
+    const eventTs = Number.isFinite(diagInfo?.eventTs) && diagInfo.eventTs > 0 ? diagInfo.eventTs : null;
+    _eraserDiagState = {
+      downAtMs,
+      downEventTs: eventTs,
+      prevBatchEventTs: eventTs || 0,
+      lastClientX: Number.isFinite(diagInfo?.clientX) ? diagInfo.clientX : null,
+      lastClientY: Number.isFinite(diagInfo?.clientY) ? diagInfo.clientY : null,
+      downClientX: Number.isFinite(diagInfo?.clientX) ? diagInfo.clientX : null,
+      downClientY: Number.isFinite(diagInfo?.clientY) ? diagInfo.clientY : null,
+      sawFirstMove: false,
+      batchQueuedAt: 0,
+      batchDistPx: 0,
+      batchLastEventTs: 0
+    };
+    diag.beginErase({
+      mode: state.eraserMode,
+      radius: getEraserRadius(),
+      hardware: !!state._penEraserActive,
+      scale: viewport.scale,
+      page: getDiagnosticPageStats(pageData),
+      ...(diagInfo ? {
+        pointerType: diagInfo.pointerType || '',
+        button: diagInfo.button ?? null,
+        buttons: diagInfo.buttons ?? null,
+        pressure: _r3(diagInfo.pressure),
+        eventTs: _r3(eventTs),
+        eventLagMs: (eventTs !== null && Number.isFinite(diagInfo.receivedAtMs)) ? _r3(diagInfo.receivedAtMs - eventTs) : null,
+        recovered: Boolean(diagInfo.recovered),
+        cursorWasVisible: Boolean(diagInfo.cursorWasVisible),
+        cursorOpacity: diagInfo.cursorOpacity ?? null,
+        cursorRafPending: Boolean(diagInfo.cursorRafPending),
+        workerActive: diagInfo.workerActive || null
+      } : {})
+    });
+  }
+  const b0Meta = _eraserDiagState ? {
+    rafWaitMs: 0,
+    rafClockLagMs: 0,
+    eventDtMs: 0,
+    distPx: 0,
+    fromDownMs: 0,
+    cursorVisible: _readEraserCursorDiagState().cursorVisible
+  } : null;
+  performEraserBatch(pageData, [{ x: point.x, y: point.y }], b0Meta);
 }
 
-export function moveEraserStroke(pageData, e) {
+export function moveEraserStroke(pageData, e, receivedAtMs = 0) {
   const evs = extractPointerEventsBatch(e);
   if (evs.length === 0) return;
   resetPointPool();
   const surfaceEl = getPageSurfaceElement(pageData);
   if (!surfaceEl) return;
+  const ds = _eraserDiagState;
+  const diag = ds ? activeInkTiming()?.timeline : null;
+  const now = diag ? (receivedAtMs > 0 ? receivedAtMs : performance.now()) : 0;
   for (let i = 0; i < evs.length; i++) {
-    const p = getCanvasCoords(evs[i], surfaceEl);
+    const ev = evs[i];
+    const p = getCanvasCoords(ev, surfaceEl);
     _pendingEraserPoints.push({ x: p.x, y: p.y });
+    if (diag && ds && Number.isFinite(ev?.clientX) && Number.isFinite(ev?.clientY)) {
+      if (ds.lastClientX !== null && ds.lastClientY !== null) {
+        ds.batchDistPx += Math.hypot(ev.clientX - ds.lastClientX, ev.clientY - ds.lastClientY);
+      }
+      ds.lastClientX = ev.clientX;
+      ds.lastClientY = ev.clientY;
+    }
+    if (diag && ds && Number.isFinite(ev?.timeStamp) && ev.timeStamp > 0) {
+      ds.batchLastEventTs = ev.timeStamp;
+    }
   }
   if (_pendingEraserPoints.length > 96) {
     _pendingEraserPoints.splice(0, _pendingEraserPoints.length - 96);
+  }
+  if (diag && ds) {
+    if (ds.batchQueuedAt === 0) ds.batchQueuedAt = now;
+    if (!ds.sawFirstMove) {
+      ds.sawFirstMove = true;
+      const evTs = Number.isFinite(e?.timeStamp) && e.timeStamp > 0 ? e.timeStamp : null;
+      const cursorState = _readEraserCursorDiagState();
+      diag.eraseFirstMove(now, {
+        eventTs: _r3(evTs),
+        eventDtMs: (evTs !== null && ds.downEventTs !== null) ? _r3(evTs - ds.downEventTs) : null,
+        eventLagMs: evTs !== null ? _r3(now - evTs) : null,
+        pointerType: e?.pointerType || '',
+        button: e?.button ?? null,
+        buttons: e?.buttons ?? null,
+        pressure: _r3(e?.pressure),
+        coalescedCount: evs.length,
+        distPx: (ds.downClientX !== null && ds.downClientY !== null && Number.isFinite(e?.clientX) && Number.isFinite(e?.clientY))
+          ? _r1(Math.hypot(e.clientX - ds.downClientX, e.clientY - ds.downClientY))
+          : null,
+        cursorVisible: cursorState.cursorVisible,
+        cursorOpacity: cursorState.cursorOpacity
+      });
+    }
   }
   _eraserRafPage = pageData;
   if (_eraserRaf === null) {
@@ -227,7 +386,7 @@ function cloneStrokeSegment(stroke, points) {
   };
 }
 
-function performEraserBatch(pageData, points) {
+function performEraserBatch(pageData, points, diagExtra = null) {
   if (!points || points.length === 0) return;
   const diag = activeInkTiming()?.timeline;
   const start = diag ? performance.now() : 0;
@@ -413,5 +572,5 @@ function performEraserBatch(pageData, points) {
 
   if (replacements.size) _eraserGestureModified = true;
   const stats = applyEraseEdit(pageData, replacements, dirtyRect, diag);
-  diag?.eraseBatch(start, stats?.started ?? null, candidateIndices.length, replacements.size, points.length, stats);
+  diag?.eraseBatch(start, stats?.started ?? null, candidateIndices.length, replacements.size, points.length, stats, diagExtra);
 }

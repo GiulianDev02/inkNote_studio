@@ -40,7 +40,7 @@ import {
 import {
   updateEraserCursor, hideEraserCursor, shouldShowEraserCursor,
   beginEraserStroke, moveEraserStroke, flushEraserFrame,
-  cancelEraserFrame, consumeEraserModified
+  cancelEraserFrame, consumeEraserModified, getEraserCursorDiagState
 } from './eraser.js';
 import {
   updatePenCursor, hidePenCursor, shouldShowPenCursor, syncBodyInkCursorClass, notifyPenLift
@@ -72,7 +72,8 @@ import {
   commitActiveTextBox, canStartTextDragOnTouch, updateCursorForText
 } from './text.js';
 import {
-  setRenderWorkerDrawingPaused
+  setRenderWorkerDrawingPaused,
+  getActiveRenderWorkerJobDiag
 } from '../render/render-worker-client.js';
 import { getInkPipelineConfig } from './filters/pipeline-config.js';
 import { recordPenHoverSample, clearHoverBuffer } from '../ink-engine/hover-buffer.js';
@@ -289,7 +290,7 @@ export function attachPointerListeners(pageData) {
   });
 }
 
-export function handlePointerDown(e, pageData) {
+export function handlePointerDown(e, pageData, { recoveredFromMove = false } = {}) {
   const pointerDownAt = activeInkTiming() ? performance.now() : null;
   _markPenActivity(e);
   _cancelLassoLongPress();
@@ -339,10 +340,13 @@ export function handlePointerDown(e, pageData) {
   }
   const penEraser = isPenEraser(e);
 
+  const cursorBeforeDown = (pointerDownAt !== null && (penEraser || state.activeTool === 'eraser'))
+    ? getEraserCursorDiagState()
+    : null;
   if (penEraser || state.activeTool === 'eraser') {
     hidePenCursor();
     setCanvasCursor(pageData, 'none');
-    updateEraserCursor(e, pageData);
+    updateEraserCursor(e, pageData, 'down');
   } else {
     hideEraserCursor();
     hidePenCursor();
@@ -380,7 +384,7 @@ export function handlePointerDown(e, pageData) {
         endTextPointer(orphanPage);
       } else if (_gestureUsedEraser || state._penEraserActive) {
         flushEraserFrame(orphanPage);
-        if (consumeEraserModified()) {
+        if (consumeEraserModified({ reason: 'orphan', workerActive: getActiveRenderWorkerJobDiag() })) {
           pushHistory({ delayMs: 260 });
           scheduleSave({ pageId: orphanPage.pageId });
           _scheduleEraserTileRebuild(orphanPage);
@@ -487,7 +491,24 @@ export function handlePointerDown(e, pageData) {
   if (effectiveTool === 'eraser') {
     _gestureUsedEraser = true;
     setCanvasCursor(pageData, 'none');
-    return beginEraserStroke(point, pageData);
+    const diag = activeInkTiming()?.timeline;
+    const result = beginEraserStroke(point, pageData, diag ? {
+      pointerType: e.pointerType || '',
+      button: e.button ?? null,
+      buttons: e.buttons ?? null,
+      pressure: e.pressure,
+      eventTs: e.timeStamp,
+      receivedAtMs: pointerDownAt,
+      clientX: e.clientX,
+      clientY: e.clientY,
+      recovered: recoveredFromMove,
+      cursorWasVisible: cursorBeforeDown?.cursorVisible ?? false,
+      cursorOpacity: cursorBeforeDown?.cursorOpacity ?? null,
+      cursorRafPending: cursorBeforeDown?.cursorRafPending ?? false,
+      workerActive: getActiveRenderWorkerJobDiag()
+    } : null);
+    diag?.work('pointerDown', pointerDownAt);
+    return result;
   }
 
   const diag = activeInkTiming()?.timeline;
@@ -555,7 +576,16 @@ export function handlePointerMove(e, pageData) {
   const palmCheck = state.palmRejection;
   const isPenLike = e.pointerType === 'pen' || e.pointerType === 'eraser' || state._penEraserActive || isPenEraserEvent;
   if (!isTextToolGesture && !isLassoTouchGesture && palmCheck && !isPenLike) return;
-  if (viewport.isPanning || viewport.isPinching) return;
+  if (viewport.isPanning || viewport.isPinching) {
+    if (received > 0 && isPenEraserEvent) {
+      activeInkTiming()?.timeline.eraseIgnoredMove(received, {
+        reason: viewport.isPinching ? 'pinching' : 'panning',
+        pointerType: e.pointerType || '', button: e.button ?? null, buttons: e.buttons ?? null,
+        pressure: e.pressure ?? null, isDrawing: !!state.isDrawing
+      });
+    }
+    return;
+  }
 
   if ((e.pointerType === 'pen' || e.pointerType === 'eraser') &&
       (state.isDrawing || e.buttons > 0 || (Number.isFinite(e.pressure) && e.pressure > 0) || !getPenCapabilities().hoverSupported)) {
@@ -630,7 +660,14 @@ export function handlePointerMove(e, pageData) {
           utilityMode: state.utilityMode || null
         }) &&
         !e.target?.closest?.('.text-box-editor-wrap, #textSelectionMenu, #pasteContextMenu')) {
-      return handlePointerDown(e, pageData);
+      return handlePointerDown(e, pageData, { recoveredFromMove: true });
+    }
+    if (received > 0 && isPenEraserEvent && !isPressedPenMove && typeof e.buttons === 'number' && (e.buttons & 32) !== 0) {
+      activeInkTiming()?.timeline.eraseIgnoredMove(received, {
+        reason: 'no-recovery-button32',
+        pointerType: e.pointerType || '', button: e.button ?? null, buttons: e.buttons,
+        pressure: e.pressure ?? null, isDrawing: false, activeTool: state.activeTool
+      });
     }
     if (e.pointerType === 'pen' &&
         !isPenEraserEvent &&
@@ -676,7 +713,7 @@ export function handlePointerMove(e, pageData) {
 
   if (moveAction === 'eraser') {
     _gestureUsedEraser = true;
-    moveEraserStroke(pageData, e);
+    moveEraserStroke(pageData, e, received);
     return;
   }
   if (moveAction === 'text') {
@@ -845,7 +882,7 @@ export function handlePointerUp(e, pageData) {
   try {
     if (upAction === 'eraser') {
       flushEraserFrame(pageData);
-      if (consumeEraserModified()) {
+      if (consumeEraserModified({ reason: 'pointerup', workerActive: getActiveRenderWorkerJobDiag() })) {
         pushHistory({ delayMs: 260 });
         scheduleSave({ pageId: pageData.pageId });
         _scheduleEraserTileRebuild(pageData);
@@ -1001,7 +1038,7 @@ export function handlePointerCancel(e, pageData) {
       cancelEraserFrame();
       clearPredictions(pageData, true);
       clearOverlay(pageData);
-      if (consumeEraserModified()) {
+      if (consumeEraserModified({ reason: 'pointercancel', workerActive: getActiveRenderWorkerJobDiag() })) {
         pushHistory({ delayMs: 260 });
         scheduleSave({ pageId: pageData.pageId });
         _scheduleEraserTileRebuild(pageData);

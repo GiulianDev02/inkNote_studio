@@ -1,8 +1,22 @@
-# Algoritmo e Pipeline di Scrittura — InkNote Studio (`v0.8.78`)
+# Algoritmo e Pipeline di Scrittura — InkNote Studio (`v0.8.79`)
 
 > **Documentazione tecnica per sviluppatori.** Il documento è pubblico e viene aggiornato su GitHub insieme alle modifiche alla pipeline di scrittura.
 >
 > Descrive l'intero flusso della pipeline di scrittura in ordine **sequenziale** e **parallelo**, indicando per ogni operazione il file sorgente, la funzione richiamata, le condizioni di esecuzione e i relativi flag di controllo A/B (`pipeline-config.js`).
+
+## Diagnostica estesa gomma, cursore e worker attivo nella v0.8.79
+
+Questa versione aggiunge solo osservabilità a costo nullo quando la registrazione diagnostica è spenta, senza modificare il comportamento di scrittura, gomma, cursore o coda del worker.
+
+- **Timeline gomma (`diagnostic-timeline.js`)**:
+  - `eraseStart` include lo stato di ingresso (`pointerType`, `button`, `buttons`, `pressure`, `eventTs`, `eventLagMs`, `recovered`, `cursorWasVisible`, `cursorOpacity`, `cursorRafPending`, `workerActive`).
+  - Nuovi eventi: `eraserCursorFrame` (attesa `rAF`, sfasamento orologio, visibilità e opacità precedenti, diametro), `eraseFirstMove` (tempo dal contatto, `eventDtMs`, `eventLagMs`, `coalescedCount`, `distPx`, visibilità cursore) e `eraseIgnoredMove` (limitato a 1 evento ogni `40 ms`, distingue `viewport-gesture` e `no-recovery-button32`).
+  - `eraseBatch` aggiunge `batchIdx`, `rafWaitMs`, `rafClockLagMs`, `eventDtMs`, `distPx`, `fromDownMs` e `cursorVisible`.
+  - `eraseEnd` aggiunge il riepilogo del gesto (`durationMs`, `batches`, `totalChanged`, `firstMoveMs`, `firstCursorMs`, `firstHitMs`), `reason` (`pointerup`, `pointercancel`, `orphan`) e `workerActive`.
+- **Cursore, input e worker (`eraser.js`, `dispatcher.js`, `render-worker-client.js`)**:
+  - `getEraserCursorDiagState()` espone stato visivo e attesa `rAF` corrente di `#eraserCursor`.
+  - `dispatcher.js` misura ora anche `pointerDown` per la gomma nella timeline e passa `recoveredFromMove` quando il gesto parte da un recupero su `pointermove`.
+  - `getActiveRenderWorkerJobDiag()` espone `{ kind, priority, elapsedMs, queueLen }` del job eventualmente attivo sul worker di rendering.
 
 ## Ripresa post-gomma, coda overview, Hold-to-Snap e diagnostica worker nella v0.8.78
 

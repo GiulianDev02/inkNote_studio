@@ -75,6 +75,19 @@ function _recordWorkerJobDiag(startMs, fields) {
   });
 }
 
+export function getActiveRenderWorkerJobDiag() {
+  const job = _activePrewarmJob;
+  if (!job || job.superseded) return null;
+  return {
+    kind: job.kind,
+    priority: job.priority,
+    elapsedMs: Number.isFinite(job._diagStartMs)
+      ? Math.round((performance.now() - job._diagStartMs) * 1000) / 1000
+      : null,
+    queueLen: _prewarmQueue.length
+  };
+}
+
 let _worker = null;
 let _workerFailed = false;
 let _workerFailCount = 0;
@@ -977,6 +990,7 @@ async function _drainPrewarmQueue() {
       }
 
       if (job.kind === 'tiles' || job.kind === 'overview') {
+        job._diagStartMs = performance.now();
         _activePrewarmJob = job;
         let res;
         try {

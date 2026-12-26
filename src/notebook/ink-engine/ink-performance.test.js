@@ -277,3 +277,51 @@ it('separates frame timestamps, callback entry and raw draws without counting li
   assert.equal(events[2].drawsSinceCallback, 0);
   assert.deepEqual(snap.frameIntervalsMs, [468, 17]);
 });
+
+it('tracks eraser cursor frame, first move, throttled ignored moves and summary timings', () => {
+  const log = new InkPerformance().timeline;
+  log.configure('start', { app: { tool: 'eraser' } });
+  log.beginErase({ mode: 'stroke', pointerType: 'eraser', cursorWasVisible: false, recovered: false });
+  const t0 = log.eraser.startMs;
+  log.eraseIgnoredMove(t0 + 5, { reason: 'no-recovery-button32', buttons: 32 });
+  log.eraseIgnoredMove(t0 + 20, { reason: 'no-recovery-button32', buttons: 32 });
+  log.eraseIgnoredMove(t0 + 50, { reason: 'viewport-gesture', buttons: 32 });
+  log.eraseCursorFrame(t0 + 18, { reason: 'down', wasVisible: false, rafWaitMs: 18 });
+  log.eraseFirstMove(t0 + 25, { eventDtMs: 25, distPx: 12.5, cursorVisible: true });
+  log.eraseBatch(t0 + 26, null, 3, 0, 1, null, { distPx: 12.5 });
+  log.eraseBatch(t0 + 42, t0 + 43, 4, 2, 2, { pass: 'partial' }, { distPx: 20 });
+  log.endErase(true, { reason: 'pointerup', workerActive: null });
+
+  const { events } = log.snapshot();
+  const startEv = events.find(e => e.type === 'eraseStart');
+  assert.equal(startEv.cursorWasVisible, false);
+  assert.equal('_batches' in startEv, false);
+  assert.equal('_lastIgnoredAt' in startEv, false);
+
+  const ignored = events.filter(e => e.type === 'eraseIgnoredMove');
+  assert.equal(ignored.length, 2);
+  assert.equal(ignored[0].reason, 'no-recovery-button32');
+  assert.equal(ignored[1].reason, 'viewport-gesture');
+
+  const cursorEv = events.find(e => e.type === 'eraserCursorFrame');
+  assert.equal(cursorEv.reason, 'down');
+  assert.equal(cursorEv.fromDownMs, 18);
+
+  const firstMove = events.find(e => e.type === 'eraseFirstMove');
+  assert.equal(firstMove.fromDownMs, 25);
+  assert.equal(firstMove.distPx, 12.5);
+
+  const batches = events.filter(e => e.type === 'eraseBatch');
+  assert.deepEqual(batches.map(b => b.batchIdx), [0, 1]);
+  assert.equal(batches[1].distPx, 20);
+
+  const endEv = events.find(e => e.type === 'eraseEnd');
+  assert.equal(endEv.modified, true);
+  assert.equal(endEv.reason, 'pointerup');
+  assert.equal(endEv.batches, 2);
+  assert.equal(endEv.totalChanged, 2);
+  assert.equal(endEv.firstCursorMs, 18);
+  assert.equal(endEv.firstMoveMs, 25);
+  assert.equal(endEv.firstHitMs, 42);
+  assert.ok(endEv.durationMs >= 0);
+});

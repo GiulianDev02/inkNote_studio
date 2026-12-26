@@ -1,5 +1,9 @@
 # InkNote Studio — Changelog
 
+## v0.8.79 — 2026-12-26
+
+- La diagnostica registra ora anche la comparsa del cursore della gomma, il primo movimento dopo il tocco sul foglio, eventuali movimenti ignorati e il lavoro in background attivo durante la cancellazione.
+
 ## v0.8.78 — 2026-12-25
 
 - Migliorata la fluidità della scrittura dopo l’uso della gomma o dello scarabocchio su pagine fitte, evitando ricostruzioni ripetute dell’anteprima panoramica e reset della cache durante le pause brevi.

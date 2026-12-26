@@ -62,15 +62,77 @@ export class DiagnosticTimeline {
 
   beginErase(fields) {
     this.recovery = this.lastErase = null;
-    this.eraser = { ...fields, settingsId: this.current?.id, startMs: round(performance.now()) };
-    this.event('eraseStart', this.eraser.startMs, this.eraser);
+    const startMs = round(performance.now());
+    this.eraser = {
+      ...fields,
+      settingsId: this.current?.id,
+      startMs,
+      _batches: 0,
+      _changed: 0,
+      _firstMoveMs: null,
+      _firstCursorMs: null,
+      _firstHitMs: null,
+      _lastIgnoredAt: -Infinity
+    };
+    const payload = { ...this.eraser };
+    delete payload._batches;
+    delete payload._changed;
+    delete payload._firstMoveMs;
+    delete payload._firstCursorMs;
+    delete payload._firstHitMs;
+    delete payload._lastIgnoredAt;
+    this.event('eraseStart', startMs, payload);
   }
 
-  eraseBatch(start, renderStart, candidates, changed, points, redraw = null) {
+  eraseCursorFrame(at, fields = {}) {
+    if (this.eraser && this.eraser._firstCursorMs === null && Number.isFinite(this.eraser.startMs)) {
+      this.eraser._firstCursorMs = round(at - this.eraser.startMs);
+    }
+    this.event('eraserCursorFrame', at, {
+      settingsId: this.current?.id,
+      ...(this.eraser ? { fromDownMs: round(at - this.eraser.startMs) } : {}),
+      ...fields
+    });
+  }
+
+  eraseFirstMove(at, fields = {}) {
+    if (this.eraser && this.eraser._firstMoveMs === null && Number.isFinite(this.eraser.startMs)) {
+      this.eraser._firstMoveMs = round(at - this.eraser.startMs);
+    }
+    this.event('eraseFirstMove', at, {
+      settingsId: this.current?.id,
+      ...(this.eraser ? { fromDownMs: round(at - this.eraser.startMs) } : {}),
+      ...fields
+    });
+  }
+
+  eraseIgnoredMove(at, fields = {}) {
+    const last = this.eraser ? this.eraser._lastIgnoredAt : (this._lastIgnoredEraseAt ?? -Infinity);
+    if (at - last < 40) return;
+    if (this.eraser) this.eraser._lastIgnoredAt = at;
+    else this._lastIgnoredEraseAt = at;
+    this.event('eraseIgnoredMove', at, {
+      settingsId: this.current?.id,
+      ...(this.eraser ? { fromDownMs: round(at - this.eraser.startMs) } : {}),
+      ...fields
+    });
+  }
+
+  eraseBatch(start, renderStart, candidates, changed, points, redraw = null, extra = null) {
     const end = performance.now();
     this.eraserBatches++;
+    let batchIdx = 0;
+    if (this.eraser) {
+      batchIdx = this.eraser._batches++;
+      this.eraser._changed += changed;
+      if (changed > 0 && this.eraser._firstHitMs === null && Number.isFinite(this.eraser.startMs)) {
+        this.eraser._firstHitMs = round(start - this.eraser.startMs);
+      }
+    }
     this.event('eraseBatch', start, {
       candidates, changed, points, mode: this.eraser?.mode, settingsId: this.current?.id,
+      batchIdx,
+      ...(extra || {}),
       ...redrawDetails(redraw),
       editMs: round((renderStart ?? end) - start),
       redrawMs: renderStart === null ? 0 : round(end - renderStart)
@@ -98,10 +160,18 @@ export class DiagnosticTimeline {
     this.eraseSource = 'scribble';
   }
 
-  endErase(modified) {
+  endErase(modified, extra = null) {
     this.eraseSource = 'eraser';
     const now = performance.now();
-    this.event('eraseEnd', now, { modified });
+    const summary = this.eraser ? {
+      durationMs: round(now - this.eraser.startMs),
+      batches: this.eraser._batches,
+      totalChanged: this.eraser._changed,
+      firstMoveMs: this.eraser._firstMoveMs,
+      firstCursorMs: this.eraser._firstCursorMs,
+      firstHitMs: this.eraser._firstHitMs
+    } : null;
+    this.event('eraseEnd', now, { modified, ...(summary || {}), ...(extra || {}) });
     this.lastErase = modified ? now : null;
     this.eraser = null;
   }
