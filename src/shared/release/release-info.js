@@ -2,22 +2,31 @@
 // NON modificare manualmente: viene rigenerato ad ogni `npm run build`.
 
 export const RELEASE_INFO = Object.freeze({
-  "version": "0.8.85",
-  "builtAt": "2026-12-26T20:11:34.236Z",
+  "version": "0.8.86",
+  "builtAt": "2026-12-26T20:46:36.145Z",
   "date": "2026-12-26",
   "currentNotes": [
-    "Ampliata la diagnostica (attiva solo durante la registrazione, senza rallentare la scrittura normale) per distinguere meglio eventuali attese tra il disegno in background, lo schermo e l’uso di memoria.",
-    "La diagnostica rileva ora anche i dettagli dei fotogrammi lenti e il carico di timbri della matita nei riquadri generati in background."
+    "Ottimizzato il disegno della matita per ridurre drasticamente gli scatti sui quaderni pieni e sui dispositivi più leggeri (come Surface Go 1), mantenendo la rotazione reale quando inclini la penna per ombreggiare.",
+    "Confermata attiva di default su PC e tablet Windows la modalità di disegno live a bassa latenza."
   ],
-  "notesSourceVersion": "0.8.85",
+  "notesSourceVersion": "0.8.86",
   "hasExactChangelog": true,
   "releases": [
+    {
+      "version": "0.8.86",
+      "date": "2026-12-26",
+      "items": [
+        "Ottimizzato il disegno della matita per ridurre drasticamente gli scatti sui quaderni pieni e sui dispositivi più leggeri (come Surface Go 1), mantenendo la rotazione reale quando inclini la penna per ombreggiare.",
+        "Confermata attiva di default su PC e tablet Windows la modalità di disegno live a bassa latenza."
+      ]
+    },
     {
       "version": "0.8.85",
       "date": "2026-12-26",
       "items": [
         "Ampliata la diagnostica (attiva solo durante la registrazione, senza rallentare la scrittura normale) per distinguere meglio eventuali attese tra il disegno in background, lo schermo e l’uso di memoria.",
-        "La diagnostica rileva ora anche i dettagli dei fotogrammi lenti e il carico di timbri della matita nei riquadri generati in background."
+        "La diagnostica rileva ora anche i dettagli dei fotogrammi lenti e il carico di timbri della matita nei riquadri generati in background.",
+        "Aggiunta un’opzione per avviare direttamente il rilascio unificato in modalità pre-release senza dover aggiungere manualmente il suffisso `-test`."
       ]
     },
     {

@@ -1,4 +1,4 @@
-# Algoritmo e Pipeline di Scrittura — InkNote Studio (`v0.8.83`)
+# Algoritmo e Pipeline di Scrittura — InkNote Studio (`v0.8.86`)
 
 > **Guida tecnica leggibile** alla pipeline di scrittura, cancellazione, rendering e memoria di InkNote Studio.
 > La panoramica in alto usa schemi **Mermaid**; clicca sulle sezioni richiudibili per approfondire file, parametri e dettagli interni.
@@ -57,7 +57,7 @@ sequenceDiagram
 - **Stabilizzatore (`live-filter.js`, `live-stabilizer.js`)**: a intensità `0` e senza cordino mantiene le coordinate originali e calcola solo il tempo/velocità (`EMA` temporale con costante `38.7 ms`, invariante agli Hz dello schermo).
 - **Curve e interpolazione (`stroke-geometry.js`)**: supporta `catmull-rom` (default), `quadratic`, `cardinal` e `bspline` (B-spline cubica uniforme C² con estremi riflessi).
 - **Riempimento inchiostro (`ink-ribbon.js`, `ink-ribbon-hybrid.js`)**: `inkFillMode` seleziona `'continuous'` (*Nastro continuo*), `'quadCircle'` (*Trapezi e cerchi*, default) o `'hybrid'` (*Cerchi selettivi a blocchi* con dischi solo su estremi, salti di raggio `>= 18%`, curve strette o giunture tra blocchi da `36` nodi).
-- **Matita (`pencil-grain.js`)**: usa una mappa carta isotropica statica `_paperHeightField` (~144 KB, tenuta sempre in RAM) e un atlante `2×2` di timbri grafite con cache LRU (`24` tile / `16` timbri). Dalla **v0.8.82** `prewarmPencilGrainCache` prepara tutte e `4` le fasce di pressione e `_renderStampSpine` applica la rotazione/traslazione tramite matrice affine diretta (`ctx.setTransform`), eliminando `save()`/`restore()` per singolo timbro a parità assoluta di pixel. Dalla **v0.8.83** applica una curva di opacità leggermente più reattiva (`0.66 + 0.34 * p^0.72`, estremi `0.66` e `1.0` invariati) senza modificare `GRAPHITE_TIER_CURVES` e supporta la gradazione mina `pencilHardness` (`3H`, `2H`, `H`, `HB`, `B`, `2B`, `4B`, default `HB`) riutilizzando i 4 tier esistenti (zero RAM extra). I checkpoint `{ rem, dabCount }` mantengono continua la grana durante i ridisegni locali.
+- **Matita (`pencil-grain.js`)**: usa una mappa carta isotropica statica `_paperHeightField` (~144 KB, tenuta sempre in RAM) e un atlante `2×2` di timbri grafite con cache LRU (`24` tile / `16` timbri). Dalla **v0.8.82** `prewarmPencilGrainCache` prepara tutte e `4` le fasce di pressione e `_renderStampSpine` applica la rotazione/traslazione tramite matrice affine diretta (`ctx.setTransform`), eliminando `save()`/`restore()` per singolo timbro. Dalla **v0.8.83** applica una curva di opacità leggermente più reattiva (`0.66 + 0.34 * p^0.72`, estremi `0.66` e `1.0` invariati) senza modificare `GRAPHITE_TIER_CURVES` e supporta la gradazione mina `pencilHardness` (`3H`, `2H`, `H`, `HB`, `B`, `2B`, `4B`, default `HB`) riutilizzando i 4 tier esistenti (zero RAM extra). Dalla **v0.8.86** le `4` varianti dell’atlante sono pre-orientate una tantum (`variantAngles`: `[0.18, 1.12, 2.09, 3.01]` rad, campionando la mappa carta a cluster da 2px): i timbri a penna dritta (`stretch <= 1.08`) usano `drawImage` diretto senza `setTransform`/`cos`/`sin` per singolo dab, mentre la rotazione dinamica guidata dall’azimuth (`tiltX`/`tiltY`) resta attiva per l’ombreggiatura inclinata. I checkpoint `{ rem, dabCount }` mantengono continua la grana durante i ridisegni locali.
 - **Canvas live (`canvas-overlay.js`)**: `useDesynchronizedLiveCanvas` (default `true` su desktop non-Safari) abilita `{ desynchronized: true }`; al cambio da Impostazioni, `#viewportLiveCanvas` viene ricreato.
 - **Hold-to-Snap (`tool-shared.js`, `ink.js`)**: `noteRawPointerMoveForHold` aggiorna `_lastMoveTime` anche sugli eventi `pointermove` grezzi, impedendo attivazioni accidentali durante brevi ritardi di `rAF`.
 
@@ -189,6 +189,15 @@ La registrazione (`input-diagnostics.js`, `diagnostic-timeline.js`) è opzionale
 ## Modifiche recenti alla pipeline
 
 <details open>
+<summary><strong>v0.8.86 — Matita senza rotazione per-dab sui tratti dritti</strong></summary>
+
+- **Atlante `2×2` pre-orientato (`pencil-grain.js`)**: in `_getGraphiteStampAtlasEntry` le `4` varianti di punta grafite vengono generate una tantum con angoli distinti (`[0.18, 1.12, 2.09, 3.01]` rad) mantenendo la grana a cluster `2px` e zero allocazioni extra.
+- **Fast path `drawImage` per scrittura dritta (`pencil-grain.js`)**: in `_stampGraphiteDab` la condizione passa da `fastMode && stretch <= 1.08` a `stretch <= 1.08`, evitando `Math.cos`/`Math.sin` e `ctx.setTransform` su circa il `96%` dei timbri (resta invariata la rotazione reale dell’azimuth sui tratti inclinati per ombreggiare).
+- **Canvas live desincronizzato**: confermato `useDesynchronizedLiveCanvas: true` di default su desktop non-Safari (`app-settings.js`, `canvas-overlay.js`).
+
+</details>
+
+<details>
 <summary><strong>v0.8.85 — Diagnostica estesa a basso overhead per Worker, LoAF e matita</strong></summary>
 
 - **Long Animation Frames (`input-diagnostics.js`, `diagnostic-timeline.js`)**: osservatore `long-animation-frame` opzionale e asincrono che registra eventi compatti `loaf` (solo numeri, zero stringhe/URL) per separare blocchi JS, style/layout e paint/compositor.

@@ -357,7 +357,7 @@ describe('pencil-grain realistic graphite stamp engine & bounded LRU caches', ()
       smoothing: 0,
       points: [
         { x: 10, y: 20, pressure: 0.5, tiltX: 0, tiltY: 0 },
-        { x: 40, y: 35, pressure: 0.7, tiltX: 25, tiltY: -10 },
+        { x: 40, y: 35, pressure: 0.7, tiltX: 45, tiltY: -18 },
         { x: 75, y: 25, pressure: 0.4, tiltX: 0, tiltY: 0 }
       ]
     };
@@ -516,9 +516,18 @@ describe('pencil-grain realistic graphite stamp engine & bounded LRU caches', ()
     assert.equal(endPencilRenderDiag(), null);
     assert.equal(stats.strokes, 1);
     assert.ok(stats.dabs > 0);
-    assert.equal(stats.rotatedDabs, stats.dabs);
+    assert.equal(stats.rotatedDabs, 0);
     assert.ok(stats.skippedDabs > 0);
     assert.ok(stats.ms >= 0);
     assert.ok(env.created.length >= 1);
+
+    const tiltedPts = pts.map((pt) => ({ ...pt, tiltX: 45, tiltY: 0 }));
+    const tiltedStroke = { ...stroke, points: tiltedPts };
+    beginPencilRenderDiag();
+    renderPencilGraphiteStroke(ctx, tiltedStroke, tiltedPts, [8, 8], 0, '#000000', 1);
+    const tiltedStats = endPencilRenderDiag();
+    assert.equal(tiltedStats.strokes, 1);
+    assert.ok(tiltedStats.dabs > 0);
+    assert.equal(tiltedStats.rotatedDabs, tiltedStats.dabs);
   });
 });

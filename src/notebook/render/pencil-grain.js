@@ -427,35 +427,38 @@ function _getGraphiteStampAtlasEntry(hexColor, tier = 1) {
   const half = STAMP_CELL_SIZE * 0.5;
   const invHalf = 1 / half;
 
-  // Offset diversi nel field toroidale per le 4 varianti
+  // Offset e angoli pre-ruotati diversi per le 4 varianti dell'atlante (una tantum):
+  // evita ripetizioni visive anche senza ruotare ogni singolo timbro a runtime.
   const offsetsX = [0, 59, 121, 33];
   const offsetsY = [0, 97, 43, 139];
+  const variantAngles = [0.18, 1.12, 2.09, 3.01];
 
   for (let v = 0; v < 4; v++) {
     const cellX = (v & 1) * STAMP_CELL_SIZE;
     const cellY = ((v >> 1) & 1) * STAMP_CELL_SIZE;
     const ox = offsetsX[v];
     const oy = offsetsY[v];
+    const ang = variantAngles[v];
+    const cosA = Math.cos(ang);
+    const sinA = Math.sin(ang);
     const vSeed = _fastHashUint(0x9E3779B9 * (v + 1) + safeTier * 17);
 
     for (let ly = 0; ly < STAMP_CELL_SIZE; ly++) {
       const ny = (ly + 0.5 - half) * invHalf;
       const ay = cellY + ly;
-      // Grana leggermente più grossa (cellule da 2px nel timbro 64×64) così i granelli
-      // restano nitidi e tattili anche quando il timbro è ridotto a 6–14 px su schermo!
-      const fy = (oy + ((ly >> 1) * 3)) % fieldSize;
-      const rowOff = fy * fieldSize;
 
       for (let lx = 0; lx < STAMP_CELL_SIZE; lx++) {
         const nx = (lx + 0.5 - half) * invHalf;
         const rSq = nx * nx + ny * ny;
         if (rSq >= 1.0) continue;
 
+        const rnx = nx * cosA - ny * sinA;
+        const rny = nx * sinA + ny * cosA;
         const r = Math.sqrt(rSq);
-        // Leggera asimmetria organica del bordo per evitare cerchi perfetti
+        // Leggera asimmetria organica del bordo già orientata per variante
         const angNoise = _periodicHash(
-          Math.floor((nx + 1) * 5) + v * 3,
-          Math.floor((ny + 1) * 5) + v * 7,
+          Math.floor((rnx + 1) * 5) + v * 3,
+          Math.floor((rny + 1) * 5) + v * 7,
           16,
           vSeed
         );
@@ -468,9 +471,12 @@ function _getGraphiteStampAtlasEntry(hexColor, tier = 1) {
         if (radial > 1) radial = 1;
         radial = radial * radial * (3 - 2 * radial);
 
-        // Campiona la mappa carta a passo nitido (cluster visibili dopo downscaling)
-        const fx = (ox + ((lx >> 1) * 3)) % fieldSize;
-        const tooth = field[rowOff + fx];
+        // Campiona la mappa carta ruotata a cluster da 2px (grana nitida anche dopo downscaling)
+        const sxField = Math.floor(rnx * (half * 0.5)) * 3;
+        const syField = Math.floor(rny * (half * 0.5)) * 3;
+        const fx = (((ox + sxField) % fieldSize) + fieldSize) % fieldSize;
+        const fy = (((oy + syField) % fieldSize) + fieldSize) % fieldSize;
+        const tooth = field[fy * fieldSize + fx];
 
         // Soglia dry-media più netta: picchi pieni e pori puliti = vera grafite densa
         const localCut = cutLow + (1 - radial) * 0.26;
@@ -480,7 +486,9 @@ function _getGraphiteStampAtlasEntry(hexColor, tier = 1) {
         const grain = t * (2 - t); // salita rapida → granelli croccanti, non nebbia morbida
 
         // Micro-scaglie extra che restano distinte sui bordi e nel corpo
-        const fleck = _periodicHash(lx >> 1, ly >> 1, STAMP_CELL_SIZE >> 1, vSeed ^ 0x517cc1b7);
+        const fxFleck = Math.floor((rnx + 1) * (STAMP_CELL_SIZE >> 2));
+        const fyFleck = Math.floor((rny + 1) * (STAMP_CELL_SIZE >> 2));
+        const fleck = _periodicHash(fxFleck, fyFleck, STAMP_CELL_SIZE >> 1, vSeed ^ 0x517cc1b7);
         const dryAlpha = grain * ceiling * (0.68 + 0.32 * radial) * (fleck > 0.10 ? 1.0 : 0.34);
         const aByte = Math.round(Math.min(1, dryAlpha) * 255);
         if (aByte <= 4) continue;
@@ -777,7 +785,9 @@ function _stampGraphiteDab(
 
   ctx.globalAlpha = dabAlpha > 1 ? 1 : dabAlpha;
 
-  if (fastMode && stretch <= 1.08) {
+  // I tratti dritti (~96%) riusano le 4 varianti già pre-ruotate nell'atlante evitando
+  // setTransform/cos/sin per singolo dab; la rotazione dinamica resta attiva solo su tilt reale.
+  if (stretch <= 1.08) {
     if (baseTransform && baseTransform.dirty) {
       ctx.setTransform(baseTransform.a, baseTransform.b, baseTransform.c, baseTransform.d, baseTransform.e, baseTransform.f);
       baseTransform.dirty = false;
