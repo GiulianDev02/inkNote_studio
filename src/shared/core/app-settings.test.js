@@ -68,6 +68,26 @@ describe('app-settings: updateSettings & resetSettings', () => {
     assert.equal(getSettings().deferGraphicsDuringInk, false);
   });
 
+  it('stops inspection and legacy tests without losing the saved input and rendering preferences', () => {
+    resetSettings({ persist: false });
+    updateSettings({
+      showDeveloperOptions: true, useRawPointerUpdate: true, useDesynchronizedLiveCanvas: false,
+      inkPipeline: { ...getSettings().inkPipeline, disableVisualFilters: true, useLegacyLiveFilters: true, enableDedup: false }
+    });
+    assert.equal(getSettings().inkPipeline.disableVisualFilters, true);
+    assert.equal(getSettings().inkPipeline.useLegacyLiveFilters, true);
+    updateSettings({ showDeveloperOptions: false });
+    const settings = getSettings();
+    assert.equal(settings.inkPipeline.disableVisualFilters, false);
+    assert.equal(settings.inkPipeline.useLegacyLiveFilters, false);
+    assert.equal(settings.inkPipeline.enableDedup, false);
+    assert.equal(settings.useRawPointerUpdate, true);
+    assert.equal(settings.useDesynchronizedLiveCanvas, false);
+    updateSettings({ showDeveloperOptions: true });
+    assert.equal(getSettings().inkPipeline.disableVisualFilters, false);
+    assert.equal(getSettings().inkPipeline.useLegacyLiveFilters, false);
+  });
+
   it('resetSettings restores all defaults and supports persist: false preview mode', () => {
     updateSettings({
       theme: 'dark',

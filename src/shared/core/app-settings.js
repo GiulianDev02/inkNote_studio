@@ -220,6 +220,10 @@ function _normalizeSettings(raw) {
   out.widthSmoothingStrength = normalizeWidthSmoothingStrength(out.widthSmoothingStrength);
   out.adaptivePressure = out.adaptivePressure !== false;
   out.inkPipeline = normalizeInkPipelineConfig(out.inkPipeline);
+  if (!out.showDeveloperOptions) {
+    out.inkPipeline.useLegacyLiveFilters = false;
+    out.inkPipeline.disableVisualFilters = false;
+  }
 
   const validSorts = ['updatedAt', 'createdAt', 'title', 'pageCount'];
   if (!validSorts.includes(out.librarySortBy)) out.librarySortBy = 'updatedAt';

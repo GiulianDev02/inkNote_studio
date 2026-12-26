@@ -27,7 +27,6 @@ const metrics = {
 const fmt = (v, digits = 1) => Number.isFinite(v) ? v.toFixed(digits).replace('.', ',') : '—';
 
 export function bindWritingDiagnostics(isVisible) {
-  window.__inkDiag ??= createInputDiagGlobalApi();
   const el = id => document.getElementById('inputDiag' + id);
   const hud = document.createElement('div');
   hud.id = 'inkPerformanceHud';
@@ -52,7 +51,25 @@ export function bindWritingDiagnostics(isVisible) {
       hud: el('HudToggle').checked
     });
   }
-  on('settings:changed', () => captureSettings('settings'));
+  // Mounting the modal precedes initSettings. Only expose the recording
+  // controls once developer mode is saved, never while editing a draft.
+  let api;
+  function syncDeveloperMode() {
+    if (state.settings?.showDeveloperOptions) {
+      api ??= createInputDiagGlobalApi();
+      window.__inkDiag ??= api;
+      return;
+    }
+    if (api && window.__inkDiag === api) delete window.__inkDiag;
+    el('HudToggle').checked = false;
+    if (activeInkTiming()) stopInputDiag();
+    hud.hidden = true;
+  }
+  queueMicrotask(syncDeveloperMode);
+  on('settings:changed', ({ changed } = {}) => {
+    if (changed?.includes('showDeveloperOptions')) syncDeveloperMode();
+    captureSettings('settings');
+  });
   on('toolbar-settings:changed', () => captureSettings('toolbar'));
 
   let exporting = false;
@@ -153,6 +170,10 @@ export function bindWritingDiagnostics(isVisible) {
 
   onInputDiagChange(({ recording }, reason) => {
     const timing = activeInkTiming();
+    if (recording && !state.settings?.showDeveloperOptions) {
+      stopInputDiag();
+      return;
+    }
     if (recording && !timing.context.version) {
       timing.context = {
         version: RELEASE_INFO.version, startedAt: new Date().toISOString(),
@@ -193,7 +214,7 @@ export function bindWritingDiagnostics(isVisible) {
   el('ToggleBtn').addEventListener('click', () => {
     el('Feedback').textContent = '';
     if (activeInkTiming()) stopInputDiag();
-    else startInputDiag({ clear: false });
+    else if (state.settings?.showDeveloperOptions) startInputDiag({ clear: false });
     if (activeInkTiming()) refresh();
   });
   el('ClearBtn').addEventListener('click', () => {

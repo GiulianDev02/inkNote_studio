@@ -1,5 +1,10 @@
 # InkNote Studio — Changelog
 
+## v0.8.88 — 2026-12-26
+
+- Semplificate le impostazioni. Diagnostica e prove di scrittura sono ora riunite in Avanzate, sotto Opzioni sviluppatore.
+- Disattivando la modalità sviluppatore si fermano anche la registrazione e l’ispezione del tratto.
+
 ## v0.8.87 — 2026-12-26
 
 - Corretto un problema che poteva lasciare la pagina senza aggiornamenti quando si iniziava un altro tratto.

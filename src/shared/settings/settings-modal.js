@@ -137,13 +137,12 @@ export function mountSettingsModal() {
 }
 
 function _setActiveSettingsTab(tabId = 'appearance') {
-  const validTabs = new Set(['appearance', 'input', 'calibration', 'advanced', 'diagnostics']);
+  const validTabs = new Set(['appearance', 'input', 'calibration', 'advanced']);
   const nextTab = validTabs.has(tabId) ? tabId : 'appearance';
   _activeTab = nextTab;
   if (nextTab === 'advanced' || nextTab === 'input') {
     _syncDeveloperOptionsVisibility(document.getElementById('showDeveloperOptionsCheck')?.checked);
   }
-  if (nextTab === 'diagnostics') refreshDiagnostics?.();
 
   document.querySelectorAll('#settingsModal [data-settings-tab]').forEach((btn) => {
     const isActive = btn.dataset.settingsTab === nextTab;
@@ -158,6 +157,7 @@ function _setActiveSettingsTab(tabId = 'appearance') {
 
   const body = document.querySelector('#settingsModal .overflow-y-auto');
   if (body) body.scrollTop = 0;
+  if (_diagnosticsVisible()) refreshDiagnostics?.();
   emit('settings:tab-changed', { tab: nextTab });
 }
 
@@ -282,7 +282,6 @@ function _syncModalControlsFromSettings(s) {
   const devOptsEl = document.getElementById('showDeveloperOptionsCheck');
   const showDevOpts = s.showDeveloperOptions === true;
   if (devOptsEl) devOptsEl.checked = showDevOpts;
-  _syncDeveloperOptionsVisibility(showDevOpts);
   const pipe = s.inkPipeline || DEFAULT_SETTINGS.inkPipeline || {};
   for (let i = 0; i < PIPE_CHECK_FIELDS.length; i++) {
     const [elId, key] = PIPE_CHECK_FIELDS[i];
@@ -302,13 +301,11 @@ function _syncModalControlsFromSettings(s) {
   _setValue('baseJitterStrengthSlider',  s.baseJitterStrength != null ? s.baseJitterStrength : DEFAULT_SETTINGS.baseJitterStrength);
   _syncBaseJitterStrengthState(pipe.enableBaseMicroJitterFilter !== false);
   _setValue('diagonalWobbleStrengthSlider', s.diagonalWobbleStrength != null ? s.diagonalWobbleStrength : DEFAULT_SETTINGS.diagonalWobbleStrength);
-  _syncDiagonalWobbleStrengthState(pipe.enableDiagonalWobbleFilter === true);
   _setValue('legacySmoothingStrengthSlider', s.legacySmoothingStrength != null ? s.legacySmoothingStrength : DEFAULT_SETTINGS.legacySmoothingStrength);
   _syncLegacySmoothingStrengthState(pipe.enablePostSmoothing !== false);
   _setValue('widthSmoothingStrengthSlider', s.widthSmoothingStrength != null ? s.widthSmoothingStrength : DEFAULT_SETTINGS.widthSmoothingStrength);
   _syncWidthSmoothingStrengthState(pipe.enableWidthSmoothing !== false);
-  _syncDependentFilters();
-  _syncPredictionControlsState(Boolean(pipe.enablePrediction), !!s.delegatedInk);
+  _syncDeveloperOptionsVisibility(showDevOpts);
 
   _setValue('curveInterpolationSelect',  s.curveInterpolation || 'catmull-rom');
   _setValue('curveTensionSlider',        Math.round((s.curveTension != null ? s.curveTension : 0.5) * 100));
@@ -431,7 +428,6 @@ export function confirmSettings() {
   const devOptsEl = document.getElementById('showDeveloperOptionsCheck');
   const showDeveloperOptions = devOptsEl ? !!devOptsEl.checked : s.showDeveloperOptions === true;
   const inkPipeline  = _readInkPipelineFromModal(s.inkPipeline);
-  if (!showDeveloperOptions) inkPipeline.useLegacyLiveFilters = false;
 
   const baseJitterStrength     = _getIntValue('baseJitterStrengthSlider', s.baseJitterStrength);
   const diagonalWobbleStrength = _getIntValue('diagonalWobbleStrengthSlider', s.diagonalWobbleStrength);
@@ -511,9 +507,19 @@ function _syncDependentFilters() {
     ['settingPipeFoldbackGuard', 'settingPipeExtendedFoldback']
   ]) {
     const control = document.getElementById(child);
-    if (control) control.disabled = !document.getElementById(parent)?.checked;
+    if (control) control.disabled = !!control.closest('[data-unavailable]') || !document.getElementById(parent)?.checked;
   }
 }
+
+function _diagnosticsVisible() {
+  const group = document.getElementById('developerOptions');
+  return _isOpen && _activeTab === 'advanced' && state.settings?.showDeveloperOptions === true &&
+    group?.open && !group.classList.contains('hidden') && document.getElementById('writingDiagnostics')?.open;
+}
+
+// Keep supported user preferences in Input. Only move the unavailable
+// controls into the developer view, retaining their values and listeners.
+const inputPositions = new WeakMap();
 
 // A hidden flag keeps its saved value. Capability discovery can change after the
 // first pen contact, so recheck when opening the panel. Never gate input here.
@@ -532,13 +538,30 @@ function _syncDeveloperOptionsVisibility(enabled) {
     hover: caps.hoverSupported,
     fast
   };
-  document.querySelectorAll('#settingsModal [data-dev-option]').forEach((el) => {
-    el.classList.toggle('hidden', !show);
-  });
+  const group = document.getElementById('developerOptions');
+  if (show && group.classList.contains('hidden')) group.open = true;
+  group.classList.toggle('hidden', !show);
+  const allowRecording = show && state.settings?.showDeveloperOptions === true;
+  const controls = document.getElementById('diagnosticsControls');
+  controls.hidden = controls.disabled = !allowRecording;
+  document.getElementById('diagnosticsSaveHint').hidden = allowRecording;
+  const unavailable = document.getElementById('unsupportedInputOptions');
   document.querySelectorAll('#settingsModal [data-pen-feature]').forEach((row) => {
     const key = row.dataset.penFeature;
     const supported = available[key];
-    row.classList.toggle('hidden', !show && !supported);
+    if (row.hasAttribute('data-input-option')) {
+      if (!supported && !inputPositions.has(row)) {
+        const anchor = document.createComment(key);
+        row.before(anchor);
+        inputPositions.set(row, anchor);
+        unavailable.appendChild(row);
+      } else if (supported && inputPositions.has(row)) {
+        inputPositions.get(row).replaceWith(row);
+        inputPositions.delete(row);
+      }
+    }
+    row.toggleAttribute('data-unavailable', !supported);
+    row.querySelectorAll('input').forEach(input => { input.disabled = !supported; });
     const label = row.querySelector('input')?.closest('label')?.querySelector('span');
     if (!label || key === 'raw' || key === 'delegated') return;
     let hint = label.querySelector('.ink-feature-hint');
@@ -554,6 +577,10 @@ function _syncDeveloperOptionsVisibility(enabled) {
         : 'Non disponibile su questo dispositivo.';
     } else hint?.remove();
   });
+  _syncDependentFilters();
+  _syncDiagonalWobbleStrengthState(document.getElementById('settingPipeDiagonalWobble')?.checked);
+  _syncPredictionControlsState(document.getElementById('settingPipePrediction')?.checked,
+    document.getElementById('delegatedInkCheck')?.checked);
 }
 function _syncCurveTensionVisibility(mode) {
   const row = document.getElementById('curveTensionRow');
@@ -569,7 +596,7 @@ function _syncDiagonalWobbleStrengthState(enabled) {
   const row = document.getElementById('diagonalWobbleStrengthRow');
   const slider = document.getElementById('diagonalWobbleStrengthSlider');
   if (row) row.classList.toggle('opacity-50', !enabled);
-  if (slider) slider.disabled = !enabled;
+  if (slider) slider.disabled = !enabled || !!slider.closest('[data-unavailable]');
 }
 function _syncLegacySmoothingStrengthState(enabled) {
   const row = document.getElementById('legacySmoothingStrengthRow');
@@ -602,7 +629,7 @@ function _syncHoverPredictionState(enabled, { overriddenByDelegatedInk = false }
   const row = document.getElementById('settingPipeHoverPredictionRow');
   const cb = document.getElementById('settingPipeHoverPrediction');
   const desc = document.getElementById('settingPipeHoverPredictionDesc');
-  const active = enabled && !overriddenByDelegatedInk;
+  const active = enabled && !overriddenByDelegatedInk && !row?.hasAttribute('data-unavailable');
   if (row) {
     row.classList.toggle('opacity-50', !active);
     row.classList.toggle('cursor-not-allowed', !active);
@@ -766,7 +793,12 @@ function _bindAll() {
     emit('help:open', { tab });
   });
 
-  refreshDiagnostics = bindWritingDiagnostics(() => _isOpen && _activeTab === 'diagnostics');
+  refreshDiagnostics = bindWritingDiagnostics(_diagnosticsVisible);
+  for (const id of ['developerOptions', 'writingDiagnostics']) {
+    document.getElementById(id).addEventListener('toggle', () => {
+      if (_diagnosticsVisible()) refreshDiagnostics();
+    });
+  }
 }
 
 async function _resetAllSettings() {

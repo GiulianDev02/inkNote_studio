@@ -121,7 +121,7 @@ describe('shortcuts-catalog', () => {
       'Metodo stabilizzazione live',
       'Spessore costante sullo schermo',
       'Auto-range pressione stilo',
-      'Elaborazione immediata della penna',
+      'Input immediato dalla penna',
       'Guardia anti-ripiegamento',
       'Anti-rimbalzo esteso',
       'Attacco dinamico penna',
@@ -159,6 +159,8 @@ describe('shortcuts-catalog', () => {
     }
     const curve = filterSections.flatMap(s => s.items).find(item => item.title.includes('Interpolazione curve'));
     assert.match(curve.description, /B-spline/);
+    const inspection = filterSections.flatMap(s => s.items).find(item => item.title === 'Mostra punti grezzi');
+    assert.match(inspection.description, /Avanzate → Opzioni sviluppatore → Diagnostica/);
     for (const section of filterSections) {
       for (const item of section.items) {
         assert.ok(item.title.trim().length > 4);

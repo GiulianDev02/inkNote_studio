@@ -2,17 +2,24 @@
 // NON modificare manualmente: viene rigenerato ad ogni `npm run build`.
 
 export const RELEASE_INFO = Object.freeze({
-  "version": "0.8.87",
-  "builtAt": "2026-12-26T21:25:03.069Z",
+  "version": "0.8.88",
+  "builtAt": "2026-12-26T21:45:59.323Z",
   "date": "2026-12-26",
   "currentNotes": [
-    "Corretto un problema che poteva lasciare la pagina senza aggiornamenti quando si iniziava un altro tratto.",
-    "Aggiunta nelle opzioni sviluppatore la prova “Priorità alla scrittura” per rimandare gli aggiornamenti grafici durante la scrittura.",
-    "La diagnostica distingue meglio le pause della penna dal tempo necessario per ridisegnare la pagina e la matita."
+    "Semplificate le impostazioni. Diagnostica e prove di scrittura sono ora riunite in Avanzate, sotto Opzioni sviluppatore.",
+    "Disattivando la modalità sviluppatore si fermano anche la registrazione e l’ispezione del tratto."
   ],
-  "notesSourceVersion": "0.8.87",
+  "notesSourceVersion": "0.8.88",
   "hasExactChangelog": true,
   "releases": [
+    {
+      "version": "0.8.88",
+      "date": "2026-12-26",
+      "items": [
+        "Semplificate le impostazioni. Diagnostica e prove di scrittura sono ora riunite in Avanzate, sotto Opzioni sviluppatore.",
+        "Disattivando la modalità sviluppatore si fermano anche la registrazione e l’ispezione del tratto."
+      ]
+    },
     {
       "version": "0.8.87",
       "date": "2026-12-26",

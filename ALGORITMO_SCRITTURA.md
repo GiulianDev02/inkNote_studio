@@ -1,4 +1,4 @@
-# Algoritmo e Pipeline di Scrittura — InkNote Studio (`v0.8.87`)
+# Algoritmo e Pipeline di Scrittura — InkNote Studio (`v0.8.88`)
 
 > **Guida tecnica leggibile** alla pipeline di scrittura, cancellazione, rendering e memoria di InkNote Studio.
 > La panoramica in alto usa schemi **Mermaid**; clicca sulle sezioni richiudibili per approfondire file, parametri e dettagli interni.
@@ -22,7 +22,7 @@ flowchart TD
     style G fill:#925c12,stroke:#76490d,color:#fff
 ```
 
-**Principio chiave:** mentre la penna è sul foglio, il main thread fa il minimo indispensabile per disegnare subito il tratto sul canvas live e sospende il worker in background. Tutto il lavoro pesante (tile, overview, salvataggio, post-smoothing complesso) avviene solo in pausa.
+Durante il tratto il thread principale aggiorna il canvas live e sospende l’invio di nuovi lotti di tile. Il Render Worker elabora le tile del lotto in sequenza e può finire un disegno già iniziato. I risultati ancora validi restano riutilizzabili. Il feedback locale di gomma e scrittura può richiedere un ridisegno sincrono.
 
 ---
 
@@ -34,7 +34,7 @@ sequenceDiagram
     participant Disp as dispatcher.js
     participant Ink as ink.js + input-buffer.js
     participant Live as Canvas live
-    participant Work as render.worker.js
+    participant Work as Coda del Render Worker
 
     Pen->>Disp: pointerdown
     Disp->>Work: pausa coda background
@@ -46,7 +46,7 @@ sequenceDiagram
     end
     Pen->>Disp: pointerup
     Disp->>Ink: chiusura & consolidamento
-    Disp->>Work: ripresa dopo pausa breve
+    Disp->>Work: ripresa dopo 220 ms o 650 ms in prova
 ```
 
 <details>
@@ -156,6 +156,8 @@ flowchart TD
 
 ## Diagnostica prestazioni
 
+Attiva **Modalità sviluppatore** in **Avanzate** e salva. I comandi sono in **Avanzate → Opzioni sviluppatore → Diagnostica**. Quando disattivi la modalità e salvi, l’app ferma la raccolta, nasconde l’HUD e ritira l’API `window.__inkDiag`. I campioni raccolti restano in memoria fino allo svuotamento o al ricaricamento dell’app.
+
 <details>
 <summary><strong>Approfondisci: eventi timeline (inclusi worker e viewport nella v0.8.81)</strong></summary>
 
@@ -189,6 +191,15 @@ La registrazione (`input-diagnostics.js`, `diagnostic-timeline.js`) è opzionale
 ## Modifiche recenti alla pipeline
 
 <details open>
+<summary><strong>v0.8.88 — Opzioni sviluppatore</strong></summary>
+
+- In **Avanzate**, un solo gruppo riunisce diagnostica e ispezione, acquisizione e pulizia dei punti, rendering e anteprima, confronto con i filtri precedenti. I controlli non disponibili sono disabilitati.
+- Disattivando la modalità si azzerano anche ispezione, confronto storico e priorità alla scrittura. Restano le preferenze di acquisizione e resa grafica. I limiti dei lotti e le pause di rendering sono invariati.
+- I 220 o 650 ms valgono per la ripresa della coda esistente. Le nuove richieste di aggiornamento differito hanno timer distinti di 750 ms dopo la scrittura e di 900 ms dopo la gomma o lo scarabocchio. Le durate possono sovrapporsi.
+
+</details>
+
+<details>
 <summary><strong>v0.8.87 — Completamenti durante la scrittura e diagnosi dei blocchi</strong></summary>
 
 - Se il worker termina l’ultimo lotto di riquadri o un’anteprima di pagina mentre si scrive, il client conserva in coda la notifica di completamento. Alla ripresa la consegna una volta sola. Il compositore ricontrolla i riquadri visibili prima di togliere i tratti provvisori. Il cambio di quaderno annulla anche le notifiche pendenti.

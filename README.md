@@ -43,7 +43,7 @@ Nel **menu dello strumento** regoli spessore, colore, opacità e stabilizzazione
 
 - **Input** raccoglie zoom, gesti, scrittura con il dito e protezione dal palmo.
 - **Calibrazione** permette di provare la sensibilità, la curva di pressione e l’adattamento automatico nel riquadro di prova. Premi **Salva** per applicare le modifiche ai nuovi tratti.
-- **Avanzate** mostra l’ordine dei filtri e i controlli pertinenti al dispositivo. La modalità sviluppatore mostra anche quelli non disponibili o non ancora rilevati.
+- **Avanzate** raccoglie inclinazione, curve, spessore e rifiniture. Attiva **Modalità sviluppatore** per mostrare **Opzioni sviluppatore** con i controlli tecnici, la diagnostica e il confronto con i filtri precedenti.
 
 ## Dalla punta allo schermo
 
@@ -77,6 +77,36 @@ flowchart TD
 **Perché il tratto può cambiare al rilascio?** La B-spline interpola i punti via via che arrivano. L’arrotondamento dello strumento e i filtri post-scrittura in **Avanzate** possono invece modificare anche la parte già disegnata. Per confrontare il tratto live con quello definitivo, prova prima con le rifiniture disattivate.
 
 **Che cosa viene riutilizzato?** Se i punti e lo stile sono compatibili, InkNote può riprendere gli spessori calcolati durante la scrittura. La cache geometrica conserva i calcoli utili al disegno. La cache dei riquadri (*tile*) conserva le porzioni di pagina già disegnate. Entrambe si possono ricostruire dai dati del quaderno.
+
+### Come lavora il Render Worker
+
+Il thread principale disegna subito la punta su un livello temporaneo. Per mostrare il resto della pagina riusa i riquadri (*tile*) già pronti. Se un riquadro manca o è cambiato, per esempio dopo una cancellazione, il Render Worker può ricostruirlo in background. La rifinitura delle curve al rilascio è un lavoro separato.
+
+```mermaid
+flowchart TD
+    A["Thread principale"] -->|Movimento della penna| B["Canvas live"]
+    B --> S["Schermo"]
+    A -->|Pagina visibile| C{"Tile valida in cache?"}
+    C -->|Sì| D["Composizione della pagina"]
+    D --> S
+    C -->|No| Q["Coda dei riquadri da ricostruire"]
+    Q -->|Durante una pausa| W["Render Worker"]
+    W -->|Una tile dopo l’altra| V{"Risultato ancora valido?"}
+    V -->|Sì| T["Cache dei riquadri"]
+    V -->|No| X["Scarta il risultato superato"]
+    T -->|Quando la penna è ferma| D
+    W -->|Richieste di miniature| M["Anteprime nella barra laterale"]
+
+    style A fill:#2563a6,stroke:#1d4e89,color:#fff
+    style B fill:#238636,stroke:#196c2e,color:#fff
+    style W fill:#925c12,stroke:#76490d,color:#fff
+```
+
+**Una tile o più tile?** InkNote invia a un solo Render Worker lotti di 1, 2 o 4 riquadri al massimo, secondo il dispositivo. Li disegna in sequenza. Raggrupparli riduce gli scambi tra thread. Inviarli singolarmente permette di fermarsi prima del riquadro successivo. I riquadri molto densi vengono già inviati da soli.
+
+**Quando riparte la coda?** Quando sollevi la penna, InkNote aspetta 220 ms prima di riprendere i lavori già in coda. Se ricominci a scrivere, l’attesa riparte dal rilascio successivo. Il nuovo aggiornamento dopo la gomma o lo scarabocchio ha un timer separato di 900 ms. Nel frattempo vedi subito la cancellazione locale.
+
+Con **Opzioni sviluppatore → Rendering e anteprima → Priorità alla scrittura**, la coda attende 650 ms e invia una tile alla volta. Un disegno già iniziato può finire. Il worker può attendere prima di consegnare le immagini e tra una miniatura e la successiva. Le anteprime possono aggiornarsi più tardi. Il tratto live resta immediato.
 
 ### Cancellazione con uno scarabocchio
 
@@ -122,7 +152,12 @@ Puoi continuare a scrivere sui vecchi quaderni senza convertirli. Due opzioni ha
 
 La deduplica elimina i campioni molto vicini. Per seguire direttamente la punta, imposta la stabilizzazione a zero e disattiva il cordino nello strumento.
 
-Per un confronto, apri **Avanzate → Mostra opzioni sviluppatore → Confronto con la scrittura precedente**, attiva i filtri precedenti e salva. A parità di penna e zoom, prova tratti rapidi, diagonali lente e piccoli occhielli.
+In **Avanzate**, attiva **Modalità sviluppatore** e premi **Salva**. Riapri **Avanzate → Opzioni sviluppatore** per le prove.
+
+- In **Confronto con la scrittura precedente** puoi riattivare i filtri storici. A parità di penna e zoom, prova tratti rapidi, diagonali lente e piccoli occhielli.
+- In **Diagnostica** puoi registrare una prova, mostrare le prestazioni sul foglio ed esportare il JSON. I campioni possono riprodurre la grafia. Usa testo di prova e conserva il file in privato.
+
+Disattivando la modalità e salvando, interrompi la registrazione e disattivi HUD, ispezione del tratto, confronto storico e priorità alla scrittura. Le altre preferenze di scrittura restano salvate.
 
 La v0.8.21 resta il riferimento storico per i confronti. Per i dettagli della versione attuale consulta [Algoritmo di scrittura](ALGORITMO_SCRITTURA.md) e [Cronologia delle modifiche](log.md).
 

@@ -1429,7 +1429,7 @@ body.dark .settings-seg-btn:focus-visible,
 
 .settings-tablist {
   display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 3px;
   padding: 3px;
   border-radius: 10px;
@@ -1438,12 +1438,18 @@ body.dark .settings-seg-btn:focus-visible,
 }
 
 @media (max-width: 555px) {
-  .settings-tablist { grid-template-columns: repeat(6, minmax(0, 1fr)); }
-  .settings-tablist .settings-tab { grid-column: span 2; padding-inline: 1px; font-size: 11px; }
-  .settings-tablist .settings-tab:nth-last-child(-n+2) { grid-column: span 3; }
+  .settings-tablist .settings-tab { padding-inline: 1px; font-size: 11px; }
   #settingsModal .settings-modal-header, #settingsModal .settings-modal-footer,
   #settingsModal .overflow-y-auto { padding-inline: 12px; }
 }
+
+@media (max-width: 375px) {
+  .settings-tablist { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
+#developerOptions [data-unavailable] { cursor: not-allowed; }
+#developerOptions [data-unavailable] input { opacity: .5; cursor: not-allowed; }
+#developerOptions fieldset[hidden] { display: none; }
 
 .ink-diag-btn {
   border-radius: 9px;

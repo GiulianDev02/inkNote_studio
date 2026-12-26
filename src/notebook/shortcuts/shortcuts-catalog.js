@@ -185,8 +185,8 @@ export function getFilterGuideSections() {
           description: 'Adatta la pressione alla forza che usi di solito. Spegnilo per mantenere una calibrazione fissa.'
         },
         {
-          title: 'Elaborazione immediata della penna (sperimentale)',
-          description: 'Elabora i punti appena arrivano, con i filtri attivi. Può ridurre il ritardo e aumentare il carico sulla CPU.'
+          title: 'Input immediato dalla penna (sperimentale)',
+          description: 'In Opzioni sviluppatore legge subito i movimenti dello stilo. Può ridurre la latenza e aumentare il carico della CPU.'
         },
         {
           title: 'Sensibilità pressione e curva pressione',
@@ -287,7 +287,7 @@ export function getFilterGuideSections() {
         },
         {
           title: 'Mostra punti grezzi',
-          description: 'Evidenzia in arancione i punti salvati e li unisce con segmenti. I filtri permanenti restano applicati.'
+          description: 'In Avanzate → Opzioni sviluppatore → Diagnostica mostra i punti salvati. Le correzioni permanenti restano visibili.'
         }
       ]
     },
@@ -398,7 +398,7 @@ export function getAppGuideSections(platformInfo) {
         },
         {
           title: 'Palmo automatico, auto-range e spessore sullo schermo',
-          description: 'In Input trovi palmo e «Spessore costante sullo schermo». In Calibrazione trovi auto-range. Avanzate raggruppa i filtri per fase e dispositivo.'
+          description: 'In Input trovi palmo e «Spessore costante sullo schermo». In Calibrazione trovi l’auto-range. In Avanzate trovi curve e rifiniture.'
         }
       ]
     },
