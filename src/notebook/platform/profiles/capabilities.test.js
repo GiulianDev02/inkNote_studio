@@ -303,9 +303,11 @@ describe('platform capabilities: refresh tier, dynamic vs flat pressure, hover &
     const highCfg = getTierPipelineConfig({ perfTier: 'high', deviceDpr: 2.0, isIOS: false });
     const iosHighCfg = getTierPipelineConfig({ perfTier: 'high', deviceDpr: 3.0, isIOS: true });
 
+    const balCfg = getTierPipelineConfig({ perfTier: 'balanced', deviceDpr: 1.5, isIOS: false });
     assert.equal(lowCfg.basePageDpr, 1.5);
     assert.equal(lowCfg.maxOverlayDpr, 1.5);
-    assert.deepEqual(lowCfg.tileBudget, { maxEntries: 130, maxPixels: 14_000_000 });
+    assert.deepEqual(lowCfg.tileBudget, { maxEntries: 200, maxPixels: 24_000_000 });
+    assert.deepEqual(balCfg.tileBudget, { maxEntries: 320, maxPixels: 48_000_000 });
     assert.equal(surfaceLowCfg.basePageDpr, 1.5);
     assert.equal(surfaceLowCfg.maxOverlayDpr, 1.5);
     assert.equal(iosLowCfg.maxOverlayDpr, 1.25);

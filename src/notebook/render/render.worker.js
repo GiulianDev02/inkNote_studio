@@ -24,29 +24,27 @@ import {
   paintLibraryThumbnailOntoSurface
 } from '../../library/library-thumbnail-core.js';
 
-const MAX_TILE_SCRATCH_VARIANTS_DESKTOP = 4;
+const MAX_TILE_SCRATCH_VARIANTS_DESKTOP = 6;
+const MAX_TILE_SCRATCH_VARIANTS_DESKTOP_LOW = 4;
 const MAX_TILE_SCRATCH_VARIANTS_COMPACT = 2;
-const MAX_CACHED_STROKE_PAGES_DESKTOP = 3;
+const MAX_CACHED_STROKE_PAGES_DESKTOP = 6;
+const MAX_CACHED_STROKE_PAGES_DESKTOP_LOW = 4;
 const MAX_CACHED_STROKE_PAGES_COMPACT = 2;
 
-function _isCompactWorkerBudget(renderContext) {
-  return Boolean(
-    renderContext?.isIOS ||
-    renderContext?.isAndroid ||
-    renderContext?.perfTier === 'low'
-  );
+function _isMobileWorkerBudget(renderContext) {
+  return Boolean(renderContext?.isIOS || renderContext?.isAndroid);
 }
 
 function _getWorkerTileScratchLimit(renderContext) {
-  return _isCompactWorkerBudget(renderContext)
-    ? MAX_TILE_SCRATCH_VARIANTS_COMPACT
-    : MAX_TILE_SCRATCH_VARIANTS_DESKTOP;
+  if (_isMobileWorkerBudget(renderContext)) return MAX_TILE_SCRATCH_VARIANTS_COMPACT;
+  if (renderContext?.perfTier === 'low') return MAX_TILE_SCRATCH_VARIANTS_DESKTOP_LOW;
+  return MAX_TILE_SCRATCH_VARIANTS_DESKTOP;
 }
 
 function _getWorkerStrokePagesLimit(renderContext) {
-  return _isCompactWorkerBudget(renderContext)
-    ? MAX_CACHED_STROKE_PAGES_COMPACT
-    : MAX_CACHED_STROKE_PAGES_DESKTOP;
+  if (_isMobileWorkerBudget(renderContext)) return MAX_CACHED_STROKE_PAGES_COMPACT;
+  if (renderContext?.perfTier === 'low') return MAX_CACHED_STROKE_PAGES_DESKTOP_LOW;
+  return MAX_CACHED_STROKE_PAGES_DESKTOP;
 }
 
 let _scratch = null;
@@ -160,7 +158,11 @@ function _getOrCreateStrokeCachePageMap(cacheKey, maxPages = MAX_CACHED_STROKE_P
   return pageMap;
 }
 
-function _resolveTaskStrokesFromPayload(data) {
+const _roundMs = (v) => Math.round(v * 1000) / 1000;
+
+function _resolveTaskStrokesFromPayload(data, collectDiag = false) {
+  const tStart = collectDiag ? performance.now() : 0;
+  let decodeMs = 0;
   const cacheKey = typeof data?.strokeCacheKey === 'string' && data.strokeCacheKey ? data.strokeCacheKey : null;
   if (cacheKey) {
     const maxPages = _getWorkerStrokePagesLimit(data?.renderContext);
@@ -177,14 +179,16 @@ function _resolveTaskStrokesFromPayload(data) {
           pageMap.set(newIds[i], decodedNew[i]);
         }
       }
+      if (collectDiag) decodeMs = performance.now() - tStart;
     }
-    return { pageMap, strokes: null };
+    return { pageMap, strokes: null, decodeMs };
   }
 
   const strokes = Array.isArray(data?.strokeMetas)
     ? decodeTileBatchStrokes({ strokeMetas: data.strokeMetas, packedPoints: data.packedPoints })
     : (data?.strokes || []);
-  return { pageMap: null, strokes };
+  if (collectDiag) decodeMs = performance.now() - tStart;
+  return { pageMap: null, strokes, decodeMs };
 }
 
 function _collectTaskStrokeLists(task, { pageMap, strokes }) {
@@ -244,10 +248,19 @@ self.onmessage = async (e) => {
     }
 
     if (type === 'renderPageTiles') {
-      const { tasks = [], renderContext = null } = e.data;
-        const resolved = _resolveTaskStrokesFromPayload(e.data);
+      const { tasks = [], renderContext = null, collectDiag = false } = e.data;
+        const jobStart = collectDiag ? performance.now() : 0;
+        const resolved = _resolveTaskStrokesFromPayload(e.data, collectDiag);
         const results = [];
         const transfer = [];
+        let renderMs = 0;
+        let exportMs = 0;
+        let pencilStrokes = 0;
+        let hlCount = 0;
+        let inkCount = 0;
+        let lastPxW = 0;
+        let lastPxH = 0;
+        let lastDpr = 0;
         try {
         for (let i = 0; i < tasks.length; i++) {
           const task = tasks[i];
@@ -258,10 +271,20 @@ self.onmessage = async (e) => {
             for (let t = 0; t < transfer.length; t++) {
               releaseCanvasSurface(transfer[t]);
             }
-            self.postMessage({ id, ok: true, result: { cacheMiss: true } });
+            const diag = collectDiag
+              ? { workerDecodeMs: _roundMs(resolved.decodeMs), workerTotalMs: _roundMs(performance.now() - jobStart) }
+              : undefined;
+            self.postMessage({ id, ok: true, result: { cacheMiss: true }, ...(diag ? { diag } : {}) });
             return;
           }
           const { hlStrokes, inkStrokes } = collected;
+          if (collectDiag) {
+            hlCount += hlStrokes.length;
+            inkCount += inkStrokes.length;
+            for (let j = 0; j < inkStrokes.length; j++) {
+              if (inkStrokes[j]?.tool === 'pencil') pencilStrokes++;
+            }
+          }
 
           if (hlStrokes.length === 0 && inkStrokes.length === 0) {
             results.push({
@@ -285,6 +308,11 @@ self.onmessage = async (e) => {
 
           const pxW = Math.max(1, Math.round(task.w * task.dpr));
           const pxH = Math.max(1, Math.round(task.h * task.dpr));
+          if (collectDiag) {
+            lastPxW = pxW;
+            lastPxH = pxH;
+            lastDpr = task.dpr;
+          }
           const maxScratchVariants = _getWorkerTileScratchLimit(renderContext);
           const hlSurface = hlStrokes.length > 0
             ? _acquirePooledTileSurface(_tileHlScratchPool, pxW, pxH, maxScratchVariants)
@@ -293,6 +321,7 @@ self.onmessage = async (e) => {
             ? _acquirePooledTileSurface(_tileInkScratchPool, pxW, pxH, maxScratchVariants)
             : null;
 
+          const tRender = collectDiag ? performance.now() : 0;
           const rendered = renderTileLayersToSurfaces({
             hlSurface,
             inkSurface,
@@ -303,7 +332,9 @@ self.onmessage = async (e) => {
             inkStrokes,
             renderContext
           });
+          if (collectDiag) renderMs += performance.now() - tRender;
 
+          const tExport = collectDiag ? performance.now() : 0;
           let hlBitmap = null;
           let inkBitmap = null;
           if (rendered.hasHl && hlSurface) {
@@ -314,6 +345,7 @@ self.onmessage = async (e) => {
             inkBitmap = await _exportBitmap(inkSurface);
             transfer.push(inkBitmap);
           }
+          if (collectDiag) exportMs += performance.now() - tExport;
 
           results.push({
             tx: task.tx,
@@ -333,7 +365,20 @@ self.onmessage = async (e) => {
           });
         }
 
-        self.postMessage({ id, ok: true, result: results }, transfer);
+        const diag = collectDiag ? {
+          workerDecodeMs: _roundMs(resolved.decodeMs),
+          workerRenderMs: _roundMs(renderMs),
+          workerExportMs: _roundMs(exportMs),
+          workerTotalMs: _roundMs(performance.now() - jobStart),
+          pencilStrokes,
+          hlStrokes: hlCount,
+          inkStrokes: inkCount,
+          tilePxW: lastPxW,
+          tilePxH: lastPxH,
+          dpr: lastDpr,
+          cachedPages: _workerStrokeCache.size
+        } : undefined;
+        self.postMessage({ id, ok: true, result: results, ...(diag ? { diag } : {}) }, transfer);
       } catch (err) {
         for (let t = 0; t < transfer.length; t++) {
           releaseCanvasSurface(transfer[t]);
@@ -344,18 +389,28 @@ self.onmessage = async (e) => {
     }
 
     if (type === 'renderPageOverview') {
-      const { task = null, renderContext = null } = e.data;
+      const { task = null, renderContext = null, collectDiag = false } = e.data;
         if (!task || !(task.dpr > 0)) {
           self.postMessage({ id, ok: true, result: null });
           return;
         }
-        const resolved = _resolveTaskStrokesFromPayload(e.data);
+        const jobStart = collectDiag ? performance.now() : 0;
+        const resolved = _resolveTaskStrokesFromPayload(e.data, collectDiag);
         const collected = _collectTaskStrokeLists(task, resolved);
         if (collected.cacheMiss) {
-          self.postMessage({ id, ok: true, result: { cacheMiss: true } });
+          const diag = collectDiag
+            ? { workerDecodeMs: _roundMs(resolved.decodeMs), workerTotalMs: _roundMs(performance.now() - jobStart) }
+            : undefined;
+          self.postMessage({ id, ok: true, result: { cacheMiss: true }, ...(diag ? { diag } : {}) });
           return;
         }
         const { hlStrokes, inkStrokes } = collected;
+        let pencilStrokes = 0;
+        if (collectDiag) {
+          for (let j = 0; j < inkStrokes.length; j++) {
+            if (inkStrokes[j]?.tool === 'pencil') pencilStrokes++;
+          }
+        }
 
         if (hlStrokes.length === 0 && inkStrokes.length === 0) {
           self.postMessage({
@@ -384,6 +439,7 @@ self.onmessage = async (e) => {
           ? (_overviewInkScratch = _ensureOffscreenSurface(_overviewInkScratch, pxW, pxH))
           : null;
 
+        const tRender = collectDiag ? performance.now() : 0;
         const rendered = renderTileLayersToSurfaces({
           hlSurface,
           inkSurface,
@@ -394,9 +450,11 @@ self.onmessage = async (e) => {
           inkStrokes,
           renderContext
         });
+        const renderMs = collectDiag ? performance.now() - tRender : 0;
 
         const transfer = [];
         try {
+          const tExport = collectDiag ? performance.now() : 0;
           let hlBitmap = null;
           let inkBitmap = null;
           if (rendered.hasHl && hlSurface) {
@@ -407,7 +465,21 @@ self.onmessage = async (e) => {
             inkBitmap = await _exportBitmap(inkSurface);
             transfer.push(inkBitmap);
           }
+          const exportMs = collectDiag ? performance.now() - tExport : 0;
 
+          const diag = collectDiag ? {
+            workerDecodeMs: _roundMs(resolved.decodeMs),
+            workerRenderMs: _roundMs(renderMs),
+            workerExportMs: _roundMs(exportMs),
+            workerTotalMs: _roundMs(performance.now() - jobStart),
+            pencilStrokes,
+            hlStrokes: hlStrokes.length,
+            inkStrokes: inkStrokes.length,
+            tilePxW: pxW,
+            tilePxH: pxH,
+            dpr: task.dpr,
+            cachedPages: _workerStrokeCache.size
+          } : undefined;
           self.postMessage({
             id,
             ok: true,
@@ -420,7 +492,8 @@ self.onmessage = async (e) => {
               inkBitmap,
               hlBitmap,
               hlLayerAlpha: rendered.hlLayerAlpha || 0
-            }
+            },
+            ...(diag ? { diag } : {})
           }, transfer);
       } catch (err) {
         for (let t = 0; t < transfer.length; t++) {

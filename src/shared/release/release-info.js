@@ -2,17 +2,26 @@
 // NON modificare manualmente: viene rigenerato ad ogni `npm run build`.
 
 export const RELEASE_INFO = Object.freeze({
-  "version": "0.8.80",
-  "builtAt": "2026-12-26T16:34:36.202Z",
+  "version": "0.8.81",
+  "builtAt": "2026-12-26T17:13:34.370Z",
   "date": "2026-12-26",
   "currentNotes": [
-    "La gomma risulta più immediata anche dopo una pausa: l’app non svuota più le cache di disegno e la trama della matita dopo pochi secondi di inattività, ma usa i limiti di memoria del dispositivo e libera le risorse al cambio quaderno o in background.",
-    "L’anteprima panoramica della pagina si aggiorna ora una sola volta alla fine della cancellazione anziché a ogni passaggio della gomma.",
-    "Il cerchio della gomma compare subito al tocco sul foglio, senza dissolvenza né ritardo di un fotogramma."
+    "Ridotti gli scatti durante cancellazioni e ripresa della scrittura ravvicinata: l’aggiornamento in background del foglio attende ora una breve pausa più naturale prima di partire.",
+    "Ampliata la memoria dedicata alla cache visiva su PC e tablet Windows (incluso Surface Go 1), mantenendo invariati i limiti più contenuti sui dispositivi mobili.",
+    "La diagnostica registra ora anche scorrimento, spostamento e zoom della pagina, insieme al dettaglio dei tempi di aggiornamento dei riquadri in background."
   ],
-  "notesSourceVersion": "0.8.80",
+  "notesSourceVersion": "0.8.81",
   "hasExactChangelog": true,
   "releases": [
+    {
+      "version": "0.8.81",
+      "date": "2026-12-26",
+      "items": [
+        "Ridotti gli scatti durante cancellazioni e ripresa della scrittura ravvicinata: l’aggiornamento in background del foglio attende ora una breve pausa più naturale prima di partire.",
+        "Ampliata la memoria dedicata alla cache visiva su PC e tablet Windows (incluso Surface Go 1), mantenendo invariati i limiti più contenuti sui dispositivi mobili.",
+        "La diagnostica registra ora anche scorrimento, spostamento e zoom della pagina, insieme al dettaglio dei tempi di aggiornamento dei riquadri in background."
+      ]
+    },
     {
       "version": "0.8.80",
       "date": "2026-12-26",

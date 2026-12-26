@@ -325,3 +325,27 @@ it('tracks eraser cursor frame, first move, throttled ignored moves and summary 
   assert.equal(endEv.firstHitMs, 42);
   assert.ok(endEv.durationMs >= 0);
 });
+
+it('tracks scroll, pan and zoom viewport gestures with gaps, fps and flush on snapshot', () => {
+  const clock = new InkPerformance();
+  const log = clock.timeline;
+  log.noteViewportTransform(100, 'wheel', { x: 0, y: 0, scale: 1 });
+  log.noteViewportTransform(116, 'wheel', { x: 0, y: -40, scale: 1 });
+  log.noteViewportTransform(186, 'wheel', { x: 0, y: -120, scale: 1 });
+  log.noteViewportTransform(202, 'pinch', { x: 0, y: -120, scale: 1.25 });
+  log.noteViewportTransform(252, 'pinch', { x: -10, y: -140, scale: 1.5 });
+  const events = log.snapshot().events;
+  assert.equal(events.length, 2);
+  assert.equal(events[0].type, 'viewportGesture');
+  assert.equal(events[0].kind, 'wheel');
+  assert.equal(events[0].updates, 3);
+  assert.equal(events[0].gaps50ms, 1);
+  assert.equal(events[0].maxGapMs, 70);
+  assert.equal(events[0].deltaY, -120);
+  assert.ok(events[0].avgFps > 0);
+  assert.equal(events[1].kind, 'pinch');
+  assert.equal(events[1].startScale, 1.25);
+  assert.equal(events[1].endScale, 1.5);
+  assert.equal(events[1].deltaX, -10);
+});
+

@@ -16,8 +16,8 @@ import { ensurePageTileMeta } from './tile-cache.js';
 import { buildStrokeRenderOptsFromContext } from './tile-renderer.js';
 
 const OVERVIEW_BUDGETS = Object.freeze({
-  low: Object.freeze({ maxEntries: 32, maxPixels: 6_000_000, dpr: 0.42 }),
-  balanced: Object.freeze({ maxEntries: 72, maxPixels: 14_000_000, dpr: 0.48 }),
+  low: Object.freeze({ maxEntries: 48, maxPixels: 10_000_000, dpr: 0.42 }),
+  balanced: Object.freeze({ maxEntries: 96, maxPixels: 22_000_000, dpr: 0.48 }),
   high: Object.freeze({ maxEntries: 100, maxPixels: 22_000_000, dpr: 0.55 })
 });
 

@@ -33,12 +33,14 @@ export class DiagnosticTimeline {
   }
 
   pause() {
+    this.endViewportGesture(performance.now());
     this.lastErase = null;
     this.recovery = null;
     this.eraser = null;
     this.activeStroke = null;
     this.eraseRedraw = null;
     this.eraseSource = null;
+    this.viewportGesture = null;
   }
 
   configure(reason, values) {
@@ -198,7 +200,63 @@ export class DiagnosticTimeline {
     if (now >= recovery.until) this.recovery = null;
   }
 
+  noteViewportTransform(at, kind, { x = 0, y = 0, scale = 1 } = {}) {
+    const safeKind = kind || 'transform';
+    const cur = this.viewportGesture;
+    if (!cur || cur.kind !== safeKind || (at - cur.lastAt) > 350) {
+      if (cur) this.endViewportGesture(cur.lastAt);
+      this.viewportGesture = {
+        kind: safeKind,
+        startMs: at,
+        lastAt: at,
+        updates: 1,
+        maxGapMs: 0,
+        gaps50ms: 0,
+        startX: x,
+        startY: y,
+        lastX: x,
+        lastY: y,
+        startScale: scale,
+        endScale: scale
+      };
+      return;
+    }
+    const gap = Math.max(0, at - cur.lastAt);
+    if (gap > cur.maxGapMs) cur.maxGapMs = gap;
+    if (gap >= 50) cur.gaps50ms++;
+    cur.lastAt = at;
+    cur.updates++;
+    cur.lastX = x;
+    cur.lastY = y;
+    cur.endScale = scale;
+  }
+
+  endViewportGesture(at = performance.now()) {
+    const cur = this.viewportGesture;
+    if (!cur) return;
+    this.viewportGesture = null;
+    const endMs = Math.max(cur.lastAt, Number.isFinite(at) ? at : cur.lastAt);
+    const durationMs = Math.max(0, cur.lastAt - cur.startMs);
+    const avgFps = (durationMs >= 50 && cur.updates >= 2)
+      ? round(((cur.updates - 1) * 1000) / durationMs)
+      : null;
+    this.event('viewportGesture', cur.startMs, {
+      kind: cur.kind,
+      endMs: round(endMs),
+      durationMs: round(durationMs),
+      updates: cur.updates,
+      maxGapMs: round(cur.maxGapMs),
+      gaps50ms: cur.gaps50ms,
+      avgFps,
+      startScale: round(cur.startScale),
+      endScale: round(cur.endScale),
+      deltaX: round(cur.lastX - cur.startX),
+      deltaY: round(cur.lastY - cur.startY)
+    });
+  }
+
   snapshot() {
+    this.endViewportGesture(performance.now());
     // Keep references for the last 40 strokes valid even after many UI changes.
     const all = new Map();
     for (const cfg of [...this.strokeSettings.values(), ...this.settings]) {

@@ -571,7 +571,8 @@ describe('tile-cache & tile-renderer', () => {
   });
 
   it('enforces tighter iOS/Android/low-desktop tile budgets, bumps workerEpoch on invalidation, and preserves meta via syncPageTileMetaStrokesRef', () => {
-    assert.deepEqual(getTileCacheBudget('low', false, false), { maxEntries: 130, maxPixels: 14_000_000 });
+    assert.deepEqual(getTileCacheBudget('low', false, false), { maxEntries: 200, maxPixels: 24_000_000 });
+    assert.deepEqual(getTileCacheBudget('balanced', false, false), { maxEntries: 320, maxPixels: 48_000_000 });
     assert.deepEqual(getTileCacheBudget('low', true), { maxEntries: 100, maxPixels: 12_000_000 });
     assert.deepEqual(getTileCacheBudget('balanced', true), { maxEntries: 160, maxPixels: 18_000_000 });
     assert.deepEqual(getTileCacheBudget('high', true), { maxEntries: 200, maxPixels: 22_000_000 });

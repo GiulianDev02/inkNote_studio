@@ -10,6 +10,7 @@ import { computeFitWidthScale, computeFitWidthAlignedX, computePinchTranslation 
 import { viewportCompositor } from '../editor/viewport-compositor.js';
 import { invalidatePageLayoutCache } from '../editor/page-layout-geometry.js';
 import { getStartupDevicePerfTier } from '../platform/profiles/index.js';
+import { activeInkTiming } from '../ink-engine/input-diagnostics.js';
 
 let _viewportChangeHandler = null;
 export function setViewportChangeHandler(fn) { _viewportChangeHandler = fn; }
@@ -241,6 +242,25 @@ export function applyTransform(animate = false, opts = {}) {
   }
   if (animate) {
     viewportCompositor.startTransitionSync(360);
+  }
+  const diag = activeInkTiming()?.timeline;
+  if (diag) {
+    const moveKind = viewport.isPinching
+      ? 'pinch'
+      : viewport.isMomentum
+        ? 'momentum'
+        : viewport.isWheelScrolling
+          ? 'wheel'
+          : viewport.isPanning
+            ? 'pan'
+            : animate
+              ? 'zoom'
+              : 'transform';
+    diag.noteViewportTransform(performance.now(), moveKind, {
+      x: viewport.x,
+      y: viewport.y,
+      scale: viewport.scale
+    });
   }
   if (_viewportChangeHandler) _viewportChangeHandler();
 }

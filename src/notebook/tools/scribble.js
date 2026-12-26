@@ -234,7 +234,7 @@ export function finalizeScribble(pageData) {
           workerEpoch: pageData._tileMeta?.workerEpoch || 1
         });
       }
-      viewportCompositor.scheduleDeferredWorkerRefresh(pageData, 180);
+      viewportCompositor.scheduleDeferredWorkerRefresh(pageData, 900);
     }
   }
   if (diag) {

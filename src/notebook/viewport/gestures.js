@@ -10,6 +10,7 @@ import { getPullIndicatorIconSvg } from '../../shared/ui-components/ui-icons.js'
 import { getScrollSensitivity } from '../../shared/core/app-settings.js';
 import { abortCurrentDrawing } from '../tools/dispatcher.js';
 import { rollbackLastQuickTapDot } from '../tools/ink.js';
+import { activeInkTiming } from '../ink-engine/input-diagnostics.js';
 import {
   addNewPage,
   scheduleResolutionRefresh,
@@ -218,6 +219,7 @@ function _scheduleWheelScrollEnd() {
   _wheelScrollEndTimer = setTimeout(() => {
     _wheelScrollEndTimer = null;
     viewport.isWheelScrolling = false;
+    activeInkTiming()?.timeline?.endViewportGesture(performance.now());
     scheduleResolutionRefresh({ immediate: true });
     updateActivePageFromViewport({ immediate: true });
   }, 140);
@@ -293,6 +295,7 @@ function _cancelMomentum() {
   _momentumVelY = 0;
   _momentumLastTime = 0;
   viewport.isMomentum = false;
+  activeInkTiming()?.timeline?.endViewportGesture(performance.now());
 }
 
 function _pushVelocitySample(x, y) {
@@ -579,6 +582,7 @@ export function setupViewportGestures() {
     _lastWebkitGestureTs = performance.now();
     if (viewport.activePointers.size < 2) {
       viewport.isPinching = false;
+      activeInkTiming()?.timeline?.endViewportGesture(performance.now());
     }
     const metrics = getViewportFitWidthMetrics();
     if (metrics && !state.zoomLocked) {
@@ -1588,6 +1592,7 @@ export function setupViewportGestures() {
             viewport.y = c.y;
             applyTransform(true);
           }
+          activeInkTiming()?.timeline?.endViewportGesture(performance.now());
           scheduleResolutionRefresh({ immediate: true });
           updateActivePageFromViewport({ immediate: true });
         }
@@ -1599,6 +1604,7 @@ export function setupViewportGestures() {
           applyTransform(true);
         }
         if (wasPanning || wasPinching) {
+          activeInkTiming()?.timeline?.endViewportGesture(performance.now());
           scheduleResolutionRefresh({ immediate: true });
           updateActivePageFromViewport({ immediate: true });
         }

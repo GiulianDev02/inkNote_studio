@@ -98,13 +98,13 @@ Durante l’uso attivo le cache non vengono più svuotate dopo pochi secondi di 
 
 | Risorsa | `low` | `balanced` | `high` |
 | --- | --- | --- | --- |
-| **Tile grafiche desktop** (voci / pixel) | 130 / 14 Mpx | 240 / 32 Mpx | 380 / 48 Mpx |
+| **Tile grafiche desktop** (voci / pixel) | 200 / 24 Mpx | 320 / 48 Mpx | 380 / 48 Mpx |
 | **Tile grafiche iOS / Android** | 100 / 12 Mpx | 160–170 / 18 Mpx | 200–220 / 22–24 Mpx |
-| **Anteprime panoramiche desktop** | 32 / 6 Mpx | 72 / 14 Mpx | 100 / 22 Mpx |
+| **Anteprime panoramiche desktop** | 48 / 10 Mpx | 96 / 22 Mpx | 100 / 22 Mpx |
 | **Anteprime panoramiche iOS / Android** | 24–28 / 4–4,5 Mpx | 36 / 7 Mpx | 48 / 10 Mpx |
 | **Raggio pagine calde (cache / compattazione)** | ±2 / ±5 | ±4 / ±8 | ±6 / ±12 |
 | **Cronologia Undo in memoria** (desktop / mobile) | 10 / 8 pagine | 20 / 12 pagine | 32 / 16 pagine |
-| **Pagine tratti in cache nel worker** | 2 | 3 (2 su mobile) | 3 (2 su mobile) |
+| **Pagine tratti in cache nel worker** (desktop / mobile) | 4 / 2 | 6 / 2 | 6 / 2 |
 | **Grana e timbri matita** | 24 tile / 16 timbri | 24 tile / 16 timbri | 24 tile / 16 timbri |
 
 ### Salvataggio e compatibilità

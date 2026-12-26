@@ -140,7 +140,7 @@ function _scheduleEraserTileRebuild(pageData) {
     });
   }
   invalidatePageOverview(pageData);
-  viewportCompositor.scheduleDeferredWorkerRefresh(pageData, 180);
+  viewportCompositor.scheduleDeferredWorkerRefresh(pageData, 900);
 }
 
 function _cancelLassoLongPress() {

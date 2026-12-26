@@ -709,6 +709,8 @@ class ViewportCompositor {
     if (pageData) {
       this._pendingDeferredWorkerPages.add(pageData);
     }
+    const safeDelay = Math.max(16, delayMs);
+    this._deferredWorkerDelayMs = safeDelay;
     if (this._workerDebounceTimer !== null) {
       clearTimeout(this._workerDebounceTimer);
       this._workerDebounceTimer = null;
@@ -717,7 +719,7 @@ class ViewportCompositor {
       this._workerDebounceTimer = null;
       if (state.isDrawing || state.currentStroke) {
         if (this._pendingDeferredWorkerPages.size > 0) {
-          this.scheduleDeferredWorkerRefresh(null, 280);
+          this.scheduleDeferredWorkerRefresh(null, Math.max(450, this._deferredWorkerDelayMs || 450));
         }
         return;
       }
@@ -725,7 +727,7 @@ class ViewportCompositor {
       const start = diag ? performance.now() : 0;
       this._flushDeferredWorkerRefresh();
       diag?.work('scheduleTiles', start);
-    }, Math.max(16, delayMs));
+    }, safeDelay);
   }
 
   /**

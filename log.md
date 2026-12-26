@@ -1,5 +1,11 @@
 # InkNote Studio — Changelog
 
+## v0.8.81 — 2026-12-26
+
+- Ridotti gli scatti durante cancellazioni e ripresa della scrittura ravvicinata: l’aggiornamento in background del foglio attende ora una breve pausa più naturale prima di partire.
+- Ampliata la memoria dedicata alla cache visiva su PC e tablet Windows (incluso Surface Go 1), mantenendo invariati i limiti più contenuti sui dispositivi mobili.
+- La diagnostica registra ora anche scorrimento, spostamento e zoom della pagina, insieme al dettaglio dei tempi di aggiornamento dei riquadri in background.
+
 ## v0.8.80 — 2026-12-26
 
 - La gomma risulta più immediata anche dopo una pausa: l’app non svuota più le cache di disegno e la trama della matita dopo pochi secondi di inattività, ma usa i limiti di memoria del dispositivo e libera le risorse al cambio quaderno o in background.
