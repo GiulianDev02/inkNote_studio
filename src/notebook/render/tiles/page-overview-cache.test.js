@@ -56,7 +56,8 @@ describe('page-overview-cache', () => {
   });
 
   it('exposes tier, iOS, and Android budgets with compact 1-bitmap-per-page target DPRs', () => {
-    assert.deepEqual(getPageOverviewBudget('low', false), { maxEntries: 32, maxPixels: 6_000_000, dpr: 0.42 });
+    assert.deepEqual(getPageOverviewBudget('low', false), { maxEntries: 48, maxPixels: 10_000_000, dpr: 0.42 });
+    assert.deepEqual(getPageOverviewBudget('balanced', false), { maxEntries: 96, maxPixels: 22_000_000, dpr: 0.48 });
     assert.deepEqual(getPageOverviewBudget('low', true), { maxEntries: 24, maxPixels: 4_000_000, dpr: 0.36 });
     assert.deepEqual(getPageOverviewBudget('high', true), { maxEntries: 48, maxPixels: 10_000_000, dpr: 0.48 });
     assert.deepEqual(getPageOverviewBudget('high', false, true), { maxEntries: 48, maxPixels: 10_000_000, dpr: 0.52 });
