@@ -1,8 +1,30 @@
+import { cpSync } from 'node:fs'
+import { resolve } from 'node:path'
 import { defineConfig } from 'vite'
 import tailwindcss from '@tailwindcss/vite'
 import { viteSingleFile } from 'vite-plugin-singlefile'
 import { singleFileOffline } from 'vite-plugin-singlefile-offline'
 import { VitePWA } from 'vite-plugin-pwa'
+
+// Git ignores local recordings, but Vite would still copy them from public/.
+function publicAssetsPlugin() {
+  let publicDir
+  return {
+    name: 'inknote-public-assets',
+    apply: 'build',
+    configResolved(config) {
+      publicDir = config.publicDir
+    },
+    writeBundle({ dir }) {
+      if (!publicDir || !dir) return
+      const excluded = resolve(publicDir, 'assets/aistudio')
+      cpSync(publicDir, dir, {
+        recursive: true,
+        filter: source => resolve(source) !== excluded,
+      })
+    },
+  }
+}
 
 function singleFilePwaStubPlugin() {
   const virtualId = 'virtual:pwa-register'
@@ -23,7 +45,7 @@ function singleFilePwaStubPlugin() {
 export default defineConfig(({ mode }) => {
   const isSingleFile = mode === 'singlefile' || mode === 'singlefileoffline'
   const isTauriBuild = Boolean(process.env.TAURI_ENV_PLATFORM || process.env.TAURI_BUILD === '1')
-  let plugins = [tailwindcss()]
+  let plugins = [tailwindcss(), publicAssetsPlugin()]
 
   if (mode === 'singlefile') {
     plugins = plugins.concat(singleFilePwaStubPlugin(), viteSingleFile())
@@ -86,6 +108,7 @@ export default defineConfig(({ mode }) => {
   return {
     base: isSingleFile ? './' : '/',
     plugins,
+    build: { copyPublicDir: false },
     server: {
       host: '0.0.0.0',
       port: 3000,

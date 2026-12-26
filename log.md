@@ -5,6 +5,7 @@
 - Ottimizzato il disegno della matita per ridurre drasticamente gli scatti sui quaderni pieni e sui dispositivi più leggeri (come Surface Go 1), mantenendo la rotazione reale quando inclini la penna per ombreggiare.
 - Confermata attiva di default su PC e tablet Windows la modalità di disegno live a bassa latenza.
 - Aggiornata la documentazione degli strumenti di scrittura per indicare chiaramente l’effetto di pressione, inclinazione, velocità, rotazione e durezza della mina.
+- Escluse le registrazioni diagnostiche locali dai file distribuiti con l’app.
 
 ## v0.8.85 — 2026-12-26
 
