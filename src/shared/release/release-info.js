@@ -3,11 +3,12 @@
 
 export const RELEASE_INFO = Object.freeze({
   "version": "0.8.86",
-  "builtAt": "2026-12-26T20:46:36.145Z",
+  "builtAt": "2026-12-26T20:57:36.951Z",
   "date": "2026-12-26",
   "currentNotes": [
     "Ottimizzato il disegno della matita per ridurre drasticamente gli scatti sui quaderni pieni e sui dispositivi più leggeri (come Surface Go 1), mantenendo la rotazione reale quando inclini la penna per ombreggiare.",
-    "Confermata attiva di default su PC e tablet Windows la modalità di disegno live a bassa latenza."
+    "Confermata attiva di default su PC e tablet Windows la modalità di disegno live a bassa latenza.",
+    "Aggiornata la documentazione degli strumenti di scrittura per indicare chiaramente l’effetto di pressione, inclinazione, velocità, rotazione e durezza della mina."
   ],
   "notesSourceVersion": "0.8.86",
   "hasExactChangelog": true,
@@ -17,7 +18,8 @@ export const RELEASE_INFO = Object.freeze({
       "date": "2026-12-26",
       "items": [
         "Ottimizzato il disegno della matita per ridurre drasticamente gli scatti sui quaderni pieni e sui dispositivi più leggeri (come Surface Go 1), mantenendo la rotazione reale quando inclini la penna per ombreggiare.",
-        "Confermata attiva di default su PC e tablet Windows la modalità di disegno live a bassa latenza."
+        "Confermata attiva di default su PC e tablet Windows la modalità di disegno live a bassa latenza.",
+        "Aggiornata la documentazione degli strumenti di scrittura per indicare chiaramente l’effetto di pressione, inclinazione, velocità, rotazione e durezza della mina."
       ]
     },
     {
