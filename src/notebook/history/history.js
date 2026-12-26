@@ -249,6 +249,7 @@ function _packStrokeCached(s) {
     cached.opacity === s.opacity &&
     cached.style === s.style &&
     cached.grainSeed === s.grainSeed &&
+    cached.pencilHardness === s.pencilHardness &&
     cached.postBaked === Boolean(s.postBaked) &&
     cached.isShape === Boolean(s.isShape) &&
     cached.cumulativeOverlap === Boolean(s.cumulativeOverlap) &&
@@ -281,6 +282,7 @@ function _packStrokeCached(s) {
     opacity: s.opacity,
     style: s.style,
     grainSeed: s.grainSeed,
+    pencilHardness: s.pencilHardness,
     postBaked: Boolean(s.postBaked),
     isShape: Boolean(s.isShape),
     cumulativeOverlap: Boolean(s.cumulativeOverlap),

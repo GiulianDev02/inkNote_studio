@@ -1,4 +1,4 @@
-# Algoritmo e Pipeline di Scrittura — InkNote Studio (`v0.8.81`)
+# Algoritmo e Pipeline di Scrittura — InkNote Studio (`v0.8.83`)
 
 > **Guida tecnica leggibile** alla pipeline di scrittura, cancellazione, rendering e memoria di InkNote Studio.
 > La panoramica in alto usa schemi **Mermaid**; clicca sulle sezioni richiudibili per approfondire file, parametri e dettagli interni.
@@ -57,7 +57,7 @@ sequenceDiagram
 - **Stabilizzatore (`live-filter.js`, `live-stabilizer.js`)**: a intensità `0` e senza cordino mantiene le coordinate originali e calcola solo il tempo/velocità (`EMA` temporale con costante `38.7 ms`, invariante agli Hz dello schermo).
 - **Curve e interpolazione (`stroke-geometry.js`)**: supporta `catmull-rom` (default), `quadratic`, `cardinal` e `bspline` (B-spline cubica uniforme C² con estremi riflessi).
 - **Riempimento inchiostro (`ink-ribbon.js`, `ink-ribbon-hybrid.js`)**: `inkFillMode` seleziona `'continuous'` (*Nastro continuo*), `'quadCircle'` (*Trapezi e cerchi*, default) o `'hybrid'` (*Cerchi selettivi a blocchi* con dischi solo su estremi, salti di raggio `>= 18%`, curve strette o giunture tra blocchi da `36` nodi).
-- **Matita (`pencil-grain.js`)**: usa una mappa carta isotropica statica `_paperHeightField` (~144 KB, tenuta sempre in RAM) e un atlante `2×2` di timbri grafite con cache LRU (`24` tile / `16` timbri). I checkpoint `{ rem, dabCount }` mantengono continua la grana durante i ridisegni locali.
+- **Matita (`pencil-grain.js`)**: usa una mappa carta isotropica statica `_paperHeightField` (~144 KB, tenuta sempre in RAM) e un atlante `2×2` di timbri grafite con cache LRU (`24` tile / `16` timbri). Dalla **v0.8.82** `prewarmPencilGrainCache` prepara tutte e `4` le fasce di pressione e `_renderStampSpine` applica la rotazione/traslazione tramite matrice affine diretta (`ctx.setTransform`), eliminando `save()`/`restore()` per singolo timbro a parità assoluta di pixel. Dalla **v0.8.83** applica una curva di opacità leggermente più reattiva (`0.66 + 0.34 * p^0.72`, estremi `0.66` e `1.0` invariati) senza modificare `GRAPHITE_TIER_CURVES` e supporta la gradazione mina `pencilHardness` (`3H`, `2H`, `H`, `HB`, `B`, `2B`, `4B`, default `HB`) riutilizzando i 4 tier esistenti (zero RAM extra). I checkpoint `{ rem, dabCount }` mantengono continua la grana durante i ridisegni locali.
 - **Canvas live (`canvas-overlay.js`)**: `useDesynchronizedLiveCanvas` (default `true` su desktop non-Safari) abilita `{ desynchronized: true }`; al cambio da Impostazioni, `#viewportLiveCanvas` viene ricreato.
 - **Hold-to-Snap (`tool-shared.js`, `ink.js`)**: `noteRawPointerMoveForHold` aggiorna `_lastMoveTime` anche sugli eventi `pointermove` grezzi, impedendo attivazioni accidentali durante brevi ritardi di `rAF`.
 
@@ -105,7 +105,8 @@ flowchart LR
 - **Cursore immediato (`eraser.js`, `style.css`)**: `updateEraserCursor` applica subito posizione, diametro e classe `.visible` su `down`/`enter` o se il cursore era nascosto (annullando eventuali `rAF` pendenti). I successivi `move` restano coalescati per frame. Rimossa la transizione `opacity` su `.eraser-cursor`.
 - **Ridisegno locale (`erase-edit.js`, `edit-geometry.js`)**: durante la gomma si ridisegna solo l’area sporca riutilizzando i contorni `Path2D` (Penna/Stilografica) e i canali Float32 del percorso (Matita), fino a `192` voci / `1,5 MiB` (max `96 KiB` per voce).
 - **Overview differita (`eraser.js`, `dispatcher.js`)**: `applyEraseEdit` accetta `{ invalidateOverview = true }`. Nei batch live la gomma passa `false`; `invalidatePageOverview` viene eseguita una sola volta a fine gesto in `_scheduleEraserTileRebuild`.
-- **Attesa refresh worker (`dispatcher.js`, `scribble.js`, `viewport-compositor.js`)**: nella **v0.8.81** il ritardo post-gomma e post-scarabocchio passa da `180 ms` a **`900 ms`** (con ri-pianificazione minima `max(450, delayMs)` se il disegno è ancora attivo), evitando che la ricostruzione di riquadri molto densi si sovrapponga a colpi ravvicinati.
+- **Attesa refresh worker (`dispatcher.js`, `scribble.js`, `ink.js`, `shapes.js`, `viewport-compositor.js`)**: il ritardo post-gomma/scarabocchio resta **`900 ms`**; dalla **v0.8.82** anche i tratti normali e le forme usano **`750 ms`** (prima `220 ms`) e rinviano il refresh durante pan/movimento attivo del viewport.
+- **Conservazione tile completate & isolamento batch densi (`render-worker-client.js`)**: dalla **v0.8.82**, se la penna torna sul foglio mentre il worker completa un batch `tiles`, le bitmap ancora coerenti con `pageRev`/`tileRev` vengono comunque installate in cache (`outcome: 'pausedKept'`, senza ridisegno immediato durante il tratto) anziché essere scartate. Inoltre le tile dense (es. `> 48` tratti o matita pesante) non vengono accorpate con tile leggere nello stesso batch.
 - **Overview a bassa priorità (`render-worker-queue.js`, `render-worker-client.js`)**: i job `overview` con priorità `low` usano `notBeforeTs` e attendono `OVERVIEW_IDLE_DELAY_MS = 1500 ms` di quiete. Se un’overview già rasterizzata finisce mentre la penna torna sul foglio ma `pageRev`/`overviewVersion` non sono cambiate, viene installata in cache evitando loop di rebuild.
 - **GC pigro epoch (`tile-cache.js`)**: `WORKER_DIRTY_OPS_GC_THRESHOLD = 256`; durante la gomma `preserveWorkerEpoch: true` evita reset continui della cache tratti del worker, scaricando il GC a fine gesto (`flushDeferredWorkerEpochGC`).
 
@@ -187,6 +188,25 @@ La registrazione (`input-diagnostics.js`, `diagnostic-timeline.js`) è opzionale
 ## Modifiche recenti alla pipeline
 
 <details open>
+<summary><strong>v0.8.83 — Curva opacità matita e gradazione durezza mina</strong></summary>
+
+- **Opacità matita più reattiva (`pencil-grain.js`)**: in `_stampGraphiteDab` la curva `pFactor` passa da `0.66 + 0.34 * p` a `0.66 + 0.34 * p^0.72`, lasciando invariati gli estremi (`0.66` / `1.0`), `GRAPHITE_TIER_CURVES` (soglie dente carta) e lo spessore.
+- **Durezza mina (`3H` · `2H` · `H` · `HB` · `B` · `2B` · `4B`)**: profili `PENCIL_HARDNESS_PROFILES` con `{ pressureBias, alphaScale, toothScale }` applicati ai 4 tier pre-scaldati esistenti (nessun atlante o memoria aggiuntiva).
+- **Persistenza retrocompatibile**: il parametro opzionale `pencilHardness` viene salvato solo se diverso da `'HB'` su nuovi tratti, split gomma, undo/redo, batch Render Worker e serializzazione locale/cloud.
+
+</details>
+
+<details>
+<summary><strong>v0.8.82 — Conservazione tile worker, isolamento batch densi e matita lossless</strong></summary>
+
+- Conservazione delle tile completate dal Render Worker anche se la penna torna sul foglio durante l’elaborazione (`pausedKept`, validando `pageRev`/`tileRev`), evitando loop di ricostruzione.
+- Isolamento delle tile dense (`> 48` tratti, `> 2200` punti o matita `> 1200` punti) in batch da `1` tile.
+- Attesa del refresh differito per tratti normali e forme portata da `220 ms` a **`750 ms`** e sospesa durante lo spostamento attivo del viewport.
+- Matita identica al pixel: `prewarmPencilGrainCache` prepara tutte e `4` le fasce di pressione (`0..3`) e `_renderStampSpine` sostituisce `ctx.save()`/`restore()` per singolo dab con `ctx.setTransform` diretto.
+
+</details>
+
+<details>
 <summary><strong>v0.8.81 — Ritardo refresh worker, budget desktop e diagnostica completa</strong></summary>
 
 - Ritardato il refresh `tiles` post-gomma/scarabocchio da `180 ms` a `900 ms` (`dispatcher.js`, `scribble.js`, `viewport-compositor.js`) per evitare contesa tra colpi rapidi.

@@ -7,6 +7,7 @@
 
 import { peekPackedStrokes } from '../shared/persistence/lazy-strokes.js';
 import { packStroke, unpackStroke } from '../shared/persistence/serialization.js';
+import { DEFAULT_PENCIL_HARDNESS, normalizePencilHardness } from '../shared/core/stylus-data.js';
 import {
   PORTRAIT_PAGE_WIDTH,
   PORTRAIT_PAGE_HEIGHT,
@@ -72,6 +73,9 @@ export function prepareThumbnailPagePayload(pageData) {
       opacity: stroke.opacity,
       style: stroke.style || 'solid',
       ...(stroke.cumulativeOverlap ? { cumulativeOverlap: true } : {}),
+      ...(stroke.tool === 'pencil' && stroke.pencilHardness && normalizePencilHardness(stroke.pencilHardness) !== DEFAULT_PENCIL_HARDNESS
+        ? { pencilHardness: normalizePencilHardness(stroke.pencilHardness) }
+        : {}),
       points: pts
     });
   }

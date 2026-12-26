@@ -172,6 +172,7 @@ function _prepareWorkerStrokeDelta(page, batchStrokes) {
       rec.captureScale === s.captureScale &&
       rec.widthScale === s.widthScale &&
       rec.grainSeed === s.grainSeed &&
+      rec.pencilHardness === s.pencilHardness &&
       rec.postBaked === Boolean(s.postBaked) &&
       rec.cumulativeOverlap === Boolean(s.cumulativeOverlap) &&
       rec.isShape === Boolean(s.isShape) &&
@@ -209,6 +210,7 @@ function _prepareWorkerStrokeDelta(page, batchStrokes) {
           captureScale: s?.captureScale,
           widthScale: s?.widthScale,
           grainSeed: s?.grainSeed,
+          pencilHardness: s?.pencilHardness,
           postBaked: Boolean(s?.postBaked),
           cumulativeOverlap: Boolean(s?.cumulativeOverlap),
           isShape: Boolean(s?.isShape),
@@ -686,6 +688,16 @@ async function _processTileJobBatch(job) {
     }
     if (touchesPendingSmooth) continue;
 
+    const tileIsHeavy = (
+      collected.inkStrokes.length > 48 ||
+      tilePointsCount > 2200 ||
+      (hasPencilStroke && tilePointsCount > 1200)
+    );
+    if (tasks.length > 0 && tileIsHeavy) {
+      job.cursor--;
+      break;
+    }
+
     const hlIndices = [];
     for (let i = 0; i < collected.hlIndices.length; i++) {
       const idx = registerStroke(collected.hlIndices[i]);
@@ -715,9 +727,9 @@ async function _processTileJobBatch(job) {
       inkIndices
     });
 
-    // Su tile molto dense (o matita pesante) riduce il micro-batch per preemption rapida
+    // Su tile molto dense (o matita pesante) riduce il micro-batch a 1 tile per preemption rapida
     // evitando però di strozzare a 1 tile/IPC i tratti a matita leggeri su tier balanced/high.
-    if (batchStrokes.length > 64 || batchPointsCount > 5200 || (batchHasPencil && batchPointsCount > 3400)) {
+    if (tileIsHeavy || batchStrokes.length > 64 || batchPointsCount > 5200 || (batchHasPencil && batchPointsCount > 3400)) {
       batchLimit = 1;
     } else if (batchHasPencil && batchLimit > 3) {
       batchLimit = 3;
@@ -739,6 +751,7 @@ async function _processTileJobBatch(job) {
   let results = null;
   let lastNewStrokes = 0;
   let outcome = 'applied';
+  let pausedDuringWork = false;
   let workerDiag = null;
   let prepMs = 0;
   let roundTripMs = 0;
@@ -798,12 +811,9 @@ async function _processTileJobBatch(job) {
       return { cancelled: true, applied: 0 };
     }
 
-    if (_pausedForDrawing || expectedGen !== _prewarmGen) {
-      job.cursor = batchStartCursor;
-      _releaseResultBitmaps(results);
-      if (diagStart) _recordWorkerJobDiag(diagStart, { kind: 'tiles', priority: job.priority, outcome: 'paused', strokes: batchStrokes.length, newStrokes: lastNewStrokes, tiles: tasks.length, tilePoints: batchPointsCount, applied: 0, pageRev: meta?.pageRev || 0, workerEpoch: meta?.workerEpoch || 1, workerDirtyOps: meta?.workerDirtyOps || 0, prepMs: Math.round(prepMs * 1000) / 1000, roundTripMs: Math.round(roundTripMs * 1000) / 1000, ipcOverheadMs: workerDiag ? Math.round(Math.max(0, roundTripMs - (workerDiag.workerTotalMs || 0)) * 1000) / 1000 : null, ...(workerDiag || {}) });
-      return { paused: true, applied: 0 };
-    }
+    // Non scartare tile già rasterizzate dal worker se la revisione è ancora valida:
+    // installCachedTile controlla pageRev/tileRev ed evita loop di ricostruzioni ripetute.
+    pausedDuringWork = Boolean(_pausedForDrawing || expectedGen !== _prewarmGen);
     break;
   }
 
@@ -833,7 +843,8 @@ async function _processTileJobBatch(job) {
   }
   const installMs = collectDiag ? Math.round((performance.now() - tInstall) * 1000) / 1000 : 0;
   job._applied = (job._applied || 0) + applied;
-  if (applied === 0) outcome = 'stale';
+  if (applied === 0) outcome = pausedDuringWork ? 'paused' : 'stale';
+  else if (pausedDuringWork) outcome = 'pausedKept';
   if (diagStart) {
     _recordWorkerJobDiag(diagStart, {
       kind: 'tiles',
@@ -854,13 +865,18 @@ async function _processTileJobBatch(job) {
       ...(workerDiag || {})
     });
   }
-  if (installedEntries.length > 0 && job.onTileBatch && !job.pruned && job.cancelGen === _cancelGen) {
+  const skipPaintNow = Boolean(pausedDuringWork && (_pausedForDrawing || state.isDrawing));
+  if (installedEntries.length > 0 && job.onTileBatch && !skipPaintNow && !job.pruned && job.cancelGen === _cancelGen) {
     job.onTileBatch(page, installedEntries);
+  }
+  if (pausedDuringWork && !job.superseded && job.cursor < tiles.length) {
+    return { paused: true, applied, pausedDuringWork: true };
   }
   return {
     cancelled: Boolean(job.superseded),
     done: !job.superseded && job.cursor >= tiles.length,
-    applied
+    applied,
+    pausedDuringWork
   };
 }
 

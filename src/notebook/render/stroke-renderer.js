@@ -463,7 +463,7 @@ export function renderStrokeDot(ctx, dpr, stroke, inkDark, {
     const inkParams = stroke.inkParams || LEGACY_PRESSURE_PARAMS;
     const cs = _resolveCaptureScale(stroke);
     const w = computeStrokeWidth('pencil', stroke.size, pt.pressure, getTiltNorm(pt), getSpeedNorm(pt, cs), 1.0, baseSize, inkParams);
-    _renderPencilDot(ctx, pt, w, getEffectiveColor(stroke.color, inkDark), opacity, _strokeSeed(stroke), widthScale);
+    _renderPencilDot(ctx, pt, w, getEffectiveColor(stroke.color, inkDark), opacity, _strokeSeed(stroke), widthScale, stroke.pencilHardness);
   } else {
     setupStrokeStyle(ctx, stroke, inkDark);
     ctx.globalAlpha = opacity;
@@ -1074,7 +1074,7 @@ export function renderFullStroke(ctx, stroke, forceTargetDark, overrideColor = n
     const minDotWidth = Math.max(minRenderWidth, 0.72 * minFloorScale);
     const w = Math.max(minDotWidth, computeStrokePointWidth(stroke, pt));
     if (stroke.tool === 'pencil' && !overrideColor) {
-      _renderPencilDot(ctx, pt, w, getEffectiveColor(stroke.color, forceTargetDark), opacity, _strokeSeed(stroke), widthScale);
+      _renderPencilDot(ctx, pt, w, getEffectiveColor(stroke.color, forceTargetDark), opacity, _strokeSeed(stroke), widthScale, stroke.pencilHardness);
       return;
     }
     ctx.save();

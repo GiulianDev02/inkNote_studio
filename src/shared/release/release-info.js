@@ -2,17 +2,26 @@
 // NON modificare manualmente: viene rigenerato ad ogni `npm run build`.
 
 export const RELEASE_INFO = Object.freeze({
-  "version": "0.8.81",
-  "builtAt": "2026-12-26T17:13:34.370Z",
+  "version": "0.8.82",
+  "builtAt": "2026-12-26T17:56:56.632Z",
   "date": "2026-12-26",
   "currentNotes": [
-    "Ridotti gli scatti durante cancellazioni e ripresa della scrittura ravvicinata: l’aggiornamento in background del foglio attende ora una breve pausa più naturale prima di partire.",
-    "Ampliata la memoria dedicata alla cache visiva su PC e tablet Windows (incluso Surface Go 1), mantenendo invariati i limiti più contenuti sui dispositivi mobili.",
-    "La diagnostica registra ora anche scorrimento, spostamento e zoom della pagina, insieme al dettaglio dei tempi di aggiornamento dei riquadri in background."
+    "Ridotti drasticamente gli scatti durante scrittura e spostamento della pagina: i riquadri già completati in background vengono ora conservati anche se riprendi a scrivere prima che il lavoro termini, evitando ricalcoli ripetuti.",
+    "I riquadri più densi vengono elaborati uno alla volta e l’aggiornamento in background dopo i tratti normali attende una pausa più ampia (anche durante lo spostamento del foglio).",
+    "Migliorata l’efficienza della matita mantenendo identica la resa visiva e preparando subito tutte le fasce di grana per evitare il rallentamento iniziale."
   ],
-  "notesSourceVersion": "0.8.81",
+  "notesSourceVersion": "0.8.82",
   "hasExactChangelog": true,
   "releases": [
+    {
+      "version": "0.8.82",
+      "date": "2026-12-26",
+      "items": [
+        "Ridotti drasticamente gli scatti durante scrittura e spostamento della pagina: i riquadri già completati in background vengono ora conservati anche se riprendi a scrivere prima che il lavoro termini, evitando ricalcoli ripetuti.",
+        "I riquadri più densi vengono elaborati uno alla volta e l’aggiornamento in background dopo i tratti normali attende una pausa più ampia (anche durante lo spostamento del foglio).",
+        "Migliorata l’efficienza della matita mantenendo identica la resa visiva e preparando subito tutte le fasce di grana per evitare il rallentamento iniziale."
+      ]
+    },
     {
       "version": "0.8.81",
       "date": "2026-12-26",

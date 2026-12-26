@@ -16,7 +16,7 @@ import { bindSingleLineEnterSubmit } from '../../shared/ui-components/enter-subm
 import { signInWithGoogle } from '../../shared/auth/firebase.js';
 import {
   setMainMenu, setTool, selectColor, updateStrokeWidth, updateOpacity,
-  updateCumulativeOverlap,
+  updateCumulativeOverlap, updatePencilHardness,
   updateStabilization, updateStabilizerAlgorithm, updateLazyString, updatePressureSmoothing,
   updateSmoothing, updateSmoothingAlgorithm,
   updateEraserMode, toggleCompactMode, initCompactFullscreenSync,
@@ -132,6 +132,9 @@ export function bindEditorUI() {
 
   document.getElementById('cumulativeOverlapToggle')
     ?.addEventListener('change', (e) => updateCumulativeOverlap(e.target.checked));
+
+  document.getElementById('pencilHardnessSlider')
+    ?.addEventListener('input', (e) => updatePencilHardness(e.target.value));
 
   document.getElementById('stabilizationSlider')
     ?.addEventListener('input', (e) => updateStabilization(e.target.value));

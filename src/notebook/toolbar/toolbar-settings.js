@@ -21,6 +21,10 @@ import {
   normalizeStabilizerAlgorithm
 } from '../tools/filters/live-stabilizer.js';
 import { getDeviceProfile } from '../platform/profiles/index.js';
+import {
+  DEFAULT_PENCIL_HARDNESS,
+  normalizePencilHardness
+} from '../../shared/core/stylus-data.js';
 
 export function getDefaultPressureSmoothingForPlatform(platformFamily = null) {
   const family = platformFamily || state.platform?.family || 'desktop';
@@ -40,7 +44,7 @@ export const DEFAULT_TOOLBAR_SETTINGS = {
   activeTool: 'marker',
   tools: {
     pen:         { color: '#000000', width: 3, opacity: 1.0, style: 'solid', stabilization: 30, stabilizerAlgorithm: DEFAULT_STABILIZER_ALGORITHM, lazyString: false, pressureSmoothing: 0, smoothing: 35, smoothingAlgorithm: DEFAULT_SMOOTHING_ALGORITHM },
-    pencil:      { color: '#000000', width: 3, opacity: 1.0, style: 'solid', stabilization: 30, stabilizerAlgorithm: DEFAULT_STABILIZER_ALGORITHM, lazyString: false, pressureSmoothing: 0, smoothing: 35, smoothingAlgorithm: DEFAULT_SMOOTHING_ALGORITHM },
+    pencil:      { color: '#000000', width: 3, opacity: 1.0, style: 'solid', hardness: DEFAULT_PENCIL_HARDNESS, stabilization: 30, stabilizerAlgorithm: DEFAULT_STABILIZER_ALGORITHM, lazyString: false, pressureSmoothing: 0, smoothing: 35, smoothingAlgorithm: DEFAULT_SMOOTHING_ALGORITHM },
     marker:      { color: '#000000', width: 3, opacity: 1.0, style: 'solid', stabilization: 30, stabilizerAlgorithm: DEFAULT_STABILIZER_ALGORITHM, lazyString: false, pressureSmoothing: 0, smoothing: 35, smoothingAlgorithm: DEFAULT_SMOOTHING_ALGORITHM },
     highlighter: { color: HIGHLIGHTER_DEFAULT_COLOR, width: 3, opacity: 0.35, style: 'solid', cumulativeOverlap: false, stabilization: 30, stabilizerAlgorithm: DEFAULT_STABILIZER_ALGORITHM, lazyString: false, pressureSmoothing: 0, smoothing: 0, smoothingAlgorithm: DEFAULT_SMOOTHING_ALGORITHM }
   },
@@ -210,8 +214,12 @@ function _syncRuntime() {
     state.cumulativeOverlap = _activeTool === 'highlighter'
       ? Boolean(conf.cumulativeOverlap)
       : false;
+    state.pencilHardness = _activeTool === 'pencil'
+      ? normalizePencilHardness(conf.hardness)
+      : DEFAULT_PENCIL_HARDNESS;
   } else {
     state.cumulativeOverlap = false;
+    state.pencilHardness = DEFAULT_PENCIL_HARDNESS;
   }
 }
 
@@ -267,6 +275,7 @@ function _normalize(raw) {
         ? Math.max(0.1, Math.min(1.0, t.opacity))
         : _defaultOpacityFor(name),
       style: _normalizeStyle(t.style),
+      ...(name === 'pencil' ? { hardness: normalizePencilHardness(rawTool?.hardness ?? t.hardness) } : {}),
       stabilization: _clampSmoothing(rawTool?.stabilization, toolStabFallback),
       stabilizerAlgorithm: rawTool?.stabilizerAlgorithm !== undefined
         ? normalizeStabilizerAlgorithm(rawTool.stabilizerAlgorithm)

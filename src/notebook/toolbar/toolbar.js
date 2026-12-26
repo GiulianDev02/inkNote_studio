@@ -37,6 +37,11 @@ import {
 import { normalizeSmoothingAlgorithm } from '../tools/filters/post-smoothing.js';
 import { normalizeStabilizerAlgorithm } from '../tools/filters/live-stabilizer.js';
 import {
+  PENCIL_HARDNESS_GRADES,
+  DEFAULT_PENCIL_HARDNESS,
+  normalizePencilHardness
+} from '../../shared/core/stylus-data.js';
+import {
   RECENT_COLORS_MAX,
   normalizeHexColor,
   pushRecentColor,
@@ -1423,6 +1428,7 @@ export function setTool(toolName, opts = {}) {
   applyEraserLevelToUI();
   applyStrokeStyleToUI();
   applyCumulativeOverlapToUI();
+  applyPencilHardnessToUI();
   applyTextControlsToUI();
   applyLassoControlsToUI();
   _syncPageCursorsForActiveTool();
@@ -1518,6 +1524,7 @@ function _syncToolConfigPopoverControls(toolName) {
 
   applyStrokeStyleToUI(toolName);
   applyCumulativeOverlapToUI(toolName);
+  applyPencilHardnessToUI(toolName);
 }
 
 export function applyActiveToolToUI() {
@@ -1646,6 +1653,51 @@ export function applyCumulativeOverlapToUI(targetTool = null) {
   const conf = settings.tools?.[toolName] || getActiveToolConfig();
   const toggle = document.getElementById('cumulativeOverlapToggle');
   if (toggle) toggle.checked = Boolean(conf.cumulativeOverlap);
+}
+
+const HARDNESS_CAPABLE_TOOLS = ['pencil'];
+
+export function updatePencilHardness(val) {
+  const current = getToolbarSettings();
+  const toolName = _getToolForConfigUpdate();
+  if (!HARDNESS_CAPABLE_TOOLS.includes(toolName)) return;
+  const tool = current.tools?.[toolName];
+  if (!tool) return;
+  let nextGrade = DEFAULT_PENCIL_HARDNESS;
+  if (typeof val === 'string' && PENCIL_HARDNESS_GRADES.includes(val.trim().toUpperCase())) {
+    nextGrade = val.trim().toUpperCase();
+  } else {
+    const idx = Math.max(0, Math.min(PENCIL_HARDNESS_GRADES.length - 1, Math.round(Number(val))));
+    nextGrade = Number.isFinite(idx) ? (PENCIL_HARDNESS_GRADES[idx] || DEFAULT_PENCIL_HARDNESS) : DEFAULT_PENCIL_HARDNESS;
+  }
+  updateToolbarSettings({
+    tools: { ...current.tools, [toolName]: { ...tool, hardness: nextGrade } }
+  });
+  _activateToolFromConfigPopover();
+  applyPencilHardnessToUI(toolName);
+}
+
+export function applyPencilHardnessToUI(targetTool = null) {
+  const toolName = targetTool || (
+    _toolConfigOpenFor && WRITING_TOOLS.includes(_toolConfigOpenFor)
+      ? _toolConfigOpenFor
+      : state.activeTool
+  );
+  const row = document.getElementById('pencilHardnessRow');
+  const isCapable = HARDNESS_CAPABLE_TOOLS.includes(toolName);
+  if (row) {
+    row.classList.toggle('hidden', !isCapable);
+    row.style.display = isCapable ? '' : 'none';
+  }
+  if (!isCapable) return;
+  const settings = getToolbarSettings();
+  const conf = settings.tools?.[toolName] || getActiveToolConfig();
+  const grade = normalizePencilHardness(conf.hardness);
+  const idx = Math.max(0, PENCIL_HARDNESS_GRADES.indexOf(grade));
+  const slider = document.getElementById('pencilHardnessSlider');
+  const label = document.getElementById('pencilHardnessValue');
+  if (slider) slider.value = String(idx);
+  if (label) label.innerText = grade;
 }
 
 // ============================================================

@@ -1,4 +1,8 @@
-import { interpolatedTwist } from '../../shared/core/stylus-data.js';
+import {
+  interpolatedTwist,
+  DEFAULT_PENCIL_HARDNESS,
+  normalizePencilHardness
+} from '../../shared/core/stylus-data.js';
 /**
  * @module features/tools/eraser
  *
@@ -389,6 +393,9 @@ function cloneStrokeSegment(stroke, points) {
     ...(stroke.isShape !== undefined ? { isShape: stroke.isShape } : {}),
     ...(stroke.postBaked ? { postBaked: true } : {}),
     ...(Number.isInteger(stroke.grainSeed) ? { grainSeed: stroke.grainSeed } : {}),
+    ...(stroke.tool === 'pencil' && stroke.pencilHardness && normalizePencilHardness(stroke.pencilHardness) !== DEFAULT_PENCIL_HARDNESS
+      ? { pencilHardness: normalizePencilHardness(stroke.pencilHardness) }
+      : {}),
     ...(stroke.cumulativeOverlap ? { cumulativeOverlap: true } : {}),
     ...(stroke.inkParams ? { inkParams: cloneInkParams(stroke.inkParams) } : {}),
     points

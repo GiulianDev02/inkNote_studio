@@ -342,4 +342,156 @@ describe('pencil-grain realistic graphite stamp engine & bounded LRU caches', ()
       assert.ok(Math.abs(rewindMidCtx.dabs[i].alpha - refPart2.dabs[i].alpha) < 1e-6);
     }
   });
+
+  it('produces identical dab transforms via direct setTransform without per-dab save/restore and restores base transform', () => {
+    const env = installMockOffscreenCanvas();
+    restoreOffscreen = env.restore;
+
+    const stroke = {
+      tool: 'pencil',
+      color: '#1e293b',
+      size: 6,
+      opacity: 1,
+      smoothing: 0,
+      points: [
+        { x: 10, y: 20, pressure: 0.5, tiltX: 0, tiltY: 0 },
+        { x: 40, y: 35, pressure: 0.7, tiltX: 25, tiltY: -10 },
+        { x: 75, y: 25, pressure: 0.4, tiltX: 0, tiltY: 0 }
+      ]
+    };
+    const widths = [6, 7, 5];
+
+    const fallbackSaves = { count: 0 };
+    const fallbackTransforms = [];
+    const fallbackCtx = createMockDrawCtx({ withDrawImage: true });
+    let curF = { a: 2, b: 0, c: 0, d: 2, e: -10, f: -20 };
+    const stackF = [];
+    fallbackCtx.save = () => { fallbackSaves.count++; stackF.push({ ...curF }); };
+    fallbackCtx.restore = () => { curF = stackF.pop() || curF; };
+    fallbackCtx.translate = (tx, ty) => {
+      curF = {
+        ...curF,
+        e: curF.a * tx + curF.c * ty + curF.e,
+        f: curF.b * tx + curF.d * ty + curF.f
+      };
+    };
+    fallbackCtx.rotate = (ang) => {
+      const cos = Math.cos(ang);
+      const sin = Math.sin(ang);
+      curF = {
+        a: curF.a * cos + curF.c * sin,
+        b: curF.b * cos + curF.d * sin,
+        c: -curF.a * sin + curF.c * cos,
+        d: -curF.b * sin + curF.d * cos,
+        e: curF.e,
+        f: curF.f
+      };
+    };
+    fallbackCtx.drawImage = (img, sx, sy, sw, sh, dx, dy, dw, dh) => {
+      fallbackTransforms.push({ ...curF, sx, sy, dx, dy, dw, dh, alpha: fallbackCtx.globalAlpha });
+    };
+
+    const directSaves = { count: 0 };
+    const directTransforms = [];
+    const directCtx = createMockDrawCtx({ withDrawImage: true });
+    let curD = { a: 2, b: 0, c: 0, d: 2, e: -10, f: -20 };
+    const stackD = [];
+    directCtx.save = () => { directSaves.count++; stackD.push({ ...curD }); };
+    directCtx.restore = () => { curD = stackD.pop() || curD; };
+    directCtx.getTransform = () => ({ ...curD });
+    directCtx.setTransform = (a, b, c, d, e, f) => { curD = { a, b, c, d, e, f }; };
+    directCtx.drawImage = (img, sx, sy, sw, sh, dx, dy, dw, dh) => {
+      directTransforms.push({ ...curD, sx, sy, dx, dy, dw, dh, alpha: directCtx.globalAlpha });
+    };
+
+    renderPencilGraphiteStroke(fallbackCtx, stroke, stroke.points, widths, 0, '#1e293b', 1);
+    renderPencilGraphiteStroke(directCtx, stroke, stroke.points, widths, 0, '#1e293b', 1);
+
+    assert.ok(directTransforms.length > 10);
+    assert.equal(directTransforms.length, fallbackTransforms.length);
+    // Only the outer save() wrapping the spine should execute in direct mode
+    assert.equal(directSaves.count, 1);
+    assert.ok(fallbackSaves.count > 10);
+
+    for (let i = 0; i < directTransforms.length; i++) {
+      const a = directTransforms[i];
+      const b = fallbackTransforms[i];
+      assert.equal(a.sx, b.sx);
+      assert.equal(a.sy, b.sy);
+      assert.ok(Math.abs(a.a - b.a) < 1e-12);
+      assert.ok(Math.abs(a.b - b.b) < 1e-12);
+      assert.ok(Math.abs(a.c - b.c) < 1e-12);
+      assert.ok(Math.abs(a.d - b.d) < 1e-12);
+      assert.ok(Math.abs(a.e - b.e) < 1e-12);
+      assert.ok(Math.abs(a.f - b.f) < 1e-12);
+      assert.ok(Math.abs(a.dx - b.dx) < 1e-12);
+      assert.ok(Math.abs(a.dy - b.dy) < 1e-12);
+      assert.ok(Math.abs(a.alpha - b.alpha) < 1e-12);
+    }
+    assert.deepEqual(curD, { a: 2, b: 0, c: 0, d: 2, e: -10, f: -20 });
+  });
+
+  it('applies opacity-only pressure boost and differentiates pencil hardness grades (3H < HB < 4B) without extra atlases', () => {
+    const env = installMockOffscreenCanvas();
+    restoreOffscreen = env.restore;
+
+    const pts = [
+      { x: 20, y: 40, pressure: 0.45, tiltX: 0, tiltY: 0 },
+      { x: 80, y: 40, pressure: 0.45, tiltX: 0, tiltY: 0 },
+      { x: 140, y: 40, pressure: 0.45, tiltX: 0, tiltY: 0 }
+    ];
+    const widths = [4, 4, 4];
+
+    const renderWithHardness = (pencilHardness) => {
+      const ctx = createMockDrawCtx({ withDrawImage: true });
+      const stroke = {
+        tool: 'pencil',
+        color: '#1e293b',
+        size: 4,
+        opacity: 1,
+        smoothing: 0,
+        ...(pencilHardness !== undefined ? { pencilHardness } : {}),
+        points: pts
+      };
+      renderPencilGraphiteStroke(ctx, stroke, pts, widths, 0, '#1e293b', 1);
+      const meanAlpha = ctx.dabs.reduce((sum, d) => sum + d.alpha, 0) / ctx.dabs.length;
+      const atlasImgs = new Set(ctx.dabs.map(d => d.img));
+      return { dabs: ctx.dabs, meanAlpha, atlasImgs };
+    };
+
+    const h3 = renderWithHardness('3H');
+    const hb = renderWithHardness('HB');
+    const b4 = renderWithHardness('4B');
+    const missing = renderWithHardness(undefined);
+    const unknown = renderWithHardness('INVALID');
+
+    assert.ok(h3.meanAlpha < hb.meanAlpha, `expected 3H meanAlpha (${h3.meanAlpha}) < HB (${hb.meanAlpha})`);
+    assert.ok(b4.meanAlpha > hb.meanAlpha, `expected 4B meanAlpha (${b4.meanAlpha}) > HB (${hb.meanAlpha})`);
+
+    // Missing and unknown hardness values must render identically to HB
+    assert.equal(missing.dabs.length, hb.dabs.length);
+    assert.equal(unknown.dabs.length, hb.dabs.length);
+    for (let i = 0; i < hb.dabs.length; i++) {
+      assert.ok(Math.abs(missing.dabs[i].alpha - hb.dabs[i].alpha) < 1e-12);
+      assert.ok(Math.abs(unknown.dabs[i].alpha - hb.dabs[i].alpha) < 1e-12);
+    }
+
+    // Reuses the 4 prewarmed density tiers only (no extra canvases allocated for hardness grades)
+    assert.ok(env.created.length <= 4, `expected <= 4 stamp atlases across all hardness grades, got ${env.created.length}`);
+
+    // Opacity-only boost: at light pressure (0.25) boosted pFactor exceeds legacy (0.66 + 0.34*0.25 = 0.745),
+    // while at full pressure (1.0) pFactor stays 1.0 (ratio matches exact curve).
+    const renderAtPressure = (p) => {
+      const ctx = createMockDrawCtx({ withDrawImage: true });
+      const pPts = [{ x: 30, y: 30, pressure: p, tiltX: 0, tiltY: 0 }, { x: 60, y: 30, pressure: p, tiltX: 0, tiltY: 0 }];
+      const st = { tool: 'pencil', color: '#1e293b', size: 12, opacity: 1, smoothing: 0, points: pPts };
+      renderPencilGraphiteStroke(ctx, st, pPts, [12, 12], 0, '#1e293b', 1);
+      return ctx.dabs[0].alpha;
+    };
+    const alphaLow = renderAtPressure(0.25);
+    const alphaFull = renderAtPressure(1.0);
+    assert.ok(alphaLow > 0.58 && alphaLow < alphaFull, `expected boosted light-pressure alpha (${alphaLow}) below full (${alphaFull})`);
+    // Ratio alphaLow/alphaFull reflects 0.66 + 0.34 * 0.25^0.72 (~0.785) vs 1.0 (modulated by paper tooth)
+    assert.ok(alphaLow / alphaFull > 0.68, `expected stronger light-pressure opacity ratio, got ${alphaLow / alphaFull}`);
+  });
 });

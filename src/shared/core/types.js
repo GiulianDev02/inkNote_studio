@@ -211,6 +211,7 @@
  * @property {number} opacity 0.1..1.0
  * @property {string} [style]
  * @property {boolean} [cumulativeOverlap] scurisce al ripasso interno (evidenziatore)
+ * @property {string} [hardness] durezza mina matita ('3H'..'4B')
  * @property {number} [stabilization] 0..100 (filtro live anti-tremolio)
  * @property {number} [pressureSmoothing] 0..100 (smorzamento temporale pressione)
  * @property {number} [smoothing] 0..100 (arrotondamento post-tratto)

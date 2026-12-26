@@ -11,7 +11,7 @@
 
 import { compactLegacy, copyChannels, pointStride, copyLayout, chooseLayout, storeTwist, deviceCode } from './point-format.js';
 import { setNonEnumerable, isLegacyBlackColor } from '../core/helpers.js';
-import { isGrainSeed } from '../core/stylus-data.js';
+import { isGrainSeed, DEFAULT_PENCIL_HARDNESS, normalizePencilHardness } from '../core/stylus-data.js';
 import { repairStrokeRecord } from './notebook-repair.js';
 
 import { PACKED_STRIDE, decodePoints, deferPoints } from './stroke-points.js';
@@ -96,6 +96,10 @@ export function packStroke(s, editor = false) {
     if (s.isShape) out.isShape = true;
     if (s.postBaked) out.postBaked = true;
     if (s.tool === 'pencil' && isGrainSeed(s.grainSeed)) out.grainSeed = s.grainSeed;
+    if (s.tool === 'pencil' && s.pencilHardness) {
+      const h = normalizePencilHardness(s.pencilHardness);
+      if (h !== DEFAULT_PENCIL_HARDNESS) out.pencilHardness = h;
+    }
     if (s.cumulativeOverlap) out.cumulativeOverlap = true;
     if (inkParams) out.inkParams = inkParams;
     if (s.twist instanceof Float32Array && s.twist.length > 0) out.twist = s.twist;
@@ -146,6 +150,7 @@ export function packStroke(s, editor = false) {
       cached.widthScale === widthScale &&
       Boolean(cached.isShape) === isShape &&
       cached.grainSeed === s.grainSeed &&
+      cached.pencilHardness === (s.tool === 'pencil' && s.pencilHardness && normalizePencilHardness(s.pencilHardness) !== DEFAULT_PENCIL_HARDNESS ? normalizePencilHardness(s.pencilHardness) : undefined) &&
       Boolean(cached.postBaked) === Boolean(s.postBaked) &&
       Boolean(cached.cumulativeOverlap) === Boolean(s.cumulativeOverlap) &&
       _sameInkParams(cached.inkParams, inkParams) &&
@@ -202,6 +207,10 @@ export function packStroke(s, editor = false) {
   if (isShape) packed.isShape = true;
   if (s.postBaked) packed.postBaked = true;
   if (s.tool === 'pencil' && isGrainSeed(s.grainSeed)) packed.grainSeed = s.grainSeed;
+  if (s.tool === 'pencil' && s.pencilHardness) {
+    const h = normalizePencilHardness(s.pencilHardness);
+    if (h !== DEFAULT_PENCIL_HARDNESS) packed.pencilHardness = h;
+  }
   if (s.cumulativeOverlap) packed.cumulativeOverlap = true;
   if (inkParams) packed.inkParams = inkParams;
   setNonEnumerable(s, '_packedCache', packed);
@@ -251,6 +260,10 @@ export function unpackStroke(rawStroke, defer = false) {
     if (s.isShape) out.isShape = true;
     if (s.postBaked) out.postBaked = true;
     if (s.tool === 'pencil' && isGrainSeed(s.grainSeed)) out.grainSeed = s.grainSeed;
+    if (s.tool === 'pencil' && s.pencilHardness) {
+      const h = normalizePencilHardness(s.pencilHardness);
+      if (h !== DEFAULT_PENCIL_HARDNESS) out.pencilHardness = h;
+    }
     if (s.cumulativeOverlap) out.cumulativeOverlap = true;
     if (inkParams) out.inkParams = inkParams;
     return out;
@@ -273,6 +286,10 @@ export function unpackStroke(rawStroke, defer = false) {
   if (widthScale !== undefined) out.widthScale = widthScale;
   if (s.postBaked) out.postBaked = true;
   if (s.tool === 'pencil' && isGrainSeed(s.grainSeed)) out.grainSeed = s.grainSeed;
+  if (s.tool === 'pencil' && s.pencilHardness) {
+    const h = normalizePencilHardness(s.pencilHardness);
+    if (h !== DEFAULT_PENCIL_HARDNESS) out.pencilHardness = h;
+  }
   if (s.cumulativeOverlap) out.cumulativeOverlap = true;
   if (s.isShape) out.isShape = true;
   if (inkParams) out.inkParams = inkParams;
@@ -296,6 +313,10 @@ export function unpackStroke(rawStroke, defer = false) {
   if (widthScale !== undefined) packedRef.widthScale = widthScale;
   if (s.postBaked) packedRef.postBaked = true;
   if (s.tool === 'pencil' && isGrainSeed(s.grainSeed)) packedRef.grainSeed = s.grainSeed;
+  if (s.tool === 'pencil' && s.pencilHardness) {
+    const h = normalizePencilHardness(s.pencilHardness);
+    if (h !== DEFAULT_PENCIL_HARDNESS) packedRef.pencilHardness = h;
+  }
   if (s.cumulativeOverlap) packedRef.cumulativeOverlap = true;
   if (s.isShape) packedRef.isShape = true;
   if (inkParams) packedRef.inkParams = inkParams;

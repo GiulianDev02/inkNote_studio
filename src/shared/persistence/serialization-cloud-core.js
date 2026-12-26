@@ -25,7 +25,13 @@
 
 import { MAX_VALID_COORD, MAX_POINTS_PER_STROKE } from './notebook-repair.js';
 import { copyChannels, compactLegacy, validateLayout } from './point-format.js';
-import { isGrainSeed, normalizedTwist, pencilSeed } from '../core/stylus-data.js';
+import {
+  isGrainSeed,
+  normalizedTwist,
+  pencilSeed,
+  DEFAULT_PENCIL_HARDNESS,
+  normalizePencilHardness
+} from '../core/stylus-data.js';
 import { isLegacyBlackColor } from '../core/helpers.js';
 import { PACKED_STRIDE, packStroke, unpackStroke } from './serialization.js';
 
@@ -73,6 +79,10 @@ export function prepareCloudStrokePayload(raw) {
   if (s.fixedTwist) out.twist = s.fixedTwist;
   if (s.tool === 'pencil' && safeCount) {
     out.grainSeed = isGrainSeed(s.grainSeed) ? s.grainSeed : pencilSeed(copy[0], copy[1], s.size);
+  }
+  if (s.tool === 'pencil' && s.pencilHardness) {
+    const h = normalizePencilHardness(s.pencilHardness);
+    if (h !== DEFAULT_PENCIL_HARDNESS) out.pencilHardness = h;
   }
   // Constant rotation is stroke metadata. Only varying rotation needs samples.
   if (safeCount && s.twist instanceof Float32Array && s.twist.length >= safeCount) {
@@ -351,6 +361,10 @@ export async function compressPageBundle(strokes, textBoxes = []) {
       metaObj.inkParams = s.inkParams;
     }
     if (s.tool === 'pencil' && isGrainSeed(s.grainSeed)) metaObj.grainSeed = s.grainSeed;
+    if (s.tool === 'pencil' && s.pencilHardness) {
+      const h = normalizePencilHardness(s.pencilHardness);
+      if (h !== DEFAULT_PENCIL_HARDNESS) metaObj.pencilHardness = h;
+    }
     if (s.twist instanceof Float32Array && s.twist.length === s.count) {
       metaObj.twist = true;
       twistBytes += s.count * 4;
@@ -485,6 +499,10 @@ export async function decompressPageBundle(compressedBuf) {
       strokeEntry.inkParams = meta.inkParams;
     }
     if (meta.tool === 'pencil' && isGrainSeed(meta.grainSeed)) strokeEntry.grainSeed = meta.grainSeed;
+    if (meta.tool === 'pencil' && meta.pencilHardness) {
+      const h = normalizePencilHardness(meta.pencilHardness);
+      if (h !== DEFAULT_PENCIL_HARDNESS) strokeEntry.pencilHardness = h;
+    }
     if (meta.twist === true) variableTwists.push(strokeEntry);
     else if (Number.isFinite(meta.twist) && meta.twist !== 0) {
       strokeEntry.twist = new Float32Array(pointCount).fill(normalizedTwist(meta.twist));

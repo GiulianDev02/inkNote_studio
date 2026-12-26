@@ -297,7 +297,9 @@ export function redrawPressureTest() {
 
     const inkColor = getEffectiveColor('#000000', isDark);
     if (stroke.tool === 'pencil') {
-      renderPencilPreviewStroke(ctx, pts, widths, inkColor, 1.0);
+      renderPencilPreviewStroke(ctx, pts, widths, inkColor, 1.0, {
+        pencilHardness: stroke.pencilHardness || state.pencilHardness
+      });
     } else {
       ctx.save();
       ctx.fillStyle = inkColor;

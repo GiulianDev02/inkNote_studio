@@ -119,6 +119,8 @@ export const state = {
   currentStyle: 'solid',
   /** @type {boolean|undefined} scurisci al ripasso interno (matita/evidenziatore) */
   cumulativeOverlap: undefined,
+  /** @type {'3H'|'2H'|'H'|'HB'|'B'|'2B'|'4B'} gradazione durezza mina matita */
+  pencilHardness: 'HB',
   /** @type {number} 1..5 livello dimensione gomma (1=piccola, 5=grande) */
   eraserSize: 3,
   /** @type {'stroke'|'point'} modalità gomma */

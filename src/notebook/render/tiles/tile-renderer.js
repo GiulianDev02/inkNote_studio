@@ -15,6 +15,7 @@ import { copyChannels } from '../../../shared/persistence/point-format.js';
 import { decodePoints, strokePointCount } from '../../../shared/persistence/stroke-points.js';
 import { getRawStrokeBBox, bboxesOverlap, setNonEnumerable } from '../stroke-geometry.js';
 import { getStrokeBaseSize } from '../canvas-helpers.js';
+import { DEFAULT_PENCIL_HARDNESS, normalizePencilHardness } from '../../../shared/core/stylus-data.js';
 import { renderFullStroke } from '../stroke-renderer.js';
 import { computeHighlighterLayerParams, acquireClearedHighlighterLayer } from '../highlighter-layer.js';
 import { DEFAULT_SMOOTHING_ALGORITHM } from '../../tools/filters/post-smoothing.js';
@@ -213,6 +214,9 @@ export function serializeStrokeForRenderWorker(stroke) {
       : {}),
     ...(stroke.postBaked ? { postBaked: true } : {}),
     ...(Number.isInteger(stroke.grainSeed) ? { grainSeed: stroke.grainSeed } : {}),
+    ...(stroke.tool === 'pencil' && stroke.pencilHardness && normalizePencilHardness(stroke.pencilHardness) !== DEFAULT_PENCIL_HARDNESS
+      ? { pencilHardness: normalizePencilHardness(stroke.pencilHardness) }
+      : {}),
     ...(stroke.cumulativeOverlap ? { cumulativeOverlap: true } : {}),
     isShape: !!stroke.isShape,
     inkParams: stroke.inkParams ? { ...stroke.inkParams } : null,
@@ -389,6 +393,9 @@ export function encodeTileBatchStrokes(strokes, { fullPrecision = false } = {}) 
         : {}),
       ...(stroke.postBaked ? { postBaked: true } : {}),
       ...(Number.isInteger(stroke.grainSeed) ? { grainSeed: stroke.grainSeed } : {}),
+      ...(stroke.tool === 'pencil' && stroke.pencilHardness && normalizePencilHardness(stroke.pencilHardness) !== DEFAULT_PENCIL_HARDNESS
+        ? { pencilHardness: normalizePencilHardness(stroke.pencilHardness) }
+        : {}),
       ...(stroke.cumulativeOverlap ? { cumulativeOverlap: true } : {}),
       isShape: !!stroke.isShape,
       inkParams: stroke.inkParams ? { ...stroke.inkParams } : null,
@@ -450,6 +457,9 @@ export function decodeTileBatchStrokes({ strokeMetas = [], packedPoints = null }
       ...(m.widthScale != null ? { widthScale: m.widthScale } : {}),
       ...(m.postBaked ? { postBaked: true } : {}),
       ...(Number.isInteger(m.grainSeed) ? { grainSeed: m.grainSeed } : {}),
+      ...(m.tool === 'pencil' && m.pencilHardness && normalizePencilHardness(m.pencilHardness) !== DEFAULT_PENCIL_HARDNESS
+        ? { pencilHardness: normalizePencilHardness(m.pencilHardness) }
+        : {}),
       ...(m.cumulativeOverlap ? { cumulativeOverlap: true } : {}),
       isShape: !!m.isShape,
       inkParams: m.inkParams || null,

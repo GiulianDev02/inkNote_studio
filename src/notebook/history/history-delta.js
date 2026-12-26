@@ -51,6 +51,7 @@ export function arePackedStrokesEqual(a, b) {
     a.widthScale !== b.widthScale ||
     Boolean(a.isShape) !== Boolean(b.isShape) ||
     a.grainSeed !== b.grainSeed ||
+    a.pencilHardness !== b.pencilHardness ||
     Boolean(a.postBaked) !== Boolean(b.postBaked) ||
     Boolean(a.cumulativeOverlap) !== Boolean(b.cumulativeOverlap) ||
     !_sameInkParams(a.inkParams, b.inkParams)

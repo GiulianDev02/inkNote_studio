@@ -13,6 +13,7 @@
 import { validateLayout } from './point-format.js';
 import { clamp, isLegacyBlackColor } from '../core/helpers.js';
 import { normalizeTextBoxes } from '../../notebook/tools/text-helpers.js';
+import { DEFAULT_PENCIL_HARDNESS, normalizePencilHardness } from '../core/stylus-data.js';
 
 export const PACKED_STRIDE = 7;
 export const MAX_VALID_COORD = 50_000;
@@ -285,6 +286,10 @@ export function repairStrokeRecord(stroke) {
     if (stroke.isShape) out.isShape = true;
     if (stroke.postBaked) out.postBaked = true;
     if (stroke.tool === 'pencil' && Number.isInteger(stroke.grainSeed)) out.grainSeed = stroke.grainSeed >>> 0;
+    if (stroke.tool === 'pencil' && stroke.pencilHardness) {
+      const h = normalizePencilHardness(stroke.pencilHardness);
+      if (h !== DEFAULT_PENCIL_HARDNESS) out.pencilHardness = h;
+    }
     if (stroke.cumulativeOverlap) out.cumulativeOverlap = true;
     if (meta.inkParams) out.inkParams = meta.inkParams;
     if (stroke.twist instanceof Float32Array && stroke.twist.length >= rawCount) {

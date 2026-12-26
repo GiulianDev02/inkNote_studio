@@ -1,5 +1,17 @@
 # InkNote Studio — Changelog
 
+## v0.8.83 — 2026-12-26
+
+- La matita risponde ora in modo leggermente più ricco e scuro alle pressioni leggere e medie, mantenendo invariata la resa a pressione massima e la grana della carta.
+- Aggiunto lo slider **Durezza mina** nelle impostazioni della matita (`3H`, `2H`, `H`, `HB`, `B`, `2B`, `4B`, predefinito `HB`) per passare da un tratto più duro e chiaro a uno più morbido e scuro.
+- Ogni nuovo tratto di matita conserva la propria gradazione anche quando cambi la durezza per i tratti successivi.
+
+## v0.8.82 — 2026-12-26
+
+- Ridotti drasticamente gli scatti durante scrittura e spostamento della pagina: i riquadri già completati in background vengono ora conservati anche se riprendi a scrivere prima che il lavoro termini, evitando ricalcoli ripetuti.
+- I riquadri più densi vengono elaborati uno alla volta e l’aggiornamento in background dopo i tratti normali attende una pausa più ampia (anche durante lo spostamento del foglio).
+- Migliorata l’efficienza della matita mantenendo identica la resa visiva e preparando subito tutte le fasce di grana per evitare il rallentamento iniziale.
+
 ## v0.8.81 — 2026-12-26
 
 - Ridotti gli scatti durante cancellazioni e ripresa della scrittura ravvicinata: l’aggiornamento in background del foglio attende ora una breve pausa più naturale prima di partire.

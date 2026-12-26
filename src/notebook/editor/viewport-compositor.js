@@ -704,7 +704,7 @@ class ViewportCompositor {
     return scheduledAny;
   }
 
-  scheduleDeferredWorkerRefresh(pageData = null, delayMs = 220) {
+  scheduleDeferredWorkerRefresh(pageData = null, delayMs = 750) {
     if (!isTileWorkerAvailable()) return;
     if (pageData) {
       this._pendingDeferredWorkerPages.add(pageData);
@@ -717,9 +717,9 @@ class ViewportCompositor {
     }
     this._workerDebounceTimer = setTimeout(() => {
       this._workerDebounceTimer = null;
-      if (state.isDrawing || state.currentStroke) {
+      if (state.isDrawing || state.currentStroke || this._isViewportMoving()) {
         if (this._pendingDeferredWorkerPages.size > 0) {
-          this.scheduleDeferredWorkerRefresh(null, Math.max(450, this._deferredWorkerDelayMs || 450));
+          this.scheduleDeferredWorkerRefresh(null, Math.max(450, this._deferredWorkerDelayMs || 750));
         }
         return;
       }

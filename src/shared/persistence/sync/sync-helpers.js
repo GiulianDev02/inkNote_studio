@@ -6,6 +6,7 @@
  */
 
 import { on } from '../../core/events.js';
+import { normalizePencilHardness } from '../../core/stylus-data.js';
 
 export const SYNC_TOMBSTONES_KEY_PREFIX = 'inknote_sync_tombstones_v1_';
 export const SYNC_STATE_KEY_PREFIX = 'inknote_sync_state_v1_';
@@ -190,6 +191,9 @@ export function sanitizeToolbarSettingsForCloud(raw) {
       style: SYNC_VALID_STYLES.includes(t.style) ? t.style : 'solid',
       ...(name === 'highlighter' ? {
         cumulativeOverlap: typeof t.cumulativeOverlap === 'boolean' ? t.cumulativeOverlap : false
+      } : {}),
+      ...(name === 'pencil' ? {
+        hardness: normalizePencilHardness(t.hardness)
       } : {}),
       stabilization: _clampInt(t.stabilization, 0, 100, toolStabFallback),
       stabilizerAlgorithm: SYNC_VALID_STABILIZER_ALGORITHMS.includes(t.stabilizerAlgorithm)

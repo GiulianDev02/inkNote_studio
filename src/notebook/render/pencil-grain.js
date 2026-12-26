@@ -22,7 +22,12 @@ import {
   prepareSegmentCurve,
   evalSegmentCurveInto
 } from './stroke-geometry.js';
-import { isGrainSeed, pencilSeed } from '../../shared/core/stylus-data.js';
+import {
+  isGrainSeed,
+  pencilSeed,
+  DEFAULT_PENCIL_HARDNESS,
+  normalizePencilHardness
+} from '../../shared/core/stylus-data.js';
 import { state } from '../../shared/core/state.js';
 import { parseHexRgb } from './canvas-helpers.js';
 import { fastHypot } from '../../shared/core/helpers.js';
@@ -51,6 +56,22 @@ const GRAPHITE_TIER_CURVES = [
   { cutLow: 0.27, span: 0.17, valleyFloor: 0.00, ceiling: 1.00 }, // Tier 2: medio-forte / B-2B pieno
   { cutLow: 0.19, span: 0.18, valleyFloor: 0.00, ceiling: 1.00 }  // Tier 3: forte / 4B denso con micro-pori visibili
 ];
+
+// Profili durezza mina (zero RAM/atlanti extra: modulano selezione tier, dente carta e opacità sui 4 tier pre-scaldati)
+const PENCIL_HARDNESS_PROFILES = Object.freeze({
+  '3H': Object.freeze({ pressureBias: -0.26, alphaScale: 0.72, toothScale: 1.24 }),
+  '2H': Object.freeze({ pressureBias: -0.18, alphaScale: 0.80, toothScale: 1.16 }),
+  'H':  Object.freeze({ pressureBias: -0.09, alphaScale: 0.90, toothScale: 1.08 }),
+  'HB': Object.freeze({ pressureBias:  0.00, alphaScale: 1.00, toothScale: 1.00 }),
+  'B':  Object.freeze({ pressureBias:  0.09, alphaScale: 1.06, toothScale: 0.90 }),
+  '2B': Object.freeze({ pressureBias:  0.18, alphaScale: 1.12, toothScale: 0.80 }),
+  '4B': Object.freeze({ pressureBias:  0.28, alphaScale: 1.18, toothScale: 0.68 })
+});
+
+export function resolvePencilHardnessProfile(hardness) {
+  const grade = normalizePencilHardness(hardness);
+  return PENCIL_HARDNESS_PROFILES[grade] || PENCIL_HARDNESS_PROFILES[DEFAULT_PENCIL_HARDNESS];
+}
 
 // Coefficienti pre-normalizzati per modulazione di alpha/densità per pressione e tilt
 const _pencilPtB = { x: 0, y: 0 };
@@ -475,7 +496,11 @@ export function prewarmPencilGrainCache(hexColor = null) {
   const color = hexColor || state.currentColor || '#000000';
   _getPaperHeightField();
   _getGraphiteTileEntry(color, 1);
-  return Boolean(_getGraphiteStampAtlasEntry(color, 1));
+  let ok = true;
+  for (let tier = 0; tier < GRAPHITE_DENSITY_TIERS; tier++) {
+    if (!_getGraphiteStampAtlasEntry(color, tier)) ok = false;
+  }
+  return ok;
 }
 
 function _graphitePatternFor(ctx, resolvedColor, tier = 1) {
@@ -686,7 +711,9 @@ function _stampGraphiteDab(
   dabIndex,
   seed,
   normClip,
-  fastMode
+  fastMode,
+  baseTransform = null,
+  hardnessProfile = PENCIL_HARDNESS_PROFILES.HB
 ) {
   // Allungamento elittico guidato dal fianco della mina quando lo stilo è inclinato
   const stretch = tilt > 0.22 ? 1.0 + (tilt - 0.22) * 1.85 : 1.0;
@@ -710,15 +737,16 @@ function _stampGraphiteDab(
   // Modulazione world-locked sulla mappa altezze della pagina (O(1), zero trig)
   const tooth = _samplePaperToothAt(x, y);
   // I tratti sottili (<= 4.5 px) e leggeri risentono di più delle valli → effetto mina reale
-  const thinBoost = diameter <= 4.5 ? 0.38 : 0.22;
+  const thinBoost = (diameter <= 4.5 ? 0.38 : 0.22) * hardnessProfile.toothScale;
   const pClamped = pressure < 0 ? 0 : (pressure > 1 ? 1 : pressure);
   const toothGate = 0.22 + 0.78 * (1 - pClamped * 0.68);
-  const toothMod = 1 - thinBoost * toothGate * (1 - tooth);
+  const toothMod = 1 - Math.min(0.85, thinBoost * toothGate * (1 - tooth));
 
-  // Alpha piena e ricca a opacità 100%, mantenendo i pori bianchi del dente carta (HB -> 4B)
-  const pFactor = 0.66 + 0.34 * pClamped;
+  // Curva opacità leggermente più reattiva a pressione bassa/media (0.66..1.00 invariati agli estremi)
+  const pBoost = Math.pow(pClamped, 0.72);
+  const pFactor = 0.66 + 0.34 * pBoost;
   const tiltFade = tilt > 0.22 ? (1 / Math.pow(stretch, 0.42)) : 1.0;
-  const dabAlpha = baseOpacity * pFactor * toothMod * tiltFade * (fastMode ? 1.0 : 0.88);
+  const dabAlpha = baseOpacity * pFactor * toothMod * tiltFade * hardnessProfile.alphaScale * (fastMode ? 1.0 : 0.88);
   if (dabAlpha <= 0.015) return;
 
   const h = _fastHashUint(((dabIndex * 73856093) ^ seed) >>> 0);
@@ -734,6 +762,10 @@ function _stampGraphiteDab(
   ctx.globalAlpha = dabAlpha > 1 ? 1 : dabAlpha;
 
   if (fastMode && stretch <= 1.08) {
+    if (baseTransform && baseTransform.dirty) {
+      ctx.setTransform(baseTransform.a, baseTransform.b, baseTransform.c, baseTransform.d, baseTransform.e, baseTransform.f);
+      baseTransform.dirty = false;
+    }
     ctx.drawImage(
       atlasImg,
       sx,
@@ -754,6 +786,34 @@ function _stampGraphiteDab(
     angle = Math.atan2(tiltY, tiltX) + (((h >>> 18) & 0x3F) / 63 - 0.5) * 0.14;
   } else {
     angle = (((h >>> 18) & 0xFF) / 255) * Math.PI * 2;
+  }
+
+  if (baseTransform) {
+    const cos = Math.cos(angle);
+    const sin = Math.sin(angle);
+    const tx = x + jx;
+    const ty = y + jy;
+    ctx.setTransform(
+      baseTransform.a * cos + baseTransform.c * sin,
+      baseTransform.b * cos + baseTransform.d * sin,
+      -baseTransform.a * sin + baseTransform.c * cos,
+      -baseTransform.b * sin + baseTransform.d * cos,
+      baseTransform.a * tx + baseTransform.c * ty + baseTransform.e,
+      baseTransform.b * tx + baseTransform.d * ty + baseTransform.f
+    );
+    baseTransform.dirty = true;
+    ctx.drawImage(
+      atlasImg,
+      sx,
+      sy,
+      STAMP_CELL_SIZE,
+      STAMP_CELL_SIZE,
+      -major * 0.5,
+      -minor * 0.5,
+      major,
+      minor
+    );
+    return;
   }
 
   ctx.save();
@@ -781,11 +841,12 @@ function _computeDabSpacing(diameter, fastMode, isLowDprLod) {
   return step < minStep ? minStep : (step > maxStep ? maxStep : step);
 }
 
-function _renderFallbackCircleSpine(ctx, m, minWidthFloor, resolvedColor, opacity, normClip, initialDabCount) {
+function _renderFallbackCircleSpine(ctx, m, minWidthFloor, resolvedColor, opacity, normClip, initialDabCount, hardnessProfile = PENCIL_HARDNESS_PROFILES.HB) {
   const pMid = _pSpineP[Math.min(m - 1, m >> 1)];
-  const pat = _graphitePatternFor(ctx, resolvedColor, resolvePencilGrainTier(pMid));
+  const pTier = Math.max(0, Math.min(1, pMid + hardnessProfile.pressureBias));
+  const pat = _graphitePatternFor(ctx, resolvedColor, resolvePencilGrainTier(pTier));
   ctx.fillStyle = pat || resolvedColor;
-  ctx.globalAlpha = opacity * computePencilLayerAlphas(pMid, _pSpineT[0], Boolean(pat)).outer;
+  ctx.globalAlpha = Math.min(1, opacity * computePencilLayerAlphas(pMid, _pSpineT[0], Boolean(pat)).outer * hardnessProfile.alphaScale);
 
   let emitted = 0;
   for (let i = 0; i < m; i++) {
@@ -835,8 +896,10 @@ function _renderStampSpine(
   initialDabCount = 0,
   drawFirstStation = true,
   checkpointState = null,
-  checkpointStartVtx = 0
+  checkpointStartVtx = 0,
+  hardness = DEFAULT_PENCIL_HARDNESS
 ) {
+  const hardnessProfile = resolvePencilHardnessProfile(hardness);
   const renderDpr = opts?.renderDpr;
   const isLowDprLod = Number.isFinite(renderDpr) && renderDpr > 0 && renderDpr <= 0.75;
   const fastMode = Boolean(opts?.fastTransient) || isLowDprLod;
@@ -844,7 +907,7 @@ function _renderStampSpine(
 
   // Fallback per mock/headless senza `drawImage` (rispetta comunque `normClip`)
   if (!hasDrawImage) {
-    return _renderFallbackCircleSpine(ctx, m, minWidthFloor, resolvedColor, opacity, normClip, initialDabCount);
+    return _renderFallbackCircleSpine(ctx, m, minWidthFloor, resolvedColor, opacity, normClip, initialDabCount, hardnessProfile);
   }
 
   // Cache locale per evitare lookup ripetuti su Map ad ogni dab nello stesso tratto
@@ -859,17 +922,22 @@ function _renderStampSpine(
     return img;
   };
 
+  const biasPressureForTier = (pVal) => {
+    const raw = pVal + hardnessProfile.pressureBias;
+    return raw < 0 ? 0 : (raw > 1 ? 1 : raw);
+  };
+
   // Se l'atlante non può essere allocato (es. context headless o errore surface), ripiega
   // sul fallback vettoriale invece di lasciare il tratto completamente invisibile.
-  const firstTierImg = resolveAtlasForTier(resolvePencilGrainTier(_pSpineP[0]));
+  const firstTierImg = resolveAtlasForTier(resolvePencilGrainTier(biasPressureForTier(_pSpineP[0])));
   if (!firstTierImg) {
-    return _renderFallbackCircleSpine(ctx, m, minWidthFloor, resolvedColor, opacity, normClip, initialDabCount);
+    return _renderFallbackCircleSpine(ctx, m, minWidthFloor, resolvedColor, opacity, normClip, initialDabCount, hardnessProfile);
   }
 
   // Seleziona il tier in modo continuo con leggero dithering stocastico tra fasce vicine:
   // elimina completamente gli stacchi netti su rampe di pressione senza doppi drawImage!
   const pickSmoothTierForPressure = (pVal, dabIdx) => {
-    const cp = pVal < 0 ? 0 : (pVal > 1 ? 1 : pVal);
+    const cp = biasPressureForTier(pVal);
     if (cp < 0.24) return 0;
     if (cp < 0.40) return ((_fastHashUint((dabIdx * 2654435761) ^ seed) & 0xFF) / 255) < ((cp - 0.24) / 0.16) ? 1 : 0;
     if (cp < 0.46) return 1;
@@ -882,6 +950,22 @@ function _renderStampSpine(
   // Do not skip whole segments here: their accumulated spacing and random
   // sequence must be identical to an unclipped pending overlay.
   const dabClip = normClip || (opts?.pendingDabClip ? { ...opts.pendingDabClip, pending: true } : null);
+  let baseTransform = null;
+  if (typeof ctx.getTransform === 'function' && typeof ctx.setTransform === 'function') {
+    const m0 = ctx.getTransform();
+    if (
+      m0 &&
+      Number.isFinite(m0.a) &&
+      Number.isFinite(m0.b) &&
+      Number.isFinite(m0.c) &&
+      Number.isFinite(m0.d) &&
+      Number.isFinite(m0.e) &&
+      Number.isFinite(m0.f)
+    ) {
+      baseTransform = { a: m0.a, b: m0.b, c: m0.c, d: m0.d, e: m0.e, f: m0.f, dirty: false };
+    }
+  }
+
   let rem = initialRem;
   let dabCount = initialDabCount;
 
@@ -889,13 +973,13 @@ function _renderStampSpine(
   if (drawFirstStation) {
     const p0 = _pSpineP[0];
     const w0 = Math.max(minWidthFloor, _pSpineW[0]);
-    const img0 = resolveAtlasForTier(resolvePencilGrainTier(p0));
+    const img0 = resolveAtlasForTier(resolvePencilGrainTier(biasPressureForTier(p0)));
     if (img0) {
       _stampGraphiteDab(
         ctx, img0,
         _pSpineX[0], _pSpineY[0], w0, p0,
         _pSpineT[0], _pSpineTX[0], _pSpineTY[0],
-        opacity, dabCount++, seed, dabClip, fastMode
+        opacity, dabCount++, seed, dabClip, fastMode, baseTransform, hardnessProfile
       );
     }
   }
@@ -961,7 +1045,7 @@ function _renderStampSpine(
               if (img) {
                 _stampGraphiteDab(
                   ctx, img, px, py, pw, pp, pt, ptx, pty,
-                  opacity, dabCount, seed, dabClip, fastMode
+                  opacity, dabCount, seed, dabClip, fastMode, baseTransform, hardnessProfile
                 );
               }
               dabCount++;
@@ -989,7 +1073,7 @@ function _renderStampSpine(
             if (img) {
               _stampGraphiteDab(
                 ctx, img, px, py, pw, pp, pt, ptx, pty,
-                opacity, dabCount, seed, dabClip, fastMode
+                opacity, dabCount, seed, dabClip, fastMode, baseTransform, hardnessProfile
               );
             }
             dabCount++;
@@ -1008,17 +1092,22 @@ function _renderStampSpine(
     }
   }
 
+  if (baseTransform && baseTransform.dirty) {
+    ctx.setTransform(baseTransform.a, baseTransform.b, baseTransform.c, baseTransform.d, baseTransform.e, baseTransform.f);
+  }
   return { rem, dabCount };
 }
 
-export function renderPencilDot(ctx, pt, w, resolvedColor, opacity, seed = 0x5F3759DF, widthScale = 1) {
+export function renderPencilDot(ctx, pt, w, resolvedColor, opacity, seed = 0x5F3759DF, widthScale = 1, hardness = DEFAULT_PENCIL_HARDNESS) {
+  const hardnessProfile = resolvePencilHardnessProfile(hardness);
   const p = pt?.pressure != null ? pt.pressure : 0.5;
   const tx = pt?.tiltX || 0;
   const ty = pt?.tiltY || 0;
   const tilt = (!tx && !ty) ? 0 : computeTiltNorm(pt);
   const ws = (Number.isFinite(widthScale) && widthScale > 0 && widthScale < 1) ? widthScale : 1.0;
   const diameter = Math.max(1.2 * ws, w || 2);
-  const tier = resolvePencilGrainTier(p);
+  const pTier = Math.max(0, Math.min(1, p + hardnessProfile.pressureBias));
+  const tier = resolvePencilGrainTier(pTier);
 
   ctx.save();
   ctx.globalCompositeOperation = 'source-over';
@@ -1027,8 +1116,8 @@ export function renderPencilDot(ctx, pt, w, resolvedColor, opacity, seed = 0x5F3
     const img = entry ? (entry.bitmap || entry.canvas) : null;
     if (img) {
       // Un singolo punto: doppia stampa sovrapposta leggermente più piena
-      _stampGraphiteDab(ctx, img, pt.x, pt.y, diameter * 1.12, Math.max(0.35, p), tilt, tx, ty, opacity, 0, seed, null, false);
-      _stampGraphiteDab(ctx, img, pt.x, pt.y, diameter * 0.92, Math.max(0.35, p), tilt, tx, ty, opacity, 1, seed ^ 0x359c449b, null, false);
+      _stampGraphiteDab(ctx, img, pt.x, pt.y, diameter * 1.12, Math.max(0.35, p), tilt, tx, ty, opacity, 0, seed, null, false, null, hardnessProfile);
+      _stampGraphiteDab(ctx, img, pt.x, pt.y, diameter * 0.92, Math.max(0.35, p), tilt, tx, ty, opacity, 1, seed ^ 0x359c449b, null, false, null, hardnessProfile);
       ctx.restore();
       return;
     }
@@ -1039,7 +1128,7 @@ export function renderPencilDot(ctx, pt, w, resolvedColor, opacity, seed = 0x5F3
   const alphas = computePencilLayerAlphas(p, tilt, hasPattern);
   const r = diameter * 0.5;
   ctx.fillStyle = pattern || resolvedColor;
-  ctx.globalAlpha = opacity * Math.min(1, alphas.outer * 1.1);
+  ctx.globalAlpha = Math.min(1, opacity * alphas.outer * 1.1 * hardnessProfile.alphaScale);
   ctx.beginPath();
   ctx.arc(pt.x, pt.y, r, 0, Math.PI * 2);
   ctx.fill();
@@ -1107,7 +1196,8 @@ export function renderPencilIncrementalSegment(ctx, stroke, pts, batchWidths, fi
     initialCount,
     isStart,
     nextState,
-    Math.max(1, firstSegEnd)
+    Math.max(1, firstSegEnd),
+    stroke?.pencilHardness || opts?.pencilHardness || DEFAULT_PENCIL_HARDNESS
   );
   ctx.restore();
 
@@ -1167,15 +1257,19 @@ export function renderPencilGraphiteStroke(ctx, stroke, pts, widths, smoothness,
     opts,
     0,
     0,
-    true
+    true,
+    null,
+    0,
+    stroke?.pencilHardness || opts?.pencilHardness || DEFAULT_PENCIL_HARDNESS
   );
   ctx.restore();
 }
 
 export function renderPencilPreviewStroke(ctx, pts, widths, resolvedColor, opacity = 1.0, opts = null) {
   if (!pts || pts.length === 0) return;
+  const hardness = opts?.pencilHardness || DEFAULT_PENCIL_HARDNESS;
   if (pts.length === 1) {
-    renderPencilDot(ctx, pts[0], widths[0], resolvedColor, opacity, 0x5F3759DF);
+    renderPencilDot(ctx, pts[0], widths[0], resolvedColor, opacity, 0x5F3759DF, 1, hardness);
     return;
   }
   const n = pts.length;
@@ -1198,6 +1292,6 @@ export function renderPencilPreviewStroke(ctx, pts, widths, resolvedColor, opaci
   }
   ctx.save();
   ctx.globalCompositeOperation = 'source-over';
-  _renderStampSpine(ctx, n, 1.15, resolvedColor, opacity, 0x5F3759DF, null, opts, 0, 0, true);
+  _renderStampSpine(ctx, n, 1.15, resolvedColor, opacity, 0x5F3759DF, null, opts, 0, 0, true, null, 0, hardness);
   ctx.restore();
 }

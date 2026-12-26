@@ -383,7 +383,7 @@ export function finalizePendingShape() {
           skipWorkerSchedule: true
         });
         if (workerAvailTiles && plan.needsWorkerRefresh) {
-          viewportCompositor.scheduleDeferredWorkerRefresh(curr, 220);
+          viewportCompositor.scheduleDeferredWorkerRefresh(curr, 750);
         }
       } else {
         invalidateTilesForStroke(curr, newStroke);
@@ -402,7 +402,7 @@ export function finalizePendingShape() {
           skipWorkerSchedule: true
         });
         if (workerAvailTiles) {
-          viewportCompositor.scheduleDeferredWorkerRefresh(curr, 220);
+          viewportCompositor.scheduleDeferredWorkerRefresh(curr, 750);
         }
       }
       triggerSnapAnimation(curr);

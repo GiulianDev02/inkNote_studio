@@ -120,7 +120,7 @@ import {
 } from '../ink-engine/input-diagnostics.js';
 import { resolveSubEventContactState } from './raw-pointer-helpers.js';
 import { copyRawAnchorPoint } from './filters/preprocess.js';
-import { pencilSeed } from '../../shared/core/stylus-data.js';
+import { pencilSeed, DEFAULT_PENCIL_HARDNESS, normalizePencilHardness } from '../../shared/core/stylus-data.js';
 import { createLiveFilter } from './filters/live-filter.js';
 import { consumeHoverPreContactTrail, clearHoverBuffer } from '../ink-engine/hover-buffer.js';
 import {
@@ -404,7 +404,12 @@ export function beginInkStroke(point, pageData = null, rawEvent = null, pointerD
     ...(widthScale !== undefined ? { widthScale } : {}),
     inkParams: createStrokeInkParams(state.activeTool, startInkParams),
     ...(state.activeTool === 'pencil'
-      ? { grainSeed: pencilSeed(initialPt.x, initialPt.y, state.strokeWidth) }
+      ? {
+          grainSeed: pencilSeed(initialPt.x, initialPt.y, state.strokeWidth),
+          ...(normalizePencilHardness(state.pencilHardness) !== DEFAULT_PENCIL_HARDNESS
+            ? { pencilHardness: normalizePencilHardness(state.pencilHardness) }
+            : {})
+        }
       : {}),
     startTime: now,
     _lastMoveTime: now,
@@ -1530,7 +1535,7 @@ export function endInkStroke(pageData, opts = null) {
               });
             } else {
               viewportCompositor.removePendingOverlayStroke(pageData, stroke);
-              viewportCompositor.scheduleDeferredWorkerRefresh(pageData, 220);
+              viewportCompositor.scheduleDeferredWorkerRefresh(pageData, 750);
               viewportCompositor.scheduleRender({
                 pageData,
                 allowSyncTransient: true,
@@ -1554,7 +1559,7 @@ export function endInkStroke(pageData, opts = null) {
   } else if (shouldOffloadSmooth) {
     _dispatchPostSmoothStrokeInWorker(stroke, pageData, origLen, origX0, origY0);
   } else if (commitNeedsWorker) {
-    viewportCompositor.scheduleDeferredWorkerRefresh(pageData, 220);
+    viewportCompositor.scheduleDeferredWorkerRefresh(pageData, 750);
   }
 
   return 'ink';
@@ -1704,7 +1709,7 @@ function _commitFinishedStrokeToCache(pageData, stroke, { dirtyRect = null, hadG
     }
 
     if (plan.needsWorkerRefresh) {
-      viewportCompositor.scheduleDeferredWorkerRefresh(pageData, 220);
+      viewportCompositor.scheduleDeferredWorkerRefresh(pageData, 750);
     }
     viewportCompositor.scheduleRender({
       pageData,
@@ -1740,7 +1745,7 @@ function _commitFinishedStrokeToCache(pageData, stroke, { dirtyRect = null, hadG
       return;
     }
   }
-  viewportCompositor.scheduleDeferredWorkerRefresh(pageData, 220);
+  viewportCompositor.scheduleDeferredWorkerRefresh(pageData, 750);
   viewportCompositor.scheduleRender({
     pageData,
     dirtyPage: pageData,
@@ -1830,7 +1835,7 @@ function _runSmoothRepaint(pageData, _stroke, dirtyRect, {
   if (!getPageSurfaceElement(pageData)) return;
   viewportCompositor.invalidateAndRender(pageData, dirtyRect || null, {
     allowSyncTransient,
-    delayWorkerMs: 220,
+    delayWorkerMs: 750,
     immediate
   });
 }
