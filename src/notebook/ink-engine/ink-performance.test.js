@@ -349,3 +349,46 @@ it('tracks scroll, pan and zoom viewport gestures with gaps, fps and flush on sn
   assert.equal(events[1].deltaX, -10);
 });
 
+it('collects long-animation-frame entries only while recording with compact numeric fields', () => {
+  const previous = Object.getOwnPropertyDescriptor(globalThis, 'PerformanceObserver');
+  const listeners = new Map();
+  let disconnected = 0;
+  class Observer {
+    static supportedEntryTypes = ['longtask', 'long-animation-frame'];
+    constructor(callback) { this._cb = callback; }
+    observe({ type }) { listeners.set(type, this._cb); }
+    takeRecords() {
+      if (listeners.get('long-animation-frame') !== this._cb) return [];
+      return [{
+        startTime: performance.now(),
+        duration: 120,
+        blockingDuration: 45,
+        renderStart: performance.now() + 30,
+        styleAndLayoutStart: performance.now() + 50,
+        scripts: [{ duration: 18, sourceURL: 'https://example.invalid/secret.js' }, { duration: 42 }]
+      }];
+    }
+    disconnect() { disconnected++; }
+  }
+  Object.defineProperty(globalThis, 'PerformanceObserver', { value: Observer, configurable: true });
+  try {
+    startInputDiag();
+    clearInputDiag();
+    stopInputDiag();
+    const { timeline } = getInputDiagSnapshot().performance;
+    assert.equal(timeline.longAnimationFramesSupported, true);
+    const loafs = timeline.events.filter(e => e.type === 'loaf');
+    assert.equal(loafs.length, 1);
+    assert.equal(loafs[0].durationMs, 120);
+    assert.equal(loafs[0].blockingMs, 45);
+    assert.equal(loafs[0].scriptCount, 2);
+    assert.equal(loafs[0].maxScriptMs, 42);
+    assert.equal('sourceURL' in loafs[0], false);
+    assert.ok(disconnected >= 2);
+  } finally {
+    stopInputDiag();
+    clearInputDiag();
+    if (previous) Object.defineProperty(globalThis, 'PerformanceObserver', previous);
+    else delete globalThis.PerformanceObserver;
+  }
+});

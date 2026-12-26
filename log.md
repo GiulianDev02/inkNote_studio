@@ -1,5 +1,10 @@
 # InkNote Studio — Changelog
 
+## v0.8.85 — 2026-12-26
+
+- Ampliata la diagnostica (attiva solo durante la registrazione, senza rallentare la scrittura normale) per distinguere meglio eventuali attese tra il disegno in background, lo schermo e l’uso di memoria.
+- La diagnostica rileva ora anche i dettagli dei fotogrammi lenti e il carico di timbri della matita nei riquadri generati in background.
+
 ## v0.8.84 — 2026-12-26
 
 - Nel pannello impostazioni della matita lo slider **Durezza mina** è ora posizionato subito sotto **Opacità** e prima di **Stile tratto**.

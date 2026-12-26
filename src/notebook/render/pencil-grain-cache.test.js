@@ -2,6 +2,8 @@ import { describe, it, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 
 import {
+  beginPencilRenderDiag,
+  endPencilRenderDiag,
   renderPencilDot,
   renderPencilGraphiteStroke,
   renderPencilIncrementalSegment,
@@ -493,5 +495,30 @@ describe('pencil-grain realistic graphite stamp engine & bounded LRU caches', ()
     assert.ok(alphaLow > 0.58 && alphaLow < alphaFull, `expected boosted light-pressure alpha (${alphaLow}) below full (${alphaFull})`);
     // Ratio alphaLow/alphaFull reflects 0.66 + 0.34 * 0.25^0.72 (~0.785) vs 1.0 (modulated by paper tooth)
     assert.ok(alphaLow / alphaFull > 0.68, `expected stronger light-pressure opacity ratio, got ${alphaLow / alphaFull}`);
+  });
+
+  it('tracks pencil dab counts and stroke duration only when render diag is active', () => {
+    const env = installMockOffscreenCanvas();
+    const ctx = createMockDrawCtx({ withDrawImage: true });
+    const pts = [
+      { x: 10, y: 10, pressure: 0.5, tiltX: 0, tiltY: 0 },
+      { x: 40, y: 10, pressure: 0.5, tiltX: 0, tiltY: 0 }
+    ];
+    const stroke = { tool: 'pencil', color: '#000000', size: 8, opacity: 1, smoothing: 0, points: pts };
+
+    assert.equal(endPencilRenderDiag(), null);
+    renderPencilGraphiteStroke(ctx, stroke, pts, [8, 8], 0, '#000000', 1);
+    assert.equal(endPencilRenderDiag(), null);
+
+    beginPencilRenderDiag();
+    renderPencilGraphiteStroke(ctx, stroke, pts, [8, 8], 0, '#000000', 1, { clipRect: { x: 20, y: 0, w: 30, h: 30 } });
+    const stats = endPencilRenderDiag();
+    assert.equal(endPencilRenderDiag(), null);
+    assert.equal(stats.strokes, 1);
+    assert.ok(stats.dabs > 0);
+    assert.equal(stats.rotatedDabs, stats.dabs);
+    assert.ok(stats.skippedDabs > 0);
+    assert.ok(stats.ms >= 0);
+    assert.ok(env.created.length >= 1);
   });
 });

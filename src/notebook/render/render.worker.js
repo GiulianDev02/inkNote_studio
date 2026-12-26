@@ -17,7 +17,11 @@ import {
 } from './canvas-factory.js';
 import { releaseHighlighterLayerSurface } from './highlighter-layer.js';
 import { releaseStrokeScratchSurface } from './ink-ribbon.js';
-import { releasePencilGrainCaches } from './pencil-grain.js';
+import {
+  beginPencilRenderDiag,
+  endPencilRenderDiag,
+  releasePencilGrainCaches
+} from './pencil-grain.js';
 import {
   LIBRARY_THUMB_W,
   LIBRARY_THUMB_H,
@@ -159,6 +163,24 @@ function _getOrCreateStrokeCachePageMap(cacheKey, maxPages = MAX_CACHED_STROKE_P
 }
 
 const _roundMs = (v) => Math.round(v * 1000) / 1000;
+const _epochMs = () => (Number.isFinite(performance.timeOrigin) ? performance.timeOrigin : 0) + performance.now();
+
+function _countWorkerScratchSurfaces() {
+  return (
+    _tileInkScratchPool.size +
+    _tileHlScratchPool.size +
+    (_overviewInkScratch ? 1 : 0) +
+    (_overviewHlScratch ? 1 : 0)
+  );
+}
+
+function _countWorkerCachedStrokes() {
+  let total = 0;
+  for (const pageMap of _workerStrokeCache.values()) {
+    total += pageMap.size;
+  }
+  return total;
+}
 
 function _resolveTaskStrokesFromPayload(data, collectDiag = false) {
   const tStart = collectDiag ? performance.now() : 0;
@@ -248,14 +270,23 @@ self.onmessage = async (e) => {
     }
 
     if (type === 'renderPageTiles') {
-      const { tasks = [], renderContext = null, collectDiag = false } = e.data;
+      const { tasks = [], renderContext = null, collectDiag = false, mainSendEpochMs = null } = e.data;
         const jobStart = collectDiag ? performance.now() : 0;
+        const workerStartEpochMs = collectDiag ? _epochMs() : 0;
+        const queueWaitMs = (collectDiag && Number.isFinite(mainSendEpochMs) && mainSendEpochMs > 0)
+          ? Math.max(0, workerStartEpochMs - mainSendEpochMs)
+          : null;
         const resolved = _resolveTaskStrokesFromPayload(e.data, collectDiag);
         const results = [];
         const transfer = [];
         let renderMs = 0;
         let exportMs = 0;
         let pencilStrokes = 0;
+        let pencilRenderMs = 0;
+        let pencilDabs = 0;
+        let pencilRotatedDabs = 0;
+        let pencilSkippedDabs = 0;
+        let tilePxArea = 0;
         let hlCount = 0;
         let inkCount = 0;
         let lastPxW = 0;
@@ -312,6 +343,7 @@ self.onmessage = async (e) => {
             lastPxW = pxW;
             lastPxH = pxH;
             lastDpr = task.dpr;
+            tilePxArea += pxW * pxH;
           }
           const maxScratchVariants = _getWorkerTileScratchLimit(renderContext);
           const hlSurface = hlStrokes.length > 0
@@ -322,17 +354,32 @@ self.onmessage = async (e) => {
             : null;
 
           const tRender = collectDiag ? performance.now() : 0;
-          const rendered = renderTileLayersToSurfaces({
-            hlSurface,
-            inkSurface,
-            tile: task,
-            dpr: task.dpr,
-            inkDark: !!task.inkDark,
-            hlStrokes,
-            inkStrokes,
-            renderContext
-          });
-          if (collectDiag) renderMs += performance.now() - tRender;
+          if (collectDiag) beginPencilRenderDiag();
+          let rendered;
+          let pencilDiag = null;
+          try {
+            rendered = renderTileLayersToSurfaces({
+              hlSurface,
+              inkSurface,
+              tile: task,
+              dpr: task.dpr,
+              inkDark: !!task.inkDark,
+              hlStrokes,
+              inkStrokes,
+              renderContext
+            });
+          } finally {
+            if (collectDiag) pencilDiag = endPencilRenderDiag();
+          }
+          if (collectDiag) {
+            renderMs += performance.now() - tRender;
+            if (pencilDiag) {
+              pencilRenderMs += pencilDiag.ms;
+              pencilDabs += pencilDiag.dabs;
+              pencilRotatedDabs += pencilDiag.rotatedDabs;
+              pencilSkippedDabs += pencilDiag.skippedDabs;
+            }
+          }
 
           const tExport = collectDiag ? performance.now() : 0;
           let hlBitmap = null;
@@ -366,17 +413,26 @@ self.onmessage = async (e) => {
         }
 
         const diag = collectDiag ? {
+          queueWaitMs: queueWaitMs === null ? null : _roundMs(queueWaitMs),
           workerDecodeMs: _roundMs(resolved.decodeMs),
           workerRenderMs: _roundMs(renderMs),
           workerExportMs: _roundMs(exportMs),
           workerTotalMs: _roundMs(performance.now() - jobStart),
+          workerDoneEpochMs: _epochMs(),
           pencilStrokes,
+          pencilRenderMs: _roundMs(pencilRenderMs),
+          pencilDabs,
+          pencilRotatedDabs,
+          pencilSkippedDabs,
           hlStrokes: hlCount,
           inkStrokes: inkCount,
           tilePxW: lastPxW,
           tilePxH: lastPxH,
+          tilePxArea,
           dpr: lastDpr,
-          cachedPages: _workerStrokeCache.size
+          cachedPages: _workerStrokeCache.size,
+          workerStrokeCount: _countWorkerCachedStrokes(),
+          workerScratchCount: _countWorkerScratchSurfaces()
         } : undefined;
         self.postMessage({ id, ok: true, result: results, ...(diag ? { diag } : {}) }, transfer);
       } catch (err) {
@@ -389,12 +445,16 @@ self.onmessage = async (e) => {
     }
 
     if (type === 'renderPageOverview') {
-      const { task = null, renderContext = null, collectDiag = false } = e.data;
+      const { task = null, renderContext = null, collectDiag = false, mainSendEpochMs = null } = e.data;
         if (!task || !(task.dpr > 0)) {
           self.postMessage({ id, ok: true, result: null });
           return;
         }
         const jobStart = collectDiag ? performance.now() : 0;
+        const workerStartEpochMs = collectDiag ? _epochMs() : 0;
+        const queueWaitMs = (collectDiag && Number.isFinite(mainSendEpochMs) && mainSendEpochMs > 0)
+          ? Math.max(0, workerStartEpochMs - mainSendEpochMs)
+          : null;
         const resolved = _resolveTaskStrokesFromPayload(e.data, collectDiag);
         const collected = _collectTaskStrokeLists(task, resolved);
         if (collected.cacheMiss) {
@@ -440,16 +500,23 @@ self.onmessage = async (e) => {
           : null;
 
         const tRender = collectDiag ? performance.now() : 0;
-        const rendered = renderTileLayersToSurfaces({
-          hlSurface,
-          inkSurface,
-          tile: task,
-          dpr: task.dpr,
-          inkDark: !!task.inkDark,
-          hlStrokes,
-          inkStrokes,
-          renderContext
-        });
+        if (collectDiag) beginPencilRenderDiag();
+        let rendered;
+        let pencilDiag = null;
+        try {
+          rendered = renderTileLayersToSurfaces({
+            hlSurface,
+            inkSurface,
+            tile: task,
+            dpr: task.dpr,
+            inkDark: !!task.inkDark,
+            hlStrokes,
+            inkStrokes,
+            renderContext
+          });
+        } finally {
+          if (collectDiag) pencilDiag = endPencilRenderDiag();
+        }
         const renderMs = collectDiag ? performance.now() - tRender : 0;
 
         const transfer = [];
@@ -468,17 +535,26 @@ self.onmessage = async (e) => {
           const exportMs = collectDiag ? performance.now() - tExport : 0;
 
           const diag = collectDiag ? {
+            queueWaitMs: queueWaitMs === null ? null : _roundMs(queueWaitMs),
             workerDecodeMs: _roundMs(resolved.decodeMs),
             workerRenderMs: _roundMs(renderMs),
             workerExportMs: _roundMs(exportMs),
             workerTotalMs: _roundMs(performance.now() - jobStart),
+            workerDoneEpochMs: _epochMs(),
             pencilStrokes,
+            pencilRenderMs: pencilDiag ? _roundMs(pencilDiag.ms) : 0,
+            pencilDabs: pencilDiag ? pencilDiag.dabs : 0,
+            pencilRotatedDabs: pencilDiag ? pencilDiag.rotatedDabs : 0,
+            pencilSkippedDabs: pencilDiag ? pencilDiag.skippedDabs : 0,
             hlStrokes: hlStrokes.length,
             inkStrokes: inkStrokes.length,
             tilePxW: pxW,
             tilePxH: pxH,
+            tilePxArea: pxW * pxH,
             dpr: task.dpr,
-            cachedPages: _workerStrokeCache.size
+            cachedPages: _workerStrokeCache.size,
+            workerStrokeCount: _countWorkerCachedStrokes(),
+            workerScratchCount: _countWorkerScratchSurfaces()
           } : undefined;
           self.postMessage({
             id,

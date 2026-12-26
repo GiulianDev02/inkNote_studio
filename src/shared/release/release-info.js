@@ -2,16 +2,24 @@
 // NON modificare manualmente: viene rigenerato ad ogni `npm run build`.
 
 export const RELEASE_INFO = Object.freeze({
-  "version": "0.8.84",
-  "builtAt": "2026-12-26T18:39:14.696Z",
+  "version": "0.8.85",
+  "builtAt": "2026-12-26T20:11:34.236Z",
   "date": "2026-12-26",
   "currentNotes": [
-    "Nel pannello impostazioni della matita lo slider **Durezza mina** è ora posizionato subito sotto **Opacità** e prima di **Stile tratto**.",
-    "Nei diversi strumenti di scrittura l’opzione **Effetto cordino (Disegno)** ha ora la stessa larghezza del menu a tendina **Metodo stabilizzazione live**."
+    "Ampliata la diagnostica (attiva solo durante la registrazione, senza rallentare la scrittura normale) per distinguere meglio eventuali attese tra il disegno in background, lo schermo e l’uso di memoria.",
+    "La diagnostica rileva ora anche i dettagli dei fotogrammi lenti e il carico di timbri della matita nei riquadri generati in background."
   ],
-  "notesSourceVersion": "0.8.84",
+  "notesSourceVersion": "0.8.85",
   "hasExactChangelog": true,
   "releases": [
+    {
+      "version": "0.8.85",
+      "date": "2026-12-26",
+      "items": [
+        "Ampliata la diagnostica (attiva solo durante la registrazione, senza rallentare la scrittura normale) per distinguere meglio eventuali attese tra il disegno in background, lo schermo e l’uso di memoria.",
+        "La diagnostica rileva ora anche i dettagli dei fotogrammi lenti e il carico di timbri della matita nei riquadri generati in background."
+      ]
+    },
     {
       "version": "0.8.84",
       "date": "2026-12-26",

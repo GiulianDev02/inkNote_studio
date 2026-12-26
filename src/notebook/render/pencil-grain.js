@@ -82,6 +82,18 @@ const _graphiteStampCache = new Map();
 let _graphitePatternCache = new WeakMap();
 let _liveDabState = new WeakMap();
 let _paperHeightField = null;
+let _pencilDiag = null;
+
+export function beginPencilRenderDiag() {
+  _pencilDiag = { strokes: 0, dabs: 0, rotatedDabs: 0, skippedDabs: 0, ms: 0 };
+  return _pencilDiag;
+}
+
+export function endPencilRenderDiag() {
+  const out = _pencilDiag;
+  _pencilDiag = null;
+  return out;
+}
 
 // Buffer SoA leggeri per la spina curva (nessun contorno/miter/loop-collapse pesante)
 let _pSpineCap = 256;
@@ -730,6 +742,7 @@ function _stampGraphiteDab(
       y + boundR < normClip.minY ||
       y - boundR > normClip.maxY
     ) {
+      if (_pencilDiag) _pencilDiag.skippedDabs++;
       return;
     }
   }
@@ -747,7 +760,10 @@ function _stampGraphiteDab(
   const pFactor = 0.66 + 0.34 * pBoost;
   const tiltFade = tilt > 0.22 ? (1 / Math.pow(stretch, 0.42)) : 1.0;
   const dabAlpha = baseOpacity * pFactor * toothMod * tiltFade * hardnessProfile.alphaScale * (fastMode ? 1.0 : 0.88);
-  if (dabAlpha <= 0.015) return;
+  if (dabAlpha <= 0.015) {
+    if (_pencilDiag) _pencilDiag.skippedDabs++;
+    return;
+  }
 
   const h = _fastHashUint(((dabIndex * 73856093) ^ seed) >>> 0);
   const variant = h & 3;
@@ -766,6 +782,7 @@ function _stampGraphiteDab(
       ctx.setTransform(baseTransform.a, baseTransform.b, baseTransform.c, baseTransform.d, baseTransform.e, baseTransform.f);
       baseTransform.dirty = false;
     }
+    if (_pencilDiag) _pencilDiag.dabs++;
     ctx.drawImage(
       atlasImg,
       sx,
@@ -778,6 +795,10 @@ function _stampGraphiteDab(
       minor
     );
     return;
+  }
+  if (_pencilDiag) {
+    _pencilDiag.dabs++;
+    _pencilDiag.rotatedDabs++;
   }
 
   // Rotazione deterministica per evitare banding; su tilt segue l'azimuth reale dello stilo
@@ -1235,6 +1256,8 @@ function fullPencilSpine(pts, widths, smoothness, opts) {
 }
 
 export function renderPencilGraphiteStroke(ctx, stroke, pts, widths, smoothness, resolvedColor, opacity, opts = null) {
+  const diag = _pencilDiag;
+  const tStart = diag ? performance.now() : 0;
   const m = fullPencilSpine(pts, widths, smoothness, opts);
   if (m === 0) return;
 
@@ -1263,6 +1286,10 @@ export function renderPencilGraphiteStroke(ctx, stroke, pts, widths, smoothness,
     stroke?.pencilHardness || opts?.pencilHardness || DEFAULT_PENCIL_HARDNESS
   );
   ctx.restore();
+  if (diag) {
+    diag.strokes++;
+    diag.ms += performance.now() - tStart;
+  }
 }
 
 export function renderPencilPreviewStroke(ctx, pts, widths, resolvedColor, opacity = 1.0, opts = null) {

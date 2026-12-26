@@ -161,11 +161,12 @@ flowchart TD
 
 La registrazione (`input-diagnostics.js`, `diagnostic-timeline.js`) è opzionale, locale e a **costo nullo quando spenta** (ring buffer fino a `4096` eventi).
 
-- **Scrittura e frame**: `pointerDown`, `commitRedraw`, `slowUpdate`, `firstFrameDelay`, `frameGap`, `callbackGap`, `longTask`, `holdSnap`, `strokeEnd`, `pointerCancel`, `resumeInk`, `resumeFirstMove`, `resumeFrame`.
+- **Scrittura e frame**: `pointerDown`, `commitRedraw`, `slowUpdate`, `firstFrameDelay`, `frameGap`, `callbackGap`, `longTask`, `loaf` (Long Animation Frames, se supportato: `durationMs`, `blockingMs`, `renderMs`, `styleMs`, `scriptCount`, `maxScriptMs`), `holdSnap`, `strokeEnd`, `pointerCancel`, `resumeInk`, `resumeFirstMove`, `resumeFrame`, `workerPostRaf`.
 - **Gomma e cursore**: `eraseStart`, `eraserCursorFrame`, `eraseFirstMove`, `eraseIgnoredMove` (max 1 ogni `40 ms`), `eraseBatch` (`redrawMs`, `pencilRedrawMs`, `geometryHits`/`Misses`, `eventDtMs`, `rafWaitMs`), `eraseEnd`.
-- **Render Worker (`render.worker.js`, `render-worker-client.js`)**: ogni `workerJob` registra esito, `durationMs`, `strokes`, `newStrokes`, `tiles`, `tilePoints`, `pageRev`, `workerEpoch`, `workerDirtyOps`, `queueLen`. Dalla **v0.8.81** (solo quando `collectDiag === true`) include anche:
-  - **Main thread**: `prepMs`, `roundTripMs`, `ipcOverheadMs` (`max(0, roundTripMs - workerTotalMs)`), `installMs`.
-  - **Worker**: `workerDecodeMs`, `workerRenderMs`, `workerExportMs`, `workerTotalMs`, `pencilStrokes`, `hlStrokes`, `inkStrokes`, `tilePxW`, `tilePxH`, `dpr`, `cachedPages`.
+- **Render Worker (`render.worker.js`, `render-worker-client.js`)**: ogni `workerJob` registra esito, `durationMs`, `strokes`, `newStrokes`, `tiles`, `tilePoints`, `pageRev`, `workerEpoch`, `workerDirtyOps`, `queueLen`. Quando `collectDiag === true` include anche:
+  - **Main thread**: `prepMs`, `roundTripMs`, `ipcOverheadMs` (`max(0, roundTripMs - workerTotalMs)`), `workerReturnMs` (delta cross-thread `mainReceive - workerDone`), `installMs`, `paintScheduled`, `tileMiB`, `overviewMiB`, `jsHeapMiB`.
+  - **Worker**: `queueWaitMs` (delta cross-thread `workerStart - mainSend`), `workerDecodeMs`, `workerRenderMs`, `workerExportMs`, `workerTotalMs`, `pencilStrokes`, `pencilRenderMs`, `pencilDabs`, `pencilRotatedDabs`, `pencilSkippedDabs`, `hlStrokes`, `inkStrokes`, `tilePxW`, `tilePxH`, `tilePxArea`, `dpr`, `cachedPages`, `workerStrokeCount`, `workerScratchCount`.
+  - **Post-job compositor (`workerPostRaf`)**: un singolo `requestAnimationFrame` one-shot solo per job pesanti (`workerRenderMs >= 25 ms`), `pausedKept` o `cancelled`, per misurare `afterInstallMs` e `rafLagMs` senza loop `rAF` in background.
 - **Viewport (`transform.js`, `gestures.js`, novità v0.8.81)**: nuovo evento `viewportGesture` aggregato a fine gesto (`wheel`, `pan`, `pinch`, `momentum`, `zoom`, `transform`) con `durationMs`, `updates`, `maxGapMs`, `gaps50ms`, `avgFps`, `startScale`, `endScale`, `deltaX`, `deltaY`.
 - **Memoria**: `performance.memory.samples` (ogni `>= 1,5 s` a riposo, fino a `120` campioni) separa pixel stimati di tile, panoramiche, miniature e buffer punti.
 
@@ -188,6 +189,14 @@ La registrazione (`input-diagnostics.js`, `diagnostic-timeline.js`) è opzionale
 ## Modifiche recenti alla pipeline
 
 <details open>
+<summary><strong>v0.8.85 — Diagnostica estesa a basso overhead per Worker, LoAF e matita</strong></summary>
+
+- **Long Animation Frames (`input-diagnostics.js`, `diagnostic-timeline.js`)**: osservatore `long-animation-frame` opzionale e asincrono che registra eventi compatti `loaf` (solo numeri, zero stringhe/URL) per separare blocchi JS, style/layout e paint/compositor.
+- **Timing cross-thread e carico matita (`render.worker.js`, `render-worker-client.js`, `pencil-grain.js`)**: aggiunti `queueWaitMs`, `workerReturnMs` (via `performance.timeOrigin + performance.now()`), `paintScheduled`, contatori interi `pencilDabs`/`pencilRotatedDabs`/`pencilSkippedDabs` e `pencilRenderMs` (un solo timer per tratto, mai per singolo dab), `tilePxArea`, `workerStrokeCount`, `workerScratchCount`, snapshot memoria (`tileMiB`, `overviewMiB`, `jsHeapMiB`) e `workerPostRaf` one-shot solo dopo job pesanti o `pausedKept`/`cancelled`.
+
+</details>
+
+<details>
 <summary><strong>v0.8.83 — Curva opacità matita e gradazione durezza mina</strong></summary>
 
 - **Opacità matita più reattiva (`pencil-grain.js`)**: in `_stampGraphiteDab` la curva `pFactor` passa da `0.66 + 0.34 * p` a `0.66 + 0.34 * p^0.72`, lasciando invariati gli estremi (`0.66` / `1.0`), `GRAPHITE_TIER_CURVES` (soglie dente carta) e lo spessore.

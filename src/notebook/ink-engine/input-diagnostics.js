@@ -12,6 +12,7 @@ import { InkPerformance } from './ink-performance.js';
 
 let timing = null;
 let stopLongTasks = null;
+let stopLoaf = null;
 
 // The browser delivers entries asynchronously. Keep original start times, never
 // attribute them to the stroke active at callback time or store page metadata.
@@ -30,6 +31,51 @@ function observeLongTasks(timeline) {
     const observer = new Observer(list => collect(list.getEntries()));
     observer.observe({ type: 'longtask' });
     timeline.longTasksSupported = true;
+    return () => {
+      collect(observer.takeRecords());
+      active = false;
+      observer.disconnect();
+    };
+  } catch {
+    return null;
+  }
+}
+
+function observeLongAnimationFrames(timeline) {
+  const Observer = globalThis.PerformanceObserver;
+  if (!Observer?.supportedEntryTypes?.includes('long-animation-frame')) return null;
+  const since = performance.now();
+  const round = value => Math.round(value * 1000) / 1000;
+  let active = true;
+  function collect(entries) {
+    if (!active) return;
+    for (const entry of entries) {
+      if (entry.startTime < since) continue;
+      const scripts = Array.isArray(entry.scripts) ? entry.scripts : null;
+      let maxScriptMs = 0;
+      if (scripts) {
+        for (let i = 0; i < scripts.length; i++) {
+          const d = scripts[i]?.duration;
+          if (Number.isFinite(d) && d > maxScriptMs) maxScriptMs = d;
+        }
+      }
+      const renderStart = Number.isFinite(entry.renderStart) && entry.renderStart > 0 ? entry.renderStart : 0;
+      const styleStart = Number.isFinite(entry.styleAndLayoutStart) && entry.styleAndLayoutStart > 0 ? entry.styleAndLayoutStart : 0;
+      const endTime = entry.startTime + (entry.duration || 0);
+      timeline.event('loaf', entry.startTime, {
+        durationMs: round(entry.duration || 0),
+        blockingMs: round(entry.blockingDuration || 0),
+        renderMs: renderStart > 0 ? round(Math.max(0, endTime - renderStart)) : 0,
+        styleMs: styleStart > 0 ? round(Math.max(0, endTime - styleStart)) : 0,
+        scriptCount: scripts ? scripts.length : 0,
+        maxScriptMs: round(maxScriptMs)
+      });
+    }
+  }
+  try {
+    const observer = new Observer(list => collect(list.getEntries()));
+    observer.observe({ type: 'long-animation-frame' });
+    timeline.longAnimationFramesSupported = true;
     return () => {
       collect(observer.takeRecords());
       active = false;
@@ -108,6 +154,7 @@ export function startInputDiag({ maxSamples = DEFAULT_MAX_DIAG_SAMPLES, clear = 
   timing.resetPending();
   _recording = true;
   stopLongTasks ??= observeLongTasks(timing.timeline);
+  stopLoaf ??= observeLongAnimationFrames(timing.timeline);
   _notifyChange(timing.timeline.sequence ? 'resume' : 'start');
   return getDiagStatus();
 }
@@ -115,6 +162,8 @@ export function startInputDiag({ maxSamples = DEFAULT_MAX_DIAG_SAMPLES, clear = 
 export function stopInputDiag() {
   stopLongTasks?.();
   stopLongTasks = null;
+  stopLoaf?.();
+  stopLoaf = null;
   timing?.resetPending();
   timing?.timeline.pause();
   _recording = false;
@@ -126,8 +175,10 @@ export function clearInputDiag() {
   sampleCursor = batchCursor = 0;
   if (_recording) {
     stopLongTasks?.();
+    stopLoaf?.();
     timing.clear();
     stopLongTasks = observeLongTasks(timing.timeline);
+    stopLoaf = observeLongAnimationFrames(timing.timeline);
   } else timing = null;
   _samples = [];
   _batches = [];

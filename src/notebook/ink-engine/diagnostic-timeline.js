@@ -26,6 +26,7 @@ export class DiagnosticTimeline {
     this.cursor = 0;
     this.totalEvents = 0;
     this.longTasksSupported = false;
+    this.longAnimationFramesSupported = false;
     this.sequence = 0;
     this.eraserBatches = 0;
     this.strokeSettings = new Map();
@@ -266,6 +267,7 @@ export class DiagnosticTimeline {
     const retained = events.filter(e => !e.settingsId || all.has(e.settingsId));
     return JSON.parse(JSON.stringify({
       longTasksSupported: this.longTasksSupported,
+      longAnimationFramesSupported: this.longAnimationFramesSupported,
       capacity: EVENT_LIMIT, totalEvents: this.totalEvents, omittedEvents: this.totalEvents - retained.length,
       settings: [...all.values()].sort((a, b) => a.id - b.id),
       totalConfigurations: this.sequence, eraserBatches: this.eraserBatches,
