@@ -98,10 +98,12 @@ export function bindWritingDiagnostics(isVisible) {
     if (!timing) return;
     const drawing = Boolean(state.isDrawing && state.currentStroke && !document.hidden);
     timing.frame(ts, drawing, performance.now());
-    if (drawing) {
+    const config = timing.timeline.current;
+    if (drawing && !(config || timing.context).liveCanvas) {
       const attrs = readLiveCanvasAttributes();
-      if (attrs && (!timing.context.liveCanvas || timing.context.liveCanvas.desynchronized !== attrs.desynchronized)) {
+      if (attrs) {
         timing.context.liveCanvas = attrs;
+        if (config) config.liveCanvas = attrs;
       }
     }
     timing.timeline.recoveryFrame(ts);

@@ -18,6 +18,7 @@ import { emit } from '../core/events.js';
 import {
   DEFAULT_SETTINGS, getSettings, updateSettings
 } from '../core/app-settings.js';
+import { isWorkerOffscreenSupported } from '../../notebook/render/canvas-factory.js';
 import { closeAllFloatingMenus } from '../ui-components/floating-menu.js';
 import { registerModal } from '../ui-components/modal.js';
 import { showConfirmDialog } from '../ui-components/confirm-dialog.js';
@@ -268,6 +269,14 @@ function _syncModalControlsFromSettings(s) {
   if (delegatedInkEl) delegatedInkEl.checked = !!s.delegatedInk;
   const rawPtrEl = document.getElementById('rawPointerUpdateCheck');
   if (rawPtrEl) rawPtrEl.checked = !!s.useRawPointerUpdate;
+  const deferGraphics = document.getElementById('deferGraphicsDuringInkCheck');
+  if (deferGraphics) {
+    const supported = isWorkerOffscreenSupported();
+    deferGraphics.disabled = !supported;
+    deferGraphics.checked = supported && s.deferGraphicsDuringInk === true;
+    const hint = document.getElementById('deferGraphicsDuringInkHint');
+    if (hint) hint.textContent = supported ? '' : 'Disegno in background non supportato su questo dispositivo.';
+  }
   const desyncLiveEl = document.getElementById('desynchronizedLiveCanvasCheck');
   if (desyncLiveEl) desyncLiveEl.checked = s.useDesynchronizedLiveCanvas !== false;
   const devOptsEl = document.getElementById('showDeveloperOptionsCheck');
@@ -349,6 +358,8 @@ export function openSettingsModal() {
   const desyncHint = document.getElementById('desynchronizedLiveCanvasHint');
   if (desyncHint) {
     const canDesync = state.platform?.family === 'desktop' && !state.platform?.isSafari;
+    const desyncLiveEl = document.getElementById('desynchronizedLiveCanvasCheck');
+    if (desyncLiveEl) desyncLiveEl.disabled = !canDesync;
     desyncHint.textContent = canDesync
       ? 'Disponibile su questo dispositivo. La modifica ricrea il canvas live al salvataggio.'
       : 'Non utilizzato su questo browser/dispositivo: resta attiva la modalità standard sincronizzata.';
@@ -462,6 +473,8 @@ export function confirmSettings() {
     useRawPointerUpdate,
     useDesynchronizedLiveCanvas,
     showDeveloperOptions,
+    deferGraphicsDuringInk: showDeveloperOptions &&
+      document.getElementById('deferGraphicsDuringInkCheck')?.matches(':enabled:checked') === true,
     curveInterpolation,
     curveTension,
     baseJitterStrength,

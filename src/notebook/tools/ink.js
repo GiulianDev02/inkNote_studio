@@ -1380,6 +1380,8 @@ export function endInkStroke(pageData, opts = null) {
   const commitTimeline = activeInkTiming()?.timeline;
   const commitStart = commitTimeline ? performance.now() : 0;
   viewportCompositor.renderNow({
+    reason: 'pointerUp',
+    strokeId: stroke._diagStrokeId,
     pageData,
     dirtyPage: pageData,
     dirtyRect: commitDirtyRect,

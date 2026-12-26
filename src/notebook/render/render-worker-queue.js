@@ -7,6 +7,49 @@
  * possono mai spostare o rimuovere il job di un'altra pagina.
  */
 
+// A completed raster job has no more pixels to produce. Only queue the
+// notification, so new requests for that page can still schedule real work.
+export function deferRenderCompletion(queue, job) {
+  if (!job || job.superseded || typeof job.onComplete !== 'function') return false;
+  requeueTileJobFront(queue, {
+    kind: 'completion',
+    source: job.kind,
+    page: job.page,
+    priority: job.priority,
+    cancelGen: job.cancelGen,
+    _applied: job._applied || 0,
+    onComplete: job.onComplete
+  });
+  job.onComplete = null;
+  return true;
+}
+
+export function deliverRenderCompletion(job, deferred = job.kind === 'completion') {
+  const callback = job.onComplete;
+  job.onComplete = null;
+  if (!callback || job.superseded) return;
+  try { callback(job.page, job._applied || 0, deferred); } catch {}
+}
+
+// A pause may start during a synchronous raster operation. Only wait at
+// boundaries where all shared scratch canvases have already been exported.
+export function createRasterGate() {
+  let gate = null;
+  let unlock = null;
+  return {
+    pause() {
+      if (!gate) gate = new Promise(resolve => { unlock = resolve; });
+    },
+    resume() {
+      unlock?.();
+      gate = unlock = null;
+    },
+    async wait() {
+      while (gate) await gate;
+    }
+  };
+}
+
 const PRIORITY_RANK = Object.freeze({
   high: 0,
   normal: 1,
@@ -17,7 +60,8 @@ export function getTileJobPriorityRank(priority) {
   return PRIORITY_RANK[priority] ?? PRIORITY_RANK.normal;
 }
 
-export function getTilePrewarmBatchSize(perfTier = 'balanced') {
+export function getTilePrewarmBatchSize(perfTier = 'balanced', prioritizeInk = false) {
+  if (prioritizeInk) return 1;
   if (perfTier === 'low') return 1;
   if (perfTier === 'high') return 4;
   return 2;
@@ -34,12 +78,12 @@ export function mergeTileJobCompletions(chainedCompletes, nextOnComplete) {
   const hasNext = typeof nextOnComplete === 'function';
   if (list.length === 0 && !hasNext) return null;
   if (list.length === 0) return nextOnComplete;
-  return (donePage, appliedCount) => {
+  return (donePage, appliedCount, deferred) => {
     for (let i = 0; i < list.length; i++) {
-      try { list[i](donePage, appliedCount); } catch {}
+      try { list[i](donePage, appliedCount, deferred); } catch {}
     }
     if (hasNext) {
-      nextOnComplete(donePage, appliedCount);
+      nextOnComplete(donePage, appliedCount, deferred);
     }
   };
 }
@@ -234,6 +278,9 @@ export function pruneTileJobs(queue, activeJob, predicate) {
   }
   for (let i = 0; i < queue.length; i++) {
     const job = queue[i];
+    // Pending notifications carry no raster work. Preserve their deferred
+    // status and avoid calling them synchronously while the viewport moves.
+    if (job?.kind === 'completion') continue;
     if (!job || !predicate(job)) {
       if (job && !job.superseded && typeof job.onComplete === 'function') {
         callbacks.push({ fn: job.onComplete, page: job.page, applied: job._applied || 0 });

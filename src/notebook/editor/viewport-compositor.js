@@ -56,6 +56,7 @@ import {
 } from '../render/tiles/tile-renderer.js';
 import { renderFullStroke } from '../render/stroke-renderer.js';
 import {
+  deferBackgroundGraphics,
   isTileWorkerAvailable,
   getPrewarmCancelGen,
   schedulePageTilesInWorker,
@@ -225,7 +226,7 @@ class ViewportCompositor {
 
     const tick = () => {
       this._transitionRaf = null;
-      this.renderVisiblePages();
+      this.renderVisiblePages({ reason: 'transition' });
       const t = typeof performance !== 'undefined' ? performance.now() : Date.now();
       if (t < this._transitionEndAt && state.pages.length > 0) {
         this._transitionRaf = requestAnimationFrame(tick);
@@ -411,11 +412,12 @@ class ViewportCompositor {
       this._pendingDirtyRect = null;
       this._pendingDirtyForceFull = false;
       if (this._workerOnly && this._settingsRefreshGen !== null) return;
-      if (this._workerOnly && (state.isDrawing || state.currentStroke)) {
+      if (this._workerOnly && (state.isDrawing || state.currentStroke || deferBackgroundGraphics())) {
         this._scheduleWorkerPaint();
         return;
       }
       this.renderVisiblePages({
+        reason: this._workerOnly ? 'worker' : 'scheduled',
         syncUncached,
         skipWorkerSchedule,
         allowDuringDrawing,
@@ -434,7 +436,7 @@ class ViewportCompositor {
   // Coalesce only background repaints. Direct ink/eraser feedback stays synchronous.
   _scheduleWorkerPaint() {
     if (this._settingsRefreshGen !== null || this._workerPaintTimer !== null) return;
-    if (!state.isDrawing && !state.currentStroke) {
+    if (!state.isDrawing && !state.currentStroke && !deferBackgroundGraphics()) {
       this.scheduleRender({ workerOnly: true });
       return;
     }
@@ -528,12 +530,13 @@ class ViewportCompositor {
           this._scheduleWorkerPaint();
         }
       },
-      onComplete: (_donePage, applied = 0) => {
-        const clearedTileFill = this._clearPendingTileFillStrokes(page);
-        if (applied > 0 || clearedTileFill || this._needsProgressiveBatchRedraw || this._pendingSyncTransientPages.has(page)) {
+      onComplete: (_donePage, applied = 0, deferred = false) => {
+        // New strokes may have invalidated these tiles while the callback waited.
+        const clearedTileFill = !deferred && this._clearPendingTileFillStrokes(page);
+        if (deferred || applied > 0 || clearedTileFill || this._needsProgressiveBatchRedraw || this._pendingSyncTransientPages.has(page)) {
           this._scheduleWorkerPaint();
         }
-        if (!this._isViewportMoving() && !state.isDrawing) {
+        if (!deferred && !this._isViewportMoving() && !state.isDrawing) {
           this._schedulePrefetchRingForPage({
             page,
             vis,
@@ -583,9 +586,10 @@ class ViewportCompositor {
       inkDark,
       delayMs,
       priority: effPriority,
-      onComplete: (_donePage, applied = 0) => {
-        const clearedTileFill = this._clearPendingTileFillStrokes(page);
-        if (applied > 0 || clearedTileFill) {
+      onComplete: (_donePage, applied = 0, deferred = false) => {
+        // New strokes may have invalidated these tiles while the callback waited.
+        const clearedTileFill = !deferred && this._clearPendingTileFillStrokes(page);
+        if (deferred || applied > 0 || clearedTileFill) {
           this._scheduleWorkerPaint();
         }
       }
@@ -717,7 +721,7 @@ class ViewportCompositor {
     }
     this._workerDebounceTimer = setTimeout(() => {
       this._workerDebounceTimer = null;
-      if (state.isDrawing || state.currentStroke || this._isViewportMoving()) {
+      if (state.isDrawing || state.currentStroke || this._isViewportMoving() || deferBackgroundGraphics()) {
         if (this._pendingDeferredWorkerPages.size > 0) {
           this.scheduleDeferredWorkerRefresh(null, Math.max(450, this._deferredWorkerDelayMs || 750));
         }
@@ -764,7 +768,7 @@ class ViewportCompositor {
     const deferWorker = !scheduleWorkerRefetch || delayWorkerMs > 0;
     const dirtyArgs = (pageData && dirtyRect) ? { dirtyPage: pageData, dirtyRect } : {};
     if (immediate) {
-      this.renderNow({ skipWorkerSchedule: deferWorker, allowDuringDrawing, ...dirtyArgs });
+      this.renderNow({ reason: 'invalidation', skipWorkerSchedule: deferWorker, allowDuringDrawing, ...dirtyArgs });
     } else {
       this.scheduleRender({ skipWorkerSchedule: deferWorker, allowDuringDrawing, ...dirtyArgs });
     }
@@ -787,7 +791,7 @@ class ViewportCompositor {
         this._settingsRefreshGen = null;
         return;
       }
-      if (state.isDrawing || state.currentStroke || this._isViewportMoving()) {
+      if (state.isDrawing || state.currentStroke || this._isViewportMoving() || deferBackgroundGraphics()) {
         setTimeout(() => run(prepared), 120);
         return;
       }
@@ -801,7 +805,7 @@ class ViewportCompositor {
         return run(true);
       }
       this._settingsRefreshGen = null;
-      this.renderNow({ syncUncached: true });
+      this.renderNow({ syncUncached: true, reason: 'settings' });
     };
     if (typeof requestAnimationFrame === 'function') {
       requestAnimationFrame(() => requestAnimationFrame(() => run()));
@@ -819,7 +823,7 @@ class ViewportCompositor {
     if (!state.pages?.length) return true;
     if (!document.getElementById('viewport')) return false;
     const ready = await this._prepareVisiblePages(timeoutMs);
-    this.renderNow({ syncUncached: ready });
+    this.renderNow({ syncUncached: ready, reason: 'open' });
     return true;
   }
 
@@ -900,7 +904,37 @@ class ViewportCompositor {
     }
   }
 
-  renderVisiblePages({
+  renderVisiblePages(opts = {}) {
+    const timeline = activeInkTiming()?.timeline;
+    if (!timeline) return this._compose(opts);
+    const start = performance.now();
+    const previous = timeline.composition;
+    const trace = timeline.eraseRedraw || {
+      pass: 'none', redrawPixels: 0, pendingDraws: 0, transientInkDraws: 0,
+      inkMs: 0, pencilDraws: 0, pencilRedrawMs: 0, highlighterMs: 0
+    };
+    trace.transientTiles = 0;
+    timeline.composition = trace;
+    const reason = timeline.eraseRedraw ? (timeline.eraser ? 'eraser' : 'scribble')
+      : opts.reason || (opts.syncUncached ? 'uncached' : opts.dirtyRect ? 'localEdit'
+        : opts.pageData ? 'page' : 'viewport');
+    try {
+      return this._compose(opts);
+    } finally {
+      timeline.composition = previous;
+      const duration = performance.now() - start;
+      timeline.event('composite', start, {
+        reason, strokeId: opts.strokeId, settingsId: timeline.current?.id,
+        durationMs: Math.round(duration * 1000) / 1000, drawing: !!state.isDrawing,
+        pass: trace.pass, fallback: trace.fallback, redrawPixels: trace.redrawPixels,
+        syncUncached: !!opts.syncUncached, transientTiles: trace.transientTiles,
+        transientInkDraws: trace.transientInkDraws, pendingDraws: trace.pendingDraws || 0,
+        pencilDraws: trace.pencilDraws, pencilMs: Math.round(trace.pencilRedrawMs * 1000) / 1000
+      });
+    }
+  }
+
+  _compose({
     syncUncached = false,
     skipWorkerSchedule = false,
     allowDuringDrawing = false,
@@ -1061,15 +1095,15 @@ class ViewportCompositor {
       this._strokeWindow.releaseAfterEdit(visEntries, perfTier);
     }
 
-    const edit = activeInkTiming()?.timeline.eraseRedraw;
+    const edit = activeInkTiming()?.timeline.composition;
     const resolvedDirtyPage = dirtyPage || (dirtyRect ? pageData : null);
-    if (
-      resolvedDirtyPage &&
-      dirtyRect &&
-      !syncUncached &&
-      !sizeChanged &&
-      isCompositorFrameReusable(this._lastComposedFrame, nextFrame)
-    ) {
+    const partial = resolvedDirtyPage && dirtyRect && !syncUncached && !sizeChanged &&
+      isCompositorFrameReusable(this._lastComposedFrame, nextFrame);
+    if (edit) {
+      edit.fallback = syncUncached ? 'forced' : sizeChanged ? 'resized'
+        : !resolvedDirtyPage || !dirtyRect ? 'noDirtyRegion' : !partial ? 'frameChanged' : 'pageOutsideView';
+    }
+    if (partial) {
       const targetEntry = visEntries.find((e) => e.page === resolvedDirtyPage);
       if (targetEntry) {
         const dirtyBox = computeCompositorDirtyPixelBox({
@@ -1083,11 +1117,14 @@ class ViewportCompositor {
           padPx: 2
         });
         if (!dirtyBox.visible) {
+          if (edit) edit.pass = 'outside';
           this._lastComposedFrame = nextFrame;
           redrawActiveLiveOverlays();
           return true;
         }
+        if (edit) edit.fallback = 'largeRegion';
         if (dirtyBox.pw * dirtyBox.ph < pxW * pxH * 0.72) {
+          if (edit) edit.fallback = 'partialFailed';
           const partialResult = this._renderDirtyPageRectOnCanvas(ctx, {
             entry: targetEntry,
             dirtyBox,
@@ -1106,6 +1143,7 @@ class ViewportCompositor {
           if (partialResult) {
             if (edit) {
               edit.pass = 'partial';
+              edit.fallback = null;
               edit.redrawPixels = dirtyBox.pw * dirtyBox.ph;
             }
             if (partialResult.hadSkippedBlankTiles || partialResult.hadBlurryFallback) {
@@ -1430,6 +1468,7 @@ class ViewportCompositor {
             }
             ctx.clip();
           }
+          const pendingStart = edit && ps.tool === 'pencil' ? performance.now() : 0;
           renderFullStroke(
             ctx,
             ps,
@@ -1437,6 +1476,13 @@ class ViewportCompositor {
             null,
             pendingBaseOpts
           );
+          if (edit) {
+            edit.pendingDraws = (edit.pendingDraws || 0) + 1;
+            if (ps.tool === 'pencil') {
+              edit.pencilDraws++;
+              edit.pencilRedrawMs += performance.now() - pendingStart;
+            }
+          }
           if (shouldClipToUncached) {
             ctx.restore();
           }
@@ -1750,7 +1796,7 @@ class ViewportCompositor {
       if (!renderContext) renderContext = buildTileRenderContext();
       // Finalized strokes can still be waiting for their first worker tile.
       // They are excluded from the transient pass and painted exactly once here.
-      const editStats = activeInkTiming()?.timeline.eraseRedraw;
+      const editStats = activeInkTiming()?.timeline.composition;
       const pendingBaseOpts = buildStrokeRenderOptsFromContext(renderContext, {
         renderDpr: tileTargetDpr,
         skipPostSmooth: true,

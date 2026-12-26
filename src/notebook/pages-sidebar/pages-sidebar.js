@@ -47,7 +47,7 @@ import {
   invalidateNotebookThumbnails,
   bindThumbnailInvalidationListeners
 } from '../../shared/persistence/thumbnail-service.js';
-import { renderLibraryThumbnailsOffThread } from '../render/render-worker-client.js';
+import { deferBackgroundGraphics, renderLibraryThumbnailsOffThread } from '../render/render-worker-client.js';
 import { onToolbarSettingsChanged } from '../toolbar/toolbar-settings.js';
 import { invalidateClampCache } from '../viewport/transform.js';
 import { shouldBlockEdgeTouchForPalm } from '../viewport/gestures.js';
@@ -88,7 +88,7 @@ const _contentRefreshScheduler = createThumbnailScheduler({
   minCooldownMs: MIN_THUMBNAIL_COOLDOWN_MS,
   debounceMs: MIN_THUMBNAIL_COOLDOWN_MS,
   deferWhileDrawingMs: DEFAULT_THUMBNAIL_DRAW_DEFER_MS,
-  isDrawing: () => !!state.isDrawing,
+  isDrawing: () => !!state.isDrawing || deferBackgroundGraphics(),
   onFlush: (_schedKey, meta) => {
     const targetKey = meta?.pageKey ?? _schedKey;
     if (!_isOpen) {
@@ -864,7 +864,7 @@ function _cancelDrawBatch() {
 
 function _scheduleBatch() {
   if (!_isOpen || !_drawQueue.size || _drawInFlight || _drawBatchRaf !== null || _drawDefer !== null) return;
-  if (state.isDrawing || state.currentStroke) {
+  if (state.isDrawing || state.currentStroke || deferBackgroundGraphics()) {
     _drawDefer = setTimeout(() => {
       _drawDefer = null;
       _scheduleBatch();
@@ -876,10 +876,10 @@ function _scheduleBatch() {
 
 async function _drawNextBatch() {
   _drawBatchRaf = null;
-  if (state.isDrawing || state.currentStroke) return _scheduleBatch();
+  if (state.isDrawing || state.currentStroke || deferBackgroundGraphics()) return _scheduleBatch();
   const token = _drawBatchToken;
   const isCurrent = () => _isOpen && token === _drawBatchToken;
-  const canWork = () => isCurrent() && !state.isDrawing && !state.currentStroke;
+  const canWork = () => isCurrent() && !state.isDrawing && !state.currentStroke && !deferBackgroundGraphics();
   const batch = [];
   for (const key of _drawQueue) {
     _drawQueue.delete(key);

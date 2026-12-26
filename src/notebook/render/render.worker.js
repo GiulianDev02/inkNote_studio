@@ -7,6 +7,7 @@
  *   - Miniature Pagina 1 per la libreria
  */
 
+import { createRasterGate } from './render-worker-queue.js';
 import { renderTileLayersToSurfaces, decodeTileBatchStrokes } from './tiles/tile-renderer.js';
 import { releasePostSmoothingScratch } from '../tools/filters/post-smoothing.js';
 import { releaseDiagonalWobbleScratch } from '../tools/filters/diagonal-wobble-filter.js';
@@ -256,8 +257,23 @@ async function _exportBitmap(offscreen) {
   return createImageBitmap(offscreen);
 }
 
+const rasterGate = createRasterGate();
+
+async function waitForInk() {
+  const start = performance.now();
+  // Let queued inkPause messages run before transferring the finished bitmaps.
+  await new Promise(resolve => setTimeout(resolve, 0));
+  await rasterGate.wait();
+  return performance.now() - start;
+}
+
 self.onmessage = async (e) => {
-  const { id, type } = e.data || {};
+  const { id, type, prioritizeInk } = e.data || {};
+  if (type === 'inkPause') {
+    if (e.data.paused) rasterGate.pause();
+    else rasterGate.resume();
+    return;
+  }
   try {
     if (type === 'releaseScratch') {
       _releaseWorkerScratchSurfaces(true);
@@ -269,6 +285,7 @@ self.onmessage = async (e) => {
       throw new Error('OffscreenCanvas non supportato nel worker');
     }
 
+    if (prioritizeInk) await rasterGate.wait();
     if (type === 'renderPageTiles') {
       const { tasks = [], renderContext = null, collectDiag = false, mainSendEpochMs = null } = e.data;
         const jobStart = collectDiag ? performance.now() : 0;
@@ -412,7 +429,9 @@ self.onmessage = async (e) => {
           });
         }
 
+        const yieldMs = prioritizeInk ? await waitForInk() : 0;
         const diag = collectDiag ? {
+          workerYieldMs: _roundMs(yieldMs),
           queueWaitMs: queueWaitMs === null ? null : _roundMs(queueWaitMs),
           workerDecodeMs: _roundMs(resolved.decodeMs),
           workerRenderMs: _roundMs(renderMs),
@@ -534,7 +553,9 @@ self.onmessage = async (e) => {
           }
           const exportMs = collectDiag ? performance.now() - tExport : 0;
 
+          const yieldMs = prioritizeInk ? await waitForInk() : 0;
           const diag = collectDiag ? {
+            workerYieldMs: _roundMs(yieldMs),
             queueWaitMs: queueWaitMs === null ? null : _roundMs(queueWaitMs),
             workerDecodeMs: _roundMs(resolved.decodeMs),
             workerRenderMs: _roundMs(renderMs),
@@ -586,6 +607,7 @@ self.onmessage = async (e) => {
         const transfer = [];
         try {
           for (let i = 0; i < items.length; i++) {
+            if (prioritizeInk && i > 0) await waitForInk();
             const item = items[i];
             if (!item || !item.key) continue;
             const w = item.width || LIBRARY_THUMB_W;
@@ -611,6 +633,7 @@ self.onmessage = async (e) => {
             transfer.push(bitmap);
           }
 
+          if (prioritizeInk) await waitForInk();
           self.postMessage({ id, ok: true, result: results }, transfer);
       } catch (err) {
         for (let t = 0; t < transfer.length; t++) {

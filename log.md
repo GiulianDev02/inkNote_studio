@@ -1,5 +1,11 @@
 # InkNote Studio — Changelog
 
+## v0.8.87 — 2026-12-26
+
+- Corretto un problema che poteva lasciare la pagina senza aggiornamenti quando si iniziava un altro tratto.
+- Aggiunta nelle opzioni sviluppatore la prova “Priorità alla scrittura” per rimandare gli aggiornamenti grafici durante la scrittura.
+- La diagnostica distingue meglio le pause della penna dal tempo necessario per ridisegnare la pagina e la matita.
+
 ## v0.8.86 — 2026-12-26
 
 - Ottimizzato il disegno della matita per ridurre drasticamente gli scatti sui quaderni pieni e sui dispositivi più leggeri (come Surface Go 1), mantenendo la rotazione reale quando inclini la penna per ombreggiare.

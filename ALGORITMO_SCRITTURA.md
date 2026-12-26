@@ -1,4 +1,4 @@
-# Algoritmo e Pipeline di Scrittura — InkNote Studio (`v0.8.86`)
+# Algoritmo e Pipeline di Scrittura — InkNote Studio (`v0.8.87`)
 
 > **Guida tecnica leggibile** alla pipeline di scrittura, cancellazione, rendering e memoria di InkNote Studio.
 > La panoramica in alto usa schemi **Mermaid**; clicca sulle sezioni richiudibili per approfondire file, parametri e dettagli interni.
@@ -189,6 +189,16 @@ La registrazione (`input-diagnostics.js`, `diagnostic-timeline.js`) è opzionale
 ## Modifiche recenti alla pipeline
 
 <details open>
+<summary><strong>v0.8.87 — Completamenti durante la scrittura e diagnosi dei blocchi</strong></summary>
+
+- Se il worker termina l’ultimo lotto di riquadri o un’anteprima di pagina mentre si scrive, il client conserva in coda la notifica di completamento. Alla ripresa la consegna una volta sola. Il compositore ricontrolla i riquadri visibili prima di togliere i tratti provvisori. Il cambio di quaderno annulla anche le notifiche pendenti.
+- **Priorità alla scrittura** (opzioni sviluppatore, `deferGraphicsDuringInk`, disattivata di default) riduce il lotto a un riquadro e porta la pausa di ripresa da 220 a 650 ms. Rinvia gli aggiornamenti della barra delle pagine e permette al worker di attendere prima di trasferire i risultati e tra miniature. Un disegno sincrono già avviato termina normalmente. Le immagini pronte possono restare in attesa fino alla ripresa.
+- In registrazione, `workerYieldMs` misura l’attesa prima del trasferimento, compresa in `workerTotalMs` e separata da `workerRenderMs`. `workerCompletion` indica la consegna differita. `composite` riporta motivo, durata, area, passaggio parziale o completo, eventuale ripiego e costo della Matita sul thread principale. Le configurazioni includono gli attributi del canvas rilevati al primo fotogramma di scrittura disponibile.
+- Restano invariati input grezzo, canvas live, filtri, grana e ombreggiatura della Matita guidata dall’inclinazione.
+
+</details>
+
+<details>
 <summary><strong>v0.8.86 — Matita senza rotazione per-dab sui tratti dritti</strong></summary>
 
 - **Atlante `2×2` pre-orientato (`pencil-grain.js`)**: in `_getGraphiteStampAtlasEntry` le `4` varianti di punta grafite vengono generate una tantum con angoli distinti (`[0.18, 1.12, 2.09, 3.01]` rad) mantenendo la grana a cluster `2px` e zero allocazioni extra.

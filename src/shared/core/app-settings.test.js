@@ -55,6 +55,19 @@ describe('app-settings: updateSettings & resetSettings', () => {
     globalThis.localStorage = prevLocalStorage;
   });
 
+  it('keeps graphics deferral opt-in, independent from input and limited to developer mode', () => {
+    resetSettings({ persist: false });
+    assert.equal(getSettings().deferGraphicsDuringInk, false);
+    updateSettings({ deferGraphicsDuringInk: true });
+    assert.equal(getSettings().deferGraphicsDuringInk, false);
+    updateSettings({ showDeveloperOptions: true, deferGraphicsDuringInk: true });
+    assert.equal(getSettings().deferGraphicsDuringInk, true);
+    assert.equal(getSettings().useRawPointerUpdate, DEFAULT_SETTINGS.useRawPointerUpdate);
+    assert.equal(getSettings().useDesynchronizedLiveCanvas, DEFAULT_SETTINGS.useDesynchronizedLiveCanvas);
+    updateSettings({ showDeveloperOptions: false });
+    assert.equal(getSettings().deferGraphicsDuringInk, false);
+  });
+
   it('resetSettings restores all defaults and supports persist: false preview mode', () => {
     updateSettings({
       theme: 'dark',

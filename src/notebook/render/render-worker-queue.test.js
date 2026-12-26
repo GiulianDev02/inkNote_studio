@@ -2,6 +2,9 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 
 import {
+  createRasterGate,
+  deferRenderCompletion,
+  deliverRenderCompletion,
   getTileJobPriorityRank,
   getTilePrewarmBatchSize,
   mergeTileJobCompletions,
@@ -264,5 +267,75 @@ describe('render/render-worker-queue: priority ordering and race-free active job
     assert.equal(highOv.notBeforeTs, 0);
     assert.equal(getNextTileJobDelayMs([deferredOv], 1200), 1500);
     assert.equal(takeNextReadyTileJob([deferredOv], 2700)?.id, 'ov-low');
+  });
+});
+
+describe('render completion during pen input', () => {
+  for (const kind of ['tiles', 'overview']) {
+    it('delivers the finished ' + kind + ' notification once without requeuing pixels', () => {
+      const page = {};
+      const calls = [];
+      const queue = [];
+      const notify = (...args) => calls.push(args);
+      const job = {
+        kind, page, priority: 'high', cancelGen: 7, _applied: 2,
+        renderContext: {}, tiles: [{}], onTileBatch: notify,
+        onComplete: mergeTileJobCompletions([notify], notify)
+      };
+      assert.equal(deferRenderCompletion(queue, job), true);
+      assert.equal(deferRenderCompletion(queue, job), false);
+      assert.deepEqual(pruneTileJobs(queue, null, () => false), []);
+      assert.deepEqual(calls, []);
+      const done = takeNextReadyTileJob(queue, Date.now());
+      assert.equal(done.source, kind);
+      assert.equal(done.cancelGen, 7);
+      assert.equal(done.kind, 'completion');
+      for (const key of ['tiles', 'renderContext', 'onTileBatch']) assert.ok(!(key in done));
+      deliverRenderCompletion(done);
+      deliverRenderCompletion(done);
+      assert.deepEqual(calls, [[page, 2, true], [page, 2, true]]);
+      assert.equal(queue.length, 0);
+    });
+  }
+
+  it('skips superseded work and isolates completions on different pages', () => {
+    const queue = [];
+    const calls = [];
+    const job = page => ({ page, kind: 'tiles', onComplete: p => calls.push(p) });
+    assert.equal(deferRenderCompletion(queue, { ...job(0), superseded: true }), false);
+    deferRenderCompletion(queue, job(1));
+    deferRenderCompletion(queue, job(2));
+    queue.find(item => item.page === 1).superseded = true;
+    for (const item of queue) deliverRenderCompletion(item);
+    assert.deepEqual(calls, [2]);
+  });
+
+  it('protects newer strokes when a paused transfer only arrives after resume', () => {
+    const calls = [];
+    const job = { kind: 'tiles', page: {}, _applied: 1, onComplete: (...args) => calls.push(args) };
+    deliverRenderCompletion(job, true);
+    assert.deepEqual(calls, [[job.page, 1, true]]);
+  });
+
+  it('holds all waiters through a second pause before the first resume runs', async () => {
+    const gate = createRasterGate();
+    gate.pause();
+    gate.pause();
+    let count = 0;
+    const pending = [gate.wait(), gate.wait()].map(p => p.then(() => count++));
+    gate.resume();
+    gate.pause();
+    await new Promise(resolve => setTimeout(resolve, 0));
+    assert.equal(count, 0);
+    gate.resume();
+    await Promise.all(pending);
+    assert.equal(count, 2);
+    await gate.wait();
+  });
+
+  it('limits raster work to one tile only when prioritizing ink on faster devices', () => {
+    for (const tier of ['low', 'balanced', 'high']) assert.equal(getTilePrewarmBatchSize(tier, true), 1);
+    assert.equal(getTilePrewarmBatchSize('balanced'), 2);
+    assert.equal(getTilePrewarmBatchSize('high'), 4);
   });
 });
