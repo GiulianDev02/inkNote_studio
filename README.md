@@ -86,6 +86,27 @@ Quando InkNote riconosce lo scarabocchio, mostra in rosso i tratti interessati s
 
 Quando ingrandisci la pagina, l’editor prepara i punti dei tratti visibili e una zona vicina nella direzione dello scorrimento. Conserva per un po’ anche i tratti appena usciti dallo schermo, così puoi tornare sulla stessa riga.
 
+### Budget LRU e gestione memoria
+
+All’avvio l’app assegna al dispositivo una fascia hardware fissa (**`low`**, **`balanced`** o **`high`**) in base a core CPU, RAM riportata dal browser (`navigator.deviceMemory`), densità schermo (`DPR`) e piattaforma (`desktop`, `iOS` o `Android`).
+
+- **`low`**: `≤ 2` core, `≤ 3 GB` di RAM oppure `≤ 4` core con `≤ 4 GB` di RAM.
+- **`high`**: `≥ 8` core (o `≥ 6` core con `≥ 8 GB`), iPad/iOS retina (`DPR ≥ 2`, `≥ 6` core) oppure Android recente (`≥ 8` core, `DPR ≥ 2`, `≥ 4 GB`).
+- **`balanced`**: profili intermedi (es. PC desktop con `4` core e `8 GB` di RAM).
+
+Durante l’uso attivo le cache non vengono più svuotate dopo pochi secondi di inattività: restano governate da limiti **LRU** scalati sulla fascia rilevata (riquadri, anteprime panoramiche, raggio delle pagine calde, cronologia in memoria e pagine del worker). La mappa statica della grana carta (~144 KB) resta sempre pronta, mentre la pulizia completa delle risorse temporanee avviene solo al cambio quaderno o quando l’app va in background (più aggressiva su `iOS`, `Android` e `low`).
+
+| Risorsa | `low` | `balanced` | `high` |
+| --- | --- | --- | --- |
+| **Tile grafiche desktop** (voci / pixel) | 130 / 14 Mpx | 240 / 32 Mpx | 380 / 48 Mpx |
+| **Tile grafiche iOS / Android** | 100 / 12 Mpx | 160–170 / 18 Mpx | 200–220 / 22–24 Mpx |
+| **Anteprime panoramiche desktop** | 32 / 6 Mpx | 72 / 14 Mpx | 100 / 22 Mpx |
+| **Anteprime panoramiche iOS / Android** | 24–28 / 4–4,5 Mpx | 36 / 7 Mpx | 48 / 10 Mpx |
+| **Raggio pagine calde (cache / compattazione)** | ±2 / ±5 | ±4 / ±8 | ±6 / ±12 |
+| **Cronologia Undo in memoria** (desktop / mobile) | 10 / 8 pagine | 20 / 12 pagine | 32 / 16 pagine |
+| **Pagine tratti in cache nel worker** | 2 | 3 (2 su mobile) | 3 (2 su mobile) |
+| **Grana e timbri matita** | 24 tile / 16 timbri | 24 tile / 16 timbri | 24 tile / 16 timbri |
+
 ### Salvataggio e compatibilità
 
 Dalla v0.8.70 i nuovi tratti memorizzano una sola volta le informazioni costanti. La Penna omette l’inclinazione, mentre la Matita e la Stilografica la conservano. Il formato compatto riduce lo spazio locale dei punti. Il vantaggio sulla memoria dell’intera app dipende dal quaderno e dalle cache grafiche.
