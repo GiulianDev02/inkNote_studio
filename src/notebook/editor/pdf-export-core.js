@@ -250,7 +250,7 @@ function _mapPdfBlendMode(blendMode) {
 
 function _drawVectorTextBox(pdfPage, entry, { sx, sy, pdfH, effectiveInkDark, opacityOverride = null }) {
   const { tb, pdfFont } = entry;
-  const width = Math.max(80, tb.width || 240);
+  const width = Math.max(tb.isSymbol ? 24 : 80, tb.width || 240);
   const fontSize = Math.max(10, Math.min(72, tb.fontSize || 18));
   const pdfFontSize = fontSize * sy;
   const maxPdfW = Math.max(10, (width - TEXT_PAD_X * 2) * sx);

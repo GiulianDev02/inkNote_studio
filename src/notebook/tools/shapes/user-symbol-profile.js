@@ -14,6 +14,31 @@ export const MAX_SAMPLES_PER_SYMBOL = 3;
 export const MAX_STROKES_PER_SAMPLE = 3;
 export const SAMPLE_POINTS_PER_STROKE = 32;
 
+export const SYMBOL_OUTPUT_MODES = Object.freeze(['text', 'vector']);
+export const SYMBOL_FONT_FAMILIES = Object.freeze(['serif', 'sans', 'mono', 'hand']);
+export const DEFAULT_SYMBOL_RENDER_PREFS = Object.freeze({
+  outputMode: 'text',
+  fontFamily: 'serif'
+});
+
+function _sanitizeRenderPrefs(raw) {
+  const outputMode = raw?.outputMode === 'vector' ? 'vector' : 'text';
+  const fontFamily = SYMBOL_FONT_FAMILIES.includes(raw?.fontFamily)
+    ? raw.fontFamily
+    : DEFAULT_SYMBOL_RENDER_PREFS.fontFamily;
+  return { outputMode, fontFamily };
+}
+
+export function isDefaultSymbolRenderPrefs(prefs) {
+  const clean = _sanitizeRenderPrefs(prefs);
+  return clean.outputMode === DEFAULT_SYMBOL_RENDER_PREFS.outputMode &&
+    clean.fontFamily === DEFAULT_SYMBOL_RENDER_PREFS.fontFamily;
+}
+
+export function getUserSymbolRenderPrefs(profile) {
+  return _sanitizeRenderPrefs(profile?.renderPrefs);
+}
+
 /**
  * Catalogo completo dei 29 simboli calibrabili (17 greci + 12 matematici).
  * `builtInIds` elenca gli ID emessi dai riconoscitori integrati da saltare quando
@@ -63,6 +88,7 @@ export function getCalibratableSymbolMeta(symbolId) {
 export function createEmptyUserSymbolProfile() {
   return {
     version: USER_SYMBOL_PROFILE_VERSION,
+    renderPrefs: { ...DEFAULT_SYMBOL_RENDER_PREFS },
     symbols: {}
   };
 }
@@ -234,7 +260,11 @@ function _sanitizeSample(sample) {
 
 export function sanitizeUserSymbolProfile(raw) {
   const out = createEmptyUserSymbolProfile();
-  if (!raw || typeof raw !== 'object' || !raw.symbols || typeof raw.symbols !== 'object') {
+  if (!raw || typeof raw !== 'object') {
+    return out;
+  }
+  out.renderPrefs = _sanitizeRenderPrefs(raw.renderPrefs);
+  if (!raw.symbols || typeof raw.symbols !== 'object') {
     return out;
   }
   for (const [id, entry] of Object.entries(raw.symbols)) {
@@ -255,6 +285,15 @@ export function sanitizeUserSymbolProfile(raw) {
     }
   }
   return out;
+}
+
+export function setUserSymbolRenderPrefs(profile, patch = {}) {
+  const next = sanitizeUserSymbolProfile(profile);
+  next.renderPrefs = _sanitizeRenderPrefs({
+    ...next.renderPrefs,
+    ...(patch && typeof patch === 'object' ? patch : {})
+  });
+  return next;
 }
 
 export function upsertUserSymbolSample(profile, symbolId, strokeList, preferredMode = null) {
@@ -579,7 +618,7 @@ export function saveUserSymbolProfile(profile) {
   const clean = sanitizeUserSymbolProfile(profile);
   try {
     if (typeof localStorage !== 'undefined') {
-      if (countCalibratedSymbols(clean) === 0) {
+      if (countCalibratedSymbols(clean) === 0 && isDefaultSymbolRenderPrefs(clean.renderPrefs)) {
         localStorage.removeItem(USER_SYMBOL_PROFILE_STORAGE_KEY);
       } else {
         localStorage.setItem(USER_SYMBOL_PROFILE_STORAGE_KEY, JSON.stringify(clean));
@@ -591,13 +630,21 @@ export function saveUserSymbolProfile(profile) {
   return clean;
 }
 
-export function clearUserSymbolProfile() {
+export function clearUserSymbolProfile({ preserveRenderPrefs = false, currentProfile = null } = {}) {
+  const empty = createEmptyUserSymbolProfile();
+  if (preserveRenderPrefs && currentProfile) {
+    empty.renderPrefs = getUserSymbolRenderPrefs(currentProfile);
+  }
   try {
     if (typeof localStorage !== 'undefined') {
-      localStorage.removeItem(USER_SYMBOL_PROFILE_STORAGE_KEY);
+      if (preserveRenderPrefs && !isDefaultSymbolRenderPrefs(empty.renderPrefs)) {
+        localStorage.setItem(USER_SYMBOL_PROFILE_STORAGE_KEY, JSON.stringify(empty));
+      } else {
+        localStorage.removeItem(USER_SYMBOL_PROFILE_STORAGE_KEY);
+      }
     }
   } catch {
     // noop
   }
-  return createEmptyUserSymbolProfile();
+  return empty;
 }

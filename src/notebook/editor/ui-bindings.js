@@ -49,7 +49,8 @@ import {
   isSelectionStylePopoverOpen,
   hasLassoSelection,
   isPinnedPasteMode,
-  updateSelectionMenuPosition
+  updateSelectionMenuPosition,
+  setLassoDoubleTapTextHandler
 } from '../tools/selection/lazo.js';
 import { registerExternalMenuCloser, subscribeViewportChanges } from '../../shared/ui-components/floating-menu.js';
 import { clampBoxToViewportRect, getVisualViewportRect } from '../../shared/ui-components/floating-menu-position.js';
@@ -248,6 +249,11 @@ export function bindEditorUI() {
       setTool('text');
       editTextBoxById(targetBoxId);
     });
+  setLassoDoubleTapTextHandler((targetBoxId) => {
+    if (!targetBoxId) return;
+    setTool('text');
+    editTextBoxById(targetBoxId);
+  });
 
   const selStyleBtn = document.getElementById('selectionStyleBtn');
   const selStylePopover = document.getElementById('selectionStylePopover');

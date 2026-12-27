@@ -13,6 +13,7 @@ import {
 } from './canvas-overlay.js';
 import { state, viewport } from '../../shared/core/state.js';
 import { getEffectiveColor, isPaperDark, roundRect } from './canvas-helpers.js';
+import { getTextBoxWidth } from './stroke-geometry.js';
 
 export const TEXT_FONTS = {
   sans: 'Inter, system-ui, -apple-system, sans-serif',
@@ -42,14 +43,15 @@ export function buildTextCanvasFont(tb) {
 
 export function layoutTextBox(ctx, tb) {
   const text = typeof tb.text === 'string' ? tb.text : '';
-  const width = Math.max(80, tb.width || 240);
+  const width = getTextBoxWidth(tb);
   const fontSize = Math.max(10, Math.min(72, tb.fontSize || 18));
   const fontFamily = tb.fontFamily || 'sans';
   const bold = !!tb.bold;
   const italic = !!tb.italic;
   const lineHeightMult = normalizeTextLineHeight(tb.lineHeight);
+  const isSymbol = !!tb.isSymbol;
 
-  const key = `${text}|${width}|${fontFamily}|${fontSize}|${bold ? 1 : 0}|${italic ? 1 : 0}|${lineHeightMult}`;
+  const key = `${text}|${width}|${fontFamily}|${fontSize}|${bold ? 1 : 0}|${italic ? 1 : 0}|${lineHeightMult}|${isSymbol ? 1 : 0}`;
   if (tb._layoutCache && tb._layoutCache.key === key) {
     return tb._layoutCache;
   }
@@ -57,7 +59,7 @@ export function layoutTextBox(ctx, tb) {
   ctx.save();
   ctx.font = buildTextCanvasFont(tb);
 
-  const maxTextW = Math.max(20, width - TEXT_PAD_X * 2);
+  const maxTextW = Math.max(isSymbol ? 8 : 20, width - TEXT_PAD_X * 2);
   const paragraphs = text.split(/\r?\n/);
   const lines = [];
 
@@ -125,7 +127,7 @@ export function drawTextBoxOnCanvas(ctx, tb, forceTargetDark = state.isDarkMode)
   const { lines, lineHeight, height } = layout;
   const fontSize = Math.max(10, Math.min(72, tb.fontSize || 18));
   const align = tb.align === 'center' || tb.align === 'right' ? tb.align : 'left';
-  const width = Math.max(80, tb.width || 240);
+  const width = getTextBoxWidth(tb);
   const boxH = tb.height || height;
   const angle = typeof tb.angle === 'number' && Number.isFinite(tb.angle) ? tb.angle : 0;
   const hasUnderline = !!tb.underline;
@@ -216,7 +218,7 @@ export function drawTextBoxSelectionOnOverlay(pageData, tb, opts = {}) {
 
   const octx = tx.ctx;
   const scale = viewport.scale || 1;
-  const w = Math.max(80, tb.width || 240);
+  const w = getTextBoxWidth(tb);
   const layout = layoutTextBox(octx, tb);
   const h = tb.height || layout.height;
   const angle = typeof tb.angle === 'number' && Number.isFinite(tb.angle) ? tb.angle : 0;

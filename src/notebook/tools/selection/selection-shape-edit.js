@@ -777,7 +777,7 @@ export function computeUniformScaleFromCorner({
     return {
       cx: pivot.x + (origCx - pivot.x) * scale + shiftX,
       cy: pivot.y + (origCy - pivot.y) * scale + shiftY,
-      width: Math.max(80, Math.min(pageWidth - 16, Math.round(stb.width * scale))),
+      width: Math.max(stb.isSymbol ? 24 : 80, Math.min(pageWidth - 16, Math.round(stb.width * scale))),
       fontSize: Math.max(10, Math.min(72, Math.round(stb.fontSize * scale))),
       angle: normalizeTextBoxAngle(stb.angle)
     };
@@ -873,8 +873,8 @@ export function computeAxisScaleFromEdge({
       cx: pivot.x + (origCx - pivot.x) * scaleX + shiftX,
       cy: pivot.y + (origCy - pivot.y) * scaleY + shiftY,
       width: isHorizontal
-        ? Math.max(80, Math.min(pageWidth - 16, Math.round(stb.width * scaleX)))
-        : Math.max(80, Math.min(pageWidth - 16, Math.round(stb.width))),
+        ? Math.max(stb.isSymbol ? 24 : 80, Math.min(pageWidth - 16, Math.round(stb.width * scaleX)))
+        : Math.max(stb.isSymbol ? 24 : 80, Math.min(pageWidth - 16, Math.round(stb.width))),
       fontSize: isVertical
         ? Math.max(10, Math.min(72, Math.round(stb.fontSize * scaleY)))
         : Math.max(10, Math.min(72, Math.round(stb.fontSize))),

@@ -94,7 +94,7 @@ import {
 } from '../render/delegated-ink.js';
 import {
   finalizePendingShape, applyAngleSnap,
-  detectReleaseShapeOrSymbol, collectReleaseRecognitionPayload,
+  collectReleaseRecognitionPayload,
   applyReleaseRecognitionResult, trySnapHighlighter,
   scaleShapePointsFromCenter
 } from './shapes/shapes.js';
@@ -1161,6 +1161,23 @@ export function endInkStroke(pageData, opts = null) {
           candidateCount: candCount,
           candidatePointCount: candPts
         });
+        const commitTextSymbolSync = (dirtyRect) => {
+          clearOverlay(pageData);
+          if (getPageSurfaceElement(pageData)) {
+            viewportCompositor.invalidateAndRender(pageData, dirtyRect || null, {
+              allowSyncTransient: true,
+              allowDuringDrawing: true,
+              scheduleWorkerRefetch: isTileWorkerAvailable()
+            });
+          } else if (isTileWorkerAvailable()) {
+            viewportCompositor.scheduleDeferredWorkerRefresh(pageData, 750);
+          }
+          scheduleSave({ pageId: pageData.pageId });
+          if (pageData.index === state.activePageIndex) {
+            pushHistory();
+          }
+          return 'ink';
+        };
         if (canRunFastSyncRecog) {
           const fastRes = runReleaseRecognitionCore({
             ...prepared.payload,
@@ -1172,6 +1189,9 @@ export function endInkStroke(pageData, opts = null) {
               extraStrokes,
               renderUpdates: true
             });
+            if (applied.replacedWithTextBox) {
+              return commitTextSymbolSync(applied.dirtyRect);
+            }
             if (applied.applied) {
               snapped = true;
               recognitionDirtyRect = applied.dirtyRect || null;
@@ -1204,6 +1224,9 @@ export function endInkStroke(pageData, opts = null) {
                   extraStrokes,
                   renderUpdates: true
                 });
+                if (applied.replacedWithTextBox) {
+                  return commitTextSymbolSync(applied.dirtyRect);
+                }
                 if (applied.applied) {
                   snapped = true;
                   recognitionDirtyRect = applied.dirtyRect || null;
@@ -1215,9 +1238,26 @@ export function endInkStroke(pageData, opts = null) {
         } else if (isRecognitionWorkerAvailable()) {
           recogPlan = prepared;
           offloadRecognition = true;
-        } else if (detectReleaseShapeOrSymbol(stroke, pageData, extraStrokes)) {
-          snapped = true;
-          recognitionHadUpdates = true;
+        } else {
+          const fallbackRes = runReleaseRecognitionCore({
+            ...prepared.payload,
+            userProfile: prepared.userProfile || null
+          });
+          if (fallbackRes && fallbackRes.matched) {
+            const applied = applyReleaseRecognitionResult(stroke, pageData, fallbackRes, {
+              targetRefs: prepared.targetRefs,
+              extraStrokes,
+              renderUpdates: true
+            });
+            if (applied.replacedWithTextBox) {
+              return commitTextSymbolSync(applied.dirtyRect);
+            }
+            if (applied.applied) {
+              snapped = true;
+              recognitionDirtyRect = applied.dirtyRect || null;
+              recognitionHadUpdates = Boolean(applied.hasMultiStrokeUpdates);
+            }
+          }
         }
       }
     }
@@ -1562,6 +1602,22 @@ export function endInkStroke(pageData, opts = null) {
           invalidateSelfTiles: false
         });
         setNonEnumerable(stroke, '_postSmoothPending', false);
+        if (applied.replacedWithTextBox) {
+          viewportCompositor.removePendingOverlayStroke(pageData, stroke);
+          if (applied.dirtyRect) invalidatePageTiles(pageData, applied.dirtyRect);
+          if (getPageSurfaceElement(pageData)) {
+            viewportCompositor.invalidateAndRender(pageData, applied.dirtyRect || null, {
+              allowSyncTransient: true,
+              allowDuringDrawing: true,
+              scheduleWorkerRefetch: isTileWorkerAvailable()
+            });
+          } else if (isTileWorkerAvailable()) {
+            viewportCompositor.scheduleDeferredWorkerRefresh(pageData, 750);
+          }
+          scheduleSave({ pageId: pageData.pageId });
+          coalescePostBakeHistory(pageData.pageId);
+          return;
+        }
         if (applied.applied) {
           if (!applied.hasMultiStrokeUpdates) {
             _commitFinishedStrokeToCache(pageData, stroke, {

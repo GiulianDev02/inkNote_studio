@@ -1,4 +1,4 @@
-# Algoritmo e Pipeline di Scrittura — InkNote Studio (`v0.8.89`)
+# Algoritmo e Pipeline di Scrittura — InkNote Studio (`v0.8.90`)
 
 > **Guida tecnica leggibile** alla pipeline di scrittura, cancellazione, rendering e memoria di InkNote Studio.
 > La panoramica in alto usa schemi **Mermaid**; clicca sulle sezioni richiudibili per approfondire file, parametri e dettagli interni.
@@ -191,6 +191,16 @@ La registrazione (`input-diagnostics.js`, `diagnostic-timeline.js`) è opzionale
 ## Modifiche recenti alla pipeline
 
 <details open>
+<summary><strong>v0.8.90 — Simboli tipografici compatti, cancellazione testo ed editing rapido da lazo</strong></summary>
+
+- **Sostituzione in caselle di testo compatte (`symbol-text-box.js`, `shapes.js`, `ink.js`)**: i 29 simboli riconosciuti (17 lettere greche e 12 simboli matematici inclusa `⇒`) trasportano `symbolText`/`symbolCategory` dal core di riconoscimento (`release-recognition-core.js`). Quando `renderPrefs.outputMode === 'text'` (default `'text'`, font `'serif'`), `applyReleaseRecognitionResult` rimuove il tratto corrente ed eventuali tratti partner multi-tratto e inserisce una `textBox` con `isSymbol: true` (`minWidth = 24px`, `lineHeight = 1.15`, `align = 'center'`), dimensionata in base all’orientamento del simbolo (verticale vs piatto come `=`, `≈`, `⇒`). Sia il percorso sincrono (`commitTextSymbolSync`) sia il ritorno asincrono del worker gestiscono la sostituzione senza push duplicati del tratto grezzo.
+- **Preferenze locali `renderPrefs` (`user-symbol-profile.js`, `symbol-calibration-modal.js`)**: `outputMode` (`'text' | 'vector'`) e `fontFamily` (`'serif' | 'sans' | 'mono' | 'hand'`) vengono salvati in `localStorage` dentro `inknote_user_symbol_profile_v1` e preservati durante il reset dei campioni. `hasActiveCalibratedSymbols` continua a verificare solo `symbols`, quindi cambiare font o modalità senza esempi salvati non attiva il worker pesante.
+- **Cancellazione estesa a tutte le caselle di testo (`text-erase-hit.js`, `erase-edit.js`, `eraser.js`, `scribble.js`)**: il test puro `doesEraserBatchHitTextBox` (Liang-Barsky con supporto a rotazione e box compatti `isSymbol`) e `findTextBoxesIntersectingScribble` rilevano l’intersezione sia per la gomma (entrambe le modalità eliminano l’intera casella) sia per lo scarabocchio (anteprima rossa su overlay e rimozione atomica in un solo passo Undo tramite `removedTextBoxIds`).
+- **Compatibilità PDF, backup e lazo (`pdf-page.js`, `pdf-text-layout.js`, `serialization-cloud-core.js`, `lazo.js`, `text.js`)**: `isSymbol: true` e `minWidth = 24px` sono preservati in rendering, serializzazione backup/cloud e layout PDF; i glifi Unicode non-WinAnsi usano il fallback raster HD già presente. In `lazo.js`, il doppio tocco (`380 ms`, `28 px`) su una casella selezionata passa allo strumento `text` aprendo la toolbar completa, mantenendo invariati i comandi rapidi in `#selectionMenu`. Modificando il testo oltre 2 caratteri, `isSymbol` viene rimosso e la larghezza minima torna a `80 px`.
+
+</details>
+
+<details>
 <summary><strong>v0.8.89 — Calibrazione locale dei simboli e cascata di riconoscimento ottimizzata</strong></summary>
 
 - **Cascata a due stadi e bivio di linearità (`release-recognition-core.js`, `ink.js`)**: `stage: 'fast'` resta sincrono sul thread principale quando la pagina è leggera (frecce, simboli matematici multi-tratto e a 1 tratto, lettere greche multi-tratto vicine e linea dritta), saltando i riconoscitori di curve quando `isStraightLineLikeFast` rileva un segmento dritto e saltando i controlli multi-tratto se non esistono tratti vicini entro `~72 px`.

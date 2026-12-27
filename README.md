@@ -37,7 +37,7 @@ flowchart TD
 | **Matita** | **Pressione:** rende la grafite più fitta e scura; varia poco lo spessore.<br>**Inclinazione:** allarga molto il segno e allunga il timbro col fianco della mina per sfumare, alleggerendone leggermente la densità.<br>**Velocità:** assottiglia lievemente i tratti rapidi (in base alla calibrazione).<br>**Rotazione (`twist`):** ignorata.<br>**Durezza mina (`3H`–`4B`, default `HB`):** regola opacità e incisività della grana carta senza cambiare lo spessore. | La grana lascia intravedere la carta anche al 100% di opacità. Per i tratti creati dalla v0.8.66 in poi la sola pressione varia il diametro nominale di ±12,5%; i precedenti conservano la risposta originale. |
 | **Evidenziatore** | **Pressione:** lieve modulazione di larghezza attorno alla misura base.<br>**Velocità:** leggero assottigliamento sui tratti rapidi.<br>**Inclinazione:** nessuna influenza.<br>**Rotazione (`twist`):** ignorata. | Opacità iniziale al 35% per lasciare leggibile il testo, con bordi leggermente irregolari. Per sovrapporre passate più scure, attiva **Scurisci al ripasso**. |
 
-Nel **menu dello strumento** regoli spessore, colore, opacità e stabilizzazione. La **Gomma** elimina un tratto intero oppure solo la parte attraversata. Il **Lazo** seleziona insieme tratti e caselle di testo.
+Nel **menu dello strumento** regoli spessore, colore, opacità e stabilizzazione. La **Gomma** elimina un tratto intero, solo la parte attraversata oppure intere caselle di testo. Il **Lazo** seleziona insieme tratti e caselle di testo: offre comandi rapidi nella barra flottante e, con un doppio tocco sul testo selezionato, apre l’editor completo.
 
 ### Regolare lo stilo
 
@@ -55,8 +55,9 @@ Apri **Forme → Calibra scrittura…** (sotto **Lettere greche**) per adattare 
 - **Aggiungi o Sostituisci (per singolo simbolo)**:
   - **Aggiungi**: mantiene il riconoscimento integrato e affianca i tuoi esempi.
   - **Sostituisci**: usa **solo** i tuoi esempi e disattiva il riconoscimento integrato di quel simbolo (utile per ridurre i falsi positivi tra forme simili).
-- **Gestisci salvati**: mostra le anteprime dei campioni salvati, permette di cambiare al volo tra **Aggiungi** e **Sostituisci**, eliminare singoli esempi o simboli e azzerare tutto con conferma in due passaggi.
-- **Privacy**: il profilo personale viene salvato **solo in locale sul dispositivo**. Non viene sincronizzato sul cloud né incluso nei backup `.inknote`.
+- **Resa sul foglio e font predefinito**: in cima al pannello puoi scegliere se convertire i 29 simboli riconosciuti in **Testo tipografico** compatto (predefinito, facilmente modificabile e ridimensionabile) oppure mantenerli come **Tratto vettoriale**, e selezionare il font predefinito (**Serif**, **Sans**, **Mono** o **Mano**) con anteprima immediata nella griglia.
+- **Gestisci salvati**: mostra le anteprime dei campioni salvati, permette di cambiare al volo tra **Aggiungi** e **Sostituisci**, eliminare singoli esempi o simboli e azzerare tutto con conferma in due passaggi (mantenendo la preferenza di resa e font).
+- **Privacy**: il profilo personale e le preferenze sui simboli vengono salvati **solo in locale sul dispositivo**. Non vengono sincronizzati sul cloud né inclusi nei backup `.inknote`.
 
 #### Come funziona il riconoscimento al rilascio
 
@@ -150,7 +151,7 @@ Con **Opzioni sviluppatore → Rendering e anteprima → Priorità alla scrittur
 
 ### Cancellazione con uno scarabocchio
 
-Quando InkNote riconosce lo scarabocchio, mostra in rosso i tratti interessati sul livello temporaneo di scrittura. Al rilascio verifica quali tratti hai toccato e aggiorna la zona come farebbe la gomma per tratto. Se il gesto viene interrotto, sparisce solo l’anteprima. Con **Annulla** recuperi insieme tutti i tratti rimossi dal gesto.
+Quando InkNote riconosce lo scarabocchio, mostra in rosso i tratti e le caselle di testo interessati sul livello temporaneo di scrittura. Al rilascio verifica quali tratti e testi hai toccato e aggiorna la zona come farebbe la gomma per tratto. Se il gesto viene interrotto, sparisce solo l’anteprima. Con **Annulla** recuperi insieme tutto ciò che è stato rimosso dal gesto.
 
 ### Pagine dense e zoom
 

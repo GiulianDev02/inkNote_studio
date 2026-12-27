@@ -28,7 +28,8 @@ function pageFields(p, idx) {
       lineHeight: typeof tb.lineHeight === 'number' ? tb.lineHeight : 1.35,
       align: tb.align || 'left',
       color: tb.color || '#000000',
-      angle: typeof tb.angle === 'number' ? tb.angle : 0
+      angle: typeof tb.angle === 'number' ? tb.angle : 0,
+      ...(tb.isSymbol ? { isSymbol: true } : {})
     });
   }
   return { index: p?.index ?? idx, textBoxes };

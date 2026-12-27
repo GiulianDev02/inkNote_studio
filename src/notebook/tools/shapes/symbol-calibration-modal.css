@@ -113,6 +113,34 @@
   color: var(--ink-text-secondary, #64748b);
 }
 
+.symcal-output-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 9px 20px;
+  border-bottom: 1px solid var(--ink-border, rgba(148, 163, 184, 0.2));
+  background: var(--ink-bg-elevated, var(--ink-bg, #ffffff));
+}
+
+.symcal-output-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.symcal-output-group.is-disabled {
+  opacity: 0.5;
+}
+
+.symcal-output-label {
+  font-size: 0.72rem;
+  font-weight: 600;
+  color: var(--ink-text-secondary, #64748b);
+}
+
 .symcal-body {
   flex: 1 1 auto;
   overflow-y: auto;

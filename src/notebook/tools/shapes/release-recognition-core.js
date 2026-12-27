@@ -45,6 +45,7 @@ import {
   hasActiveMultiStrokeCalibrated,
   matchUserSymbolProfile
 } from './user-symbol-profile.js';
+import { getRecognizedSymbolInfo } from './symbol-text-box.js';
 import {
   applyAngleSnap,
   evaluateUltraStraightLineCandidate,
@@ -311,6 +312,9 @@ function _buildUserProfileRecognitionResult(match, candidates) {
     matched: true,
     kind: match.id,
     source: 'user_profile',
+    symbolText: match.symbol,
+    symbolCategory: match.category,
+    symbolBBox: match.bbox,
     toast: [
       match.category === 'greek'
         ? `Lettera greca: ${match.symbol}`
@@ -321,6 +325,17 @@ function _buildUserProfileRecognitionResult(match, candidates) {
     updates,
     removeTargets,
     extraHeads
+  };
+}
+
+function _withSymbolMeta(result) {
+  if (!result || !result.matched || result.symbolText) return result;
+  const info = getRecognizedSymbolInfo(result.kind);
+  if (!info) return result;
+  return {
+    ...result,
+    symbolText: info.symbol,
+    symbolCategory: info.category
   };
 }
 
@@ -401,7 +416,7 @@ export function runReleaseRecognitionCore({
         const uB = _mapTargetUpdate(candidates, match.barBIndex, buildOpenPolylineStrokePoints(geom.barBEndpoints, 4, physScale));
         if (uA) updates.push(uA);
         if (uB) updates.push(uB);
-        return {
+        return _withSymbolMeta({
           matched: true,
           kind: 'implication_arrow',
           toast: ['Forma: Di conseguenza (⇒)', '⇒'],
@@ -414,7 +429,7 @@ export function runReleaseRecognitionCore({
             physScale
           ),
           updates
-        };
+        });
       }
     }
 
@@ -520,13 +535,13 @@ export function runReleaseRecognitionCore({
             if (mapped) updates.push(mapped);
           }
         }
-        return {
+        return _withSymbolMeta({
           matched: true,
           kind: mathMulti.id || 'math_multi',
           toast: [mathMulti.label, mathMulti.icon],
           strokePoints: mathMulti.points,
           updates
-        };
+        });
       }
     }
 
@@ -542,13 +557,13 @@ export function runReleaseRecognitionCore({
             if (mapped) updates.push(mapped);
           }
         }
-        return {
+        return _withSymbolMeta({
           matched: true,
           kind: greekMulti.id || 'greek_multi',
           toast: [greekMulti.label, greekMulti.icon],
           strokePoints: greekMulti.points,
           updates
-        };
+        });
       }
     }
 
@@ -605,12 +620,12 @@ export function runReleaseRecognitionCore({
     if (!straightLike && allowMath && pts.length >= 6 && bboxDiagPhys >= 15) {
       const mathMatch = recognizeMathSymbolSingleStroke(pts, subRecogOpts);
       if (mathMatch) {
-        return {
+        return _withSymbolMeta({
           matched: true,
           kind: mathMatch.id || 'math_symbol',
           toast: [`Simbolo: ${mathMatch.label}`, mathMatch.icon],
           strokePoints: mathMatch.points
-        };
+        });
       }
     }
 
@@ -674,21 +689,21 @@ export function runReleaseRecognitionCore({
           ? matchSummationOrUpperSigma(pts, { ...subRecogOpts, allowUpperSigma: true })
           : null;
         if (upperSigma) {
-          return {
+          return _withSymbolMeta({
             matched: true,
             kind: 'greek_sigma_upper',
             toast: ['Lettera greca: Σ', 'Σ'],
             strokePoints: upperSigma.points
-          };
+          });
         }
         const greekMatch = recognizeGreekSingleStroke(pts, subRecogOpts);
         if (greekMatch) {
-          return {
+          return _withSymbolMeta({
             matched: true,
             kind: greekMatch.id || 'greek_letter',
             toast: [greekMatch.label, greekMatch.icon],
             strokePoints: greekMatch.points
-          };
+          });
         }
       }
     }

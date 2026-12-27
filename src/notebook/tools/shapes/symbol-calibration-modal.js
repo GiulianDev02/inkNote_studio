@@ -18,6 +18,8 @@ import {
   MAX_STROKES_PER_SAMPLE,
   SAMPLE_POINTS_PER_STROKE,
   getCalibratableSymbolMeta,
+  getUserSymbolRenderPrefs,
+  setUserSymbolRenderPrefs,
   countCalibratedSymbols,
   upsertUserSymbolSample,
   setUserSymbolMode,
@@ -26,10 +28,18 @@ import {
   saveUserSymbolProfile,
   clearUserSymbolProfile
 } from './user-symbol-profile.js';
+import { TEXT_FONTS } from '../../render/text-box-render.js';
 import {
   getActiveUserSymbolProfile,
   setActiveUserSymbolProfile
 } from './shapes.js';
+
+const FONT_OPTIONS = Object.freeze([
+  { id: 'serif', label: 'Serif' },
+  { id: 'sans', label: 'Sans' },
+  { id: 'mono', label: 'Mono' },
+  { id: 'hand', label: 'Mano' }
+]);
 
 const STROKE_COLORS = ['#2563eb', '#059669', '#d97706'];
 const GREEK_SYMBOLS = USER_CALIBRATABLE_SYMBOLS.filter((s) => s.category === 'greek');
@@ -210,7 +220,7 @@ function _escapeHtml(str) {
     .replaceAll('"', '&quot;');
 }
 
-function _renderSymbolButton(meta, profile) {
+function _renderSymbolButton(meta, profile, glyphFontCss) {
   const entry = _getSymbolEntry(profile, meta.id);
   const count = entry?.samples?.length || 0;
   const isSelected = meta.id === _selectedId;
@@ -227,7 +237,7 @@ function _renderSymbolButton(meta, profile) {
       title="${_escapeHtml(meta.label)}"
     >
       ${isReplace ? '<span class="symcal-mode-dot" title="Sostituisce il riconoscimento integrato"></span>' : ''}
-      <span class="symcal-symbol-glyph">${meta.symbol}</span>
+      <span class="symcal-symbol-glyph" style="font-family:${_escapeHtml(glyphFontCss)}">${meta.symbol}</span>
       <span class="symcal-symbol-count">${count}/${MAX_SAMPLES_PER_SYMBOL}</span>
     </button>
   `;
@@ -238,6 +248,8 @@ function _renderCalibrateBody(profile) {
   const entry = _getSymbolEntry(profile, meta.id);
   const sampleCount = entry?.samples?.length || 0;
   const mode = _getEffectiveMode(profile, meta.id);
+  const renderPrefs = getUserSymbolRenderPrefs(profile);
+  const glyphFontCss = TEXT_FONTS[renderPrefs.fontFamily] || TEXT_FONTS.serif;
   const idx = USER_CALIBRATABLE_SYMBOLS.findIndex((s) => s.id === meta.id);
   const modeDesc = mode === 'replace'
     ? 'Usa solo i tuoi campioni ed esclude il riconoscimento integrato di questo simbolo.'
@@ -256,19 +268,19 @@ function _renderCalibrateBody(profile) {
 
         <div class="symcal-group-label">Lettere greche (${GREEK_SYMBOLS.length})</div>
         <div class="symcal-symbol-grid">
-          ${GREEK_SYMBOLS.map((s) => _renderSymbolButton(s, profile)).join('')}
+          ${GREEK_SYMBOLS.map((s) => _renderSymbolButton(s, profile, glyphFontCss)).join('')}
         </div>
 
         <div class="symcal-group-label">Simboli matematici (${MATH_SYMBOLS.length})</div>
         <div class="symcal-symbol-grid">
-          ${MATH_SYMBOLS.map((s) => _renderSymbolButton(s, profile)).join('')}
+          ${MATH_SYMBOLS.map((s) => _renderSymbolButton(s, profile, glyphFontCss)).join('')}
         </div>
       </div>
 
       <div class="symcal-pad-col">
         <div class="symcal-active-head">
           <div class="symcal-active-id">
-            <span class="symcal-big-glyph" aria-hidden="true">${meta.symbol}</span>
+            <span class="symcal-big-glyph" style="font-family:${_escapeHtml(glyphFontCss)}" aria-hidden="true">${meta.symbol}</span>
             <div>
               <div class="symcal-active-name">${_escapeHtml(meta.label)} · ${sampleCount}/${MAX_SAMPLES_PER_SYMBOL}</div>
               <div class="symcal-active-hint">${_escapeHtml(meta.hint)}</div>
@@ -386,6 +398,8 @@ function _renderModal() {
   if (!_root) return;
   const profile = getActiveUserSymbolProfile();
   const savedCount = countCalibratedSymbols(profile);
+  const renderPrefs = getUserSymbolRenderPrefs(profile);
+  const isTextOutput = renderPrefs.outputMode === 'text';
 
   _root.innerHTML = `
     <div class="symcal-dialog" role="dialog" aria-modal="true" aria-labelledby="symcalTitle">
@@ -407,6 +421,31 @@ function _renderModal() {
         <div class="symcal-privacy">
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>
           <span>Salvato solo in locale su questo dispositivo</span>
+        </div>
+      </div>
+
+      <div class="symcal-output-bar">
+        <div class="symcal-output-group">
+          <span class="symcal-output-label">Resa sul foglio</span>
+          <div class="symcal-seg" role="group" aria-label="Resa dei simboli riconosciuti">
+            <button type="button" class="symcal-seg-btn" data-action="set-output-mode" data-output-mode="text" aria-pressed="${isTextOutput}">Testo tipografico</button>
+            <button type="button" class="symcal-seg-btn" data-action="set-output-mode" data-output-mode="vector" aria-pressed="${!isTextOutput}">Tratto vettoriale</button>
+          </div>
+        </div>
+        <div class="symcal-output-group${isTextOutput ? '' : ' is-disabled'}">
+          <span class="symcal-output-label">Font simboli</span>
+          <div class="symcal-seg" role="group" aria-label="Font predefinito per i simboli">
+            ${FONT_OPTIONS.map((f) => `
+              <button
+                type="button"
+                class="symcal-seg-btn"
+                data-action="set-font-family"
+                data-font-family="${f.id}"
+                aria-pressed="${renderPrefs.fontFamily === f.id}"
+                ${isTextOutput ? '' : 'disabled'}
+              >${f.label}</button>
+            `).join('')}
+          </div>
         </div>
       </div>
 
@@ -452,6 +491,18 @@ function _handleClick(e) {
   }
   if (action === 'set-flow') {
     _flowMode = btn.dataset.flow === 'guided' ? 'guided' : 'single';
+    _renderModal();
+    return;
+  }
+  if (action === 'set-output-mode') {
+    const outputMode = btn.dataset.outputMode === 'vector' ? 'vector' : 'text';
+    _persistProfile(setUserSymbolRenderPrefs(getActiveUserSymbolProfile(), { outputMode }));
+    _renderModal();
+    return;
+  }
+  if (action === 'set-font-family') {
+    const fontFamily = btn.dataset.fontFamily;
+    _persistProfile(setUserSymbolRenderPrefs(getActiveUserSymbolProfile(), { fontFamily }));
     _renderModal();
     return;
   }
@@ -534,7 +585,10 @@ function _handleClick(e) {
       return;
     }
     _confirmResetArmed = false;
-    setActiveUserSymbolProfile(clearUserSymbolProfile());
+    setActiveUserSymbolProfile(clearUserSymbolProfile({
+      preserveRenderPrefs: true,
+      currentProfile: getActiveUserSymbolProfile()
+    }));
     updateCalibrateSymbolsBadge();
     _renderModal();
   }

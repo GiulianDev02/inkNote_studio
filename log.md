@@ -1,5 +1,11 @@
 # InkNote Studio — Changelog
 
+## v0.8.90 — 2026-12-26
+
+- La gomma e lo scarabocchio cancellano ora tutte le caselle di testo (anche quelle scritte a mano libera o i simboli riconosciuti), con evidenziazione rossa durante lo scarabocchio e recupero completo con Annulla.
+- Tutte le 29 lettere greche e simboli matematici riconosciuti possono ora diventare testo tipografico compatto (`Serif`, `Sans`, `Mono` o `Mano`) oppure restare tratti vettoriali: scegli modalità e font direttamente in **Calibra scrittura…** con anteprima immediata nella tabella.
+- Selezionando un testo o un simbolo con il lazo restano disponibili i comandi rapidi nella barra flottante e, con un doppio tocco, si apre subito l’editor completo con tutta la barra del testo.
+
 ## v0.8.89 — 2026-12-26
 
 - Aggiunto il pannello **Calibra scrittura…** (sotto *Lettere greche*) per personalizzare in locale tutte le 17 lettere greche e i 12 simboli matematici, inclusa la freccia di conseguenza (`⇒`).

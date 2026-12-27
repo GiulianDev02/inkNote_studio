@@ -40,8 +40,12 @@ import {
   setCanvasCursor
 } from './pointer-utils.js';
 import {
-  DEFAULT_BOX_WIDTH, MIN_BOX_WIDTH, generateTextBoxId, toggleTextListPrefix
+  DEFAULT_BOX_WIDTH, MIN_BOX_WIDTH, SYMBOL_MIN_BOX_WIDTH, generateTextBoxId, toggleTextListPrefix
 } from './text-helpers.js';
+
+function _boxMinW(tb) {
+  return tb?.isSymbol ? SYMBOL_MIN_BOX_WIDTH : MIN_BOX_WIDTH;
+}
 import { updateToolbarSettings } from '../toolbar/toolbar-settings.js';
 import { pushHistory } from '../history/history.js';
 import { scheduleSave } from '../../shared/persistence/autosave.js';
@@ -148,7 +152,7 @@ export function hitTestTextBox(pageData, point) {
     const tb = pageData.textBoxes[i];
     if (!tb) continue;
     const layout = layoutTextBox(ctx, tb);
-    const w = Math.max(MIN_BOX_WIDTH, tb.width || DEFAULT_BOX_WIDTH);
+    const w = Math.max(_boxMinW(tb), tb.width || DEFAULT_BOX_WIDTH);
     const h = tb.height || layout.height;
     if (isPointInRotatedTextBox(point, { ...tb, width: w, height: h })) {
       return tb;
@@ -161,7 +165,7 @@ export function hitTestTextBoxHandle(pageData, tb, point) {
   if (!tb) return null;
   const ctx = _measureCanvasCtx(pageData);
   const layout = layoutTextBox(ctx, tb);
-  const w = Math.max(MIN_BOX_WIDTH, tb.width || DEFAULT_BOX_WIDTH);
+  const w = Math.max(_boxMinW(tb), tb.width || DEFAULT_BOX_WIDTH);
   const h = tb.height || layout.height;
   const local = toTextBoxLocalPoint(point, { ...tb, width: w, height: h });
   const scale = viewport.scale || 1;
@@ -248,7 +252,7 @@ export function canStartTextDragOnTouch(e) {
   const ctx = _measureCanvasCtx(found.pageData);
   const layout = layoutTextBox(ctx, found.textBox);
   const tb = found.textBox;
-  const w = Math.max(MIN_BOX_WIDTH, tb.width || DEFAULT_BOX_WIDTH);
+  const w = Math.max(_boxMinW(tb), tb.width || DEFAULT_BOX_WIDTH);
   const h = tb.height || layout.height;
   return isPointInRotatedTextBox(point, { ...tb, width: w, height: h });
 }
@@ -318,7 +322,7 @@ export function updateTextSelectionMenuPosition() {
   const rect = getCanvasRect(surfaceEl);
   if (!rect || rect.width <= 0) return;
   const scaleRatio = rect.width / PAGE_WIDTH;
-  const w = Math.max(MIN_BOX_WIDTH, tb.width || DEFAULT_BOX_WIDTH);
+  const w = Math.max(_boxMinW(tb), tb.width || DEFAULT_BOX_WIDTH);
   const h = Math.max(24, tb.height || 32);
   const aabb = getTextBoxAABB({ ...tb, width: w, height: h });
   const triggerRect = {
@@ -425,7 +429,7 @@ function _ensureEditorDOM() {
 
 function _clampBoxToPage(tb, measuredHeight = tb?.height) {
   if (!tb) return;
-  const w = Math.max(MIN_BOX_WIDTH, tb.width || DEFAULT_BOX_WIDTH);
+  const w = Math.max(_boxMinW(tb), tb.width || DEFAULT_BOX_WIDTH);
   const h = Math.max(20, measuredHeight || tb.height || 32);
   const angle = normalizeTextBoxAngle(tb.angle);
   if (angle === 0) {
@@ -468,7 +472,7 @@ function _syncTextareaAutoHeight() {
 
 function _syncEditorAppearance(tb) {
   if (!_editorWrap || !_editorTextarea || !tb) return;
-  const w = Math.max(MIN_BOX_WIDTH, tb.width || DEFAULT_BOX_WIDTH);
+  const w = Math.max(_boxMinW(tb), tb.width || DEFAULT_BOX_WIDTH);
   const fontSize = Math.max(10, Math.min(72, tb.fontSize || 18));
   const family = TEXT_FONTS[tb.fontFamily] || TEXT_FONTS.sans;
   const paperDark = isPaperDark(state.isDarkMode, state.paperColor);
@@ -642,6 +646,10 @@ export function commitActiveTextBox({ deselect = false } = {}) {
   const styleChanged = _hasTextBoxStyleChanged(textBox, textBox._initialEditStyle);
   const changed = trimmed !== (textBox._initialEditText ?? '') || styleChanged || !!textBox._isNewDraft;
   textBox.text = trimmed;
+  if (textBox.isSymbol && trimmed.length > 2) {
+    delete textBox.isSymbol;
+    textBox.width = Math.max(MIN_BOX_WIDTH, textBox.width || DEFAULT_BOX_WIDTH);
+  }
   delete textBox._isNewDraft;
   delete textBox._initialEditText;
   delete textBox._initialEditStyle;
@@ -918,7 +926,7 @@ export function beginTextPointer(pageData, point) {
         _origBox = {
           x: sel.x,
           y: sel.y,
-          width: Math.max(MIN_BOX_WIDTH, sel.width || DEFAULT_BOX_WIDTH),
+          width: Math.max(_boxMinW(sel), sel.width || DEFAULT_BOX_WIDTH),
           height: Math.max(24, sel.height || 32),
           angle: normalizeTextBoxAngle(sel.angle)
         };
@@ -958,7 +966,7 @@ export function beginTextPointer(pageData, point) {
     _origBox = {
       x: hitBox.x,
       y: hitBox.y,
-      width: Math.max(MIN_BOX_WIDTH, hitBox.width || DEFAULT_BOX_WIDTH),
+      width: Math.max(_boxMinW(hitBox), hitBox.width || DEFAULT_BOX_WIDTH),
       height: Math.max(24, hitBox.height || 32),
       angle: normalizeTextBoxAngle(hitBox.angle)
     };
@@ -1025,10 +1033,12 @@ export function moveTextPointer(pageData, e) {
     if (angle === 0) {
       if (_interactionMode === 'resize-e') {
         const maxW = PAGE_WIDTH - _origBox.x - 8;
-        tb.width = Math.max(MIN_BOX_WIDTH, Math.min(maxW, Math.round(_origBox.width + localDx)));
+        const minW = _boxMinW(tb);
+        tb.width = Math.max(minW, Math.min(maxW, Math.round(_origBox.width + localDx)));
       } else {
+        const minW = _boxMinW(tb);
         const right = _origBox.x + _origBox.width;
-        const nextX = Math.max(8, Math.min(right - MIN_BOX_WIDTH, Math.round(_origBox.x + localDx)));
+        const nextX = Math.max(8, Math.min(right - minW, Math.round(_origBox.x + localDx)));
         tb.x = nextX;
         tb.width = right - nextX;
       }
@@ -1042,7 +1052,7 @@ export function moveTextPointer(pageData, e) {
       const origCy = _origBox.y + origH * 0.5;
       const maxW = PAGE_WIDTH - 16;
       const newW = Math.max(
-        MIN_BOX_WIDTH,
+        _boxMinW(tb),
         Math.min(maxW, Math.round(_interactionMode === 'resize-e' ? origW + localDx : origW - localDx))
       );
       tb.width = newW;
