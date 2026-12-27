@@ -2,16 +2,24 @@
 // NON modificare manualmente: viene rigenerato ad ogni `npm run build`.
 
 export const RELEASE_INFO = Object.freeze({
-  "version": "0.8.97",
-  "builtAt": "2026-12-27T13:07:09.348Z",
+  "version": "0.8.98",
+  "builtAt": "2026-12-27T13:58:38.611Z",
   "date": "2026-12-27",
   "currentNotes": [
-    "In modalità **CAD**, le linee di quota ora si posizionano automaticamente all’esterno delle figure chiuse o dei gruppi di linee vicine, evitando di incrociarsi tra loro o di sovrapporsi ad altri segmenti.",
-    "Con lo strumento **Lazo** puoi afferrare e trascinare manualmente qualsiasi linea di quota per spostarla sul lato opposto o regolarne liberamente la distanza dalla linea, senza spostare il disegno; la posizione scelta viene salvata nel quaderno e supporta **Annulla / Ripristina**."
+    "L’app si apre ora subito con l’ultimo tema utilizzato (chiaro, scuro o automatico), eliminando il passaggio iniziale da tema chiaro a scuro dopo il caricamento o l’accesso.",
+    "Il tema resta comunque incluso nei preset salvabili e ripristinabili dal profilo cloud."
   ],
-  "notesSourceVersion": "0.8.97",
+  "notesSourceVersion": "0.8.98",
   "hasExactChangelog": true,
   "releases": [
+    {
+      "version": "0.8.98",
+      "date": "2026-12-27",
+      "items": [
+        "L’app si apre ora subito con l’ultimo tema utilizzato (chiaro, scuro o automatico), eliminando il passaggio iniziale da tema chiaro a scuro dopo il caricamento o l’accesso.",
+        "Il tema resta comunque incluso nei preset salvabili e ripristinabili dal profilo cloud."
+      ]
+    },
     {
       "version": "0.8.97",
       "date": "2026-12-27",

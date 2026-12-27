@@ -1,5 +1,10 @@
 # InkNote Studio — Changelog
 
+## v0.8.98 — 2026-12-27
+
+- L’app si apre ora subito con l’ultimo tema utilizzato (chiaro, scuro o automatico), eliminando il passaggio iniziale da tema chiaro a scuro dopo il caricamento o l’accesso.
+- Il tema resta comunque incluso nei preset salvabili e ripristinabili dal profilo cloud.
+
 ## v0.8.97 — 2026-12-27
 
 - In modalità **CAD**, le linee di quota ora si posizionano automaticamente all’esterno delle figure chiuse o dei gruppi di linee vicine, evitando di incrociarsi tra loro o di sovrapporsi ad altri segmenti.

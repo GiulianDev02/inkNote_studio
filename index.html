@@ -21,8 +21,31 @@
     <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
 
     <link rel="stylesheet" href="src/style.css">
+    <script>
+        (function () {
+            try {
+                var theme = localStorage.getItem('inknote_theme');
+                if (theme !== 'dark' && theme !== 'light' && theme !== 'auto') {
+                    var raw = localStorage.getItem('inknote_settings');
+                    if (raw) {
+                        var parsed = JSON.parse(raw);
+                        if (parsed && (parsed.theme === 'dark' || parsed.theme === 'light' || parsed.theme === 'auto')) {
+                            theme = parsed.theme;
+                        }
+                    }
+                }
+                var isDark = theme === 'dark' || (theme !== 'light' && window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches);
+                if (isDark) document.documentElement.classList.add('dark');
+                var meta = document.querySelector('meta[name="theme-color"]');
+                if (meta) meta.setAttribute('content', isDark ? '#1E2025' : '#F7F7F8');
+                var bar = document.querySelector('meta[name="apple-mobile-web-app-status-bar-style"]');
+                if (bar) bar.setAttribute('content', isDark ? 'black-translucent' : 'default');
+            } catch (_) {}
+        })();
+    </script>
 </head>
 <body class="h-screen flex flex-col select-none" data-dock-size="medium" data-undo-redo-size="medium">
+    <script>if (document.documentElement.classList.contains('dark')) document.body.classList.add('dark');</script>
 
     <!-- Pagine applicative montate da src/main.js (src/pages/*) -->
     <div id="libraryPageMount" class="contents"></div>

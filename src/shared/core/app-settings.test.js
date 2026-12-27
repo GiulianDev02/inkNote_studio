@@ -80,6 +80,56 @@ describe('app-settings: updateSettings & resetSettings', () => {
     assert.equal(getSettings().showDeveloperOptions, false);
   });
 
+  it('keeps the app-level theme immediately consistent across login, account switch and logout', () => {
+    try {
+      // One-time migration: account A already had theme='dark' saved before inknote_theme existed
+      storageData.set('inknote_settings:account:A', JSON.stringify({ theme: 'dark', pressureSensitivity: 64 }));
+      storageData.set('inknote_settings:account:B', JSON.stringify({ theme: 'light', pressureSensitivity: 40 }));
+      setProfileOwner('A');
+      reloadAccountSettings();
+      assert.equal(storageData.get('inknote_theme'), 'dark');
+      assert.equal(getSettings().theme, 'dark');
+      assert.equal(state.isDarkMode, true);
+
+      // Switching to account B (which still has old theme='light') must NOT flip the app theme
+      setProfileOwner('B');
+      reloadAccountSettings();
+      assert.equal(getSettings().pressureSensitivity, 40);
+      assert.equal(getSettings().theme, 'dark');
+      assert.equal(state.isDarkMode, true);
+
+      // Logging out to guest must keep the last used app theme
+      setProfileOwner(null);
+      reloadAccountSettings();
+      assert.equal(getSettings().theme, 'dark');
+      assert.equal(state.isDarkMode, true);
+
+      // Explicit theme change updates both app-level key and current profile
+      updateSettings({ theme: 'light' });
+      assert.equal(storageData.get('inknote_theme'), 'light');
+      assert.equal(JSON.parse(storageData.get('inknote_settings')).theme, 'light');
+      assert.equal(state.isDarkMode, false);
+
+      // Failed global write with requireStorage rolls back profile write
+      const before = getSettings();
+      const origSetItem = localStorage.setItem;
+      localStorage.setItem = (k, v) => {
+        if (k === 'inknote_theme') throw new Error('quota');
+        origSetItem(k, v);
+      };
+      try {
+        assert.throws(() => updateSettings({ theme: 'dark' }, { requireStorage: true }), /quota/);
+        assert.equal(getSettings(), before);
+        assert.equal(JSON.parse(storageData.get('inknote_settings')).theme, 'light');
+      } finally {
+        localStorage.setItem = origSetItem;
+      }
+    } finally {
+      setProfileOwner(null);
+      reloadAccountSettings();
+    }
+  });
+
   it('does not apply a restore when its local write fails', () => {
     const before = getSettings();
     const orig = localStorage.setItem;
@@ -276,6 +326,7 @@ describe('app-settings: updateSettings & resetSettings', () => {
 
     try {
       const snap = getSettings();
+      storageData.set('inknote_theme', snap.theme);
       const snapshotClone = {
         ...snap,
         pagesSidebar: { ...snap.pagesSidebar },

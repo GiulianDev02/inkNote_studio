@@ -77,6 +77,7 @@
   --ink-select-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%2352525B' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
 }
 
+:root.dark,
 body.dark {
   --ink-bg-app: #1E2025;
   --ink-bg-surface: #282B32;
@@ -104,6 +105,10 @@ body.dark {
   --ink-border-float: rgba(255, 255, 255, 0.12);
 
   --ink-select-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%23C4C9D4' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+}
+
+html {
+  background-color: var(--ink-bg-app);
 }
 
 /* ============================================================

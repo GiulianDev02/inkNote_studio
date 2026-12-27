@@ -143,8 +143,11 @@ window.addEventListener('load', async () => {
   initPlatform({ targetState: state });
   initDeviceProfile(state.platform);
 
-  // 1. Pagine e componenti grafiche. Devono esistere PRIMA di initSettings():
-  //    lo store applica tema/dock al DOM e cerca gli elementi della toolbar.
+  // 1. Store globale impostazioni prima del mount UI (tema, dock, handedness,
+  //    palm rejection, sidebar pagine): usa solo `documentElement`/`body` e `localStorage`.
+  initSettings();
+
+  // 2. Pagine e componenti grafiche.
   //    Ordine: pagine (library + notebook) → toolbar → settings modal → pages sidebar.
   //    La sidebar misura #mainHeader al mount, quindi va DOPO la toolbar.
   mountLibraryPage();
@@ -156,10 +159,6 @@ window.addEventListener('load', async () => {
   mountToolbar();
   mountSettingsModal();
   mountPagesSidebar();
-
-  // 2. Store globale impostazioni (tema, dock, handedness, palm rejection,
-  //    sidebar pagine).
-  initSettings();
 
   // 3. Store toolbar: default all'avvio (nessun notebook aperto).
   //    Emette `toolbar-settings:changed` con changed=['init'], ma la

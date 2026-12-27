@@ -46,6 +46,7 @@ import {
 } from '../../notebook/render/stroke-geometry.js';
 
 const STORAGE_KEY = 'inknote_settings';
+const THEME_STORAGE_KEY = 'inknote_theme';
 
 /** Menu validi per la mainbar (allineato a toolbar.js). */
 export const MAIN_MENU_IDS = ['writing', 'text', 'selection', 'shapes', 'cad', 'page'];
@@ -260,17 +261,47 @@ export function normalizeSettings(raw) {
 // ------------------------------------------------------------
 // Persistenza
 // ------------------------------------------------------------
-function _readFromStorage() {
+function _normalizeTheme(value) {
+  return (value === 'dark' || value === 'light' || value === 'auto') ? value : null;
+}
+
+function _readAppTheme() {
   try {
-    const raw = localStorage.getItem(profileKey(STORAGE_KEY));
-    return normalizeSettings(raw ? JSON.parse(raw) : null);
+    return _normalizeTheme(localStorage.getItem(THEME_STORAGE_KEY));
   } catch {
-    return normalizeSettings(null);
+    return null;
   }
 }
 
-function _writeToStorage() {
+function _writeAppTheme(theme) {
+  const valid = _normalizeTheme(theme) || DEFAULT_SETTINGS.theme;
+  try { localStorage.setItem(THEME_STORAGE_KEY, valid); } catch {}
+}
+
+function _readFromStorage({ applyAppTheme = true } = {}) {
+  try {
+    const raw = localStorage.getItem(profileKey(STORAGE_KEY));
+    const settings = normalizeSettings(raw ? JSON.parse(raw) : null);
+    if (applyAppTheme) {
+      const appTheme = _readAppTheme();
+      if (appTheme) settings.theme = appTheme;
+    }
+    return settings;
+  } catch {
+    const settings = normalizeSettings(null);
+    if (applyAppTheme) {
+      const appTheme = _readAppTheme();
+      if (appTheme) settings.theme = appTheme;
+    }
+    return settings;
+  }
+}
+
+function _writeToStorage({ writeTheme = false } = {}) {
   try { localStorage.setItem(profileKey(STORAGE_KEY), JSON.stringify(_current)); } catch {}
+  if (writeTheme || _readAppTheme() === null) {
+    _writeAppTheme(_current.theme);
+  }
   _hasUnpersistedPreview = false;
 }
 
@@ -298,7 +329,12 @@ function _syncRuntime(settings) {
 // Applicazione effetti DOM
 // ------------------------------------------------------------
 function _applyThemeToDOM(isDark) {
-  document.body.classList.toggle('dark', isDark);
+  document.documentElement?.classList?.toggle('dark', isDark);
+  document.body?.classList?.toggle('dark', isDark);
+  const themeMeta = document.querySelector?.('meta[name="theme-color"]');
+  if (themeMeta) themeMeta.setAttribute('content', isDark ? '#1E2025' : '#F7F7F8');
+  const statusBarMeta = document.querySelector?.('meta[name="apple-mobile-web-app-status-bar-style"]');
+  if (statusBarMeta) statusBarMeta.setAttribute('content', isDark ? 'black-translucent' : 'default');
   // L'icona sole/luna in #themeToggleBtn è gestita via CSS
   // (regole body.dark #themeToggleBtn .theme-icon-* in toolbar.css).
   // Non serve cambiare innerHTML del bottone.
@@ -356,9 +392,18 @@ export function getSettings() {
 }
 
 // Replace the entire profile. Do not retain unknown keys from another owner.
+// The visual app theme lives globally in `inknote_theme` so login/switch never flashes.
 export function reloadAccountSettings() {
   _hasUnpersistedPreview = false;
-  return updateSettings(_readFromStorage(), { replace: true, persist: false });
+  const appTheme = _readAppTheme();
+  const next = _readFromStorage({ applyAppTheme: false });
+  if (appTheme) {
+    next.theme = appTheme;
+  } else if (next.theme === 'dark' || next.theme === 'light') {
+    // One-time migration for users upgrading from account-scoped theme storage
+    _writeAppTheme(next.theme);
+  }
+  return updateSettings(next, { replace: true, persist: false });
 }
 
 export function updateSettings(partial, opts = {}) {
@@ -374,9 +419,21 @@ export function updateSettings(partial, opts = {}) {
       changed.push(k);
     }
   }
+  const themeChanged = changed.includes('theme');
   // A manual restore must fail before changing the UI if storage is full.
   if (opts.requireStorage) {
-    localStorage.setItem(profileKey(STORAGE_KEY), JSON.stringify(next));
+    const key = profileKey(STORAGE_KEY);
+    const prevProfileRaw = localStorage.getItem(key);
+    localStorage.setItem(key, JSON.stringify(next));
+    try {
+      if (themeChanged || _readAppTheme() !== next.theme) {
+        localStorage.setItem(THEME_STORAGE_KEY, _normalizeTheme(next.theme) || DEFAULT_SETTINGS.theme);
+      }
+    } catch (err) {
+      if (prevProfileRaw === null) localStorage.removeItem(key);
+      else localStorage.setItem(key, prevProfileRaw);
+      throw err;
+    }
     _hasUnpersistedPreview = false;
   }
   _current = next;
@@ -390,7 +447,7 @@ export function updateSettings(partial, opts = {}) {
     _hasUnpersistedPreview = false;
   } else if (shouldPersist) {
     if (changed.length > 0 || _hasUnpersistedPreview) {
-      _writeToStorage();
+      _writeToStorage({ writeTheme: themeChanged || _readAppTheme() !== _current.theme });
     }
   } else if (changed.length > 0) {
     _hasUnpersistedPreview = true;
