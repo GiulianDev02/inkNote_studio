@@ -9,6 +9,7 @@
  *     così pulsanti di chiusura/azione e conflitti restano sempre raggiungibili anche da smartphone.
  */
 
+import { openSettingsPanel } from './settings-panel.js';
 import { escapeHtml } from '../../core/helpers.js';
 import { emit, on } from '../../core/events.js';
 import { showToast } from '../../ui-components/toast.js';
@@ -246,7 +247,7 @@ function _renderModalBody() {
     conflicts,
     conflictResolve
   } = _activeState;
-  if (!bodyEl) return;
+  if (!bodyEl || _activeState.closeSettingsPanel) return;
 
   // Consenti sempre la chiusura via X / backdrop / Escape quando non c'è un sync attivo
   // oppure mentre è aperto il picker dei conflitti (che annulla cleanly la risoluzione).
@@ -468,6 +469,11 @@ function _renderModalBody() {
         </div>
       </div>
 
+      ${isSignedIn && user.emailVerified && firestoreAvailable && !syncing ? `
+        <button type="button" data-sync-settings class="w-full p-3 text-left rounded-xl bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 text-sm font-semibold cursor-pointer">
+          Sincronizza impostazioni <span aria-hidden="true" class="float-right">→</span>
+        </button>` : ''}
+
       ${tombstoneWarningBanner}
 
       ${cloudStatusBanner}
@@ -542,6 +548,14 @@ function _renderModalBody() {
     </div>
   `;
 
+  bodyEl.querySelector('[data-sync-settings]')?.addEventListener('click', () => {
+    const session = _activeState;
+    session.closeSettingsPanel = openSettingsPanel(bodyEl, user.uid, () => {
+      session.closeSettingsPanel();
+      session.closeSettingsPanel = null;
+      if (_activeState === session) _renderModalBody();
+    });
+  });
   bodyEl.querySelector('[data-sync-close]')?.addEventListener('click', () => {
     modalCtrl.close('button');
   });
@@ -868,6 +882,10 @@ async function _refreshModalOverviewFromSessionChange() {
   if (!_activeState || _activeState.syncing || _activeState.signingIn) return;
   const currentModalCtrl = _activeState.modalCtrl;
   const user = authState.user && !authState.user.isAnonymous ? authState.user : null;
+  if (_activeState.closeSettingsPanel && (_activeState.user?.uid !== user?.uid || !user?.emailVerified)) {
+    _activeState.modalCtrl.close('account-change');
+    return;
+  }
   _activeState.user = user;
   _activeState.cloudInventory = null;
   _activeState.cloudCheckError = '';
@@ -933,6 +951,7 @@ export async function openCloudSyncModal() {
     id: 'cloudSyncModal',
     ariaLabel: 'Sincronizzazione Cloud',
     onClose: () => {
+      _activeState?.closeSettingsPanel?.();
       if (_activeState?.abortController) {
         _activeState.abortController.abort();
       }

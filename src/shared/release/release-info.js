@@ -2,17 +2,26 @@
 // NON modificare manualmente: viene rigenerato ad ogni `npm run build`.
 
 export const RELEASE_INFO = Object.freeze({
-  "version": "0.8.92",
-  "builtAt": "2026-12-27T08:57:42.426Z",
+  "version": "0.8.93",
+  "builtAt": "2026-12-27T10:16:20.335Z",
   "date": "2026-12-27",
   "currentNotes": [
-    "La pagina aggiorna prima le aree visibili ancora vuote e dà precedenza alla zona in cui hai appena scritto o cancellato, anche quando il simbolo diventa testo.",
-    "La gomma e lo scarabocchio aggiornano insieme i tratti e le caselle di testo toccati nello stesso gesto.",
-    "La diagnostica mostra il tempo di disegno di ciascun riquadro e quanto impiega l’app a sospendere il lavoro quando riprendi a scrivere."
+    "Puoi salvare e recuperare separatamente le preferenze generali e le regolazioni di ogni dispositivo.",
+    "Puoi dare un nome ai dispositivi, copiare le impostazioni compatibili da un altro profilo e annullare l’ultimo ripristino.",
+    "I campioni della tua grafia restano sul dispositivo, separati per account. Quelli già presenti rimangono disponibili senza accesso."
   ],
-  "notesSourceVersion": "0.8.92",
+  "notesSourceVersion": "0.8.93",
   "hasExactChangelog": true,
   "releases": [
+    {
+      "version": "0.8.93",
+      "date": "2026-12-27",
+      "items": [
+        "Puoi salvare e recuperare separatamente le preferenze generali e le regolazioni di ogni dispositivo.",
+        "Puoi dare un nome ai dispositivi, copiare le impostazioni compatibili da un altro profilo e annullare l’ultimo ripristino.",
+        "I campioni della tua grafia restano sul dispositivo, separati per account. Quelli già presenti rimangono disponibili senza accesso."
+      ]
+    },
     {
       "version": "0.8.92",
       "date": "2026-12-27",

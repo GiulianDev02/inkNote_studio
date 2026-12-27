@@ -45,6 +45,38 @@ Nel **menu dello strumento** regoli spessore, colore, opacità e stabilizzazione
 - **Calibrazione** permette di provare la sensibilità, la curva di pressione e l’adattamento automatico nel riquadro di prova. Premi **Salva** per applicare le modifiche ai nuovi tratti.
 - **Avanzate** raccoglie inclinazione, curve, spessore e rifiniture. Attiva **Modalità sviluppatore** per mostrare **Opzioni sviluppatore** con i controlli tecnici, la diagnostica e il confronto con i filtri precedenti.
 
+### Sincronizzare le impostazioni
+
+Con un account verificato apri **Sincronizzazione Cloud → Sincronizza impostazioni**. La sincronizzazione è manuale e separata da quella dei quaderni. Puoi scegliere una o entrambe le categorie.
+
+| Categoria | Contenuto |
+|---|---|
+| Preferenze generali | Tema, mano dominante, libreria, ordine degli strumenti, posizione della barra laterale, formato e font dei simboli |
+| Configurazione dispositivo | Curva di pressione, input, dimensioni dei comandi, filtri avanzati e opzioni sviluppatore compatibili |
+
+```mermaid
+flowchart TD
+    A["Account verificato"] --> G["Preferenze comuni"]
+    A --> P["Profili dispositivo"]
+    P --> S["Surface Go 1"]
+    P --> T["iPad Air"]
+    P --> U["iPad Pro"]
+    G <-->|Carica o ripristina| L["Questo iPad Air"]
+    T <-->|Carica o ripristina| L
+    S -.->|Importa una copia| C["Verifica compatibilità"]
+    U -.->|Importa una copia| C
+    C --> L
+    L --> B["Copia locale per annullare"]
+    style A fill:#2563a6,color:#fff
+    style T fill:#238636,color:#fff
+    style C fill:#a66b16,color:#fff
+```
+
+- **Carica nel cloud** aggiorna le categorie selezionate. Il profilo di destinazione è sempre quello del dispositivo corrente. Se un altro dispositivo ha modificato la copia dopo l’apertura della finestra, aggiorna l’elenco e controlla la nuova versione prima di riprovare.
+- **Ripristina dal cloud** può usare un altro dispositivo come origine. Per esempio, puoi copiare le regolazioni del Surface su iPad senza collegare i due profili. InkNote mantiene i valori locali per le opzioni incompatibili. Controlla la pressione con la penna di destinazione. **Annulla ultimo ripristino** recupera una sola copia locale delle categorie sostituite.
+- In **I miei dispositivi** puoi rinominare o eliminare una copia cloud senza cambiare la configurazione locale. Dopo una reinstallazione scegli **Riassocia dopo reinstallazione** per riutilizzare un profilo dello stesso sistema operativo. La riassociazione cambia dove salverai in futuro. Per applicare i valori usa anche **Ripristina dal cloud**.
+- I campioni di grafia, la registrazione diagnostica, il pannello delle prestazioni e l’ispezione attiva del tratto sono esclusi. Le preferenze e i campioni preesistenti restano nel profilo ospite. Al primo accesso un nuovo account parte dalle impostazioni predefinite e può recuperare una propria copia cloud.
+
 ### Calibrazione personale dei simboli e riconoscimento
 
 Apri **Forme → Calibra scrittura…** (sotto **Lettere greche**) per adattare il riconoscimento alla tua grafia.
@@ -56,7 +88,7 @@ Apri **Forme → Calibra scrittura…** (sotto **Lettere greche**) per adattare 
   - **Sostituisci**: usa **solo** i tuoi esempi e disattiva il riconoscimento integrato di quel simbolo (utile per ridurre i falsi positivi tra forme simili).
 - **Resa sul foglio e font predefinito**: in cima al pannello puoi scegliere se convertire i 29 simboli riconosciuti in **Testo tipografico** compatto (predefinito, facilmente modificabile e ridimensionabile) oppure mantenerli come **Tratto vettoriale**, e selezionare il font predefinito (**Serif**, **Sans**, **Mono** o **Mano**) con anteprima immediata nella griglia.
 - **Gestisci salvati**: mostra le anteprime dei campioni salvati, permette di cambiare al volo tra **Aggiungi** e **Sostituisci**, eliminare singoli esempi o simboli e azzerare tutto con conferma in due passaggi (mantenendo la preferenza di resa e font).
-- **Privacy**: il profilo personale e le preferenze sui simboli vengono salvati **solo in locale sul dispositivo**. Non vengono sincronizzati sul cloud né inclusi nei backup `.inknote`.
+- **Privacy**. I campioni di calibrazione rimangono in locale, separati per account e ospite. Solo il formato e il font dei simboli possono viaggiare con le preferenze generali. I campioni non fanno parte dei backup dei quaderni.
 
 #### Come funziona il riconoscimento al rilascio
 
@@ -234,10 +266,15 @@ npm run build:singlefile
 npm run preview
 ```
 
-# firebase
+### Configurazione Firebase
+
+```bash
 firebase login
 firebase init
 firebase deploy
+```
+
+Per la sincronizzazione delle preferenze pubblica le regole di `firestore.rules` sul database Firestore usato dall’app. La sola pubblicazione su Hosting non aggiorna le regole. Su un database di prova verifica che un proprietario con email verificata possa leggere e scrivere in `users/{uid}/settings_profiles` e che ospiti, altri utenti e documenti con campioni di grafia vengano rifiutati.
 
 
 > ⚠️ **Durante lo sviluppo usa sempre `npm run dev`**, mai `npm run preview`.

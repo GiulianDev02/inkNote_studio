@@ -1,5 +1,11 @@
 # InkNote Studio — Changelog
 
+## v0.8.93 — 2026-12-27
+
+- Puoi salvare e recuperare separatamente le preferenze generali e le regolazioni di ogni dispositivo.
+- Puoi dare un nome ai dispositivi, copiare le impostazioni compatibili da un altro profilo e annullare l’ultimo ripristino.
+- I campioni della tua grafia restano sul dispositivo, separati per account. Quelli già presenti rimangono disponibili senza accesso.
+
 ## v0.8.92 — 2026-12-27
 
 - La pagina aggiorna prima le aree visibili ancora vuote e dà precedenza alla zona in cui hai appena scritto o cancellato, anche quando il simbolo diventa testo.

@@ -1,12 +1,14 @@
 import { describe, it, beforeEach, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 
+import { setProfileOwner } from './profile-scope.js';
 import { state } from './state.js';
 import {
   DEFAULT_SETTINGS,
   getSettings,
   updateSettings,
   resetSettings,
+  reloadAccountSettings,
   onSettingsChanged
 } from './app-settings.js';
 
@@ -53,6 +55,41 @@ describe('app-settings: updateSettings & resetSettings', () => {
     globalThis.window = prevWindow;
     globalThis.document = prevDocument;
     globalThis.localStorage = prevLocalStorage;
+  });
+
+  it('loads independent settings on login, account switch and logout', () => {
+    try {
+      updateSettings({ pressureSensitivity: 38 });
+      setProfileOwner('A');
+      reloadAccountSettings();
+      assert.equal(getSettings().pressureSensitivity, 50);
+      updateSettings({ pressureSensitivity: 72, showDeveloperOptions: true });
+      setProfileOwner('B');
+      reloadAccountSettings();
+      assert.equal(getSettings().showDeveloperOptions, false);
+      updateSettings({ pressureSensitivity: 92 });
+      setProfileOwner('A');
+      reloadAccountSettings();
+      assert.equal(getSettings().pressureSensitivity, 72);
+      assert.equal(getSettings().showDeveloperOptions, true);
+    } finally {
+      setProfileOwner(null);
+      reloadAccountSettings();
+    }
+    assert.equal(getSettings().pressureSensitivity, 38);
+    assert.equal(getSettings().showDeveloperOptions, false);
+  });
+
+  it('does not apply a restore when its local write fails', () => {
+    const before = getSettings();
+    const orig = localStorage.setItem;
+    localStorage.setItem = () => { throw new Error('quota'); };
+    try {
+      assert.throws(() => updateSettings({ pressureSensitivity: 84 }, { requireStorage: true }), /quota/);
+      assert.equal(getSettings(), before);
+    } finally {
+      localStorage.setItem = orig;
+    }
   });
 
   it('keeps graphics deferral opt-in, independent from input and limited to developer mode', () => {

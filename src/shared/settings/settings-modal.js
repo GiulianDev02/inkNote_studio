@@ -14,7 +14,7 @@
 // ============================================================
 
 import { state } from '../core/state.js';
-import { emit } from '../core/events.js';
+import { emit, on } from '../core/events.js';
 import {
   DEFAULT_SETTINGS, getSettings, updateSettings
 } from '../core/app-settings.js';
@@ -133,6 +133,10 @@ export function mountSettingsModal() {
   document.body.insertAdjacentHTML('beforeend', settingsHtml);
   _ensureModalController();
   _bindAll();
+  on('settings:changed', ({ changed, settings }) => {
+    if (changed.includes('delegatedInk') && !settings.delegatedInk) clearDelegatedInkPresenter();
+    if (changed.includes('useDesynchronizedLiveCanvas')) syncViewportLiveCanvasMode();
+  });
   _mounted = true;
 }
 
@@ -443,10 +447,6 @@ export function confirmSettings() {
   const pressureCurve       = _getIntValue('pressureCurveSlider', s.pressureCurve);
   const pressureSpeedWeight = _getIntValue('pressureSpeedWeightSlider', s.pressureSpeedWeight);
 
-  if (!delegatedInk) {
-    clearDelegatedInkPresenter();
-  }
-
   updateSettings({
     ...(_resetPending ? DEFAULT_SETTINGS : {}),
     scrollSensitivity: _getIntValue('scrollSensitivitySlider', s.scrollSensitivity),
@@ -485,7 +485,6 @@ export function confirmSettings() {
     pressureSpeedWeight
   }, { persist: true });
 
-  syncViewportLiveCanvasMode();
   closeSettingsModal({ cancel: false });
 }
 
@@ -523,21 +522,27 @@ const inputPositions = new WeakMap();
 
 // A hidden flag keeps its saved value. Capability discovery can change after the
 // first pen contact, so recheck when opening the panel. Never gate input here.
-function _syncDeveloperOptionsVisibility(enabled) {
-  const show = Boolean(enabled);
+export function getSettingsCapabilities() {
   const { family, os, viewportClass } = state.platform || {};
   const caps = getPenCapabilities();
   const fast = family === 'ios' || caps.refreshTier === 'promotion' ||
     (family !== 'desktop' && caps.pointerMedianDtMs > 0 && caps.pointerMedianDtMs <= 9.5);
-  const available = {
+  return {
     phone: viewportClass === 'phone',
     landing: family === 'ios' || family === 'android',
     diagonal: family === 'desktop' && os === 'windows',
     raw: isRawPointerUpdateSupported(),
     delegated: isDelegatedInkSupported(),
     hover: caps.hoverSupported,
-    fast
+    fast,
+    worker: isWorkerOffscreenSupported(),
+    desync: family === 'desktop' && !state.platform?.isSafari
   };
+}
+
+function _syncDeveloperOptionsVisibility(enabled) {
+  const show = Boolean(enabled);
+  const available = getSettingsCapabilities();
   const group = document.getElementById('developerOptions');
   if (show && group.classList.contains('hidden')) group.open = true;
   group.classList.toggle('hidden', !show);

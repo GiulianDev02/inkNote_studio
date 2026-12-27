@@ -8,6 +8,8 @@
  * I campioni restano salvati solo in `localStorage` sul dispositivo corrente.
  */
 
+import { profileKey } from '../../../shared/core/profile-scope.js';
+
 export const USER_SYMBOL_PROFILE_VERSION = 1;
 export const USER_SYMBOL_PROFILE_STORAGE_KEY = 'inknote_user_symbol_profile_v1';
 export const MAX_SAMPLES_PER_SYMBOL = 3;
@@ -603,28 +605,30 @@ export function matchUserSymbolProfile(newPts, candidates, profile, {
 // Persistenza locale (solo dispositivo corrente, mai cloud/backup)
 // ------------------------------------------------------------
 
-export function loadUserSymbolProfile() {
+export function loadUserSymbolProfile({ requireStorage = false } = {}) {
   try {
     if (typeof localStorage === 'undefined') return createEmptyUserSymbolProfile();
-    const raw = localStorage.getItem(USER_SYMBOL_PROFILE_STORAGE_KEY);
+    const raw = localStorage.getItem(profileKey(USER_SYMBOL_PROFILE_STORAGE_KEY));
     if (!raw) return createEmptyUserSymbolProfile();
     return sanitizeUserSymbolProfile(JSON.parse(raw));
-  } catch {
+  } catch (error) {
+    if (requireStorage) throw error;
     return createEmptyUserSymbolProfile();
   }
 }
 
-export function saveUserSymbolProfile(profile) {
+export function saveUserSymbolProfile(profile, { requireStorage = false } = {}) {
   const clean = sanitizeUserSymbolProfile(profile);
   try {
     if (typeof localStorage !== 'undefined') {
       if (countCalibratedSymbols(clean) === 0 && isDefaultSymbolRenderPrefs(clean.renderPrefs)) {
-        localStorage.removeItem(USER_SYMBOL_PROFILE_STORAGE_KEY);
+        localStorage.removeItem(profileKey(USER_SYMBOL_PROFILE_STORAGE_KEY));
       } else {
-        localStorage.setItem(USER_SYMBOL_PROFILE_STORAGE_KEY, JSON.stringify(clean));
+        localStorage.setItem(profileKey(USER_SYMBOL_PROFILE_STORAGE_KEY), JSON.stringify(clean));
       }
     }
-  } catch {
+  } catch (error) {
+    if (requireStorage) throw error;
     // Ignora errori quota/private browsing.
   }
   return clean;
@@ -638,9 +642,9 @@ export function clearUserSymbolProfile({ preserveRenderPrefs = false, currentPro
   try {
     if (typeof localStorage !== 'undefined') {
       if (preserveRenderPrefs && !isDefaultSymbolRenderPrefs(empty.renderPrefs)) {
-        localStorage.setItem(USER_SYMBOL_PROFILE_STORAGE_KEY, JSON.stringify(empty));
+        localStorage.setItem(profileKey(USER_SYMBOL_PROFILE_STORAGE_KEY), JSON.stringify(empty));
       } else {
-        localStorage.removeItem(USER_SYMBOL_PROFILE_STORAGE_KEY);
+        localStorage.removeItem(profileKey(USER_SYMBOL_PROFILE_STORAGE_KEY));
       }
     }
   } catch {

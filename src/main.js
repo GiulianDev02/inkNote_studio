@@ -33,7 +33,7 @@ import './shared/ui-components/ui-overlays.css';
 import { initDB, getActiveLibraryOwnerUid } from './shared/persistence/db.js';
 import { initPlatform } from './shared/core/platform.js';
 import { initDeviceProfile } from './notebook/platform/profiles/index.js';
-import { initSettings, onSettingsChanged, getSettings, updateSettings } from './shared/core/app-settings.js';
+import { initSettings, reloadAccountSettings, onSettingsChanged, getSettings, updateSettings } from './shared/core/app-settings.js';
 import {
   initToolbarSettings, onToolbarSettingsChanged,
   getToolbarSettingsForSave, getInitialNewNotebookToolbarSettings
@@ -70,7 +70,9 @@ import {
 import { bindEditorUI } from './notebook/editor/ui-bindings.js';
 import { mountLibraryPage } from './library/library-page.js';
 import { mountNotebookPage } from './notebook/notebook-page.js';
-import { mountSettingsModal } from './shared/settings/settings-modal.js';
+import { profileOwner, setProfileOwner } from './shared/core/profile-scope.js';
+import { resetSymbolCalibrationSession } from './notebook/tools/shapes/symbol-calibration-modal.js';
+import { mountSettingsModal, closeSettingsModal } from './shared/settings/settings-modal.js';
 import { initSettingsPressurePreview } from './notebook/tools/pressure-preview.js';
 import { mountPagesSidebar } from './notebook/pages-sidebar/pages-sidebar.js';
 import {
@@ -116,7 +118,7 @@ import {
   clearThumbnailMemoryCache
 } from './shared/persistence/thumbnail-service.js';
 import { handleRedirectResult, waitForInitialAuth } from './shared/auth/firebase.js';
-import { on } from './shared/core/events.js';
+import { emit, on } from './shared/core/events.js';
 import { showToast, showStatusBadge } from './shared/ui-components/toast.js';
 import { initBackNavigation } from './shared/core/back-navigation.js';
 import { setupSystemMenuSuppression } from './shared/core/system-menu-guard.js';
@@ -219,7 +221,15 @@ window.addEventListener('load', async () => {
     },
     onResetLibrary: resetLibraryForAccountSwitch,
     onSetLoading: setLibraryLoading,
-    onAccountChanged: async () => {
+    onAccountChanged: async ({ uid }) => {
+      if (profileOwner() !== uid) {
+        closeSettingsModal();
+        emit('settings:profile-switch');
+        terminateRecognitionWorker();
+        setProfileOwner(uid);
+        resetSymbolCalibrationSession();
+        reloadAccountSettings();
+      }
       await renderLibraryView();
     },
     onInitSharingSession: initSharingSession,

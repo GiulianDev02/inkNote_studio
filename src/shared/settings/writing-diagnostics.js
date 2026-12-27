@@ -65,6 +65,13 @@ export function bindWritingDiagnostics(isVisible) {
     if (activeInkTiming()) stopInputDiag();
     hud.hidden = true;
   }
+  on('settings:profile-switch', () => {
+    el('HudToggle').checked = false;
+    hud.hidden = true;
+    if (activeInkTiming()) stopInputDiag();
+    clearInputDiag();
+    el('Feedback').textContent = '';
+  });
   queueMicrotask(syncDeveloperMode);
   on('settings:changed', ({ changed } = {}) => {
     if (changed?.includes('showDeveloperOptions')) syncDeveloperMode();

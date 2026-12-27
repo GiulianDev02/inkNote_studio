@@ -3,7 +3,7 @@
  *
  * STORE IMPOSTAZIONI GLOBALI (cross-notebook).
  *
- * Persistenza: localStorage, chiave `inknote_settings`.
+ * Persistenza: localStorage, chiave `inknote_settings` separata per account.
  * Contiene: theme, printTheme, handedness, dockSize, pressure*,
  *           scrollSensitivity, palmRejection,
  *           mainMenuOrder, mainMenuHidden (personalizzazione mainbar).
@@ -17,6 +17,7 @@
  * @see features/toolbar/toolbar-settings.js
  */
 
+import { profileKey } from './profile-scope.js';
 import { state } from './state.js';
 import { emit, on } from './events.js';
 import {
@@ -146,7 +147,7 @@ export function normalizeLibraryCardSize(size) {
 // ------------------------------------------------------------
 // Normalizzazione
 // ------------------------------------------------------------
-function _normalizeSettings(raw) {
+export function normalizeSettings(raw) {
   const out = { ...DEFAULT_SETTINGS, ...(raw || {}) };
   out.undoRedoSize = normalizeUndoRedoSize(out.undoRedoSize);
 
@@ -261,15 +262,15 @@ function _normalizeSettings(raw) {
 // ------------------------------------------------------------
 function _readFromStorage() {
   try {
-    const raw = localStorage.getItem(STORAGE_KEY);
-    return _normalizeSettings(raw ? JSON.parse(raw) : null);
+    const raw = localStorage.getItem(profileKey(STORAGE_KEY));
+    return normalizeSettings(raw ? JSON.parse(raw) : null);
   } catch {
-    return _normalizeSettings(null);
+    return normalizeSettings(null);
   }
 }
 
 function _writeToStorage() {
-  try { localStorage.setItem(STORAGE_KEY, JSON.stringify(_current)); } catch {}
+  try { localStorage.setItem(profileKey(STORAGE_KEY), JSON.stringify(_current)); } catch {}
   _hasUnpersistedPreview = false;
 }
 
@@ -354,11 +355,17 @@ export function getSettings() {
   return _current;
 }
 
+// Replace the entire profile. Do not retain unknown keys from another owner.
+export function reloadAccountSettings() {
+  _hasUnpersistedPreview = false;
+  return updateSettings(_readFromStorage(), { replace: true, persist: false });
+}
+
 export function updateSettings(partial, opts = {}) {
   if (!_current) initSettings();
 
   const before = _current;
-  const next = _normalizeSettings({ ..._current, ...partial });
+  const next = normalizeSettings(opts.replace ? partial : { ..._current, ...partial });
   const partialKeys = Object.keys(partial || {});
   const changed = [];
   for (let i = 0; i < partialKeys.length; i++) {
@@ -367,6 +374,11 @@ export function updateSettings(partial, opts = {}) {
       changed.push(k);
     }
   }
+  // A manual restore must fail before changing the UI if storage is full.
+  if (opts.requireStorage) {
+    localStorage.setItem(profileKey(STORAGE_KEY), JSON.stringify(next));
+    _hasUnpersistedPreview = false;
+  }
   _current = next;
 
   const wasDark = state.isDarkMode;
@@ -374,7 +386,9 @@ export function updateSettings(partial, opts = {}) {
   const effectiveThemeChanged = wasDark !== state.isDarkMode;
 
   const shouldPersist = opts.persist !== false;
-  if (shouldPersist) {
+  if (opts.requireStorage || opts.replace) {
+    _hasUnpersistedPreview = false;
+  } else if (shouldPersist) {
     if (changed.length > 0 || _hasUnpersistedPreview) {
       _writeToStorage();
     }

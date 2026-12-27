@@ -282,7 +282,122 @@ service cloud.firestore {
     // --------------------------------------------------------
     // /users/{userId} and /users/{userId}/friends/{friendUid}
     // --------------------------------------------------------
+    // Private manual backups. Never put preferences in the discoverable /users document.
+    function validGeneralPreferences(v) {
+      return v is map && v.keys().hasOnly([
+          'theme', 'printTheme', 'handedness', 'mainMenuOrder',
+          'mainMenuHidden', 'writingToolsOrder', 'librarySortBy', 'librarySortDir',
+          'libraryViewMode', 'libraryCardSize', 'libraryShowTextBelow', 'libraryShowPagePreview',
+          'sidebarPosition', 'renderPrefs'
+        ])
+        && v.theme in ['auto', 'light', 'dark'] && v.printTheme in ['light', 'dark']
+        && v.handedness in ['left', 'right'] && v.sidebarPosition in ['left', 'right']
+        && v.mainMenuOrder is list && v.mainMenuOrder.size() == 5
+        && v.mainMenuOrder.hasOnly(['writing', 'text', 'selection', 'shapes', 'page'])
+        && v.mainMenuHidden is list && v.mainMenuHidden.size() <= 2
+        && v.mainMenuHidden.hasOnly(['writing', 'text', 'selection', 'shapes', 'page'])
+        && v.writingToolsOrder is list && v.writingToolsOrder.size() == 4
+        && v.writingToolsOrder.hasOnly(['marker', 'pencil', 'pen', 'highlighter'])
+        && v.librarySortBy in ['updatedAt', 'createdAt', 'title', 'pageCount']
+        && v.librarySortDir in ['asc', 'desc'] && v.libraryViewMode in ['grid', 'list']
+        && v.libraryCardSize in ['small', 'medium', 'large']
+        && v.libraryShowTextBelow is bool && v.libraryShowPagePreview is bool
+        && v.renderPrefs is map && v.renderPrefs.keys().hasOnly(['fontFamily', 'outputMode'])
+        && v.renderPrefs.fontFamily in ['serif', 'sans', 'mono', 'hand']
+        && v.renderPrefs.outputMode in ['text', 'vector'];
+    }
+
+    function validPipelinePreferences(v) {
+      return v is map && v.keys().hasOnly([
+          'useLegacyLiveFilters', 'enableDedup', 'enableCentroidMerge', 'enableBaseMicroJitterFilter',
+          'enableLandingFix', 'decoupleZoom', 'enableLiveFoldbackGuard', 'enableExtendedFoldbackGuard',
+          'enableDiagonalWobbleFilter', 'enableTiltSmoothing', 'enablePrediction', 'enableHoverPrediction',
+          'enablePostSmoothing', 'enableZoomOutPostSmoothing', 'enablePostCompaction', 'enableWidthSmoothing',
+          'enableSpeedWidthModulation', 'enableDirectionalNib', 'enableLivePenTailRedraw', 'inkFillMode',
+          'enableDynamicEntryTaper'
+        ])
+        && v.inkFillMode in ['continuous', 'quadCircle', 'hybrid']
+        && v.useLegacyLiveFilters is bool
+        && v.enableDedup is bool
+        && v.enableCentroidMerge is bool
+        && v.enableBaseMicroJitterFilter is bool
+        && v.enableLandingFix is bool
+        && v.decoupleZoom is bool
+        && v.enableLiveFoldbackGuard is bool
+        && v.enableExtendedFoldbackGuard is bool
+        && v.enableDiagonalWobbleFilter is bool
+        && v.enableTiltSmoothing is bool
+        && v.enablePrediction is bool
+        && v.enableHoverPrediction is bool
+        && v.enablePostSmoothing is bool
+        && v.enableZoomOutPostSmoothing is bool
+        && v.enablePostCompaction is bool
+        && v.enableWidthSmoothing is bool
+        && v.enableSpeedWidthModulation is bool
+        && v.enableDirectionalNib is bool
+        && v.enableLivePenTailRedraw is bool
+        && v.enableDynamicEntryTaper is bool;
+    }
+
+    function validDevicePreferences(v) {
+      return v is map && v.keys().hasOnly([
+          'dockSize', 'undoRedoSize', 'autoHideDock', 'pressureSensitivity',
+          'pressureLight', 'pressureHeavy', 'pressureCurve', 'pressureSpeedWeight',
+          'adaptivePressure', 'scrollSensitivity', 'palmRejection', 'horizontalScrollLock',
+          'invertDoubleTapZoom', 'showPenCursor', 'screenConstantWidth', 'delegatedInk',
+          'useRawPointerUpdate', 'useDesynchronizedLiveCanvas', 'curveInterpolation', 'curveTension',
+          'baseJitterStrength', 'diagonalWobbleStrength', 'legacySmoothingStrength', 'widthSmoothingStrength',
+          'showDeveloperOptions', 'deferGraphicsDuringInk', 'inkPipeline'
+        ])
+        && v.dockSize in ['small', 'medium', 'large']
+        && v.undoRedoSize in ['small', 'medium', 'large']
+        && v.curveInterpolation in ['catmull-rom', 'cardinal', 'bspline', 'quadratic', 'linear']
+        && v.pressureSensitivity is number && v.pressureSensitivity >= 0 && v.pressureSensitivity <= 100
+        && v.pressureLight is number && v.pressureLight >= 0 && v.pressureLight <= 100
+        && v.pressureHeavy is number && v.pressureHeavy >= 0 && v.pressureHeavy <= 500
+        && v.pressureCurve is number && v.pressureCurve >= 0 && v.pressureCurve <= 100
+        && v.pressureSpeedWeight is number && v.pressureSpeedWeight >= 0 && v.pressureSpeedWeight <= 100
+        && v.scrollSensitivity is number && v.scrollSensitivity >= 0 && v.scrollSensitivity <= 100
+        && v.curveTension is number && v.curveTension >= 0 && v.curveTension <= 1
+        && v.baseJitterStrength is number && v.baseJitterStrength >= 0 && v.baseJitterStrength <= 100
+        && v.diagonalWobbleStrength is number && v.diagonalWobbleStrength >= 0 && v.diagonalWobbleStrength <= 100
+        && v.legacySmoothingStrength is number && v.legacySmoothingStrength >= 0 && v.legacySmoothingStrength <= 100
+        && v.widthSmoothingStrength is number && v.widthSmoothingStrength >= 0 && v.widthSmoothingStrength <= 100
+        && v.autoHideDock is bool
+        && v.adaptivePressure is bool
+        && v.palmRejection is bool
+        && v.horizontalScrollLock is bool
+        && v.invertDoubleTapZoom is bool
+        && v.showPenCursor is bool
+        && v.screenConstantWidth is bool
+        && v.delegatedInk is bool
+        && v.useRawPointerUpdate is bool
+        && v.useDesynchronizedLiveCanvas is bool
+        && v.showDeveloperOptions is bool
+        && v.deferGraphicsDuringInk is bool
+        && validPipelinePreferences(v.inkPipeline);
+    }
+
+    function validSettingsProfile(data, profileId) {
+      return data.schema == 1 && data.updatedAt == request.time
+        && data.version is string && data.version.size() <= 32
+        && ((profileId == 'general'
+            && data.keys().hasOnly(['schema', 'version', 'updatedAt', 'values'])
+            && validGeneralPreferences(data.values))
+          || (profileId.matches('^device_[a-f0-9]{32}$')
+            && data.keys().hasOnly(['schema', 'version', 'updatedAt', 'values', 'os', 'name'])
+            && data.os in ['windows', 'macos', 'ios', 'ipados', 'linux', 'android', 'unknown']
+            && data.name is string && data.name.size() > 0 && data.name.size() <= 48
+            && validDevicePreferences(data.values)));
+    }
+
     match /users/{userId} {
+      match /settings_profiles/{profileId} {
+        allow get, list, delete: if isVerifiedOwner(userId) && isValidId(userId);
+        allow create, update: if isVerifiedOwner(userId) && isValidId(userId)
+          && validSettingsProfile(incoming(), profileId);
+      }
+
       allow get: if isSignedIn() && isValidId(userId) && (isOwner(userId) || existing().discoverable == true);
       allow list: if false;
 

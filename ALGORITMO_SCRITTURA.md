@@ -1,4 +1,4 @@
-# Algoritmo e Pipeline di Scrittura — InkNote Studio (`v0.8.92`)
+# Algoritmo e Pipeline di Scrittura — InkNote Studio (`v0.8.93`)
 
 > **Guida tecnica leggibile** alla pipeline di scrittura, cancellazione, rendering e memoria di InkNote Studio.
 > La panoramica in alto usa schemi **Mermaid**; clicca sulle sezioni richiudibili per approfondire file, parametri e dettagli interni.
@@ -191,6 +191,16 @@ La registrazione (`input-diagnostics.js`, `diagnostic-timeline.js`) è opzionale
 ## Modifiche recenti alla pipeline
 
 <details open>
+<summary><strong>v0.8.93 — Profili locali e sincronizzazione manuale</strong></summary>
+
+- Le chiavi locali per impostazioni, profilo calligrafico, dispositivo e annullamento sono separate per UID. Le vecchie chiavi appartengono all’ospite. Al cambio di profilo si chiudono le bozze, si azzera la diagnostica e si termina il worker di riconoscimento prima di ricaricare il profilo corretto. La separazione locale non cifra i dati.
+- Il documento generale contiene anche le due preferenze di resa dei simboli. Campioni e modalità per singolo simbolo restano locali. Ogni installazione ha un identificativo casuale per account, indipendente dal nome modificabile. L’importazione da un altro dispositivo lascia invariato il collegamento corrente.
+- La sincronizzazione usa solo campi ammessi dallo schema. Le impostazioni della barra degli strumenti salvate nei quaderni restano nel percorso esistente. `disableVisualFilters`, i dati diagnostici e lo stato di registrazione non entrano nei profili. Il ripristino del dispositivo disattiva l’ispezione e verifica le stesse capacità del menu Avanzate.
+- Le operazioni usano la raccolta privata `users/{uid}/settings_profiles`, con un documento `general` e un documento per dispositivo. Una transazione confronta le revisioni mostrate con quelle sul server prima di procedere. Una sola copia locale consente di annullare l’ultimo ripristino. Nessun accesso cloud avviene durante l’acquisizione dei punti.
+
+</details>
+
+<details>
 <summary><strong>v0.8.92 — Riconoscimento e priorità del Render Worker</strong></summary>
 
 La calibrazione dei simboli mantiene la scelta diretta dalla griglia della v0.8.91. Il riconoscimento rapido che converte un simbolo in testo comunica la zona modificata e la punta prima del ritorno anticipato. Per il riconoscimento asincrono vale la posizione registrata al rilascio, così una risposta tardiva non sposta la priorità di un gesto più recente.
