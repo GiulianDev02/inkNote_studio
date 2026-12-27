@@ -5,7 +5,7 @@
  * riconoscibili (17 lettere greche + 12 simboli matematici, inclusa `⇒`).
  *
  * - Tab «Calibra»: selezione diretta dalla griglia dei simboli, pad multi-tratto (1–3 tratti),
- *   scelta per singolo simbolo tra «Aggiungi» e «Sostituisci», fino a 3 campioni.
+ *   scelta per singolo simbolo tra «Aggiungi» e «Sostituisci», fino a 4 campioni.
  * - Tab «Gestisci salvati»: anteprime vettoriali dei campioni salvati, cambio modalità
  *   immediato, rimozione singolo campione/simbolo e ripristino completo inline.
  * - Privacy: tutto resta in `localStorage` su questo dispositivo.
@@ -324,7 +324,7 @@ function _renderManageBody(profile) {
     return `
       <div class="symcal-empty">
         Nessun simbolo calibrato al momento.<br>
-        Apri la scheda <strong>Calibra</strong> per aggiungere fino a 3 esempi personali per lettera greca, simbolo matematico o cifra.
+        Apri la scheda <strong>Calibra</strong> per aggiungere fino a ${MAX_SAMPLES_PER_SYMBOL} esempi personali per lettera greca, simbolo matematico o cifra.
       </div>
     `;
   }

@@ -93,14 +93,33 @@ test('catalog contains 17 Greek letters, 12 math symbols, and 10 digits', () => 
   }
 });
 
-test('upsert, mode toggle, sample delete, symbol delete, and sanitize keep max 3 samples', () => {
+test('upsert, mode toggle, sample delete, symbol delete, and sanitize keep max 4 samples', () => {
   let profile = createEmptyUserSymbolProfile();
   const sample = [makeCustomLHook(20, 20, 50)];
   profile = upsertUserSymbolSample(profile, 'paren_left', sample, 'add');
   profile = upsertUserSymbolSample(profile, 'paren_left', sample);
   profile = upsertUserSymbolSample(profile, 'paren_left', sample);
   profile = upsertUserSymbolSample(profile, 'paren_left', sample);
-  assert.equal(profile.symbols.paren_left.samples.length, 3);
+  assert.equal(profile.symbols.paren_left.samples.length, 4);
+
+  // A 5th upsert rolls out the oldest entry and preserves the cap of 4
+  const sample5 = [makeCustomLHook(40, 40, 60)];
+  const before = profile.symbols.paren_left.samples[1];
+  profile = upsertUserSymbolSample(profile, 'paren_left', sample5);
+  assert.equal(profile.symbols.paren_left.samples.length, 4);
+  assert.deepEqual(profile.symbols.paren_left.samples[0], before);
+
+  // Sanitize also clamps lists longer than 4
+  const overfilled = sanitizeUserSymbolProfile({
+    version: 1,
+    symbols: {
+      paren_left: {
+        mode: 'add',
+        samples: [...profile.symbols.paren_left.samples, profile.symbols.paren_left.samples[0]]
+      }
+    }
+  });
+  assert.equal(overfilled.symbols.paren_left.samples.length, 4);
 
   profile = setUserSymbolMode(profile, 'paren_left', 'replace');
   assert.equal(profile.symbols.paren_left.mode, 'replace');
@@ -108,7 +127,7 @@ test('upsert, mode toggle, sample delete, symbol delete, and sanitize keep max 3
   assert.equal(getDisabledBuiltInSymbolIds(profile, { allowMath: false, allowGreek: true }).size, 0);
 
   profile = removeUserSymbolSample(profile, 'paren_left', 0);
-  assert.equal(profile.symbols.paren_left.samples.length, 2);
+  assert.equal(profile.symbols.paren_left.samples.length, 3);
 
   const sanitized = sanitizeUserSymbolProfile({
     version: 1,

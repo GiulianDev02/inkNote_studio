@@ -1,5 +1,9 @@
 # InkNote Studio — Changelog
 
+## v0.8.99 — 2026-12-27
+
+- Aumentato da 3 a 4 il numero di esempi salvabili per ogni lettera greca, simbolo matematico o numero in **Calibra scrittura…**, così da coprire meglio le varianti naturali della tua grafia.
+
 ## v0.8.98 — 2026-12-27
 
 - L’app si apre ora subito con l’ultimo tema utilizzato (chiaro, scuro o automatico), eliminando il passaggio iniziale da tema chiaro a scuro dopo il caricamento o l’accesso.

@@ -12,7 +12,7 @@ import { profileKey } from '../../../shared/core/profile-scope.js';
 
 export const USER_SYMBOL_PROFILE_VERSION = 1;
 export const USER_SYMBOL_PROFILE_STORAGE_KEY = 'inknote_user_symbol_profile_v1';
-export const MAX_SAMPLES_PER_SYMBOL = 3;
+export const MAX_SAMPLES_PER_SYMBOL = 4;
 export const MAX_STROKES_PER_SAMPLE = 3;
 export const SAMPLE_POINTS_PER_STROKE = 32;
 

@@ -2,16 +2,22 @@
 // NON modificare manualmente: viene rigenerato ad ogni `npm run build`.
 
 export const RELEASE_INFO = Object.freeze({
-  "version": "0.8.98",
-  "builtAt": "2026-12-27T13:58:38.611Z",
+  "version": "0.8.99",
+  "builtAt": "2026-12-27T15:25:59.646Z",
   "date": "2026-12-27",
   "currentNotes": [
-    "L’app si apre ora subito con l’ultimo tema utilizzato (chiaro, scuro o automatico), eliminando il passaggio iniziale da tema chiaro a scuro dopo il caricamento o l’accesso.",
-    "Il tema resta comunque incluso nei preset salvabili e ripristinabili dal profilo cloud."
+    "Aumentato da 3 a 4 il numero di esempi salvabili per ogni lettera greca, simbolo matematico o numero in **Calibra scrittura…**, così da coprire meglio le varianti naturali della tua grafia."
   ],
-  "notesSourceVersion": "0.8.98",
+  "notesSourceVersion": "0.8.99",
   "hasExactChangelog": true,
   "releases": [
+    {
+      "version": "0.8.99",
+      "date": "2026-12-27",
+      "items": [
+        "Aumentato da 3 a 4 il numero di esempi salvabili per ogni lettera greca, simbolo matematico o numero in **Calibra scrittura…**, così da coprire meglio le varianti naturali della tua grafia."
+      ]
+    },
     {
       "version": "0.8.98",
       "date": "2026-12-27",

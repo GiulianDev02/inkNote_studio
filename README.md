@@ -82,7 +82,7 @@ flowchart TD
 Apri **Forme → Calibra scrittura…** (sotto **Lettere greche**) per adattare il riconoscimento alla tua grafia.
 
 - **29 simboli personalizzabili**: 17 lettere greche (`α β γ δ ε ζ θ λ μ π σ φ ψ ω Δ Σ Ω`) e 12 simboli matematici (`( ) [ ] { } ∑ ∫ = ≠ ≈ ⇒`). La freccia di conseguenza (`⇒`) fa parte dei simboli matematici multi-tratto.
-- **Fino a 3 esempi per simbolo**: ciascun esempio può essere composto da **1 a 3 tratti** (colorati in sequenza per distinguere l’ordine).
+- **Fino a 4 esempi per simbolo**: ciascun esempio può essere composto da **1 a 3 tratti** (colorati in sequenza per distinguere l’ordine).
 - **Aggiungi o Sostituisci (per singolo simbolo)**:
   - **Aggiungi**: mantiene il riconoscimento integrato e affianca i tuoi esempi.
   - **Sostituisci**: usa **solo** i tuoi esempi e disattiva il riconoscimento integrato di quel simbolo (utile per ridurre i falsi positivi tra forme simili).
