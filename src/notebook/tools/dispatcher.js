@@ -55,6 +55,7 @@ import {
   handleCadCalibrationPointerUp,
   handleCadCalibrationPointerCancel
 } from './cad/cad-calibration.js';
+import { cancelPendingCadDimension } from './cad/cad-dimension-controller.js';
 import { flushHistory, hasPendingHistoryBoundary, pushHistory, syncHistoryToPage } from '../history/history.js';
 import { scheduleSave } from '../../shared/persistence/autosave.js';
 import { finalizePendingShape } from './shapes/shapes.js';
@@ -489,6 +490,9 @@ export function handlePointerDown(e, pageData, { recoveredFromMove = false } = {
   const point = getCanvasCoords(e, surfaceEl);
 
   const effectiveTool = penEraser ? 'eraser' : state.activeTool;
+  if (state.cadEnabled && (pageChanged || effectiveTool === 'eraser' || effectiveTool === 'lasso')) {
+    cancelPendingCadDimension();
+  }
 
   emit('editor:dock-drawing-hidden', { hidden: true });
 
@@ -1119,6 +1123,7 @@ export function handlePointerCancel(e, pageData) {
     }
 
     const cancelledStroke = state.currentStroke;
+    if (cancelledStroke && state.cadEnabled) cancelPendingCadDimension();
     if (isInputDiagRecording() && cancelledStroke?._diagStrokeId) {
       const ptCount = cancelledStroke.points?.length || 0;
       const outcome = `pointercancel:${action}`;

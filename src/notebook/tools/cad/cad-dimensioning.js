@@ -23,9 +23,12 @@ import {
   recognizeNumberMultiStroke,
   recognizeNumberSingleStroke
 } from '../shapes/number-recognition.js';
+import { getDisabledBuiltInSymbolIds, matchUserSymbolProfile } from '../shapes/user-symbol-profile.js';
+import { resolveRecognitionPhysScale } from '../shapes/recognition-scale.js';
 import { parseCadNumberInput } from './cad-scale.js';
 
 export const CAD_DIM_MIN_LINE_PX = 18;
+export const CAD_MIN_LENGTH_PX = 2;
 export const CAD_DIM_MIN_ANNOT_DIAG_PX = 5;
 export const CAD_DIM_MAX_ANNOT_DIM_PX = 120;
 export const CAD_DIM_MAX_BASELINE_DIVERGENCE_DEG = 32;
@@ -128,6 +131,8 @@ export function computeStrokesBBox(strokes) {
  */
 export function isStraightLineStroke(stroke, minLenPx = CAD_DIM_MIN_LINE_PX) {
   if (!stroke || stroke.tool === 'highlighter') return false;
+  if (stroke._deferredPoints && !stroke.isShape && stroke.shapeType !== 'line' &&
+      stroke._deferredPoints.count !== 2) return false;
   const pts = stroke.points;
   if (!Array.isArray(pts) || pts.length < 2) return false;
   const a = pts[0];
@@ -171,80 +176,63 @@ export function isStraightLineStroke(stroke, minLenPx = CAD_DIM_MIN_LINE_PX) {
   return straightness >= 0.985;
 }
 
-/**
- * Trova la linea retta candidata migliore vicino al punto medio di un'annotazione scritta.
- * @param {Array<object>} strokes
- * @param {{ minX:number, maxX:number, minY:number, maxY:number, w:number, h:number, cx:number, cy:number, diag:number }} annotBBox
- * @param {Set<object> | null} [excludeSet=null]
- * @returns {{
- *   stroke: object,
- *   startPt: {x:number,y:number},
- *   endPt: {x:number,y:number},
- *   lengthPx: number,
- *   angleRad: number,
- *   uprightAngleRad: number,
- *   dPerp: number,
- *   signedPerp: number,
- *   t: number,
- *   score: number
- * } | null}
- */
-export function findCandidateLineForAnnotation(strokes, annotBBox, excludeSet = null) {
-  if (!Array.isArray(strokes) || !annotBBox) return null;
-  const maxAnnotDim = Math.max(annotBBox.w, annotBBox.h);
+// Test in the same visual space as the digit recognizer. An actual label
+// wins over an equally close segment, even after a manual dimension drag.
+export function findCandidateLineForAnnotation(strokes, box, exclude = null, opts = {}) {
+  if (!Array.isArray(strokes) || !box) return null;
+  const scale = opts.physScale || 1;
   let best = null;
-
-  for (let i = 0; i < strokes.length; i++) {
-    const s = strokes[i];
-    if (!s || (excludeSet && excludeSet.has(s))) continue;
-    if (!isStraightLineStroke(s, CAD_DIM_MIN_LINE_PX)) continue;
-
-    const pts = s.points;
-    const a = pts[0];
-    const b = pts[pts.length - 1];
-    const dx = b.x - a.x;
-    const dy = b.y - a.y;
-    const L = Math.hypot(dx, dy);
-    if (L < CAD_DIM_MIN_LINE_PX) continue;
-
-    // Evita che un'annotazione sproporzionata venga agganciata a un segmento minuscolo
-    if (maxAnnotDim > Math.max(CAD_DIM_MAX_ANNOT_DIM_PX, L * 1.15)) continue;
-
-    const ux = dx / L;
-    const uy = dy / L;
-    const nx = -uy;
-    const ny = ux;
-
-    const rx = annotBBox.cx - a.x;
-    const ry = annotBBox.cy - a.y;
-    const proj = rx * ux + ry * uy;
-    const t = proj / L;
-    if (t < 0.06 || t > 0.94) continue;
-
-    const signedPerp = rx * nx + ry * ny;
-    const dPerp = Math.abs(signedPerp);
-    const maxPerp = Math.max(48, Math.min(88, L * 0.36));
-    if (dPerp > maxPerp) continue;
-
-    const score = dPerp + Math.abs(t - 0.5) * L * 0.45;
-    if (!best || score < best.score) {
-      const angleRad = Math.atan2(dy, dx);
-      best = {
-        stroke: s,
-        startPt: { x: a.x, y: a.y },
-        endPt: { x: b.x, y: b.y },
-        lengthPx: L,
-        angleRad,
-        uprightAngleRad: normalizeUprightAngle(angleRad),
-        dPerp,
-        signedPerp,
-        t,
-        score
-      };
+  let second = Infinity;
+  function consider(stroke, a, b, label) {
+    if (exclude?.has(stroke)) return;
+    const dx = b.x - a.x, dy = b.y - a.y;
+    const len = Math.hypot(dx, dy);
+    const along = ((box.cx - a.x) * dx + (box.cy - a.y) * dy) / len;
+    const offset = ((box.cy - a.y) * dx - (box.cx - a.x) * dy) / len;
+    const apex = Math.abs(along - len / 2) * scale;
+    const normal = Math.abs(offset) * scale;
+    const halfWidth = Math.max(54, Math.min(98, box.diag * scale * 1.7));
+    const labelDist = label ? Math.abs((box.cx - label.labelX) * dy -
+      (box.cy - label.labelY) * dx) / len * scale : Infinity;
+    const nearLabel = labelDist < 46 && apex < halfWidth + 18;
+    const nearCenter = normal <= 50 && apex <= halfWidth &&
+      (len * scale < 110 || apex <= len * scale * 0.4);
+    if (!nearLabel && !nearCenter) return;
+    const score = Math.min(nearLabel ? labelDist : Infinity,
+      nearCenter ? normal + (opts.layouts ? 12 : 0) : Infinity) + apex * 0.4;
+    if (best && best.score <= score) {
+      second = Math.min(second, score);
+      return;
+    }
+    second = best?.score ?? Infinity;
+    const angleRad = Math.atan2(dy, dx);
+    best = { stroke, angleRad, uprightAngleRad: normalizeUprightAngle(angleRad),
+      t: along / len, score, lengthPx: len };
+  }
+  if (opts.layouts) {
+    for (const { stroke, geom } of opts.layouts) consider(stroke, geom.pA, geom.pB, geom);
+  } else {
+    for (const s of strokes) {
+      if (!isStraightLineStroke(s, s?.isShape ? CAD_MIN_LENGTH_PX : CAD_DIM_MIN_LINE_PX)) continue;
+      consider(s, s.points[0], s.points.at(-1), null);
     }
   }
+  return best && second - best.score >= 3 ? best : null;
+}
 
-  return best;
+// Once acquired, follow the baseline instead of repeating page-wide hit tests.
+export function continuesCadInput(previous, next, angle, scale, height) {
+  const dx = (next.cx - previous.cx) * scale;
+  const dy = (next.cy - previous.cy) * scale;
+  const along = dx * Math.cos(angle) + dy * Math.sin(angle);
+  const normal = dy * Math.cos(angle) - dx * Math.sin(angle);
+  const h = Math.max(18, height, next.diag * scale * 0.75);
+  return Math.abs(normal) <= h * 0.78 && along >= -h * 0.72 && along <= h * 1.45;
+}
+
+export function cadInputDelay(count, diag, height) {
+  if (count === 1) return 900;
+  return diag <= height * 0.6 ? 1500 : 700;
 }
 
 /**
@@ -273,192 +261,105 @@ export function rotatePointsAround(pts, cx, cy, angleRad) {
   return out;
 }
 
-function _computeRawPtsBBox(pts) {
-  let minX = Infinity;
-  let maxX = -Infinity;
-  let minY = Infinity;
-  let maxY = -Infinity;
-  for (let i = 0; i < pts.length; i++) {
-    const p = pts[i];
-    if (p.x < minX) minX = p.x;
-    if (p.x > maxX) maxX = p.x;
-    if (p.y < minY) minY = p.y;
-    if (p.y > maxY) maxY = p.y;
+function isSeparator(box, height, bottom) {
+  return box.h <= height * 0.48 && box.w <= height * 0.44 &&
+    box.diag <= height * 0.56 && Math.abs(box.cy - bottom) <= height * 0.46;
+}
+
+// Coordinates in this section are already in recognition space. Keep time
+// order inside one glyph (including late crossbars), spatial order between glyphs.
+function readGlyph(group, options, userProfile) {
+  const ordered = group.slice().sort((a, b) => a.index - b.index);
+  const last = ordered.pop();
+  const personal = userProfile && matchUserSymbolProfile(last.points, ordered, userProfile, {
+    allowGreek: false, allowMath: false, allowNumbers: true, requiredStrokeCount: group.length,
+    singleStrokeThreshold: 0.16, multiStrokeThreshold: 0.18, ambiguityMargin: 0.012
+  });
+  if (personal?.ambiguous) return null;
+  if (personal) return personal.symbol;
+  if (group.length === 2) return recognizeNumberMultiStroke(last.points, ordered, options)?.icon;
+  if (group.length !== 1) return null;
+  let points = last.points;
+  // A fast, straight 1 can consist of just two samples. Interpolate only
+  // for the shared digit recognizer, never mutate the original ink.
+  if (points.length >= 2 && points.length < 5 && last.box.w < last.box.h * 0.25) {
+    points = points.flatMap((p, i) => {
+      const q = points[i + 1];
+      if (!q) return [p];
+      return [0, 0.25, 0.5, 0.75].map(t => ({ x: p.x + (q.x - p.x) * t, y: p.y + (q.y - p.y) * t }));
+    });
   }
-  const w = maxX - minX;
-  const h = maxY - minY;
-  return {
-    minX,
-    maxX,
-    minY,
-    maxY,
-    w,
-    h,
-    cx: (minX + maxX) / 2,
-    cy: (minY + maxY) / 2,
-    diag: Math.hypot(w, h)
+  return recognizeNumberSingleStroke(points, options)?.symbol;
+}
+
+// Try adjacent, overlapping groups of 1–3 strokes. A failed grouping must
+// never silently discard a stroke or commit just the valid prefix.
+function readDigits(items, height, profile) {
+  const options = {
+    allowStraightOne: true, dimensionInput: true,
+    skipSymbolIds: getDisabledBuiltInSymbolIds(profile, {
+      allowNumbers: true, allowGreek: false, allowMath: false
+    })
   };
-}
-
-function _isSmallDecimalSeparator(bbox, refHeight, refBottomY) {
-  if (!bbox) return false;
-  if (bbox.h > Math.max(18, refHeight * 0.48)) return false;
-  if (bbox.w > Math.max(16, refHeight * 0.44)) return false;
-  if (bbox.diag > Math.max(20, refHeight * 0.56)) return false;
-  // Deve trovarsi nella fascia inferiore rispetto alle cifre
-  if (Number.isFinite(refBottomY) && Number.isFinite(refHeight) && refHeight > 0) {
-    if (bbox.cy < refBottomY - refHeight * 0.46) return false;
-    if (bbox.cy > refBottomY + refHeight * 0.45) return false;
+  const suffix = new Array(items.length + 1).fill(null);
+  suffix[items.length] = [];
+  for (let i = items.length - 1; i >= 0; i--) {
+    for (let n = Math.min(profile ? 3 : 2, items.length - i); n >= 1; n--) {
+      if (!suffix[i + n]) continue;
+      const group = items.slice(i, i + n);
+      const box = n === 1 ? items[i].box : computeStrokesBBox(group);
+      if (n > 1 && (box.w > height * 1.45 || group.some((it, k) =>
+        k && it.box.minX > group[k - 1].box.maxX + height * 0.08))) continue;
+      const char = readGlyph(group, options, profile);
+      if (!char || !/^[0-9]$/.test(char)) continue;
+      suffix[i] = [{ char, cx: box.cx, cy: box.cy, isDigit: true }, ...suffix[i + n]];
+      break;
+    }
   }
-  return true;
+  return suffix[0];
 }
 
-function _boxesCloseOrOverlapping(a, b, pad = 10) {
-  return (
-    a.maxX >= b.minX - pad &&
-    a.minX <= b.maxX + pad &&
-    a.maxY >= b.minY - pad &&
-    a.minY <= b.maxY + pad
-  );
-}
+export const CAD_MAX_INPUT_STROKES = 32;
 
-/**
- * Riconosce una sequenza numerica manoscritta (es. `"5"`, `"12"`, `"4,50"`, `"3.25"`)
- * ruotando i tratti nel sistema di riferimento della linea target (`-uprightAngleRad`).
- *
- * Gestisce:
- * - Cifre singole `0–9` (incluso `1` verticale dritto).
- * - Cifre a 2 tratti (`4`, `5`, `7` barrato).
- * - Separatore decimale (virgola o punto nella parte bassa della riga).
- * - Scarto se la baseline multi-cifra diverge oltre ~32° dalla direzione della linea.
- *
- * @param {Array<{ points: Array<{x:number,y:number,pressure?:number}> }>} strokes
- * @param {number} [lineAngleRad=0]
- * @param {{ recognitionScale?: number }} [opts]
- * @returns {{ text: string, value: number, glyphCount: number, targetAngleRad: number } | null}
- */
 export function recognizeCadNumberSequence(strokes, lineAngleRad = 0, opts = {}) {
-  if (!Array.isArray(strokes) || strokes.length === 0) return null;
+  if (!Array.isArray(strokes) || !strokes.length || strokes.length > CAD_MAX_INPUT_STROKES) return null;
   const targetAngleRad = normalizeUprightAngle(lineAngleRad);
-
-  // Calcola il centroide del gruppo per ruotare attorno al centro della scritta
-  let sumX = 0;
-  let sumY = 0;
-  let totalPts = 0;
-  for (let i = 0; i < strokes.length; i++) {
-    const pts = strokes[i]?.points;
-    if (!Array.isArray(pts)) continue;
-    for (let j = 0; j < pts.length; j++) {
-      const p = pts[j];
-      if (!p || !Number.isFinite(p.x) || !Number.isFinite(p.y)) continue;
-      sumX += p.x;
-      sumY += p.y;
-      totalPts++;
-    }
-  }
-  if (totalPts < 2) return null;
-  const cx = sumX / totalPts;
-  const cy = sumY / totalPts;
-
-  const recogScale = Number.isFinite(opts.recognitionScale) && opts.recognitionScale > 0
-    ? opts.recognitionScale
-    : 1.0;
-  const recogOpts = { scale: recogScale, allowStraightOne: true };
-
-  // Ruota ogni tratto in modo che la linea target risulti orizzontale
+  const scale = opts.physScale ?? resolveRecognitionPhysScale({ scale: opts.recognitionScale });
+  const origin = strokes[0]?.points?.[0];
+  if (!origin || !Number.isFinite(scale) || scale <= 0) return null;
+  const cos = Math.cos(targetAngleRad) * scale;
+  const sin = Math.sin(targetAngleRad) * scale;
   const items = [];
-  for (let i = 0; i < strokes.length; i++) {
-    const rawPts = strokes[i]?.points;
-    if (!Array.isArray(rawPts) || rawPts.length < 2) continue;
-    const rotPts = rotatePointsAround(rawPts, cx, cy, -targetAngleRad);
-    items.push({
-      origIndex: i,
-      points: rotPts,
-      bbox: _computeRawPtsBBox(rotPts),
-      used: false
-    });
-  }
-  if (items.length === 0) return null;
-
-  // Stima altezza di riferimento delle cifre principali
-  const heights = items.map(it => it.bbox.h).filter(h => h >= 10).sort((a, b) => a - b);
-  if (heights.length === 0) return null;
-  const refHeight = heights[heights.length - 1];
-  const mainItems = items.filter(it => it.bbox.h >= refHeight * 0.45);
-  const refBottomY = mainItems.reduce((acc, it) => acc + it.bbox.maxY, 0) / Math.max(1, mainItems.length);
-
-  // Separa possibili virgole/punti decimali dai tratti di cifra
-  const dotCandidates = [];
-  const strokeItems = [];
-  for (const it of items) {
-    if (_isSmallDecimalSeparator(it.bbox, refHeight, refBottomY)) {
-      dotCandidates.push(it);
-    } else {
-      strokeItems.push(it);
+  for (const stroke of strokes) {
+    if (!Array.isArray(stroke?.points) || !stroke.points.length) return null;
+    const points = [];
+    for (const p of stroke.points) {
+      if (!Number.isFinite(p?.x) || !Number.isFinite(p?.y)) return null;
+      const dx = p.x - origin.x, dy = p.y - origin.y;
+      points.push({ x: dx * cos + dy * sin, y: dy * cos - dx * sin });
     }
+    items.push({ points, index: items.length, box: computeStrokeBBox({ points }) });
   }
-  if (strokeItems.length === 0) return null;
-
-  // Ordina i tratti da sinistra a destra nel sistema ruotato
-  strokeItems.sort((a, b) => a.bbox.cx - b.bbox.cx);
-
-  const tokens = [];
-
-  // 1) Prima prova abbinamenti a 2 tratti (`4`, `5`, `7` barrato) su tratti vicini
-  for (let i = 0; i < strokeItems.length; i++) {
-    const a = strokeItems[i];
-    if (a.used) continue;
-
-    let paired = false;
-    for (let j = i + 1; j < strokeItems.length; j++) {
-      const b = strokeItems[j];
-      if (b.used) continue;
-      const pad = Math.max(12, Math.max(a.bbox.diag, b.bbox.diag) * 0.42);
-      if (!_boxesCloseOrOverlapping(a.bbox, b.bbox, pad)) continue;
-
-      const multi = recognizeNumberMultiStroke(
-        b.points,
-        [{ points: a.points }],
-        recogOpts
-      );
-      if (multi && /^[0-9]$/.test(String(multi.icon || ''))) {
-        a.used = true;
-        b.used = true;
-        tokens.push({
-          char: String(multi.icon),
-          cx: (a.bbox.cx + b.bbox.cx) / 2,
-          cy: (a.bbox.cy + b.bbox.cy) / 2,
-          isDigit: true
-        });
-        paired = true;
-        break;
-      }
-    }
-    if (paired) continue;
-
-    // 2) Riconoscimento singola cifra (incluso `1` verticale dritto)
-    const single = recognizeNumberSingleStroke(a.points, recogOpts);
-    if (!single || !/^[0-9]$/.test(String(single.symbol || single.icon || ''))) {
-      // Un tratto non riconosciuto invalida l'intera sequenza: evita conversioni sbagliate
-      return null;
-    }
-    a.used = true;
-    tokens.push({
-      char: String(single.symbol || single.icon),
-      cx: a.bbox.cx,
-      cy: a.bbox.cy,
-      isDigit: true
-    });
-  }
-
-  // 3) Inserisci separatori decimali (massimo 1 valido tra le cifre)
-  const digitTokens = tokens.filter(t => t.isDigit).sort((a, b) => a.cx - b.cx);
-  if (digitTokens.length === 0) return null;
+  const height = Math.max(...items.map(it => it.box.h));
+  if (height < 12) return null;
+  const main = items.filter(it => it.box.h >= height * 0.5);
+  const bottom = main.reduce((sum, it) => sum + it.box.maxY, 0) / main.length;
+  const dotCandidates = items.filter(it => isSeparator(it.box, height, bottom));
+  if (dotCandidates.length > 1) return null;
+  const digits = items.filter(it => it !== dotCandidates[0]).sort((a, b) => a.box.cx - b.box.cx);
+  const tokens = readDigits(digits, height, opts.userProfile);
+  if (!tokens?.length) return null;
+  const digitTokens = tokens.slice().sort((a, b) => a.cx - b.cx);
 
   // Controllo coerenza baseline: per 2+ cifre la pendenza relativa non deve superare ~32°
   if (digitTokens.length >= 2) {
     const first = digitTokens[0];
     const last = digitTokens[digitTokens.length - 1];
+    // A second row, or two overlaid values, must never be joined as one number.
+    for (let i = 1; i < digitTokens.length; i++) {
+      const prev = digitTokens[i - 1], next = digitTokens[i];
+      if (next.cx - prev.cx < height * 0.1 || Math.abs(next.cy - prev.cy) > height * 0.6) return null;
+    }
     const spanX = last.cx - first.cx;
     if (spanX > 6) {
       const slopeDeg = Math.abs(Math.atan2(last.cy - first.cy, spanX) * 180 / Math.PI);
@@ -469,16 +370,15 @@ export function recognizeCadNumberSequence(strokes, lineAngleRad = 0, opts = {})
   }
 
   // Eventuali punti/virgole validi solo se cadono tra due cifre (es. `4,50` o `3.5`)
-  if (dotCandidates.length > 1) return null;
   if (dotCandidates.length === 1 && digitTokens.length >= 2) {
     const dot = dotCandidates[0];
     const minX = digitTokens[0].cx;
     const maxX = digitTokens[digitTokens.length - 1].cx;
-    if (dot.bbox.cx > minX && dot.bbox.cx < maxX) {
+    if (dot.box.cx > minX && dot.box.cx < maxX) {
       tokens.push({
         char: ',',
-        cx: dot.bbox.cx,
-        cy: dot.bbox.cy,
+        cx: dot.box.cx,
+        cy: dot.box.cy,
         isDigit: false
       });
     } else {
@@ -517,7 +417,7 @@ export function recognizeCadNumberSequence(strokes, lineAngleRad = 0, opts = {})
  * } | null}
  */
 export function resizeLineStrokeToLength(stroke, targetLengthPx, opts = {}) {
-  if (!isStraightLineStroke(stroke, 2)) return null;
+  if (!isStraightLineStroke(stroke, CAD_MIN_LENGTH_PX)) return null;
   if (!Number.isFinite(targetLengthPx) || targetLengthPx <= 0) return null;
 
   const oldPoints = stroke.points;
@@ -526,7 +426,7 @@ export function resizeLineStrokeToLength(stroke, targetLengthPx, opts = {}) {
   const dx = b.x - a.x;
   const dy = b.y - a.y;
   const oldLengthPx = Math.hypot(dx, dy);
-  if (oldLengthPx < 1) return null;
+  if (oldLengthPx < CAD_MIN_LENGTH_PX) return null;
 
   const ux = dx / oldLengthPx;
   const uy = dy / oldLengthPx;
@@ -595,14 +495,13 @@ export function normalizeCadDimOffset(raw) {
  * @returns {object | null}
  */
 export function computeDimensionLineGeometry(stroke, opts = {}) {
-  if (!isStraightLineStroke(stroke, 24)) return null;
+  if (!isStraightLineStroke(stroke, stroke?.isShape ? CAD_MIN_LENGTH_PX : 24)) return null;
   const pts = stroke.points;
   const a = pts[0];
   const b = pts[pts.length - 1];
   const dx = b.x - a.x;
   const dy = b.y - a.y;
   const lengthPx = Math.hypot(dx, dy);
-  if (lengthPx < 24) return null;
 
   const rawAngle = Math.atan2(dy, dx);
   const uprightAngle = normalizeUprightAngle(rawAngle);
@@ -876,7 +775,7 @@ export function resolvePageDimensionLayouts(strokes, opts = {}) {
   const lineInfos = [];
   for (let i = 0; i < strokes.length; i++) {
     const s = strokes[i];
-    if (!s || !isStraightLineStroke(s, 24)) continue;
+    if (!s) continue;
     const base = computeDimensionLineGeometry(s, { offset: CAD_DIM_BASE_OFFSET });
     if (!base) continue;
     const manualOffset = normalizeCadDimOffset(s.cadDimOffset);
@@ -1071,3 +970,39 @@ export function computeDraggedDimensionOffset(geom, point) {
   return Math.round(clamped * 10) / 10;
 }
 
+
+// Cache only while the same stroke array is live. Ordinary ink additions
+// leave the layout unchanged. Changes to line positions/offsets invalidate it.
+const pageLayouts = new WeakMap();
+
+export function cachedDimensionLayouts(strokes, pageWidth, pageHeight) {
+  const prev = pageLayouts.get(strokes);
+  if (prev && prev.pageWidth === pageWidth && prev.pageHeight === pageHeight) {
+    let count = 0;
+    for (let i = 0; i < strokes.length; i++) {
+      const s = strokes[i];
+      if (!isStraightLineStroke(s, s?.isShape ? CAD_MIN_LENGTH_PX : 24)) continue;
+      const slot = prev.byIndex.get(i);
+      if (slot?.stroke !== s || slot.offset !== normalizeCadDimOffset(s.cadDimOffset)) {
+        count = -1;
+        break;
+      }
+      const a = s.points[0], b = s.points.at(-1);
+      if (a.x !== slot.ax || a.y !== slot.ay || b.x !== slot.bx || b.y !== slot.by) {
+        count = -1;
+        break;
+      }
+      count++;
+    }
+    if (count === prev.layouts.length) return prev.layouts;
+  }
+  const layouts = resolvePageDimensionLayouts(strokes, { pageWidth, pageHeight });
+  const byIndex = new Map();
+  for (const { stroke, strokeIndex } of layouts) {
+    const a = stroke.points[0], b = stroke.points.at(-1);
+    byIndex.set(strokeIndex, { stroke, ax: a.x, ay: a.y, bx: b.x, by: b.y,
+      offset: normalizeCadDimOffset(stroke.cadDimOffset) });
+  }
+  pageLayouts.set(strokes, { layouts, byIndex, pageWidth, pageHeight });
+  return layouts;
+}

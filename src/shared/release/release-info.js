@@ -2,17 +2,26 @@
 // NON modificare manualmente: viene rigenerato ad ogni `npm run build`.
 
 export const RELEASE_INFO = Object.freeze({
-  "version": "0.8.100",
-  "builtAt": "2026-12-27T16:07:48.756Z",
+  "version": "0.8.101",
+  "builtAt": "2026-12-27T16:32:50.028Z",
   "date": "2026-12-27",
   "currentNotes": [
-    "Quando accedi puoi scegliere quali quaderni, impostazioni e campioni di grafia spostare dal profilo ospite al tuo account su questo dispositivo.",
-    "I campioni restano locali e vengono spostati solo se li selezioni. Prima di sostituire dati già presenti ti chiediamo conferma.",
-    "Puoi ripristinare anche le preferenze salvate prima dell’aggiunta della scheda CAD."
+    "In CAD puoi scrivere una misura vicino alla quota, anche dopo averla spostata, oppure al centro della linea.",
+    "Il riconoscimento usa anche le tue cifre calibrate e legge numeri con virgola o punto decimale a diversi livelli di zoom.",
+    "Le quote in millimetri mantengono i decimali. Puoi annullare il ridimensionamento con un solo gesto."
   ],
-  "notesSourceVersion": "0.8.100",
+  "notesSourceVersion": "0.8.101",
   "hasExactChangelog": true,
   "releases": [
+    {
+      "version": "0.8.101",
+      "date": "2026-12-27",
+      "items": [
+        "In CAD puoi scrivere una misura vicino alla quota, anche dopo averla spostata, oppure al centro della linea.",
+        "Il riconoscimento usa anche le tue cifre calibrate e legge numeri con virgola o punto decimale a diversi livelli di zoom.",
+        "Le quote in millimetri mantengono i decimali. Puoi annullare il ridimensionamento con un solo gesto."
+      ]
+    },
     {
       "version": "0.8.100",
       "date": "2026-12-27",

@@ -45,6 +45,14 @@ Nel **menu dello strumento** regoli spessore, colore, opacità e stabilizzazione
 - **Calibrazione** permette di provare la sensibilità, la curva di pressione e l’adattamento automatico nel riquadro di prova. Premi **Salva** per applicare le modifiche ai nuovi tratti.
 - **Avanzate** raccoglie inclinazione, curve, spessore e rifiniture. Attiva **Modalità sviluppatore** per mostrare **Opzioni sviluppatore** con i controlli tecnici, la diagnostica e il confronto con i filtri precedenti.
 
+### Impostare una quota a mano in CAD
+
+Attiva **CAD** e scegli unità e scala del quaderno. Traccia un segmento diritto con il raddrizzamento attivo. Scrivi la misura, per esempio `123,5`, lungo il segmento, vicino alla sua etichetta o al punto medio. Se hai spostato la quota con il lazo, puoi scrivere vicino alla nuova posizione. Se le quote sono nascoste, scrivi vicino al centro del segmento.
+
+- Scrivi le cifre in successione. Puoi usare la virgola o il punto decimale. Dopo una breve pausa la linea cambia lunghezza mantenendo fermo il primo estremo. **Annulla** recupera la lunghezza precedente.
+- CAD usa le cifre personalizzate in **Forme → Calibra scrittura** anche con il riconoscimento generale dei numeri disattivato. I campioni restano sul dispositivo.
+- Se la misura è incompleta, il riconoscimento fallisce o la lunghezza è fuori intervallo, i segni restano sul foglio. Controlla unità e scala prima di provare. Per esempio, `123,5` in millimetri a scala 1:1 occupa 12,35 cm sul foglio.
+
 ### Passare dal profilo ospite all’account
 
 Se trova dati senza account, InkNote mostra **Dati locali trovati**. Verifica l’account indicato, scegli le categorie e premi **Associa selezionati**. L’operazione sposta i dati su questo dispositivo. Il caricamento nel cloud rimane separato.

@@ -327,6 +327,27 @@ function captureSnapshot(page = _resolveHistoryPage()) {
   };
 }
 
+// Collapse only consecutive, isolated appends at the tip of this page.
+// If another edit intervened leave its history intact. The caller immediately
+// records the replacement as one delta against the pre-annotation snapshot.
+export function groupRecentInkHistory(page, strokes) {
+  const entry = _pageHistories.get(page.pageId);
+  if (!entry || _activeHistoryPageId !== page.pageId || historyState.isRestoring ||
+      entry.index !== entry.stack.length - 1 || entry.index < strokes.length ||
+      _pushHistoryTimer !== null || _idlePushId !== null) return;
+  const start = page.strokes.length - strokes.length;
+  const base = entry.index - strokes.length;
+  for (let i = 0; i < strokes.length; i++) {
+    const step = entry.stack[base + 1 + i];
+    const diff = step.strokeDiff;
+    if (page.strokes[start + i] !== strokes[i] || step.textBoxesDiff || step.appearanceDiff ||
+        diff?.prefixLen !== start + i || diff.suffixLen || diff.removed.length || diff.added.length !== 1) return;
+  }
+  entry.stack.length = base + 1;
+  entry.index = base;
+  _syncActiveFromEntry(entry, page.pageId);
+}
+
 export function pushHistory(opts = null) {
   if (historyState.isRestoring) return;
   if (opts && opts.immediate) {

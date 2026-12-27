@@ -11,9 +11,13 @@
 import { PAGE_WIDTH, PAGE_HEIGHT } from '../../render/canvas-helpers.js';
 import { bboxesOverlap } from '../../render/stroke-geometry.js';
 import { formatCadLength, pxToCadUnits } from './cad-scale.js';
-import { resolvePageDimensionLayouts } from './cad-dimensioning.js';
+import { cachedDimensionLayouts } from './cad-dimensioning.js';
 
 const LABEL_FONT = '600 10.5px Inter, system-ui, -apple-system, sans-serif';
+
+export function getCadLayouts(strokes) {
+  return cachedDimensionLayouts(strokes, PAGE_WIDTH, PAGE_HEIGHT);
+}
 
 let _hoveredStroke = null;
 let _draggingStroke = null;
@@ -65,15 +69,11 @@ export function drawCadDimensionsForPage(ctx, pageData, opts = {}) {
   ctx.lineCap = 'round';
   ctx.lineJoin = 'round';
 
-  const layouts = resolvePageDimensionLayouts(strokes, {
-    pageWidth: PAGE_WIDTH,
-    pageHeight: PAGE_HEIGHT,
-    selectedSet
-  });
+  const layouts = getCadLayouts(strokes);
 
   for (let i = 0; i < layouts.length; i++) {
     const { stroke, geom } = layouts[i];
-    if (!geom) continue;
+    if (!geom || selectedSet?.has(stroke)) continue;
     if (clipRect && !bboxesOverlap(geom.bbox, clipRect, 48)) continue;
 
     const isDragging = stroke === _draggingStroke;

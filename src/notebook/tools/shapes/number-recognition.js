@@ -6,8 +6,7 @@
  *   - 10 cifre a 1 tratto (`0, 1, 2, 3, 4, 5, 6, 7, 8, 9`)
  *   - 3 varianti naturali a 2 tratti (`4`, `5`, `7` barrato)
  *
- * Nota architetturale: questo modulo gestisce solo il riconoscimento generale
- * delle cifre (separato dalle future funzionalità di quotatura del tab CAD).
+ * Usato sia per il riconoscimento generale sia per le misure CAD.
  */
 
 import { distSqPointToSegment } from './arrow-recognition.js';
@@ -868,6 +867,11 @@ export function recognizeNumberSingleStroke(rawPts, opts = {}) {
       if (i > 6 && i < SAMPLES - 6 && p.y >= 0.30 && p.y <= 0.70 && p.x < midMinX) {
         midMinX = p.x;
       }
+    }
+    // A compact 3 can have a shallow waist after resampling. Only in a
+    // dimension field, also accept a close fit to the existing 3 templates.
+    if (opts.dimensionInput) {
+      consider('digit_3', _bestTemplateScore(norm, MATCH_TEMPLATES.digit_3), 0.095);
     }
     if (topMaxX - midMinX >= 0.22 && botMaxX - midMinX >= 0.22) {
       const s3 = _bestTemplateScore(norm, MATCH_TEMPLATES.digit_3);

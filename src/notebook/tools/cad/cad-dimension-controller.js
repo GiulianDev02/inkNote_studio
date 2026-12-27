@@ -1,17 +1,9 @@
-/**
- * @module notebook/tools/cad/cad-dimension-controller
- *
- * Coordina il buffer temporale (~900 ms di pausa) per la quotatura automatica:
- * quando `state.cadEnabled` è attivo e l'utente scrive un numero (es. `5` o `4,50`)
- * vicino al punto medio di una linea retta, i tratti vengono raggruppati, ruotati
- * lungo la retta, riconosciuti, rimossi dal foglio e la linea viene ridimensionata
- * alla lunghezza reale esatta con un singolo passo atomico di Annulla/Ripristina.
- */
-
+// CAD owns targeting and sequence timing. Numeric recognition, calibrated
+// samples and post-processing share the existing local recognition worker.
 import { state, viewport } from '../../../shared/core/state.js';
 import { showToast } from '../../../shared/ui-components/toast.js';
 import { scheduleSave } from '../../../shared/persistence/autosave.js';
-import { pushHistory } from '../../history/history.js';
+import { pushHistory, groupRecentInkHistory } from '../../history/history.js';
 import { viewportCompositor } from '../../editor/viewport-compositor.js';
 import { isTileWorkerAvailable, noteWorkerTileEdit } from '../../render/render-worker-client.js';
 import { invalidateSpatialIndex } from '../../ink-engine/spatial-index.js';
@@ -31,73 +23,140 @@ import {
   invalidateStrokeRenderVectors
 } from '../../render/stroke-renderer.js';
 import { cadUnitsToPx, formatCadLength, normalizeCadScaleDenominator, normalizeCadUnit } from './cad-scale.js';
+import { on } from '../../../shared/core/events.js';
+import { getActiveUserSymbolProfile } from '../shapes/shapes.js';
+import { resolveRecognitionPhysScale } from '../shapes/recognition-scale.js';
+import { recognizeCadNumberInWorker } from '../shapes/recognition-worker-client.js';
+import { getCadLayouts } from './cad-dimension-renderer.js';
 import {
-  CAD_DIM_MAX_ANNOT_DIM_PX,
-  CAD_DIM_MIN_ANNOT_DIAG_PX,
-  computeStrokeBBox,
-  computeStrokesBBox,
-  findCandidateLineForAnnotation,
-  isStraightLineStroke,
-  recognizeCadNumberSequence,
-  resizeLineStrokeToLength
+  CAD_DIM_MAX_ANNOT_DIM_PX, CAD_DIM_MIN_ANNOT_DIAG_PX, CAD_MIN_LENGTH_PX, CAD_MAX_INPUT_STROKES,
+  computeStrokeBBox, findCandidateLineForAnnotation, continuesCadInput, cadInputDelay,
+  isStraightLineStroke, recognizeCadNumberSequence, resizeLineStrokeToLength
 } from './cad-dimensioning.js';
 
-export const CAD_DIM_COMMIT_DELAY_MS = 900;
-const MIN_TARGET_LINE_PX = 8;
-const MAX_TARGET_LINE_PX = 5000;
+let pending = null;
+let generation = 0;
 
-let _timer = null;
-let _pending = null; // { pageData, targetLine, angleRad, strokes: [] }
-
-function _clearTimer() {
-  if (_timer !== null) {
-    clearTimeout(_timer);
-    _timer = null;
-  }
-}
-
-/**
- * Annulla in sicurezza eventuale quotatura in sospeso (es. cambio pagina o chiusura quaderno).
- */
 export function cancelPendingCadDimension() {
-  _clearTimer();
-  _pending = null;
+  clearTimeout(pending?.timer);
+  pending = null;
+  generation++;
 }
 
-/**
- * Mette in pausa il commit finché l'utente sta tracciando il tratto successivo dello stesso numero.
- */
-export function notifyCadStrokeStarted() {
-  if (_pending) {
-    _clearTimer();
+on('history:restore', cancelPendingCadDimension);
+on('settings:profile-switch', cancelPendingCadDimension);
+on('toolbar-settings:changed', ({ changed }) => {
+  if (changed?.some(key => ['cadEnabled', 'cadUnit', 'cadScaleDenominator', 'reset', 'init'].includes(key))) {
+    cancelPendingCadDimension();
   }
+});
+
+function current(job) {
+  const { pageData, line } = job;
+  if (job.generation !== generation || !state.cadEnabled ||
+      state.pages[state.activePageIndex] !== pageData ||
+      job.unit !== state.cadUnit || job.denominator !== state.cadScaleDenominator ||
+      !pageData.strokes?.includes(line) || line.points !== job.linePoints ||
+      line.cadDimOffset !== job.offset) return false;
+  const a = line.points[0], b = line.points.at(-1);
+  return !!a && !!b && a.x === job.ax && a.y === job.ay && b.x === job.bx && b.y === job.by &&
+    job.strokes.every(s => pageData.strokes.includes(s));
 }
 
-/**
- * Determina rapidamente se uno stroke appena terminato è un potenziale tratto numerico
- * di quotatura vicino al punto medio di una linea retta esistente.
- * Usato anche in `ink.js` per evitare che `snapNumbers` o `snapLines` interferiscano
- * con la sequenza di cifre (es. un `1` verticale o un `4`).
- *
- * @param {object} stroke
- * @param {object} pageData
- * @returns {boolean}
- */
-export function isPotentialCadDimensionStroke(stroke, pageData) {
-  if (!state.cadEnabled || !stroke || !pageData || !Array.isArray(pageData.strokes)) return false;
-  if (stroke.tool === 'highlighter' || stroke.isShape) return false;
-  if (isStraightLineStroke(stroke, 28)) return false;
-
-  const bbox = computeStrokeBBox(stroke);
-  if (!bbox) return false;
-  if (bbox.diag < CAD_DIM_MIN_ANNOT_DIAG_PX) return false;
-  if (Math.max(bbox.w, bbox.h) > CAD_DIM_MAX_ANNOT_DIM_PX) return false;
-
-  const exclude = new Set([stroke]);
-  if (_pending && _pending.pageData === pageData) {
-    for (const s of _pending.strokes) exclude.add(s);
+// Run once before smoothing or simplification. Only potential dimensions
+// need a short-lived copy of the input coordinates used by the normal matcher.
+export function prepareCadInput(stroke, pageData) {
+  if (!state.cadEnabled || !pageData?.strokes) return null;
+  if (pending && (pending.pageData !== pageData || !current(pending))) cancelPendingCadDimension();
+  const scale = resolveRecognitionPhysScale({
+    scale: stroke.captureScale || viewport.scale, platform: state.platform?.family,
+    physicalDensityRatio: state.platform?.physicalDensityRatio
+  });
+  const box = computeStrokeBBox(stroke);
+  if (!box || stroke.tool === 'highlighter' || stroke.isShape ||
+      Math.max(box.w, box.h) * scale > CAD_DIM_MAX_ANNOT_DIM_PX) {
+    flushPending(true);
+    return null;
   }
-  return Boolean(findCandidateLineForAnnotation(pageData.strokes, bbox, exclude));
+
+  const diag = box.diag * scale;
+  let job = pending;
+  if (job && !continuesCadInput(job.lastBox, box, job.angleRad, scale, job.height)) {
+    flushPending(true);
+    job = null;
+  }
+  if (!job) {
+    if (diag < CAD_DIM_MIN_ANNOT_DIAG_PX) return null;
+    const layouts = state.cadShowDimensions ? getCadLayouts(pageData.strokes) : null;
+    const hit = findCandidateLineForAnnotation(pageData.strokes, box, null, { physScale: scale, layouts });
+    if (!hit) return null;
+    const line = hit.stroke;
+    const a = line.points[0], b = line.points.at(-1);
+    job = {
+      generation, pageData, line, linePoints: line.points, offset: line.cadDimOffset,
+      ax: a.x, ay: a.y, bx: b.x, by: b.y, unit: state.cadUnit,
+      denominator: state.cadScaleDenominator, angleRad: hit.uprightAngleRad,
+      physScale: scale, strokes: [], input: [], height: 0
+    };
+  }
+  return { job, box, diag, points: stroke.points.map(({ x, y }) => ({ x, y })) };
+}
+
+export function commitCadInput(stroke, input) {
+  const { job, box, diag, points } = input;
+  if (job.generation !== generation) return;
+  if (job.strokes.length >= CAD_MAX_INPUT_STROKES) {
+    cancelPendingCadDimension();
+    return;
+  }
+  pending = job;
+  job.lastBox = box;
+  job.height = Math.max(job.height, diag);
+  job.strokes.push(stroke);
+  job.input.push({ points });
+  clearTimeout(job.timer);
+  job.timer = setTimeout(flushPending, cadInputDelay(job.strokes.length, diag, job.height));
+}
+
+function flushPending(force = false) {
+  if (!pending) return;
+  const job = pending;
+  clearTimeout(job.timer);
+  pending = null;
+  if (!current(job)) return;
+  if (!force && (state.currentStroke || state.isDrawing)) {
+    // When the timer fires during a pen movement, wait for the next release.
+    pending = job;
+    job.timer = setTimeout(flushPending, 100);
+    return;
+  }
+  void recognize(job);
+}
+
+async function recognize(job) {
+  const userProfile = getActiveUserSymbolProfile();
+  const payload = { strokes: job.input, angleRad: job.angleRad, physScale: job.physScale };
+  let result;
+  try {
+    const task = recognizeCadNumberInWorker(payload);
+    if (task) result = await task;
+  } catch {
+    // A worker failure is different from a valid no-match result.
+  }
+  if (!current(job) || userProfile !== getActiveUserSymbolProfile()) return;
+  if (result === undefined) {
+    result = recognizeCadNumberSequence(job.input, job.angleRad, { userProfile, physScale: job.physScale });
+  }
+  if (!result) return;
+  const apply = () => {
+    if (!current(job) || userProfile !== getActiveUserSymbolProfile()) return;
+    if (state.currentStroke || state.isDrawing) {
+      setTimeout(apply, 100);
+      return;
+    }
+    applyDimension(job, result);
+  };
+  apply();
 }
 
 function _invalidateStrokeCaches(stroke, pageData) {
@@ -109,37 +168,14 @@ function _invalidateStrokeCaches(stroke, pageData) {
   invalidateStrokeRenderVectors(stroke);
 }
 
-function _flushPendingCadDimension() {
-  _clearTimer();
-  const job = _pending;
-  _pending = null;
-  if (!job || !state.cadEnabled) return false;
-
-  const { pageData, targetLine, strokes } = job;
-  if (!pageData || !Array.isArray(pageData.strokes) || !targetLine || !Array.isArray(strokes) || strokes.length === 0) {
-    return false;
-  }
-
-  // Verifica che linea target e tratti di cifra esistano ancora nella pagina
-  if (!pageData.strokes.includes(targetLine)) return false;
-  if (!isStraightLineStroke(targetLine, 12)) return false;
-
-  const activeDigitStrokes = strokes.filter(s => pageData.strokes.includes(s));
-  if (activeDigitStrokes.length === 0) return false;
-
-  const a = targetLine.points[0];
-  const b = targetLine.points[targetLine.points.length - 1];
-  const lineAngleRad = Math.atan2(b.y - a.y, b.x - a.x);
-
-  const recog = recognizeCadNumberSequence(activeDigitStrokes, lineAngleRad, {
-    recognitionScale: viewport?.scale || 1.0
-  });
-  if (!recog) return false;
-
+function applyDimension(job, recog) {
+  const { pageData, line: targetLine, strokes: activeDigitStrokes } = job;
+  if (!isStraightLineStroke(targetLine, CAD_MIN_LENGTH_PX)) return;
+  const oldLayouts = state.cadShowDimensions ? getCadLayouts(pageData.strokes) : [];
   const denom = normalizeCadScaleDenominator(state.cadScaleDenominator);
   const unit = normalizeCadUnit(state.cadUnit);
   const targetLenPx = cadUnitsToPx(recog.value, denom, unit);
-  if (!Number.isFinite(targetLenPx) || targetLenPx < MIN_TARGET_LINE_PX || targetLenPx > MAX_TARGET_LINE_PX) {
+  if (!Number.isFinite(targetLenPx) || targetLenPx < CAD_MIN_LENGTH_PX || targetLenPx > 5000) {
     showToast('Quota fuori intervallo consentito per questo foglio', 'info');
     return false;
   }
@@ -159,6 +195,7 @@ function _flushPendingCadDimension() {
   _invalidateStrokeCaches(targetLine, pageData);
 
   // 2) Rimuove i tratti del numero scritto e aggiorna la lunghezza della linea
+  groupRecentInkHistory(pageData, activeDigitStrokes);
   const removeSet = new Set(activeDigitStrokes);
   pageData.strokes = pageData.strokes.filter(s => !removeSet.has(s));
 
@@ -174,6 +211,20 @@ function _flushPendingCadDimension() {
   invalidateSpatialIndex(pageData);
   noteWorkerTileEdit(pageData, dirty, resize.newPoints[resize.newPoints.length - 1]);
 
+  // The label may be far outside the original line rectangle. Automatic
+  // collision avoidance can move neighboring labels as well.
+  if (state.cadShowDimensions) {
+    const next = new Map(getCadLayouts(pageData.strokes).map(slot => [slot.stroke, slot.geom]));
+    for (const { stroke, geom } of oldLayouts) {
+      const after = next.get(stroke);
+      if (stroke !== targetLine && after?.offset === geom.offset) continue;
+      for (const g of [geom, after]) {
+        if (!g) continue;
+        const b = g.bbox;
+        dirty = mergeDirtyBBox(dirty, b.minX - 20, b.maxX + 20, b.minY - 20, b.maxY + 20);
+      }
+    }
+  }
   viewportCompositor.invalidateAndRender(pageData, dirty || null, {
     allowSyncTransient: true,
     allowDuringDrawing: true,
@@ -184,68 +235,5 @@ function _flushPendingCadDimension() {
   pushHistory({ immediate: true });
 
   showToast(`Quota applicata: ${formatCadLength(recog.value, unit)}`, 'success');
-  return true;
-}
-
-/**
- * Accoda un tratto numerico potenziale nel buffer di quotatura CAD della sua linea target.
- * Se l'utente passa a quotare un'altra linea o un'altra pagina, tenta prima il flush della
- * sequenza precedente.
- *
- * @param {object} stroke
- * @param {object} pageData
- * @returns {boolean} true se il tratto è stato preso in carico dal buffer CAD
- */
-export function notifyCadPotentialStrokeCommitted(stroke, pageData) {
-  if (!state.cadEnabled || !stroke || !pageData || !Array.isArray(pageData.strokes)) return false;
-
-  const exclude = new Set([stroke]);
-  if (_pending && _pending.pageData === pageData) {
-    for (const s of _pending.strokes) exclude.add(s);
-  }
-
-  const bbox = computeStrokeBBox(stroke);
-  if (!bbox) return false;
-
-  const cand = findCandidateLineForAnnotation(pageData.strokes, bbox, exclude);
-  if (!cand) return false;
-
-  if (_pending && (_pending.pageData !== pageData || _pending.targetLine !== cand.stroke)) {
-    _flushPendingCadDimension();
-  }
-
-  if (!_pending) {
-    _pending = {
-      pageData,
-      targetLine: cand.stroke,
-      angleRad: cand.uprightAngleRad,
-      strokes: [stroke]
-    };
-  } else {
-    // Controllo di prossimità rispetto al gruppo di cifre corrente
-    const groupBox = computeStrokesBBox(_pending.strokes);
-    if (groupBox) {
-      const dist = Math.hypot(bbox.cx - groupBox.cx, bbox.cy - groupBox.cy);
-      if (dist > Math.max(96, groupBox.w + bbox.w + 48)) {
-        _flushPendingCadDimension();
-        _pending = {
-          pageData,
-          targetLine: cand.stroke,
-          angleRad: cand.uprightAngleRad,
-          strokes: [stroke]
-        };
-      } else {
-        _pending.strokes.push(stroke);
-      }
-    } else {
-      _pending.strokes.push(stroke);
-    }
-  }
-
-  _clearTimer();
-  _timer = setTimeout(() => {
-    _flushPendingCadDimension();
-  }, CAD_DIM_COMMIT_DELAY_MS);
-
   return true;
 }

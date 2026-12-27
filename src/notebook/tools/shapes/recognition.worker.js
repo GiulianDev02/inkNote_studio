@@ -7,6 +7,7 @@
  * la coda di rendering tile.
  */
 
+import { recognizeCadNumberSequence } from '../cad/cad-dimensioning.js';
 import { runReleaseRecognitionCore } from './release-recognition-core.js';
 import {
   computePostSmoothedPoints,
@@ -88,6 +89,13 @@ self.onmessage = (e) => {
     if (type === 'setUserSymbolProfile') {
       _cachedUserSymbolProfile = payload || null;
       self.postMessage({ id, ok: true, result: true });
+      return;
+    }
+    if (type === 'cadNumber') {
+      const result = recognizeCadNumberSequence(payload.strokes, payload.angleRad, {
+        physScale: payload.physScale, userProfile: _cachedUserSymbolProfile
+      });
+      self.postMessage({ id, ok: true, result });
       return;
     }
     if (type === 'recognizeRelease') {

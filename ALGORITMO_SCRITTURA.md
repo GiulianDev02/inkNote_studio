@@ -1,4 +1,4 @@
-# Algoritmo e Pipeline di Scrittura — InkNote Studio (`v0.8.100`)
+# Algoritmo e Pipeline di Scrittura — InkNote Studio (`v0.8.101`)
 
 > **Guida tecnica leggibile** alla pipeline di scrittura, cancellazione, rendering e memoria di InkNote Studio.
 > La panoramica in alto usa schemi **Mermaid**; clicca sulle sezioni richiudibili per approfondire file, parametri e dettagli interni.
@@ -191,6 +191,16 @@ La registrazione (`input-diagnostics.js`, `diagnostic-timeline.js`) è opzionale
 ## Modifiche recenti alla pipeline
 
 <details open>
+<summary><strong>v0.8.101 — Cifre calibrate e quote manoscritte CAD</strong></summary>
+
+- Al rilascio, prima della compattazione, CAD verifica la vicinanza al centro del segmento e, se visibile, all’etichetta effettiva. Rendering e selezione condividono il layout delle quote. Le distanze tengono conto di zoom e densità. La sequenza segue l’asse della retta già individuata.
+- Il buffer locale conserva le coordinate dei tratti candidati, fino a 32. Attende 900 ms dopo il primo tratto, 700 ms dopo i successivi e 1.500 ms dopo un possibile separatore. La conclusione è sospesa durante il contatto della penna.
+- Il worker di riconoscimento usa il profilo attivo e i riconoscitori numerici esistenti. Ruota i tratti e normalizza una sola volta le coordinate. Prova gruppi di 1–3 tratti in ordine di scrittura, limitando il confronto personale alle cifre. Rispetta le modalità Aggiungi e Sostituisci. In caso di indisponibilità del worker, il codice condiviso gira localmente sul thread principale.
+- Solo una sequenza completa e positiva può modificare la linea. Prima di applicarla si ricontrollano pagina, segmento, tratti, unità e scala. La lunghezza sul foglio deve essere compresa fra 2 e 5.000 pixel logici. Il ridisegno include le vecchie e nuove etichette interessate. Le aggiunte consecutive della misura vengono raggruppate con il ridimensionamento per Annulla, senza accorpare altre modifiche.
+
+</details>
+
+<details>
 <summary><strong>v0.8.100 — Associazione locale e compatibilità dei profili con CAD</strong></summary>
 
 - Al login, quaderni e raccolte, impostazioni e campioni di grafia hanno scelte indipendenti. La grafia è esclusa per impostazione predefinita. Il formato e il font dei simboli seguono le preferenze, gli esempi e la modalità di riconoscimento seguono la grafia. Il tema resta comune all’installazione.

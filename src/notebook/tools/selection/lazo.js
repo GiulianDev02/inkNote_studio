@@ -109,11 +109,10 @@ import {
   DEFAULT_PAGE_MARGIN_PX
 } from './selection-clipboard.js';
 import {
-  resolvePageDimensionLayouts,
   hitTestDimensionLine,
   computeDraggedDimensionOffset
 } from '../cad/cad-dimensioning.js';
-import { setActiveCadDimensionVisualState } from '../cad/cad-dimension-renderer.js';
+import { getCadLayouts, setActiveCadDimensionVisualState } from '../cad/cad-dimension-renderer.js';
 
 let _clipboard = null; // { strokes: [], textBoxes: [], sourcePageId: string|null, lastTargetPageId: string|null, targetPasteCount: number, wasCut: boolean }
 let _selectionPageId = null;
@@ -1646,10 +1645,7 @@ function _hitTestPageCadDimension(pageData, point, hitRadius = 12) {
   if (!state.cadEnabled || !state.cadShowDimensions || !pageData || !Array.isArray(pageData.strokes)) {
     return null;
   }
-  const layouts = resolvePageDimensionLayouts(pageData.strokes, {
-    pageWidth: PAGE_WIDTH,
-    pageHeight: PAGE_HEIGHT
-  });
+  const layouts = getCadLayouts(pageData.strokes);
   return hitTestDimensionLine(layouts, point, hitRadius);
 }
 

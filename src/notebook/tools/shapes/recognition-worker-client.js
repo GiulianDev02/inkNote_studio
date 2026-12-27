@@ -87,6 +87,21 @@ function _collectTransferables(...objs) {
   return list.length > 0 ? list : undefined;
 }
 
+export function recognizeCadNumberInWorker(payload) {
+  const worker = _getWorker();
+  if (!worker) return null;
+  return new Promise((resolve, reject) => {
+    const id = _nextId++;
+    _pending.set(id, { resolve, reject });
+    try {
+      worker.postMessage({ id, type: 'cadNumber', payload });
+    } catch (error) {
+      _pending.delete(id);
+      reject(error);
+    }
+  });
+}
+
 export function smoothStrokeInFastWorker(payload) {
   const worker = _getWorker();
   if (!worker) return Promise.resolve(null);

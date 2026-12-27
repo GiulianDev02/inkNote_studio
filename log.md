@@ -1,5 +1,11 @@
 # InkNote Studio — Changelog
 
+## v0.8.101 — 2026-12-27
+
+- In CAD puoi scrivere una misura vicino alla quota, anche dopo averla spostata, oppure al centro della linea.
+- Il riconoscimento usa anche le tue cifre calibrate e legge numeri con virgola o punto decimale a diversi livelli di zoom.
+- Le quote in millimetri mantengono i decimali. Puoi annullare il ridimensionamento con un solo gesto.
+
 ## v0.8.100 — 2026-12-27
 
 - Quando accedi puoi scegliere quali quaderni, impostazioni e campioni di grafia spostare dal profilo ospite al tuo account su questo dispositivo.

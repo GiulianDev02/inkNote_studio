@@ -516,6 +516,8 @@ export function matchUserSymbolProfile(newPts, candidates, profile, {
   allowGreek = true,
   allowNumbers = false,
   physScale = 1.0,
+  requiredStrokeCount = 0,
+  ambiguityMargin = 0,
   singleStrokeThreshold = 0.145,
   multiStrokeThreshold = 0.165
 } = {}) {
@@ -579,11 +581,13 @@ export function matchUserSymbolProfile(newPts, candidates, profile, {
   };
 
   let best = null;
+  let runnerUp = Infinity;
   for (let e = 0; e < entries.length; e++) {
     const { id, meta, samples } = entries[e];
     for (let s = 0; s < samples.length; s++) {
       const sample = samples[s];
       const sc = sample.strokeCount;
+      if (requiredStrokeCount && sc !== requiredStrokeCount) continue;
       const probe = probes[sc];
       if (!probe) continue;
 
@@ -597,6 +601,9 @@ export function matchUserSymbolProfile(newPts, candidates, profile, {
       const threshold = sc === 1 ? singleStrokeThreshold : multiStrokeThreshold;
       if (score > threshold) continue;
 
+      if (ambiguityMargin && best && best.id !== id) {
+        runnerUp = Math.min(runnerUp, Math.max(best.score, score));
+      }
       if (!best || score < best.score) {
         best = {
           id,
@@ -615,6 +622,7 @@ export function matchUserSymbolProfile(newPts, candidates, profile, {
     }
   }
 
+  if (best && ambiguityMargin && runnerUp - best.score < ambiguityMargin) return { ambiguous: true };
   return best;
 }
 

@@ -179,6 +179,12 @@ export function formatCadLength(value, unit = DEFAULT_CAD_UNIT, opts = {}) {
     if (safeUnit === 'm') decimals = safeVal > 0 && safeVal < 0.1 ? 3 : 2;
     else if (safeUnit === 'cm') decimals = 1;
     else decimals = safeVal > 0 && safeVal < 10 ? 1 : 0;
+    // Keep fractional dimensions (e.g. 123,5 mm) without exposing tiny
+    // reconstruction errors in integer measurements.
+    if (safeVal >= 0.001 && Math.abs(safeVal - Number(safeVal.toFixed(decimals))) > 0.0005) {
+      decimals = 3;
+      return formatItalianNumber(safeVal, decimals, true) + ' ' + safeUnit;
+    }
   }
   return `${formatItalianNumber(safeVal, decimals, Boolean(opts.trimZeros))} ${safeUnit}`;
 }

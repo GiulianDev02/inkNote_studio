@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { buildStraightLinePoints } from '../shapes/line-snap.js';
 import { buildCanonicalDigitGeometry } from '../shapes/number-recognition.js';
 import {
+  cachedDimensionLayouts, cadInputDelay, continuesCadInput,
   normalizeUprightAngle,
   isStraightLineStroke,
   findCandidateLineForAnnotation,
@@ -16,6 +17,9 @@ import {
   hitTestDimensionLine,
   computeDraggedDimensionOffset
 } from './cad-dimensioning.js';
+
+import { createEmptyUserSymbolProfile, upsertUserSymbolSample } from '../shapes/user-symbol-profile.js';
+import { cadUnitsToPx, formatCadLength, pxToCadUnits } from './cad-scale.js';
 
 function makeLine(x1, y1, x2, y2, extra = {}) {
   return {
@@ -289,5 +293,103 @@ describe('cad-dimensioning', () => {
     assert.equal(computeDraggedDimensionOffset(g, { x: 250, y: 198 }), 10);
     assert.equal(computeDraggedDimensionOffset(g, { x: 250, y: 202 }), -10);
     assert.equal(computeDraggedDimensionOffset(g, { x: 250, y: 900 }), -320);
+  });
+});
+
+function sequence(text, zoom = 1, angle = 0) {
+  let x = 0;
+  return [...text].map(char => {
+    const s = char === ',' ? makeDotStroke(x, 130) : char === '.' ? { points: [{ x, y: 132 }] }
+      : makeDigitStroke('digit_' + char, { minX: x, minY: 100, w: 22, h: 34 });
+    x += /[.,]/.test(char) ? 10 : 28;
+    return { points: rotatePointsAround(s.points, 0, 0, angle).map(p => ({ x: p.x / zoom, y: p.y / zoom })) };
+  });
+}
+
+describe('CAD handwritten dimensions', () => {
+  it('reads the same 123,5 including one-point separators across zoom and orientations', () => {
+    for (const zoom of [1, 2, 3, 4]) {
+      for (const angle of [0, Math.PI / 2, -Math.PI / 4]) {
+        for (const text of ['123,5', '123.5']) {
+          const ink = sequence(text, zoom, angle);
+          const rec = recognizeCadNumberSequence(ink, angle, { recognitionScale: zoom });
+          assert.equal(rec?.text, '123,5', [text, zoom, angle].join(' '));
+          assert.equal(rec.value, 123.5);
+        }
+      }
+    }
+  });
+
+  it('uses the active numeric profile and honors add/replace without matching other symbols', () => {
+    const alt = sequence('8')[0].points;
+    const old = createEmptyUserSymbolProfile();
+    const profile = upsertUserSymbolSample(old, 'digit_3', [alt], 'replace');
+    const ink = sequence('128,5', 3, Math.PI / 4);
+    const opts = { userProfile: profile, recognitionScale: 3 };
+    assert.equal(recognizeCadNumberSequence(ink, Math.PI / 4, opts)?.text, '123,5');
+    assert.equal(recognizeCadNumberSequence(sequence('3', 3), 0, opts), null);
+    profile.symbols.digit_3.mode = 'add';
+    assert.equal(recognizeCadNumberSequence(sequence('3', 3), 0, opts)?.text, '3');
+    const greek = upsertUserSymbolSample(old, 'alpha', [alt], 'replace');
+    assert.equal(recognizeCadNumberSequence(ink, Math.PI / 4, { ...opts, userProfile: greek })?.text, '128,5');
+  });
+
+  it('does not guess between two identical personal digit samples', () => {
+    const glyph = sequence('5')[0];
+    const a = upsertUserSymbolSample(createEmptyUserSymbolProfile(), 'digit_5', [glyph.points]);
+    const userProfile = upsertUserSymbolSample(a, 'digit_6', [glyph.points]);
+    assert.equal(recognizeCadNumberSequence([glyph], 0, {userProfile}), null);
+  });
+
+  it('recognizes personal multi-stroke digits in writing order, not horizontal order', () => {
+    const first = [{x:16,y:0},{x:16,y:20},{x:16,y:36}];
+    const second = [{x:13,y:0},{x:0,y:24},{x:20,y:24}];
+    const profile = upsertUserSymbolSample(createEmptyUserSymbolProfile(), 'digit_4', [first, second], 'replace');
+    const strokes = [first,second].map(points => ({ points }));
+    assert.equal(recognizeCadNumberSequence(strokes, 0, {userProfile:profile})?.text, '4');
+  });
+
+  it('preserves invalid or incomplete sequences instead of silently consuming a prefix', () => {
+    for (const text of ['123,', ',12', '1..2', '1,2.3', '0']) {
+      assert.equal(recognizeCadNumberSequence(sequence(text)), null, text);
+    }
+    assert.equal(recognizeCadNumberSequence([...sequence('12'), {points:[]}]), null);
+    assert.equal(recognizeCadNumberSequence([...sequence('12'), {points:[{x:65,y:102}]}]), null);
+    assert.equal(recognizeCadNumberSequence([{points:[{x:2,y:15},{x:2,y:48}]}])?.text, '1');
+  });
+
+  it('uses rendered labels even outside the segment zone and invalidates after dragging', () => {
+    const line = makeLine(80, 330, 400, 330, { cadDimOffset: 150 });
+    const ink = [line];
+    const layouts = cachedDimensionLayouts(ink);
+    const box = {cx:240, cy:180, w:6, h:12, diag:13.4};
+    assert.equal(findCandidateLineForAnnotation(ink, box, null, {layouts,physScale:3})?.stroke,line);
+    assert.equal(findCandidateLineForAnnotation(ink, box, null, {physScale:3}), null);
+    assert.equal(findCandidateLineForAnnotation(ink, {...box,cy:334},null,{physScale:3})?.stroke,line);
+    assert.equal(findCandidateLineForAnnotation(ink, {...box,cx:90,cy:330},null,{physScale:3}), null);
+    ink.push(sequence('3')[0]);
+    assert.equal(cachedDimensionLayouts(ink),layouts);
+    line.cadDimOffset = -110;
+    assert.equal(cachedDimensionLayouts(ink)[0].geom.labelY,440);
+    const lines = [line, makeLine(80, 350, 400, 350)];
+    assert.equal(findCandidateLineForAnnotation(lines,{...box,cy:340}),null);
+  });
+
+  it('keeps decimal precision and editable labels on short segments', () => {
+    const old = makeLine(100, 340, 220, 340);
+    const target = cadUnitsToPx(123.5, 100, 'mm');
+    old.points = resizeLineStrokeToLength(old,target).newPoints;
+    const [{geom}] = cachedDimensionLayouts([old]);
+    assert.equal(formatCadLength(pxToCadUnits(geom.lengthPx,100,'mm'),'mm'), '123,5 mm');
+    assert.equal(findCandidateLineForAnnotation([old],{cx:102,cy:340,diag:32})?.stroke,old);
+  });
+
+  it('waits longer after a decimal and continues along the chosen baseline', () => {
+    assert.equal(cadInputDelay(1,32,32),900);
+    assert.equal(cadInputDelay(2,27,32),700);
+    assert.equal(cadInputDelay(3,3,32),1500);
+    const last = {cx:130,cy:200};
+    assert.ok(continuesCadInput(last,{cx:132,cy:207,diag:10},Math.PI/2,4,36));
+    assert.ok(!continuesCadInput(last,{cx:155,cy:207,diag:10},Math.PI/2,4,36));
   });
 });

@@ -100,9 +100,7 @@ import {
 } from './shapes/shapes.js';
 import { runReleaseRecognitionCore } from './shapes/release-recognition-core.js';
 import {
-  isPotentialCadDimensionStroke,
-  notifyCadPotentialStrokeCommitted,
-  notifyCadStrokeStarted
+  prepareCadInput, commitCadInput
 } from './cad/cad-dimension-controller.js';
 import {
   getPressureParams,
@@ -319,7 +317,6 @@ function _computeStrokeCommitDirtyRect(stroke, extraStrokes = null) {
 
 export function beginInkStroke(point, pageData = null, rawEvent = null, pointerDownAt = null) {
   clearLineHoldTimer();
-  notifyCadStrokeStarted();
   flushDeferredCommittedStrokeOverlayClear();
   resetLastValidPenPressure();
   const hasSyntheticInitial = point.pointerType === 'pen' && !!point._pressureFallback;
@@ -1143,8 +1140,8 @@ export function endInkStroke(pageData, opts = null) {
   let offloadRecognition = false;
   let recognitionDirtyRect = null;
   let recognitionHadUpdates = false;
-  const isCadDimCandidate = !isHighlighter && isPotentialCadDimensionStroke(stroke, pageData);
-  if (pts.length > 2 && !isCadDimCandidate) {
+  const cadInput = state.cadEnabled && prepareCadInput(stroke, pageData);
+  if (pts.length > 2 && !cadInput) {
     if (isHighlighter) {
       if (state.snapShapes && trySnapHighlighter(stroke)) {
         showToast('Evidenziatore raddrizzato', '🖍️');
@@ -1489,9 +1486,7 @@ export function endInkStroke(pageData, opts = null) {
   clearPredictions(pageData, true);
   scheduleSave({ pageId: pageData.pageId });
   pushHistory({ immediate: true });
-  if (isCadDimCandidate) {
-    notifyCadPotentialStrokeCommitted(stroke, pageData);
-  }
+  if (cadInput) commitCadInput(stroke, cadInput);
   _recordQuickTapTouchDotIfEligible(pageData, stroke, performance.now());
   emit('ink:color-used', { color: stroke.color, tool: stroke.tool });
   state.currentStroke = null;
