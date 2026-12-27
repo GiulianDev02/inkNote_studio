@@ -109,6 +109,8 @@ test('sanitizeToolbarSettingsForCloud strips undefined and preserves paperColor/
   assert.equal(sanitizeToolbarSettingsForCloud({}).snapGreekLetters, false);
   assert.equal(sanitizeToolbarSettingsForCloud({}).snapNumbers, false);
   assert.equal(sanitizeToolbarSettingsForCloud({}).cadEnabled, false);
+  assert.equal(sanitizeToolbarSettingsForCloud({}).cadShowDimensions, true);
+  assert.equal(sanitizeToolbarSettingsForCloud({ cadShowDimensions: false }).cadShowDimensions, false);
   assert.equal(sanitizeToolbarSettingsForCloud({}).cadUnit, 'm');
   assert.equal(sanitizeToolbarSettingsForCloud({}).cadScaleDenominator, 100);
   assert.equal(sanitizeToolbarSettingsForCloud({ cadEnabled: true, cadUnit: 'mm', cadScaleDenominator: 20 }).cadScaleDenominator, 20);

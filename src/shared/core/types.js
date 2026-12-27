@@ -248,6 +248,7 @@
  * @property {'x'|'y'} [lineAngleOrigin] origine 0° angolo linee ('x' = asse X, 'y' = asse Y topografico)
  * @property {boolean} snapShapes       riconoscimento forme geometriche (globale/compat)
  * @property {boolean} [cadEnabled]     modalità CAD attiva per il quaderno
+ * @property {boolean} [cadShowDimensions] mostra linee di quota con valori sulle linee dritte
  * @property {'mm'|'cm'|'m'} [cadUnit]  unità di misura CAD per il quaderno
  * @property {number} [cadScaleDenominator] denominatore scala tecnica 1:N
  * @property {boolean} [snapCircles]    riconoscimento cerchi

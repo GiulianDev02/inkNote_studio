@@ -220,6 +220,7 @@ export function sanitizeToolbarSettingsForCloud(raw) {
   const snapGreekLetters = src.snapGreekLetters === true;
   const snapNumbers = src.snapNumbers === true;
   const cadEnabled = src.cadEnabled === true;
+  const cadShowDimensions = src.cadShowDimensions !== false;
   const cadUnit = (src.cadUnit === 'mm' || src.cadUnit === 'cm' || src.cadUnit === 'm') ? src.cadUnit : 'm';
   const rawCadDenom = Number(src.cadScaleDenominator);
   const cadScaleDenominator = (Number.isFinite(rawCadDenom) && rawCadDenom > 0)
@@ -266,6 +267,7 @@ export function sanitizeToolbarSettingsForCloud(raw) {
     snapGreekLetters,
     snapNumbers,
     cadEnabled,
+    cadShowDimensions,
     cadUnit,
     cadScaleDenominator,
     stabilization: topStabilization,

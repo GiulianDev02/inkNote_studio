@@ -157,6 +157,8 @@ export const state = {
   snapShapes: true,
   /** @type {boolean} modalità CAD attiva per il quaderno corrente */
   cadEnabled: false,
+  /** @type {boolean} mostra linee di quota con valori sopra le linee dritte */
+  cadShowDimensions: true,
   /** @type {'mm'|'cm'|'m'} unità di misura CAD del quaderno */
   cadUnit: 'm',
   /** @type {number} denominatore scala tecnica 1:N del quaderno */

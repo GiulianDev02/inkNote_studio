@@ -1,4 +1,4 @@
-# Algoritmo e Pipeline di Scrittura — InkNote Studio (`v0.8.95`)
+# Algoritmo e Pipeline di Scrittura — InkNote Studio (`v0.8.97`)
 
 > **Guida tecnica leggibile** alla pipeline di scrittura, cancellazione, rendering e memoria di InkNote Studio.
 > La panoramica in alto usa schemi **Mermaid**; clicca sulle sezioni richiudibili per approfondire file, parametri e dettagli interni.
@@ -237,6 +237,24 @@ Gomma e scarabocchio inviano insieme gli ID delle caselle di testo da rimuovere 
 - In `workerJob.tileDetails` ogni riquadro riporta coordinate, DPR, istante relativo di avvio, conteggi dei tratti e dei timbri di Matita, tempi di disegno, esportazione e durata totale in ms. `pencilRenderMs` è già compreso in `renderMs`. Un tratto che attraversa più riquadri viene contato in ciascuno.
 - `workerPause.requestIds` collega le richieste in corso ai rispettivi `workerJob.requestId` quando presenti. Le misure partono dall’ingresso nel gestore del contatto. `queuePauseMs` indica quando il thread principale smette di inviare lavori. `workerQuietMs` indica quando il worker finisce il lavoro grafico in corso o raggiunge un punto sicuro. `pauseAppliedMs` misura la sospensione cooperativa confermata. `ackMs` include anche il ritorno del messaggio al thread principale.
 - `idle` indica che non risultavano richieste in corso, `drained` che il lavoro si è concluso senza sospensione confermata, `paused` che il worker ha raggiunto la pausa. `pending` e `unconfirmed` non forniscono una misura conclusiva. Questi tempi software non misurano il completamento GPU né la latenza fisica penna-schermo.
+
+</details>
+
+<details>
+<summary><strong>v0.8.97 — Quote CAD esterne non sovrapposte e trascinamento manuale col Lazo</strong></summary>
+
+- **Layout automatico esterno e anti-collisione (`cad-dimensioning.js`)**: `resolvePageDimensionLayouts` raggruppa le rette collegate (`touchTol = 26 px`) e sceglie il lato opposto al centroide pesato per lunghezza (`_computeOutwardPreferredSide`), così le quote di figure chiuse/collegate restano all’esterno. Le quote automatiche sono posizionate in ordine crescente di lunghezza controllando sovrapposizione OBB etichette (SAT), intersezioni strette tra linee di quota e collisioni con segmenti o etichette esistenti su livelli `22..110 px` (con fallback sul lato opposto).
+- **Trascinamento manuale in stile AutoCAD (`lazo.js`, `dispatcher.js`, `cad-dimension-renderer.js`, `viewport-compositor.js`)**: con modalità CAD e *Mostra linee di quota* attive, hover/drag su etichetta o segmento di quota (`hitTestDimensionLine`) aggiorna `stroke.cadDimOffset` perpendicolarmente (`computeDraggedDimensionOffset`, clamp `±[10, 320] px`) senza spostare il tratto, con evidenziazione grafica, supporto touch (`canStartLassoDragOnTouch`, `isDraggingCadDimension`) e ridisegno coalescente in `rAF`.
+- **Persistenza e Annulla/Ripristina (`serialization.js`, `serialization-cloud-core.js`, `notebook-repair.js`, `history.js`, `history-delta.js`)**: il campo opzionale numerico `cadDimOffset` viene salvato solo se finito e diverso da zero nei record packed locali, nella compressione/decompressione cloud e nei delta di cronologia.
+
+</details>
+
+<details>
+<summary><strong>v0.8.96 — Quotatura CAD automatica lungo la linea e overlay quote nel compositor</strong></summary>
+
+- **Geometria e riconoscimento ruotato (`cad-dimensioning.js`)**: `findCandidateLineForAnnotation` seleziona la linea retta aperta più vicina al punto medio di una scritta (`t ∈ [0.06, 0.94]`, `dPerp ≤ max(48, min(88, L * 0.36))`). `recognizeCadNumberSequence` ruota i tratti di `-normalizeUprightAngle(lineAngle)` attorno al centroide comune, riconosce cifre `0–9` (incluso `1` verticale dritto tramite `allowStraightOne: true` e varianti a 2 tratti `4`, `5`, `7` barrato) e separatore decimale `.`/`,`, verificando coerenza di baseline (`≤ 32°`).
+- **Buffer temporale e ridimensionamento atomico (`cad-dimension-controller.js`, `ink.js`)**: con `state.cadEnabled` attivo, `beginInkStroke` mette in pausa il timer pendente e `endInkStroke` esclude da `snapNumbers`/`snapLines` i tratti piccoli vicini a una retta (`isPotentialCadDimensionStroke`). Dopo `900 ms` di pausa, i tratti numerici vengono rimossi, la retta viene ridimensionata alla lunghezza esatta (`cadUnitsToPx`) mantenendo ancorato `startPt` (`resizeLineStrokeToLength`), si invalidano cache/tile/spatial index sull’area combinata e si registra un solo passo di Annulla/Ripristina (`pushHistory({ immediate: true })`).
+- **Overlay quote nel compositor (`cad-dimension-renderer.js`, `viewport-compositor.js`)**: quando `state.cadEnabled && state.cadShowDimensions` sono attivi, entrambi i passaggi del compositor (pagina intera e `subRect`) disegnano linee di richiamo, linea di quota, tacche a `45°` ed etichetta sempre diritta derivata dalla geometria reale e da `cadScaleDenominator`/`cadUnit`, senza modificare il formato dei tratti né ricostruire tile al toggle.
 
 </details>
 

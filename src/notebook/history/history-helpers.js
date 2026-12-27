@@ -27,6 +27,9 @@ export function computeStrokeHash(s) {
   h = ((h * 31) + (((s.opacity != null ? s.opacity : 1.0) * 1000) | 0)) | 0;
   h = hashString(h, s.style || 'solid');
   h = hashString(h, s.color || '#000000');
+  if (Number.isFinite(s.cadDimOffset) && s.cadDimOffset !== 0) {
+    h = ((h * 31) + Math.round(s.cadDimOffset * 10)) | 0;
+  }
 
   for (let k = 0; k < count; k++) {
     if (source) {

@@ -68,7 +68,7 @@ import {
   findBestSegmentSnapPoint,
   resolveSegmentSnapRadiusPage
 } from '../shapes/segment-snap.js';
-import { pushHistory, syncHistoryToPage } from '../../history/history.js';
+import { flushHistory, pushHistory, syncHistoryToPage } from '../../history/history.js';
 import { scheduleSave } from '../../../shared/persistence/autosave.js';
 import { packStrokes, unpackStrokes } from '../../../shared/persistence/serialization.js';
 import { emit } from '../../../shared/core/events.js';
@@ -108,9 +108,17 @@ import {
   clampPinnedPasteBarPosition,
   DEFAULT_PAGE_MARGIN_PX
 } from './selection-clipboard.js';
+import {
+  resolvePageDimensionLayouts,
+  hitTestDimensionLine,
+  computeDraggedDimensionOffset
+} from '../cad/cad-dimensioning.js';
+import { setActiveCadDimensionVisualState } from '../cad/cad-dimension-renderer.js';
 
 let _clipboard = null; // { strokes: [], textBoxes: [], sourcePageId: string|null, lastTargetPageId: string|null, targetPasteCount: number, wasCut: boolean }
 let _selectionPageId = null;
+let _dimDrag = null; // { pageData, stroke, geom, initialOffset, moved }
+let _dimDragRaf = null;
 
 let _menuActive = false;
 let _menuInteractingHidden = false;
@@ -1630,27 +1638,50 @@ export function showPasteContextMenu({ clientX, clientY, pageData, canvasPoint =
   return true;
 }
 
+export function isDraggingCadDimension() {
+  return _dimDrag !== null;
+}
+
+function _hitTestPageCadDimension(pageData, point, hitRadius = 12) {
+  if (!state.cadEnabled || !state.cadShowDimensions || !pageData || !Array.isArray(pageData.strokes)) {
+    return null;
+  }
+  const layouts = resolvePageDimensionLayouts(pageData.strokes, {
+    pageWidth: PAGE_WIDTH,
+    pageHeight: PAGE_HEIGHT
+  });
+  return hitTestDimensionLine(layouts, point, hitRadius);
+}
+
 export function canStartLassoDragOnTouch(e) {
-  if (state.activeTool !== 'lasso' || !hasLassoSelection()) return false;
+  if (state.activeTool !== 'lasso') return false;
   const current = _resolveSelectionPage();
   const surfaceEl = getPageSurfaceElement(current);
   if (!surfaceEl) return false;
-  const shapeGeo = getActiveEditableShapeGeometry();
-  const visualBBox = getVisualBoundingBox(null, shapeGeo);
-  if (!visualBBox && !shapeGeo) return false;
   const rect = getCanvasRect(surfaceEl);
   if (e.clientX < rect.left || e.clientX > rect.right || e.clientY < rect.top || e.clientY > rect.bottom) {
     return false;
   }
   const pt = getCanvasCoords(e, surfaceEl);
-  return !!hitTestHandle(pt, visualBBox, shapeGeo) ||
-    isPointInActiveSelectionBody(pt, visualBBox, shapeGeo);
+  if (hasLassoSelection()) {
+    const shapeGeo = getActiveEditableShapeGeometry();
+    const visualBBox = getVisualBoundingBox(null, shapeGeo);
+    if (visualBBox || shapeGeo) {
+      if (hitTestHandle(pt, visualBBox, shapeGeo) || isPointInActiveSelectionBody(pt, visualBBox, shapeGeo)) {
+        return true;
+      }
+    }
+  }
+  return Boolean(_hitTestPageCadDimension(current, pt, 16));
 }
 
 export function updateCursorForSelection(e, pageData) {
   const surfaceEl = getPageSurfaceElement(pageData);
   if (!surfaceEl) return;
   if (state._penEraserActive || isPenEraser(e)) {
+    if (setActiveCadDimensionVisualState({ hoveredStroke: null })) {
+      viewportCompositor.renderNow({ reason: 'cadDimHover' });
+    }
     setCanvasCursor(pageData, 'none');
     return;
   }
@@ -1658,7 +1689,10 @@ export function updateCursorForSelection(e, pageData) {
     penEraserActive: !!state._penEraserActive,
     showPenCursor: state.settings?.showPenCursor !== false
   });
-  if (state.activeTool !== 'lasso' || !hasLassoSelection()) {
+  if (state.activeTool !== 'lasso') {
+    if (setActiveCadDimensionVisualState({ hoveredStroke: null })) {
+      viewportCompositor.renderNow({ reason: 'cadDimHover' });
+    }
     setCanvasCursor(pageData, fallbackCursor);
     return;
   }
@@ -1667,12 +1701,30 @@ export function updateCursorForSelection(e, pageData) {
     x: (e.clientX - rect.left) * (PAGE_WIDTH / rect.width),
     y: (e.clientY - rect.top) * (PAGE_HEIGHT / rect.height)
   };
-  const shapeGeo = getActiveEditableShapeGeometry();
-  const visualBBox = getVisualBoundingBox(null, shapeGeo);
-  const handle = hitTestHandle(point, visualBBox, shapeGeo);
-  if (handle) setCanvasCursor(pageData, _getSelectionCursorForHandle(handle, false));
-  else if (isPointInActiveSelectionBody(point, visualBBox, shapeGeo)) setCanvasCursor(pageData, 'move');
-  else setCanvasCursor(pageData, fallbackCursor);
+  if (hasLassoSelection()) {
+    const shapeGeo = getActiveEditableShapeGeometry();
+    const visualBBox = getVisualBoundingBox(null, shapeGeo);
+    const handle = hitTestHandle(point, visualBBox, shapeGeo);
+    if (handle) {
+      if (setActiveCadDimensionVisualState({ hoveredStroke: null })) {
+        viewportCompositor.renderNow({ reason: 'cadDimHover' });
+      }
+      setCanvasCursor(pageData, _getSelectionCursorForHandle(handle, false));
+      return;
+    }
+    if (isPointInActiveSelectionBody(point, visualBBox, shapeGeo)) {
+      if (setActiveCadDimensionVisualState({ hoveredStroke: null })) {
+        viewportCompositor.renderNow({ reason: 'cadDimHover' });
+      }
+      setCanvasCursor(pageData, 'move');
+      return;
+    }
+  }
+  const dimHit = _hitTestPageCadDimension(pageData, point, 12);
+  if (setActiveCadDimensionVisualState({ hoveredStroke: dimHit ? dimHit.stroke : null })) {
+    viewportCompositor.renderNow({ reason: 'cadDimHover' });
+  }
+  setCanvasCursor(pageData, dimHit ? 'grab' : fallbackCursor);
 }
 
 // ============================================================
@@ -1770,6 +1822,26 @@ export function beginLasso(pageData, point) {
     _lastLassoTapTime = 0;
     _lastLassoTapPt = null;
   }
+
+  // Trascinamento diretto stile AutoCAD delle linee di quota CAD
+  const dimHit = _hitTestPageCadDimension(pageData, point, 14);
+  if (dimHit) {
+    // Assicura che eventuali tratti pendenti siano già nello stack Undo prima di mutare cadDimOffset
+    flushHistory();
+    _dimDrag = {
+      pageData,
+      stroke: dimHit.stroke,
+      geom: dimHit.geom,
+      initialOffset: Number.isFinite(dimHit.stroke.cadDimOffset) ? dimHit.stroke.cadDimOffset : undefined,
+      moved: false
+    };
+    state.isDrawing = true;
+    setActiveCadDimensionVisualState({ draggingStroke: dimHit.stroke, hoveredStroke: null });
+    setCanvasCursor(pageData, 'grabbing');
+    viewportCompositor.renderNow({ reason: 'cadDimDragStart' });
+    return 'cad-dim-drag';
+  }
+
   clearSelection();
   state.isDrawing = true;
   state.lassoPath = [{ x: point.x, y: point.y, pressure: point.pressure }];
@@ -1781,6 +1853,20 @@ export function moveLasso(pageData, e) {
   const surfaceEl = getPageSurfaceElement(pageData);
   if (!surfaceEl) return;
   const lp = getCanvasCoords(e, surfaceEl);
+  if (_dimDrag) {
+    const nextOffset = computeDraggedDimensionOffset(_dimDrag.geom, lp);
+    if (_dimDrag.stroke.cadDimOffset !== nextOffset) {
+      _dimDrag.stroke.cadDimOffset = nextOffset;
+      _dimDrag.moved = true;
+      if (_dimDragRaf === null) {
+        _dimDragRaf = requestAnimationFrame(() => {
+          _dimDragRaf = null;
+          viewportCompositor.renderNow({ reason: 'cadDimDrag' });
+        });
+      }
+    }
+    return;
+  }
   if (state.lassoMode === 'rect') {
     if (state.lassoPath.length >= 2) {
       state.lassoPath[1] = { x: lp.x, y: lp.y, pressure: lp.pressure };
@@ -1803,6 +1889,24 @@ export function moveLasso(pageData, e) {
 }
 
 export function endLasso(pageData) {
+  if (_dimDrag) {
+    if (_dimDragRaf !== null) {
+      cancelAnimationFrame(_dimDragRaf);
+      _dimDragRaf = null;
+    }
+    const job = _dimDrag;
+    _dimDrag = null;
+    setActiveCadDimensionVisualState({ draggingStroke: null });
+    if (job.moved && job.stroke.cadDimOffset !== job.initialOffset) {
+      invalidateStrokePacked(job.stroke);
+      if (job.pageData) {
+        scheduleSave({ pageId: job.pageData.pageId });
+        pushHistory({ immediate: true });
+      }
+    }
+    viewportCompositor.renderNow({ reason: 'cadDimDragEnd' });
+    return;
+  }
   flushLassoFrame(pageData);
   if (state.lassoMode === 'rect') {
     if (state.lassoPath.length >= 2) {
@@ -1832,6 +1936,15 @@ const _dragCtrl = createLassoDragController({
 });
 
 export function resetSelectionDragState() {
+  if (_dimDragRaf !== null) {
+    cancelAnimationFrame(_dimDragRaf);
+    _dimDragRaf = null;
+  }
+  if (_dimDrag) {
+    _dimDrag = null;
+    setActiveCadDimensionVisualState({ draggingStroke: null });
+    viewportCompositor.renderNow({ reason: 'cadDimDragReset' });
+  }
   _dragCtrl.reset();
 }
 

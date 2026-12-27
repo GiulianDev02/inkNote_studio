@@ -1,5 +1,15 @@
 # InkNote Studio — Changelog
 
+## v0.8.97 — 2026-12-27
+
+- In modalità **CAD**, le linee di quota ora si posizionano automaticamente all’esterno delle figure chiuse o dei gruppi di linee vicine, evitando di incrociarsi tra loro o di sovrapporsi ad altri segmenti.
+- Con lo strumento **Lazo** puoi afferrare e trascinare manualmente qualsiasi linea di quota per spostarla sul lato opposto o regolarne liberamente la distanza dalla linea, senza spostare il disegno; la posizione scelta viene salvata nel quaderno e supporta **Annulla / Ripristina**.
+
+## v0.8.96 — 2026-12-27
+
+- In modalità **CAD**, scrivendo un numero vicino al punto medio di una linea retta (anche verticale o inclinata), il valore viene riconosciuto automaticamente e la linea si ridimensiona alla lunghezza esatta nella scala del quaderno, con possibilità di annullare tutto in un solo gesto.
+- Aggiunta nella scheda **CAD** l’opzione **Mostra linee di quota** per visualizzare o nascondere le misure, le linee di richiamo e le tacche sopra tutte le linee dritte.
+
 ## v0.8.95 — 2026-12-27
 
 - Aggiunta la nuova scheda **CAD** nella barra superiore per impostare unità di misura (`mm`, `cm`, `m`) e scala tecnica (`1:1`–`1:500` o scala libera) per singolo quaderno, con valore predefinito `1:100` in metri.

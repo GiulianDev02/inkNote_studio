@@ -1,0 +1,293 @@
+import { describe, it } from 'node:test';
+import assert from 'node:assert/strict';
+import { buildStraightLinePoints } from '../shapes/line-snap.js';
+import { buildCanonicalDigitGeometry } from '../shapes/number-recognition.js';
+import {
+  normalizeUprightAngle,
+  isStraightLineStroke,
+  findCandidateLineForAnnotation,
+  computeStrokeBBox,
+  rotatePointsAround,
+  recognizeCadNumberSequence,
+  resizeLineStrokeToLength,
+  computeDimensionLineGeometry,
+  normalizeCadDimOffset,
+  resolvePageDimensionLayouts,
+  hitTestDimensionLine,
+  computeDraggedDimensionOffset
+} from './cad-dimensioning.js';
+
+function makeLine(x1, y1, x2, y2, extra = {}) {
+  return {
+    tool: 'pen',
+    size: 3,
+    isShape: true,
+    smoothing: 0,
+    points: buildStraightLinePoints({ x: x1, y: y1 }, { x: x2, y: y2 }),
+    ...extra
+  };
+}
+
+function makeDigitStroke(digitId, bbox, angleRad = 0, pivot = null) {
+  const geom = buildCanonicalDigitGeometry(digitId, bbox);
+  let pts = geom.points;
+  if (angleRad !== 0) {
+    const cx = pivot ? pivot.x : (bbox.minX + bbox.maxX) / 2;
+    const cy = pivot ? pivot.y : (bbox.minY + bbox.maxY) / 2;
+    pts = rotatePointsAround(pts, cx, cy, angleRad);
+  }
+  return { tool: 'pen', size: 2.5, points: pts };
+}
+
+function makeDotStroke(x, y) {
+  return {
+    tool: 'pen',
+    size: 2.5,
+    points: [
+      { x, y, pressure: 0.5 },
+      { x: x + 1, y: y + 3, pressure: 0.5 },
+      { x: x - 1, y: y + 6, pressure: 0.5 }
+    ]
+  };
+}
+
+describe('cad-dimensioning', () => {
+  it('normalizes angles into readable (-PI/2, PI/2] range', () => {
+    assert.ok(Math.abs(normalizeUprightAngle(0)) < 1e-6);
+    assert.ok(Math.abs(normalizeUprightAngle(Math.PI)) < 1e-6);
+    assert.ok(Math.abs(normalizeUprightAngle(-Math.PI)) < 1e-6);
+    assert.ok(Math.abs(normalizeUprightAngle(Math.PI * 0.75) + Math.PI * 0.25) < 1e-6);
+    assert.ok(Math.abs(normalizeUprightAngle(-Math.PI * 0.75) - Math.PI * 0.25) < 1e-6);
+  });
+
+  it('detects straight line strokes and rejects freehand/closed shapes', () => {
+    const hLine = makeLine(100, 200, 320, 200);
+    assert.equal(isStraightLineStroke(hLine), true);
+
+    const twoPt = { tool: 'pen', points: [{ x: 0, y: 0 }, { x: 100, y: 50 }] };
+    assert.equal(isStraightLineStroke(twoPt), true);
+
+    const highlighter = makeLine(100, 200, 320, 200, { tool: 'highlighter' });
+    assert.equal(isStraightLineStroke(highlighter), false);
+
+    const shortSeg = makeLine(10, 10, 18, 10);
+    assert.equal(isStraightLineStroke(shortSeg), false);
+
+    const closedBox = {
+      tool: 'pen',
+      isShape: true,
+      points: [
+        { x: 0, y: 0 }, { x: 100, y: 0 }, { x: 100, y: 80 }, { x: 0, y: 80 }, { x: 0, y: 0 }
+      ]
+    };
+    assert.equal(isStraightLineStroke(closedBox), false);
+
+    const curved = {
+      tool: 'pen',
+      isShape: true,
+      points: [
+        { x: 0, y: 0 }, { x: 50, y: 35 }, { x: 100, y: 0 }
+      ]
+    };
+    assert.equal(isStraightLineStroke(curved), false);
+  });
+
+  it('prefers the straight line closest to the annotation midpoint and rejects far/end annotations', () => {
+    const lineA = makeLine(100, 200, 340, 200);
+    const lineB = makeLine(100, 340, 340, 340);
+
+    const midAnnot = { minX: 205, maxX: 235, minY: 162, maxY: 192, w: 30, h: 30, cx: 220, cy: 177, diag: 42.4 };
+    const hit = findCandidateLineForAnnotation([lineA, lineB], midAnnot);
+    assert.ok(hit);
+    assert.equal(hit.stroke, lineA);
+    assert.ok(Math.abs(hit.t - 0.5) < 0.05);
+
+    const farAnnot = { minX: 200, maxX: 230, minY: 20, maxY: 50, w: 30, h: 30, cx: 215, cy: 35, diag: 42.4 };
+    assert.equal(findCandidateLineForAnnotation([lineA, lineB], farAnnot), null);
+
+    const pastEndAnnot = { minX: 390, maxX: 420, minY: 162, maxY: 192, w: 30, h: 30, cx: 405, cy: 177, diag: 42.4 };
+    assert.equal(findCandidateLineForAnnotation([lineA], pastEndAnnot), null);
+  });
+
+  it('recognizes single-digit, straight vertical 1, and multi-digit decimal sequences along horizontal lines', () => {
+    const d5 = makeDigitStroke('digit_5', { minX: 200, minY: 140, maxX: 222, maxY: 174, w: 22, h: 34 });
+    const res5 = recognizeCadNumberSequence([d5], 0);
+    assert.ok(res5);
+    assert.equal(res5.value, 5);
+    assert.equal(res5.glyphCount, 1);
+
+    const straightOne = {
+      tool: 'pen',
+      points: [
+        { x: 200, y: 140 }, { x: 200, y: 148 }, { x: 200, y: 157 }, { x: 200, y: 166 }, { x: 200, y: 174 }
+      ]
+    };
+    const res1 = recognizeCadNumberSequence([straightOne], 0);
+    assert.ok(res1);
+    assert.equal(res1.value, 1);
+
+    const d4 = makeDigitStroke('digit_4', { minX: 180, minY: 140, maxX: 202, maxY: 174, w: 22, h: 34 });
+    const comma = makeDotStroke(210, 169);
+    const d5b = makeDigitStroke('digit_5', { minX: 218, minY: 140, maxX: 240, maxY: 174, w: 22, h: 34 });
+    const d0 = makeDigitStroke('digit_0', { minX: 246, minY: 140, maxX: 268, maxY: 174, w: 22, h: 34 });
+    const resDec = recognizeCadNumberSequence([d4, comma, d5b, d0], 0);
+    assert.ok(resDec);
+    assert.equal(resDec.text, '4,50');
+    assert.equal(resDec.value, 4.5);
+    assert.equal(resDec.glyphCount, 3);
+  });
+
+  it('recognizes multi-digit numbers rotated along a 45-degree diagonal line and rejects misaligned baselines', () => {
+    const angle = Math.PI / 4; // 45°
+    const pivot = { x: 220, y: 170 };
+    const d1 = makeDigitStroke('digit_1', { minX: 192, minY: 150, maxX: 212, maxY: 184, w: 20, h: 34 }, angle, pivot);
+    const d2 = makeDigitStroke('digit_2', { minX: 220, minY: 150, maxX: 242, maxY: 184, w: 22, h: 34 }, angle, pivot);
+
+    const resDiag = recognizeCadNumberSequence([d1, d2], angle);
+    assert.ok(resDiag);
+    assert.equal(resDiag.value, 12);
+
+    // Scarta quando la sequenza è scritta con pendenza molto diversa dalla linea target
+    const dA = makeDigitStroke('digit_2', { minX: 180, minY: 120, maxX: 202, maxY: 154, w: 22, h: 34 });
+    const dB = makeDigitStroke('digit_3', { minX: 216, minY: 170, maxX: 238, maxY: 204, w: 22, h: 34 });
+    assert.equal(recognizeCadNumberSequence([dA, dB], 0), null);
+  });
+
+  it('recognizes 2-stroke barred 7 written near a line', () => {
+    const base7 = {
+      tool: 'pen',
+      points: [
+        { x: 180, y: 140 }, { x: 192, y: 140 }, { x: 204, y: 140 },
+        { x: 198, y: 152 }, { x: 192, y: 164 }, { x: 186, y: 176 }
+      ]
+    };
+    const bar7 = {
+      tool: 'pen',
+      points: [
+        { x: 184, y: 158 }, { x: 193, y: 158 }, { x: 203, y: 158 }
+      ]
+    };
+    const res7 = recognizeCadNumberSequence([base7, bar7], 0);
+    assert.ok(res7);
+    assert.equal(res7.value, 7);
+    assert.equal(res7.glyphCount, 1);
+  });
+
+  it('resizes a straight line keeping start anchor and computes upright dimension geometry', () => {
+    const line = makeLine(100, 150, 220, 150);
+    const resized = resizeLineStrokeToLength(line, 189, { anchor: 'start' });
+    assert.ok(resized);
+    assert.ok(Math.abs(resized.oldLengthPx - 120) < 0.01);
+    const p0 = resized.newPoints[0];
+    const p1 = resized.newPoints[resized.newPoints.length - 1];
+    assert.ok(Math.abs(p0.x - 100) < 0.01 && Math.abs(p0.y - 150) < 0.01);
+    assert.ok(Math.abs(Math.hypot(p1.x - p0.x, p1.y - p0.y) - 189) < 0.01);
+
+    // Linea disegnata da destra verso sinistra -> angolo quota comunque leggibile (0 rad)
+    const revLine = makeLine(320, 150, 100, 150);
+    const geom = computeDimensionLineGeometry(revLine);
+    assert.ok(geom);
+    assert.ok(Math.abs(geom.angleRad) < 1e-6);
+    assert.ok(Math.abs(geom.lengthPx - 220) < 0.01);
+    assert.ok(geom.labelY < 150);
+    assert.ok(computeStrokeBBox(revLine) !== null);
+  });
+
+  it('normalizes manual cadDimOffset values with clamping and minimum clearance', () => {
+    assert.equal(normalizeCadDimOffset(null), null);
+    assert.equal(normalizeCadDimOffset(undefined), null);
+    assert.equal(normalizeCadDimOffset(''), null);
+    assert.equal(normalizeCadDimOffset(NaN), null);
+    assert.equal(normalizeCadDimOffset(Infinity), null);
+    assert.equal(normalizeCadDimOffset(3), 10);
+    assert.equal(normalizeCadDimOffset(-3), -10);
+    assert.equal(normalizeCadDimOffset(0), 10);
+    assert.equal(normalizeCadDimOffset(999), 320);
+    assert.equal(normalizeCadDimOffset(-999), -320);
+    assert.equal(normalizeCadDimOffset(-42.34), -42.3);
+  });
+
+  it('supports negative signed offsets cleanly in computeDimensionLineGeometry', () => {
+    const hLine = makeLine(100, 200, 300, 200);
+    const geom = computeDimensionLineGeometry(hLine, { offset: -34, isManual: true });
+    assert.ok(geom);
+    assert.equal(geom.signedOffset, -34);
+    assert.equal(geom.isManual, true);
+    // Per linea orizzontale pA=(100,200)->pB=(300,200), normale positiva è verso l'alto (ny=-1),
+    // quindi offset negativo (-34) porta la quota e i richiami sotto la linea (y > 200).
+    assert.ok(geom.labelY > 200);
+    assert.ok(geom.dimStart.y > 200);
+    assert.ok(geom.extAStart.y > 200 && geom.extAEnd.y > geom.dimStart.y);
+  });
+
+  it('places rectangle dimensions strictly outside each edge', () => {
+    const top = makeLine(150, 200, 390, 200);
+    const right = makeLine(390, 200, 390, 360);
+    const bottom = makeLine(390, 360, 150, 360);
+    const left = makeLine(150, 360, 150, 200);
+
+    const layouts = resolvePageDimensionLayouts([top, right, bottom, left], {
+      pageWidth: 794,
+      pageHeight: 1123
+    });
+    assert.equal(layouts.length, 4);
+
+    const byStroke = new Map(layouts.map(l => [l.stroke, l]));
+    assert.ok(byStroke.get(top).geom.labelY < 200, 'top dim should sit above top edge');
+    assert.ok(byStroke.get(bottom).geom.labelY > 360, 'bottom dim should sit below bottom edge');
+    assert.ok(byStroke.get(left).geom.labelX < 150, 'left dim should sit left of left edge');
+    assert.ok(byStroke.get(right).geom.labelX > 390, 'right dim should sit right of right edge');
+  });
+
+  it('separates close parallel lines without overlapping labels and respects manual overrides as obstacles', () => {
+    const line1 = makeLine(150, 200, 350, 200);
+    const line2 = makeLine(150, 224, 350, 224);
+
+    const autoLayouts = resolvePageDimensionLayouts([line1, line2], {
+      pageWidth: 794,
+      pageHeight: 1123
+    });
+    assert.equal(autoLayouts.length, 2);
+    const l1 = autoLayouts.find(l => l.stroke === line1).geom;
+    const l2 = autoLayouts.find(l => l.stroke === line2).geom;
+    assert.ok(Math.abs(l1.labelY - l2.labelY) >= 24, 'parallel labels must stay separated');
+
+    // Manual override: sposta la quota di line1 sotto (y ≈ 260) vicino al centroide di line2
+    const manualLine = makeLine(150, 200, 350, 200, { cadDimOffset: -60 });
+    const withManual = resolvePageDimensionLayouts([manualLine, line2], {
+      pageWidth: 794,
+      pageHeight: 1123
+    });
+    const mGeom = withManual.find(l => l.stroke === manualLine).geom;
+    const aGeom = withManual.find(l => l.stroke === line2).geom;
+    assert.equal(mGeom.signedOffset, -60);
+    assert.equal(mGeom.isManual, true);
+    assert.ok(Math.abs(mGeom.labelY - aGeom.labelY) >= 20, 'auto dim must avoid manual dim');
+  });
+
+  it('hit-tests dimension labels and segments and computes perpendicular dragged offsets', () => {
+    const hLine = makeLine(150, 200, 350, 200);
+    const layouts = resolvePageDimensionLayouts([hLine]);
+    assert.equal(layouts.length, 1);
+    const g = layouts[0].geom;
+
+    const hitLabel = hitTestDimensionLine(layouts, { x: g.labelX + 4, y: g.labelY });
+    assert.ok(hitLabel);
+    assert.equal(hitLabel.stroke, hLine);
+
+    const hitSeg = hitTestDimensionLine(layouts, { x: g.dimStart.x + 15, y: g.dimStart.y + 4 });
+    assert.ok(hitSeg);
+    assert.equal(hitSeg.stroke, hLine);
+
+    assert.equal(hitTestDimensionLine(layouts, { x: 600, y: 600 }), null);
+
+    // Drag sopra la linea (y < 200) -> offset positivo
+    assert.equal(computeDraggedDimensionOffset(g, { x: 250, y: 150 }), 50);
+    // Drag sotto la linea (y > 200) -> offset negativo
+    assert.equal(computeDraggedDimensionOffset(g, { x: 250, y: 265 }), -65);
+    // Rispetta distanza minima e clamp massimo
+    assert.equal(computeDraggedDimensionOffset(g, { x: 250, y: 198 }), 10);
+    assert.equal(computeDraggedDimensionOffset(g, { x: 250, y: 202 }), -10);
+    assert.equal(computeDraggedDimensionOffset(g, { x: 250, y: 900 }), -320);
+  });
+});

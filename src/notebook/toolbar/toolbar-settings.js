@@ -72,6 +72,7 @@ export const DEFAULT_TOOLBAR_SETTINGS = {
   snapGreekLetters: false,
   snapNumbers: false,
   cadEnabled: false,
+  cadShowDimensions: true,
   cadUnit: DEFAULT_CAD_UNIT,
   cadScaleDenominator: DEFAULT_CAD_SCALE_DENOMINATOR,
   stabilization: 30,
@@ -210,6 +211,7 @@ function _syncRuntime() {
     state.snapNumbers
   );
   state.cadEnabled          = !!_current.cadEnabled;
+  state.cadShowDimensions   = _current.cadShowDimensions !== false;
   state.cadUnit             = normalizeCadUnit(_current.cadUnit);
   state.cadScaleDenominator = normalizeCadScaleDenominator(_current.cadScaleDenominator);
   state.activeTool   = _activeTool;
@@ -381,6 +383,7 @@ function _normalize(raw) {
     merged.snapNumbers
   );
   merged.cadEnabled          = merged.cadEnabled === true;
+  merged.cadShowDimensions   = merged.cadShowDimensions !== false;
   merged.cadUnit             = normalizeCadUnit(merged.cadUnit);
   merged.cadScaleDenominator = normalizeCadScaleDenominator(merged.cadScaleDenominator);
 
@@ -506,6 +509,7 @@ export function getToolbarSettingsForSave() {
     snapGreekLetters: _current.snapGreekLetters,
     snapNumbers:      _current.snapNumbers,
     cadEnabled:       !!_current.cadEnabled,
+    cadShowDimensions: _current.cadShowDimensions !== false,
     cadUnit:          normalizeCadUnit(_current.cadUnit),
     cadScaleDenominator: normalizeCadScaleDenominator(_current.cadScaleDenominator),
     stabilization:       _current.stabilization,
@@ -531,6 +535,7 @@ export function getInitialNewNotebookToolbarSettings() {
   base.patternColor = null;
   base.compactMode = false;
   base.cadEnabled = false;
+  base.cadShowDimensions = true;
   base.cadUnit = DEFAULT_CAD_UNIT;
   base.cadScaleDenominator = DEFAULT_CAD_SCALE_DENOMINATOR;
   return base;

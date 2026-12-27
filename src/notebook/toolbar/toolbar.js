@@ -404,8 +404,14 @@ export function mountToolbar() {
     if (changed.includes('snapLines') || changed.includes('lineAngleOrigin')) {
       applySnapTogglesToUI();
     }
-    if (changed.includes('cadEnabled') || changed.includes('cadUnit') || changed.includes('cadScaleDenominator')) {
+    if (
+      changed.includes('cadEnabled') ||
+      changed.includes('cadShowDimensions') ||
+      changed.includes('cadUnit') ||
+      changed.includes('cadScaleDenominator')
+    ) {
       applyCadControlsToUI();
+      viewportCompositor.renderNow({ reason: 'cadSettings' });
     }
     if (changed.includes('showMargins')) {
       applyPageMarginsToUI();
@@ -2519,11 +2525,15 @@ function _repositionShapesPopover() {
 
 export function applyCadControlsToUI() {
   const enabled = Boolean(state.cadEnabled);
+  const showDims = state.cadShowDimensions !== false;
   const unit = normalizeCadUnit(state.cadUnit);
   const denom = normalizeCadScaleDenominator(state.cadScaleDenominator);
 
   const toggle = document.getElementById('cadEnabledToggle');
   if (toggle) toggle.checked = enabled;
+
+  const dimsToggle = document.getElementById('cadShowDimensionsToggle');
+  if (dimsToggle) dimsToggle.checked = showDims;
 
   document.querySelectorAll('.cad-unit-btn').forEach((btn) => {
     const isActive = btn.dataset.cadUnit === unit;
@@ -2575,6 +2585,15 @@ function _setupCadPopover() {
       e.stopPropagation();
       const next = !!e.target.checked;
       updateToolbarSettings({ cadEnabled: next });
+      scheduleSave({ markDirty: false });
+      applyCadControlsToUI();
+    });
+
+  document.getElementById('cadShowDimensionsToggle')
+    ?.addEventListener('change', (e) => {
+      e.stopPropagation();
+      const next = !!e.target.checked;
+      updateToolbarSettings({ cadShowDimensions: next });
       scheduleSave({ markDirty: false });
       applyCadControlsToUI();
     });

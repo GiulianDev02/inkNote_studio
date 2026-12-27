@@ -54,9 +54,11 @@ describe('toolbar-settings: activeTool & last-saved persistence', () => {
     assert.equal(s.snapNumbers, false);
     assert.equal(state.snapNumbers, false);
     assert.equal(DEFAULT_TOOLBAR_SETTINGS.cadEnabled, false);
+    assert.equal(DEFAULT_TOOLBAR_SETTINGS.cadShowDimensions, true);
     assert.equal(DEFAULT_TOOLBAR_SETTINGS.cadUnit, 'm');
     assert.equal(DEFAULT_TOOLBAR_SETTINGS.cadScaleDenominator, 100);
     assert.equal(state.cadEnabled, false);
+    assert.equal(state.cadShowDimensions, true);
     assert.equal(state.cadUnit, 'm');
     assert.equal(state.cadScaleDenominator, 100);
     assert.equal(DEFAULT_TOOLBAR_SETTINGS.snapEndpoints, true);
@@ -69,22 +71,26 @@ describe('toolbar-settings: activeTool & last-saved persistence', () => {
 
   it('persists and normalizes per-notebook CAD scale settings', () => {
     initToolbarSettings(null);
-    updateToolbarSettings({ cadEnabled: true, cadUnit: 'cm', cadScaleDenominator: 50 });
+    updateToolbarSettings({ cadEnabled: true, cadShowDimensions: false, cadUnit: 'cm', cadScaleDenominator: 50 });
     assert.equal(state.cadEnabled, true);
+    assert.equal(state.cadShowDimensions, false);
     assert.equal(state.cadUnit, 'cm');
     assert.equal(state.cadScaleDenominator, 50);
     const saved = getToolbarSettingsForSave();
     assert.equal(saved.cadEnabled, true);
+    assert.equal(saved.cadShowDimensions, false);
     assert.equal(saved.cadUnit, 'cm');
     assert.equal(saved.cadScaleDenominator, 50);
 
     const fresh = getInitialNewNotebookToolbarSettings();
     assert.equal(fresh.cadEnabled, false);
+    assert.equal(fresh.cadShowDimensions, true);
     assert.equal(fresh.cadUnit, 'm');
     assert.equal(fresh.cadScaleDenominator, 100);
 
-    const invalid = initToolbarSettings({ cadEnabled: 'yes', cadUnit: 'ft', cadScaleDenominator: -5 });
+    const invalid = initToolbarSettings({ cadEnabled: 'yes', cadShowDimensions: false, cadUnit: 'ft', cadScaleDenominator: -5 });
     assert.equal(invalid.cadEnabled, false);
+    assert.equal(invalid.cadShowDimensions, false);
     assert.equal(invalid.cadUnit, 'm');
     assert.equal(invalid.cadScaleDenominator, 100);
   });

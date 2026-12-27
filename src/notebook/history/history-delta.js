@@ -50,6 +50,7 @@ export function arePackedStrokesEqual(a, b) {
     a.captureScale !== b.captureScale ||
     a.widthScale !== b.widthScale ||
     Boolean(a.isShape) !== Boolean(b.isShape) ||
+    a.cadDimOffset !== b.cadDimOffset ||
     a.grainSeed !== b.grainSeed ||
     a.pencilHardness !== b.pencilHardness ||
     Boolean(a.postBaked) !== Boolean(b.postBaked) ||

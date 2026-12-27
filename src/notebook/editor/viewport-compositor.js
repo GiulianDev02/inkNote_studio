@@ -24,6 +24,7 @@ import {
 } from '../platform/profiles/index.js';
 import { drawPaperBackgroundVector } from '../render/paper-background.js';
 import { drawTextBoxOnCanvas } from '../render/text-box-render.js';
+import { drawCadDimensionsForPage } from '../tools/cad/cad-dimension-renderer.js';
 import {
   buildTileRenderContext,
   tileIntersectsOverlaySet,
@@ -1508,6 +1509,16 @@ class ViewportCompositor {
         }
       }
 
+      if (state.cadEnabled && state.cadShowDimensions) {
+        drawCadDimensionsForPage(ctx, page, {
+          inkDark,
+          clipRect: vis,
+          denominator: state.cadScaleDenominator,
+          unit: state.cadUnit,
+          selectedSet: (state.isDraggingSelection || state.isResizingSelection) ? selectedSet : null
+        });
+      }
+
       ctx.restore();
     }
 
@@ -1868,6 +1879,16 @@ class ViewportCompositor {
         if (!bboxesOverlap(tbBox, subRect, 0)) continue;
         drawTextBoxOnCanvas(ctx, tb, inkDark);
       }
+    }
+
+    if (state.cadEnabled && state.cadShowDimensions) {
+      drawCadDimensionsForPage(ctx, page, {
+        inkDark,
+        clipRect: subRect,
+        denominator: state.cadScaleDenominator,
+        unit: state.cadUnit,
+        selectedSet: (state.isDraggingSelection || state.isResizingSelection) ? selectedSet : null
+      });
     }
 
     ctx.restore();

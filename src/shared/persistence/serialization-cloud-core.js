@@ -116,6 +116,9 @@ export function prepareCloudStrokePayload(raw) {
   if (s.isShape) {
     out.isShape = true;
   }
+  if (Number.isFinite(s.cadDimOffset) && s.cadDimOffset !== 0) {
+    out.cadDimOffset = s.cadDimOffset;
+  }
   if (s.postBaked) {
     out.postBaked = true;
   }
@@ -354,6 +357,9 @@ export async function compressPageBundle(strokes, textBoxes = []) {
     if (s.isShape) {
       metaObj.isShape = true;
     }
+    if (Number.isFinite(s.cadDimOffset) && s.cadDimOffset !== 0) {
+      metaObj.cadDimOffset = s.cadDimOffset;
+    }
     if (s.postBaked) {
       metaObj.postBaked = true;
     }
@@ -491,6 +497,9 @@ export async function decompressPageBundle(compressedBuf) {
     }
     if (meta.isShape) {
       strokeEntry.isShape = true;
+    }
+    if (Number.isFinite(meta.cadDimOffset) && meta.cadDimOffset !== 0) {
+      strokeEntry.cadDimOffset = meta.cadDimOffset;
     }
     if (meta.postBaked) {
       strokeEntry.postBaked = true;

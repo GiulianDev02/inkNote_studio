@@ -183,7 +183,8 @@ function _getStrokeHashCached(s) {
     cached.color === s.color &&
     cached.size === s.size &&
     cached.opacity === s.opacity &&
-    cached.style === s.style
+    cached.style === s.style &&
+    cached.cadDimOffset === (Number.isFinite(s.cadDimOffset) && s.cadDimOffset !== 0 ? s.cadDimOffset : undefined)
   ) {
     return cached.hash;
   }
@@ -205,6 +206,7 @@ function _getStrokeHashCached(s) {
     size: s.size,
     opacity: s.opacity,
     style: s.style,
+    cadDimOffset: (Number.isFinite(s.cadDimOffset) && s.cadDimOffset !== 0) ? s.cadDimOffset : undefined,
     hash
   });
   return hash;
@@ -252,6 +254,7 @@ function _packStrokeCached(s) {
     cached.pencilHardness === s.pencilHardness &&
     cached.postBaked === Boolean(s.postBaked) &&
     cached.isShape === Boolean(s.isShape) &&
+    cached.cadDimOffset === (Number.isFinite(s.cadDimOffset) && s.cadDimOffset !== 0 ? s.cadDimOffset : undefined) &&
     cached.cumulativeOverlap === Boolean(s.cumulativeOverlap) &&
     cached.smoothing === s.smoothing &&
     cached.smoothingAlgorithm === s.smoothingAlgorithm &&
@@ -285,6 +288,7 @@ function _packStrokeCached(s) {
     pencilHardness: s.pencilHardness,
     postBaked: Boolean(s.postBaked),
     isShape: Boolean(s.isShape),
+    cadDimOffset: (Number.isFinite(s.cadDimOffset) && s.cadDimOffset !== 0) ? s.cadDimOffset : undefined,
     cumulativeOverlap: Boolean(s.cumulativeOverlap),
     smoothing: s.smoothing,
     smoothingAlgorithm: s.smoothingAlgorithm,

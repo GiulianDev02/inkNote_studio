@@ -2,17 +2,32 @@
 // NON modificare manualmente: viene rigenerato ad ogni `npm run build`.
 
 export const RELEASE_INFO = Object.freeze({
-  "version": "0.8.95",
-  "builtAt": "2026-12-27T12:02:00.889Z",
+  "version": "0.8.97",
+  "builtAt": "2026-12-27T13:07:09.348Z",
   "date": "2026-12-27",
   "currentNotes": [
-    "Aggiunta la nuova scheda **CAD** nella barra superiore per impostare unità di misura (`mm`, `cm`, `m`) e scala tecnica (`1:1`–`1:500` o scala libera) per singolo quaderno, con valore predefinito `1:100` in metri.",
-    "Aggiunta la funzione **Calibra da segmento**: puoi selezionare o tracciare una linea sul foglio, indicarne la misura reale e calcolare automaticamente la scala del quaderno (con suggerimento per arrotondarla alla scala standard più vicina) senza deformare tratti o PDF.",
-    "Quando la modalità CAD è attiva, l’anteprima delle linee dritte mostra direttamente la lunghezza reale nell’unità e nella scala scelte."
+    "In modalità **CAD**, le linee di quota ora si posizionano automaticamente all’esterno delle figure chiuse o dei gruppi di linee vicine, evitando di incrociarsi tra loro o di sovrapporsi ad altri segmenti.",
+    "Con lo strumento **Lazo** puoi afferrare e trascinare manualmente qualsiasi linea di quota per spostarla sul lato opposto o regolarne liberamente la distanza dalla linea, senza spostare il disegno; la posizione scelta viene salvata nel quaderno e supporta **Annulla / Ripristina**."
   ],
-  "notesSourceVersion": "0.8.95",
+  "notesSourceVersion": "0.8.97",
   "hasExactChangelog": true,
   "releases": [
+    {
+      "version": "0.8.97",
+      "date": "2026-12-27",
+      "items": [
+        "In modalità **CAD**, le linee di quota ora si posizionano automaticamente all’esterno delle figure chiuse o dei gruppi di linee vicine, evitando di incrociarsi tra loro o di sovrapporsi ad altri segmenti.",
+        "Con lo strumento **Lazo** puoi afferrare e trascinare manualmente qualsiasi linea di quota per spostarla sul lato opposto o regolarne liberamente la distanza dalla linea, senza spostare il disegno; la posizione scelta viene salvata nel quaderno e supporta **Annulla / Ripristina**."
+      ]
+    },
+    {
+      "version": "0.8.96",
+      "date": "2026-12-27",
+      "items": [
+        "In modalità **CAD**, scrivendo un numero vicino al punto medio di una linea retta (anche verticale o inclinata), il valore viene riconosciuto automaticamente e la linea si ridimensiona alla lunghezza esatta nella scala del quaderno, con possibilità di annullare tutto in un solo gesto.",
+        "Aggiunta nella scheda **CAD** l’opzione **Mostra linee di quota** per visualizzare o nascondere le misure, le linee di richiamo e le tacche sopra tutte le linee dritte."
+      ]
+    },
     {
       "version": "0.8.95",
       "date": "2026-12-27",

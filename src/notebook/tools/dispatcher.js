@@ -67,6 +67,7 @@ import {
   moveSelectionDrag, endSelectionDrag,
   resetSelectionDragState, updateCursorForSelection,
   hasLassoSelection, hasLassoClipboard, canStartLassoDragOnTouch,
+  isDraggingCadDimension,
   isSelectionStylePopoverOpen, hideSelectionStylePopover,
   showPasteContextMenu, hidePasteContextMenu, isPasteContextMenuOpen
 } from './selection/lazo.js';
@@ -599,7 +600,8 @@ export function handlePointerMove(e, pageData) {
     !(state.isDrawing ? eraserPriorityDrag : eraserPriorityHover);
   const isLassoTouchGesture = state.activeTool === 'lasso' &&
     !(state.isDrawing ? eraserPriorityDrag : eraserPriorityHover) &&
-    (state.isDraggingSelection || state.isResizingSelection) && e.pointerId === state.currentPointerId;
+    (state.isDraggingSelection || state.isResizingSelection || isDraggingCadDimension()) &&
+    e.pointerId === state.currentPointerId;
   const palmCheck = state.palmRejection;
   const isPenLike = e.pointerType === 'pen' || e.pointerType === 'eraser' || state._penEraserActive || isPenEraserEvent;
   if (!isTextToolGesture && !isLassoTouchGesture && palmCheck && !isPenLike) return;
@@ -818,7 +820,8 @@ export function handlePointerUp(e, pageData) {
   const isPenEraserEvent = isPenEraser(e);
   const isTextToolGesture = state.activeTool === 'text' && !wasPenEraserActive && !wasGestureUsedEraser;
   const isLassoTouchGesture = state.activeTool === 'lasso' && !wasPenEraserActive && !wasGestureUsedEraser &&
-    (state.isDraggingSelection || state.isResizingSelection) && e.pointerId === state.currentPointerId;
+    (state.isDraggingSelection || state.isResizingSelection || isDraggingCadDimension()) &&
+    e.pointerId === state.currentPointerId;
   const palmCheck = state.palmRejection;
   const isPenLike = e.pointerType === 'pen' || e.pointerType === 'eraser' || wasPenEraserActive || isPenEraserEvent;
   if (!isTextToolGesture && !isLassoTouchGesture && palmCheck && !isPenLike) return;
