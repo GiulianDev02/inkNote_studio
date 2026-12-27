@@ -5,9 +5,10 @@
 import { escapeHtml } from '../shared/core/helpers.js';
 import { emit } from '../shared/core/events.js';
 import { showToast } from '../shared/ui-components/toast.js';
-import { showConfirmDialog } from '../shared/ui-components/confirm-dialog.js';
+import { chooseGuestData } from './guest-claim-dialog.js';
+import { inspectGuestProfile, guestClaimSummary } from './guest-profile.js';
 import { authState } from '../shared/core/state.js';
-import { signInWithGoogle, signOutGoogle, onAuthChange } from '../shared/auth/firebase.js';
+import { auth, signInWithGoogle, signOutGoogle, onAuthChange } from '../shared/auth/firebase.js';
 import {
   isTauriRuntime,
   hasActiveDesktopOAuth,
@@ -184,71 +185,81 @@ function _formatGuestCountSummary(notebooksCount, foldersCount) {
   return parts.join(' e ');
 }
 
+let _claimController;
+
 async function _maybePromptClaimGuestItems(accountUser, { isInitial = false } = {}) {
   const uid = normalizeOwnerUid(accountUser?.uid);
   if (!uid) return;
+  const controller = new AbortController();
+  _claimController = controller;
+  const isCurrent = () => !controller.signal.aborted && uid === _currentAccountUid &&
+    auth?.currentUser?.uid === uid && !auth.currentUser.isAnonymous;
 
-  let summary;
+  let library;
+  let profile;
   try {
-    summary = await getGuestLibrarySummary();
-  } catch (err) {
-    console.warn('[auth] guest library summary check failed:', err);
+    library = await getGuestLibrarySummary();
+  } catch {
+    showToast('Impossibile controllare i quaderni ospite.', '⚠️');
+  }
+  if (!isCurrent()) return;
+  try {
+    profile = inspectGuestProfile(uid);
+  } catch {
+    showToast('Impossibile leggere le preferenze o la grafia. I dati restano sul dispositivo.', '⚠️');
+  }
+
+  const summary = guestClaimSummary(library, profile);
+  if (!shouldPromptGuestClaim({
+    uid, guestSummary: summary, signature: summary.signature,
+    dismissedSignature: isInitial ? getDismissedGuestClaimSignature(uid) : ''
+  })) return;
+
+  const choice = await chooseGuestData({
+    accountLabel: accountUser.email || accountUser.displayName || 'Google',
+    libraryLabel: library?.hasGuestItems ? _formatGuestCountSummary(library.notebooksCount, library.foldersCount) : '',
+    profile, signal: controller.signal
+  });
+  if (!isCurrent()) return;
+  if (!choice) {
+    setDismissedGuestClaimSignature(uid, summary.signature);
     return;
   }
 
-  // Su ricarica pagina con utente già connesso, rispetta la scelta precedente per la stessa firma;
-  // al momento di un nuovo login esplicito, chiedi sempre se sono presenti elementi senza account.
-  const dismissedSignature = isInitial ? getDismissedGuestClaimSignature(uid) : '';
-  const shouldAsk = shouldPromptGuestClaim({
-    uid,
-    guestSummary: summary,
-    signature: summary.signature,
-    dismissedSignature
-  });
-  if (!shouldAsk) return;
-
-  const itemsText = _formatGuestCountSummary(summary.notebooksCount, summary.foldersCount) || 'alcuni elementi';
-  const accountLabel = accountUser.email || accountUser.displayName || 'questo profilo Google';
-
-  const confirmed = await showConfirmDialog({
-    title: 'Quaderni senza account trovati',
-    message: `Sul dispositivo sono presenti ${itemsText} creati senza accesso. Vuoi associarli ora all’account "${accountLabel}"? Se scegli di lasciarli senza account, resteranno visibili solo dopo il logout.`,
-    confirmText: 'Associa al mio account',
-    cancelText: 'Lascia senza account'
-  });
-
-  if (confirmed) {
-    const progress = showProgressDialog('Associazione al profilo...');
-    progress.update({ done: 0, total: 0, label: 'Collegamento quaderni e raccolte...' });
-    _lifecycleHandlers.onSetLoading?.(true, {
-      title: 'Associazione quaderni...',
-      subtitle: 'Collegamento al tuo account Google in corso'
-    });
-    try {
-      const res = await assignGuestLibraryItemsToOwner(uid);
-      setDismissedGuestClaimSignature(uid, '');
+  const progress = showProgressDialog('Associazione al profilo…');
+  const moved = {};
+  try {
+    if (choice.library) {
+      const res = await assignGuestLibraryItemsToOwner(uid, library.signature, isCurrent);
+      moved.library = true;
       broadcastTabEvent('library:mutated', {
-        source: 'claim-guest',
-        ownerUid: uid,
-        affectedOwnerUids: [null, uid]
+        source: 'claim-guest', ownerUid: uid, affectedOwnerUids: [null, uid]
       });
-      await _lifecycleHandlers.onAccountChanged?.({
-        uid,
-        user: accountUser,
-        isInitial: false,
-        switchedAccount: false
-      });
+      if (!isCurrent()) return;
       emit('library:guest-claimed', { uid, ...res });
-      showToast('Quaderni associati al tuo account', '✅');
-    } catch (err) {
-      console.error('[auth] assign guest library items failed:', err);
-      showToast('Impossibile associare i quaderni senza account', '❌');
-    } finally {
-      _lifecycleHandlers.onSetLoading?.(false);
-      progress.close();
     }
-  } else {
-    setDismissedGuestClaimSignature(uid, summary.signature);
+    if (choice.preferences || choice.handwriting) {
+      profile.move(choice);
+      moved.preferences = choice.preferences;
+      moved.handwriting = choice.handwriting;
+    }
+    setDismissedGuestClaimSignature(uid, guestClaimSummary(library, profile, moved).signature);
+    showToast('Dati selezionati associati all’account su questo dispositivo.', '✅');
+  } catch (error) {
+    if (!isCurrent()) return;
+    const prefix = moved.library ? 'Quaderni e raccolte associati. ' : '';
+    const message = error?.name === 'QuotaExceededError'
+      ? 'Spazio insufficiente. Le preferenze e la grafia restano nel profilo ospite.'
+      : 'Associazione incompleta. Controlla i dati ospite e riprova al prossimo accesso.';
+    showToast(prefix + message, '⚠️');
+  } finally {
+    progress.close();
+    if (isCurrent() && (moved.library || moved.preferences || moved.handwriting)) {
+      await _lifecycleHandlers.onAccountChanged?.({
+        uid, user: accountUser, isInitial: false, switchedAccount: false,
+        profileMoved: !!(moved.preferences || moved.handwriting)
+      });
+    }
   }
 }
 
@@ -290,13 +301,14 @@ async function _processAuthTransition(accountUser) {
     }
   }
 
-  if (accountUser && nextUid) {
+  if (accountUser && nextUid && (isInitial || switchedAccount)) {
     await _maybePromptClaimGuestItems(accountUser, { isInitial });
   }
 }
 
 function _enqueueAuthTransition(user) {
   const accountUser = user && !user.isAnonymous ? user : null;
+  if (accountUser?.uid !== _currentAccountUid) _claimController?.abort();
   _authQueue = _authQueue
     .then(() => _processAuthTransition(accountUser))
     .catch((err) => {

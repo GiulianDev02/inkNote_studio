@@ -1,4 +1,4 @@
-import { normalizeSettings } from '../../core/app-settings.js';
+import { MAIN_MENU_IDS, normalizeSettings } from '../../core/app-settings.js';
 import { getUserSymbolRenderPrefs } from '../../../notebook/tools/shapes/user-symbol-profile.js';
 
 // Opt in each new preference explicitly. Never serialize the application store,
@@ -84,6 +84,19 @@ function sameShape(a, b) {
 // of turning a partial record into a factory reset.
 export function readProfileValues(kind, values) {
   if (values && typeof values === 'object' && (kind === 'general' || kind === 'device')) {
+    // Schema 1 before CAD. Migrate only a complete permutation of the five
+    // old entries, keeping their relative order and all hidden choices.
+    if (kind === 'general' && Array.isArray(values.mainMenuOrder) && values.mainMenuOrder.length === 5) {
+      const legacy = MAIN_MENU_IDS.filter(id => id !== 'cad');
+      const { mainMenuOrder, mainMenuHidden } = values;
+      if (legacy.every(id => mainMenuOrder.includes(id)) &&
+          Array.isArray(mainMenuHidden) && mainMenuHidden.length <= 2 &&
+          mainMenuHidden.every(id => legacy.includes(id))) {
+        const order = [...mainMenuOrder];
+        order.splice(order.indexOf('page'), 0, 'cad');
+        values = { ...values, mainMenuOrder: order };
+      }
+    }
     const clean = snapshotSettings({
       ...values, pagesSidebar: { position: values.sidebarPosition }
     }, values.renderPrefs)[kind];

@@ -2,15 +2,26 @@
 // NON modificare manualmente: viene rigenerato ad ogni `npm run build`.
 
 export const RELEASE_INFO = Object.freeze({
-  "version": "0.8.99",
-  "builtAt": "2026-12-27T15:25:59.646Z",
+  "version": "0.8.100",
+  "builtAt": "2026-12-27T16:07:48.756Z",
   "date": "2026-12-27",
   "currentNotes": [
-    "Aumentato da 3 a 4 il numero di esempi salvabili per ogni lettera greca, simbolo matematico o numero in **Calibra scrittura…**, così da coprire meglio le varianti naturali della tua grafia."
+    "Quando accedi puoi scegliere quali quaderni, impostazioni e campioni di grafia spostare dal profilo ospite al tuo account su questo dispositivo.",
+    "I campioni restano locali e vengono spostati solo se li selezioni. Prima di sostituire dati già presenti ti chiediamo conferma.",
+    "Puoi ripristinare anche le preferenze salvate prima dell’aggiunta della scheda CAD."
   ],
-  "notesSourceVersion": "0.8.99",
+  "notesSourceVersion": "0.8.100",
   "hasExactChangelog": true,
   "releases": [
+    {
+      "version": "0.8.100",
+      "date": "2026-12-27",
+      "items": [
+        "Quando accedi puoi scegliere quali quaderni, impostazioni e campioni di grafia spostare dal profilo ospite al tuo account su questo dispositivo.",
+        "I campioni restano locali e vengono spostati solo se li selezioni. Prima di sostituire dati già presenti ti chiediamo conferma.",
+        "Puoi ripristinare anche le preferenze salvate prima dell’aggiunta della scheda CAD."
+      ]
+    },
     {
       "version": "0.8.99",
       "date": "2026-12-27",

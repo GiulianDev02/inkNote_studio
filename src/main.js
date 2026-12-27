@@ -221,8 +221,8 @@ window.addEventListener('load', async () => {
     },
     onResetLibrary: resetLibraryForAccountSwitch,
     onSetLoading: setLibraryLoading,
-    onAccountChanged: async ({ uid }) => {
-      if (profileOwner() !== uid) {
+    onAccountChanged: async ({ uid, profileMoved }) => {
+      if (profileMoved || profileOwner() !== uid) {
         closeSettingsModal();
         emit('settings:profile-switch');
         terminateRecognitionWorker();

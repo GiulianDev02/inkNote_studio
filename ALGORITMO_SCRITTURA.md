@@ -1,4 +1,4 @@
-# Algoritmo e Pipeline di Scrittura — InkNote Studio (`v0.8.97`)
+# Algoritmo e Pipeline di Scrittura — InkNote Studio (`v0.8.100`)
 
 > **Guida tecnica leggibile** alla pipeline di scrittura, cancellazione, rendering e memoria di InkNote Studio.
 > La panoramica in alto usa schemi **Mermaid**; clicca sulle sezioni richiudibili per approfondire file, parametri e dettagli interni.
@@ -191,6 +191,15 @@ La registrazione (`input-diagnostics.js`, `diagnostic-timeline.js`) è opzionale
 ## Modifiche recenti alla pipeline
 
 <details open>
+<summary><strong>v0.8.100 — Associazione locale e compatibilità dei profili con CAD</strong></summary>
+
+- Al login, quaderni e raccolte, impostazioni e campioni di grafia hanno scelte indipendenti. La grafia è esclusa per impostazione predefinita. Il formato e il font dei simboli seguono le preferenze, gli esempi e la modalità di riconoscimento seguono la grafia. Il tema resta comune all’installazione.
+- L’app verifica l’account e i dati mostrati prima del trasferimento. Per i simboli comuni, dopo conferma, il gruppo di campioni ospite sostituisce il gruppo locale dell’account. Gli altri simboli restano invariati. Dopo il trasferimento il worker di riconoscimento viene chiuso e il profilo attivo ricaricato.
+- La lettura delle preferenze generali accetta il vecchio ordine completo a cinque schede e inserisce CAD prima di Pagina. Le regole Firestore ammettono entrambi gli ordini senza duplicati, con almeno tre schede visibili. Nessuna riscrittura automatica nel cloud.
+
+</details>
+
+<details>
 <summary><strong>v0.8.95 — Scheda CAD, motore di scala per quaderno e calibrazione da segmento</strong></summary>
 
 - **Motore matematico puro (`cad-scale.js`)**: basato su `BASE_CSS_PX_PER_MM = 96 / 25.4` (`~3,7795 px/mm`), converte lunghezze tra pixel pagina e unità reali (`mm`, `cm`, `m`) secondo la scala `1:N` (`0.01..100000`, default `1:100` in `m`), calcola l’area reale del foglio A4 (`~21,0 × 29,7 m` a `1:100` verticale), accetta numeri con virgola italiana o punto (`parseCadNumberInput`) e trova la scala tecnica standard più vicina (`findNearestStandardScale`).

@@ -1147,7 +1147,7 @@ export async function getGuestLibrarySummary() {
   };
 }
 
-export function assignGuestLibraryItemsToOwner(uid) {
+export function assignGuestLibraryItemsToOwner(uid, expectedSignature, isCurrent) {
   return new Promise((resolve, reject) => {
     if (!db) return reject(_dbUnavailableError());
     const targetUid = normalizeOwnerUid(uid);
@@ -1169,25 +1169,30 @@ export function assignGuestLibraryItemsToOwner(uid) {
     let notebooksUpdated = 0;
     let foldersUpdated = 0;
 
-    allNbsReq.onsuccess = () => {
-      for (const nb of (allNbsReq.result || [])) {
+    // Validate the selection inside the same transaction, before changing
+    // either store. Never claim additional items created in a second tab.
+    const assign = () => {
+      const notebooks = allNbsReq.result || [];
+      const folders = allFoldersReq?.result || [];
+      if (!isCurrent() || computeGuestClaimSignature({ notebooks, folders }) !== expectedSignature) {
+        tx.abort();
+        return;
+      }
+      for (const nb of notebooks) {
         if (nb && getRecordOwnerUid(nb) === null) {
           nbStore.put({ ...nb, ownerUid: targetUid });
           notebooksUpdated++;
         }
       }
-    };
-
-    if (allFoldersReq) {
-      allFoldersReq.onsuccess = () => {
-        for (const fld of (allFoldersReq.result || [])) {
-          if (fld && getRecordOwnerUid(fld) === null) {
-            folderStore.put({ ...fld, ownerUid: targetUid });
-            foldersUpdated++;
-          }
+      for (const fld of folders) {
+        if (fld && getRecordOwnerUid(fld) === null) {
+          folderStore.put({ ...fld, ownerUid: targetUid });
+          foldersUpdated++;
         }
-      };
-    }
+      }
+    };
+    // IndexedDB returns requests from one transaction in submission order.
+    (allFoldersReq || allNbsReq).onsuccess = assign;
 
     tx.oncomplete = () => resolve({ notebooksUpdated, foldersUpdated });
     tx.onerror = () => reject(tx.error || new Error('Errore associazione quaderni all’account'));

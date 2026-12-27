@@ -123,3 +123,35 @@ test('Firestore preference field lists track the three client allowlists', () =>
     assert.deepEqual(fields.sort(), Object.keys(value).sort());
   }
 });
+
+test('legacy menu profiles acquire CAD before Page without changing the saved order', () => {
+  const { general } = snapshotSettings(local);
+  const old = {
+    ...general, mainMenuOrder: ['selection', 'page', 'writing', 'shapes', 'text'],
+    mainMenuHidden: ['writing', 'text']
+  };
+  const migrated = readProfileValues('general', old);
+  assert.deepEqual(migrated.mainMenuOrder, ['selection', 'cad', 'page', 'writing', 'shapes', 'text']);
+  assert.deepEqual(migrated.mainMenuHidden, old.mainMenuHidden);
+  assert.equal(old.mainMenuOrder.length, 5);
+  assert.deepEqual(readProfileValues('general', migrated), migrated);
+  const hidden = { ...migrated, mainMenuHidden: ['cad', 'text', 'writing'] };
+  assert.deepEqual(planRestore(local, { general: hidden }, {}).patch.mainMenuHidden, hidden.mainMenuHidden);
+  for (const patch of [
+    { mainMenuOrder: ['cad', 'page', 'writing', 'shapes', 'text'] },
+    { mainMenuOrder: ['text', 'page', 'writing', 'shapes', 'text'] },
+    { mainMenuOrder: ['text'] }, { mainMenuHidden: ['cad'] },
+    { mainMenuHidden: ['writing', 'text', 'selection'] }, { symbols: {} }
+  ]) assert.throws(() => readProfileValues('general', { ...old, ...patch }));
+});
+
+test('Firestore menu lists accept all current tabs and require all five original tabs', () => {
+  const rules = readFileSync(new URL('../../../../firestore.rules', import.meta.url), 'utf8');
+  const menu = snapshotSettings(local).general.mainMenuOrder;
+  for (const [method, expected] of [['hasOnly', menu], ['hasAll', menu.filter(id => id !== 'cad')]]) {
+    const allowed = rules.split('v.mainMenuOrder.' + method + '([')[1].split('])')[0].match(/[a-zA-Z]+/g);
+    assert.deepEqual(allowed, expected);
+  }
+  assert.match(rules, /v\.mainMenuHidden\.hasOnly\(v\.mainMenuOrder\)/);
+  assert.match(rules, /v\.mainMenuHidden\.size\(\) <= v\.mainMenuOrder\.size\(\) - 3/);
+});

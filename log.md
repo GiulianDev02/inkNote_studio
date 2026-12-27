@@ -1,5 +1,11 @@
 # InkNote Studio — Changelog
 
+## v0.8.100 — 2026-12-27
+
+- Quando accedi puoi scegliere quali quaderni, impostazioni e campioni di grafia spostare dal profilo ospite al tuo account su questo dispositivo.
+- I campioni restano locali e vengono spostati solo se li selezioni. Prima di sostituire dati già presenti ti chiediamo conferma.
+- Puoi ripristinare anche le preferenze salvate prima dell’aggiunta della scheda CAD.
+
 ## v0.8.99 — 2026-12-27
 
 - Aumentato da 3 a 4 il numero di esempi salvabili per ogni lettera greca, simbolo matematico o numero in **Calibra scrittura…**, così da coprire meglio le varianti naturali della tua grafia.

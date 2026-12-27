@@ -292,10 +292,13 @@ service cloud.firestore {
         ])
         && v.theme in ['auto', 'light', 'dark'] && v.printTheme in ['light', 'dark']
         && v.handedness in ['left', 'right'] && v.sidebarPosition in ['left', 'right']
-        && v.mainMenuOrder is list && v.mainMenuOrder.size() == 5
-        && v.mainMenuOrder.hasOnly(['writing', 'text', 'selection', 'shapes', 'page'])
-        && v.mainMenuHidden is list && v.mainMenuHidden.size() <= 2
-        && v.mainMenuHidden.hasOnly(['writing', 'text', 'selection', 'shapes', 'page'])
+        && v.mainMenuOrder is list && v.mainMenuHidden is list
+        && v.mainMenuOrder.toSet().size() == v.mainMenuOrder.size()
+        && v.mainMenuOrder.hasAll(['writing', 'text', 'selection', 'shapes', 'page'])
+        && v.mainMenuOrder.hasOnly(['writing', 'text', 'selection', 'shapes', 'cad', 'page'])
+        && v.mainMenuHidden.toSet().size() == v.mainMenuHidden.size()
+        && v.mainMenuHidden.hasOnly(v.mainMenuOrder)
+        && v.mainMenuHidden.size() <= v.mainMenuOrder.size() - 3
         && v.writingToolsOrder is list && v.writingToolsOrder.size() == 4
         && v.writingToolsOrder.hasOnly(['marker', 'pencil', 'pen', 'highlighter'])
         && v.librarySortBy in ['updatedAt', 'createdAt', 'title', 'pageCount']

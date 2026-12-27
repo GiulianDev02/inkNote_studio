@@ -45,7 +45,7 @@ import {
   normalizeCurveTension
 } from '../../notebook/render/stroke-geometry.js';
 
-const STORAGE_KEY = 'inknote_settings';
+export const SETTINGS_STORAGE_KEY = 'inknote_settings';
 const THEME_STORAGE_KEY = 'inknote_theme';
 
 /** Menu validi per la mainbar (allineato a toolbar.js). */
@@ -97,7 +97,7 @@ export const DEFAULT_SETTINGS = {
 
   // Personalizzazione mainbar e ordine strumenti scrittura (gestite da toolbar.js)
   mainMenuOrder:     ['writing', 'text', 'selection', 'shapes', 'cad', 'page'],
-  mainMenuHidden:    [],  // max 2 (min 3 visibili)
+  mainMenuHidden:    [],  // max 3 (min 3 visibili)
   writingToolsOrder: ['marker', 'pencil', 'pen', 'highlighter'],
 
   // Preferenze libreria (ordinamento, filtro preferiti, vista, dimensione card & testo sotto cover)
@@ -280,7 +280,7 @@ function _writeAppTheme(theme) {
 
 function _readFromStorage({ applyAppTheme = true } = {}) {
   try {
-    const raw = localStorage.getItem(profileKey(STORAGE_KEY));
+    const raw = localStorage.getItem(profileKey(SETTINGS_STORAGE_KEY));
     const settings = normalizeSettings(raw ? JSON.parse(raw) : null);
     if (applyAppTheme) {
       const appTheme = _readAppTheme();
@@ -298,7 +298,7 @@ function _readFromStorage({ applyAppTheme = true } = {}) {
 }
 
 function _writeToStorage({ writeTheme = false } = {}) {
-  try { localStorage.setItem(profileKey(STORAGE_KEY), JSON.stringify(_current)); } catch {}
+  try { localStorage.setItem(profileKey(SETTINGS_STORAGE_KEY), JSON.stringify(_current)); } catch {}
   if (writeTheme || _readAppTheme() === null) {
     _writeAppTheme(_current.theme);
   }
@@ -422,7 +422,7 @@ export function updateSettings(partial, opts = {}) {
   const themeChanged = changed.includes('theme');
   // A manual restore must fail before changing the UI if storage is full.
   if (opts.requireStorage) {
-    const key = profileKey(STORAGE_KEY);
+    const key = profileKey(SETTINGS_STORAGE_KEY);
     const prevProfileRaw = localStorage.getItem(key);
     localStorage.setItem(key, JSON.stringify(next));
     try {

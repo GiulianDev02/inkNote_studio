@@ -45,6 +45,14 @@ Nel **menu dello strumento** regoli spessore, colore, opacità e stabilizzazione
 - **Calibrazione** permette di provare la sensibilità, la curva di pressione e l’adattamento automatico nel riquadro di prova. Premi **Salva** per applicare le modifiche ai nuovi tratti.
 - **Avanzate** raccoglie inclinazione, curve, spessore e rifiniture. Attiva **Modalità sviluppatore** per mostrare **Opzioni sviluppatore** con i controlli tecnici, la diagnostica e il confronto con i filtri precedenti.
 
+### Passare dal profilo ospite all’account
+
+Se trova dati senza account, InkNote mostra **Dati locali trovati**. Verifica l’account indicato, scegli le categorie e premi **Associa selezionati**. L’operazione sposta i dati su questo dispositivo. Il caricamento nel cloud rimane separato.
+
+- **Quaderni e raccolte** e **Impostazioni e calibrazione** sono preselezionati se disponibili. Il tema resta comune sul dispositivo.
+- **Campioni di grafia personale** richiede una scelta esplicita. Se un simbolo è già calibrato nell’account, la sostituzione dei suoi esempi richiede conferma. Gli altri simboli dell’account restano invariati.
+- Anche la sostituzione delle impostazioni locali dell’account richiede conferma. Per mantenere i dati nel profilo ospite deseleziona le relative voci oppure scegli **Lascia senza account**. Li ritroverai dopo il logout.
+
 ### Sincronizzare le impostazioni
 
 Con un account verificato apri **Sincronizzazione Cloud → Sincronizza impostazioni**. La sincronizzazione è manuale e separata da quella dei quaderni. Puoi scegliere una o entrambe le categorie.
@@ -75,18 +83,19 @@ flowchart TD
 - **Carica nel cloud** aggiorna le categorie selezionate. Il profilo di destinazione è sempre quello del dispositivo corrente. Se un altro dispositivo ha modificato la copia dopo l’apertura della finestra, aggiorna l’elenco e controlla la nuova versione prima di riprovare.
 - **Ripristina dal cloud** può usare un altro dispositivo come origine. Per esempio, puoi copiare le regolazioni del Surface su iPad senza collegare i due profili. InkNote mantiene i valori locali per le opzioni incompatibili. Controlla la pressione con la penna di destinazione. **Annulla ultimo ripristino** recupera una sola copia locale delle categorie sostituite.
 - In **I miei dispositivi** puoi rinominare o eliminare una copia cloud senza cambiare la configurazione locale. Dopo una reinstallazione scegli **Riassocia dopo reinstallazione** per riutilizzare un profilo dello stesso sistema operativo. La riassociazione cambia dove salverai in futuro. Per applicare i valori usa anche **Ripristina dal cloud**.
-- I campioni di grafia, la registrazione diagnostica, il pannello delle prestazioni e l’ispezione attiva del tratto sono esclusi. Le preferenze e i campioni preesistenti restano nel profilo ospite. Al primo accesso un nuovo account parte dalle impostazioni predefinite e può recuperare una propria copia cloud.
+- I campioni di grafia, la registrazione diagnostica, il pannello delle prestazioni e l’ispezione attiva del tratto sono esclusi.
+- Se ripristini un profilo salvato prima della scheda **CAD**, la trovi subito prima di **Pagina**. Le altre schede mantengono il loro ordine e la loro visibilità.
 
 ### Calibrazione personale dei simboli e riconoscimento
 
 Apri **Forme → Calibra scrittura…** (sotto **Lettere greche**) per adattare il riconoscimento alla tua grafia.
 
-- **29 simboli personalizzabili**: 17 lettere greche (`α β γ δ ε ζ θ λ μ π σ φ ψ ω Δ Σ Ω`) e 12 simboli matematici (`( ) [ ] { } ∑ ∫ = ≠ ≈ ⇒`). La freccia di conseguenza (`⇒`) fa parte dei simboli matematici multi-tratto.
+- **39 simboli personalizzabili**: 17 lettere greche (`α β γ δ ε ζ θ λ μ π σ φ ψ ω Δ Σ Ω`), 10 cifre e 12 simboli matematici (`( ) [ ] { } ∑ ∫ = ≠ ≈ ⇒`). La freccia di conseguenza (`⇒`) fa parte dei simboli matematici multi-tratto.
 - **Fino a 4 esempi per simbolo**: ciascun esempio può essere composto da **1 a 3 tratti** (colorati in sequenza per distinguere l’ordine).
 - **Aggiungi o Sostituisci (per singolo simbolo)**:
   - **Aggiungi**: mantiene il riconoscimento integrato e affianca i tuoi esempi.
   - **Sostituisci**: usa **solo** i tuoi esempi e disattiva il riconoscimento integrato di quel simbolo (utile per ridurre i falsi positivi tra forme simili).
-- **Resa sul foglio e font predefinito**: in cima al pannello puoi scegliere se convertire i 29 simboli riconosciuti in **Testo tipografico** compatto (predefinito, facilmente modificabile e ridimensionabile) oppure mantenerli come **Tratto vettoriale**, e selezionare il font predefinito (**Serif**, **Sans**, **Mono** o **Mano**) con anteprima immediata nella griglia.
+- **Resa sul foglio e font predefinito**: in cima al pannello puoi scegliere se convertire i 39 simboli riconosciuti in **Testo tipografico** compatto (predefinito, facilmente modificabile e ridimensionabile) oppure mantenerli come **Tratto vettoriale**, e selezionare il font predefinito (**Serif**, **Sans**, **Mono** o **Mano**) con anteprima immediata nella griglia.
 - **Gestisci salvati**: mostra le anteprime dei campioni salvati, permette di cambiare al volo tra **Aggiungi** e **Sostituisci**, eliminare singoli esempi o simboli e azzerare tutto con conferma in due passaggi (mantenendo la preferenza di resa e font).
 - **Privacy**. I campioni di calibrazione rimangono in locale, separati per account e ospite. Solo il formato e il font dei simboli possono viaggiare con le preferenze generali. I campioni non fanno parte dei backup dei quaderni.
 
