@@ -177,11 +177,12 @@ function _measureCtx() {
 const _getSelectionDirtyRect = getSelectionDirtyRect;
 
 function _cloneTextBoxData(tb, freshId = false) {
+  const isSymbol = !!tb.isSymbol;
   return {
     id: freshId ? generateTextBoxId() : tb.id,
     x: tb.x,
     y: tb.y,
-    width: Math.max(80, tb.width || 240),
+    width: Math.max(isSymbol ? 24 : 80, tb.width || 240),
     height: Math.max(24, tb.height || 32),
     angle: normalizeTextBoxAngle(tb.angle),
     text: typeof tb.text === 'string' ? tb.text : '',
@@ -190,14 +191,15 @@ function _cloneTextBoxData(tb, freshId = false) {
     bold: !!tb.bold,
     italic: !!tb.italic,
     align: tb.align === 'center' || tb.align === 'right' ? tb.align : 'left',
-    color: tb.color || '#000000'
+    color: tb.color || '#000000',
+    ...(isSymbol ? { isSymbol: true } : {})
   };
 }
 
 function _isTextBoxInPolygon(tb, polygon, ctx) {
   if (!tb) return false;
   const layout = layoutTextBox(ctx, tb);
-  const w = Math.max(80, tb.width || 240);
+  const w = Math.max(tb.isSymbol ? 24 : 80, tb.width || 240);
   const h = Math.max(24, tb.height || layout.height || 32);
   const box = { ...tb, width: w, height: h };
   const corners = getTextBoxCorners(box); // [nw, ne, sw, se]
@@ -224,7 +226,7 @@ function _isTextBoxInPolygon(tb, polygon, ctx) {
 function _isTextBoxInRect(tb, rect, ctx) {
   if (!tb) return false;
   const layout = layoutTextBox(ctx, tb);
-  const w = Math.max(80, tb.width || 240);
+  const w = Math.max(tb.isSymbol ? 24 : 80, tb.width || 240);
   const h = Math.max(24, tb.height || layout.height || 32);
   const box = { ...tb, width: w, height: h };
   const aabb = getTextBoxAABB(box);
@@ -429,10 +431,11 @@ function snapshotSelectedTextBoxes() {
   return state.selectedTextBoxes.map(tb => ({
     x: tb.x,
     y: tb.y,
-    width: Math.max(80, tb.width || 240),
+    width: Math.max(tb.isSymbol ? 24 : 80, tb.width || 240),
     height: Math.max(24, tb.height || 32),
     angle: normalizeTextBoxAngle(tb.angle),
-    fontSize: Math.max(10, Math.min(72, tb.fontSize || 18))
+    fontSize: Math.max(10, Math.min(72, tb.fontSize || 18)),
+    isSymbol: !!tb.isSymbol
   }));
 }
 
@@ -927,7 +930,7 @@ export function stepSelectionFontSize(delta) {
     tb.fontSize = nextSize;
     tb._layoutCache = null;
     const layout = layoutTextBox(mCtx, tb);
-    const w = Math.max(80, tb.width || 240);
+    const w = Math.max(tb.isSymbol ? 24 : 80, tb.width || 240);
     const h = Math.max(24, tb.height || layout.height || 32);
     tb.x = Math.max(8, Math.min(PAGE_WIDTH - w - 8, tb.x));
     tb.y = Math.max(8, Math.min(PAGE_HEIGHT - h - 8, tb.y));
@@ -1695,19 +1698,77 @@ export function flushLassoFrame(pageData = null) {
   }
 }
 
+const LASSO_DOUBLE_TAP_MS = 380;
+const LASSO_DOUBLE_TAP_DIST_PX = 28;
+let _lassoDoubleTapTextHandler = null;
+let _lastLassoTapBoxId = null;
+let _lastLassoTapTime = 0;
+let _lastLassoTapPt = null;
+
+export function setLassoDoubleTapTextHandler(handler) {
+  _lassoDoubleTapTextHandler = typeof handler === 'function' ? handler : null;
+}
+
+function _hitSelectedTextBox(point) {
+  const boxes = state.selectedTextBoxes;
+  if (!Array.isArray(boxes) || boxes.length === 0) return null;
+  for (let i = boxes.length - 1; i >= 0; i--) {
+    const tb = boxes[i];
+    if (!tb || !tb.id) continue;
+    const w = Math.max(tb.isSymbol ? 24 : 80, tb.width || 240);
+    const h = Math.max(24, tb.height || 32);
+    if (isPointInRotatedTextBox(point, { ...tb, width: w, height: h }, 6)) {
+      return tb;
+    }
+  }
+  return null;
+}
+
 export function beginLasso(pageData, point) {
+  const now = performance.now();
   const shapeGeo = getActiveEditableShapeGeometry();
   const visualBBox = getVisualBoundingBox(null, shapeGeo);
   if (visualBBox || shapeGeo) {
     const handle = hitTestHandle(point, visualBBox, shapeGeo);
     if (handle) {
+      _lastLassoTapBoxId = null;
+      _lastLassoTapTime = 0;
+      _lastLassoTapPt = null;
       startResizeSelection(handle, point);
       return 'resize';
+    }
+    const tappedText = _hitSelectedTextBox(point);
+    if (tappedText && _lassoDoubleTapTextHandler) {
+      const isDoubleTap =
+        _lastLassoTapBoxId === tappedText.id &&
+        (now - _lastLassoTapTime) < LASSO_DOUBLE_TAP_MS &&
+        _lastLassoTapPt &&
+        Math.hypot(point.x - _lastLassoTapPt.x, point.y - _lastLassoTapPt.y) < LASSO_DOUBLE_TAP_DIST_PX;
+      if (isDoubleTap) {
+        const targetId = tappedText.id;
+        _lastLassoTapBoxId = null;
+        _lastLassoTapTime = 0;
+        _lastLassoTapPt = null;
+        clearSelection();
+        _lassoDoubleTapTextHandler(targetId);
+        return 'edit-text';
+      }
+      _lastLassoTapBoxId = tappedText.id;
+      _lastLassoTapTime = now;
+      _lastLassoTapPt = { x: point.x, y: point.y };
+    } else {
+      _lastLassoTapBoxId = null;
+      _lastLassoTapTime = 0;
+      _lastLassoTapPt = null;
     }
     if (isPointInActiveSelectionBody(point, visualBBox, shapeGeo)) {
       beginSelectionDrag(point, pageData);
       return 'drag';
     }
+  } else {
+    _lastLassoTapBoxId = null;
+    _lastLassoTapTime = 0;
+    _lastLassoTapPt = null;
   }
   clearSelection();
   state.isDrawing = true;

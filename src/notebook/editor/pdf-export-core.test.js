@@ -116,4 +116,44 @@ describe('pdf-export-core (Worker & fallback safe)', () => {
     assert.equal(header, '%PDF-');
     assert.deepEqual(progressEvents, [{ done: 1, total: 1 }]);
   });
+
+  it('preserves compact isSymbol textBoxes on serialize and routes Greek/math Unicode to raster fallback', async () => {
+    const { computePdfTextBoxPlacements } = await import('./pdf-text-layout.js');
+    const symbolBoxes = [
+      { id: 'sym1', x: 100, y: 120, width: 32, height: 34, text: 'β', fontFamily: 'serif', fontSize: 22, align: 'center', lineHeight: 1.15, isSymbol: true },
+      { id: 'sym2', x: 160, y: 120, width: 36, height: 34, text: '∑', fontFamily: 'serif', fontSize: 22, align: 'center', lineHeight: 1.15, isSymbol: true },
+      { id: 'sym3', x: 220, y: 120, width: 44, height: 30, text: '⇒', fontFamily: 'serif', fontSize: 22, align: 'center', lineHeight: 1.15, isSymbol: true }
+    ];
+
+    const pages = serializePagesForPdfExport([
+      { index: 0, strokes: [], textBoxes: symbolBoxes }
+    ]);
+
+    assert.equal(pages[0].textBoxes.length, 3);
+    assert.equal(pages[0].textBoxes[0].isSymbol, true);
+    assert.equal(pages[0].textBoxes[0].width, 32);
+    assert.equal(pages[0].textBoxes[2].text, '⇒');
+
+    // Compact symbol width must NOT be inflated to 80px in PDF placement math
+    const placements = computePdfTextBoxPlacements(pages[0].textBoxes[0], {
+      lines: ['β'],
+      sx: 1,
+      sy: 1,
+      pdfHeight: 841.89,
+      measureLineWidth: () => 12
+    });
+    assert.equal(placements.length, 1);
+    assert.equal(placements[0].x, 100 + 32 * 0.5 - 6);
+
+    // Without DOM canvas in Node, non-WinAnsi symbols must explicitly enter the HD raster fallback path
+    await assert.rejects(
+      () => buildPdfDocumentCore({
+        pages,
+        notebookTitle: 'Simboli PDF',
+        paperConfig: { bgPattern: 'plain' },
+        options: { includeBackground: false, themeDark: false }
+      }),
+      /Superficie canvas non disponibile per rasterizzazione PDF/
+    );
+  });
 });

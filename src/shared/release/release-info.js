@@ -2,22 +2,50 @@
 // NON modificare manualmente: viene rigenerato ad ogni `npm run build`.
 
 export const RELEASE_INFO = Object.freeze({
-  "version": "0.8.89",
-  "builtAt": "2026-12-27T08:49:48.066Z",
+  "version": "0.8.92",
+  "builtAt": "2026-12-27T08:57:42.426Z",
   "date": "2026-12-27",
   "currentNotes": [
-    "La pagina aggiorna prima le aree visibili ancora vuote e dà precedenza alla zona in cui hai appena scritto o cancellato.",
-    "Le registrazioni di diagnostica mostrano quanto tempo richiede il disegno di ogni riquadro e quanto impiega l’app a sospendere il lavoro in corso quando riprendi a scrivere."
+    "La pagina aggiorna prima le aree visibili ancora vuote e dà precedenza alla zona in cui hai appena scritto o cancellato, anche quando il simbolo diventa testo.",
+    "La gomma e lo scarabocchio aggiornano insieme i tratti e le caselle di testo toccati nello stesso gesto.",
+    "La diagnostica mostra il tempo di disegno di ciascun riquadro e quanto impiega l’app a sospendere il lavoro quando riprendi a scrivere."
   ],
-  "notesSourceVersion": "0.8.89",
+  "notesSourceVersion": "0.8.92",
   "hasExactChangelog": true,
   "releases": [
     {
-      "version": "0.8.89",
+      "version": "0.8.92",
       "date": "2026-12-27",
       "items": [
-        "La pagina aggiorna prima le aree visibili ancora vuote e dà precedenza alla zona in cui hai appena scritto o cancellato.",
-        "Le registrazioni di diagnostica mostrano quanto tempo richiede il disegno di ogni riquadro e quanto impiega l’app a sospendere il lavoro in corso quando riprendi a scrivere."
+        "La pagina aggiorna prima le aree visibili ancora vuote e dà precedenza alla zona in cui hai appena scritto o cancellato, anche quando il simbolo diventa testo.",
+        "La gomma e lo scarabocchio aggiornano insieme i tratti e le caselle di testo toccati nello stesso gesto.",
+        "La diagnostica mostra il tempo di disegno di ciascun riquadro e quanto impiega l’app a sospendere il lavoro quando riprendi a scrivere."
+      ]
+    },
+    {
+      "version": "0.8.91",
+      "date": "2026-12-27",
+      "items": [
+        "Semplificata la finestra **Calibra scrittura…**: rimossa la modalità guidata e il relativo selettore, lasciando sempre la scelta diretta del simbolo dalla griglia con il conteggio dei simboli calibrati accanto al titolo."
+      ]
+    },
+    {
+      "version": "0.8.90",
+      "date": "2026-12-26",
+      "items": [
+        "La gomma e lo scarabocchio cancellano ora tutte le caselle di testo (anche quelle scritte a mano libera o i simboli riconosciuti), con evidenziazione rossa durante lo scarabocchio e recupero completo con Annulla.",
+        "Tutte le 29 lettere greche e simboli matematici riconosciuti possono ora diventare testo tipografico compatto (`Serif`, `Sans`, `Mono` o `Mano`) oppure restare tratti vettoriali: scegli modalità e font direttamente in **Calibra scrittura…** con anteprima immediata nella tabella.",
+        "Selezionando un testo o un simbolo con il lazo restano disponibili i comandi rapidi nella barra flottante e, con un doppio tocco, si apre subito l’editor completo con tutta la barra del testo."
+      ]
+    },
+    {
+      "version": "0.8.89",
+      "date": "2026-12-26",
+      "items": [
+        "Aggiunto il pannello **Calibra scrittura…** (sotto *Lettere greche*) per personalizzare in locale tutte le 17 lettere greche e i 12 simboli matematici, inclusa la freccia di conseguenza (`⇒`).",
+        "Per ogni simbolo puoi salvare fino a 3 esempi (anche a più tratti), scegliere se **aggiungerli** al riconoscimento esistente o **sostituirlo** (utile per evitare falsi positivi), vedere le anteprime e rimuovere singoli campioni.",
+        "Ottimizzato il riconoscimento al rilascio: i controlli rapidi restano immediati, i simboli multi-tratto controllano solo i tratti vicini e le verifiche più pesanti girano in background.",
+        "Aggiunta nel `README.md` una sezione dedicata alla calibrazione personale dei simboli e al riconoscimento a due passaggi."
       ]
     },
     {

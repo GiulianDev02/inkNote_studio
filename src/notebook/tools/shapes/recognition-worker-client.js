@@ -16,6 +16,7 @@ let _workerFailed = false;
 let _workerFailCount = 0;
 let _workerRetryAfterTs = 0;
 let _nextId = 1;
+let _pendingProfile = null;
 const _pending = new Map();
 
 function _isInRetryBackoff() {
@@ -62,6 +63,11 @@ function _getWorker() {
         _workerRetryAfterTs = Date.now() + WORKER_RETRY_BACKOFF_MS * _workerFailCount;
       }
     };
+    if (_pendingProfile) {
+      try {
+        instance.postMessage({ id: _nextId++, type: 'setUserSymbolProfile', payload: _pendingProfile });
+      } catch {}
+    }
     return instance;
   } catch (err) {
     console.warn('[recognition-worker] Worker non disponibile, fallback main thread:', err);
@@ -119,6 +125,14 @@ export function recognizeAndSmoothInWorker(payload, smoothPayload = null) {
       reject(err);
     }
   });
+}
+
+export function setUserSymbolProfileInWorker(profile) {
+  _pendingProfile = profile || null;
+  if (!_worker) return;
+  try {
+    _worker.postMessage({ id: _nextId++, type: 'setUserSymbolProfile', payload: _pendingProfile });
+  } catch {}
 }
 
 export function terminateRecognitionWorker() {

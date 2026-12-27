@@ -71,12 +71,27 @@ function _runSmoothPayload(payload) {
   });
 }
 
+let _cachedUserSymbolProfile = null;
+
+function _runRecognitionWithCachedProfile(payload) {
+  if (!payload || typeof payload !== 'object') return { matched: false };
+  const effective = payload.userProfile !== undefined
+    ? payload
+    : { ...payload, userProfile: _cachedUserSymbolProfile };
+  return runReleaseRecognitionCore(effective);
+}
+
 self.onmessage = (e) => {
   const { id, type, payload, smoothPayload } = e.data || {};
   _clearIdleTimer();
   try {
+    if (type === 'setUserSymbolProfile') {
+      _cachedUserSymbolProfile = payload || null;
+      self.postMessage({ id, ok: true, result: true });
+      return;
+    }
     if (type === 'recognizeRelease') {
-      const result = runReleaseRecognitionCore(payload);
+      const result = _runRecognitionWithCachedProfile(payload);
       self.postMessage({ id, ok: true, result });
       return;
     }
@@ -86,7 +101,7 @@ self.onmessage = (e) => {
       return;
     }
     if (type === 'recognizeAndSmooth') {
-      const recogResult = runReleaseRecognitionCore(payload);
+      const recogResult = _runRecognitionWithCachedProfile(payload);
       let smoothedPoints = null;
       const hasSmoothPoints = smoothPayload && (
         Array.isArray(smoothPayload.points) ||

@@ -94,7 +94,7 @@ import {
 } from '../render/delegated-ink.js';
 import {
   finalizePendingShape, applyAngleSnap,
-  detectReleaseShapeOrSymbol, collectReleaseRecognitionPayload,
+  collectReleaseRecognitionPayload,
   applyReleaseRecognitionResult, trySnapHighlighter,
   scaleShapePointsFromCenter
 } from './shapes/shapes.js';
@@ -1146,6 +1146,8 @@ export function endInkStroke(pageData, opts = null) {
     } else if (SHAPE_CAPABLE_TOOLS.includes(strokeTool)) {
       const prepared = collectReleaseRecognitionPayload(stroke, pageData);
       if (prepared) {
+        const flags = prepared.payload?.flags || {};
+        const needsHeavyStage = Boolean(flags.allowGreek || flags.hasCalibrated);
         const cands = prepared.payload?.candidates;
         const candCount = Array.isArray(cands) ? cands.length : 0;
         let candPts = 0;
@@ -1159,26 +1161,104 @@ export function endInkStroke(pageData, opts = null) {
           candidateCount: candCount,
           candidatePointCount: candPts
         });
+        const commitTextSymbolSync = (dirtyRect) => {
+          noteWorkerTileEdit(pageData, dirtyRect, pts[pts.length - 1]);
+          clearOverlay(pageData);
+          if (getPageSurfaceElement(pageData)) {
+            viewportCompositor.invalidateAndRender(pageData, dirtyRect || null, {
+              allowSyncTransient: true,
+              allowDuringDrawing: true,
+              scheduleWorkerRefetch: isTileWorkerAvailable()
+            });
+          } else if (isTileWorkerAvailable()) {
+            viewportCompositor.scheduleDeferredWorkerRefresh(pageData, 750);
+          }
+          scheduleSave({ pageId: pageData.pageId });
+          if (pageData.index === state.activePageIndex) {
+            pushHistory();
+          }
+          return 'ink';
+        };
         if (canRunFastSyncRecog) {
-          const syncRes = runReleaseRecognitionCore(prepared.payload);
-          if (syncRes && syncRes.matched) {
-            const applied = applyReleaseRecognitionResult(stroke, pageData, syncRes, {
+          const fastRes = runReleaseRecognitionCore({
+            ...prepared.payload,
+            stage: needsHeavyStage ? 'fast' : 'all'
+          });
+          if (fastRes && fastRes.matched) {
+            const applied = applyReleaseRecognitionResult(stroke, pageData, fastRes, {
               targetRefs: prepared.targetRefs,
               extraStrokes,
               renderUpdates: true
             });
+            if (applied.replacedWithTextBox) {
+              return commitTextSymbolSync(applied.dirtyRect);
+            }
+            if (applied.applied) {
+              snapped = true;
+              recognitionDirtyRect = applied.dirtyRect || null;
+              recognitionHadUpdates = Boolean(applied.hasMultiStrokeUpdates);
+            }
+          } else if (needsHeavyStage) {
+            const heavyPayload = {
+              ...prepared.payload,
+              stage: 'heavy',
+              flags: {
+                ...flags,
+                deferStraightToHeavy: Boolean(flags.allowLines && flags.hasMultiStrokeCalibrated && candCount > 0)
+              }
+            };
+            if (isRecognitionWorkerAvailable()) {
+              recogPlan = {
+                payload: heavyPayload,
+                targetRefs: prepared.targetRefs,
+                userProfile: prepared.userProfile || null
+              };
+              offloadRecognition = true;
+            } else {
+              const heavyRes = runReleaseRecognitionCore({
+                ...heavyPayload,
+                userProfile: prepared.userProfile || null
+              });
+              if (heavyRes && heavyRes.matched) {
+                const applied = applyReleaseRecognitionResult(stroke, pageData, heavyRes, {
+                  targetRefs: prepared.targetRefs,
+                  extraStrokes,
+                  renderUpdates: true
+                });
+                if (applied.replacedWithTextBox) {
+                  return commitTextSymbolSync(applied.dirtyRect);
+                }
+                if (applied.applied) {
+                  snapped = true;
+                  recognitionDirtyRect = applied.dirtyRect || null;
+                  recognitionHadUpdates = Boolean(applied.hasMultiStrokeUpdates);
+                }
+              }
+            }
+          }
+        } else if (isRecognitionWorkerAvailable()) {
+          recogPlan = prepared;
+          offloadRecognition = true;
+        } else {
+          const fallbackRes = runReleaseRecognitionCore({
+            ...prepared.payload,
+            userProfile: prepared.userProfile || null
+          });
+          if (fallbackRes && fallbackRes.matched) {
+            const applied = applyReleaseRecognitionResult(stroke, pageData, fallbackRes, {
+              targetRefs: prepared.targetRefs,
+              extraStrokes,
+              renderUpdates: true
+            });
+            if (applied.replacedWithTextBox) {
+              return commitTextSymbolSync(applied.dirtyRect);
+            }
             if (applied.applied) {
               snapped = true;
               recognitionDirtyRect = applied.dirtyRect || null;
               recognitionHadUpdates = Boolean(applied.hasMultiStrokeUpdates);
             }
           }
-        } else if (isRecognitionWorkerAvailable()) {
-          recogPlan = prepared;
-          offloadRecognition = true;
-        } else if (detectReleaseShapeOrSymbol(stroke, pageData, extraStrokes)) {
-          snapped = true;
-          recognitionHadUpdates = true;
         }
       }
     }
@@ -1514,7 +1594,9 @@ export function endInkStroke(pageData, opts = null) {
         return;
       }
       const recogResult = combined && 'recogResult' in combined ? combined.recogResult : combined;
-      const res = recogResult === null ? runReleaseRecognitionCore(recogPlan.payload) : recogResult;
+      const res = recogResult === null
+        ? runReleaseRecognitionCore({ ...recogPlan.payload, userProfile: recogPlan.userProfile || null })
+        : recogResult;
       if (res && res.matched) {
         const applied = applyReleaseRecognitionResult(stroke, pageData, res, {
           targetRefs: recogPlan.targetRefs,
@@ -1522,6 +1604,22 @@ export function endInkStroke(pageData, opts = null) {
           invalidateSelfTiles: false
         });
         setNonEnumerable(stroke, '_postSmoothPending', false);
+        if (applied.replacedWithTextBox) {
+          viewportCompositor.removePendingOverlayStroke(pageData, stroke);
+          if (applied.dirtyRect) invalidatePageTiles(pageData, applied.dirtyRect);
+          if (getPageSurfaceElement(pageData)) {
+            viewportCompositor.invalidateAndRender(pageData, applied.dirtyRect || null, {
+              allowSyncTransient: true,
+              allowDuringDrawing: true,
+              scheduleWorkerRefetch: isTileWorkerAvailable()
+            });
+          } else if (isTileWorkerAvailable()) {
+            viewportCompositor.scheduleDeferredWorkerRefresh(pageData, 750);
+          }
+          scheduleSave({ pageId: pageData.pageId });
+          coalescePostBakeHistory(pageData.pageId);
+          return;
+        }
         if (applied.applied) {
           if (!applied.hasMultiStrokeUpdates) {
             _commitFinishedStrokeToCache(pageData, stroke, {

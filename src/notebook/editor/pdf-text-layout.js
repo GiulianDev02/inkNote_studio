@@ -19,7 +19,7 @@ export function computePdfTextBoxPlacements(tb, {
   pdfHeight = 841.89,
   measureLineWidth
 } = {}) {
-  const width = Math.max(80, tb?.width || 240);
+  const width = Math.max(tb?.isSymbol ? 24 : 80, tb?.width || 240);
   const fontSize = Math.max(10, Math.min(72, tb?.fontSize || 18));
   const pdfFontSize = fontSize * sy;
   const lineHeight = fontSize * normalizeTextLineHeight(tb?.lineHeight);

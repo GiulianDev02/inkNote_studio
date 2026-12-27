@@ -1497,7 +1497,7 @@ class ViewportCompositor {
           if (!tb) continue;
           if (selectedTextSet && selectedTextSet.has(tb)) continue;
           if (tb.id === state.editingTextBoxId || tb.id === state._draggingTextBoxId) continue;
-          const w = Math.max(80, tb.width || 240);
+          const w = Math.max(tb.isSymbol ? 24 : 80, tb.width || 240);
           const hEst = Math.max(48, tb.height || (tb._layoutCache && tb._layoutCache.height) || 400);
           const aabb = getTextBoxAABB({ ...tb, width: w, height: hEst });
           const tbBox = aabb
@@ -1859,7 +1859,7 @@ class ViewportCompositor {
         if (!tb) continue;
         if (selectedTextSet && selectedTextSet.has(tb)) continue;
         if (tb.id === state.editingTextBoxId || tb.id === state._draggingTextBoxId) continue;
-        const w = Math.max(80, tb.width || 240);
+        const w = Math.max(tb.isSymbol ? 24 : 80, tb.width || 240);
         const hEst = Math.max(48, tb.height || (tb._layoutCache && tb._layoutCache.height) || 400);
         const aabb = getTextBoxAABB({ ...tb, width: w, height: hEst });
         const tbBox = aabb

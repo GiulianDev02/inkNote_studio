@@ -19,6 +19,7 @@ import { PAGE_WIDTH } from '../render/canvas-helpers.js';
 import { querySpatialIndicesForRect } from '../ink-engine/spatial-index.js';
 import { getRawStrokeBBox, mergeDirtyBBox } from '../render/stroke-geometry.js';
 import { applyEraseEdit, erasePadding, includeErasedStroke } from './erase-edit.js';
+import { doesEraserBatchHitTextBox, includeErasedTextBox } from './text-erase-hit.js';
 import { pointStride } from '../../shared/persistence/point-format.js';
 import { getEraserRadius } from '../toolbar/toolbar-settings.js';
 import {
@@ -586,9 +587,26 @@ function performEraserBatch(pageData, points, diagExtra = null) {
     }
   }
 
-  if (replacements.size) _eraserGestureModified = true;
+  const removedTextBoxIds = new Set();
+  if (Array.isArray(pageData.textBoxes) && pageData.textBoxes.length > 0) {
+    for (let i = 0; i < pageData.textBoxes.length; i++) {
+      const tb = pageData.textBoxes[i];
+      if (!tb || !tb.id) continue;
+      if (doesEraserBatchHitTextBox(tb, points, radius)) {
+        removedTextBoxIds.add(tb.id);
+        dirtyRect = includeErasedTextBox(dirtyRect, tb, 12);
+        if (state.selectedTextBoxId === tb.id) state.selectedTextBoxId = null;
+        if (state.editingTextBoxId === tb.id) state.editingTextBoxId = null;
+      }
+    }
+  }
+
+  const totalHits = replacements.size + removedTextBoxIds.size;
+  if (totalHits > 0) _eraserGestureModified = true;
   const stats = applyEraseEdit(pageData, replacements, dirtyRect, diag, {
-    invalidateOverview: false, tip: points[points.length - 1]
+    invalidateOverview: false,
+    removedTextBoxIds,
+    tip: points[points.length - 1]
   });
-  diag?.eraseBatch(start, stats?.started ?? null, candidateIndices.length, replacements.size, points.length, stats, diagExtra);
+  diag?.eraseBatch(start, stats?.started ?? null, candidateIndices.length, totalHits, points.length, stats, diagExtra);
 }

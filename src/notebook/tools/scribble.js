@@ -3,6 +3,8 @@
 // ============================================================
 
 import { findStrokesIntersectingScribble } from './scribble-hit-test.js';
+import { findTextBoxesIntersectingScribble, includeErasedTextBox } from './text-erase-hit.js';
+import { getTextBoxDimensions, normalizeTextBoxAngle } from '../render/stroke-geometry.js';
 import { state, viewport } from '../../shared/core/state.js';
 import { viewportCompositor } from '../editor/viewport-compositor.js';
 import {
@@ -85,10 +87,31 @@ export function drawScribbleStroke(ctx, stroke, dpr = 1, { preserveTransform = f
   ctx.restore();
 }
 
+function _drawScribbleTextTargetHighlight(ctx, tb) {
+  if (!ctx || !tb) return;
+  const { w, h } = getTextBoxDimensions(tb);
+  const angle = normalizeTextBoxAngle(tb.angle);
+  ctx.save();
+  if (angle !== 0) {
+    const cx = tb.x + w * 0.5;
+    const cy = tb.y + h * 0.5;
+    ctx.translate(cx, cy);
+    ctx.rotate(angle);
+    ctx.translate(-cx, -cy);
+  }
+  ctx.fillStyle = 'rgba(220, 38, 38, 0.16)';
+  ctx.strokeStyle = SCRIBBLE_TARGET_COLOR;
+  ctx.lineWidth = 2;
+  ctx.fillRect(tb.x - 2, tb.y - 2, w + 4, h + 4);
+  ctx.strokeRect(tb.x - 2, tb.y - 2, w + 4, h + 4);
+  ctx.restore();
+}
+
 export function resetScribbleState() {
   _previewCount = 0;
   state.scribbleMode = false;
   state.scribbleTargets = [];
+  state.scribbleTextTargets = [];
   _lastScribbleTargetCheckTime = 0;
   _lastScribbleCheckTime = 0;
 }
@@ -150,6 +173,7 @@ export function checkForScribble(pageData) {
     if (!isScribbleShape(pts, durationMs, recogOpts)) return;
     state.scribbleMode = true;
     state.scribbleTargets = [];
+    state.scribbleTextTargets = [];
     _previewCount = 0;
   } else if (start - _lastScribbleTargetCheckTime < SCRIBBLE_TARGET_INTERVAL_MS) return;
   _lastScribbleTargetCheckTime = start;
@@ -157,6 +181,7 @@ export function checkForScribble(pageData) {
   // Include the segment that connects the previous sample to this batch.
   const from = _previewCount > 0 ? _previewCount - 1 : 0;
   const hits = findStrokesIntersectingScribble(pts, pageData, physScale, from);
+  const textHits = findTextBoxesIntersectingScribble(pts, pageData, physScale, from);
   _previewCount = pts.length;
   const added = [];
   for (const index of hits) {
@@ -166,10 +191,19 @@ export function checkForScribble(pageData) {
       added.push(target);
     }
   }
+  const addedTexts = [];
+  if (!Array.isArray(state.scribbleTextTargets)) state.scribbleTextTargets = [];
+  for (const index of textHits) {
+    const tb = pageData.textBoxes[index];
+    if (tb && !state.scribbleTextTargets.includes(tb)) {
+      state.scribbleTextTargets.push(tb);
+      addedTexts.push(tb);
+    }
+  }
   const drawStart = diag ? performance.now() : 0;
   // The base page stays untouched. Subsequent segments are already painted
-  // by tool-shared, so only newly intersected strokes need highlighting.
-  if (first || added.length) {
+  // by tool-shared, so only newly intersected strokes/text boxes need highlighting.
+  if (first || added.length || addedTexts.length) {
     if (first) clearOverlay(pageData);
     const tx = beginViewportLivePageTransform(pageData);
     if (tx?.ctx) {
@@ -179,6 +213,9 @@ export function checkForScribble(pageData) {
           const opts = buildStrokeRenderOptsFromContext(buildTileRenderContext());
           for (const target of added) renderFullStroke(tx.ctx, target, false, SCRIBBLE_TARGET_COLOR, opts);
         }
+        if (addedTexts.length) {
+          for (const tb of addedTexts) _drawScribbleTextTargetHighlight(tx.ctx, tb);
+        }
         if (first) drawScribbleStroke(tx.ctx, state.currentStroke, tx.effectiveDpr || 1, { preserveTransform: true });
       } finally {
         endViewportLivePageTransform(tx);
@@ -186,7 +223,7 @@ export function checkForScribble(pageData) {
     }
   }
   diag?.scribblePreview(start, hitStart, drawStart, state.currentStroke._diagStrokeId,
-    first, pts.length, added.length, state.scribbleTargets.length);
+    first, pts.length, added.length + addedTexts.length, state.scribbleTargets.length + state.scribbleTextTargets.length);
 }
 
 export function finalizeScribble(pageData) {
@@ -206,23 +243,36 @@ export function finalizeScribble(pageData) {
   // Recheck the whole gesture against the current page on release. Preview
   // indices must never be trusted after asynchronous recognition or an edit.
   const indices = findStrokesIntersectingScribble(points, pageData, physScale);
+  const textIndices = findTextBoxesIntersectingScribble(points, pageData, physScale);
   const hitsDone = diag ? performance.now() : 0;
   const replacements = new Map();
+  const removedTextBoxIds = new Set();
   let rect = null;
   for (const index of indices) {
     replacements.set(index, []);
     rect = includeErasedStroke(rect, pageData.strokes[index]);
   }
+  for (const index of textIndices) {
+    const tb = pageData.textBoxes?.[index];
+    if (!tb || !tb.id) continue;
+    removedTextBoxIds.add(tb.id);
+    rect = includeErasedTextBox(rect, tb, 12);
+    if (state.selectedTextBoxId === tb.id) state.selectedTextBoxId = null;
+    if (state.editingTextBoxId === tb.id) state.editingTextBoxId = null;
+  }
   resetScribbleState();
   clearOverlay(pageData);
   let stats = null;
   let historyMs = 0;
-  if (replacements.size) {
+  const totalRemoved = replacements.size + removedTextBoxIds.size;
+  if (totalRemoved > 0) {
     // Separate preceding ink and the next stroke, even inside the debounce.
     const beforeHistory = diag ? performance.now() : 0;
     flushHistory();
     if (diag) historyMs = performance.now() - beforeHistory;
-    stats = applyEraseEdit(pageData, replacements, rect, diag, { tip: points[points.length - 1] });
+    stats = applyEraseEdit(pageData, replacements, rect, diag, {
+      removedTextBoxIds, tip: points[points.length - 1]
+    });
     pushHistory({ delayMs: 260, isolate: true });
     scheduleSave({ pageId: pageData.pageId });
     if (pageData.strokes.length) {
@@ -238,7 +288,7 @@ export function finalizeScribble(pageData) {
     }
   }
   if (diag) {
-    diag.scribbleEnd(start, hitsDone, strokeId, points.length, replacements.size, stats, historyMs);
+    diag.scribbleEnd(start, hitsDone, strokeId, points.length, totalRemoved, stats, historyMs);
     if (strokeId) recordDiagStrokeEnd({ strokeId, pointCount: 0, outcome: 'scribble' });
   }
   return true;

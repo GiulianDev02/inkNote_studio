@@ -1,4 +1,4 @@
-# Algoritmo e Pipeline di Scrittura — InkNote Studio (`v0.8.89`)
+# Algoritmo e Pipeline di Scrittura — InkNote Studio (`v0.8.92`)
 
 > **Guida tecnica leggibile** alla pipeline di scrittura, cancellazione, rendering e memoria di InkNote Studio.
 > La panoramica in alto usa schemi **Mermaid**; clicca sulle sezioni richiudibili per approfondire file, parametri e dettagli interni.
@@ -191,7 +191,11 @@ La registrazione (`input-diagnostics.js`, `diagnostic-timeline.js`) è opzionale
 ## Modifiche recenti alla pipeline
 
 <details open>
-<summary><strong>v0.8.89 — Ordine dei lotti e misure della pausa del Render Worker</strong></summary>
+<summary><strong>v0.8.92 — Riconoscimento e priorità del Render Worker</strong></summary>
+
+La calibrazione dei simboli mantiene la scelta diretta dalla griglia della v0.8.91. Il riconoscimento rapido che converte un simbolo in testo comunica la zona modificata e la punta prima del ritorno anticipato. Per il riconoscimento asincrono vale la posizione registrata al rilascio, così una risposta tardiva non sposta la priorità di un gesto più recente.
+
+Gomma e scarabocchio inviano insieme gli ID delle caselle di testo da rimuovere e la posizione finale della punta. La zona da aggiornare comprende sia i tratti sia le caselle rimosse, anche quando la cancellazione interessa solo testo.
 
 **A · Priorità dinamica**
 
@@ -204,6 +208,27 @@ La registrazione (`input-diagnostics.js`, `diagnostic-timeline.js`) è opzionale
 - In `workerJob.tileDetails` ogni riquadro riporta coordinate, DPR, istante relativo di avvio, conteggi dei tratti e dei timbri di Matita, tempi di disegno, esportazione e durata totale in ms. `pencilRenderMs` è già compreso in `renderMs`. Un tratto che attraversa più riquadri viene contato in ciascuno.
 - `workerPause.requestIds` collega le richieste in corso ai rispettivi `workerJob.requestId` quando presenti. Le misure partono dall’ingresso nel gestore del contatto. `queuePauseMs` indica quando il thread principale smette di inviare lavori. `workerQuietMs` indica quando il worker finisce il lavoro grafico in corso o raggiunge un punto sicuro. `pauseAppliedMs` misura la sospensione cooperativa confermata. `ackMs` include anche il ritorno del messaggio al thread principale.
 - `idle` indica che non risultavano richieste in corso, `drained` che il lavoro si è concluso senza sospensione confermata, `paused` che il worker ha raggiunto la pausa. `pending` e `unconfirmed` non forniscono una misura conclusiva. Questi tempi software non misurano il completamento GPU né la latenza fisica penna-schermo.
+
+</details>
+
+<details>
+<summary><strong>v0.8.90 — Simboli tipografici compatti, cancellazione testo ed editing rapido da lazo</strong></summary>
+
+- **Sostituzione in caselle di testo compatte (`symbol-text-box.js`, `shapes.js`, `ink.js`)**: i 29 simboli riconosciuti (17 lettere greche e 12 simboli matematici inclusa `⇒`) trasportano `symbolText`/`symbolCategory` dal core di riconoscimento (`release-recognition-core.js`). Quando `renderPrefs.outputMode === 'text'` (default `'text'`, font `'serif'`), `applyReleaseRecognitionResult` rimuove il tratto corrente ed eventuali tratti partner multi-tratto e inserisce una `textBox` con `isSymbol: true` (`minWidth = 24px`, `lineHeight = 1.15`, `align = 'center'`), dimensionata in base all’orientamento del simbolo (verticale vs piatto come `=`, `≈`, `⇒`). Sia il percorso sincrono (`commitTextSymbolSync`) sia il ritorno asincrono del worker gestiscono la sostituzione senza push duplicati del tratto grezzo.
+- **Preferenze locali `renderPrefs` (`user-symbol-profile.js`, `symbol-calibration-modal.js`)**: `outputMode` (`'text' | 'vector'`) e `fontFamily` (`'serif' | 'sans' | 'mono' | 'hand'`) vengono salvati in `localStorage` dentro `inknote_user_symbol_profile_v1` e preservati durante il reset dei campioni. `hasActiveCalibratedSymbols` continua a verificare solo `symbols`, quindi cambiare font o modalità senza esempi salvati non attiva il worker pesante.
+- **Cancellazione estesa a tutte le caselle di testo (`text-erase-hit.js`, `erase-edit.js`, `eraser.js`, `scribble.js`)**: il test puro `doesEraserBatchHitTextBox` (Liang-Barsky con supporto a rotazione e box compatti `isSymbol`) e `findTextBoxesIntersectingScribble` rilevano l’intersezione sia per la gomma (entrambe le modalità eliminano l’intera casella) sia per lo scarabocchio (anteprima rossa su overlay e rimozione atomica in un solo passo Undo tramite `removedTextBoxIds`).
+- **Compatibilità PDF, backup e lazo (`pdf-page.js`, `pdf-text-layout.js`, `serialization-cloud-core.js`, `lazo.js`, `text.js`)**: `isSymbol: true` e `minWidth = 24px` sono preservati in rendering, serializzazione backup/cloud e layout PDF; i glifi Unicode non-WinAnsi usano il fallback raster HD già presente. In `lazo.js`, il doppio tocco (`380 ms`, `28 px`) su una casella selezionata passa allo strumento `text` aprendo la toolbar completa, mantenendo invariati i comandi rapidi in `#selectionMenu`. Modificando il testo oltre 2 caratteri, `isSymbol` viene rimosso e la larghezza minima torna a `80 px`.
+
+</details>
+
+<details>
+<summary><strong>v0.8.89 — Calibrazione locale dei simboli e cascata di riconoscimento ottimizzata</strong></summary>
+
+- **Cascata a due stadi e bivio di linearità (`release-recognition-core.js`, `ink.js`)**: `stage: 'fast'` resta sincrono sul thread principale quando la pagina è leggera (frecce, simboli matematici multi-tratto e a 1 tratto, lettere greche multi-tratto vicine e linea dritta), saltando i riconoscitori di curve quando `isStraightLineLikeFast` rileva un segmento dritto e saltando i controlli multi-tratto se non esistono tratti vicini entro `~72 px`.
+- **Simbolo `⇒` in matematica multi-tratto**: `implication_arrow` viene ora governato da `allowMath` (insieme a `=`, `≠`, `≈`), portando i simboli matematici a 12.
+- **Profilo calligrafico locale (`user-symbol-profile.js`, `symbol-calibration-modal.js`, `recognition.worker.js`)**: fino a 3 campioni multi-tratto (max 3 tratti ciascuno, 32 punti XY normalizzati per tratto) per ciascuna delle 17 lettere greche e dei 12 simboli matematici, salvati esclusivamente in `localStorage` (`inknote_user_symbol_profile_v1`). Il profilo viene sincronizzato una sola volta nella cache del worker tramite `setUserSymbolProfile`.
+- **Modalità `add` / `replace` per singolo simbolo**: in modalità `replace` il riconoscitore integrato salta quel singolo ID tramite `skipSymbolIds`, evitando doppi controlli e falsi positivi (es. su `(` `)` o `{` `}`).
+- **Fase pesante nel worker (`stage: 'heavy'`)**: solo se la fase rapida non ha fatto match e servono lettere greche a 1 tratto, `Σ`, profilo personale o post-smoothing, parte un’unica chiamata `recognizeAndSmoothInWorker` (riconoscimento prima dello smoothing).
 
 </details>
 

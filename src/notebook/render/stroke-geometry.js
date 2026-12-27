@@ -213,8 +213,16 @@ export function normalizeTextBoxAngle(angle) {
   return Math.abs(a) < 1e-6 ? 0 : a;
 }
 
+export function getTextBoxMinWidth(tb) {
+  return tb?.isSymbol ? 24 : 80;
+}
+
+export function getTextBoxWidth(tb) {
+  return Math.max(getTextBoxMinWidth(tb), tb?.width || 240);
+}
+
 export function getTextBoxDimensions(tb) {
-  const w = Math.max(80, tb?.width || 240);
+  const w = getTextBoxWidth(tb);
   const h = Math.max(24, tb?.height || 32);
   return { w, h };
 }

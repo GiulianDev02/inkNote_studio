@@ -278,8 +278,10 @@ function _normalizeCloudTextBoxes(list) {
     const fontSize = typeof raw.fontSize === 'number'
       ? Math.max(10, Math.min(72, Math.round(raw.fontSize)))
       : 18;
+    const isSymbol = !!raw.isSymbol;
+    const minW = isSymbol ? 24 : 80;
     const width = typeof raw.width === 'number'
-      ? Math.max(80, Math.min(778, raw.width))
+      ? Math.max(minW, Math.min(778, raw.width))
       : 260;
     const height = typeof raw.height === 'number'
       ? Math.max(24, raw.height)
@@ -296,7 +298,8 @@ function _normalizeCloudTextBoxes(list) {
       bold: !!raw.bold,
       italic: !!raw.italic,
       align: VALID_TEXT_ALIGNS.has(raw.align) ? raw.align : 'left',
-      color: typeof raw.color === 'string' && raw.color ? raw.color : '#000000'
+      color: typeof raw.color === 'string' && raw.color ? raw.color : '#000000',
+      ...(isSymbol ? { isSymbol: true } : {})
     });
   }
   return out;

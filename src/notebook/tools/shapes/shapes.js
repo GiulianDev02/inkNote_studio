@@ -46,6 +46,7 @@ import { invalidateSpatialIndex } from '../../ink-engine/spatial-index.js';
 import {
   getRawStrokeBBox,
   getStrokeBBox,
+  getTextBoxAABB,
   invalidateStrokeBBox,
   invalidateStrokePacked,
   mergeDirtyBBox,
@@ -72,7 +73,40 @@ import {
   buildReleaseCandidateSnapshots,
   runReleaseRecognitionCore
 } from './release-recognition-core.js';
+import {
+  loadUserSymbolProfile,
+  getDisabledBuiltInSymbolIds,
+  getUserSymbolRenderPrefs,
+  hasActiveCalibratedSymbols,
+  hasActiveMultiStrokeCalibrated
+} from './user-symbol-profile.js';
+import {
+  getRecognizedSymbolInfo,
+  computeCombinedSymbolBBox,
+  buildSymbolTextBox
+} from './symbol-text-box.js';
+import { setUserSymbolProfileInWorker } from './recognition-worker-client.js';
 import { cloneInkParams } from '../ink/pen-style.js';
+
+let _activeUserProfile = null;
+
+export function getActiveUserSymbolProfile() {
+  if (_activeUserProfile === null) {
+    _activeUserProfile = loadUserSymbolProfile();
+    setUserSymbolProfileInWorker(_activeUserProfile);
+  }
+  return _activeUserProfile;
+}
+
+export function setActiveUserSymbolProfile(profile) {
+  _activeUserProfile = profile || null;
+  setUserSymbolProfileInWorker(_activeUserProfile);
+  return _activeUserProfile;
+}
+
+export function getActiveSymbolRenderPrefs() {
+  return getUserSymbolRenderPrefs(getActiveUserSymbolProfile());
+}
 
 function _invalidateStrokeCaches(stroke, pageData = null) {
   if (!stroke) return;
@@ -470,11 +504,35 @@ function _createHeadStrokeFromParent(stroke, points) {
 export function collectReleaseRecognitionPayload(stroke, pageData) {
   if (!stroke || !Array.isArray(stroke.points) || stroke.points.length < 3) return null;
   const flags = _getReleaseRecognitionFlags();
-  if (!flags.allowLines && !flags.allowArrow && !flags.allowMath && !flags.allowGreek) {
+  const userProfile = getActiveUserSymbolProfile();
+  const hasCalibrated = hasActiveCalibratedSymbols(userProfile, {
+    allowMath: flags.allowMath,
+    allowGreek: flags.allowGreek
+  });
+  const hasMultiStrokeCalibrated = hasCalibrated && hasActiveMultiStrokeCalibrated(userProfile, {
+    allowMath: flags.allowMath,
+    allowGreek: flags.allowGreek
+  });
+  const skipSymbolIds = hasCalibrated
+    ? Array.from(getDisabledBuiltInSymbolIds(userProfile, {
+        allowMath: flags.allowMath,
+        allowGreek: flags.allowGreek
+      }))
+    : [];
+
+  if (!flags.allowLines && !flags.allowArrow && !flags.allowMath && !flags.allowGreek && !hasCalibrated) {
     return null;
   }
+
+  const enrichedFlags = {
+    ...flags,
+    hasCalibrated,
+    hasMultiStrokeCalibrated,
+    skipSymbolIds
+  };
+
   const recogOpts = _getRecognitionOpts(stroke);
-  const needCandidates = flags.allowArrow || flags.allowMath || flags.allowGreek;
+  const needCandidates = flags.allowArrow || flags.allowMath || flags.allowGreek || hasMultiStrokeCalibrated;
   const { candidates, targetRefs } = needCandidates && pageData && Array.isArray(pageData.strokes)
     ? buildReleaseCandidateSnapshots(stroke.points, pageData.strokes, recogOpts)
     : { candidates: [], targetRefs: new Map() };
@@ -483,10 +541,11 @@ export function collectReleaseRecognitionPayload(stroke, pageData) {
     payload: {
       rawPoints: _cloneRawPointsForRecognition(stroke.points),
       recogOpts,
-      flags,
+      flags: enrichedFlags,
       candidates
     },
-    targetRefs
+    targetRefs,
+    userProfile: hasCalibrated ? userProfile : null
   };
 }
 
@@ -501,13 +560,98 @@ export function applyReleaseRecognitionResult(stroke, pageData, res, {
   invalidateSelfTiles = true
 } = {}) {
   if (!res || !res.matched || !stroke || !Array.isArray(res.strokePoints)) {
-    return { applied: false, dirtyRect: null, hasMultiStrokeUpdates: false };
+    return { applied: false, dirtyRect: null, hasMultiStrokeUpdates: false, replacedWithTextBox: false };
   }
 
   let dirtyRect = null;
   let updatesDirty = null;
   const hasUpdates = Boolean(pageData && Array.isArray(pageData.strokes) && Array.isArray(res.updates) && res.updates.length > 0);
+  const hasRemovals = Boolean(pageData && Array.isArray(pageData.strokes) && Array.isArray(res.removeTargets) && res.removeTargets.length > 0);
   const hasExtraHeads = Boolean(Array.isArray(res.extraHeads) && res.extraHeads.length > 0);
+
+  // Modalità «Testo tipografico»: sostituisce il simbolo (e gli eventuali tratti
+  // multi-tratto collegati) con una casella di testo compatta centrata.
+  const symbolInfo = res.symbolText
+    ? { symbol: res.symbolText, category: res.symbolCategory || 'greek' }
+    : getRecognizedSymbolInfo(res.kind);
+  const renderPrefs = getActiveSymbolRenderPrefs();
+  if (symbolInfo && renderPrefs.outputMode === 'text' && pageData) {
+    const partnerStrokes = [];
+    const seen = new Set();
+    if (hasUpdates && Array.isArray(pageData.strokes)) {
+      for (let i = 0; i < res.updates.length; i++) {
+        const upd = res.updates[i];
+        if (!upd) continue;
+        const targetStroke = targetRefs?.get(upd.origIndex) || pageData.strokes[upd.origIndex];
+        if (!targetStroke || targetStroke === stroke || seen.has(targetStroke)) continue;
+        if (!pageData.strokes.includes(targetStroke)) continue;
+        if (upd.origLen != null && targetStroke.points?.length !== upd.origLen) continue;
+        seen.add(targetStroke);
+        partnerStrokes.push(targetStroke);
+      }
+    }
+    if (hasRemovals && Array.isArray(pageData.strokes)) {
+      for (let i = 0; i < res.removeTargets.length; i++) {
+        const rem = res.removeTargets[i];
+        if (!rem) continue;
+        const targetStroke = targetRefs?.get(rem.origIndex) || pageData.strokes[rem.origIndex];
+        if (!targetStroke || targetStroke === stroke || seen.has(targetStroke)) continue;
+        if (!pageData.strokes.includes(targetStroke)) continue;
+        if (rem.origLen != null && targetStroke.points?.length !== rem.origLen) continue;
+        seen.add(targetStroke);
+        partnerStrokes.push(targetStroke);
+      }
+    }
+
+    const combinedBBox = computeCombinedSymbolBBox(stroke, partnerStrokes, res.symbolBBox || null);
+    const textBox = buildSymbolTextBox({
+      symbol: symbolInfo.symbol,
+      bbox: combinedBBox,
+      color: stroke.color || '#000000',
+      fontFamily: renderPrefs.fontFamily
+    });
+    if (textBox) {
+      for (const targetStroke of partnerStrokes) {
+        const dBefore = _mergeStrokeIntoDirty(null, targetStroke);
+        dirtyRect = dBefore ? mergeDirtyBBox(dirtyRect, dBefore.minX, dBefore.maxX, dBefore.minY, dBefore.maxY) : dirtyRect;
+        invalidateTilesForStroke(pageData, targetStroke);
+        const idx = pageData.strokes.indexOf(targetStroke);
+        if (idx !== -1) pageData.strokes.splice(idx, 1);
+      }
+      if (Array.isArray(pageData.strokes)) {
+        const selfIdx = pageData.strokes.indexOf(stroke);
+        if (selfIdx !== -1) {
+          const dSelf = _mergeStrokeIntoDirty(null, stroke);
+          dirtyRect = dSelf ? mergeDirtyBBox(dirtyRect, dSelf.minX, dSelf.maxX, dSelf.minY, dSelf.maxY) : dirtyRect;
+          invalidateTilesForStroke(pageData, stroke);
+          pageData.strokes.splice(selfIdx, 1);
+        } else {
+          const dSelf = _mergeStrokeIntoDirty(null, stroke);
+          dirtyRect = dSelf ? mergeDirtyBBox(dirtyRect, dSelf.minX, dSelf.maxX, dSelf.minY, dSelf.maxY) : dirtyRect;
+        }
+        syncPageTileMetaStrokesLength(pageData);
+      }
+      if (!Array.isArray(pageData.textBoxes)) pageData.textBoxes = [];
+      pageData.textBoxes.push(textBox);
+
+      const tbBox = getTextBoxAABB(textBox);
+      if (tbBox) {
+        dirtyRect = mergeDirtyBBox(dirtyRect, tbBox.minX - 12, tbBox.maxX + 12, tbBox.minY - 12, tbBox.maxY + 12);
+      }
+      invalidateSpatialIndex(pageData);
+      triggerSnapAnimation(pageData);
+      if (Array.isArray(res.toast) && res.toast.length >= 1) {
+        showToast(res.toast[0], res.toast[1] || 'sparkles');
+      }
+      return {
+        applied: true,
+        dirtyRect,
+        hasMultiStrokeUpdates: true,
+        replacedWithTextBox: true,
+        textBox
+      };
+    }
+  }
 
   if (hasUpdates) {
     for (let i = 0; i < res.updates.length; i++) {
@@ -532,14 +676,38 @@ export function applyReleaseRecognitionResult(stroke, pageData, res, {
       dirtyRect = dAfter ? mergeDirtyBBox(dirtyRect, dAfter.minX, dAfter.maxX, dAfter.minY, dAfter.maxY) : dirtyRect;
       updatesDirty = dAfter ? mergeDirtyBBox(updatesDirty, dAfter.minX, dAfter.maxX, dAfter.minY, dAfter.maxY) : updatesDirty;
     }
+  }
 
-    if (renderUpdates && updatesDirty && getPageSurfaceElement(pageData)) {
-      viewportCompositor.invalidateAndRender(pageData, updatesDirty, {
-        allowSyncTransient: true,
-        allowDuringDrawing: true,
-        scheduleWorkerRefetch: false
-      });
+  if (hasRemovals) {
+    const toRemove = [];
+    for (let i = 0; i < res.removeTargets.length; i++) {
+      const rem = res.removeTargets[i];
+      if (!rem) continue;
+      const targetStroke = targetRefs?.get(rem.origIndex) || pageData.strokes[rem.origIndex];
+      if (!targetStroke || targetStroke === stroke) continue;
+      if (rem.origLen != null && targetStroke.points?.length !== rem.origLen) continue;
+      toRemove.push(targetStroke);
     }
+    if (toRemove.length > 0) {
+      for (const targetStroke of toRemove) {
+        const idx = pageData.strokes.indexOf(targetStroke);
+        if (idx === -1) continue;
+        const dBefore = _mergeStrokeIntoDirty(null, targetStroke);
+        dirtyRect = dBefore ? mergeDirtyBBox(dirtyRect, dBefore.minX, dBefore.maxX, dBefore.minY, dBefore.maxY) : dirtyRect;
+        updatesDirty = dBefore ? mergeDirtyBBox(updatesDirty, dBefore.minX, dBefore.maxX, dBefore.minY, dBefore.maxY) : updatesDirty;
+        invalidateTilesForStroke(pageData, targetStroke);
+        pageData.strokes.splice(idx, 1);
+      }
+      syncPageTileMetaStrokesLength(pageData);
+    }
+  }
+
+  if ((hasUpdates || hasRemovals) && renderUpdates && updatesDirty && getPageSurfaceElement(pageData)) {
+    viewportCompositor.invalidateAndRender(pageData, updatesDirty, {
+      allowSyncTransient: true,
+      allowDuringDrawing: true,
+      scheduleWorkerRefetch: false
+    });
   }
 
   let nextStrokePoints = res.strokePoints;
@@ -609,19 +777,22 @@ export function applyReleaseRecognitionResult(stroke, pageData, res, {
   return {
     applied: true,
     dirtyRect,
-    hasMultiStrokeUpdates: hasUpdates || hasExtraHeads
+    hasMultiStrokeUpdates: hasUpdates || hasRemovals || hasExtraHeads
   };
 }
 
 // ------------------------------------------------------------
 // detectReleaseShapeOrSymbol — riconoscimento AL SOLO RILASCIO (fallback sincrono):
-//   linee dritte, frecce, simboli matematici, lettere greche
+//   linee dritte, frecce, simboli matematici, lettere greche e profilo personale
 //   (cerchi/ellissi/rettangoli/triangoli si attivano solo con hold)
 // ------------------------------------------------------------
 export function detectReleaseShapeOrSymbol(stroke, pageData, extraStrokes = []) {
   const prepared = collectReleaseRecognitionPayload(stroke, pageData);
   if (!prepared) return false;
-  const res = runReleaseRecognitionCore(prepared.payload);
+  const res = runReleaseRecognitionCore({
+    ...prepared.payload,
+    userProfile: prepared.userProfile || null
+  });
   if (!res || !res.matched) return false;
   const applied = applyReleaseRecognitionResult(stroke, pageData, res, {
     targetRefs: prepared.targetRefs,

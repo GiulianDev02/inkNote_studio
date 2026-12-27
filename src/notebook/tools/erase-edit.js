@@ -20,10 +20,37 @@ export function includeErasedStroke(rect, stroke) {
 }
 
 // Both tools keep the stroke array and spatial index alive. A single tile
-// invalidation covers all replacements. The caller owns the undo boundary.
-export function applyEraseEdit(page, replacements, dirtyRect, timeline, { invalidateOverview = true, tip = null } = {}) {
-  if (!replacements.size) return null;
-  applyStrokeReplacements(page, replacements);
+// invalidation covers all replacements and removed text boxes. The caller owns the undo boundary.
+export function applyEraseEdit(
+  page,
+  replacements,
+  dirtyRect,
+  timeline,
+  { invalidateOverview = true, removedTextBoxIds = null, tip = null } = {}
+) {
+  const hasStrokes = replacements && replacements.size > 0;
+  let removedTextCount = 0;
+  if (removedTextBoxIds && Array.isArray(page?.textBoxes) && page.textBoxes.length > 0) {
+    const idSet = removedTextBoxIds instanceof Set ? removedTextBoxIds : new Set(removedTextBoxIds);
+    if (idSet.size > 0) {
+      const nextBoxes = [];
+      for (let i = 0; i < page.textBoxes.length; i++) {
+        const tb = page.textBoxes[i];
+        if (tb && idSet.has(tb.id)) {
+          removedTextCount += 1;
+          continue;
+        }
+        nextBoxes.push(tb);
+      }
+      if (removedTextCount > 0) {
+        page.textBoxes = nextBoxes;
+      }
+    }
+  }
+  if (!hasStrokes && removedTextCount === 0) return null;
+  if (hasStrokes) {
+    applyStrokeReplacements(page, replacements);
+  }
   noteWorkerTileEdit(page, dirtyRect, tip, true);
   if (page.pageId) markPageDirty(page.pageId);
   const started = timeline ? performance.now() : 0;

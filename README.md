@@ -5,7 +5,7 @@
 ## Funzionalità principali
 
 - **Scrittura e inchiostro**: penna, matita, stilografica ed evidenziatore con supporto a pressione, inclinazione, stili di tratto personalizzati, levigatura adattiva, palm rejection e profili calibrati per Desktop/Surface, iPadOS e Android.
-- **Forme, testo e lazo**: riconoscimento rapido di linee dritte, cerchi, rettangoli, triangoli e frecce, caselle di testo formattabili, gomma per tratto o precisa e selezione lazo mista (inchiostro + testo) per spostare, ridimensionare, ruotare o cambiare stile.
+- **Forme, simboli, testo e lazo**: riconoscimento rapido di linee dritte, cerchi, rettangoli, triangoli, frecce, lettere greche e simboli matematici (inclusa `⇒`) con calibrazione personale locale, caselle di testo formattabili, gomma per tratto o precisa e selezione lazo mista (inchiostro + testo) per spostare, ridimensionare, ruotare o cambiare stile.
 - **Libreria, export e condivisione**: gestione di quaderni multipagina e raccolte con ricerca e preferiti, esportazione in **PDF** e backup `.inknote`, più accesso Google opzionale per inviare quaderni agli amici.
 
 ## Strumenti di scrittura
@@ -37,13 +37,53 @@ flowchart TD
 | **Matita** | **Pressione:** rende la grafite più fitta e scura; varia poco lo spessore.<br>**Inclinazione:** allarga molto il segno e allunga il timbro col fianco della mina per sfumare, alleggerendone leggermente la densità.<br>**Velocità:** assottiglia lievemente i tratti rapidi (in base alla calibrazione).<br>**Rotazione (`twist`):** ignorata.<br>**Durezza mina (`3H`–`4B`, default `HB`):** regola opacità e incisività della grana carta senza cambiare lo spessore. | La grana lascia intravedere la carta anche al 100% di opacità. Per i tratti creati dalla v0.8.66 in poi la sola pressione varia il diametro nominale di ±12,5%; i precedenti conservano la risposta originale. |
 | **Evidenziatore** | **Pressione:** lieve modulazione di larghezza attorno alla misura base.<br>**Velocità:** leggero assottigliamento sui tratti rapidi.<br>**Inclinazione:** nessuna influenza.<br>**Rotazione (`twist`):** ignorata. | Opacità iniziale al 35% per lasciare leggibile il testo, con bordi leggermente irregolari. Per sovrapporre passate più scure, attiva **Scurisci al ripasso**. |
 
-Nel **menu dello strumento** regoli spessore, colore, opacità e stabilizzazione. La **Gomma** elimina un tratto intero oppure solo la parte attraversata. Il **Lazo** seleziona insieme tratti e caselle di testo.
+Nel **menu dello strumento** regoli spessore, colore, opacità e stabilizzazione. La **Gomma** elimina un tratto intero, solo la parte attraversata oppure intere caselle di testo. Il **Lazo** seleziona insieme tratti e caselle di testo: offre comandi rapidi nella barra flottante e, con un doppio tocco sul testo selezionato, apre l’editor completo.
 
 ### Regolare lo stilo
 
 - **Input** raccoglie zoom, gesti, scrittura con il dito e protezione dal palmo.
 - **Calibrazione** permette di provare la sensibilità, la curva di pressione e l’adattamento automatico nel riquadro di prova. Premi **Salva** per applicare le modifiche ai nuovi tratti.
 - **Avanzate** raccoglie inclinazione, curve, spessore e rifiniture. Attiva **Modalità sviluppatore** per mostrare **Opzioni sviluppatore** con i controlli tecnici, la diagnostica e il confronto con i filtri precedenti.
+
+### Calibrazione personale dei simboli e riconoscimento
+
+Apri **Forme → Calibra scrittura…** (sotto **Lettere greche**) per adattare il riconoscimento alla tua grafia.
+
+- **29 simboli personalizzabili**: 17 lettere greche (`α β γ δ ε ζ θ λ μ π σ φ ψ ω Δ Σ Ω`) e 12 simboli matematici (`( ) [ ] { } ∑ ∫ = ≠ ≈ ⇒`). La freccia di conseguenza (`⇒`) fa parte dei simboli matematici multi-tratto.
+- **Fino a 3 esempi per simbolo**: ciascun esempio può essere composto da **1 a 3 tratti** (colorati in sequenza per distinguere l’ordine).
+- **Aggiungi o Sostituisci (per singolo simbolo)**:
+  - **Aggiungi**: mantiene il riconoscimento integrato e affianca i tuoi esempi.
+  - **Sostituisci**: usa **solo** i tuoi esempi e disattiva il riconoscimento integrato di quel simbolo (utile per ridurre i falsi positivi tra forme simili).
+- **Resa sul foglio e font predefinito**: in cima al pannello puoi scegliere se convertire i 29 simboli riconosciuti in **Testo tipografico** compatto (predefinito, facilmente modificabile e ridimensionabile) oppure mantenerli come **Tratto vettoriale**, e selezionare il font predefinito (**Serif**, **Sans**, **Mono** o **Mano**) con anteprima immediata nella griglia.
+- **Gestisci salvati**: mostra le anteprime dei campioni salvati, permette di cambiare al volo tra **Aggiungi** e **Sostituisci**, eliminare singoli esempi o simboli e azzerare tutto con conferma in due passaggi (mantenendo la preferenza di resa e font).
+- **Privacy**: il profilo personale e le preferenze sui simboli vengono salvati **solo in locale sul dispositivo**. Non vengono sincronizzati sul cloud né inclusi nei backup `.inknote`.
+
+#### Come funziona il riconoscimento al rilascio
+
+Per mantenere la scrittura reattiva, InkNote valuta il tratto in **due passaggi**:
+
+```mermaid
+flowchart TD
+    A["Rilascio del tratto · pointerup"] --> B["Fase rapida · thread principale"]
+    B --> B1["Verifica linea dritta e<br/>vicinanza di altri tratti"]
+    B1 --> B2["Matematica multi-tratto (= ≠ ≈ ⇒),<br/>frecce 1–3 tratti, () [] {} ∑ ∫<br/>e snap rette molto dritte"]
+    B2 -->|Riconosciuto| OK["Sostituisce con forma/simbolo"]
+    B2 -->|Non riconosciuto| C{"Lettere greche o<br/>simboli calibrati attivi?"}
+    C -->|No| END["Leviga e consolida il tratto"]
+    C -->|Sì| D["Fase avanzata · in background"]
+    D --> D1["Confronto con i tuoi campioni<br/>+ eventuali rette rimandate<br/>+ lettere greche integrate"]
+    D1 -->|Riconosciuto| OK
+    D1 -->|Non riconosciuto| END
+
+    style B fill:#2563a6,stroke:#1d4e89,color:#fff
+    style D fill:#925c12,stroke:#76490d,color:#fff
+    style OK fill:#238636,stroke:#196c2e,color:#fff
+```
+
+- **Fase rapida (immediata)**: controlla i simboli geometrici più leggeri e cerca combinazioni multi-tratto solo tra i tratti vicini. Sulle linee quasi perfette salta i test superflui per frecce a un tratto e simboli matematici curvi.
+- **Fase avanzata (in background)**: parte solo se la fase rapida non trova corrispondenze e almeno una tra lettere greche o calibrazione personale è attiva. Salta le versioni integrate dei simboli impostati su **Sostituisci**.
+- **Snap delle rette**: restano attivi entrambi i comportamenti esistenti, sia il mantenimento fermo della punta per raddrizzare la linea sia lo snap automatico al rilascio delle rette molto dritte (che viene rimandato alla fase avanzata se nei dintorni ci sono simboli calibrati multi-tratto).
+
 
 ## Dalla punta allo schermo
 
@@ -112,7 +152,7 @@ Con **Opzioni sviluppatore → Rendering e anteprima → Priorità alla scrittur
 
 ### Cancellazione con uno scarabocchio
 
-Quando InkNote riconosce lo scarabocchio, mostra in rosso i tratti interessati sul livello temporaneo di scrittura. Al rilascio verifica quali tratti hai toccato e aggiorna la zona come farebbe la gomma per tratto. Se il gesto viene interrotto, sparisce solo l’anteprima. Con **Annulla** recuperi insieme tutti i tratti rimossi dal gesto.
+Quando InkNote riconosce lo scarabocchio, mostra in rosso i tratti e le caselle di testo interessati sul livello temporaneo di scrittura. Al rilascio verifica quali tratti e testi hai toccato e aggiorna la zona come farebbe la gomma per tratto. Se il gesto viene interrotto, sparisce solo l’anteprima. Con **Annulla** recuperi insieme tutto ciò che è stato rimosso dal gesto.
 
 ### Pagine dense e zoom
 

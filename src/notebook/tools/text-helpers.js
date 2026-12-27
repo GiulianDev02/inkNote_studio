@@ -15,6 +15,7 @@ import {
 
 export const DEFAULT_BOX_WIDTH = 260;
 export const MIN_BOX_WIDTH = 80;
+export const SYMBOL_MIN_BOX_WIDTH = 24;
 
 export function generateTextBoxId() {
   return `tb_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
@@ -37,8 +38,10 @@ export function normalizeTextBox(raw) {
   const fontSize = (typeof raw.fontSize === 'number' && Number.isFinite(raw.fontSize))
     ? Math.max(10, Math.min(72, Math.round(raw.fontSize)))
     : 18;
+  const isSymbol = !!raw.isSymbol;
+  const minW = isSymbol ? SYMBOL_MIN_BOX_WIDTH : MIN_BOX_WIDTH;
   const width = (typeof raw.width === 'number' && Number.isFinite(raw.width))
-    ? Math.max(MIN_BOX_WIDTH, Math.min(PAGE_WIDTH - 16, raw.width))
+    ? Math.max(minW, Math.min(PAGE_WIDTH - 16, raw.width))
     : DEFAULT_BOX_WIDTH;
   const x = (typeof raw.x === 'number' && Number.isFinite(raw.x))
     ? Math.max(-50_000, Math.min(50_000, raw.x))
@@ -68,7 +71,8 @@ export function normalizeTextBox(raw) {
     highlightColor: _normalizeHighlightColor(raw.highlightColor),
     lineHeight,
     align: raw.align === 'center' || raw.align === 'right' ? raw.align : 'left',
-    color: typeof raw.color === 'string' && raw.color ? raw.color : '#000000'
+    color: typeof raw.color === 'string' && raw.color ? raw.color : '#000000',
+    ...(isSymbol ? { isSymbol: true } : {})
   };
 }
 
