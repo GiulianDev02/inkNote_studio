@@ -1,3 +1,4 @@
+import { normalizeCadPageScales } from '../../shared/persistence/cad-page-scales.js';
 // ============================================================
 // TOOLBAR SETTINGS — impostazioni per-notebook della toolbar.
 //
@@ -213,6 +214,7 @@ function _syncRuntime() {
   state.cadEnabled          = !!_current.cadEnabled;
   state.cadShowDimensions   = _current.cadShowDimensions !== false;
   state.cadUnit             = normalizeCadUnit(_current.cadUnit);
+  state.cadPageScales = _current.cadPageScales;
   state.cadScaleDenominator = normalizeCadScaleDenominator(_current.cadScaleDenominator);
   state.activeTool   = _activeTool;
   // Colori, margini, spaziatura e orientamento foglio
@@ -385,6 +387,7 @@ function _normalize(raw) {
   merged.cadEnabled          = merged.cadEnabled === true;
   merged.cadShowDimensions   = merged.cadShowDimensions !== false;
   merged.cadUnit             = normalizeCadUnit(merged.cadUnit);
+  merged.cadPageScales = normalizeCadPageScales(merged.cadPageScales);
   merged.cadScaleDenominator = normalizeCadScaleDenominator(merged.cadScaleDenominator);
 
   merged.eraserSize      = Math.max(1, Math.min(5, merged.eraserSize || 3));
@@ -511,6 +514,7 @@ export function getToolbarSettingsForSave() {
     cadEnabled:       !!_current.cadEnabled,
     cadShowDimensions: _current.cadShowDimensions !== false,
     cadUnit:          normalizeCadUnit(_current.cadUnit),
+    cadPageScales: { ..._current.cadPageScales },
     cadScaleDenominator: normalizeCadScaleDenominator(_current.cadScaleDenominator),
     stabilization:       _current.stabilization,
     stabilizerAlgorithm: _current.stabilizerAlgorithm,
@@ -537,6 +541,7 @@ export function getInitialNewNotebookToolbarSettings() {
   base.cadEnabled = false;
   base.cadShowDimensions = true;
   base.cadUnit = DEFAULT_CAD_UNIT;
+  base.cadPageScales = {};
   base.cadScaleDenominator = DEFAULT_CAD_SCALE_DENOMINATOR;
   return base;
 }
@@ -697,7 +702,7 @@ export function updateToolbarSettings(partial, opts = {}) {
   _applyCompactToDOM(!!_current.compactMode);
 
   if (opts.persistLast !== false) {
-    _writeLastSavedToolbarSettings(getToolbarSettingsForSave());
+    _writeLastSavedToolbarSettings({ ...getToolbarSettingsForSave(), cadPageScales: {} });
   }
 
   if (!opts.silent) {

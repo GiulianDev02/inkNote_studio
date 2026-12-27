@@ -18,7 +18,7 @@ import {
 import { drawTextBoxOnCanvas } from '../../render/text-box-render.js';
 import { renderFullStroke } from '../../render/stroke-renderer.js';
 import { drawSelectedCadDimensions } from '../cad/cad-dimension-renderer.js';
-import { formatCadLength, pxToCadUnits } from '../cad/cad-scale.js';
+import { pageCadScale, formatCadLength, pxToCadUnits } from '../cad/cad-scale.js';
 import { computeLineAngleDegrees } from '../shapes/line-snap.js';
 import {
   OSNAP_COLORS,
@@ -240,7 +240,7 @@ function _drawRotationGrip(ctx, anchor, pos, scale, accent, isActive) {
 }
 
 function cadLength(px) {
-  return formatCadLength(pxToCadUnits(px, state.cadScaleDenominator, state.cadUnit), state.cadUnit);
+  return formatCadLength(pxToCadUnits(px, pageCadScale(state), state.cadUnit), state.cadUnit);
 }
 
 export function drawSelectionHandles(ctx, visualBBox, shapeGeo = null) {
@@ -490,7 +490,7 @@ export function drawSelectionBBoxOnOverlay(pageData, overrideVisualBBox = null, 
     if (state.cadEnabled && state.cadShowDimensions) {
       drawSelectedCadDimensions(octx, pageData.strokes, state.selectedStrokes, {
         inkDark: isPaperDark(state.isDarkMode, state.paperColor),
-        denominator: state.cadScaleDenominator,
+        denominator: pageCadScale(state, pageData),
         unit: state.cadUnit
       }, dragOffset);
     }

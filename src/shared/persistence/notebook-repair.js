@@ -284,6 +284,7 @@ export function repairStrokeRecord(stroke) {
     if (meta.captureScale !== undefined && meta.captureScale !== 1) out.captureScale = meta.captureScale;
     if (meta.widthScale !== undefined && meta.widthScale !== 1) out.widthScale = meta.widthScale;
     if (stroke.isShape) out.isShape = true;
+    if (typeof stroke.cadGeometry === 'boolean') out.cadGeometry = stroke.cadGeometry;
     if (Number.isFinite(stroke.cadDimOffset) && stroke.cadDimOffset !== 0) out.cadDimOffset = stroke.cadDimOffset;
     if (stroke.postBaked) out.postBaked = true;
     if (stroke.tool === 'pencil' && Number.isInteger(stroke.grainSeed)) out.grainSeed = stroke.grainSeed >>> 0;

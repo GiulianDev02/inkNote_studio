@@ -1,3 +1,4 @@
+import { flushHistory, pushHistory, syncHistoryToPage } from '../../history/history.js';
 /**
  * @module notebook/tools/cad/cad-calibration
  *
@@ -8,7 +9,7 @@
  *      - tocca/clicca una linea già presente sul foglio.
  *   3. Apre una modale compatta per inserire la misura reale (es. "4,50 m"),
  *      mostra il rapporto 1:N risultante (con eventuale suggerimento di scala standard)
- *      e aggiorna scala + unità del quaderno senza deformare tratti o PDF.
+ *      e aggiorna scala della pagina e unità del quaderno senza deformare tratti o PDF.
  */
 
 import './cad-calibration.css';
@@ -26,6 +27,7 @@ import {
 import { updateToolbarSettings } from '../../toolbar/toolbar-settings.js';
 import { scheduleSave } from '../../../shared/persistence/autosave.js';
 import {
+  pageCadScale,
   calibrateDenominatorFromSegmentPx,
   extractLineLengthFromStroke,
   findNearestStandardScale,
@@ -114,7 +116,7 @@ function _ensureModal() {
         <h3 id="cadCalDialogTitle" class="cad-cal-title">Calibra scala</h3>
         <button type="button" class="popover-close-btn" id="cadCalCloseBtn" aria-label="Chiudi calibrazione">×</button>
       </div>
-      <p class="cad-cal-subtitle">Imposta la misura reale del segmento senza deformare i tratti o i PDF del quaderno.</p>
+      <p class="cad-cal-subtitle">Ricalcola tutte le misure della pagina senza spostare il disegno o il PDF.</p>
       <div class="cad-cal-measured">
         <span id="cadCalSourceLabel">Segmento misurato</span>
         <strong id="cadCalMeasuredValue">—</strong>
@@ -181,12 +183,21 @@ function _ensureModal() {
 function _applyCalibratedScale(denominator, unit) {
   const safeDenom = normalizeCadScaleDenominator(denominator);
   const safeUnit = normalizeCadUnit(unit);
+  const page = _activePage || state.pages[state.activePageIndex];
+  if (!page || !state.pages.includes(page)) return _closeModal();
+  flushHistory();
+  if (state.pages[state.activePageIndex] !== page) {
+    state.activePageIndex = state.pages.indexOf(page);
+    syncHistoryToPage();
+    emit('editor:page-count-changed');
+  }
   updateToolbarSettings({
     cadEnabled: true,
     cadUnit: safeUnit,
-    cadScaleDenominator: safeDenom
+    cadPageScales: { ...state.cadPageScales, [page.pageId]: safeDenom }
   });
-  scheduleSave({ markDirty: false });
+  pushHistory({ immediate: true });
+  scheduleSave({ pageId: page.pageId });
   _closeModal();
   showToast(`Scala impostata: ${formatCadScaleRatio(safeDenom)} (${safeUnit})`, 'success');
 }
@@ -265,7 +276,7 @@ function _openCalibrationModal(lengthPx, source = 'drawn') {
   }
   if (unitSel) unitSel.value = unit;
   if (input) {
-    const suggested = pxToCadUnits(lengthPx, state.cadScaleDenominator || 100, unit);
+    const suggested = pxToCadUnits(lengthPx, pageCadScale(state, _activePage || undefined), unit);
     const decimals = unit === 'm' ? 2 : (unit === 'cm' ? 1 : 0);
     input.value = formatItalianNumber(suggested, decimals, false);
   }
@@ -339,7 +350,7 @@ function _renderCalibrationOverlay(pageData, startPt, endPt) {
   if (len >= 4) {
     const unit = normalizeCadUnit(state.cadUnit);
     const paperMm = len / BASE_CSS_PX_PER_MM;
-    const realText = formatCadLength(pxToCadUnits(len, state.cadScaleDenominator || 100, unit), unit);
+    const realText = formatCadLength(pxToCadUnits(len, pageCadScale(state, _activePage || undefined), unit), unit);
     const label = state.cadEnabled
       ? `${realText} (${formatItalianNumber(paperMm, 1, false)} mm)`
       : `${formatItalianNumber(paperMm, 1, false)} mm · ${Math.round(len)} px`;

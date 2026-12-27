@@ -50,6 +50,7 @@ export function arePackedStrokesEqual(a, b) {
     a.captureScale !== b.captureScale ||
     a.widthScale !== b.widthScale ||
     Boolean(a.isShape) !== Boolean(b.isShape) ||
+    a.cadGeometry !== b.cadGeometry ||
     a.cadDimOffset !== b.cadDimOffset ||
     a.grainSeed !== b.grainSeed ||
     a.pencilHardness !== b.pencilHardness ||
@@ -108,6 +109,7 @@ export function applyStrokeDiffForward(prevStrokes, diff) {
 
 function _cloneAppearance(snap) {
   return {
+    ...(snap.cadScale != null ? { cadScale: snap.cadScale } : {}),
     bgPattern: snap.bgPattern,
     paperColor: snap.paperColor || null,
     patternColor: snap.patternColor || null,
@@ -117,6 +119,7 @@ function _cloneAppearance(snap) {
 
 function _sameAppearance(a, b) {
   return (
+    a.cadScale === b.cadScale &&
     a.bgPattern === b.bgPattern &&
     (a.paperColor || null) === (b.paperColor || null) &&
     (a.patternColor || null) === (b.patternColor || null) &&
@@ -186,6 +189,7 @@ export function applyHistoryDeltaForward(prevSnap, step) {
     pageIndex: step.pageIndex !== undefined ? step.pageIndex : prevSnap.pageIndex,
     strokes: applyStrokeDiffForward(prevSnap.strokes, step.strokeDiff),
     textBoxes: step.textBoxesDiff ? step.textBoxesDiff.next : prevSnap.textBoxes,
+    ...(app.cadScale != null ? { cadScale: app.cadScale } : {}),
     bgPattern: app.bgPattern,
     paperColor: app.paperColor,
     patternColor: app.patternColor,

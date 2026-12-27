@@ -1,3 +1,5 @@
+import { updateCadMarker } from '../tools/cad/cad-scale-marker.js';
+import { pageCadScale } from '../tools/cad/cad-scale.js';
 /**
  * @module notebook/editor/viewport-compositor
  *
@@ -1509,11 +1511,12 @@ class ViewportCompositor {
         }
       }
 
+      updateCadMarker(page, state.cadEnabled ? pageCadScale(state, page) : null, viewport.scale);
       if (state.cadEnabled && state.cadShowDimensions) {
         drawCadDimensionsForPage(ctx, page, {
           inkDark,
           clipRect: vis,
-          denominator: state.cadScaleDenominator,
+          denominator: pageCadScale(state, page),
           unit: state.cadUnit,
           selectedSet,
           movingSelection: (state.isDraggingSelection || state.isResizingSelection) ? state.selectedStrokes : null
@@ -1886,7 +1889,7 @@ class ViewportCompositor {
       drawCadDimensionsForPage(ctx, page, {
         inkDark,
         clipRect: subRect,
-        denominator: state.cadScaleDenominator,
+        denominator: pageCadScale(state, page),
         unit: state.cadUnit,
         selectedSet,
         movingSelection: (state.isDraggingSelection || state.isResizingSelection) ? state.selectedStrokes : null

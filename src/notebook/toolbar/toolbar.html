@@ -842,7 +842,7 @@
   </div>
 </div>
 
-<!-- POPOVER CAD (scala per quaderno e calibrazione da segmento) -->
+<!-- POPOVER CAD (scala per pagina e calibrazione da segmento) -->
 <div id="cadPopover" class="ui-popover-surface custom-scrollbar fixed hidden z-[55]" role="dialog" aria-labelledby="cadPopoverTitle">
   <div class="flex items-center justify-between gap-3 mb-2">
     <span id="cadPopoverTitle" class="page-popover-title !mb-0">CAD e Scala</span>
@@ -885,7 +885,7 @@
 
   <div class="pt-2.5 mt-2.5 border-t border-slate-200 dark:border-slate-700/80">
     <div class="flex items-center justify-between mb-1.5">
-      <span class="page-popover-label !mb-0">Scala quaderno</span>
+      <span class="page-popover-label !mb-0">Scala pagina</span>
       <span id="cadCurrentScaleBadge" class="cad-scale-badge">1:100</span>
     </div>
     <div class="cad-scale-grid" id="cadScalePresets" role="group" aria-label="Scale tecniche rapide">
@@ -900,7 +900,7 @@
     <div class="cad-custom-scale-row">
       <label class="cad-custom-scale-label" for="cadCustomScaleInput">Scala libera 1 :</label>
       <input type="text" id="cadCustomScaleInput" class="cad-custom-scale-input" inputmode="decimal" autocomplete="off" aria-label="Denominatore scala personalizzata" value="100">
-      <button type="button" id="cadResetScaleBtn" class="cad-reset-scale-btn hidden" title="Ripristina 1:100 in metri">1:100</button>
+      <button type="button" id="cadResetScaleBtn" class="cad-reset-scale-btn hidden" title="Ripristina scala pagina 1:100">1:100</button>
     </div>
   </div>
 
@@ -909,7 +909,7 @@
     <strong id="cadSheetAreaValue">≈ 21,0 × 29,7 m</strong>
   </div>
 
-  <button type="button" id="cadCalibrateBtn" class="cad-calibrate-btn" title="Seleziona o traccia una linea di lunghezza nota per calibrare la scala del quaderno">
+  <button type="button" id="cadCalibrateBtn" class="cad-calibrate-btn" title="Seleziona o traccia una linea di lunghezza nota per calibrare la scala della pagina">
     <svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
       <path d="M21 6H3"/>
       <path d="M10 12H3"/>

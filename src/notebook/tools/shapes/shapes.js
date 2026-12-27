@@ -278,6 +278,7 @@ export function trySnapToLine(stroke, cleanPts = null) {
   stroke.points = buildStraightLinePoints(cand.start, cand.end, recogOpts);
   stroke.smoothing = 0;
   stroke.isShape = true;
+  stroke.cadGeometry = !!state.cadEnabled;
   _invalidateStrokeCaches(stroke);
   return true;
 }
@@ -337,6 +338,7 @@ export function finalizePendingShape() {
         style: ps.style || 'solid',
         smoothing: 0,
         isShape: true,
+        cadGeometry: !!state.cadEnabled,
         postBaked: true,
         points: finalPts
       };
@@ -491,6 +493,7 @@ function _createHeadStrokeFromParent(stroke, points) {
     style: stroke.style || 'solid',
     smoothing: 0,
     isShape: true,
+    cadGeometry: !!state.cadEnabled,
     postBaked: true,
     points
   };
@@ -673,6 +676,7 @@ export function applyReleaseRecognitionResult(stroke, pageData, res, {
       targetStroke.points = upd.points;
       targetStroke.smoothing = 0;
       targetStroke.isShape = true;
+      targetStroke.cadGeometry = !!state.cadEnabled && !symbolInfo;
       targetStroke.postBaked = true;
       _invalidateStrokeCaches(targetStroke, pageData);
 
@@ -747,6 +751,7 @@ export function applyReleaseRecognitionResult(stroke, pageData, res, {
   stroke.points = nextStrokePoints;
   stroke.smoothing = 0;
   stroke.isShape = true;
+  stroke.cadGeometry = !!state.cadEnabled && !symbolInfo;
   stroke.postBaked = true;
   _invalidateStrokeCaches(stroke, invalidateSelfTiles ? pageData : null);
   if (pageData && pageData.strokes?.includes(stroke)) {

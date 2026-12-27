@@ -1,3 +1,4 @@
+import { pageCadScale } from '../tools/cad/cad-scale.js';
 /**
  * @module features/editor/pages
  *
@@ -518,7 +519,7 @@ function _scrollToInsertedPage(newPage, newIndex) {
   }));
 }
 
-export function insertPageAt(index, { initialStrokes = [], initialTextBoxes = [], alreadyUnpacked = true } = {}) {
+export function insertPageAt(index, { initialStrokes = [], initialTextBoxes = [], alreadyUnpacked = true, cadScale = null } = {}) {
   if (hasLassoSelection()) clearSelection();
   if (state.editingTextBoxId || state.selectedTextBoxId) commitActiveTextBox({ deselect: true });
 
@@ -527,6 +528,9 @@ export function insertPageAt(index, { initialStrokes = [], initialTextBoxes = []
 
   const insertIdx = Math.max(0, Math.min(state.pages.length, Math.floor(Number(index) || 0)));
   const newPage = createNewPageDOM(insertIdx, initialStrokes, null, initialTextBoxes, { alreadyUnpacked });
+
+  if (cadScale) updateToolbarSettings({ cadPageScales: { ...state.cadPageScales, [newPage.pageId]: cadScale } },
+    { silent: true, persistLast: false });
 
   // Move newly appended page to target index in both state.pages and DOM
   if (insertIdx < state.pages.length - 1) {
@@ -569,6 +573,7 @@ export function duplicatePage(index = state.activePageIndex) {
     : [];
 
   const copy = insertPageAt(index + 1, {
+    cadScale: state.cadPageScales?.[src.pageId],
     initialStrokes: clonedStrokes,
     initialTextBoxes: clonedTextBoxes,
     alreadyUnpacked: true
@@ -747,6 +752,11 @@ export function deletePage(index) {
     state.activePageIndex--;
   }
 
+  if (state.cadPageScales?.[page.pageId]) {
+    const cadPageScales = { ...state.cadPageScales };
+    delete cadPageScales[page.pageId];
+    updateToolbarSettings({ cadPageScales }, { silent: true, persistLast: false });
+  }
   markPageDeleted(page.pageId);
   markOrderDirty();
 
@@ -894,6 +904,10 @@ function restorePageFromSnapshot(snap) {
   }
   if (!page) return;
 
+  if (snap.cadScale && snap.cadScale !== pageCadScale(state, page)) {
+    updateToolbarSettings({ cadPageScales: { ...state.cadPageScales, [page.pageId]: snap.cadScale } },
+      { silent: true, persistLast: false });
+  }
   const selPage = getSelectionPage();
   if (shouldClearSelectionOnRestore({
     hasSelection: hasLassoSelection(),

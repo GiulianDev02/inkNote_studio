@@ -1,3 +1,4 @@
+import { pageCadScale } from '../tools/cad/cad-scale.js';
 /**
  * @module features/history
  *
@@ -184,6 +185,7 @@ function _getStrokeHashCached(s) {
     cached.size === s.size &&
     cached.opacity === s.opacity &&
     cached.style === s.style &&
+    cached.cadGeometry === s.cadGeometry &&
     cached.cadDimOffset === (Number.isFinite(s.cadDimOffset) && s.cadDimOffset !== 0 ? s.cadDimOffset : undefined)
   ) {
     return cached.hash;
@@ -206,6 +208,7 @@ function _getStrokeHashCached(s) {
     size: s.size,
     opacity: s.opacity,
     style: s.style,
+    cadGeometry: s.cadGeometry,
     cadDimOffset: (Number.isFinite(s.cadDimOffset) && s.cadDimOffset !== 0) ? s.cadDimOffset : undefined,
     hash
   });
@@ -219,6 +222,7 @@ function _computeStateHash(page = _resolveHistoryPage()) {
     patternColor: state.patternColor || null,
     showMargins: state.showMargins !== false,
     patternSpacing: state.patternSpacing || 'normal',
+    cadScale: pageCadScale(state, page),
     pageOrientation: state.pageOrientation || 'portrait'
   }, _getStrokeHashCached);
 }
@@ -254,6 +258,7 @@ function _packStrokeCached(s) {
     cached.pencilHardness === s.pencilHardness &&
     cached.postBaked === Boolean(s.postBaked) &&
     cached.isShape === Boolean(s.isShape) &&
+    cached.cadGeometry === s.cadGeometry &&
     cached.cadDimOffset === (Number.isFinite(s.cadDimOffset) && s.cadDimOffset !== 0 ? s.cadDimOffset : undefined) &&
     cached.cumulativeOverlap === Boolean(s.cumulativeOverlap) &&
     cached.smoothing === s.smoothing &&
@@ -288,6 +293,7 @@ function _packStrokeCached(s) {
     pencilHardness: s.pencilHardness,
     postBaked: Boolean(s.postBaked),
     isShape: Boolean(s.isShape),
+    cadGeometry: s.cadGeometry,
     cadDimOffset: (Number.isFinite(s.cadDimOffset) && s.cadDimOffset !== 0) ? s.cadDimOffset : undefined,
     cumulativeOverlap: Boolean(s.cumulativeOverlap),
     smoothing: s.smoothing,
@@ -323,6 +329,7 @@ function captureSnapshot(page = _resolveHistoryPage()) {
     patternColor: state.patternColor || null,
     showMargins: state.showMargins !== false,
     patternSpacing: state.patternSpacing || 'normal',
+    cadScale: pageCadScale(state, page),
     pageOrientation: state.pageOrientation || 'portrait'
   };
 }
@@ -497,6 +504,7 @@ export function coalescePostBakeHistory(pageId = null) {
     updatedSnap.patternColor = prevSnap.patternColor;
     updatedSnap.showMargins = prevSnap.showMargins;
     updatedSnap.patternSpacing = prevSnap.patternSpacing || 'normal';
+    updatedSnap.cadScale = prevSnap.cadScale;
     updatedSnap.pageOrientation = prevSnap.pageOrientation || 'portrait';
     updatedSnap._hash = computeHistoryStateHash(page, {
       bgPattern: prevSnap.bgPattern,
@@ -504,6 +512,7 @@ export function coalescePostBakeHistory(pageId = null) {
       patternColor: prevSnap.patternColor || null,
       showMargins: prevSnap.showMargins !== false,
       patternSpacing: prevSnap.patternSpacing || 'normal',
+      cadScale: prevSnap.cadScale,
       pageOrientation: prevSnap.pageOrientation || 'portrait'
     }, _getStrokeHashCached);
   } else {
@@ -710,6 +719,7 @@ function _applySnapshot(snap, prevSnap = null) {
   state.patternSpacing = nextSpacing;
   state.pageOrientation = nextOrientation;
   const paperAppearanceChanged =
+    (snap.cadScale != null && snap.cadScale !== pageCadScale(state, activePage)) ||
     patternChanged ||
     nextPaperColor !== prevPaperColor ||
     nextPatternColor !== prevPatternColor ||

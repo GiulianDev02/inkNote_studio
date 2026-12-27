@@ -1,3 +1,4 @@
+import { normalizeCadPageScales } from '../cad-page-scales.js';
 /**
  * @module shared/persistence/sync/sync-helpers
  *
@@ -270,6 +271,7 @@ export function sanitizeToolbarSettingsForCloud(raw) {
     cadShowDimensions,
     cadUnit,
     cadScaleDenominator,
+    cadPageScales: normalizeCadPageScales(src.cadPageScales),
     stabilization: topStabilization,
     stabilizerAlgorithm: topStabilizerAlgorithm,
     lazyString: topLazyString,

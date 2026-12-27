@@ -57,15 +57,15 @@ import {
   applyPageStyleToAll,
   clearCurrentPage
 } from '../editor/pages.js';
-import { pushHistory } from '../history/history.js';
+import { pushHistory, flushHistory, syncHistoryToPage } from '../history/history.js';
 import {
   openSymbolCalibrationModal,
   updateCalibrateSymbolsBadge
 } from '../tools/shapes/symbol-calibration-modal.js';
 import {
+  pageCadScale,
   CAD_STANDARD_SCALES,
   DEFAULT_CAD_SCALE_DENOMINATOR,
-  DEFAULT_CAD_UNIT,
   computePageAreaCad,
   formatCadScaleRatio,
   formatItalianNumber,
@@ -73,7 +73,7 @@ import {
   normalizeCadUnit,
   parseCadNumberInput
 } from '../tools/cad/cad-scale.js';
-import { startCadPlacement, cancelPendingCadDimension } from '../tools/cad/cad-dimension-controller.js';
+import { requestCadScale, startCadPlacement, cancelPendingCadDimension } from '../tools/cad/cad-dimension-controller.js';
 import {
   startCadCalibration,
   cancelCadCalibration
@@ -312,6 +312,24 @@ export function mountToolbar() {
   _setupToolConfigPopover();
   _setupShapesPopover();
   _setupCadPopover();
+  on('cad:scale-updated', () => {
+    if (hasLassoSelection()) clearSelection();
+    applyCadControlsToUI();
+  });
+  on('editor:page-count-changed', () => {
+    if (isCadPopoverOpen()) applyCadControlsToUI();
+  });
+  on('cad:open-scale', page => {
+    if (!state.pages.includes(page) || state.isDrawing) return;
+    if (page !== state.pages[state.activePageIndex]) {
+      flushHistory();
+      if (hasLassoSelection()) clearSelection();
+      state.activePageIndex = state.pages.indexOf(page);
+      syncHistoryToPage();
+      emit('editor:page-count-changed');
+    }
+    showCadPopover();
+  });
   _setupPagePopover();
   registerExternalMenuCloser('colorPopover', hideColorPickerPopover, {
     isOpen: () => _colorPopover.isOpen(),
@@ -409,7 +427,7 @@ export function mountToolbar() {
       changed.includes('cadEnabled') ||
       changed.includes('cadShowDimensions') ||
       changed.includes('cadUnit') ||
-      changed.includes('cadScaleDenominator')
+      changed.includes('cadPageScales') || changed.includes('cadScaleDenominator')
     ) {
       applyCadControlsToUI();
       viewportCompositor.renderNow({ reason: 'cadSettings' });
@@ -461,6 +479,7 @@ export function mountToolbar() {
       if ('patternSpacing' in detail) patch.patternSpacing = detail.patternSpacing || 'normal';
       if ('pageOrientation' in detail) patch.pageOrientation = detail.pageOrientation || 'portrait';
       updateToolbarSettings(patch, { silent: true });
+      if (detail.cadScale) applyCadControlsToUI();
     }
     applyBgPatternToUI();
     applyPageColorsToUI();
@@ -2521,14 +2540,14 @@ function _repositionShapesPopover() {
 }
 
 // ============================================================
-// POPOVER CAD (#cadPopover) — scala per quaderno e calibrazione
+// POPOVER CAD (#cadPopover) — scala per pagina e calibrazione
 // ============================================================
 
 export function applyCadControlsToUI() {
   const enabled = Boolean(state.cadEnabled);
   const showDims = state.cadShowDimensions !== false;
   const unit = normalizeCadUnit(state.cadUnit);
-  const denom = normalizeCadScaleDenominator(state.cadScaleDenominator);
+  const denom = normalizeCadScaleDenominator(pageCadScale(state));
 
   const toggle = document.getElementById('cadEnabledToggle');
   if (toggle) toggle.checked = enabled;
@@ -2560,7 +2579,7 @@ export function applyCadControlsToUI() {
 
   const resetBtn = document.getElementById('cadResetScaleBtn');
   if (resetBtn) {
-    const isDefault = Math.abs(denom - DEFAULT_CAD_SCALE_DENOMINATOR) < 0.005 && unit === DEFAULT_CAD_UNIT;
+    const isDefault = Math.abs(denom - DEFAULT_CAD_SCALE_DENOMINATOR) < 0.005;
     resetBtn.classList.toggle('hidden', isDefault);
   }
 
@@ -2615,8 +2634,7 @@ function _setupCadPopover() {
       e.stopPropagation();
       const preset = Number(btn.dataset.cadScale);
       if (!CAD_STANDARD_SCALES.includes(preset)) return;
-      updateToolbarSettings({ cadScaleDenominator: preset, cadEnabled: true });
-      scheduleSave({ markDirty: false });
+      requestCadScale(preset);
       applyCadControlsToUI();
     });
   });
@@ -2630,18 +2648,16 @@ function _setupCadPopover() {
       return;
     }
     const safeDenom = normalizeCadScaleDenominator(parsed);
-    updateToolbarSettings({ cadScaleDenominator: safeDenom, cadEnabled: true });
-    scheduleSave({ markDirty: false });
+    requestCadScale(safeDenom);
     applyCadControlsToUI();
   };
   customInput?.addEventListener('keydown', (e) => {
     if (e.key === 'Enter') {
       e.preventDefault();
-      commitCustomScale();
       customInput.blur();
     } else if (e.key === 'Escape') {
       e.stopPropagation();
-      applyCadControlsToUI();
+      customInput.value = String(pageCadScale(state));
       customInput.blur();
     }
   });
@@ -2653,13 +2669,8 @@ function _setupCadPopover() {
   document.getElementById('cadResetScaleBtn')
     ?.addEventListener('click', (e) => {
       e.stopPropagation();
-      updateToolbarSettings({
-        cadUnit: DEFAULT_CAD_UNIT,
-        cadScaleDenominator: DEFAULT_CAD_SCALE_DENOMINATOR
-      });
-      scheduleSave({ markDirty: false });
+      requestCadScale(DEFAULT_CAD_SCALE_DENOMINATOR);
       applyCadControlsToUI();
-      showToast('Scala ripristinata: 1:100 (m)', 'info');
     });
 
   document.getElementById('cadPlaceBtn')?.addEventListener('click', e => {

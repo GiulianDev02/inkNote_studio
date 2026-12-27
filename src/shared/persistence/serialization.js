@@ -94,6 +94,7 @@ export function packStroke(s, editor = false) {
     if (captureScale !== undefined) out.captureScale = captureScale;
     if (widthScale !== undefined) out.widthScale = widthScale;
     if (s.isShape) out.isShape = true;
+    if (typeof s.cadGeometry === 'boolean') out.cadGeometry = s.cadGeometry;
     if (Number.isFinite(s.cadDimOffset) && s.cadDimOffset !== 0) out.cadDimOffset = s.cadDimOffset;
     if (s.postBaked) out.postBaked = true;
     if (s.tool === 'pencil' && isGrainSeed(s.grainSeed)) out.grainSeed = s.grainSeed;
@@ -151,6 +152,7 @@ export function packStroke(s, editor = false) {
       cached.captureScale === captureScale &&
       cached.widthScale === widthScale &&
       Boolean(cached.isShape) === isShape &&
+      cached.cadGeometry === s.cadGeometry &&
       cached.cadDimOffset === cadDimOffset &&
       cached.grainSeed === s.grainSeed &&
       cached.pencilHardness === (s.tool === 'pencil' && s.pencilHardness && normalizePencilHardness(s.pencilHardness) !== DEFAULT_PENCIL_HARDNESS ? normalizePencilHardness(s.pencilHardness) : undefined) &&
@@ -208,6 +210,7 @@ export function packStroke(s, editor = false) {
   if (captureScale !== undefined) packed.captureScale = captureScale;
   if (widthScale !== undefined) packed.widthScale = widthScale;
   if (isShape) packed.isShape = true;
+  if (typeof s.cadGeometry === 'boolean') packed.cadGeometry = s.cadGeometry;
   if (cadDimOffset !== undefined) packed.cadDimOffset = cadDimOffset;
   if (s.postBaked) packed.postBaked = true;
   if (s.tool === 'pencil' && isGrainSeed(s.grainSeed)) packed.grainSeed = s.grainSeed;
@@ -262,6 +265,7 @@ export function unpackStroke(rawStroke, defer = false) {
     if (captureScale !== undefined) out.captureScale = captureScale;
     if (widthScale !== undefined) out.widthScale = widthScale;
     if (s.isShape) out.isShape = true;
+    if (typeof s.cadGeometry === 'boolean') out.cadGeometry = s.cadGeometry;
     if (Number.isFinite(s.cadDimOffset) && s.cadDimOffset !== 0) out.cadDimOffset = s.cadDimOffset;
     if (s.postBaked) out.postBaked = true;
     if (s.tool === 'pencil' && isGrainSeed(s.grainSeed)) out.grainSeed = s.grainSeed;
@@ -297,6 +301,7 @@ export function unpackStroke(rawStroke, defer = false) {
   }
   if (s.cumulativeOverlap) out.cumulativeOverlap = true;
   if (s.isShape) out.isShape = true;
+  if (typeof s.cadGeometry === 'boolean') out.cadGeometry = s.cadGeometry;
   if (Number.isFinite(s.cadDimOffset) && s.cadDimOffset !== 0) out.cadDimOffset = s.cadDimOffset;
   if (inkParams) out.inkParams = inkParams;
   const packedRef = {
@@ -325,6 +330,7 @@ export function unpackStroke(rawStroke, defer = false) {
   }
   if (s.cumulativeOverlap) packedRef.cumulativeOverlap = true;
   if (s.isShape) packedRef.isShape = true;
+  if (typeof s.cadGeometry === 'boolean') packedRef.cadGeometry = s.cadGeometry;
   if (Number.isFinite(s.cadDimOffset) && s.cadDimOffset !== 0) packedRef.cadDimOffset = s.cadDimOffset;
   if (inkParams) packedRef.inkParams = inkParams;
   setNonEnumerable(out, '_packedCache', packedRef);

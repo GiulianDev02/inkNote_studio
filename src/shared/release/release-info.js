@@ -2,16 +2,24 @@
 // NON modificare manualmente: viene rigenerato ad ogni `npm run build`.
 
 export const RELEASE_INFO = Object.freeze({
-  "version": "0.8.104",
-  "builtAt": "2026-12-27T23:30:37.698Z",
+  "version": "0.8.105",
+  "builtAt": "2026-12-27T23:50:46.694Z",
   "date": "2026-12-28",
   "currentNotes": [
-    "In CAD scegli tu quali segmenti quotare e dove posizionare le misure. Puoi nascondere le quote o rimuoverle senza cancellare le linee.",
-    "Scrivi la lunghezza al centro del segmento o vicino alla quota. Controlla e correggi il valore prima di applicarlo, anche se hai scritto in orizzontale su una linea inclinata."
+    "Ogni pagina CAD può avere la sua scala. La barra graduata sul foglio mostra le distanze anche nel PDF.",
+    "Se una linea supera il foglio, puoi vedere in anteprima il disegno adattato, correggere la misura o annullare. Le altre misure restano invariate."
   ],
-  "notesSourceVersion": "0.8.104",
+  "notesSourceVersion": "0.8.105",
   "hasExactChangelog": true,
   "releases": [
+    {
+      "version": "0.8.105",
+      "date": "2026-12-28",
+      "items": [
+        "Ogni pagina CAD può avere la sua scala. La barra graduata sul foglio mostra le distanze anche nel PDF.",
+        "Se una linea supera il foglio, puoi vedere in anteprima il disegno adattato, correggere la misura o annullare. Le altre misure restano invariate."
+      ]
+    },
     {
       "version": "0.8.104",
       "date": "2026-12-28",

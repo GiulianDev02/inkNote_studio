@@ -47,7 +47,13 @@ Nel **menu dello strumento** regoli spessore, colore, opacità e stabilizzazione
 
 ### Quotare un segmento e modificarne la lunghezza
 
-Nel menu **CAD** scegli unità e scala del quaderno. Puoi mostrare una misura sul disegno oppure cambiare la lunghezza della linea. Le due operazioni sono indipendenti.
+Nel menu **CAD** scegli l’unità del quaderno e la scala della pagina. Ogni foglio eredita la scala del quaderno finché non la cambi. In basso a destra trovi il rapporto e una barra graduata. Lo zoom cambia le tacche visualizzate, lasciando invariata la scala. Tocca la barra per aprire il menu. Con CAD attivo la barra compare anche nei PDF.
+
+- **Scala pagina** ridimensiona tutte le geometrie CAD del foglio con lo stesso fattore, anche quelle senza quote. Passando da 1:50 a 1:100 una parete da 4 m passa da 8 a 4 cm sul foglio e la quota resta 4 m.
+- **Calibra scala** lascia fermo il disegno e ricalcola tutte le misure partendo da una distanza nota. È utile ad esempio su una pianta importata.
+- **Se la linea esce dal foglio**, controlla l’anteprima. **Adatta scala** applica la scala proposta e la lunghezza insieme. **Modifica misura** torna al valore scritto. **Annulla** conserva le cifre e il disegno originale. Le annotazioni a mano libera, gli evidenziatori, il testo e i PDF restano fermi. Nei vecchi quaderni le forme riconosciute senza classificazione vengono incluse nel disegno, quindi controlla l’anteprima.
+
+Puoi mostrare una misura sul disegno oppure cambiare la lunghezza della linea. Le due operazioni sono indipendenti.
 
 **Aggiungere una quota.** Scegli **CAD → Quota**, tocca una linea retta con lo stilo o il mouse, poi tocca il punto in cui vuoi la quota. Puoi anche trascinare dalla linea e rilasciare. Se hai già selezionato un segmento con il lazo, puoi passare direttamente al posizionamento.
 

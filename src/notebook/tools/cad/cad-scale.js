@@ -344,3 +344,19 @@ export function findNearestStrokeSegment(strokes, point, maxDistance = 18) {
   }
   return best;
 }
+
+// A missing override intentionally inherits the original notebook scale.
+export function pageCadScale(state, page = state.pages?.[state.activePageIndex]) {
+  const value = state.cadPageScales?.[page?.pageId];
+  return normalizeCadScaleDenominator(value, normalizeCadScaleDenominator(state.cadScaleDenominator));
+}
+
+export function cadScaleBar(denominator, zoom = 1) {
+  const mm = pxToCadUnits(100 / zoom, denominator, 'mm');
+  const decade = 10 ** Math.floor(Math.log10(mm));
+  const span = [1, 2, 5].filter(n => n * decade <= mm).at(-1) * decade || decade;
+  const unit = span >= 1000 ? 'm' : span >= 10 ? 'cm' : 'mm';
+  const label = v => Number((v / UNIT_TO_MM[unit]).toPrecision(6)).toString().replace('.', ',');
+  return { width: cadUnitsToPx(span, denominator, 'mm') * zoom,
+    labels: ['0', label(span / 2), label(span) + ' ' + unit] };
+}

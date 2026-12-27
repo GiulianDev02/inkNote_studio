@@ -27,6 +27,7 @@ export function computeStrokeHash(s) {
   h = ((h * 31) + (((s.opacity != null ? s.opacity : 1.0) * 1000) | 0)) | 0;
   h = hashString(h, s.style || 'solid');
   h = hashString(h, s.color || '#000000');
+  if (s.cadGeometry != null) h = ((h * 31) + (s.cadGeometry ? 1 : 2)) | 0;
   if (Number.isFinite(s.cadDimOffset) && s.cadDimOffset !== 0) {
     h = ((h * 31) + Math.round(s.cadDimOffset * 10)) | 0;
   }
@@ -54,7 +55,7 @@ export function computeHistoryStateHash(page, appearance = {}, getStrokeHash = c
   const patternColor = appearance?.patternColor || '';
   const showMargins = appearance?.showMargins !== false ? 1 : 0;
   const patternSpacing = appearance?.patternSpacing || 'normal';
-  const pageOrientation = appearance?.pageOrientation || 'portrait';
+  const pageOrientation = (appearance?.pageOrientation || 'portrait') + (appearance?.cadScale ?? '');
 
   if (!page) {
     let h = hashString(-1, bgPattern);

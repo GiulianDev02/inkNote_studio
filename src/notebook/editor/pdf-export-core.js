@@ -1,3 +1,4 @@
+import { cadScaleBar, formatCadScaleRatio } from '../tools/cad/cad-scale.js';
 /**
  * @module notebook/editor/pdf-export-core
  *
@@ -576,6 +577,21 @@ export async function buildPdfDocumentCore(payload, onProgress = null, readPage 
         });
       }
 
+      const denominator = paperConfig.cadScales?.[idx];
+      if (denominator) {
+        const { width, labels } = cadScaleBar(denominator);
+        const length = width * sx;
+        const x = pdfW - 62 - length / 2;
+        const color = rgb(0.09, 0.19, 0.31);
+        pdfPage.drawRectangle({ x: pdfW - 118, y: 7, width: 112, height: 33, color: rgb(1, 1, 1), opacity: 0.92 });
+        pdfPage.drawText(formatCadScaleRatio(denominator), { x, y: 29, size: 8, color });
+        pdfPage.drawLine({ start: { x, y: 12 }, end: { x: x + length, y: 12 }, color, thickness: 1 });
+        labels.forEach((label, i) => {
+          const tick = x + length * i / 2;
+          pdfPage.drawLine({ start: { x: tick, y: 12 }, end: { x: tick, y: 16 }, color, thickness: 1 });
+          pdfPage.drawText(label, { x: tick - (i === 2 ? label.length * 2 : 2), y: 18, size: 7, color });
+        });
+      }
       if (onProgress) onProgress(idx + 1, total);
       if (idx < total - 1) {
         await _yieldFrame();

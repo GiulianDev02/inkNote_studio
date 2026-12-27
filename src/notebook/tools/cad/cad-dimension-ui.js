@@ -2,7 +2,7 @@
 // senza disegnare sulle tile o cancellare l'inchiostro live.
 import { state, viewport } from '../../../shared/core/state.js';
 import { PAGE_WIDTH, PAGE_HEIGHT } from '../../render/canvas-helpers.js';
-import { formatCadLength, pxToCadUnits, pointToSegmentDistance, parseCadNumberInput } from './cad-scale.js';
+import { pageCadScale, formatCadLength, pxToCadUnits, pointToSegmentDistance, parseCadNumberInput } from './cad-scale.js';
 import {
   isStraightLineStroke, computeDimensionLineGeometry, computeDraggedDimensionOffset,
   hitTestDimensionLine, CAD_MIN_LENGTH_PX, CAD_DIM_BASE_OFFSET
@@ -62,7 +62,7 @@ function promptBar(title, cancel) {
     bar.style.top = Math.max(rect.top + 10, Math.min(rect.bottom - 105, top)) + 'px';
     if (rect.width >= 560) bar.style.left = Math.max(rect.left + 260, Math.min(rect.right - 260, x)) + 'px';
   }
-  function preview(g) {
+  function preview(g, page) {
     const group = svg.lastElementChild;
     const segment = (a, b) => `M${a.x} ${a.y}L${b.x} ${b.y}`;
     group.setAttribute('visibility', 'visible');
@@ -71,7 +71,7 @@ function promptBar(title, cancel) {
       segment(g.tickA1, g.tickA2) + segment(g.tickB1, g.tickB2));
     const text = group.lastElementChild;
     text.setAttribute('transform', `translate(${g.labelX} ${g.labelY}) rotate(${g.angleRad * 180 / Math.PI})`);
-    text.textContent = formatCadLength(pxToCadUnits(g.lengthPx, state.cadScaleDenominator, state.cadUnit), state.cadUnit);
+    text.textContent = formatCadLength(pxToCadUnits(g.lengthPx, pageCadScale(state, page), state.cadUnit), state.cadUnit);
   }
   function dispose() {
     events.abort();
@@ -156,7 +156,7 @@ export function openPlacementPrompt(cancel, save, preselected = null) {
     if (!geom) return;
     target = { page, line, geom, offset };
     ui.highlight(page, line);
-    ui.preview(geom);
+    ui.preview(geom, page);
     status.textContent = 'Tocca dove posizionarla';
     accept.hidden = false;
     accept.textContent = 'Conferma';
@@ -171,7 +171,7 @@ export function openPlacementPrompt(cancel, save, preselected = null) {
 
   function position(point) {
     target.offset = computeDraggedDimensionOffset(target.geom, point);
-    ui.preview(computeDimensionLineGeometry(target.line, { offset: target.offset }));
+    ui.preview(computeDimensionLineGeometry(target.line, { offset: target.offset }), target.page);
   }
   function handle(e) {
     if (e.pointerType === 'touch' && state.palmRejection) return;
@@ -218,4 +218,37 @@ export function openPlacementPrompt(cancel, save, preselected = null) {
     if (pointer?.id === e.pointerId) cancel();
   }, { capture: true, signal });
   return ui;
+}
+
+export function previewCadScale(plan, from, target, confirm, cancel) {
+  const dialog = document.createElement('dialog');
+  dialog.className = 'cad-scale-dialog';
+  dialog.innerHTML = `<h3></h3><p></p><canvas></canvas><form method="dialog">
+    <button value="cancel">Annulla</button>
+    <button value="edit">Modifica misura</button>
+    <button value="apply" autofocus>Adatta scala</button></form>`;
+  dialog.querySelector('h3').textContent = 'Scala pagina · 1:' + String(from).replace('.', ',') +
+    ' → 1:' + String(plan.to).replace('.', ',');
+  dialog.querySelector('p').textContent = (target ? 'La linea supera il foglio. ' : '') +
+    'Tutto il disegno CAD cambia scala. Le altre misure restano invariate. Appunti e PDF restano fermi.';
+  dialog.querySelector('[value=edit]').hidden = !target;
+  const canvas = dialog.querySelector('canvas');
+  canvas.width = plan.width;
+  canvas.height = plan.height;
+  const ctx = canvas.getContext('2d');
+  for (const { stroke, points } of plan.items) {
+    ctx.strokeStyle = stroke === target ? '#2563eb' : '#334155';
+    ctx.lineWidth = Math.max(stroke === target ? 7 : 3, stroke.size || 1);
+    ctx.beginPath();
+    for (const p of points) ctx.lineTo(p.x, p.y);
+    ctx.stroke();
+  }
+  document.body.appendChild(dialog);
+  dialog.onclose = () => {
+    dialog.remove();
+    if (dialog.returnValue === 'apply') confirm();
+    else if (dialog.returnValue !== 'edit') cancel();
+  };
+  dialog.showModal();
+  return () => { dialog.onclose = null; dialog.remove(); };
 }

@@ -408,3 +408,27 @@ body.dark .cad-cal-btn--ghost:hover {
 .cad-prompt button:disabled { opacity: .5; cursor: default; }
 .cad-prompt button:hover:not(:disabled) { background: #075985; }
 body.cad-placing .page-wrapper { cursor: crosshair !important; }
+
+.cad-scale-dialog {
+  margin: auto; width: min(94vw, 430px); max-height: 92dvh; padding: 20px;
+  color: #17243a; background: #f8fafc; border-radius: 20px;
+  box-shadow: 0 16px 64px #0f172a40; font-size: 14px;
+}
+.cad-scale-dialog::backdrop { background: #0f172a70; }
+.cad-scale-dialog h3 { font-weight: 700; font-size: 18px; margin-bottom: 6px; }
+.cad-scale-dialog canvas { margin: 16px auto; max-width: 100%; max-height: 44dvh; background: white; box-shadow: 0 1px 6px #0f172a33; }
+.cad-scale-dialog form { display: flex; flex-wrap: wrap; gap: 6px; justify-content: flex-end; }
+.cad-scale-dialog button { padding: 10px; border-radius: 10px; font-weight: 600; background: #e2e8f0; }
+.cad-scale-dialog [value=apply] { background: #1d4ed8; color: white; }
+.cad-scale-marker {
+  position: absolute; bottom: 0; right: 0; transform-origin: bottom right;
+  padding: 6px 24px 7px; color: #17324d; background: #fffffff0; border-radius: 10px;
+  box-shadow: 0 1px 6px #0f172a30; font: 600 11px/1.2 system-ui; cursor: pointer;
+}
+.cad-scale-marker span { position: relative; display: block; height: 14px; margin: 2px auto; font-size: 10px; }
+.cad-scale-marker b { position: absolute; white-space: nowrap; transform: translateX(-50%); }
+.cad-scale-marker b:first-child { left: 0; }
+.cad-scale-marker b:nth-child(2) { left: 50%; }
+.cad-scale-marker b:last-child { left: 100%; }
+.cad-scale-marker i { display: block; margin: auto; height: 5px; border: 2px solid; border-top: 0; }
+.cad-scale-marker i::after { content: ''; display: block; margin: auto; width: 2px; height: 4px; background: currentColor; }

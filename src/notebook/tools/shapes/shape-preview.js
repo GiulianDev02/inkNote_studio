@@ -11,7 +11,7 @@ import {
 } from '../../render/canvas-helpers.js';
 import { fastHypot } from '../../../shared/core/helpers.js';
 import { computeLineAngleDegrees } from './line-snap.js';
-import { formatCadLength, pxToCadUnits } from '../cad/cad-scale.js';
+import { pageCadScale, formatCadLength, pxToCadUnits } from '../cad/cad-scale.js';
 import {
   OSNAP_COLORS,
   drawSegmentSnapMarker,
@@ -160,7 +160,7 @@ export function drawPendingShape(ctx, forceTargetDark, options = null) {
   const len = fastHypot(endPt.x - startPt.x, endPt.y - startPt.y);
   const angleDeg = computeLineAngleDegrees(startPt, endPt, state.lineAngleOrigin);
   const lengthLabel = state.cadEnabled
-    ? formatCadLength(pxToCadUnits(len, state.cadScaleDenominator, state.cadUnit), state.cadUnit)
+    ? formatCadLength(pxToCadUnits(len, pageCadScale(state), state.cadUnit), state.cadUnit)
     : `${Math.round(len)}px`;
   const label = `${lengthLabel} · ${angleDeg}°${formatSnapBadgeSuffix(activeOsnap)}`;
   ctx.font = '600 12px Inter, system-ui, sans-serif';

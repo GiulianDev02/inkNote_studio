@@ -724,6 +724,7 @@ export function setupViewportGestures() {
   // POINTER DOWN
   // ----------------------------------------------------------
   const onPointerDown = (e) => {
+    if (e.target?.closest?.('.cad-scale-marker')) return;
     if (isPasteContextMenuOpen() && !e.target?.closest?.('#pasteContextMenu')) {
       hidePasteContextMenu();
     }

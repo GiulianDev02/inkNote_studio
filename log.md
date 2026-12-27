@@ -1,5 +1,10 @@
 # InkNote Studio — Changelog
 
+## v0.8.105 — 2026-12-28
+
+- Ogni pagina CAD può avere la sua scala. La barra graduata sul foglio mostra le distanze anche nel PDF.
+- Se una linea supera il foglio, puoi vedere in anteprima il disegno adattato, correggere la misura o annullare. Le altre misure restano invariate.
+
 ## v0.8.104 — 2026-12-28
 
 - In CAD scegli tu quali segmenti quotare e dove posizionare le misure. Puoi nascondere le quote o rimuoverle senza cancellare le linee.

@@ -1,4 +1,4 @@
-# Algoritmo e Pipeline di Scrittura — InkNote Studio (`v0.8.104`)
+# Algoritmo e Pipeline di Scrittura — InkNote Studio (`v0.8.105`)
 
 > **Guida tecnica leggibile** alla pipeline di scrittura, cancellazione, rendering e memoria di InkNote Studio.
 > La panoramica in alto usa schemi **Mermaid**; clicca sulle sezioni richiudibili per approfondire file, parametri e dettagli interni.
@@ -191,6 +191,16 @@ La registrazione (`input-diagnostics.js`, `diagnostic-timeline.js`) è opzionale
 ## Modifiche recenti alla pipeline
 
 <details open>
+<summary><strong>v0.8.105 — Scala CAD per pagina</strong></summary>
+
+- La scala effettiva si ricava da `cadPageScales[pageId]` con fallback a `cadScaleDenominator` del quaderno. La duplicazione copia il rapporto prima del primo salvataggio e della cronologia. La calibrazione aggiorna la scala senza trasformare le coordinate.
+- La classificazione `cadGeometry` distingue le nuove forme CAD dalle forme decorative. Per i vecchi tratti privi del flag vale `isShape`. Le linee quotate rientrano nella trasformazione anche senza flag. Gli evidenziatori sono esclusi.
+- Solo su richiesta di cambio scala o misura fuori pagina si calcola l’ingombro complessivo. Si usano prima i due estremi virtuali, poi si generano i punti alla scala ammessa. Un’unica trasformazione uniforme con traslazione limitata ai margini preserva le posizioni relative. Anteprima e conferma condividono le coordinate. La conferma invalida le cache della pagina e registra scala e geometria nello stesso passo della cronologia.
+- Il compositore aggiorna la barra graduata al cambio di zoom o scala. Il PDF usa le scale delle pagine esportate in ordine e disegna la barra in vettoriale.
+
+</details>
+
+<details>
 <summary><strong>v0.8.104 — Quote esplicite e conferma delle lunghezze</strong></summary>
 
 - Il livello delle quote mostra soltanto i segmenti con `cadDimOffset` finito e diverso da zero. Questo conserva le posizioni manuali precedenti senza conversione. Il comando Quota evidenzia la linea e mostra la posizione provvisoria in SVG sul foglio. Al rilascio del trascinamento o al secondo tocco salva la distanza con segno. Rimuovi quota cancella solo la distanza. Entrambe le operazioni aggiornano la cronologia.

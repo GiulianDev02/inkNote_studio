@@ -1,3 +1,4 @@
+import { pageCadScale } from '../tools/cad/cad-scale.js';
 // ============================================================
 // EXPORT PDF (Vettoriale nativo A4 via pdf-lib + fallback raster HD)
 // Esecuzione off-thread in Web Worker dedicato (`pdf-export.worker.js`)
@@ -241,6 +242,7 @@ export function exportToPDF() {
         pages: pagesToExport,
         notebookTitle: nb?.title || '',
         paperConfig: {
+          cadScales: state.cadEnabled ? pagesToExport.map(page => pageCadScale(state, page)) : null,
           bgPattern: state.bgPattern || 'ruled',
           paperColor: state.paperColor || null,
           patternColor: state.patternColor || null,

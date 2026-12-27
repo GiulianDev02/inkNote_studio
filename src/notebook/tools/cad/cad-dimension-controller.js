@@ -1,3 +1,6 @@
+import { updateToolbarSettings } from '../../toolbar/toolbar-settings.js';
+import { PAGE_WIDTH, PAGE_HEIGHT } from '../../render/canvas-helpers.js';
+import { segmentAtLength, fitsSheet, planCadScale } from './cad-drawing-scale.js';
 // CAD owns targeting and sequence timing. Numeric recognition, calibrated
 // samples and post-processing share the existing local recognition worker.
 import { state, viewport } from '../../../shared/core/state.js';
@@ -22,12 +25,12 @@ import {
   invalidateStrokeLiveWidths,
   invalidateStrokeRenderVectors
 } from '../../render/stroke-renderer.js';
-import { cadUnitsToPx, formatCadLength, normalizeCadScaleDenominator, normalizeCadUnit } from './cad-scale.js';
+import { pageCadScale, cadUnitsToPx, formatCadLength, normalizeCadScaleDenominator, normalizeCadUnit } from './cad-scale.js';
 import { on, emit } from '../../../shared/core/events.js';
 import { getActiveUserSymbolProfile } from '../shapes/shapes.js';
 import { resolveRecognitionPhysScale } from '../shapes/recognition-scale.js';
 import { recognizeCadNumberInWorker } from '../shapes/recognition-worker-client.js';
-import { openPlacementPrompt, openLengthPrompt } from './cad-dimension-ui.js';
+import { previewCadScale, openPlacementPrompt, openLengthPrompt } from './cad-dimension-ui.js';
 import { getCadLayouts } from './cad-dimension-renderer.js';
 import {
   CAD_DIM_MAX_ANNOT_DIM_PX, CAD_DIM_MIN_ANNOT_DIAG_PX, CAD_MIN_LENGTH_PX, CAD_MAX_INPUT_STROKES,
@@ -38,8 +41,11 @@ import {
 let pending = null;
 let placement = null;
 let generation = 0;
+let closePreview;
 
 export function cancelPendingCadDimension() {
+  closePreview?.();
+  closePreview = null;
   placement?.dispose();
   placement = null;
   pending?.ui.dispose();
@@ -61,7 +67,7 @@ export function startCadPlacement(preselected) {
       emit('editor:page-count-changed');
     }
     if (offset == null) delete line.cadDimOffset;
-    else line.cadDimOffset = offset;
+    else { line.cadDimOffset = offset; line.cadGeometry = true; }
     invalidateStrokePacked(line);
     viewportCompositor.renderNow({ pageData: page, reason: 'cadPlacement' });
     pushHistory({ immediate: true });
@@ -75,7 +81,7 @@ on('editor:page-count-changed', () => {
 });
 on('settings:profile-switch', cancelPendingCadDimension);
 on('toolbar-settings:changed', ({ changed }) => {
-  if (changed?.some(key => ['activeTool', 'pageOrientation', 'cadEnabled', 'cadShowDimensions', 'cadUnit', 'cadScaleDenominator', 'reset', 'init'].includes(key))) {
+  if (changed?.some(key => ['activeTool', 'pageOrientation', 'cadEnabled', 'cadShowDimensions', 'cadUnit', 'cadScaleDenominator', 'cadPageScales', 'reset', 'init'].includes(key))) {
     cancelPendingCadDimension();
   }
 });
@@ -84,7 +90,7 @@ function current(job) {
   const { pageData, line } = job;
   if (job.generation !== generation || !state.cadEnabled ||
       state.pages[state.activePageIndex] !== pageData ||
-      job.unit !== state.cadUnit || job.denominator !== state.cadScaleDenominator ||
+      job.unit !== state.cadUnit || job.denominator !== pageCadScale(state) ||
       !pageData.strokes?.includes(line) || line.points !== job.linePoints ||
       line.cadDimOffset !== job.offset) return false;
   const a = line.points[0], b = line.points.at(-1);
@@ -125,7 +131,7 @@ export function prepareCadInput(stroke, pageData) {
     job = {
       generation, pageData, line, linePoints: line.points, offset: line.cadDimOffset,
       ax: a.x, ay: a.y, bx: b.x, by: b.y, unit: state.cadUnit,
-      denominator: state.cadScaleDenominator, angleRad: hit.uprightAngleRad,
+      denominator: pageCadScale(state, pageData), angleRad: hit.uprightAngleRad,
       physScale: scale, strokes: [], input: [], height: 0
     };
   }
@@ -207,11 +213,17 @@ function applyDimension(job, recog) {
   const { pageData, line: targetLine, strokes: activeDigitStrokes } = job;
   if (!isStraightLineStroke(targetLine, CAD_MIN_LENGTH_PX)) return;
   const oldLayouts = state.cadShowDimensions ? getCadLayouts(pageData.strokes) : [];
-  const denom = normalizeCadScaleDenominator(state.cadScaleDenominator);
+  const denom = normalizeCadScaleDenominator(pageCadScale(state));
   const unit = normalizeCadUnit(state.cadUnit);
   const targetLenPx = cadUnitsToPx(recog.value, denom, unit);
-  if (!Number.isFinite(targetLenPx) || targetLenPx < CAD_MIN_LENGTH_PX || targetLenPx > 5000) {
+  if (!Number.isFinite(targetLenPx) || targetLenPx < CAD_MIN_LENGTH_PX) {
     showToast('Quota fuori intervallo consentito per questo foglio', 'info');
+    return false;
+  }
+
+  const segment = segmentAtLength(targetLine, targetLenPx);
+  if (!fitsSheet(segment, PAGE_WIDTH, PAGE_HEIGHT, (targetLine.size || 1) / 2)) {
+    requestCadScale(undefined, job, segment);
     return false;
   }
 
@@ -236,6 +248,7 @@ function applyDimension(job, recog) {
 
   targetLine.points = resize.newPoints;
   targetLine.isShape = true;
+  targetLine.cadGeometry = true;
   targetLine.smoothing = 0;
   targetLine.postBaked = true;
   _invalidateStrokeCaches(targetLine, pageData);
@@ -270,4 +283,60 @@ function applyDimension(job, recog) {
 
   showToast(`Quota applicata: ${formatCadLength(recog.value, unit)}`, 'success');
   return true;
+}
+
+// Called only for an explicit scale command or an out-of-page dimension.
+export function requestCadScale(to, job = null, segment = null) {
+  const page = state.pages[state.activePageIndex];
+  if (!page || state.isDrawing || state.currentStroke) return;
+  const from = pageCadScale(state, page);
+  if (to === from) return;
+  if (!job) cancelPendingCadDimension();
+  const digits = job?.strokes ?? [];
+  const target = job?.line;
+  const plan = planCadScale({ strokes: page.strokes, width: PAGE_WIDTH, height: PAGE_HEIGHT,
+    from, to, target, segment, digits });
+  if (!plan) {
+    showToast('Disegno fuori pagina o quota troppo piccola. Scegli un’altra scala o misura.', 'info');
+    return;
+  }
+  const token = generation;
+  const count = page.strokes.length;
+  const commit = () => {
+    if (page !== state.pages[state.activePageIndex]) return cancelPendingCadDimension();
+    const present = new Set(page.strokes);
+    if (token !== generation || (job && !current(job)) ||
+        pageCadScale(state) !== from || state.isDrawing || state.currentStroke ||
+        count !== present.size || plan.items.some(i => !present.has(i.stroke) || i.stroke.points !== i.original)) {
+      cancelPendingCadDimension();
+      return;
+    }
+    flushHistory();
+    if (job) {
+      groupRecentInkHistory(page, digits);
+      page.strokes = page.strokes.filter(s => !digits.includes(s));
+    }
+    for (const { stroke, points, offset } of plan.items) {
+      stroke.points = points;
+      stroke.cadGeometry = true;
+      if (offset) stroke.cadDimOffset = offset;
+      if (stroke === target) {
+        stroke.isShape = true;
+        stroke.smoothing = 0;
+        stroke.postBaked = true;
+      }
+      _invalidateStrokeCaches(stroke);
+    }
+    cancelPendingCadDimension();
+    updateToolbarSettings({ cadEnabled: true, cadPageScales: { ...state.cadPageScales, [page.pageId]: plan.to } },
+      { silent: true, persistLast: false });
+    emit('cad:scale-updated');
+    invalidateSpatialIndex(page);
+    syncPageTileMetaStrokesLength(page);
+    viewportCompositor.invalidateAndRender(page, null);
+    pushHistory({ immediate: true });
+    scheduleSave({ pageId: page.pageId });
+  };
+  if (!plan.items.length) commit();
+  else closePreview = previewCadScale(plan, from, target, commit, cancelPendingCadDimension);
 }
