@@ -1,4 +1,4 @@
-# Algoritmo e Pipeline di Scrittura — InkNote Studio (`v0.8.103`)
+# Algoritmo e Pipeline di Scrittura — InkNote Studio (`v0.8.104`)
 
 > **Guida tecnica leggibile** alla pipeline di scrittura, cancellazione, rendering e memoria di InkNote Studio.
 > La panoramica in alto usa schemi **Mermaid**; clicca sulle sezioni richiudibili per approfondire file, parametri e dettagli interni.
@@ -191,6 +191,16 @@ La registrazione (`input-diagnostics.js`, `diagnostic-timeline.js`) è opzionale
 ## Modifiche recenti alla pipeline
 
 <details open>
+<summary><strong>v0.8.104 — Quote esplicite e conferma delle lunghezze</strong></summary>
+
+- Il livello delle quote mostra soltanto i segmenti con `cadDimOffset` finito e diverso da zero. Questo conserva le posizioni manuali precedenti senza conversione. Il comando Quota evidenzia la linea e mostra la posizione provvisoria in SVG sul foglio. Al rilascio del trascinamento o al secondo tocco salva la distanza con segno. Rimuovi quota cancella solo la distanza. Entrambe le operazioni aggiornano la cronologia.
+- Il riconoscimento cerca il centro dei segmenti anche quando il livello è visibile e vuoto. All’aggancio evidenzia il segmento, mostra Lunghezza e conserva temporaneamente le coordinate grezze. I tratti originali entrano nel quaderno. Il raggruppamento considera la direzione orizzontale, quella della retta e il verso opposto sulle rette quasi verticali.
+- Dopo la pausa, il worker locale usa le cifre calibrate e confronta gli orientamenti con la direzione stimata dai centri dei tratti principali. Se necessario prova piccoli scarti angolari e il caso delle cifre dritte disposte in diagonale. Le letture discordanti diventano alternative, senza selezione automatica. Il fallback locale usa lo stesso codice.
+- La proposta resta modificabile. L’arrivo di un altro tratto invalida le risposte precedenti. Solo Applica ricontrolla lo stato del bersaglio, applica una lunghezza valida e consuma l’inchiostro corrispondente. Annullando si conserva la scrittura. La modifica della lunghezza non aggiunge una quota.
+
+</details>
+
+<details>
 <summary><strong>v0.8.103 — Appoggio della mano prima della punta</strong></summary>
 
 - In modalità solo penna, i piccoli movimenti touch restano in attesa prima di modificare la vista. La protezione opera anche prima del primo evento di prossimità e con driver che non comunicano la dimensione dell’impronta. Non introduce attese sul percorso della penna.

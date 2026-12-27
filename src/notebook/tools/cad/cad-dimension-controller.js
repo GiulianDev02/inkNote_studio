@@ -3,7 +3,7 @@
 import { state, viewport } from '../../../shared/core/state.js';
 import { showToast } from '../../../shared/ui-components/toast.js';
 import { scheduleSave } from '../../../shared/persistence/autosave.js';
-import { pushHistory, groupRecentInkHistory } from '../../history/history.js';
+import { pushHistory, groupRecentInkHistory, flushHistory, syncHistoryToPage } from '../../history/history.js';
 import { viewportCompositor } from '../../editor/viewport-compositor.js';
 import { isTileWorkerAvailable, noteWorkerTileEdit } from '../../render/render-worker-client.js';
 import { invalidateSpatialIndex } from '../../ink-engine/spatial-index.js';
@@ -23,30 +23,59 @@ import {
   invalidateStrokeRenderVectors
 } from '../../render/stroke-renderer.js';
 import { cadUnitsToPx, formatCadLength, normalizeCadScaleDenominator, normalizeCadUnit } from './cad-scale.js';
-import { on } from '../../../shared/core/events.js';
+import { on, emit } from '../../../shared/core/events.js';
 import { getActiveUserSymbolProfile } from '../shapes/shapes.js';
 import { resolveRecognitionPhysScale } from '../shapes/recognition-scale.js';
 import { recognizeCadNumberInWorker } from '../shapes/recognition-worker-client.js';
+import { openPlacementPrompt, openLengthPrompt } from './cad-dimension-ui.js';
 import { getCadLayouts } from './cad-dimension-renderer.js';
 import {
   CAD_DIM_MAX_ANNOT_DIM_PX, CAD_DIM_MIN_ANNOT_DIAG_PX, CAD_MIN_LENGTH_PX, CAD_MAX_INPUT_STROKES,
-  computeStrokeBBox, findCandidateLineForAnnotation, continuesCadInput, cadInputDelay,
-  isStraightLineStroke, recognizeCadNumberSequence, resizeLineStrokeToLength
+  computeStrokeBBox, findCandidateLineForAnnotation, continuesCadWriting, cadInputDelay,
+  isStraightLineStroke, recognizeCadWriting, resizeLineStrokeToLength
 } from './cad-dimensioning.js';
 
 let pending = null;
+let placement = null;
 let generation = 0;
 
 export function cancelPendingCadDimension() {
+  placement?.dispose();
+  placement = null;
+  pending?.ui.dispose();
   clearTimeout(pending?.timer);
   pending = null;
   generation++;
 }
 
+export function startCadPlacement(preselected) {
+  cancelPendingCadDimension();
+  placement = openPlacementPrompt(cancelPendingCadDimension, (page, line, offset) => {
+    cancelPendingCadDimension();
+    if (!state.cadEnabled || !state.pages.includes(page) || !page.strokes.includes(line) ||
+        !isStraightLineStroke(line, CAD_MIN_LENGTH_PX) || line.cadDimOffset === offset) return;
+    flushHistory();
+    if (state.pages[state.activePageIndex] !== page) {
+      state.activePageIndex = page.index;
+      syncHistoryToPage();
+      emit('editor:page-count-changed');
+    }
+    if (offset == null) delete line.cadDimOffset;
+    else line.cadDimOffset = offset;
+    invalidateStrokePacked(line);
+    viewportCompositor.renderNow({ pageData: page, reason: 'cadPlacement' });
+    pushHistory({ immediate: true });
+    scheduleSave({ pageId: page.pageId });
+  }, preselected);
+}
+
 on('history:restore', cancelPendingCadDimension);
+on('editor:page-count-changed', () => {
+  if (pending && state.pages[state.activePageIndex] !== pending.pageData) cancelPendingCadDimension();
+});
 on('settings:profile-switch', cancelPendingCadDimension);
 on('toolbar-settings:changed', ({ changed }) => {
-  if (changed?.some(key => ['cadEnabled', 'cadUnit', 'cadScaleDenominator', 'reset', 'init'].includes(key))) {
+  if (changed?.some(key => ['activeTool', 'pageOrientation', 'cadEnabled', 'cadShowDimensions', 'cadUnit', 'cadScaleDenominator', 'reset', 'init'].includes(key))) {
     cancelPendingCadDimension();
   }
 });
@@ -66,7 +95,7 @@ function current(job) {
 // Run once before smoothing or simplification. Only potential dimensions
 // need a short-lived copy of the input coordinates used by the normal matcher.
 export function prepareCadInput(stroke, pageData) {
-  if (!state.cadEnabled || !pageData?.strokes) return null;
+  if (placement || !state.cadEnabled || !pageData?.strokes) return null;
   if (pending && (pending.pageData !== pageData || !current(pending))) cancelPendingCadDimension();
   const scale = resolveRecognitionPhysScale({
     scale: stroke.captureScale || viewport.scale, platform: state.platform?.family,
@@ -75,14 +104,15 @@ export function prepareCadInput(stroke, pageData) {
   const box = computeStrokeBBox(stroke);
   if (!box || stroke.tool === 'highlighter' || stroke.isShape ||
       Math.max(box.w, box.h) * scale > CAD_DIM_MAX_ANNOT_DIM_PX) {
-    flushPending(true);
+    cancelPendingCadDimension();
     return null;
   }
 
   const diag = box.diag * scale;
   let job = pending;
-  if (job && !continuesCadInput(job.lastBox, box, job.angleRad, scale, job.height)) {
-    flushPending(true);
+  if (job && (job.physScale !== scale || performance.now() - job.lastTime > 3500 ||
+      !continuesCadWriting(job.lastBox, box, job.angleRad, scale, job.height))) {
+    cancelPendingCadDimension();
     job = null;
   }
   if (!job) {
@@ -109,7 +139,19 @@ export function commitCadInput(stroke, input) {
     cancelPendingCadDimension();
     return;
   }
+  if (!job.ui) {
+    job.ui = openLengthPrompt(job, box, cancelPendingCadDimension, value => {
+      if (state.isDrawing || state.currentStroke) return;
+      if (pending !== job || !current(job)) {
+        cancelPendingCadDimension();
+        return;
+      }
+      if (applyDimension(job, { value })) cancelPendingCadDimension();
+    });
+  }
   pending = job;
+  job.ui.writing();
+  job.lastTime = performance.now();
   job.lastBox = box;
   job.height = Math.max(job.height, diag);
   job.strokes.push(stroke);
@@ -118,15 +160,13 @@ export function commitCadInput(stroke, input) {
   job.timer = setTimeout(flushPending, cadInputDelay(job.strokes.length, diag, job.height));
 }
 
-function flushPending(force = false) {
+function flushPending() {
   if (!pending) return;
   const job = pending;
   clearTimeout(job.timer);
-  pending = null;
-  if (!current(job)) return;
-  if (!force && (state.currentStroke || state.isDrawing)) {
+  if (!current(job)) return cancelPendingCadDimension();
+  if (state.currentStroke || state.isDrawing) {
     // When the timer fires during a pen movement, wait for the next release.
-    pending = job;
     job.timer = setTimeout(flushPending, 100);
     return;
   }
@@ -135,6 +175,7 @@ function flushPending(force = false) {
 
 async function recognize(job) {
   const userProfile = getActiveUserSymbolProfile();
+  const count = job.input.length;
   const payload = { strokes: job.input, angleRad: job.angleRad, physScale: job.physScale };
   let result;
   try {
@@ -143,20 +184,14 @@ async function recognize(job) {
   } catch {
     // A worker failure is different from a valid no-match result.
   }
-  if (!current(job) || userProfile !== getActiveUserSymbolProfile()) return;
+  if (pending !== job || count !== job.input.length) return;
+  if (!current(job) || userProfile !== getActiveUserSymbolProfile()) return cancelPendingCadDimension();
   if (result === undefined) {
-    result = recognizeCadNumberSequence(job.input, job.angleRad, { userProfile, physScale: job.physScale });
+    result = recognizeCadWriting(job.input, job.angleRad, { userProfile, physScale: job.physScale });
   }
-  if (!result) return;
-  const apply = () => {
-    if (!current(job) || userProfile !== getActiveUserSymbolProfile()) return;
-    if (state.currentStroke || state.isDrawing) {
-      setTimeout(apply, 100);
-      return;
-    }
-    applyDimension(job, result);
-  };
-  apply();
+  // L'anteprima non consuma l'inchiostro. Una cifra successiva può ancora
+  // estendere la sequenza, anche quando il worker ha già restituito un valore.
+  job.ui.suggest(result);
 }
 
 function _invalidateStrokeCaches(stroke, pageData) {
@@ -211,8 +246,7 @@ function applyDimension(job, recog) {
   invalidateSpatialIndex(pageData);
   noteWorkerTileEdit(pageData, dirty, resize.newPoints[resize.newPoints.length - 1]);
 
-  // The label may be far outside the original line rectangle. Automatic
-  // collision avoidance can move neighboring labels as well.
+  // Include anche la vecchia e la nuova quota manuale, distanti dal tratto.
   if (state.cadShowDimensions) {
     const next = new Map(getCadLayouts(pageData.strokes).map(slot => [slot.stroke, slot.geom]));
     for (const { stroke, geom } of oldLayouts) {

@@ -359,3 +359,52 @@ body.dark .cad-cal-btn--ghost:hover {
     white-space: normal;
   }
 }
+
+.cad-target {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  overflow: hidden;
+}
+
+.cad-prompt {
+  position: fixed;
+  z-index: 62;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  width: max-content;
+  max-width: calc(100vw - 20px);
+  padding: 8px 10px 8px 14px;
+  border: 1px solid #475569;
+  border-radius: 14px;
+  background: #0f172a;
+  color: #f8fafc;
+  box-shadow: 0 6px 20px #02061733;
+  font: 500 13px/1.3 Inter, system-ui, sans-serif;
+}
+.cad-prompt [hidden], .cad-prompt :empty:not(input) { display: none; }
+.cad-prompt strong { color: #7dd3fc; }
+.cad-fields, .cad-choices { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.cad-prompt button, .cad-prompt input {
+  background: #334155;
+  border: 1px solid #64748b;
+  color: inherit;
+  min-height: 36px;
+  padding: 6px 10px;
+  border-radius: 8px;
+  font: inherit;
+}
+.cad-prompt input { width: 100px; font-size: 16px; background: #fff; color: #0f172a; }
+.cad-prompt button { cursor: pointer; }
+.cad-prompt .cad-accept { background: #0369a1; border-color: #38bdf8; font-weight: 600; }
+.cad-prompt .cad-dismiss { font-size: 20px; line-height: 1; width: 36px; }
+.cad-prompt button:disabled { opacity: .5; cursor: default; }
+.cad-prompt button:hover:not(:disabled) { background: #075985; }
+body.cad-placing .page-wrapper { cursor: crosshair !important; }

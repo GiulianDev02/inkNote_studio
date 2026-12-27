@@ -2,15 +2,24 @@
 // NON modificare manualmente: viene rigenerato ad ogni `npm run build`.
 
 export const RELEASE_INFO = Object.freeze({
-  "version": "0.8.103",
-  "builtAt": "2026-12-27T17:38:54.710Z",
-  "date": "2026-12-27",
+  "version": "0.8.104",
+  "builtAt": "2026-12-27T23:30:37.698Z",
+  "date": "2026-12-28",
   "currentNotes": [
-    "Se appoggi il mignolo e il palmo appena prima di scrivere, il foglio ha meno probabilità di spostarsi o cambiare zoom. La protezione si adatta alla mano destra o sinistra."
+    "In CAD scegli tu quali segmenti quotare e dove posizionare le misure. Puoi nascondere le quote o rimuoverle senza cancellare le linee.",
+    "Scrivi la lunghezza al centro del segmento o vicino alla quota. Controlla e correggi il valore prima di applicarlo, anche se hai scritto in orizzontale su una linea inclinata."
   ],
-  "notesSourceVersion": "0.8.103",
+  "notesSourceVersion": "0.8.104",
   "hasExactChangelog": true,
   "releases": [
+    {
+      "version": "0.8.104",
+      "date": "2026-12-28",
+      "items": [
+        "In CAD scegli tu quali segmenti quotare e dove posizionare le misure. Puoi nascondere le quote o rimuoverle senza cancellare le linee.",
+        "Scrivi la lunghezza al centro del segmento o vicino alla quota. Controlla e correggi il valore prima di applicarlo, anche se hai scritto in orizzontale su una linea inclinata."
+      ]
+    },
     {
       "version": "0.8.103",
       "date": "2026-12-27",

@@ -1,7 +1,7 @@
 /**
  * @module notebook/tools/cad/cad-dimensioning
  *
- * Logica geometrica e di riconoscimento pura per la quotatura CAD automatica
+ * Logica geometrica e di riconoscimento pura per la quotatura CAD
  * (zero DOM / zero state).
  *
  * Permette di:
@@ -191,15 +191,15 @@ export function findCandidateLineForAnnotation(strokes, box, exclude = null, opt
     const offset = ((box.cy - a.y) * dx - (box.cx - a.x) * dy) / len;
     const apex = Math.abs(along - len / 2) * scale;
     const normal = Math.abs(offset) * scale;
-    const halfWidth = Math.max(54, Math.min(98, box.diag * scale * 1.7));
+    const halfWidth = Math.max(68, Math.min(98, box.diag * scale * 1.85));
     const labelDist = label ? Math.abs((box.cx - label.labelX) * dy -
       (box.cy - label.labelY) * dx) / len * scale : Infinity;
     const nearLabel = labelDist < 46 && apex < halfWidth + 18;
-    const nearCenter = normal <= 50 && apex <= halfWidth &&
+    const nearCenter = normal <= 68 && apex <= halfWidth &&
       (len * scale < 110 || apex <= len * scale * 0.4);
     if (!nearLabel && !nearCenter) return;
     const score = Math.min(nearLabel ? labelDist : Infinity,
-      nearCenter ? normal + (opts.layouts ? 12 : 0) : Infinity) + apex * 0.4;
+      nearCenter ? normal + 12 : Infinity) + apex * 0.4;
     if (best && best.score <= score) {
       second = Math.min(second, score);
       return;
@@ -209,13 +209,12 @@ export function findCandidateLineForAnnotation(strokes, box, exclude = null, opt
     best = { stroke, angleRad, uprightAngleRad: normalizeUprightAngle(angleRad),
       t: along / len, score, lengthPx: len };
   }
-  if (opts.layouts) {
-    for (const { stroke, geom } of opts.layouts) consider(stroke, geom.pA, geom.pB, geom);
-  } else {
-    for (const s of strokes) {
-      if (!isStraightLineStroke(s, s?.isShape ? CAD_MIN_LENGTH_PX : CAD_DIM_MIN_LINE_PX)) continue;
-      consider(s, s.points[0], s.points.at(-1), null);
-    }
+  // Il livello contiene solo le quote esplicite. Il punto medio rimane
+  // un bersaglio anche sulle linee prive di etichetta.
+  const labels = opts.layouts?.length ? new Map(opts.layouts.map(l => [l.stroke, l.geom])) : null;
+  for (const s of strokes) {
+    if (!isStraightLineStroke(s, s?.isShape ? CAD_MIN_LENGTH_PX : CAD_DIM_MIN_LINE_PX)) continue;
+    consider(s, s.points[0], s.points.at(-1), labels?.get(s));
   }
   return best && second - best.score >= 3 ? best : null;
 }
@@ -228,6 +227,12 @@ export function continuesCadInput(previous, next, angle, scale, height) {
   const normal = dy * Math.cos(angle) - dx * Math.sin(angle);
   const h = Math.max(18, height, next.diag * scale * 0.75);
   return Math.abs(normal) <= h * 0.78 && along >= -h * 0.72 && along <= h * 1.45;
+}
+
+export function continuesCadWriting(previous, next, angle, scale, height) {
+  return continuesCadInput(previous, next, angle, scale, height) ||
+    continuesCadInput(previous, next, 0, scale, height) ||
+    (Math.abs(angle) >= Math.PI / 3 && continuesCadInput(previous, next, angle + Math.PI, scale, height));
 }
 
 export function cadInputDelay(count, diag, height) {
@@ -323,7 +328,7 @@ export const CAD_MAX_INPUT_STROKES = 32;
 
 export function recognizeCadNumberSequence(strokes, lineAngleRad = 0, opts = {}) {
   if (!Array.isArray(strokes) || !strokes.length || strokes.length > CAD_MAX_INPUT_STROKES) return null;
-  const targetAngleRad = normalizeUprightAngle(lineAngleRad);
+  const targetAngleRad = opts.directed ? lineAngleRad : normalizeUprightAngle(lineAngleRad);
   const scale = opts.physScale ?? resolveRecognitionPhysScale({ scale: opts.recognitionScale });
   const origin = strokes[0]?.points?.[0];
   if (!origin || !Number.isFinite(scale) || scale <= 0) return null;
@@ -399,6 +404,58 @@ export function recognizeCadNumberSequence(strokes, lineAngleRad = 0, opts = {})
     glyphCount: digitTokens.length,
     targetAngleRad
   };
+}
+
+// Il worker prova orientamenti distinti sullo stesso input. La direzione
+// di scrittura è orientata: su una verticale si può scrivere dal basso.
+export function recognizeCadWriting(strokes, lineAngleRad = 0, opts = {}) {
+  if (!Array.isArray(strokes) || !strokes.length || strokes.length > CAD_MAX_INPUT_STROKES) return null;
+  const boxes = strokes.map(computeStrokeBBox);
+  if (boxes.some(box => !box)) return null;
+  const size = Math.max(...boxes.map(box => box.diag));
+  const main = boxes.filter(box => box.diag >= size * 0.55);
+  const a = main[0], b = main.at(-1);
+  const line = normalizeUprightAngle(lineAngleRad);
+  const angles = [];
+  function add(angle) {
+    if (!angles.some(x => Math.cos(x - angle) > 0.99996)) angles.push(angle);
+  }
+  add(0);
+  add(line);
+  if (Math.abs(line) >= Math.PI / 3) add(line + Math.PI);
+  if (a && b && Math.hypot(b.cx - a.cx, b.cy - a.cy) > size * 0.55) {
+    const baseline = Math.atan2(b.cy - a.cy, b.cx - a.cx);
+    if (angles.some(angle => Math.cos(angle - baseline) >= 0.82)) add(baseline);
+  }
+  const matches = new Map();
+  function attempt(angle) {
+    const result = recognizeCadNumberSequence(strokes, angle, { ...opts, directed: true });
+    if (result && !matches.has(result.text)) matches.set(result.text, result);
+  }
+  for (const angle of angles) attempt(angle);
+  // Due cifre strette possono falsare la stima dai centri. Solo in caso
+  // di mancata lettura si provano due piccoli scarti attorno all'asse.
+  if (!matches.size && main.length >= 2 && Math.abs(line) > 0.08) {
+    attempt(line - Math.PI / 24);
+    attempt(line + Math.PI / 24);
+  }
+  // Cifre dritte ma distribuite lungo una diagonale: raddrizza soltanto
+  // la disposizione dei centri, conservando i tratti usati in calibrazione.
+  if (!matches.size && main.length >= 2 && Math.abs(line) >= Math.PI / 8) {
+    const direction = (b.cx - a.cx) * Math.cos(line) + (b.cy - a.cy) * Math.sin(line);
+    const angle = direction < 0 ? line + Math.PI : line;
+    const cos = Math.cos(angle), sin = Math.sin(angle);
+    const aligned = strokes.map(({ points }, i) => {
+      const { cx, cy } = boxes[i];
+      const dx = cx - a.cx, dy = cy - a.cy;
+      const x = dx * cos + dy * sin, y = dy * cos - dx * sin;
+      return { points: points.map(p => ({ x: x + p.x - cx, y: y + p.y - cy })) };
+    });
+    return recognizeCadNumberSequence(aligned, 0, opts);
+  }
+  if (!matches.size) return null;
+  if (matches.size > 1) return { alternatives: [...matches.keys()] };
+  return matches.values().next().value;
 }
 
 /**
@@ -985,7 +1042,8 @@ export function cachedDimensionLayouts(strokes, pageWidth, pageHeight) {
     let count = 0;
     for (let i = 0; i < strokes.length; i++) {
       const s = strokes[i];
-      if (!isStraightLineStroke(s, s?.isShape ? CAD_MIN_LENGTH_PX : 24)) continue;
+      if (!Number.isFinite(s?.cadDimOffset) || !s.cadDimOffset ||
+          !isStraightLineStroke(s, s.isShape ? CAD_MIN_LENGTH_PX : 24)) continue;
       const slot = prev.byIndex.get(i);
       if (slot?.stroke !== s || slot.offset !== normalizeCadDimOffset(s.cadDimOffset)) {
         count = -1;
@@ -1000,7 +1058,16 @@ export function cachedDimensionLayouts(strokes, pageWidth, pageHeight) {
     }
     if (count === prev.layouts.length) return prev.layouts;
   }
-  const layouts = resolvePageDimensionLayouts(strokes, { pageWidth, pageHeight });
+  // Una distanza esplicita, anche salvata da una vecchia versione,
+  // identifica una quota. Nessuna scansione geometrica dei tratti ordinari.
+  const layouts = [];
+  for (let i = 0; i < strokes.length; i++) {
+    const stroke = strokes[i];
+    if (!Number.isFinite(stroke?.cadDimOffset) || !stroke.cadDimOffset) continue;
+    const offset = normalizeCadDimOffset(stroke.cadDimOffset);
+    const geom = computeDimensionLineGeometry(stroke, { offset, isManual: true });
+    if (geom) layouts.push({ stroke, strokeIndex: i, geom, isManual: true });
+  }
   const byIndex = new Map();
   for (const { stroke, strokeIndex } of layouts) {
     const a = stroke.points[0], b = stroke.points.at(-1);

@@ -45,15 +45,23 @@ Nel **menu dello strumento** regoli spessore, colore, opacità e stabilizzazione
 - **Calibrazione** permette di provare la sensibilità, la curva di pressione e l’adattamento automatico nel riquadro di prova. Premi **Salva** per applicare le modifiche ai nuovi tratti.
 - **Avanzate** raccoglie inclinazione, curve, spessore e rifiniture. Attiva **Modalità sviluppatore** per mostrare **Opzioni sviluppatore** con i controlli tecnici, la diagnostica e il confronto con i filtri precedenti.
 
-### Impostare una quota a mano in CAD
+### Quotare un segmento e modificarne la lunghezza
 
-Attiva **CAD** e scegli unità e scala del quaderno. Traccia un segmento diritto con il raddrizzamento attivo. Scrivi la misura, per esempio `123,5`, lungo il segmento, vicino alla sua etichetta o al punto medio. Se hai spostato la quota con il lazo, puoi scrivere vicino alla nuova posizione. Se le quote sono nascoste, scrivi vicino al centro del segmento.
+Nel menu **CAD** scegli unità e scala del quaderno. Puoi mostrare una misura sul disegno oppure cambiare la lunghezza della linea. Le due operazioni sono indipendenti.
 
-- Scrivi le cifre in successione. Puoi usare la virgola o il punto decimale. Dopo una breve pausa la linea cambia lunghezza mantenendo fermo il primo estremo. **Annulla** recupera la lunghezza precedente.
-- CAD usa le cifre personalizzate in **Forme → Calibra scrittura** anche con il riconoscimento generale dei numeri disattivato. I campioni restano sul dispositivo.
-- Se la misura è incompleta, il riconoscimento fallisce o la lunghezza è fuori intervallo, i segni restano sul foglio. Controlla unità e scala prima di provare. Per esempio, `123,5` in millimetri a scala 1:1 occupa 12,35 cm sul foglio.
+**Aggiungere una quota.** Scegli **CAD → Quota**, tocca una linea retta con lo stilo o il mouse, poi tocca il punto in cui vuoi la quota. Puoi anche trascinare dalla linea e rilasciare. Se hai già selezionato un segmento con il lazo, puoi passare direttamente al posizionamento.
 
-Con **Mostra linee di quota** attivo, seleziona la linea con il **Lazo**. Trascina un estremo per leggere subito la nuova lunghezza e l’angolo. Se ruoti la linea, il riquadro mostra di quanti gradi l’hai ruotata. La misura resta invariata. Le quote seguono anche lo spostamento e il ridimensionamento di più linee. Al rilascio l’app può riposizionare le quote automatiche per evitare sovrapposizioni. Quelle spostate a mano mantengono lato e distanza dalla linea.
+- **Mostra quote** nasconde o mostra il livello delle quote. Il comando **Quota** lo riattiva. Nei quaderni precedenti restano le quote che avevi spostato manualmente.
+- Con il **Lazo** puoi trascinare l’etichetta. La quota segue la linea mentre la sposti, la ruoti o ne modifichi gli estremi.
+- Per togliere la misura mantenendo il segmento, scegli **Quota**, tocca la linea o l’etichetta e premi **Rimuovi quota**.
+
+**Cambiare lunghezza.** Con la modalità CAD attiva, scrivi ad esempio `123,5` vicino al centro della retta o alla sua quota visibile. Puoi scrivere in orizzontale o lungo il segmento, anche dal basso verso l’alto sulle verticali. Il segmento si illumina e compare **Lunghezza**.
+
+1. Scrivi le cifre, con la virgola o il punto decimale. L’app usa anche le tue cifre di **Forme → Calibra scrittura**.
+2. Dopo una breve pausa verifica la proposta. Se compare più di una lettura, scegli quella corretta. Puoi anche toccare il campo e digitare la misura.
+3. **Applica** mantiene fermo il primo estremo, ridimensiona la linea e rimuove le cifre manoscritte. Aggiorna la quota solo se è già presente. Con **×** o **Esc** lasci la scrittura sul foglio e la linea invariata.
+
+**Annulla** recupera la lunghezza precedente. Angoli, raggi e diametri non sono ancora supportati dal comando Quota.
 
 ### Passare dal profilo ospite all’account
 

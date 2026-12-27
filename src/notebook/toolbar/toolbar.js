@@ -73,6 +73,7 @@ import {
   normalizeCadUnit,
   parseCadNumberInput
 } from '../tools/cad/cad-scale.js';
+import { startCadPlacement, cancelPendingCadDimension } from '../tools/cad/cad-dimension-controller.js';
 import {
   startCadCalibration,
   cancelCadCalibration
@@ -2661,10 +2662,23 @@ function _setupCadPopover() {
       showToast('Scala ripristinata: 1:100 (m)', 'info');
     });
 
+  document.getElementById('cadPlaceBtn')?.addEventListener('click', e => {
+    e.stopPropagation();
+    hideCadPopover();
+    cancelCadCalibration();
+    if (state.utilityMode) setUtilityMode(null);
+    const selected = state.selectedStrokes.length === 1 ? state.selectedStrokes[0] : null;
+    if (hasLassoSelection()) clearSelection();
+    updateToolbarSettings({ cadEnabled: true, cadShowDimensions: true });
+    scheduleSave({ markDirty: false });
+    startCadPlacement(selected);
+  });
+
   document.getElementById('cadCalibrateBtn')
     ?.addEventListener('click', (e) => {
       e.stopPropagation();
       hideCadPopover();
+      cancelPendingCadDimension();
       startCadCalibration();
     });
 
@@ -2737,6 +2751,7 @@ export function toggleCadPopover() {
     hideCadPopover();
   } else {
     cancelCadCalibration();
+    cancelPendingCadDimension();
     showCadPopover();
   }
 }

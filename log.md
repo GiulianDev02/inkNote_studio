@@ -1,5 +1,10 @@
 # InkNote Studio — Changelog
 
+## v0.8.104 — 2026-12-28
+
+- In CAD scegli tu quali segmenti quotare e dove posizionare le misure. Puoi nascondere le quote o rimuoverle senza cancellare le linee.
+- Scrivi la lunghezza al centro del segmento o vicino alla quota. Controlla e correggi il valore prima di applicarlo, anche se hai scritto in orizzontale su una linea inclinata.
+
 ## v0.8.103 — 2026-12-27
 
 - Se appoggi il mignolo e il palmo appena prima di scrivere, il foglio ha meno probabilità di spostarsi o cambiare zoom. La protezione si adatta alla mano destra o sinistra.

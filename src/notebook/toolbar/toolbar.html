@@ -854,15 +854,22 @@
   <div class="cad-toggle-row">
     <label class="cad-toggle-label" for="cadEnabledToggle">
       <span class="cad-toggle-title">Modalità CAD</span>
-      <span class="cad-toggle-desc">Scrivi la misura vicino alla quota o al centro della linea</span>
+      <span class="cad-toggle-desc">Scrivi al centro di una linea e conferma la lunghezza</span>
     </label>
     <input type="checkbox" id="cadEnabledToggle" class="cad-switch-input" role="switch">
   </div>
 
+  <button type="button" class="cad-calibrate-btn" id="cadPlaceBtn" title="Seleziona un segmento e posiziona la quota">
+    <svg aria-hidden="true" width="22" height="18" viewBox="0 0 22 18" fill="none" stroke="currentColor" stroke-width="1.5">
+      <path d="M3 2v14M19 2v14M3 9h16M7 5L3 9l4 4M15 5l4 4-4 4"/>
+    </svg>
+    Quota
+  </button>
+
   <div class="cad-toggle-row mt-2" id="cadShowDimensionsRow">
     <label class="cad-toggle-label" for="cadShowDimensionsToggle">
-      <span class="cad-toggle-title">Mostra linee di quota</span>
-      <span class="cad-toggle-desc">Visualizza misure e tacche sulle linee dritte</span>
+      <span class="cad-toggle-title">Mostra quote</span>
+      <span class="cad-toggle-desc">Mostra o nascondi le quote che hai posizionato</span>
     </label>
     <input type="checkbox" id="cadShowDimensionsToggle" class="cad-switch-input" role="switch" checked>
   </div>

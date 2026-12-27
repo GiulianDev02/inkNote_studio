@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { buildStraightLinePoints } from '../shapes/line-snap.js';
 import { buildCanonicalDigitGeometry } from '../shapes/number-recognition.js';
 import {
-  cachedDimensionLayouts, cadInputDelay, continuesCadInput,
+  cachedDimensionLayouts, cadInputDelay, continuesCadInput, continuesCadWriting, recognizeCadWriting,
   normalizeUprightAngle,
   isStraightLineStroke,
   findCandidateLineForAnnotation,
@@ -21,6 +21,7 @@ import {
 import {
   beginCadPreview, endCadPreview, drawSelectedCadDimensions, drawCadDimensionsForPage
 } from './cad-dimension-renderer.js';
+import { packStroke, unpackStroke } from '../../../shared/persistence/serialization.js';
 import { createEmptyUserSymbolProfile, upsertUserSymbolSample } from '../shapes/user-symbol-profile.js';
 import { cadUnitsToPx, formatCadLength, pxToCadUnits } from './cad-scale.js';
 
@@ -379,7 +380,7 @@ describe('CAD handwritten dimensions', () => {
   });
 
   it('keeps decimal precision and editable labels on short segments', () => {
-    const old = makeLine(100, 340, 220, 340);
+    const old = makeLine(100, 340, 220, 340, { cadDimOffset: 32 });
     const target = cadUnitsToPx(123.5, 100, 'mm');
     old.points = resizeLineStrokeToLength(old,target).newPoints;
     const [{geom}] = cachedDimensionLayouts([old]);
@@ -394,6 +395,71 @@ describe('CAD handwritten dimensions', () => {
     const last = {cx:130,cy:200};
     assert.ok(continuesCadInput(last,{cx:132,cy:207,diag:10},Math.PI/2,4,36));
     assert.ok(!continuesCadInput(last,{cx:155,cy:207,diag:10},Math.PI/2,4,36));
+  });
+});
+
+describe('Explicit CAD dimensions and length proposals', () => {
+  it('only renders placed dimensions and keeps a bare line available for handwriting', () => {
+    const a = makeLine(50, 100, 250, 100);
+    const b = makeLine(50, 260, 250, 260, { cadDimOffset: -48 });
+    const ink = [a, b];
+    const layouts = cachedDimensionLayouts(ink);
+    assert.deepEqual(layouts.map(slot => slot.stroke), [b]);
+    const box = { cx: 150, cy: 100, diag: 34 };
+    assert.equal(findCandidateLineForAnnotation(ink, box, null, { layouts })?.stroke, a);
+    a.cadDimOffset = 40;
+    assert.equal(cachedDimensionLayouts(ink).length, 2);
+    delete b.cadDimOffset;
+    assert.deepEqual(cachedDimensionLayouts(ink).map(slot => slot.stroke), [a]);
+    delete a.cadDimOffset;
+    assert.deepEqual(cachedDimensionLayouts(ink), []);
+  });
+
+  it('keeps an old manually placed label on save and does not restore a removed label', () => {
+    const original = makeLine(80, 330, 400, 330, { cadDimOffset: -95 });
+    const opened = unpackStroke(packStroke(original));
+    assert.equal(cachedDimensionLayouts([opened])[0].geom.offset, -95);
+    delete opened.cadDimOffset;
+    assert.deepEqual(cachedDimensionLayouts([unpackStroke(packStroke(opened))]), []);
+  });
+
+  it('reads horizontal, oblique and vertical dimensions including bottom-up at tablet zoom', () => {
+    for (const zoom of [2, 3, 4]) {
+      for (const [line, angle] of [[45, 0], [45, 37], [45, 56], [90, 0], [90, -90], [-65, -65]]) {
+        const input = sequence('123,5', zoom, angle * Math.PI / 180);
+        const snapshot = structuredClone(input);
+        let last, height = 0;
+        for (const stroke of input) {
+          const box = computeStrokeBBox(stroke);
+          if (last) assert.ok(continuesCadWriting(last, box, line * Math.PI / 180, zoom, height));
+          height = Math.max(height, box.diag * zoom);
+          last = box;
+        }
+        const result = recognizeCadWriting(input, line * Math.PI / 180, { physScale: zoom });
+        assert.equal(result?.text, '123,5', [zoom, line, angle].join(' '));
+        assert.deepEqual(input, snapshot);
+      }
+    }
+  });
+
+  it('handles upright digits distributed along a sloping line', () => {
+    const angle = Math.PI / 4;
+    const ink = sequence('123,5', 3).map(stroke => {
+      const { cx, cy } = computeStrokeBBox(stroke);
+      const [c] = rotatePointsAround([{ x: cx, y: cy }], 0, 0, angle);
+      return { points: stroke.points.map(p => ({ x: p.x + c.x - cx, y: p.y + c.y - cy })) };
+    });
+    assert.equal(recognizeCadWriting(ink, angle, { physScale: 3 })?.text, '123,5');
+  });
+
+  it('keeps personal digits in all orientations and rejects incomplete amounts', () => {
+    const profile = upsertUserSymbolSample(createEmptyUserSymbolProfile(), 'digit_3',
+      [sequence('8')[0].points], 'replace');
+    const opts = { userProfile: profile, physScale: 3 };
+    assert.equal(recognizeCadWriting(sequence('128,5', 3), Math.PI / 4, opts)?.text, '123,5');
+    for (const text of ['123,', ',12', '1..2', '1,2.3', '0']) {
+      assert.equal(recognizeCadWriting(sequence(text, 3), Math.PI / 4, opts), null, text);
+    }
   });
 });
 
@@ -414,7 +480,7 @@ describe('Lasso CAD preview', () => {
 
   it('updates the live length without rescanning the page or painting a stale duplicate', () => {
     const a = makeLine(180, 300, 420, 300, { cadDimOffset: 60 });
-    const b = makeLine(180, 600, 300, 600);
+    const b = makeLine(180, 600, 300, 600, { cadDimOffset: 44 });
     const selection = [a], strokes = [a, b];
     beginCadPreview(strokes, selection);
     a.points = makeLine(180, 300, 480, 300).points;
@@ -444,7 +510,7 @@ describe('Lasso CAD preview', () => {
     b.points = makeLine(300, 500, 100, 500).points;
     const ctx = recordingContext();
     drawSelectedCadDimensions(ctx, strokes, selection, opts);
-    assert.equal(ctx.labels.length, 2);
+    assert.equal(ctx.labels.length, 1);
     assert.ok(ctx.translations.some(([x, y]) => x === 200 && y === 115));
     assert.ok(ctx.angles.every(angle => Math.abs(angle) < 1e-8));
     assert.equal(a.cadDimOffset, -85);
