@@ -48,6 +48,13 @@ import {
 import { getDefaultCanvasCursorForTool } from './pen-cursor-helpers.js';
 import { viewportCompositor } from '../editor/viewport-compositor.js';
 import { clearPredictions } from '../render/prediction.js';
+import {
+  isCadCalibrationActive,
+  handleCadCalibrationPointerDown,
+  handleCadCalibrationPointerMove,
+  handleCadCalibrationPointerUp,
+  handleCadCalibrationPointerCancel
+} from './cad/cad-calibration.js';
 import { flushHistory, hasPendingHistoryBoundary, pushHistory, syncHistoryToPage } from '../history/history.js';
 import { scheduleSave } from '../../shared/persistence/autosave.js';
 import { finalizePendingShape } from './shapes/shapes.js';
@@ -337,6 +344,15 @@ export function handlePointerDown(e, pageData, { recoveredFromMove = false } = {
     return;
   }
 
+  if (isCadCalibrationActive()) {
+    hidePenCursor();
+    hideEraserCursor();
+    setCanvasCursor(pageData, 'crosshair');
+    const surfaceEl = getPageSurfaceElement(pageData);
+    const point = surfaceEl ? getCanvasCoords(e, surfaceEl) : null;
+    if (handleCadCalibrationPointerDown(e, pageData, point)) return;
+  }
+
   if (e.pointerType === 'pen' || e.pointerType === 'eraser') {
     recordPenCapabilityEvent(e);
   }
@@ -543,6 +559,15 @@ export function handlePointerMove(e, pageData) {
     if (!state.palmRejection || e.pointerType !== 'touch') {
       moveLaserStroke(e.clientX, e.clientY, e.pointerId);
     }
+    return;
+  }
+
+  if (isCadCalibrationActive()) {
+    hidePenCursor();
+    hideEraserCursor();
+    setCanvasCursor(pageData, 'crosshair');
+    const point = getCanvasCoords(e, surfaceEl);
+    handleCadCalibrationPointerMove(e, pageData, point);
     return;
   }
 
@@ -783,6 +808,11 @@ export function handlePointerUp(e, pageData) {
     return;
   }
 
+  if (isCadCalibrationActive()) {
+    const point = getCanvasCoords(e, surfaceEl);
+    if (handleCadCalibrationPointerUp(e, pageData, point)) return;
+  }
+
   const wasPenEraserActive = Boolean(state._penEraserActive);
   const wasGestureUsedEraser = Boolean(_gestureUsedEraser);
   const isPenEraserEvent = isPenEraser(e);
@@ -986,6 +1016,10 @@ export function handlePointerCancel(e, pageData) {
       try { pageData.wrapper.releasePointerCapture(e.pointerId); } catch {}
     }
     endLaserStroke(e?.pointerId);
+    return;
+  }
+  if (isCadCalibrationActive()) {
+    handleCadCalibrationPointerCancel(e, pageData);
     return;
   }
   if (!getPageSurfaceElement(pageData)) return;

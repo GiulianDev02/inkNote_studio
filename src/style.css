@@ -576,6 +576,7 @@ ink-tool-dock,
 
 #pagePopover,
 #shapesPopover,
+#cadPopover,
 #toolConfigPopover {
   touch-action: pan-y;
 }
@@ -734,7 +735,7 @@ body.compact-mode #viewport {
   #viewportCompositorCanvas, #viewportLiveCanvas,
   #newNotebookModal, #settingsModal, #shortcutsModal, #undoRedoContainer,
   #editorTopBar, #secondaryToolbar, .ui-dock, ink-tool-dock, .context-dock,
-  .ui-menu, ink-menu, .ui-menu-backdrop, #colorPickerPopover, #pagePopover, #shapesPopover, #toolConfigPopover {
+  .ui-menu, ink-menu, .ui-menu-backdrop, #colorPickerPopover, #pagePopover, #shapesPopover, #cadPopover, #toolConfigPopover {
     display: none !important;
   }
 
@@ -910,6 +911,7 @@ body.printing-pdf #userAuthMenu,
 body.printing-pdf #colorPickerPopover,
 body.printing-pdf #pagePopover,
 body.printing-pdf #shapesPopover,
+body.printing-pdf #cadPopover,
 body.printing-pdf #toolConfigPopover,
 body.printing-pdf #newNotebookModal {
   display: none !important;

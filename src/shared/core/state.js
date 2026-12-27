@@ -155,6 +155,12 @@ export const state = {
   snapNumbers: false,
   /** @type {boolean} riconoscimento forme/simboli (true se almeno una categoria è attiva) */
   snapShapes: true,
+  /** @type {boolean} modalità CAD attiva per il quaderno corrente */
+  cadEnabled: false,
+  /** @type {'mm'|'cm'|'m'} unità di misura CAD del quaderno */
+  cadUnit: 'm',
+  /** @type {number} denominatore scala tecnica 1:N del quaderno */
+  cadScaleDenominator: 100,
   /** @type {number} 0..1 (frazione dello slider 0..100 stabilizzazione live anti-tremolio) */
   stabilization: 0.30,
   /** @type {'one-euro'|'spring'} algoritmo stabilizzatore live (esclusivo Stage 3a) */

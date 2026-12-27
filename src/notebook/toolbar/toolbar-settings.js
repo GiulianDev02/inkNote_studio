@@ -25,6 +25,12 @@ import {
   DEFAULT_PENCIL_HARDNESS,
   normalizePencilHardness
 } from '../../shared/core/stylus-data.js';
+import {
+  DEFAULT_CAD_UNIT,
+  DEFAULT_CAD_SCALE_DENOMINATOR,
+  normalizeCadUnit,
+  normalizeCadScaleDenominator
+} from '../tools/cad/cad-scale.js';
 
 export function getDefaultPressureSmoothingForPlatform(platformFamily = null) {
   const family = platformFamily || state.platform?.family || 'desktop';
@@ -65,6 +71,9 @@ export const DEFAULT_TOOLBAR_SETTINGS = {
   snapMathSymbols: true,
   snapGreekLetters: false,
   snapNumbers: false,
+  cadEnabled: false,
+  cadUnit: DEFAULT_CAD_UNIT,
+  cadScaleDenominator: DEFAULT_CAD_SCALE_DENOMINATOR,
   stabilization: 30,
   stabilizerAlgorithm: DEFAULT_STABILIZER_ALGORITHM,
   lazyString: false,
@@ -200,6 +209,9 @@ function _syncRuntime() {
     state.snapGreekLetters ||
     state.snapNumbers
   );
+  state.cadEnabled          = !!_current.cadEnabled;
+  state.cadUnit             = normalizeCadUnit(_current.cadUnit);
+  state.cadScaleDenominator = normalizeCadScaleDenominator(_current.cadScaleDenominator);
   state.activeTool   = _activeTool;
   // Colori, margini, spaziatura e orientamento foglio
   state.paperColor      = _current.paperColor   || null;
@@ -368,6 +380,9 @@ function _normalize(raw) {
     merged.snapGreekLetters ||
     merged.snapNumbers
   );
+  merged.cadEnabled          = merged.cadEnabled === true;
+  merged.cadUnit             = normalizeCadUnit(merged.cadUnit);
+  merged.cadScaleDenominator = normalizeCadScaleDenominator(merged.cadScaleDenominator);
 
   merged.eraserSize      = Math.max(1, Math.min(5, merged.eraserSize || 3));
   merged.eraserMode      = merged.eraserMode === 'point' ? 'point' : 'stroke';
@@ -490,6 +505,9 @@ export function getToolbarSettingsForSave() {
     snapMathSymbols:  _current.snapMathSymbols,
     snapGreekLetters: _current.snapGreekLetters,
     snapNumbers:      _current.snapNumbers,
+    cadEnabled:       !!_current.cadEnabled,
+    cadUnit:          normalizeCadUnit(_current.cadUnit),
+    cadScaleDenominator: normalizeCadScaleDenominator(_current.cadScaleDenominator),
     stabilization:       _current.stabilization,
     stabilizerAlgorithm: _current.stabilizerAlgorithm,
     lazyString:          !!_current.lazyString,
@@ -512,6 +530,9 @@ export function getInitialNewNotebookToolbarSettings() {
   base.paperColor = null;
   base.patternColor = null;
   base.compactMode = false;
+  base.cadEnabled = false;
+  base.cadUnit = DEFAULT_CAD_UNIT;
+  base.cadScaleDenominator = DEFAULT_CAD_SCALE_DENOMINATOR;
   return base;
 }
 

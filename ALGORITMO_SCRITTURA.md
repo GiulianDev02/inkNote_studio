@@ -1,4 +1,4 @@
-# Algoritmo e Pipeline di Scrittura — InkNote Studio (`v0.8.94`)
+# Algoritmo e Pipeline di Scrittura — InkNote Studio (`v0.8.95`)
 
 > **Guida tecnica leggibile** alla pipeline di scrittura, cancellazione, rendering e memoria di InkNote Studio.
 > La panoramica in alto usa schemi **Mermaid**; clicca sulle sezioni richiudibili per approfondire file, parametri e dettagli interni.
@@ -191,6 +191,16 @@ La registrazione (`input-diagnostics.js`, `diagnostic-timeline.js`) è opzionale
 ## Modifiche recenti alla pipeline
 
 <details open>
+<summary><strong>v0.8.95 — Scheda CAD, motore di scala per quaderno e calibrazione da segmento</strong></summary>
+
+- **Motore matematico puro (`cad-scale.js`)**: basato su `BASE_CSS_PX_PER_MM = 96 / 25.4` (`~3,7795 px/mm`), converte lunghezze tra pixel pagina e unità reali (`mm`, `cm`, `m`) secondo la scala `1:N` (`0.01..100000`, default `1:100` in `m`), calcola l’area reale del foglio A4 (`~21,0 × 29,7 m` a `1:100` verticale), accetta numeri con virgola italiana o punto (`parseCadNumberInput`) e trova la scala tecnica standard più vicina (`findNearestStandardScale`).
+- **Impostazioni per quaderno (`toolbar-settings.js`, `sync-helpers.js`, `state.js`)**: persistiti `cadEnabled` (default `false`), `cadUnit` (default `'m'`) e `cadScaleDenominator` (default `100`). Modificare scala o unità aggiorna solo l’interpretazione metrica senza ridimensionare né deformare tratti o PDF esistenti.
+- **Calibrazione interattiva (`cad-calibration.js`, `dispatcher.js`)**: quando attiva, intercetta i pointer event prima degli strumenti di disegno/gomma/lazo. Usa direttamente il tratto selezionato col lazo se singolo, oppure permette di tracciare un segmento di riferimento live o toccare una linea esistente sulla pagina, calcolando `1:N` dalla misura reale inserita.
+- **Anteprima linee dritte (`shape-preview.js`)**: quando `state.cadEnabled` è attivo, il badge dell’anteprima hold-to-snap sostituisce i pixel con la lunghezza reale formattata (`formatCadLength`) mantenendo invariati angolo e indicatori OSNAP.
+
+</details>
+
+<details>
 <summary><strong>v0.8.94 — Riconoscimento cifre numeriche (0–9)</strong></summary>
 
 - **Modulo puro `number-recognition.js`**: riconosce le cifre `0–9` a 1 tratto (template normalizzati + discriminatori geometrici su chiusura, auto-intersezioni, angolo totale e proporzioni) e 3 varianti naturali a 2 tratti (`4`, `5`, `7` barrato).

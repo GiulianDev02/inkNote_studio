@@ -2,17 +2,26 @@
 // NON modificare manualmente: viene rigenerato ad ogni `npm run build`.
 
 export const RELEASE_INFO = Object.freeze({
-  "version": "0.8.94",
-  "builtAt": "2026-12-27T11:34:37.160Z",
+  "version": "0.8.95",
+  "builtAt": "2026-12-27T12:02:00.889Z",
   "date": "2026-12-27",
   "currentNotes": [
-    "Aggiunto il riconoscimento dei numeri (da 0 a 9) al rilascio, attivabile nel menu Forme accanto a Lettere greche (disattivato per impostazione predefinita).",
-    "Supportati sia i numeri tracciati in un solo tratto sia le varianti naturali a due tratti per 4, 5 e 7 barrato, con resa in testo tipografico o tratto vettoriale.",
-    "I numeri da 0 a 9 possono ora essere personalizzati in **Calibra scrittura…** con fino a 3 esempi locali per cifra."
+    "Aggiunta la nuova scheda **CAD** nella barra superiore per impostare unità di misura (`mm`, `cm`, `m`) e scala tecnica (`1:1`–`1:500` o scala libera) per singolo quaderno, con valore predefinito `1:100` in metri.",
+    "Aggiunta la funzione **Calibra da segmento**: puoi selezionare o tracciare una linea sul foglio, indicarne la misura reale e calcolare automaticamente la scala del quaderno (con suggerimento per arrotondarla alla scala standard più vicina) senza deformare tratti o PDF.",
+    "Quando la modalità CAD è attiva, l’anteprima delle linee dritte mostra direttamente la lunghezza reale nell’unità e nella scala scelte."
   ],
-  "notesSourceVersion": "0.8.94",
+  "notesSourceVersion": "0.8.95",
   "hasExactChangelog": true,
   "releases": [
+    {
+      "version": "0.8.95",
+      "date": "2026-12-27",
+      "items": [
+        "Aggiunta la nuova scheda **CAD** nella barra superiore per impostare unità di misura (`mm`, `cm`, `m`) e scala tecnica (`1:1`–`1:500` o scala libera) per singolo quaderno, con valore predefinito `1:100` in metri.",
+        "Aggiunta la funzione **Calibra da segmento**: puoi selezionare o tracciare una linea sul foglio, indicarne la misura reale e calcolare automaticamente la scala del quaderno (con suggerimento per arrotondarla alla scala standard più vicina) senza deformare tratti o PDF.",
+        "Quando la modalità CAD è attiva, l’anteprima delle linee dritte mostra direttamente la lunghezza reale nell’unità e nella scala scelte."
+      ]
+    },
     {
       "version": "0.8.94",
       "date": "2026-12-27",

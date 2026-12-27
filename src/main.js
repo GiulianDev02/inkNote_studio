@@ -60,7 +60,8 @@ import {
   applySnapTogglesToUI, applyEraserLevelToUI,
   mountToolbar, hideColorPickerPopover, hidePagePopover, closeToolbarMenu,
   hideToolConfigPopover, isToolConfigPopoverOpen,
-  hideShapesPopover, isShapesPopoverOpen
+  hideShapesPopover, isShapesPopoverOpen,
+  hideCadPopover, isCadPopoverOpen
 } from './notebook/toolbar/toolbar.js';
 import {
   initEditorHandlers, returnToLibrary, isEditorActive,
@@ -419,6 +420,10 @@ function _dismissTopTransientUI() {
     if (isShapesPopoverOpen()) {
       hideShapesPopover();
       return 'shapes-popover';
+    }
+    if (isCadPopoverOpen()) {
+      hideCadPopover();
+      return 'cad-popover';
     }
     const colorPopover = document.getElementById('colorPickerPopover');
     if (colorPopover && !colorPopover.classList.contains('hidden')) {

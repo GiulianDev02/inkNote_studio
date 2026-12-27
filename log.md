@@ -1,5 +1,11 @@
 # InkNote Studio — Changelog
 
+## v0.8.95 — 2026-12-27
+
+- Aggiunta la nuova scheda **CAD** nella barra superiore per impostare unità di misura (`mm`, `cm`, `m`) e scala tecnica (`1:1`–`1:500` o scala libera) per singolo quaderno, con valore predefinito `1:100` in metri.
+- Aggiunta la funzione **Calibra da segmento**: puoi selezionare o tracciare una linea sul foglio, indicarne la misura reale e calcolare automaticamente la scala del quaderno (con suggerimento per arrotondarla alla scala standard più vicina) senza deformare tratti o PDF.
+- Quando la modalità CAD è attiva, l’anteprima delle linee dritte mostra direttamente la lunghezza reale nell’unità e nella scala scelte.
+
 ## v0.8.94 — 2026-12-27
 
 - Aggiunto il riconoscimento dei numeri (da 0 a 9) al rilascio, attivabile nel menu Forme accanto a Lettere greche (disattivato per impostazione predefinita).

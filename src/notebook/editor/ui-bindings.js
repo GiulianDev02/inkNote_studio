@@ -424,6 +424,11 @@ function initUndoRedoDrag() {
       const r = shapes.getBoundingClientRect();
       if (r.width > 0 && r.height > 0) return r;
     }
+    const cad = document.getElementById('cadPopover');
+    if (cad && !cad.classList.contains('hidden')) {
+      const r = cad.getBoundingClientRect();
+      if (r.width > 0 && r.height > 0) return r;
+    }
     const page = document.getElementById('pagePopover');
     if (page && !page.classList.contains('hidden')) {
       const r = page.getBoundingClientRect();

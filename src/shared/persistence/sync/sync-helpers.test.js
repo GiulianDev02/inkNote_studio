@@ -108,6 +108,13 @@ test('sanitizeToolbarSettingsForCloud strips undefined and preserves paperColor/
   assert.equal(sanitizeToolbarSettingsForCloud({ activeTool: 'highlighter' }).smoothing, 0);
   assert.equal(sanitizeToolbarSettingsForCloud({}).snapGreekLetters, false);
   assert.equal(sanitizeToolbarSettingsForCloud({}).snapNumbers, false);
+  assert.equal(sanitizeToolbarSettingsForCloud({}).cadEnabled, false);
+  assert.equal(sanitizeToolbarSettingsForCloud({}).cadUnit, 'm');
+  assert.equal(sanitizeToolbarSettingsForCloud({}).cadScaleDenominator, 100);
+  assert.equal(sanitizeToolbarSettingsForCloud({ cadEnabled: true, cadUnit: 'mm', cadScaleDenominator: 20 }).cadScaleDenominator, 20);
+  assert.equal(sanitizeToolbarSettingsForCloud({ cadEnabled: true, cadUnit: 'mm', cadScaleDenominator: 20 }).cadUnit, 'mm');
+  assert.equal(sanitizeToolbarSettingsForCloud({ cadUnit: 'invalid', cadScaleDenominator: -1 }).cadUnit, 'm');
+  assert.equal(sanitizeToolbarSettingsForCloud({ cadUnit: 'invalid', cadScaleDenominator: -1 }).cadScaleDenominator, 100);
   assert.equal(cleaned.showMargins, true);
   assert.equal(sanitizeToolbarSettingsForCloud({ showMargins: false }).showMargins, false);
 

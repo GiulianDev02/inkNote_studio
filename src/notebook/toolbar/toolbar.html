@@ -71,6 +71,17 @@
             </svg>
             <span class="main-menu-label">Forme</span>
           </button>
+          <button class="main-menu-btn" data-menu="cad" id="menuBtn-cad" title="CAD e scala" aria-haspopup="dialog" aria-expanded="false">
+            <svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                 stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M21.3 8.7 8.7 21.3c-1 1-2.5 1-3.4 0l-2.6-2.6c-1-1-1-2.5 0-3.4L15.3 2.7c1-1 2.5-1 3.4 0l2.6 2.6c1 1 1 2.5 0 3.4Z"/>
+              <path d="m7.5 10.5 2 2"/>
+              <path d="m10.5 7.5 2 2"/>
+              <path d="m13.5 4.5 2 2"/>
+              <path d="m4.5 13.5 2 2"/>
+            </svg>
+            <span class="main-menu-label">CAD</span>
+          </button>
           <button class="main-menu-btn" data-menu="page" id="menuBtn-page" title="Foglio" aria-haspopup="dialog" aria-expanded="false">
             <svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor"
                  stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -829,6 +840,70 @@
       </button>
     </div>
   </div>
+</div>
+
+<!-- POPOVER CAD (scala per quaderno e calibrazione da segmento) -->
+<div id="cadPopover" class="ui-popover-surface custom-scrollbar fixed hidden z-[55]" role="dialog" aria-labelledby="cadPopoverTitle">
+  <div class="flex items-center justify-between gap-3 mb-2">
+    <span id="cadPopoverTitle" class="page-popover-title !mb-0">CAD e Scala</span>
+    <button id="closeCadPopoverBtn" type="button"
+      class="popover-close-btn"
+      aria-label="Chiudi impostazioni CAD">×</button>
+  </div>
+
+  <div class="cad-toggle-row">
+    <label class="cad-toggle-label" for="cadEnabledToggle">
+      <span class="cad-toggle-title">Modalità CAD</span>
+      <span class="cad-toggle-desc">Mostra misure reali sulle linee dritte</span>
+    </label>
+    <input type="checkbox" id="cadEnabledToggle" class="cad-switch-input" role="switch">
+  </div>
+
+  <div class="pt-2.5 mt-2.5 border-t border-slate-200 dark:border-slate-700/80">
+    <div class="page-popover-label mb-1.5">Unità di misura</div>
+    <div class="page-segmented-control page-segmented-control--3" id="cadUnitGroup" role="group" aria-label="Unità di misura CAD">
+      <button type="button" class="page-seg-btn cad-unit-btn" data-cad-unit="mm" aria-pressed="false">mm</button>
+      <button type="button" class="page-seg-btn cad-unit-btn" data-cad-unit="cm" aria-pressed="false">cm</button>
+      <button type="button" class="page-seg-btn cad-unit-btn active" data-cad-unit="m" aria-pressed="true">m</button>
+    </div>
+  </div>
+
+  <div class="pt-2.5 mt-2.5 border-t border-slate-200 dark:border-slate-700/80">
+    <div class="flex items-center justify-between mb-1.5">
+      <span class="page-popover-label !mb-0">Scala quaderno</span>
+      <span id="cadCurrentScaleBadge" class="cad-scale-badge">1:100</span>
+    </div>
+    <div class="cad-scale-grid" id="cadScalePresets" role="group" aria-label="Scale tecniche rapide">
+      <button type="button" class="cad-scale-btn" data-cad-scale="1">1:1</button>
+      <button type="button" class="cad-scale-btn" data-cad-scale="10">1:10</button>
+      <button type="button" class="cad-scale-btn" data-cad-scale="20">1:20</button>
+      <button type="button" class="cad-scale-btn" data-cad-scale="50">1:50</button>
+      <button type="button" class="cad-scale-btn active" data-cad-scale="100">1:100</button>
+      <button type="button" class="cad-scale-btn" data-cad-scale="200">1:200</button>
+      <button type="button" class="cad-scale-btn" data-cad-scale="500">1:500</button>
+    </div>
+    <div class="cad-custom-scale-row">
+      <label class="cad-custom-scale-label" for="cadCustomScaleInput">Scala libera 1 :</label>
+      <input type="text" id="cadCustomScaleInput" class="cad-custom-scale-input" inputmode="decimal" autocomplete="off" aria-label="Denominatore scala personalizzata" value="100">
+      <button type="button" id="cadResetScaleBtn" class="cad-reset-scale-btn hidden" title="Ripristina 1:100 in metri">1:100</button>
+    </div>
+  </div>
+
+  <div class="cad-sheet-info" id="cadSheetInfoRow">
+    <span>Foglio A4</span>
+    <strong id="cadSheetAreaValue">≈ 21,0 × 29,7 m</strong>
+  </div>
+
+  <button type="button" id="cadCalibrateBtn" class="cad-calibrate-btn" title="Seleziona o traccia una linea di lunghezza nota per calibrare la scala del quaderno">
+    <svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+      <path d="M21 6H3"/>
+      <path d="M10 12H3"/>
+      <path d="M10 18H3"/>
+      <circle cx="17" cy="15" r="3"/>
+      <path d="m21 19-1.9-1.9"/>
+    </svg>
+    <span>Calibra da segmento</span>
+  </button>
 </div>
 
 <!-- POPOVER FOGLIO (one-shot, ancorato al tasto Foglio) -->

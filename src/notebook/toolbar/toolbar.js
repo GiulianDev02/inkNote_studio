@@ -62,6 +62,22 @@ import {
   openSymbolCalibrationModal,
   updateCalibrateSymbolsBadge
 } from '../tools/shapes/symbol-calibration-modal.js';
+import {
+  CAD_STANDARD_SCALES,
+  DEFAULT_CAD_SCALE_DENOMINATOR,
+  DEFAULT_CAD_UNIT,
+  computePageAreaCad,
+  formatCadScaleRatio,
+  formatItalianNumber,
+  normalizeCadScaleDenominator,
+  normalizeCadUnit,
+  parseCadNumberInput
+} from '../tools/cad/cad-scale.js';
+import {
+  startCadCalibration,
+  cancelCadCalibration
+} from '../tools/cad/cad-calibration.js';
+import { PAGE_WIDTH, PAGE_HEIGHT } from '../render/canvas-helpers.js';
 import { scheduleSave } from '../../shared/persistence/autosave.js';
 import { viewportCompositor } from '../editor/viewport-compositor.js';
 import { setCanvasCursor } from '../tools/pointer-utils.js';
@@ -118,11 +134,11 @@ let _hintShownThisSession = false;
 // MENU CONTESTUALE (runtime-only)
 // ============================================================
 let _submenuSwitchTimer = null;
-const MENU_SWITCH_ORDER = { writing: 0, text: 1, selection: 2, shapes: 3, page: 4 };
+const MENU_SWITCH_ORDER = { writing: 0, text: 1, selection: 2, shapes: 3, cad: 4, page: 5 };
 
 function _syncQuickPopoverBodyClass() {
   if (typeof document === 'undefined' || !document.body) return;
-  const open = isShapesPopoverOpen() || isPagePopoverOpen();
+  const open = isShapesPopoverOpen() || isCadPopoverOpen() || isPagePopoverOpen();
   const wasOpen = document.body.classList.contains('quick-popover-open');
   document.body.classList.toggle('quick-popover-open', open);
   if (open !== wasOpen) {
@@ -142,6 +158,7 @@ function _markSubmenuSwitching(durationMs = 220) {
 
 function _getCurrentlyOpenMenuKey() {
   if (isShapesPopoverOpen()) return 'shapes';
+  if (isCadPopoverOpen()) return 'cad';
   if (isPagePopoverOpen()) return 'page';
   if (!_secondaryCollapsed && !document.body.classList.contains('secondary-toolbar-collapsed')) {
     return _previewMainMenu || _mainMenu;
@@ -245,6 +262,7 @@ const MENU_TO_DEFAULT_TOOL = {
   text:      'text',
   selection: 'lasso',
   shapes:    null,
+  cad:       null,
   page:      null
 };
 
@@ -264,6 +282,10 @@ const MENU_META = {
   shapes: {
     label: 'Forme',
     svg: '<svg class="ui-menu-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8.3 10a.7.7 0 0 1-.626-1.079L11.4 3a.7.7 0 0 1 1.198-.043L16.3 8.9a.7.7 0 0 1-.572 1.1Z"/><rect x="3" y="14" width="7" height="7" rx="1"/><circle cx="17.5" cy="17.5" r="3.5"/></svg>'
+  },
+  cad: {
+    label: 'CAD',
+    svg: '<svg class="ui-menu-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21.3 8.7 8.7 21.3c-1 1-2.5 1-3.4 0l-2.6-2.6c-1-1-1-2.5 0-3.4L15.3 2.7c1-1 2.5-1 3.4 0l2.6 2.6c1 1 1 2.5 0 3.4Z"/><path d="m7.5 10.5 2 2"/><path d="m10.5 7.5 2 2"/><path d="m13.5 4.5 2 2"/><path d="m4.5 13.5 2 2"/></svg>'
   },
   page: {
     label: 'Foglio',
@@ -288,6 +310,7 @@ export function mountToolbar() {
   _setupMenuOverflow();
   _setupToolConfigPopover();
   _setupShapesPopover();
+  _setupCadPopover();
   _setupPagePopover();
   registerExternalMenuCloser('colorPopover', hideColorPickerPopover, {
     isOpen: () => _colorPopover.isOpen(),
@@ -310,6 +333,13 @@ export function mountToolbar() {
     isOpen: isShapesPopoverOpen,
     containsTarget: (target) => Boolean(
       document.getElementById('shapesPopover')?.contains(target) ||
+      isMainMenuTrigger(target)
+    )
+  });
+  registerExternalMenuCloser('cadPopover', hideCadPopover, {
+    isOpen: isCadPopoverOpen,
+    containsTarget: (target) => Boolean(
+      document.getElementById('cadPopover')?.contains(target) ||
       isMainMenuTrigger(target)
     )
   });
@@ -374,6 +404,9 @@ export function mountToolbar() {
     if (changed.includes('snapLines') || changed.includes('lineAngleOrigin')) {
       applySnapTogglesToUI();
     }
+    if (changed.includes('cadEnabled') || changed.includes('cadUnit') || changed.includes('cadScaleDenominator')) {
+      applyCadControlsToUI();
+    }
     if (changed.includes('showMargins')) {
       applyPageMarginsToUI();
     }
@@ -382,6 +415,7 @@ export function mountToolbar() {
     }
     if (changed.includes('pageOrientation')) {
       applyPageOrientationToUI();
+      applyCadControlsToUI();
     }
   });
 
@@ -720,8 +754,9 @@ export function setUtilityMode(mode, { silent = false } = {}) {
 
 function _syncMainMenuButtonsUI() {
   const shapesOpen = isShapesPopoverOpen();
+  const cadOpen = isCadPopoverOpen();
   const pageOpen = isPagePopoverOpen();
-  const highlightedMenu = shapesOpen ? 'shapes' : (pageOpen ? 'page' : _mainMenu);
+  const highlightedMenu = shapesOpen ? 'shapes' : (cadOpen ? 'cad' : (pageOpen ? 'page' : _mainMenu));
   const row2Open = Boolean(_previewMainMenu) || (!_secondaryCollapsed && !_dockAutoHide.isHidden());
 
   document.querySelectorAll('.main-menu-btn').forEach(btn => {
@@ -734,6 +769,7 @@ function _syncMainMenuButtonsUI() {
     }
   });
   document.getElementById('menuBtn-shapes')?.setAttribute('aria-expanded', shapesOpen ? 'true' : 'false');
+  document.getElementById('menuBtn-cad')?.setAttribute('aria-expanded', cadOpen ? 'true' : 'false');
   document.getElementById('menuBtn-page')?.setAttribute('aria-expanded', pageOpen ? 'true' : 'false');
 }
 
@@ -819,6 +855,7 @@ const _quickPopoverHoverPreview = createHoverPreviewChannel({
     _previewQuickPopover = menu;
     _syncHoverPreviewBodyClasses();
     if (menu === 'shapes') showShapesPopover({ preview: true });
+    else if (menu === 'cad') showCadPopover({ preview: true });
     else if (menu === 'page') showPagePopover({ preview: true });
   },
   onCommit: () => {
@@ -831,12 +868,14 @@ const _quickPopoverHoverPreview = createHoverPreviewChannel({
     _previewQuickPopover = null;
     _syncHoverPreviewBodyClasses();
     if (menu === 'shapes') hideShapesPopover();
+    else if (menu === 'cad') hideCadPopover();
     else if (menu === 'page') hidePagePopover();
   },
   onCommitLeave: (menu) => {
     _previewQuickPopover = null;
     _syncHoverPreviewBodyClasses();
     if (menu === 'shapes') hideShapesPopover();
+    else if (menu === 'cad') hideCadPopover();
     else if (menu === 'page') hidePagePopover();
   }
 });
@@ -940,7 +979,7 @@ function _setupHoverPreview() {
     const handlePointerRelease = (e) => {
       if (e && (e.pointerType === 'pen' || e.pointerType === 'eraser')) {
         const insideToolbar = e.target?.closest?.(
-          '#mainHeader, #secondaryToolbar, #toolConfigPopover, #shapesPopover, #pagePopover, #colorPickerPopover, #toolbarMenuPanel'
+          '#mainHeader, #secondaryToolbar, #toolConfigPopover, #shapesPopover, #cadPopover, #pagePopover, #colorPickerPopover, #toolbarMenuPanel'
         );
         if (!insideToolbar) {
           _lastCanvasPenUpAt = typeof performance !== 'undefined' ? performance.now() : Date.now();
@@ -962,6 +1001,7 @@ function _setupHoverPreview() {
   const secondaryToolbar = document.getElementById('secondaryToolbar');
   const toolConfigPopover = document.getElementById('toolConfigPopover');
   const shapesPopover = document.getElementById('shapesPopover');
+  const cadPopover = document.getElementById('cadPopover');
   const pagePopover = document.getElementById('pagePopover');
 
   document.querySelectorAll('.main-menu-btn').forEach(btn => {
@@ -969,7 +1009,7 @@ function _setupHoverPreview() {
     if (!menu) return;
     const channel = SECONDARY_MODES.includes(menu)
       ? _modeHoverPreview
-      : ((menu === 'shapes' || menu === 'page') ? _quickPopoverHoverPreview : null);
+      : ((menu === 'shapes' || menu === 'cad' || menu === 'page') ? _quickPopoverHoverPreview : null);
     if (!channel) return;
 
     const handleEnterOrMove = (e) => {
@@ -1102,6 +1142,32 @@ function _setupHoverPreview() {
       }
     });
   }
+
+  if (cadPopover) {
+    const handleCadEnterOrMove = (e) => {
+      const isDragReentry = _quickPopoverPointerDown && (e.pointerType === 'mouse' || e.pointerType === 'pen');
+      if (!_isHoverPreviewEligible(e) && !isDragReentry) return;
+      if (_quickPopoverHoverPreview.getActiveKey() === 'cad') {
+        _quickPopoverHoverPreview.enterTarget();
+      }
+    };
+    cadPopover.addEventListener('pointerenter', handleCadEnterOrMove);
+    cadPopover.addEventListener('pointermove', handleCadEnterOrMove);
+    cadPopover.addEventListener('pointerdown', (e) => {
+      if (e && (e.pointerType === 'mouse' || e.pointerType === 'pen')) {
+        _quickPopoverPointerDown = true;
+      }
+      if (_quickPopoverHoverPreview.isPreviewing() && _quickPopoverHoverPreview.getActiveKey() === 'cad') {
+        _quickPopoverHoverPreview.enterTarget();
+      }
+    });
+    cadPopover.addEventListener('pointerleave', (e) => {
+      if (e && e.pointerType === 'touch') return;
+      if (_quickPopoverHoverPreview.getActiveKey() === 'cad') {
+        _quickPopoverHoverPreview.leaveTarget();
+      }
+    });
+  }
 }
 
 function _syncToolbarModeToActiveTool() {
@@ -1171,7 +1237,7 @@ function _setMainMenu(menu, opts = {}) {
     currentMainMenu: _mainMenu,
     isCollapsed: _secondaryCollapsed,
     isAutoHidden: _dockAutoHide.isHidden(),
-    hasQuickPopoverOpen: isShapesPopoverOpen() || isPagePopoverOpen()
+    hasQuickPopoverOpen: isShapesPopoverOpen() || isCadPopoverOpen() || isPagePopoverOpen()
   });
 
   if (action.kind === 'popover') {
@@ -1180,14 +1246,15 @@ function _setMainMenu(menu, opts = {}) {
     if (action.revealAutoHide) {
       setDockDrawingHidden(false, { immediate: true });
     }
-    // Forme e Foglio sono popover rapidi a discesa: non alterano Riga 2 né lo strumento attivo
+    // Forme, CAD e Foglio sono popover rapidi a discesa: non alterano Riga 2 né lo strumento attivo
     if (menu === 'shapes') toggleShapesPopover();
+    else if (menu === 'cad') toggleCadPopover();
     else if (menu === 'page') togglePagePopover();
     return;
   }
 
   const openKeyBefore = _getCurrentlyOpenMenuKey();
-  const switchingFromQuickPopover = openKeyBefore === 'shapes' || openKeyBefore === 'page';
+  const switchingFromQuickPopover = openKeyBefore === 'shapes' || openKeyBefore === 'cad' || openKeyBefore === 'page';
 
   _previewMainMenu = null;
   _quickPopoverHoverPreview.dismissNow();
@@ -2417,7 +2484,7 @@ export function hideShapesPopover() {
     _quickPopoverHoverPreview.resetIdle({ keepSuppressed: true });
   }
   _syncMainMenuButtonsUI();
-  if (!isPagePopoverOpen()) {
+  if (!isCadPopoverOpen() && !isPagePopoverOpen()) {
     _modeHoverPreview.scheduleCloseCheck();
   }
 }
@@ -2444,6 +2511,222 @@ function _repositionShapesPopover() {
   const popover = document.getElementById('shapesPopover');
   const trigger = document.getElementById('menuBtn-shapes');
   _positionAnchoredPopover(popover, trigger, 312, 260, { belowSecondary: true });
+}
+
+// ============================================================
+// POPOVER CAD (#cadPopover) — scala per quaderno e calibrazione
+// ============================================================
+
+export function applyCadControlsToUI() {
+  const enabled = Boolean(state.cadEnabled);
+  const unit = normalizeCadUnit(state.cadUnit);
+  const denom = normalizeCadScaleDenominator(state.cadScaleDenominator);
+
+  const toggle = document.getElementById('cadEnabledToggle');
+  if (toggle) toggle.checked = enabled;
+
+  document.querySelectorAll('.cad-unit-btn').forEach((btn) => {
+    const isActive = btn.dataset.cadUnit === unit;
+    btn.classList.toggle('active', isActive);
+    btn.setAttribute('aria-pressed', isActive ? 'true' : 'false');
+  });
+
+  const badge = document.getElementById('cadCurrentScaleBadge');
+  if (badge) badge.textContent = formatCadScaleRatio(denom);
+
+  document.querySelectorAll('.cad-scale-btn').forEach((btn) => {
+    const preset = Number(btn.dataset.cadScale);
+    const isActive = Math.abs(preset - denom) < 0.005;
+    btn.classList.toggle('active', isActive);
+    btn.setAttribute('aria-pressed', isActive ? 'true' : 'false');
+  });
+
+  const customInput = document.getElementById('cadCustomScaleInput');
+  if (customInput && document.activeElement !== customInput) {
+    const isInt = Math.abs(denom - Math.round(denom)) < 0.005;
+    customInput.value = isInt ? String(Math.round(denom)) : formatItalianNumber(denom, 2, true);
+  }
+
+  const resetBtn = document.getElementById('cadResetScaleBtn');
+  if (resetBtn) {
+    const isDefault = Math.abs(denom - DEFAULT_CAD_SCALE_DENOMINATOR) < 0.005 && unit === DEFAULT_CAD_UNIT;
+    resetBtn.classList.toggle('hidden', isDefault);
+  }
+
+  const areaEl = document.getElementById('cadSheetAreaValue');
+  if (areaEl) {
+    const info = computePageAreaCad(PAGE_WIDTH, PAGE_HEIGHT, denom, unit);
+    areaEl.textContent = `≈ ${info.label}`;
+  }
+}
+
+function _setupCadPopover() {
+  const popover = document.getElementById('cadPopover');
+  if (!popover) return;
+
+  document.getElementById('closeCadPopoverBtn')
+    ?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      hideCadPopover();
+    });
+
+  document.getElementById('cadEnabledToggle')
+    ?.addEventListener('change', (e) => {
+      e.stopPropagation();
+      const next = !!e.target.checked;
+      updateToolbarSettings({ cadEnabled: next });
+      scheduleSave({ markDirty: false });
+      applyCadControlsToUI();
+    });
+
+  popover.querySelectorAll('.cad-unit-btn').forEach((btn) => {
+    btn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const nextUnit = normalizeCadUnit(btn.dataset.cadUnit);
+      if (state.cadUnit === nextUnit) return;
+      updateToolbarSettings({ cadUnit: nextUnit });
+      scheduleSave({ markDirty: false });
+      applyCadControlsToUI();
+    });
+  });
+
+  popover.querySelectorAll('.cad-scale-btn').forEach((btn) => {
+    btn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const preset = Number(btn.dataset.cadScale);
+      if (!CAD_STANDARD_SCALES.includes(preset)) return;
+      updateToolbarSettings({ cadScaleDenominator: preset, cadEnabled: true });
+      scheduleSave({ markDirty: false });
+      applyCadControlsToUI();
+    });
+  });
+
+  const customInput = document.getElementById('cadCustomScaleInput');
+  const commitCustomScale = () => {
+    if (!customInput) return;
+    const parsed = parseCadNumberInput(customInput.value);
+    if (!Number.isFinite(parsed) || parsed <= 0) {
+      applyCadControlsToUI();
+      return;
+    }
+    const safeDenom = normalizeCadScaleDenominator(parsed);
+    updateToolbarSettings({ cadScaleDenominator: safeDenom, cadEnabled: true });
+    scheduleSave({ markDirty: false });
+    applyCadControlsToUI();
+  };
+  customInput?.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      commitCustomScale();
+      customInput.blur();
+    } else if (e.key === 'Escape') {
+      e.stopPropagation();
+      applyCadControlsToUI();
+      customInput.blur();
+    }
+  });
+  customInput?.addEventListener('blur', () => {
+    commitCustomScale();
+    _quickPopoverHoverPreview.scheduleCloseCheck();
+  });
+
+  document.getElementById('cadResetScaleBtn')
+    ?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      updateToolbarSettings({
+        cadUnit: DEFAULT_CAD_UNIT,
+        cadScaleDenominator: DEFAULT_CAD_SCALE_DENOMINATOR
+      });
+      scheduleSave({ markDirty: false });
+      applyCadControlsToUI();
+      showToast('Scala ripristinata: 1:100 (m)', 'info');
+    });
+
+  document.getElementById('cadCalibrateBtn')
+    ?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      hideCadPopover();
+      startCadCalibration();
+    });
+
+  applyCadControlsToUI();
+}
+
+export function isCadPopoverOpen() {
+  const popover = document.getElementById('cadPopover');
+  return Boolean(popover && !popover.classList.contains('hidden'));
+}
+
+export function showCadPopover({ preview = false } = {}) {
+  const popover = document.getElementById('cadPopover');
+  const trigger = document.getElementById('menuBtn-cad');
+  if (!popover || !trigger) return;
+
+  const openKeyBefore = _getCurrentlyOpenMenuKey();
+  applyCadControlsToUI();
+  popover.classList.remove('hidden');
+  _syncQuickPopoverBodyClass();
+  closeAllEditorMenus({ keep: 'cadPopover' });
+  if (!_secondaryCollapsed) {
+    _secondaryCollapsed = true;
+    _applyMenuToDOM();
+  }
+  if (!preview) {
+    _previewQuickPopover = null;
+    _syncHoverPreviewBodyClasses();
+    _quickPopoverHoverPreview.markCommitted('cad', { inTrigger: true, pin: _shouldPinOnClick() });
+  }
+  _syncMainMenuButtonsUI();
+  _positionAnchoredPopover(popover, trigger, 312, 320, { belowSecondary: true });
+  if (openKeyBefore !== 'cad') {
+    _triggerSubmenuEnter(popover, 'cad', openKeyBefore);
+  }
+}
+
+export function hideCadPopover() {
+  const popover = document.getElementById('cadPopover');
+  if (!popover || popover.classList.contains('hidden')) return;
+  popover.classList.add('hidden');
+  _syncQuickPopoverBodyClass();
+  if (_quickPopoverHoverPreview.getActiveKey() === 'cad') {
+    _quickPopoverPointerDown = false;
+  }
+  if (_previewQuickPopover === 'cad') {
+    _previewQuickPopover = null;
+    _syncHoverPreviewBodyClasses();
+  }
+  if (_quickPopoverHoverPreview.getActiveKey() === 'cad') {
+    _quickPopoverHoverPreview.resetIdle({ keepSuppressed: true });
+  }
+  _syncMainMenuButtonsUI();
+  if (!isShapesPopoverOpen() && !isPagePopoverOpen()) {
+    _modeHoverPreview.scheduleCloseCheck();
+  }
+}
+
+export function toggleCadPopover() {
+  if (isCadPopoverOpen()) {
+    if (_quickPopoverHoverPreview.isPreviewing() && _quickPopoverHoverPreview.getActiveKey() === 'cad') {
+      _quickPopoverHoverPreview.markCommitted('cad', { inTrigger: true, pin: _shouldPinOnClick() });
+      _previewQuickPopover = null;
+      _syncHoverPreviewBodyClasses();
+      setDockDrawingHidden(false, { immediate: true });
+      _syncMainMenuButtonsUI();
+      return;
+    }
+    _quickPopoverHoverPreview.suppressUntilLeave('cad');
+    hideCadPopover();
+  } else {
+    cancelCadCalibration();
+    showCadPopover();
+  }
+}
+
+function _repositionCadPopover() {
+  if (!isCadPopoverOpen()) return;
+  const popover = document.getElementById('cadPopover');
+  const trigger = document.getElementById('menuBtn-cad');
+  _positionAnchoredPopover(popover, trigger, 312, 320, { belowSecondary: true });
 }
 
 // ============================================================
@@ -2655,7 +2938,7 @@ export function hidePagePopover() {
     _quickPopoverHoverPreview.resetIdle({ keepSuppressed: true });
   }
   _syncMainMenuButtonsUI();
-  if (!isShapesPopoverOpen()) {
+  if (!isShapesPopoverOpen() && !isCadPopoverOpen()) {
     _modeHoverPreview.scheduleCloseCheck();
   }
 }
@@ -3210,11 +3493,12 @@ export function repositionEditorPopovers() {
   _colorPopover.reposition();
   _repositionToolConfigPopover();
   _repositionShapesPopover();
+  _repositionCadPopover();
   _repositionPagePopover();
 }
 
 export function isAnyEditorPopoverOpen() {
-  return isToolConfigPopoverOpen() || isShapesPopoverOpen() || isPagePopoverOpen() || _colorPopover.isOpen() || isFloatingMenuOpen();
+  return isToolConfigPopoverOpen() || isShapesPopoverOpen() || isCadPopoverOpen() || isPagePopoverOpen() || _colorPopover.isOpen() || isFloatingMenuOpen();
 }
 
 export function hideColorPickerPopover() {

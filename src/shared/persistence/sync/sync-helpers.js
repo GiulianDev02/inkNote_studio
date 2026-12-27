@@ -219,6 +219,12 @@ export function sanitizeToolbarSettingsForCloud(raw) {
   const snapMathSymbols = src.snapMathSymbols !== false;
   const snapGreekLetters = src.snapGreekLetters === true;
   const snapNumbers = src.snapNumbers === true;
+  const cadEnabled = src.cadEnabled === true;
+  const cadUnit = (src.cadUnit === 'mm' || src.cadUnit === 'cm' || src.cadUnit === 'm') ? src.cadUnit : 'm';
+  const rawCadDenom = Number(src.cadScaleDenominator);
+  const cadScaleDenominator = (Number.isFinite(rawCadDenom) && rawCadDenom > 0)
+    ? Math.round(Math.max(0.01, Math.min(100000, rawCadDenom)) * 100) / 100
+    : 100;
 
   return {
     activeTool: resolvedActiveTool,
@@ -259,6 +265,9 @@ export function sanitizeToolbarSettingsForCloud(raw) {
     snapMathSymbols,
     snapGreekLetters,
     snapNumbers,
+    cadEnabled,
+    cadUnit,
+    cadScaleDenominator,
     stabilization: topStabilization,
     stabilizerAlgorithm: topStabilizerAlgorithm,
     lazyString: topLazyString,

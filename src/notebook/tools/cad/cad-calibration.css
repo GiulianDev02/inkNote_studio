@@ -1,0 +1,361 @@
+/* ============================================================
+   CAD CALIBRATION — Banner cattura segmento + modale compatta
+   ============================================================ */
+
+.cad-cal-banner {
+  position: fixed;
+  top: 70px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 62;
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  max-width: calc(100vw - 24px);
+  padding: 8px 10px 8px 13px;
+  border-radius: 12px;
+  background: rgba(15, 23, 42, 0.94);
+  color: #f8fafc;
+  border: 1px solid rgba(148, 163, 184, 0.28);
+  box-shadow: 0 10px 28px rgba(15, 23, 42, 0.28);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  font-size: 12.5px;
+  font-weight: 500;
+  line-height: 1.3;
+  animation: cadBannerIn 160ms ease-out;
+}
+
+.cad-cal-banner.hidden {
+  display: none;
+}
+
+.cad-cal-banner-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 999px;
+  background: #38bdf8;
+  box-shadow: 0 0 0 3px rgba(56, 189, 248, 0.22);
+  flex-shrink: 0;
+}
+
+.cad-cal-banner-text {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.cad-cal-banner-cancel {
+  appearance: none;
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  background: rgba(255, 255, 255, 0.1);
+  color: #f8fafc;
+  border-radius: 8px;
+  padding: 4px 10px;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: background 140ms ease;
+}
+
+.cad-cal-banner-cancel:hover {
+  background: rgba(255, 255, 255, 0.18);
+}
+
+body.cad-calibrating .page-wrapper {
+  cursor: crosshair !important;
+}
+
+/* Modale calibrazione */
+.cad-cal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 95;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  background: rgba(15, 23, 42, 0.45);
+  backdrop-filter: blur(4px);
+  -webkit-backdrop-filter: blur(4px);
+}
+
+.cad-cal-backdrop.hidden {
+  display: none;
+}
+
+.cad-cal-dialog {
+  width: min(360px, calc(100vw - 28px));
+  border-radius: 16px;
+  padding: 16px;
+  background: #ffffff;
+  color: #0f172a;
+  border: 1px solid #e2e8f0;
+  box-shadow: 0 20px 50px rgba(15, 23, 42, 0.22);
+}
+
+body.dark .cad-cal-dialog {
+  background: #1e293b;
+  color: #f1f5f9;
+  border-color: #334155;
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.48);
+}
+
+.cad-cal-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+.cad-cal-title {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+}
+
+.cad-cal-subtitle {
+  margin: 0 0 12px;
+  font-size: 12px;
+  color: #64748b;
+  line-height: 1.4;
+}
+
+body.dark .cad-cal-subtitle {
+  color: #94a3b8;
+}
+
+.cad-cal-measured {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 10px;
+  margin-bottom: 12px;
+  border-radius: 10px;
+  background: #f1f5f9;
+  font-size: 12px;
+  color: #334155;
+}
+
+body.dark .cad-cal-measured {
+  background: rgba(15, 23, 42, 0.55);
+  color: #cbd5e1;
+}
+
+.cad-cal-measured strong {
+  color: #0f172a;
+  font-variant-numeric: tabular-nums;
+}
+
+body.dark .cad-cal-measured strong {
+  color: #f8fafc;
+}
+
+.cad-cal-field-label {
+  display: block;
+  font-size: 12px;
+  font-weight: 600;
+  margin-bottom: 6px;
+  color: #334155;
+}
+
+body.dark .cad-cal-field-label {
+  color: #cbd5e1;
+}
+
+.cad-cal-input-row {
+  display: flex;
+  align-items: stretch;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+.cad-cal-input {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 38px;
+  padding: 0 12px;
+  border-radius: 10px;
+  border: 1.5px solid #cbd5e1;
+  background: #ffffff;
+  color: #0f172a;
+  font-size: 15px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  outline: none;
+  transition: border-color 140ms ease, box-shadow 140ms ease;
+}
+
+.cad-cal-input:focus {
+  border-color: #2563eb;
+  box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.16);
+}
+
+body.dark .cad-cal-input {
+  background: #0f172a;
+  border-color: #475569;
+  color: #f8fafc;
+}
+
+body.dark .cad-cal-input:focus {
+  border-color: #60a5fa;
+  box-shadow: 0 0 0 3px rgba(96, 165, 250, 0.2);
+}
+
+.cad-cal-unit-select {
+  flex: 0 0 76px;
+  height: 38px;
+  padding: 0 8px;
+  border-radius: 10px;
+  border: 1.5px solid #cbd5e1;
+  background: #f8fafc;
+  color: #0f172a;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+body.dark .cad-cal-unit-select {
+  background: #0f172a;
+  border-color: #475569;
+  color: #f8fafc;
+}
+
+.cad-cal-preview {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 34px;
+  padding: 7px 10px;
+  margin-bottom: 10px;
+  border-radius: 10px;
+  background: #eff6ff;
+  border: 1px solid #bfdbfe;
+  font-size: 12.5px;
+  color: #1e40af;
+}
+
+body.dark .cad-cal-preview {
+  background: rgba(30, 58, 138, 0.28);
+  border-color: rgba(96, 165, 250, 0.3);
+  color: #93c5fd;
+}
+
+.cad-cal-preview strong {
+  font-size: 13.5px;
+  font-variant-numeric: tabular-nums;
+}
+
+.cad-cal-preview.is-invalid {
+  background: #fef2f2;
+  border-color: #fecaca;
+  color: #b91c1c;
+}
+
+body.dark .cad-cal-preview.is-invalid {
+  background: rgba(127, 29, 29, 0.28);
+  border-color: rgba(248, 113, 113, 0.3);
+  color: #fca5a5;
+}
+
+.cad-cal-snap-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  margin-bottom: 12px;
+  padding: 6px 10px;
+  border-radius: 9px;
+  border: 1px dashed #60a5fa;
+  background: rgba(37, 99, 235, 0.06);
+  color: #1d4ed8;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 140ms ease;
+}
+
+.cad-cal-snap-btn:hover {
+  background: rgba(37, 99, 235, 0.12);
+}
+
+.cad-cal-snap-btn.hidden {
+  display: none;
+}
+
+body.dark .cad-cal-snap-btn {
+  border-color: rgba(96, 165, 250, 0.5);
+  background: rgba(59, 130, 246, 0.14);
+  color: #93c5fd;
+}
+
+.cad-cal-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.cad-cal-btn {
+  height: 36px;
+  padding: 0 14px;
+  border-radius: 10px;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  border: 1px solid transparent;
+  transition: background 140ms ease, opacity 140ms ease;
+}
+
+.cad-cal-btn--ghost {
+  background: transparent;
+  color: #475569;
+  border-color: #cbd5e1;
+}
+
+.cad-cal-btn--ghost:hover {
+  background: #f1f5f9;
+}
+
+body.dark .cad-cal-btn--ghost {
+  color: #cbd5e1;
+  border-color: #475569;
+}
+
+body.dark .cad-cal-btn--ghost:hover {
+  background: rgba(148, 163, 184, 0.14);
+}
+
+.cad-cal-btn--primary {
+  background: #2563eb;
+  color: #ffffff;
+}
+
+.cad-cal-btn--primary:hover:not(:disabled) {
+  background: #1d4ed8;
+}
+
+.cad-cal-btn--primary:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+@keyframes cadBannerIn {
+  from { opacity: 0; transform: translate(-50%, -6px); }
+  to   { opacity: 1; transform: translate(-50%, 0); }
+}
+
+@media (max-width: 520px) {
+  .cad-cal-banner {
+    top: 62px;
+    font-size: 12px;
+  }
+  .cad-cal-banner-text {
+    white-space: normal;
+  }
+}

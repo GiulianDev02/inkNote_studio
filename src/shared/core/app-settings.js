@@ -48,7 +48,7 @@ import {
 const STORAGE_KEY = 'inknote_settings';
 
 /** Menu validi per la mainbar (allineato a toolbar.js). */
-export const MAIN_MENU_IDS = ['writing', 'text', 'selection', 'shapes', 'page'];
+export const MAIN_MENU_IDS = ['writing', 'text', 'selection', 'shapes', 'cad', 'page'];
 
 /** Strumenti di scrittura ordinabili nel dock (ordine default: Penna -> Matita -> Stilografica -> Evidenziatore). */
 export const WRITING_TOOL_IDS = ['marker', 'pencil', 'pen', 'highlighter'];
@@ -95,7 +95,7 @@ export const DEFAULT_SETTINGS = {
   },
 
   // Personalizzazione mainbar e ordine strumenti scrittura (gestite da toolbar.js)
-  mainMenuOrder:     ['writing', 'text', 'selection', 'shapes', 'page'],
+  mainMenuOrder:     ['writing', 'text', 'selection', 'shapes', 'cad', 'page'],
   mainMenuHidden:    [],  // max 2 (min 3 visibili)
   writingToolsOrder: ['marker', 'pencil', 'pen', 'highlighter'],
 
