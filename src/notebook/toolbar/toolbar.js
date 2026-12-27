@@ -1939,6 +1939,12 @@ export function toggleSnapGreekLetters() {
   applySnapTogglesToUI();
 }
 
+export function toggleSnapNumbers() {
+  const next = !getToolbarSettings().snapNumbers;
+  updateToolbarSettings({ snapNumbers: next });
+  applySnapTogglesToUI();
+}
+
 export function toggleSnapEndpoints() {
   const next = !(getToolbarSettings().snapEndpoints !== false);
   updateToolbarSettings({ snapEndpoints: next });
@@ -1967,6 +1973,7 @@ export function applySnapTogglesToUI() {
   const arrowsEl = document.getElementById('snapArrowsToggle');
   const mathEl = document.getElementById('snapMathSymbolsToggle');
   const greekEl = document.getElementById('snapGreekLettersToggle');
+  const numbersEl = document.getElementById('snapNumbersToggle');
   const endpointsEl = document.getElementById('snapEndpointsToggle');
   const midpointsEl = document.getElementById('snapMidpointsToggle');
   if (linesEl)     linesEl.checked     = s.snapLines !== false;
@@ -1976,6 +1983,7 @@ export function applySnapTogglesToUI() {
   if (arrowsEl)    arrowsEl.checked    = s.snapArrows !== false;
   if (mathEl)      mathEl.checked      = s.snapMathSymbols !== false;
   if (greekEl)     greekEl.checked     = s.snapGreekLetters === true;
+  if (numbersEl)   numbersEl.checked   = s.snapNumbers === true;
   if (endpointsEl) endpointsEl.checked = s.snapEndpoints !== false;
   if (midpointsEl) midpointsEl.checked = s.snapMidpoints !== false;
 
@@ -2853,6 +2861,8 @@ function _setupDockButtons() {
     ?.addEventListener('change', toggleSnapMathSymbols);
   document.getElementById('snapGreekLettersToggle')
     ?.addEventListener('change', toggleSnapGreekLetters);
+  document.getElementById('snapNumbersToggle')
+    ?.addEventListener('change', toggleSnapNumbers);
   document.getElementById('openSymbolCalibrationBtn')
     ?.addEventListener('click', (e) => {
       e.stopPropagation();

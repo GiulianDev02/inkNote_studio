@@ -50,6 +50,9 @@ describe('toolbar-settings: activeTool & last-saved persistence', () => {
     assert.equal(DEFAULT_TOOLBAR_SETTINGS.snapGreekLetters, false);
     assert.equal(s.snapGreekLetters, false);
     assert.equal(state.snapGreekLetters, false);
+    assert.equal(DEFAULT_TOOLBAR_SETTINGS.snapNumbers, false);
+    assert.equal(s.snapNumbers, false);
+    assert.equal(state.snapNumbers, false);
     assert.equal(DEFAULT_TOOLBAR_SETTINGS.snapEndpoints, true);
     assert.equal(s.snapEndpoints, true);
     assert.equal(state.snapEndpoints, true);

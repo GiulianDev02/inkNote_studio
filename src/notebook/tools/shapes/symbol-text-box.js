@@ -53,7 +53,22 @@ export const RECOGNIZED_SYMBOL_MAP = Object.freeze({
   equals_2stroke: { symbol: '=', category: 'math' },
   not_equal_3stroke: { symbol: '≠', category: 'math' },
   approx_2stroke: { symbol: '≈', category: 'math' },
-  implication_arrow: { symbol: '⇒', category: 'math' }
+  implication_arrow: { symbol: '⇒', category: 'math' },
+
+  // Numeri (10 + varianti a 2 tratti)
+  digit_0: { symbol: '0', category: 'number' },
+  digit_1: { symbol: '1', category: 'number' },
+  digit_2: { symbol: '2', category: 'number' },
+  digit_3: { symbol: '3', category: 'number' },
+  digit_4: { symbol: '4', category: 'number' },
+  digit_4_2stroke: { symbol: '4', category: 'number' },
+  digit_5: { symbol: '5', category: 'number' },
+  digit_5_2stroke: { symbol: '5', category: 'number' },
+  digit_6: { symbol: '6', category: 'number' },
+  digit_7: { symbol: '7', category: 'number' },
+  digit_7_2stroke: { symbol: '7', category: 'number' },
+  digit_8: { symbol: '8', category: 'number' },
+  digit_9: { symbol: '9', category: 'number' }
 });
 
 export function getRecognizedSymbolInfo(kind) {

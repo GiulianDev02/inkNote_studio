@@ -1,5 +1,11 @@
 # InkNote Studio — Changelog
 
+## v0.8.94 — 2026-12-27
+
+- Aggiunto il riconoscimento dei numeri (da 0 a 9) al rilascio, attivabile nel menu Forme accanto a Lettere greche (disattivato per impostazione predefinita).
+- Supportati sia i numeri tracciati in un solo tratto sia le varianti naturali a due tratti per 4, 5 e 7 barrato, con resa in testo tipografico o tratto vettoriale.
+- I numeri da 0 a 9 possono ora essere personalizzati in **Calibra scrittura…** con fino a 3 esempi locali per cifra.
+
 ## v0.8.93 — 2026-12-27
 
 - Puoi salvare e recuperare separatamente le preferenze generali e le regolazioni di ogni dispositivo.

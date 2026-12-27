@@ -2,17 +2,26 @@
 // NON modificare manualmente: viene rigenerato ad ogni `npm run build`.
 
 export const RELEASE_INFO = Object.freeze({
-  "version": "0.8.93",
-  "builtAt": "2026-12-27T10:16:20.335Z",
+  "version": "0.8.94",
+  "builtAt": "2026-12-27T11:34:37.160Z",
   "date": "2026-12-27",
   "currentNotes": [
-    "Puoi salvare e recuperare separatamente le preferenze generali e le regolazioni di ogni dispositivo.",
-    "Puoi dare un nome ai dispositivi, copiare le impostazioni compatibili da un altro profilo e annullare l’ultimo ripristino.",
-    "I campioni della tua grafia restano sul dispositivo, separati per account. Quelli già presenti rimangono disponibili senza accesso."
+    "Aggiunto il riconoscimento dei numeri (da 0 a 9) al rilascio, attivabile nel menu Forme accanto a Lettere greche (disattivato per impostazione predefinita).",
+    "Supportati sia i numeri tracciati in un solo tratto sia le varianti naturali a due tratti per 4, 5 e 7 barrato, con resa in testo tipografico o tratto vettoriale.",
+    "I numeri da 0 a 9 possono ora essere personalizzati in **Calibra scrittura…** con fino a 3 esempi locali per cifra."
   ],
-  "notesSourceVersion": "0.8.93",
+  "notesSourceVersion": "0.8.94",
   "hasExactChangelog": true,
   "releases": [
+    {
+      "version": "0.8.94",
+      "date": "2026-12-27",
+      "items": [
+        "Aggiunto il riconoscimento dei numeri (da 0 a 9) al rilascio, attivabile nel menu Forme accanto a Lettere greche (disattivato per impostazione predefinita).",
+        "Supportati sia i numeri tracciati in un solo tratto sia le varianti naturali a due tratti per 4, 5 e 7 barrato, con resa in testo tipografico o tratto vettoriale.",
+        "I numeri da 0 a 9 possono ora essere personalizzati in **Calibra scrittura…** con fino a 3 esempi locali per cifra."
+      ]
+    },
     {
       "version": "0.8.93",
       "date": "2026-12-27",

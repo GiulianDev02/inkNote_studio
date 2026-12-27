@@ -41,6 +41,11 @@ import {
   buildCanonicalSymbolGeometry
 } from './math-greek-recognition.js';
 import {
+  recognizeNumberSingleStroke,
+  recognizeNumberMultiStroke,
+  buildCanonicalDigitGeometry
+} from './number-recognition.js';
+import {
   getDisabledBuiltInSymbolIds,
   hasActiveMultiStrokeCalibrated,
   matchUserSymbolProfile
@@ -249,7 +254,8 @@ function _buildSkipSet(flags, userProfile) {
   if (userProfile) {
     const fromProfile = getDisabledBuiltInSymbolIds(userProfile, {
       allowMath: !!flags.allowMath,
-      allowGreek: !!flags.allowGreek
+      allowGreek: !!flags.allowGreek,
+      allowNumbers: !!flags.allowNumbers
     });
     for (const id of fromProfile) disabled.add(id);
   }
@@ -286,7 +292,9 @@ export function isStraightLineLikeFast(pts, { physScale = 1.0 } = {}) {
 }
 
 function _buildUserProfileRecognitionResult(match, candidates) {
-  const geom = buildCanonicalSymbolGeometry(match.id, match.bbox);
+  const geom = match.category === 'number'
+    ? buildCanonicalDigitGeometry(match.id, match.bbox)
+    : buildCanonicalSymbolGeometry(match.id, match.bbox);
   if (!geom || !Array.isArray(geom.points) || geom.points.length < 2) return null;
 
   const updates = [];
@@ -318,7 +326,9 @@ function _buildUserProfileRecognitionResult(match, candidates) {
     toast: [
       match.category === 'greek'
         ? `Lettera greca: ${match.symbol}`
-        : `Simbolo: ${match.label} (${match.symbol})`,
+        : (match.category === 'number'
+            ? `Numero: ${match.symbol}`
+            : `Simbolo: ${match.label} (${match.symbol})`),
       match.symbol
     ],
     strokePoints: geom.points,
@@ -361,8 +371,9 @@ export function runReleaseRecognitionCore({
   const allowArrow = !!flags.allowArrow;
   const allowMath = !!flags.allowMath;
   const allowGreek = !!flags.allowGreek;
+  const allowNumbers = !!flags.allowNumbers;
   const hasCalibrated = Boolean(flags.hasCalibrated || userProfile);
-  if (!allowLines && !allowArrow && !allowMath && !allowGreek && !hasCalibrated) {
+  if (!allowLines && !allowArrow && !allowMath && !allowGreek && !allowNumbers && !hasCalibrated) {
     return { matched: false };
   }
   if (!Array.isArray(rawPoints) || rawPoints.length < 3) {
@@ -567,6 +578,28 @@ export function runReleaseRecognitionCore({
       }
     }
 
+    // 3c. Numeri multi-tratto (4, 5, 7 barrato) — eseguiti prima della retta
+    if (allowNumbers && hasNearby) {
+      const numMulti = recognizeNumberMultiStroke(pts, candidates, subRecogOpts);
+      if (numMulti) {
+        const updates = [];
+        if (Array.isArray(numMulti.updates)) {
+          for (const upd of numMulti.updates) {
+            if (!Array.isArray(upd?.points)) continue;
+            const mapped = _mapTargetUpdate(candidates, upd.strokeIndex, upd.points);
+            if (mapped) updates.push(mapped);
+          }
+        }
+        return _withSymbolMeta({
+          matched: true,
+          kind: numMulti.id || 'digit_multi',
+          toast: [numMulti.label, numMulti.icon],
+          strokePoints: numMulti.points,
+          updates
+        });
+      }
+    }
+
     // 4. Freccia 1 tratto continuo (saltata se il tratto è chiaramente una retta semplice)
     if (!straightLike && allowArrow && pts.length >= 7 && bboxDiagPhys >= 30) {
       const match = analyzeSingleStrokeArrow(pts, recogOpts);
@@ -634,7 +667,7 @@ export function runReleaseRecognitionCore({
     const deferStraightForCalibratedMulti =
       stage === 'fast' &&
       hasNearby &&
-      Boolean(flags.hasMultiStrokeCalibrated || (userProfile && hasActiveMultiStrokeCalibrated(userProfile, { allowMath, allowGreek })));
+      Boolean(flags.hasMultiStrokeCalibrated || (userProfile && hasActiveMultiStrokeCalibrated(userProfile, { allowMath, allowGreek, allowNumbers })));
 
     if (allowLines && !deferStraightForCalibratedMulti) {
       const lineInputPts = typeof rec.cleanLinePoints === 'function' ? rawPoints : pts;
@@ -654,10 +687,11 @@ export function runReleaseRecognitionCore({
   if (runHeavy) {
     // Nel solo worker (`stage: 'heavy'`), se il main aveva rinviato la retta per verificare
     // prima un eventuale simbolo multi-tratto calibrato, proviamo prima il profilo utente.
-    if (userProfile && (allowMath || allowGreek)) {
+    if (userProfile && (allowMath || allowGreek || allowNumbers)) {
       const userMatch = matchUserSymbolProfile(pts, candidates, userProfile, {
         allowMath,
         allowGreek,
+        allowNumbers,
         physScale
       });
       if (userMatch) {
@@ -678,6 +712,23 @@ export function runReleaseRecognitionCore({
           toast: ['Linea agganciata', 'ruler'],
           strokePoints: buildStraightLinePoints(lineCand.start, lineCand.end, recogOpts)
         };
+      }
+    }
+
+    // Numeri a 1 tratto (0–9): controllati prima delle greche se allowNumbers è attivo,
+    // rispettando il bivio di linearità quando le linee dritte sono abilitate.
+    if (allowNumbers && (!straightLike || !allowLines) && pts.length >= 5 && bboxDiagPhys >= 16) {
+      const numMatch = recognizeNumberSingleStroke(pts, {
+        ...subRecogOpts,
+        allowStraightOne: !allowLines
+      });
+      if (numMatch) {
+        return _withSymbolMeta({
+          matched: true,
+          kind: numMatch.id,
+          toast: [`Numero: ${numMatch.symbol}`, numMatch.icon],
+          strokePoints: numMatch.points
+        });
       }
     }
 

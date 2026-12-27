@@ -1147,7 +1147,7 @@ export function endInkStroke(pageData, opts = null) {
       const prepared = collectReleaseRecognitionPayload(stroke, pageData);
       if (prepared) {
         const flags = prepared.payload?.flags || {};
-        const needsHeavyStage = Boolean(flags.allowGreek || flags.hasCalibrated);
+        const needsHeavyStage = Boolean(flags.allowGreek || flags.allowNumbers || flags.hasCalibrated);
         const cands = prepared.payload?.candidates;
         const candCount = Array.isArray(cands) ? cands.length : 0;
         let candPts = 0;

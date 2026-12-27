@@ -151,6 +151,8 @@ export const state = {
   snapMathSymbols: true,
   /** @type {boolean} riconoscimento lettere greche */
   snapGreekLetters: false,
+  /** @type {boolean} riconoscimento numeri (0–9) */
+  snapNumbers: false,
   /** @type {boolean} riconoscimento forme/simboli (true se almeno una categoria è attiva) */
   snapShapes: true,
   /** @type {number} 0..1 (frazione dello slider 0..100 stabilizzazione live anti-tremolio) */

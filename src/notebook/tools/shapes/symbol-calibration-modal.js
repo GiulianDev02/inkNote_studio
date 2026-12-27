@@ -44,6 +44,7 @@ const FONT_OPTIONS = Object.freeze([
 const STROKE_COLORS = ['#2563eb', '#059669', '#d97706'];
 const GREEK_SYMBOLS = USER_CALIBRATABLE_SYMBOLS.filter((s) => s.category === 'greek');
 const MATH_SYMBOLS = USER_CALIBRATABLE_SYMBOLS.filter((s) => s.category === 'math');
+const NUMBER_SYMBOLS = USER_CALIBRATABLE_SYMBOLS.filter((s) => s.category === 'number');
 
 let _root = null;
 let _activeTab = 'calibrate';
@@ -268,6 +269,11 @@ function _renderCalibrateBody(profile) {
         <div class="symcal-symbol-grid">
           ${MATH_SYMBOLS.map((s) => _renderSymbolButton(s, profile, glyphFontCss)).join('')}
         </div>
+
+        <div class="symcal-group-label">Numeri (${NUMBER_SYMBOLS.length})</div>
+        <div class="symcal-symbol-grid">
+          ${NUMBER_SYMBOLS.map((s) => _renderSymbolButton(s, profile, glyphFontCss)).join('')}
+        </div>
       </div>
 
       <div class="symcal-pad-col">
@@ -318,7 +324,7 @@ function _renderManageBody(profile) {
     return `
       <div class="symcal-empty">
         Nessun simbolo calibrato al momento.<br>
-        Apri la scheda <strong>Calibra</strong> per aggiungere fino a 3 esempi personali per lettera greca o simbolo matematico.
+        Apri la scheda <strong>Calibra</strong> per aggiungere fino a 3 esempi personali per lettera greca, simbolo matematico o cifra.
       </div>
     `;
   }
@@ -340,7 +346,7 @@ function _renderManageBody(profile) {
             <span class="symcal-big-glyph" aria-hidden="true">${meta.symbol}</span>
             <div>
               <div class="symcal-active-name">${_escapeHtml(meta.label)}</div>
-              <div class="symcal-active-hint">${entry.samples.length}/${MAX_SAMPLES_PER_SYMBOL} campioni · ${meta.category === 'greek' ? 'Greca' : 'Matematica'}</div>
+              <div class="symcal-active-hint">${entry.samples.length}/${MAX_SAMPLES_PER_SYMBOL} campioni · ${meta.category === 'greek' ? 'Greca' : (meta.category === 'number' ? 'Numero' : 'Matematica')}</div>
             </div>
           </div>
 
@@ -391,7 +397,7 @@ function _renderModal() {
       <div class="symcal-header">
         <div>
           <h2 id="symcalTitle" class="symcal-title">Calibra scrittura</h2>
-          <p class="symcal-subtitle">Personalizza il riconoscimento delle 17 lettere greche e dei 12 simboli matematici (inclusa ⇒).</p>
+          <p class="symcal-subtitle">Personalizza il riconoscimento delle 17 lettere greche, dei 12 simboli matematici (inclusa ⇒) e dei numeri (0–9).</p>
         </div>
         <button type="button" class="symcal-close" data-action="close" aria-label="Chiudi finestra calibrazione">
           <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M18 6 6 18M6 6l12 12"/></svg>

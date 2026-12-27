@@ -253,6 +253,7 @@
  * @property {boolean} [snapArrows]     riconoscimento frecce
  * @property {boolean} [snapMathSymbols] riconoscimento simboli matematici
  * @property {boolean} [snapGreekLetters] riconoscimento lettere greche
+ * @property {boolean} [snapNumbers]    riconoscimento numeri (0–9)
  * @property {number} [stabilization]   0..100 (filtro live anti-tremolio)
  * @property {number} [pressureSmoothing] 0..100 (smorzamento temporale pressione)
  * @property {number} smoothing         0..100 (arrotondamento post-tratto)

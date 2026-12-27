@@ -18,8 +18,8 @@ import {
 import { normalizeTextBox } from '../text-helpers.js';
 
 describe('symbol-text-box & renderPrefs', () => {
-  it('maps all 29 calibratable symbols to Unicode glyphs', () => {
-    assert.equal(USER_CALIBRATABLE_SYMBOLS.length, 29);
+  it('maps all 39 calibratable symbols to Unicode glyphs', () => {
+    assert.equal(USER_CALIBRATABLE_SYMBOLS.length, 39);
     for (const meta of USER_CALIBRATABLE_SYMBOLS) {
       const info = getRecognizedSymbolInfo(meta.id);
       assert.ok(info, `Missing recognized symbol mapping for ${meta.id}`);

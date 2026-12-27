@@ -78,7 +78,19 @@ export const USER_CALIBRATABLE_SYMBOLS = Object.freeze([
   { id: 'equals_2stroke', symbol: '=', label: 'Uguale', category: 'math', defaultMaxStrokes: 2, builtInIds: ['equals_2stroke'], hint: 'Due barrette orizzontali parallele' },
   { id: 'not_equal_3stroke', symbol: '≠', label: 'Diverso', category: 'math', defaultMaxStrokes: 3, builtInIds: ['not_equal_3stroke'], hint: 'Due barrette + taglio diagonale' },
   { id: 'approx_2stroke', symbol: '≈', label: 'Circa uguale', category: 'math', defaultMaxStrokes: 2, builtInIds: ['approx_2stroke'], hint: 'Due onde orizzontali sovrapposte' },
-  { id: 'implication_arrow', symbol: '⇒', label: 'Conseguenza', category: 'math', defaultMaxStrokes: 3, builtInIds: ['implication_arrow'], hint: 'Due barrette parallele + punta >' }
+  { id: 'implication_arrow', symbol: '⇒', label: 'Conseguenza', category: 'math', defaultMaxStrokes: 3, builtInIds: ['implication_arrow'], hint: 'Due barrette parallele + punta >' },
+
+  // --- Numeri (10) ---
+  { id: 'digit_0', symbol: '0', label: 'Zero (0)', category: 'number', defaultMaxStrokes: 1, builtInIds: ['digit_0'], hint: 'Ovale chiuso verticale' },
+  { id: 'digit_1', symbol: '1', label: 'Uno (1)', category: 'number', defaultMaxStrokes: 1, builtInIds: ['digit_1'], hint: 'Asta con baffetto diagonale in alto' },
+  { id: 'digit_2', symbol: '2', label: 'Due (2)', category: 'number', defaultMaxStrokes: 1, builtInIds: ['digit_2'], hint: 'Arco in alto, diagonale e base dritta' },
+  { id: 'digit_3', symbol: '3', label: 'Tre (3)', category: 'number', defaultMaxStrokes: 1, builtInIds: ['digit_3'], hint: 'Doppia curva aperta a sinistra' },
+  { id: 'digit_4', symbol: '4', label: 'Quattro (4)', category: 'number', defaultMaxStrokes: 2, builtInIds: ['digit_4', 'digit_4_2stroke'], hint: '1 tratto oppure angolo L + asta verticale' },
+  { id: 'digit_5', symbol: '5', label: 'Cinque (5)', category: 'number', defaultMaxStrokes: 2, builtInIds: ['digit_5', 'digit_5_2stroke'], hint: '1 tratto oppure corpo curvo + trattino in alto' },
+  { id: 'digit_6', symbol: '6', label: 'Sei (6)', category: 'number', defaultMaxStrokes: 1, builtInIds: ['digit_6'], hint: 'Curva discendente con occhiello in basso' },
+  { id: 'digit_7', symbol: '7', label: 'Sette (7)', category: 'number', defaultMaxStrokes: 2, builtInIds: ['digit_7', 'digit_7_2stroke'], hint: '1 tratto oppure con trattino centrale' },
+  { id: 'digit_8', symbol: '8', label: 'Otto (8)', category: 'number', defaultMaxStrokes: 1, builtInIds: ['digit_8'], hint: 'Doppio occhiello incrociato al centro' },
+  { id: 'digit_9', symbol: '9', label: 'Nove (9)', category: 'number', defaultMaxStrokes: 1, builtInIds: ['digit_9'], hint: 'Occhiello in alto + asta discendente' }
 ]);
 
 const _SYMBOL_BY_ID = new Map(USER_CALIBRATABLE_SYMBOLS.map((item) => [item.id, item]));
@@ -355,7 +367,7 @@ export function countCalibratedSymbols(profile) {
   return count;
 }
 
-export function getDisabledBuiltInSymbolIds(profile, { allowMath = true, allowGreek = true } = {}) {
+export function getDisabledBuiltInSymbolIds(profile, { allowMath = true, allowGreek = true, allowNumbers = false } = {}) {
   const disabled = new Set();
   if (!profile || !profile.symbols) return disabled;
   for (const [id, entry] of Object.entries(profile.symbols)) {
@@ -364,6 +376,7 @@ export function getDisabledBuiltInSymbolIds(profile, { allowMath = true, allowGr
     if (!Array.isArray(entry.samples) || entry.samples.length === 0) continue;
     if (meta.category === 'math' && !allowMath) continue;
     if (meta.category === 'greek' && !allowGreek) continue;
+    if (meta.category === 'number' && !allowNumbers) continue;
     for (const bid of meta.builtInIds) {
       disabled.add(bid);
     }
@@ -371,25 +384,27 @@ export function getDisabledBuiltInSymbolIds(profile, { allowMath = true, allowGr
   return disabled;
 }
 
-export function hasActiveCalibratedSymbols(profile, { allowMath = true, allowGreek = true } = {}) {
+export function hasActiveCalibratedSymbols(profile, { allowMath = true, allowGreek = true, allowNumbers = false } = {}) {
   if (!profile || !profile.symbols) return false;
   for (const [id, entry] of Object.entries(profile.symbols)) {
     const meta = _SYMBOL_BY_ID.get(id);
     if (!meta || !Array.isArray(entry?.samples) || entry.samples.length === 0) continue;
     if (meta.category === 'math' && !allowMath) continue;
     if (meta.category === 'greek' && !allowGreek) continue;
+    if (meta.category === 'number' && !allowNumbers) continue;
     return true;
   }
   return false;
 }
 
-export function hasActiveMultiStrokeCalibrated(profile, { allowMath = true, allowGreek = true } = {}) {
+export function hasActiveMultiStrokeCalibrated(profile, { allowMath = true, allowGreek = true, allowNumbers = false } = {}) {
   if (!profile || !profile.symbols) return false;
   for (const [id, entry] of Object.entries(profile.symbols)) {
     const meta = _SYMBOL_BY_ID.get(id);
     if (!meta || !Array.isArray(entry?.samples) || entry.samples.length === 0) continue;
     if (meta.category === 'math' && !allowMath) continue;
     if (meta.category === 'greek' && !allowGreek) continue;
+    if (meta.category === 'number' && !allowNumbers) continue;
     for (let i = 0; i < entry.samples.length; i++) {
       if ((entry.samples[i]?.strokeCount || 1) >= 2) return true;
     }
@@ -499,6 +514,7 @@ function _areBBoxesClose(a, b, pad) {
 export function matchUserSymbolProfile(newPts, candidates, profile, {
   allowMath = true,
   allowGreek = true,
+  allowNumbers = false,
   physScale = 1.0,
   singleStrokeThreshold = 0.145,
   multiStrokeThreshold = 0.165
@@ -506,7 +522,7 @@ export function matchUserSymbolProfile(newPts, candidates, profile, {
   if (!profile || !profile.symbols || !Array.isArray(newPts) || newPts.length < 3) {
     return null;
   }
-  if (!allowMath && !allowGreek) return null;
+  if (!allowMath && !allowGreek && !allowNumbers) return null;
 
   const entries = [];
   let maxNeededStrokes = 1;
@@ -515,6 +531,7 @@ export function matchUserSymbolProfile(newPts, candidates, profile, {
     if (!meta || !Array.isArray(entry?.samples) || entry.samples.length === 0) continue;
     if (meta.category === 'math' && !allowMath) continue;
     if (meta.category === 'greek' && !allowGreek) continue;
+    if (meta.category === 'number' && !allowNumbers) continue;
     for (let i = 0; i < entry.samples.length; i++) {
       const sc = entry.samples[i].strokeCount;
       if (sc > maxNeededStrokes) maxNeededStrokes = sc;

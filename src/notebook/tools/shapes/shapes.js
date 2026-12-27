@@ -456,7 +456,8 @@ function _getReleaseRecognitionFlags() {
     allowLines: state.snapLines !== false,
     allowArrow: Boolean(state.snapShapes && state.snapArrows !== false),
     allowMath: Boolean(state.snapShapes && state.snapMathSymbols !== false),
-    allowGreek: Boolean(state.snapShapes && state.snapGreekLetters === true)
+    allowGreek: Boolean(state.snapShapes && state.snapGreekLetters === true),
+    allowNumbers: Boolean(state.snapShapes && state.snapNumbers === true)
   };
 }
 
@@ -507,20 +508,23 @@ export function collectReleaseRecognitionPayload(stroke, pageData) {
   const userProfile = getActiveUserSymbolProfile();
   const hasCalibrated = hasActiveCalibratedSymbols(userProfile, {
     allowMath: flags.allowMath,
-    allowGreek: flags.allowGreek
+    allowGreek: flags.allowGreek,
+    allowNumbers: flags.allowNumbers
   });
   const hasMultiStrokeCalibrated = hasCalibrated && hasActiveMultiStrokeCalibrated(userProfile, {
     allowMath: flags.allowMath,
-    allowGreek: flags.allowGreek
+    allowGreek: flags.allowGreek,
+    allowNumbers: flags.allowNumbers
   });
   const skipSymbolIds = hasCalibrated
     ? Array.from(getDisabledBuiltInSymbolIds(userProfile, {
         allowMath: flags.allowMath,
-        allowGreek: flags.allowGreek
+        allowGreek: flags.allowGreek,
+        allowNumbers: flags.allowNumbers
       }))
     : [];
 
-  if (!flags.allowLines && !flags.allowArrow && !flags.allowMath && !flags.allowGreek && !hasCalibrated) {
+  if (!flags.allowLines && !flags.allowArrow && !flags.allowMath && !flags.allowGreek && !flags.allowNumbers && !hasCalibrated) {
     return null;
   }
 
@@ -532,7 +536,7 @@ export function collectReleaseRecognitionPayload(stroke, pageData) {
   };
 
   const recogOpts = _getRecognitionOpts(stroke);
-  const needCandidates = flags.allowArrow || flags.allowMath || flags.allowGreek || hasMultiStrokeCalibrated;
+  const needCandidates = flags.allowArrow || flags.allowMath || flags.allowGreek || flags.allowNumbers || hasMultiStrokeCalibrated;
   const { candidates, targetRefs } = needCandidates && pageData && Array.isArray(pageData.strokes)
     ? buildReleaseCandidateSnapshots(stroke.points, pageData.strokes, recogOpts)
     : { candidates: [], targetRefs: new Map() };

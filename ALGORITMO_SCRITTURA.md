@@ -1,4 +1,4 @@
-# Algoritmo e Pipeline di Scrittura — InkNote Studio (`v0.8.93`)
+# Algoritmo e Pipeline di Scrittura — InkNote Studio (`v0.8.94`)
 
 > **Guida tecnica leggibile** alla pipeline di scrittura, cancellazione, rendering e memoria di InkNote Studio.
 > La panoramica in alto usa schemi **Mermaid**; clicca sulle sezioni richiudibili per approfondire file, parametri e dettagli interni.
@@ -191,6 +191,15 @@ La registrazione (`input-diagnostics.js`, `diagnostic-timeline.js`) è opzionale
 ## Modifiche recenti alla pipeline
 
 <details open>
+<summary><strong>v0.8.94 — Riconoscimento cifre numeriche (0–9)</strong></summary>
+
+- **Modulo puro `number-recognition.js`**: riconosce le cifre `0–9` a 1 tratto (template normalizzati + discriminatori geometrici su chiusura, auto-intersezioni, angolo totale e proporzioni) e 3 varianti naturali a 2 tratti (`4`, `5`, `7` barrato).
+- **Integrazione nella cascata (`release-recognition-core.js`, `ink.js`, `shapes.js`)**: governato da `snapNumbers` (default `false` in `#shapesPopover`). I numeri a 2 tratti girano in `stage: 'fast'` prima del raddrizzamento della retta, così il trattino del `7`, l’asta del `4` e la barra del `5` completano la cifra anziché diventare segmenti. Le cifre a 1 tratto girano in `stage: 'heavy'` (`needsHeavyStage` include `flags.allowNumbers`), rispettando il bivio di linearità quando le linee dritte sono attive (`1` verticale semplice resta linea se `allowLines` è attivo; `1` con baffetto viene sempre riconosciuto).
+- **Resa e calibrazione locale (`symbol-text-box.js`, `user-symbol-profile.js`, `symbol-calibration-modal.js`)**: le 10 cifre fanno parte della categoria `'number'` (totale `39` simboli calibrabili), supportano modalità `add`/`replace` tramite `skipSymbolIds`, anteprima SVG e uscita `text` (casella compatta `isSymbol`) o `vector` (`buildCanonicalDigitGeometry`).
+
+</details>
+
+<details>
 <summary><strong>v0.8.93 — Profili locali e sincronizzazione manuale</strong></summary>
 
 - Le chiavi locali per impostazioni, profilo calligrafico, dispositivo e annullamento sono separate per UID. Le vecchie chiavi appartengono all’ospite. Al cambio di profilo si chiudono le bozze, si azzera la diagnostica e si termina il worker di riconoscimento prima di ricaricare il profilo corretto. La separazione locale non cifra i dati.

@@ -64,6 +64,7 @@ export const DEFAULT_TOOLBAR_SETTINGS = {
   snapArrows: true,
   snapMathSymbols: true,
   snapGreekLetters: false,
+  snapNumbers: false,
   stabilization: 30,
   stabilizerAlgorithm: DEFAULT_STABILIZER_ALGORITHM,
   lazyString: false,
@@ -189,13 +190,15 @@ function _syncRuntime() {
   state.snapArrows       = !!_current.snapArrows;
   state.snapMathSymbols  = !!_current.snapMathSymbols;
   state.snapGreekLetters = !!_current.snapGreekLetters;
+  state.snapNumbers      = !!_current.snapNumbers;
   state.snapShapes       = !!(
     state.snapCircles ||
     state.snapRectangles ||
     state.snapTriangles ||
     state.snapArrows ||
     state.snapMathSymbols ||
-    state.snapGreekLetters
+    state.snapGreekLetters ||
+    state.snapNumbers
   );
   state.activeTool   = _activeTool;
   // Colori, margini, spaziatura e orientamento foglio
@@ -336,7 +339,8 @@ function _normalize(raw) {
     typeof raw.snapTriangles === 'boolean' ||
     typeof raw.snapArrows === 'boolean' ||
     typeof raw.snapMathSymbols === 'boolean' ||
-    typeof raw.snapGreekLetters === 'boolean'
+    typeof raw.snapGreekLetters === 'boolean' ||
+    typeof raw.snapNumbers === 'boolean'
   );
   if (!hasPerShape && raw && typeof raw.snapShapes === 'boolean') {
     merged.snapCircles      = raw.snapShapes;
@@ -345,6 +349,7 @@ function _normalize(raw) {
     merged.snapArrows       = raw.snapShapes;
     merged.snapMathSymbols  = raw.snapShapes;
     merged.snapGreekLetters = false;
+    merged.snapNumbers      = false;
   } else {
     merged.snapCircles      = merged.snapCircles      !== false;
     merged.snapRectangles   = merged.snapRectangles   !== false;
@@ -352,6 +357,7 @@ function _normalize(raw) {
     merged.snapArrows       = merged.snapArrows       !== false;
     merged.snapMathSymbols  = merged.snapMathSymbols  !== false;
     merged.snapGreekLetters = merged.snapGreekLetters === true;
+    merged.snapNumbers      = merged.snapNumbers      === true;
   }
   merged.snapShapes = !!(
     merged.snapCircles ||
@@ -359,7 +365,8 @@ function _normalize(raw) {
     merged.snapTriangles ||
     merged.snapArrows ||
     merged.snapMathSymbols ||
-    merged.snapGreekLetters
+    merged.snapGreekLetters ||
+    merged.snapNumbers
   );
 
   merged.eraserSize      = Math.max(1, Math.min(5, merged.eraserSize || 3));
@@ -482,6 +489,7 @@ export function getToolbarSettingsForSave() {
     snapArrows:       _current.snapArrows,
     snapMathSymbols:  _current.snapMathSymbols,
     snapGreekLetters: _current.snapGreekLetters,
+    snapNumbers:      _current.snapNumbers,
     stabilization:       _current.stabilization,
     stabilizerAlgorithm: _current.stabilizerAlgorithm,
     lazyString:          !!_current.lazyString,

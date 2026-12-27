@@ -16,6 +16,7 @@ import {
   recognizeMathSymbolSingleStroke,
   buildCanonicalSymbolGeometry
 } from './math-greek-recognition.js';
+import { buildCanonicalDigitGeometry } from './number-recognition.js';
 import {
   isStraightLineLikeFast,
   runReleaseRecognitionCore
@@ -75,14 +76,19 @@ function makeBetaTwoStroke(x0 = 100, y0 = 100) {
   return [stem, bellies];
 }
 
-test('catalog contains 17 Greek letters and 12 math symbols including implication arrow', () => {
+test('catalog contains 17 Greek letters, 12 math symbols, and 10 digits', () => {
   const greek = USER_CALIBRATABLE_SYMBOLS.filter((s) => s.category === 'greek');
   const math = USER_CALIBRATABLE_SYMBOLS.filter((s) => s.category === 'math');
+  const numbers = USER_CALIBRATABLE_SYMBOLS.filter((s) => s.category === 'number');
   assert.equal(greek.length, 17);
   assert.equal(math.length, 12);
+  assert.equal(numbers.length, 10);
   assert.ok(math.some((s) => s.id === 'implication_arrow' && s.symbol === '⇒'));
   for (const sym of USER_CALIBRATABLE_SYMBOLS) {
-    const geom = buildCanonicalSymbolGeometry(sym.id, { minX: 10, minY: 10, maxX: 70, maxY: 80, w: 60, h: 70 });
+    const bbox = { minX: 10, minY: 10, maxX: 70, maxY: 80, w: 60, h: 70 };
+    const geom = sym.category === 'number'
+      ? buildCanonicalDigitGeometry(sym.id, bbox)
+      : buildCanonicalSymbolGeometry(sym.id, bbox);
     assert.ok(geom && Array.isArray(geom.points) && geom.points.length >= 2, `canonical geometry missing for ${sym.id}`);
   }
 });

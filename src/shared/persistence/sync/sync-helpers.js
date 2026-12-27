@@ -218,6 +218,7 @@ export function sanitizeToolbarSettingsForCloud(raw) {
   const snapArrows = src.snapArrows !== false;
   const snapMathSymbols = src.snapMathSymbols !== false;
   const snapGreekLetters = src.snapGreekLetters === true;
+  const snapNumbers = src.snapNumbers === true;
 
   return {
     activeTool: resolvedActiveTool,
@@ -248,7 +249,8 @@ export function sanitizeToolbarSettingsForCloud(raw) {
       snapTriangles ||
       snapArrows ||
       snapMathSymbols ||
-      snapGreekLetters
+      snapGreekLetters ||
+      snapNumbers
     ),
     snapCircles,
     snapRectangles,
@@ -256,6 +258,7 @@ export function sanitizeToolbarSettingsForCloud(raw) {
     snapArrows,
     snapMathSymbols,
     snapGreekLetters,
+    snapNumbers,
     stabilization: topStabilization,
     stabilizerAlgorithm: topStabilizerAlgorithm,
     lazyString: topLazyString,

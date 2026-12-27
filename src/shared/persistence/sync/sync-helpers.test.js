@@ -107,6 +107,7 @@ test('sanitizeToolbarSettingsForCloud strips undefined and preserves paperColor/
   assert.equal(sanitizeToolbarSettingsForCloud({}).tools.highlighter.smoothing, 0);
   assert.equal(sanitizeToolbarSettingsForCloud({ activeTool: 'highlighter' }).smoothing, 0);
   assert.equal(sanitizeToolbarSettingsForCloud({}).snapGreekLetters, false);
+  assert.equal(sanitizeToolbarSettingsForCloud({}).snapNumbers, false);
   assert.equal(cleaned.showMargins, true);
   assert.equal(sanitizeToolbarSettingsForCloud({ showMargins: false }).showMargins, false);
 
