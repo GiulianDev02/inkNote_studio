@@ -104,6 +104,8 @@ flowchart TD
 
 **Una tile o più tile?** InkNote invia a un solo Render Worker lotti di 1, 2 o 4 riquadri al massimo, secondo il dispositivo. Li disegna in sequenza. Raggrupparli riduce gli scambi tra thread. Inviarli singolarmente permette di fermarsi prima del riquadro successivo. I riquadri molto densi vengono già inviati da soli.
 
+**Quale riquadro viene prima?** Prima di ogni lotto InkNote ricontrolla la pagina attiva e la zona visibile. Dà precedenza ai riquadri senza anteprima. A parità di copertura privilegia la zona appena cancellata, la posizione finale della punta e il resto della modifica. Fuori dalla vista prepara prima i riquadri nella direzione dello scorrimento. Se riprendi a scrivere, il lotto già inviato mantiene il suo ordine.
+
 **Quando riparte la coda?** Quando sollevi la penna, InkNote aspetta 220 ms prima di riprendere i lavori già in coda. Se ricominci a scrivere, l’attesa riparte dal rilascio successivo. Il nuovo aggiornamento dopo la gomma o lo scarabocchio ha un timer separato di 900 ms. Nel frattempo vedi subito la cancellazione locale.
 
 Con **Opzioni sviluppatore → Rendering e anteprima → Priorità alla scrittura**, la coda attende 650 ms e invia una tile alla volta. Un disegno già iniziato può finire. Il worker può attendere prima di consegnare le immagini e tra una miniatura e la successiva. Le anteprime possono aggiornarsi più tardi. Il tratto live resta immediato.

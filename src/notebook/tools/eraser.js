@@ -587,6 +587,8 @@ function performEraserBatch(pageData, points, diagExtra = null) {
   }
 
   if (replacements.size) _eraserGestureModified = true;
-  const stats = applyEraseEdit(pageData, replacements, dirtyRect, diag, { invalidateOverview: false });
+  const stats = applyEraseEdit(pageData, replacements, dirtyRect, diag, {
+    invalidateOverview: false, tip: points[points.length - 1]
+  });
   diag?.eraseBatch(start, stats?.started ?? null, candidateIndices.length, replacements.size, points.length, stats, diagExtra);
 }

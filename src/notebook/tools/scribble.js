@@ -222,7 +222,7 @@ export function finalizeScribble(pageData) {
     const beforeHistory = diag ? performance.now() : 0;
     flushHistory();
     if (diag) historyMs = performance.now() - beforeHistory;
-    stats = applyEraseEdit(pageData, replacements, rect, diag);
+    stats = applyEraseEdit(pageData, replacements, rect, diag, { tip: points[points.length - 1] });
     pushHistory({ delayMs: 260, isolate: true });
     scheduleSave({ pageId: pageData.pageId });
     if (pageData.strokes.length) {

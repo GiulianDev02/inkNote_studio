@@ -57,6 +57,7 @@ import {
 import { renderFullStroke } from '../render/stroke-renderer.js';
 import {
   deferBackgroundGraphics,
+  updateWorkerTileView,
   isTileWorkerAvailable,
   getPrewarmCancelGen,
   schedulePageTilesInWorker,
@@ -1033,6 +1034,7 @@ class ViewportCompositor {
       const pRect = rectByIndex.get(idx) || page.wrapper.getBoundingClientRect();
       const vis = computeVisiblePageSubRect(pRect, vpRect, PAGE_WIDTH, PAGE_HEIGHT);
       if (!vis) continue;
+      updateWorkerTileView(page, vis);
       visEntries.push({ idx, page, vis });
       visKeyParts.push(`${idx}:${page.pageId || ''}:${vis.ox.toFixed(2)},${vis.oy.toFixed(2)},${vis.sx.toFixed(4)},${vis.sy.toFixed(4)}`);
     }

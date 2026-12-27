@@ -22,6 +22,8 @@ function redrawDetails(redraw) {
 export class DiagnosticTimeline {
   constructor() {
     this.settings = [];
+    // A paused render job can identify this session without retaining its data.
+    this.sessionToken = Symbol();
     this.events = [];
     this.cursor = 0;
     this.totalEvents = 0;
@@ -57,6 +59,7 @@ export class DiagnosticTimeline {
     const index = this.events.length < EVENT_LIMIT ? this.events.length : this.cursor;
     this.events[index] = { type, atMs: round(at), ...fields };
     this.cursor = (index + 1) % EVENT_LIMIT;
+    return this.events[index];
   }
 
   work(type, start, strokeId) {

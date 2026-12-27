@@ -1,5 +1,10 @@
 # InkNote Studio — Changelog
 
+## v0.8.89 — 2026-12-27
+
+- La pagina aggiorna prima le aree visibili ancora vuote e dà precedenza alla zona in cui hai appena scritto o cancellato.
+- Le registrazioni di diagnostica mostrano quanto tempo richiede il disegno di ogni riquadro e quanto impiega l’app a sospendere il lavoro in corso quando riprendi a scrivere.
+
 ## v0.8.88 — 2026-12-26
 
 - Semplificate le impostazioni. Diagnostica e prove di scrittura sono ora riunite in Avanzate, sotto Opzioni sviluppatore.

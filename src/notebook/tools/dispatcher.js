@@ -487,7 +487,7 @@ export function handlePointerDown(e, pageData, { recoveredFromMove = false } = {
   if (pageData._overlayDirty) {
     clearOverlay(pageData);
   }
-  setRenderWorkerDrawingPaused(true);
+  setRenderWorkerDrawingPaused(true, pointerDownAt, effectiveTool);
   state.isDrawing = true;
 
   if (effectiveTool === 'eraser') {

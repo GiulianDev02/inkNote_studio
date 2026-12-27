@@ -2,16 +2,24 @@
 // NON modificare manualmente: viene rigenerato ad ogni `npm run build`.
 
 export const RELEASE_INFO = Object.freeze({
-  "version": "0.8.88",
-  "builtAt": "2026-12-26T21:45:59.323Z",
-  "date": "2026-12-26",
+  "version": "0.8.89",
+  "builtAt": "2026-12-27T08:49:48.066Z",
+  "date": "2026-12-27",
   "currentNotes": [
-    "Semplificate le impostazioni. Diagnostica e prove di scrittura sono ora riunite in Avanzate, sotto Opzioni sviluppatore.",
-    "Disattivando la modalità sviluppatore si fermano anche la registrazione e l’ispezione del tratto."
+    "La pagina aggiorna prima le aree visibili ancora vuote e dà precedenza alla zona in cui hai appena scritto o cancellato.",
+    "Le registrazioni di diagnostica mostrano quanto tempo richiede il disegno di ogni riquadro e quanto impiega l’app a sospendere il lavoro in corso quando riprendi a scrivere."
   ],
-  "notesSourceVersion": "0.8.88",
+  "notesSourceVersion": "0.8.89",
   "hasExactChangelog": true,
   "releases": [
+    {
+      "version": "0.8.89",
+      "date": "2026-12-27",
+      "items": [
+        "La pagina aggiorna prima le aree visibili ancora vuote e dà precedenza alla zona in cui hai appena scritto o cancellato.",
+        "Le registrazioni di diagnostica mostrano quanto tempo richiede il disegno di ogni riquadro e quanto impiega l’app a sospendere il lavoro in corso quando riprendi a scrivere."
+      ]
+    },
     {
       "version": "0.8.88",
       "date": "2026-12-26",

@@ -50,6 +50,37 @@ export function createRasterGate() {
   };
 }
 
+// All times here use performance.timeOrigin + performance.now(). An
+// asynchronous bitmap export can receive a pause message before it ends.
+// Acknowledge only after all concurrent jobs are finished or at a safe
+// boundary. The observer never suspends a job or adds a yield.
+export function createRasterActivity(onQuiet) {
+  let busy = 0;
+  let quietSince = 0;
+  let pausedAt = null;
+  const waiting = [];
+  function report(probe) {
+    onQuiet({
+      probe, quietSince,
+      pausedSince: pausedAt === null ? null : Math.max(quietSince, pausedAt)
+    });
+  }
+  return {
+    enter() { busy++; },
+    leave(now) {
+      if (--busy) return;
+      quietSince = now;
+      for (const probe of waiting) report(probe);
+      waiting.length = 0;
+    },
+    setPause(epoch) { pausedAt = epoch; },
+    observe(probe) {
+      if (busy) waiting.push(probe);
+      else report(probe);
+    }
+  };
+}
+
 const PRIORITY_RANK = Object.freeze({
   high: 0,
   normal: 1,
@@ -154,28 +185,20 @@ export function reconcileCompatibleTileJob(
     job.pageRev === pageRev
   );
 
-  let targetJob = null;
-  if (isCompatible(activeJob)) {
-    targetJob = activeJob;
-  }
+  const targetJob = isCompatible(activeJob) ? activeJob : queue.find(isCompatible);
+  // Leave incompatible jobs intact for supersedeTileJobsForBand to collect.
+  if (!targetJob) return null;
 
   const extraCallbacks = [];
   for (let i = 0; i < queue.length; i++) {
     const oldJob = queue[i];
     if (!oldJob || oldJob.page !== page || oldJob.lodBand !== lodBand) continue;
-    if (!targetJob && isCompatible(oldJob)) {
-      targetJob = oldJob;
-      continue;
-    }
+    if (oldJob === targetJob) continue;
     if (typeof oldJob.onComplete === 'function') {
       extraCallbacks.push(oldJob.onComplete);
     }
     queue.splice(i, 1);
     i--;
-  }
-
-  if (!targetJob) {
-    return null;
   }
 
   // Se il batch in-flight corrispondeva a una revisione precedente incompatibile, non dovremmo
@@ -195,11 +218,12 @@ export function reconcileCompatibleTileJob(
   }
 
   const cursor = Math.max(0, Math.min(targetJob.cursor || 0, Array.isArray(targetJob.tiles) ? targetJob.tiles.length : 0));
-  const coveredKeys = new Set();
+  // A new edit can invalidate a tile while the previous batch is in flight.
+  const coveredKeys = new Map();
   if (Array.isArray(targetJob.tiles)) {
     for (let i = 0; i < cursor; i++) {
       const k = targetJob.tiles[i]?.key;
-      if (k) coveredKeys.add(k);
+      if (k) coveredKeys.set(k, targetJob.tiles[i].tileRev);
     }
   } else {
     targetJob.tiles = [];
@@ -208,7 +232,7 @@ export function reconcileCompatibleTileJob(
   const nextTail = [];
   for (let i = 0; i < pendingTiles.length; i++) {
     const t = pendingTiles[i];
-    if (t && !coveredKeys.has(t.key)) {
+    if (t && (!coveredKeys.has(t.key) || coveredKeys.get(t.key) !== t.tileRev)) {
       nextTail.push(t);
     }
   }
@@ -216,6 +240,13 @@ export function reconcileCompatibleTileJob(
 
   if (getTileJobPriorityRank(priority) < getTileJobPriorityRank(targetJob.priority)) {
     targetJob.priority = priority;
+    // The active job is not in the queue. A waiting job must move to
+    // the end of its new band, without overtaking earlier peers.
+    const queuedAt = queue.indexOf(targetJob);
+    if (queuedAt >= 0) {
+      queue.splice(queuedAt, 1);
+      insertTileJobByPriority(queue, targetJob);
+    }
   }
   if (typeof onTileBatch === 'function') {
     targetJob.onTileBatch = onTileBatch;
@@ -368,20 +399,75 @@ export function shouldRestartPrewarmQueue({
   );
 }
 
-/**
- * Estrae il primo job in coda pronto per l'esecuzione (`!(job.notBeforeTs > now)`),
- * preservando l'ordine di priorità senza far saltare in avanti i job differiti.
- */
-export function takeNextReadyTileJob(queue, now = Date.now()) {
-  if (!Array.isArray(queue) || queue.length === 0) return null;
+// Reconsider the active page after every batch, including after a pen
+// pause. Count ready turns only, so time spent drawing never ages a job.
+const MAX_READY_SKIPS = 8;
+
+export function takeNextReadyTileJob(queue, now = Date.now(), activePage = null) {
+  if (!Array.isArray(queue) || !queue.length) return null;
+  let best = -1;
+  let bestRank = Infinity;
   for (let i = 0; i < queue.length; i++) {
     const job = queue[i];
-    if (!job || !(job.notBeforeTs > now)) {
-      queue.splice(i, 1);
-      return job;
+    if (!job || job.notBeforeTs > now) continue;
+    let rank = getTileJobPriorityRank(job.priority);
+    if (activePage && job.kind === 'tiles' && job.priority !== 'low') {
+      rank = job.page === activePage ? 0 : 1;
+    }
+    const skips = job.readySkips || 0;
+    if (skips >= MAX_READY_SKIPS) rank = -skips;
+    if (rank < bestRank) {
+      bestRank = rank;
+      best = i;
     }
   }
-  return null;
+  if (best < 0) return null;
+  const [next] = queue.splice(best, 1);
+  next.readySkips = 0;
+  if (next.kind !== 'completion') {
+    for (const waiting of queue) {
+      if (waiting && !(waiting.notBeforeTs > now)) waiting.readySkips = (waiting.readySkips || 0) + 1;
+    }
+  }
+  return next;
+}
+
+function intersects(tile, rect) {
+  return rect && tile.minX < rect.maxX && tile.maxX > rect.minX &&
+    tile.minY < rect.maxY && tile.maxY > rect.minY;
+}
+
+// The prefix belongs to completed work or a batch in flight. Only the
+// unsubmitted suffix may be reordered. Never query the cache in sort().
+export function orderPendingTiles(job, view, focus, hasPreview) {
+  const { tiles, cursor } = job;
+  if (!view || tiles.length - cursor < 2) return;
+  const cx = (view.minX + view.maxX) / 2;
+  const cy = (view.minY + view.maxY) / 2;
+  const tipVisible = focus && focus.x >= view.minX && focus.x < view.maxX &&
+    focus.y >= view.minY && focus.y < view.maxY;
+  const tail = tiles.slice(cursor);
+  for (const tile of tail) {
+    const x = tile.x + tile.w / 2;
+    const y = tile.y + tile.h / 2;
+    const visible = intersects(tile, view);
+    const nearEdit = visible && intersects(tile, focus?.rect);
+    const atTip = visible && tipVisible && focus.x >= tile.minX && focus.x < tile.maxX &&
+      focus.y >= tile.minY && focus.y < tile.maxY;
+    if (visible) {
+      // Even among missing tiles, prefer the last erase and pen endpoint.
+      const detail = nearEdit && focus.erase ? 0 : atTip ? 1 : nearEdit ? 2 : 3;
+      tile.rank = (hasPreview(tile) ? 4 : 0) + detail;
+    } else {
+      const ahead = (x - cx) * view.dx + (y - cy) * view.dy > 0;
+      tile.rank = ahead ? 8 : 9;
+    }
+    const dx = x - (visible && tipVisible ? focus.x : cx);
+    const dy = y - (visible && tipVisible ? focus.y : cy);
+    tile.distance2 = dx * dx + dy * dy;
+  }
+  tail.sort((a, b) => a.rank - b.rank || a.distance2 - b.distance2);
+  for (let i = 0; i < tail.length; i++) tiles[cursor + i] = tail[i];
 }
 
 /**

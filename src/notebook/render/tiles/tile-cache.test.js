@@ -18,6 +18,7 @@ import {
 } from './tile-math.js';
 import {
   getTileCacheBudget,
+  hasTilePreview,
   ensurePageTileMeta,
   syncPageTileMetaStrokesRef,
   syncPageTileMetaStrokesLength,
@@ -138,6 +139,21 @@ describe('tile-math', () => {
 
 describe('tile-cache & tile-renderer', () => {
   beforeEach(() => clearTileCache());
+
+  it('checks available previews across LODs without evicting other themes', () => {
+    const page = { pageId: 'preview', strokes: [] };
+    const meta = ensurePageTileMeta(page);
+    const bmp = makeBitmap(512, 512);
+    assert.ok(installCachedTile(page, {
+      ...getTileBounds(0, 0), ...getTileRevisionTokens(page, 0, 0),
+      inkDark: false, dpr: 2, inkBitmap: bmp
+    }));
+    assert.equal(hasTilePreview(meta, 0, 0, true), false);
+    assert.equal(bmp.closed, false);
+    assert.equal(hasTilePreview(meta, 0, 0, false), true);
+    bmp.close();
+    assert.equal(hasTilePreview(meta, 0, 0, false), false);
+  });
   afterEach(() => clearTileCache());
 
   it('installs, retrieves with DPR fallback, and rejects stale revision bitmaps safely', () => {

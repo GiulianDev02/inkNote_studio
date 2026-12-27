@@ -29,6 +29,7 @@ import { planVisibleTiles, resolveTileLodBand } from './tiles/tile-math.js';
 import {
   ensurePageTileMeta,
   getTileCacheStats,
+  hasTilePreview,
   getTileRevisionTokens,
   installCachedTile,
   shouldRenderTileInWorker
@@ -55,6 +56,7 @@ import {
   drainTileQueueCallbacks,
   shouldRestartPrewarmQueue,
   takeNextReadyTileJob,
+  orderPendingTiles,
   getNextTileJobDelayMs,
   deferLowPriorityOverviewJobs
 } from './render-worker-queue.js';
@@ -74,7 +76,10 @@ const _diagEpochMs = () => (Number.isFinite(performance.timeOrigin) ? performanc
 
 function _formatWorkerDiagFields(workerDiag, recvEpochMs) {
   if (!workerDiag) return {};
-  const { workerDoneEpochMs, ...rest } = workerDiag;
+  const { workerDoneEpochMs, workerStartEpochMs, ...rest } = workerDiag;
+  if (Number.isFinite(workerStartEpochMs)) {
+    rest.workerStartMs = _roundDiagMs(workerStartEpochMs - (performance.timeOrigin || 0));
+  }
   const workerReturnMs = (Number.isFinite(workerDoneEpochMs) && workerDoneEpochMs > 0 && recvEpochMs > 0)
     ? _roundDiagMs(Math.max(0, recvEpochMs - workerDoneEpochMs))
     : null;
@@ -91,7 +96,7 @@ function _readWorkerDiagMemorySnapshot() {
 
 function _scheduleWorkerPostRafDiag({ kind, outcome, workerDiag, paintScheduled }) {
   const diag = activeInkTiming()?.timeline;
-  if (!diag || typeof requestAnimationFrame !== 'function') return;
+  if (!diag || diag.sessionToken !== _activePrewarmJob?.diagSession || typeof requestAnimationFrame !== 'function') return;
   const shouldMeasure = Boolean(
     (workerDiag && workerDiag.workerRenderMs >= 25) ||
     outcome === 'pausedKept' ||
@@ -122,7 +127,9 @@ function _scheduleWorkerPostRafDiag({ kind, outcome, workerDiag, paintScheduled 
 function _recordWorkerJobDiag(startMs, fields) {
   const diag = activeInkTiming()?.timeline;
   if (!diag) return;
+  if (diag.sessionToken !== _activePrewarmJob?.diagSession) return;
   diag.event('workerJob', startMs, {
+    pageIndex: _activePrewarmJob.page?.index, settingsId: _activePrewarmJob.diagSettingsId,
     ...fields,
     ..._readWorkerDiagMemorySnapshot(),
     durationMs: _roundDiagMs(performance.now() - startMs),
@@ -158,15 +165,67 @@ export function deferBackgroundGraphics() {
   return prioritizeInk() && (_pausedForDrawing || !!state.isDrawing || !!state.currentStroke);
 }
 
-function _signalRasterPause(paused) {
-  if (!_worker || paused === _rasterPaused) return;
-  if (paused && (!prioritizeInk() || !_pending.size)) return;
+// Keep only the event itself until the acknowledgement is received, never
+// the whole recording, a page or a stroke. Late replies update only that event.
+const _pauseEvents = new Map();
+
+function _observePause(pointerDownAt, tool) {
+  const timeline = activeInkTiming()?.timeline;
+  if (!timeline) return null;
+  const now = performance.now();
+  const down = Number.isFinite(pointerDownAt) ? pointerDownAt : now;
+  const pending = !!_worker && _pending.size > 0;
+  const event = timeline.event('workerPause', down, {
+    tool, settingsId: timeline.current?.id, prioritizeInk: prioritizeInk(),
+    requestIds: [..._pending.keys()], queuePauseMs: _roundDiagMs(now - down),
+    status: pending ? 'pending' : 'idle', workerQuietMs: pending ? null : 0,
+    pauseAppliedMs: null, ackMs: null
+  });
+  if (!pending) return null;
+  const probe = _nextId++;
+  if (_pauseEvents.size >= 32) {
+    const oldest = _pauseEvents.keys().next().value;
+    _pauseEvents.get(oldest).status = 'unconfirmed';
+    _pauseEvents.delete(oldest);
+  }
+  _pauseEvents.set(probe, event);
+  return probe;
+}
+
+function _onWorkerQuiet({ probe, quietSince, pausedSince }) {
+  const event = _pauseEvents.get(probe);
+  if (!event) return;
+  _pauseEvents.delete(probe);
+  const start = (performance.timeOrigin || 0) + event.atMs;
+  event.workerQuietMs = _roundDiagMs(Math.max(0, quietSince - start));
+  event.ackMs = _roundDiagMs(Math.max(0, performance.now() - event.atMs));
+  if (Number.isFinite(pausedSince)) {
+    event.status = 'paused';
+    event.pauseAppliedMs = _roundDiagMs(Math.max(0, pausedSince - start));
+  } else {
+    event.status = 'drained';
+  }
+}
+
+function _clearPauseEvents() {
+  for (const event of _pauseEvents.values()) event.status = 'unconfirmed';
+  _pauseEvents.clear();
+}
+
+function _signalRasterPause(paused, probe = null) {
+  if (!_worker) return;
+  const signal = paused !== _rasterPaused && (!paused || (prioritizeInk() && _pending.size));
   try {
-    _worker.postMessage({ type: 'inkPause', paused });
-    _rasterPaused = paused;
+    if (signal) {
+      _worker.postMessage({ type: 'inkPause', paused, probe });
+      _rasterPaused = paused;
+    } else if (probe) {
+      // Observe normal operation without enabling the cooperative pause.
+      _worker.postMessage({ type: 'inkProbe', probe });
+    }
   } catch {
-    // The worker is shutting down.
-    _rasterPaused = false;
+    if (signal) _rasterPaused = false;
+    _clearPauseEvents();
   }
 }
 
@@ -179,6 +238,30 @@ let _cancelGen = 0;
 /** @type {Array<object>} */
 const _prewarmQueue = [];
 let _activePrewarmJob = null;
+// Weak keys and numeric copies only. Never retain a pooled point, a stroke
+// or a DOM element, and never serialize scheduling hints in the notebook.
+let _tileViews = new WeakMap();
+let _tileFocus = new WeakMap();
+
+export function updateWorkerTileView(page, rect) {
+  if (!page || !rect) return;
+  const minX = rect.minX ?? rect.x ?? 0;
+  const minY = rect.minY ?? rect.y ?? 0;
+  const maxX = rect.maxX ?? minX + (rect.w ?? rect.width ?? PAGE_WIDTH);
+  const maxY = rect.maxY ?? minY + (rect.h ?? rect.height ?? PAGE_HEIGHT);
+  const prev = _tileViews.get(page);
+  if (prev && prev.minX === minX && prev.maxX === maxX && prev.minY === minY && prev.maxY === maxY) return;
+  const dx = prev ? (minX + maxX - prev.minX - prev.maxX) / 2 : 0;
+  const dy = prev ? (minY + maxY - prev.minY - prev.maxY) / 2 : 0;
+  _tileViews.set(page, { minX, minY, maxX, maxY, dx, dy });
+}
+
+export function noteWorkerTileEdit(page, rect, tip, erase = false) {
+  if (!page) return;
+  const edit = rect && { minX: rect.minX, minY: rect.minY, maxX: rect.maxX, maxY: rect.maxY };
+  _tileFocus.set(page, { rect: edit, erase, x: tip?.x, y: tip?.y });
+}
+
 let _prewarmActive = false;
 let _workerSessionEpoch = 1;
 let _workerSyncedPages = new WeakMap();
@@ -374,6 +457,10 @@ function _getWorker(requireOffscreen = true) {
         _releaseResultBitmaps(e.data?.result);
         return;
       }
+      if (e.data?.type === 'inkQuiet') {
+        _onWorkerQuiet(e.data);
+        return;
+      }
       const { id, ok, result, diag, error } = e.data || {};
       if (ok) {
         _workerFailCount = 0;
@@ -386,7 +473,10 @@ function _getWorker(requireOffscreen = true) {
       }
       _pending.delete(id);
       if (ok) {
-        if (entry.onDiag && diag) entry.onDiag(diag, _diagEpochMs());
+        if (entry.onDiag && diag) {
+          diag.requestId = id;
+          entry.onDiag(diag, _diagEpochMs());
+        }
         entry.resolve(result);
       } else entry.reject(new Error(error || 'render worker error'));
     };
@@ -400,6 +490,7 @@ function _getWorker(requireOffscreen = true) {
       const err = new Error(e.message || 'render worker fatal error');
       for (const p of _pending.values()) p.reject(err);
       _pending.clear();
+      _clearPauseEvents();
       _workerFailCount += 1;
       if (_workerFailCount >= MAX_WORKER_CONSECUTIVE_FAILURES) {
         _workerFailed = true;
@@ -474,12 +565,12 @@ function _getRenderContextSnapshot() {
  * Sospende immediatamente il pre-warm in background mentre l'utente disegna,
  * incrementando il generation token per scartare batch obsoleti al ritorno.
  */
-export function setRenderWorkerDrawingPaused(paused) {
+export function setRenderWorkerDrawingPaused(paused, pointerDownAt = null, tool = null) {
   _clearDrawResumeTimer();
   if (paused) {
     _clearScheduleDelayTimer();
     _pausedForDrawing = true;
-    _signalRasterPause(true);
+    _signalRasterPause(true, _observePause(pointerDownAt, tool));
     _prewarmGen++;
     return;
   }
@@ -501,6 +592,8 @@ export function setRenderWorkerDrawingPaused(paused) {
  * Svuota la coda di pre-warm (es. al cambio quaderno o reset pool).
  */
 export function cancelBackgroundPagePrewarm() {
+  _tileViews = new WeakMap();
+  _tileFocus = new WeakMap();
   _signalRasterPause(false);
   _prewarmGen++;
   _cancelGen++;
@@ -578,7 +671,7 @@ function _scheduleNextPrewarmFromQueue() {
 
 /**
  * Pianifica nel Worker la rasterizzazione asincrona delle tile 256×256 di `page`
- * ordinate dal centro del viewport verso l'esterno (+ anello di prefetch 1 tile).
+ * con priorità rivalutata prima di ogni lotto (+ anello di prefetch di 1 tile).
  */
 export function schedulePageTilesInWorker(page, {
   targetDpr = null,
@@ -605,6 +698,7 @@ export function schedulePageTilesInWorker(page, {
     ? Math.min(profile.rendering.maxRenderDpr, tierCfg.maxTileDpr)
     : tierCfg.maxTileDpr;
 
+  updateWorkerTileView(page, visibleRect || { minX: 0, minY: 0, maxX: PAGE_WIDTH, maxY: PAGE_HEIGHT });
   const plan = planVisibleTiles({
     visibleRect,
     scale,
@@ -618,7 +712,8 @@ export function schedulePageTilesInWorker(page, {
   });
   const effDpr = (targetDpr != null && targetDpr > 0) ? targetDpr : plan.targetDpr;
   const lodBand = resolveTileLodBand(effDpr);
-  const pageRev = page ? (ensurePageTileMeta(page)?.pageRev || 0) : 0;
+  const meta = page ? ensurePageTileMeta(page) : null;
+  const pageRev = meta?.pageRev || 0;
 
   if (!isTileWorkerAvailable() || !page || !Array.isArray(page.strokes) || page.strokes.length === 0) {
     const chainedCompletes = supersedeTileJobsForBand(_prewarmQueue, _activePrewarmJob, page, lodBand);
@@ -631,6 +726,7 @@ export function schedulePageTilesInWorker(page, {
   for (let i = 0; i < plan.allTiles.length; i++) {
     const t = plan.allTiles[i];
     if (shouldRenderTileInWorker(page, t.tx, t.ty, effDpr, inkDark)) {
+      t.tileRev = meta.tileRevs[t.key] || 0;
       pendingTiles.push(t);
     }
   }
@@ -732,6 +828,9 @@ export function schedulePageOverviewInWorker(page, {
 
 async function _processTileJobBatch(job) {
   const { page, dpr, tiles, inkDark, renderContext } = job;
+  const meta = ensurePageTileMeta(page);
+  orderPendingTiles(job, _tileViews.get(page), _tileFocus.get(page),
+    tile => hasTilePreview(meta, tile.tx, tile.ty, inkDark));
   const tasks = [];
   const strokeLookup = new Map();
   const batchStrokes = [];
@@ -757,6 +856,7 @@ async function _processTileJobBatch(job) {
     if (!shouldRenderTileInWorker(page, tile.tx, tile.ty, dpr, inkDark)) continue;
 
     const { pageRev, tileRev } = getTileRevisionTokens(page, tile.tx, tile.ty);
+    tile.tileRev = tileRev;
     const collected = collectTileStrokes(page, tile);
     let touchesPendingSmooth = false;
     let hasPencilStroke = false;
@@ -829,7 +929,6 @@ async function _processTileJobBatch(job) {
     return { paused: true, applied: 0 };
   }
 
-  const meta = ensurePageTileMeta(page);
   const diagStart = activeInkTiming()?.timeline ? performance.now() : 0;
   const collectDiag = diagStart > 0;
   let results = null;
@@ -1151,7 +1250,7 @@ async function _drainPrewarmQueue() {
     while (_prewarmQueue.length > 0) {
       if (_pausedForDrawing || state.isDrawing || state.currentStroke) break;
 
-      const job = takeNextReadyTileJob(_prewarmQueue, Date.now());
+      const job = takeNextReadyTileJob(_prewarmQueue, Date.now(), state.pages?.[state.activePageIndex]);
       if (!job) break;
       if (job.superseded || job.cancelGen !== _cancelGen || !job.page || !Array.isArray(job.page.strokes)) {
         continue;
@@ -1169,6 +1268,8 @@ async function _drainPrewarmQueue() {
         // A paused worker can transfer its pixels after resume. Treat the
         // completion as deferred even if the pen has already lifted by then.
         job.startGen ??= _prewarmGen;
+        job.diagSession = activeInkTiming()?.timeline.sessionToken;
+        job.diagSettingsId = activeInkTiming()?.timeline.current?.id;
         job._diagStartMs = performance.now();
         _activePrewarmJob = job;
         let res;
@@ -1321,6 +1422,7 @@ export function releaseRenderWorkerMemory() {
  * Termina il Render Worker e libera risorse (cleanup al `pagehide`/`beforeunload`).
  */
 export function terminateRenderWorker() {
+  _clearPauseEvents();
   cancelBackgroundPagePrewarm();
   _pausedForDrawing = false;
   _activePrewarmJob = null;

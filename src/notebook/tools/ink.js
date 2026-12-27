@@ -62,7 +62,7 @@ import {
 } from '../render/tiles/page-overview-cache.js';
 import { buildTileRenderContext } from '../render/render.js';
 import { invalidateSpatialIndex } from '../ink-engine/spatial-index.js';
-import { isTileWorkerAvailable } from '../render/render-worker-client.js';
+import { isTileWorkerAvailable, noteWorkerTileEdit } from '../render/render-worker-client.js';
 import {
   isSmoothWorkerAvailable,
   buildPostSmoothWorkerPayload,
@@ -1376,6 +1376,7 @@ export function endInkStroke(pageData, opts = null) {
   }
 
   const commitDirtyRect = recognitionDirtyRect || _computeStrokeCommitDirtyRect(stroke, extraStrokes);
+  noteWorkerTileEdit(pageData, commitDirtyRect, pts[pts.length - 1]);
   resetLiveOverlayStrokeStyles();
   const commitTimeline = activeInkTiming()?.timeline;
   const commitStart = commitTimeline ? performance.now() : 0;

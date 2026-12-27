@@ -1,3 +1,4 @@
+import { noteWorkerTileEdit } from '../render/render-worker-client.js';
 import { applyStrokeReplacements } from '../ink-engine/spatial-index.js';
 import { getStrokeBaseSize } from '../render/canvas-helpers.js';
 import { getRawStrokeBBox, mergeDirtyBBox } from '../render/stroke-geometry.js';
@@ -20,9 +21,10 @@ export function includeErasedStroke(rect, stroke) {
 
 // Both tools keep the stroke array and spatial index alive. A single tile
 // invalidation covers all replacements. The caller owns the undo boundary.
-export function applyEraseEdit(page, replacements, dirtyRect, timeline, { invalidateOverview = true } = {}) {
+export function applyEraseEdit(page, replacements, dirtyRect, timeline, { invalidateOverview = true, tip = null } = {}) {
   if (!replacements.size) return null;
   applyStrokeReplacements(page, replacements);
+  noteWorkerTileEdit(page, dirtyRect, tip, true);
   if (page.pageId) markPageDirty(page.pageId);
   const started = timeline ? performance.now() : 0;
   const stats = timeline ? {

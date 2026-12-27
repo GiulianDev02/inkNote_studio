@@ -571,6 +571,19 @@ export function getCachedTile(
   return null;
 }
 
+// Scheduling must not promote a fallback in the LRU, allocate a fallback
+// view or evict an entry for a different theme.
+export function hasTilePreview(meta, tx, ty, inkDark) {
+  if (!meta) return false;
+  const rev = meta.tileRevs[`${tx}:${ty}`] || 0;
+  for (const band of TILE_LOD_BANDS) {
+    const entry = _cache.get(_buildEntryKey(meta.pageKey, tx, ty, band));
+    if (entry && entry.pageRev === meta.pageRev && entry.tileRev === rev &&
+        entry.inkDark === !!inkDark && _isEntrySurfaceValid(entry)) return true;
+  }
+  return false;
+}
+
 export function shouldRenderTileInWorker(pageData, tx, ty, targetDpr, inkDark) {
   const exact = getCachedTile(pageData, tx, ty, targetDpr, inkDark, {
     allowFallbackDpr: false,

@@ -7,7 +7,7 @@
  *   - Miniature Pagina 1 per la libreria
  */
 
-import { createRasterGate } from './render-worker-queue.js';
+import { createRasterActivity, createRasterGate } from './render-worker-queue.js';
 import { renderTileLayersToSurfaces, decodeTileBatchStrokes } from './tiles/tile-renderer.js';
 import { releasePostSmoothingScratch } from '../tools/filters/post-smoothing.js';
 import { releaseDiagonalWobbleScratch } from '../tools/filters/diagonal-wobble-filter.js';
@@ -258,22 +258,32 @@ async function _exportBitmap(offscreen) {
 }
 
 const rasterGate = createRasterGate();
+const activity = createRasterActivity(info => self.postMessage({ type: 'inkQuiet', ...info }));
 
 async function waitForInk() {
   const start = performance.now();
+  activity.leave(_epochMs());
   // Let queued inkPause messages run before transferring the finished bitmaps.
   await new Promise(resolve => setTimeout(resolve, 0));
   await rasterGate.wait();
+  activity.enter();
   return performance.now() - start;
 }
 
 self.onmessage = async (e) => {
   const { id, type, prioritizeInk } = e.data || {};
   if (type === 'inkPause') {
+    activity.setPause(e.data.paused ? _epochMs() : null);
     if (e.data.paused) rasterGate.pause();
     else rasterGate.resume();
+    if (e.data.probe) activity.observe(e.data.probe);
     return;
   }
+  if (type === 'inkProbe') {
+    activity.observe(e.data.probe);
+    return;
+  }
+  let entered = false;
   try {
     if (type === 'releaseScratch') {
       _releaseWorkerScratchSurfaces(true);
@@ -286,6 +296,8 @@ self.onmessage = async (e) => {
     }
 
     if (prioritizeInk) await rasterGate.wait();
+    activity.enter();
+    entered = true;
     if (type === 'renderPageTiles') {
       const { tasks = [], renderContext = null, collectDiag = false, mainSendEpochMs = null } = e.data;
         const jobStart = collectDiag ? performance.now() : 0;
@@ -296,6 +308,7 @@ self.onmessage = async (e) => {
         const resolved = _resolveTaskStrokesFromPayload(e.data, collectDiag);
         const results = [];
         const transfer = [];
+        const tileDetails = collectDiag ? [] : null;
         let renderMs = 0;
         let exportMs = 0;
         let pencilStrokes = 0;
@@ -314,27 +327,40 @@ self.onmessage = async (e) => {
           const task = tasks[i];
           if (!task) continue;
 
+          const tileStart = collectDiag ? performance.now() : 0;
           const collected = _collectTaskStrokeLists(task, resolved);
           if (collected.cacheMiss) {
             for (let t = 0; t < transfer.length; t++) {
               releaseCanvasSurface(transfer[t]);
             }
             const diag = collectDiag
-              ? { workerDecodeMs: _roundMs(resolved.decodeMs), workerTotalMs: _roundMs(performance.now() - jobStart) }
+              ? { tileDetails, workerDecodeMs: _roundMs(resolved.decodeMs), workerTotalMs: _roundMs(performance.now() - jobStart) }
               : undefined;
             self.postMessage({ id, ok: true, result: { cacheMiss: true }, ...(diag ? { diag } : {}) });
             return;
           }
           const { hlStrokes, inkStrokes } = collected;
+          let detail;
           if (collectDiag) {
+            detail = {
+              tx: task.tx, ty: task.ty, dpr: task.dpr,
+              startOffsetMs: _roundMs(tileStart - jobStart),
+              strokes: hlStrokes.length + inkStrokes.length,
+              inkStrokes: inkStrokes.length, hlStrokes: hlStrokes.length,
+              pencilStrokes: 0, pencilDabs: 0, pencilRenderMs: 0,
+              renderMs: 0, exportMs: 0, totalMs: 0
+            };
+            tileDetails.push(detail);
             hlCount += hlStrokes.length;
             inkCount += inkStrokes.length;
             for (let j = 0; j < inkStrokes.length; j++) {
-              if (inkStrokes[j]?.tool === 'pencil') pencilStrokes++;
+              if (inkStrokes[j]?.tool === 'pencil') detail.pencilStrokes++;
             }
+            pencilStrokes += detail.pencilStrokes;
           }
 
           if (hlStrokes.length === 0 && inkStrokes.length === 0) {
+            if (detail) detail.totalMs = _roundMs(performance.now() - tileStart);
             results.push({
               tx: task.tx,
               ty: task.ty,
@@ -389,8 +415,12 @@ self.onmessage = async (e) => {
             if (collectDiag) pencilDiag = endPencilRenderDiag();
           }
           if (collectDiag) {
-            renderMs += performance.now() - tRender;
+            const elapsed = performance.now() - tRender;
+            renderMs += elapsed;
+            detail.renderMs = _roundMs(elapsed);
             if (pencilDiag) {
+              detail.pencilDabs = pencilDiag.dabs;
+              detail.pencilRenderMs = _roundMs(pencilDiag.ms);
               pencilRenderMs += pencilDiag.ms;
               pencilDabs += pencilDiag.dabs;
               pencilRotatedDabs += pencilDiag.rotatedDabs;
@@ -409,7 +439,12 @@ self.onmessage = async (e) => {
             inkBitmap = await _exportBitmap(inkSurface);
             transfer.push(inkBitmap);
           }
-          if (collectDiag) exportMs += performance.now() - tExport;
+          if (detail) {
+            const finished = performance.now();
+            exportMs += finished - tExport;
+            detail.exportMs = _roundMs(finished - tExport);
+            detail.totalMs = _roundMs(finished - tileStart);
+          }
 
           results.push({
             tx: task.tx,
@@ -431,6 +466,7 @@ self.onmessage = async (e) => {
 
         const yieldMs = prioritizeInk ? await waitForInk() : 0;
         const diag = collectDiag ? {
+          tileDetails, workerStartEpochMs,
           workerYieldMs: _roundMs(yieldMs),
           queueWaitMs: queueWaitMs === null ? null : _roundMs(queueWaitMs),
           workerDecodeMs: _roundMs(resolved.decodeMs),
@@ -647,5 +683,7 @@ self.onmessage = async (e) => {
     throw new Error(`Unknown render worker message type: ${type}`);
   } catch (err) {
     self.postMessage({ id, ok: false, error: err?.message || String(err) });
+  } finally {
+    if (entered) activity.leave(_epochMs());
   }
 };

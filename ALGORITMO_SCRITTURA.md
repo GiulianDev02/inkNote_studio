@@ -1,4 +1,4 @@
-# Algoritmo e Pipeline di Scrittura — InkNote Studio (`v0.8.88`)
+# Algoritmo e Pipeline di Scrittura — InkNote Studio (`v0.8.89`)
 
 > **Guida tecnica leggibile** alla pipeline di scrittura, cancellazione, rendering e memoria di InkNote Studio.
 > La panoramica in alto usa schemi **Mermaid**; clicca sulle sezioni richiudibili per approfondire file, parametri e dettagli interni.
@@ -191,6 +191,23 @@ La registrazione (`input-diagnostics.js`, `diagnostic-timeline.js`) è opzionale
 ## Modifiche recenti alla pipeline
 
 <details open>
+<summary><strong>v0.8.89 — Ordine dei lotti e misure della pausa del Render Worker</strong></summary>
+
+**A · Priorità dinamica**
+
+- Un lavoro promosso passa in fondo alla nuova fascia di priorità. Prima di ogni lotto la coda rivaluta la pagina attiva, salta i lavori con scadenza futura e favorisce quelli pronti scavalcati per almeno otto turni. Il tempo passato a scrivere non conta come turno.
+- Si riordinano solo le tile ancora da inviare. Prima le visibili senza anteprima valida, poi quelle con una risoluzione di ripiego. In ciascun gruppo contano la zona appena cancellata con gomma o scarabocchio, la punta e il resto della modifica. La distanza dalla punta visibile o dal centro risolve le parità. Fuori dalla vista si privilegia la direzione dello scorrimento.
+- Se cambia la revisione di una tile in volo, la nuova richiesta resta in coda. La ricerca di anteprime non modifica l’ordine della cache. Rimangono invariati il numero di worker, le dimensioni dei lotti, i punti di sospensione e i timer.
+
+**B · Lettura della registrazione JSON**
+
+- In `workerJob.tileDetails` ogni riquadro riporta coordinate, DPR, istante relativo di avvio, conteggi dei tratti e dei timbri di Matita, tempi di disegno, esportazione e durata totale in ms. `pencilRenderMs` è già compreso in `renderMs`. Un tratto che attraversa più riquadri viene contato in ciascuno.
+- `workerPause.requestIds` collega le richieste in corso ai rispettivi `workerJob.requestId` quando presenti. Le misure partono dall’ingresso nel gestore del contatto. `queuePauseMs` indica quando il thread principale smette di inviare lavori. `workerQuietMs` indica quando il worker finisce il lavoro grafico in corso o raggiunge un punto sicuro. `pauseAppliedMs` misura la sospensione cooperativa confermata. `ackMs` include anche il ritorno del messaggio al thread principale.
+- `idle` indica che non risultavano richieste in corso, `drained` che il lavoro si è concluso senza sospensione confermata, `paused` che il worker ha raggiunto la pausa. `pending` e `unconfirmed` non forniscono una misura conclusiva. Questi tempi software non misurano il completamento GPU né la latenza fisica penna-schermo.
+
+</details>
+
+<details>
 <summary><strong>v0.8.88 — Opzioni sviluppatore</strong></summary>
 
 - In **Avanzate**, un solo gruppo riunisce diagnostica e ispezione, acquisizione e pulizia dei punti, rendering e anteprima, confronto con i filtri precedenti. I controlli non disponibili sono disabilitati.

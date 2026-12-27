@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 
 import {
   createRasterGate,
+  createRasterActivity,
+  orderPendingTiles,
   deferRenderCompletion,
   deliverRenderCompletion,
   getTileJobPriorityRank,
@@ -254,9 +256,9 @@ describe('render/render-worker-queue: priority ordering and race-free active job
     assert.equal(getNextTileJobDelayMs([deferredOv], 1000), 500);
     assert.equal(getNextTileJobDelayMs(queue, 1000), 0);
 
-    // Ready tile job runs before deferred low-priority overview
-    assert.equal(takeNextReadyTileJob(queue, 1000)?.id, 'tile-norm');
+    // Re-evaluate the priority of ready jobs even in an unsorted queue.
     assert.equal(takeNextReadyTileJob(queue, 1000)?.id, 'ov-high');
+    assert.equal(takeNextReadyTileJob(queue, 1000)?.id, 'tile-norm');
     assert.equal(takeNextReadyTileJob(queue, 1000), null);
     assert.equal(queue.length, 1);
 
@@ -337,5 +339,92 @@ describe('render completion during pen input', () => {
     for (const tier of ['low', 'balanced', 'high']) assert.equal(getTilePrewarmBatchSize(tier, true), 1);
     assert.equal(getTilePrewarmBatchSize('balanced'), 2);
     assert.equal(getTilePrewarmBatchSize('high'), 4);
+  });
+});
+
+describe('dynamic worker priorities', () => {
+  const params = { page: {}, lodBand: 1, dpr: 2, inkDark: false, pageRev: 1 };
+  it('moves a promoted job behind high priority peers and ahead of normal work', () => {
+    const target = { ...params, kind: 'tiles', priority: 'low', tiles: [] };
+    const high = { priority: 'high' };
+    const normal = { priority: 'normal' };
+    const queue = [high, normal, target];
+    reconcileCompatibleTileJob(queue, null, { ...params, priority: 'high' });
+    assert.deepEqual(queue, [high, target, normal]);
+  });
+
+  it('preserves callbacks for replacement and repeats only invalidated in-flight tiles', () => {
+    let calls = 0;
+    const onComplete = () => { calls++; };
+    const target = { ...params, kind: 'tiles', onComplete, cursor: 2,
+      tiles: [{ key: 'a', tileRev: 0 }, { key: 'b', tileRev: 1 }] };
+    const pendingTiles = [{ key: 'a', tileRev: 1 }, { key: 'b', tileRev: 1 }];
+    reconcileCompatibleTileJob([], target, { ...params, pendingTiles });
+    assert.deepEqual(target.tiles.slice(2), [pendingTiles[0]]);
+    const queue = [target];
+    assert.equal(reconcileCompatibleTileJob(queue, null, { ...params, pageRev: 2 }), null);
+    for (const fn of supersedeTileJobsForBand(queue, null, params.page, 1)) fn();
+    assert.equal(calls, 1);
+  });
+
+  it('follows page switches and ages only ready work', () => {
+    const visible = { page: {}, kind: 'tiles', priority: 'normal' };
+    const previous = { page: {}, kind: 'tiles', priority: 'high' };
+    const queue = [previous, visible];
+    assert.equal(takeNextReadyTileJob(queue, 100, visible.page), visible);
+    queue.push(visible);
+    assert.equal(takeNextReadyTileJob(queue, 100, previous.page), previous);
+    const older = { kind: 'overview', priority: 'low' };
+    const delayed = { kind: 'overview', priority: 'low', notBeforeTs: 101 };
+    queue.push(older, delayed);
+    for (let i = 0; i < 8; i++) {
+      assert.equal(takeNextReadyTileJob(queue, 100, visible.page), visible);
+      queue.unshift(visible);
+    }
+    assert.equal(takeNextReadyTileJob(queue, 100, visible.page), older);
+    assert.equal(delayed.readySkips, undefined);
+  });
+
+  it('retains the submitted prefix and reorders missing, edited, tip and prefetch tiles', () => {
+    const tile = x => ({ x, y: 0, minX: x, maxX: x + 1, minY: 0, maxY: 1, w: 1, h: 1 });
+    const job = { cursor: 1, tiles: [5, -1, 0, 1, 2, 3].map(tile) };
+    const view = { minX: 0, maxX: 3, minY: 0, maxY: 1, dx: 1, dy: 0 };
+    const focus = { rect: tile(2), erase: true, x: 1.5, y: 0.5 };
+    orderPendingTiles(job, view, focus, t => t.x !== 0);
+    assert.deepEqual(job.tiles.map(t => t.x), [5, 0, 2, 1, 3, -1]);
+    orderPendingTiles(job, { ...view, dx: -1 }, { ...focus, erase: false }, () => true);
+    assert.deepEqual(job.tiles.map(t => t.x), [5, 1, 2, 0, -1, 3]);
+    orderPendingTiles(job, view, null, () => false);
+    assert.equal(job.tiles[1].x, 1);
+  });
+});
+
+describe('worker pause observations', () => {
+  it('waits for all exports and records a later gate separately from the quiet time', () => {
+    const replies = [];
+    const activity = createRasterActivity(reply => replies.push(reply));
+    activity.enter();
+    activity.enter();
+    activity.observe(1);
+    activity.leave(12);
+    assert.equal(replies.length, 0);
+    activity.leave(15);
+    activity.setPause(20);
+    activity.observe(2);
+    assert.deepEqual(replies, [
+      { probe: 1, quietSince: 15, pausedSince: null },
+      { probe: 2, quietSince: 15, pausedSince: 20 }
+    ]);
+  });
+
+  it('does not report a suspension when resumed before the busy operation ends', () => {
+    const replies = [];
+    const activity = createRasterActivity(reply => replies.push(reply));
+    activity.enter();
+    activity.setPause(15);
+    activity.observe(3);
+    activity.setPause(null);
+    activity.leave(20);
+    assert.deepEqual(replies, [{ probe: 3, quietSince: 20, pausedSince: null }]);
   });
 });
