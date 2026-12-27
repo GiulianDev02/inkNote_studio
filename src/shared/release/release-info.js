@@ -2,17 +2,24 @@
 // NON modificare manualmente: viene rigenerato ad ogni `npm run build`.
 
 export const RELEASE_INFO = Object.freeze({
-  "version": "0.8.101",
-  "builtAt": "2026-12-27T16:32:50.028Z",
+  "version": "0.8.102",
+  "builtAt": "2026-12-27T17:02:19.514Z",
   "date": "2026-12-27",
   "currentNotes": [
-    "In CAD puoi scrivere una misura vicino alla quota, anche dopo averla spostata, oppure al centro della linea.",
-    "Il riconoscimento usa anche le tue cifre calibrate e legge numeri con virgola o punto decimale a diversi livelli di zoom.",
-    "Le quote in millimetri mantengono i decimali. Puoi annullare il ridimensionamento con un solo gesto."
+    "In CAD le quote seguono le linee mentre le sposti, le ruoti o ne trascini gli estremi con il lazo, anche quando ridimensioni più linee insieme.",
+    "Durante la modifica di una linea puoi leggere la misura nell’unità del quaderno e l’angolo. Le quote spostate a mano mantengono il lato scelto durante la rotazione."
   ],
-  "notesSourceVersion": "0.8.101",
+  "notesSourceVersion": "0.8.102",
   "hasExactChangelog": true,
   "releases": [
+    {
+      "version": "0.8.102",
+      "date": "2026-12-27",
+      "items": [
+        "In CAD le quote seguono le linee mentre le sposti, le ruoti o ne trascini gli estremi con il lazo, anche quando ridimensioni più linee insieme.",
+        "Durante la modifica di una linea puoi leggere la misura nell’unità del quaderno e l’angolo. Le quote spostate a mano mantengono il lato scelto durante la rotazione."
+      ]
+    },
     {
       "version": "0.8.101",
       "date": "2026-12-27",

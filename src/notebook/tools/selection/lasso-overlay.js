@@ -17,6 +17,8 @@ import {
 } from '../../render/canvas-overlay.js';
 import { drawTextBoxOnCanvas } from '../../render/text-box-render.js';
 import { renderFullStroke } from '../../render/stroke-renderer.js';
+import { drawSelectedCadDimensions } from '../cad/cad-dimension-renderer.js';
+import { formatCadLength, pxToCadUnits } from '../cad/cad-scale.js';
 import { computeLineAngleDegrees } from '../shapes/line-snap.js';
 import {
   OSNAP_COLORS,
@@ -237,6 +239,10 @@ function _drawRotationGrip(ctx, anchor, pos, scale, accent, isActive) {
   ctx.restore();
 }
 
+function cadLength(px) {
+  return formatCadLength(pxToCadUnits(px, state.cadScaleDenominator, state.cadUnit), state.cadUnit);
+}
+
 export function drawSelectionHandles(ctx, visualBBox, shapeGeo = null) {
   const scale = viewport.scale;
   const accent = state.isDarkMode ? '#818cf8' : '#2563eb';
@@ -306,18 +312,23 @@ export function drawSelectionHandles(ctx, visualBBox, shapeGeo = null) {
   if (state.isResizingSelection) {
     const realBBox = getSelectionBoundingBox(false);
     const badgeBox = visualBBox || realBBox;
+    const showCad = state.cadEnabled && state.cadShowDimensions;
+    const line = shapeGeo?.kind === 'line' && shapeGeo.vertices.length === 2;
+    const length = line ? Math.hypot(shapeGeo.vertices[1].x - shapeGeo.vertices[0].x,
+      shapeGeo.vertices[1].y - shapeGeo.vertices[0].y) : 0;
     if (state.resizeMode === 'rotate') {
       const deg = Math.round(state.resizeCurrentAngle * 180 / Math.PI);
       const formatted = deg > 0 ? `+${deg}°` : `${deg}°`;
-      if (badgeBox) drawSelectionBadge(ctx, badgeBox, formatted);
-    } else if (state.resizeMode === 'vertex' && shapeGeo?.kind === 'line' && shapeGeo.vertices.length === 2) {
+      const label = showCad && line ? `${cadLength(length)} · ${formatted}` : formatted;
+      if (badgeBox) drawSelectionBadge(ctx, badgeBox, label);
+    } else if (state.resizeMode === 'vertex' && line) {
       const [a, b] = shapeGeo.vertices;
-      const len = Math.round(Math.hypot(b.x - a.x, b.y - a.y));
+      const len = showCad ? cadLength(length) : `${Math.round(length)}px`;
       const angleDeg = computeLineAngleDegrees(a, b, state.lineAngleOrigin);
       const dotColor = activeOsnap
         ? (activeOsnap.type === 'midpoint' ? OSNAP_COLORS.midpoint : OSNAP_COLORS.endpoint)
         : (state.vertexEditSnapAxis != null ? OSNAP_COLORS.endpoint : null);
-      const label = `${len}px · ${angleDeg}°${formatSnapBadgeSuffix(activeOsnap)}`;
+      const label = `${len} · ${angleDeg}°${formatSnapBadgeSuffix(activeOsnap)}`;
       if (badgeBox) {
         drawSelectionBadge(ctx, badgeBox, label, null, dotColor);
       }
@@ -325,7 +336,10 @@ export function drawSelectionHandles(ctx, visualBBox, shapeGeo = null) {
       const dotColor = activeOsnap
         ? (activeOsnap.type === 'midpoint' ? OSNAP_COLORS.midpoint : OSNAP_COLORS.endpoint)
         : null;
-      const label = `${Math.round(realBBox.width)} × ${Math.round(realBBox.height)} px${formatSnapBadgeSuffix(activeOsnap)}`;
+      const size = showCad
+        ? `${cadLength(realBBox.width)} × ${cadLength(realBBox.height)}`
+        : `${Math.round(realBBox.width)} × ${Math.round(realBBox.height)} px`;
+      const label = size + formatSnapBadgeSuffix(activeOsnap);
       drawSelectionBadge(ctx, badgeBox, label, null, dotColor);
     }
   }
@@ -473,6 +487,13 @@ export function drawSelectionBBoxOnOverlay(pageData, overrideVisualBBox = null, 
       realBBox.height = realBBox.maxY - realBBox.minY;
     }
 
+    if (state.cadEnabled && state.cadShowDimensions) {
+      drawSelectedCadDimensions(octx, pageData.strokes, state.selectedStrokes, {
+        inkDark: isPaperDark(state.isDarkMode, state.paperColor),
+        denominator: state.cadScaleDenominator,
+        unit: state.cadUnit
+      }, dragOffset);
+    }
     drawSelectionHandles(octx, visualBBox || realBBox, shapeGeo);
   } finally {
     endViewportLivePageTransform(tx);

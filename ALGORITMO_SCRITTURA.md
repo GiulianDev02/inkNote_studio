@@ -1,4 +1,4 @@
-# Algoritmo e Pipeline di Scrittura — InkNote Studio (`v0.8.101`)
+# Algoritmo e Pipeline di Scrittura — InkNote Studio (`v0.8.102`)
 
 > **Guida tecnica leggibile** alla pipeline di scrittura, cancellazione, rendering e memoria di InkNote Studio.
 > La panoramica in alto usa schemi **Mermaid**; clicca sulle sezioni richiudibili per approfondire file, parametri e dettagli interni.
@@ -191,6 +191,15 @@ La registrazione (`input-diagnostics.js`, `diagnostic-timeline.js`) è opzionale
 ## Modifiche recenti alla pipeline
 
 <details open>
+<summary><strong>v0.8.102 — Quote CAD durante le trasformazioni con il lazo</strong></summary>
+
+- Il compositor esclude le quote della selezione sia nel ridisegno completo sia in quello parziale. Il lazo le disegna sul livello live insieme alle linee, anche quando la selezione è ferma. Il riquadro usa scala e unità del quaderno prima di arrotondare la misura.
+- A inizio gesto si conserva il layout corrente della pagina. Durante la traslazione si spostano le quote separatamente dall’immagine ritagliata. Per rotazione, modifica dei vertici e ridimensionamento si ricalcola solo la geometria delle quote selezionate, nello stesso fotogramma dei punti. Un aggiornamento delle tile durante il gesto riusa il layout iniziale per le altre linee.
+- Oltre la verticale il testo torna diritto e la distanza con segno cambia verso per conservare il lato fisico. Al rilascio si registra l’eventuale cambio di segno delle sole quote manuali nella stessa operazione del lazo. Il layout automatico torna a valutare le collisioni sulla geometria finale.
+
+</details>
+
+<details>
 <summary><strong>v0.8.101 — Cifre calibrate e quote manoscritte CAD</strong></summary>
 
 - Al rilascio, prima della compattazione, CAD verifica la vicinanza al centro del segmento e, se visibile, all’etichetta effettiva. Rendering e selezione condividono il layout delle quote. Le distanze tengono conto di zoom e densità. La sequenza segue l’asse della retta già individuata.

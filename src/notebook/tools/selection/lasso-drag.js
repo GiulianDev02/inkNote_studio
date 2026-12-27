@@ -5,6 +5,7 @@
  * e coalescing su single requestAnimationFrame con clamping ai bordi pagina.
  */
 
+import { beginCadPreview, endCadPreview } from '../cad/cad-dimension-renderer.js';
 import { translateStrokeInPlace } from '../../render/stroke-geometry.js';
 import { state } from '../../../shared/core/state.js';
 import { PAGE_WIDTH, PAGE_HEIGHT, getStrokeBaseSize, isPaperDark } from '../../render/canvas-helpers.js';
@@ -77,6 +78,7 @@ export function createLassoDragController({
   }
 
   function reset() {
+    if (_dragPage) endCadPreview(state.selectedStrokes);
     if (_dragRaf !== null) {
       cancelAnimationFrame(_dragRaf);
       _dragRaf = null;
@@ -226,6 +228,7 @@ export function createLassoDragController({
     state.selectionMoved = false;
     setSelectionMenuInteracting(true);
     setCanvasCursor(pageData, 'grabbing');
+    if (state.cadEnabled && state.cadShowDimensions) beginCadPreview(pageData?.strokes, state.selectedStrokes);
     _buildDragSnapshot(pageData);
   }
 

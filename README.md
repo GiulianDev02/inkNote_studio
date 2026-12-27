@@ -53,6 +53,8 @@ Attiva **CAD** e scegli unità e scala del quaderno. Traccia un segmento diritto
 - CAD usa le cifre personalizzate in **Forme → Calibra scrittura** anche con il riconoscimento generale dei numeri disattivato. I campioni restano sul dispositivo.
 - Se la misura è incompleta, il riconoscimento fallisce o la lunghezza è fuori intervallo, i segni restano sul foglio. Controlla unità e scala prima di provare. Per esempio, `123,5` in millimetri a scala 1:1 occupa 12,35 cm sul foglio.
 
+Con **Mostra linee di quota** attivo, seleziona la linea con il **Lazo**. Trascina un estremo per leggere subito la nuova lunghezza e l’angolo. Se ruoti la linea, il riquadro mostra di quanti gradi l’hai ruotata. La misura resta invariata. Le quote seguono anche lo spostamento e il ridimensionamento di più linee. Al rilascio l’app può riposizionare le quote automatiche per evitare sovrapposizioni. Quelle spostate a mano mantengono lato e distanza dalla linea.
+
 ### Passare dal profilo ospite all’account
 
 Se trova dati senza account, InkNote mostra **Dati locali trovati**. Verifica l’account indicato, scegli le categorie e premi **Associa selezionati**. L’operazione sposta i dati su questo dispositivo. Il caricamento nel cloud rimane separato.

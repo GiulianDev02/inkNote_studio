@@ -18,6 +18,9 @@ import {
   computeDraggedDimensionOffset
 } from './cad-dimensioning.js';
 
+import {
+  beginCadPreview, endCadPreview, drawSelectedCadDimensions, drawCadDimensionsForPage
+} from './cad-dimension-renderer.js';
 import { createEmptyUserSymbolProfile, upsertUserSymbolSample } from '../shapes/user-symbol-profile.js';
 import { cadUnitsToPx, formatCadLength, pxToCadUnits } from './cad-scale.js';
 
@@ -391,5 +394,75 @@ describe('CAD handwritten dimensions', () => {
     const last = {cx:130,cy:200};
     assert.ok(continuesCadInput(last,{cx:132,cy:207,diag:10},Math.PI/2,4,36));
     assert.ok(!continuesCadInput(last,{cx:155,cy:207,diag:10},Math.PI/2,4,36));
+  });
+});
+
+describe('Lasso CAD preview', () => {
+  function recordingContext() {
+    const labels = [], translations = [], angles = [];
+    const noop = () => {};
+    return {
+      labels, translations, angles,
+      save: noop, restore: noop, beginPath: noop, moveTo: noop, lineTo: noop,
+      stroke: noop, fill: noop, rect: noop, measureText: () => ({ width: 40 }),
+      translate: (x, y) => translations.push([x, y]),
+      rotate: angle => angles.push(angle),
+      fillText: label => labels.push(label)
+    };
+  }
+  const opts = { denominator: 1, unit: 'mm' };
+
+  it('updates the live length without rescanning the page or painting a stale duplicate', () => {
+    const a = makeLine(180, 300, 420, 300, { cadDimOffset: 60 });
+    const b = makeLine(180, 600, 300, 600);
+    const selection = [a], strokes = [a, b];
+    beginCadPreview(strokes, selection);
+    a.points = makeLine(180, 300, 480, 300).points;
+    const points = b.points;
+    Object.defineProperty(b, 'points', { get() { throw Error('unselected line read during gesture'); }, configurable: true });
+    const canvas = recordingContext();
+    drawCadDimensionsForPage(canvas, { strokes }, {
+      ...opts, selectedSet: new Set(selection), movingSelection: selection
+    });
+    assert.deepEqual(canvas.labels, ['31,75 mm']);
+    drawSelectedCadDimensions(canvas, strokes, selection, opts);
+    assert.deepEqual(canvas.labels, ['31,75 mm', '79,375 mm']);
+    assert.deepEqual(canvas.translations.at(-1), [330, 240]);
+    endCadPreview(selection);
+    Object.defineProperty(b, 'points', { value: points });
+    const idle = recordingContext();
+    drawSelectedCadDimensions(idle, strokes, selection, opts);
+    assert.deepEqual(idle.labels, ['79,375 mm']);
+  });
+
+  it('preserves the physical side past vertical, committing only manual offsets at release', () => {
+    const a = makeLine(100, 200, 300, 200, { cadDimOffset: -85 });
+    const b = makeLine(100, 500, 300, 500);
+    const selection = [a, b], strokes = [...selection];
+    beginCadPreview(strokes, selection);
+    a.points = makeLine(300, 200, 100, 200).points;
+    b.points = makeLine(300, 500, 100, 500).points;
+    const ctx = recordingContext();
+    drawSelectedCadDimensions(ctx, strokes, selection, opts);
+    assert.equal(ctx.labels.length, 2);
+    assert.ok(ctx.translations.some(([x, y]) => x === 200 && y === 115));
+    assert.ok(ctx.angles.every(angle => Math.abs(angle) < 1e-8));
+    assert.equal(a.cadDimOffset, -85);
+    endCadPreview(selection, (stroke, offset) => { stroke.cadDimOffset = offset; });
+    assert.equal(a.cadDimOffset, 85);
+    assert.equal(b.cadDimOffset, undefined);
+    assert.equal(resolvePageDimensionLayouts(strokes).find(item => item.stroke === a).geom.labelY, 115);
+  });
+
+  it('translates a distant manual label once with a snapshot and honours the notebook scale', () => {
+    const a = makeLine(100, 400, 340, 400, { cadDimOffset: 220 });
+    const selection = [a], strokes = [a];
+    beginCadPreview(strokes, selection);
+    const ctx = recordingContext();
+    drawSelectedCadDimensions(ctx, strokes, selection, { denominator: 10, unit: 'cm' }, { dx: 36, dy: 80 });
+    assert.deepEqual(ctx.translations, [[36, 80], [220, 180]]);
+    assert.deepEqual(ctx.labels, ['63,5 cm']);
+    assert.equal(a.points[0].x, 100);
+    endCadPreview(selection);
   });
 });

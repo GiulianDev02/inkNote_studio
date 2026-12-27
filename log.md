@@ -1,5 +1,10 @@
 # InkNote Studio — Changelog
 
+## v0.8.102 — 2026-12-27
+
+- In CAD le quote seguono le linee mentre le sposti, le ruoti o ne trascini gli estremi con il lazo, anche quando ridimensioni più linee insieme.
+- Durante la modifica di una linea puoi leggere la misura nell’unità del quaderno e l’angolo. Le quote spostate a mano mantengono il lato scelto durante la rotazione.
+
 ## v0.8.101 — 2026-12-27
 
 - In CAD puoi scrivere una misura vicino alla quota, anche dopo averla spostata, oppure al centro della linea.

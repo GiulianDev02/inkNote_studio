@@ -3,7 +3,7 @@
  *
  * Rendering vettoriale overlay delle linee di quota architettoniche sopra le
  * linee dritte quando `state.cadEnabled && state.cadShowDimensions` sono attivi.
- * Disegnato nel compositor (mai "cotto" nelle tile del worker) così da essere
+ * Disegnato nel compositor o sul livello del lazo per le linee selezionate, così da essere
  * istantaneamente attivabile/disattivabile, reattivo ai cambi di scala/unità e
  * trascinabile in tempo reale con lo strumento Lazo.
  */
@@ -11,12 +11,55 @@
 import { PAGE_WIDTH, PAGE_HEIGHT } from '../../render/canvas-helpers.js';
 import { bboxesOverlap } from '../../render/stroke-geometry.js';
 import { formatCadLength, pxToCadUnits } from './cad-scale.js';
-import { cachedDimensionLayouts } from './cad-dimensioning.js';
+import { cachedDimensionLayouts, computeDimensionLineGeometry } from './cad-dimensioning.js';
 
 const LABEL_FONT = '600 10.5px Inter, system-ui, -apple-system, sans-serif';
 
 export function getCadLayouts(strokes) {
   return cachedDimensionLayouts(strokes, PAGE_WIDTH, PAGE_HEIGHT);
+}
+
+// La selezione è stabile per tutto il gesto. Il layout della pagina resta
+// immutato anche se il compositor riceve una tile mentre cambiano i punti.
+const previews = new WeakMap();
+
+function selectedLayouts(layouts, selection) {
+  const selected = new Set(selection);
+  return layouts.filter(({ stroke }) => selected.has(stroke));
+}
+
+export function beginCadPreview(strokes, selection) {
+  if (!strokes || !selection.length) return;
+  const layouts = getCadLayouts(strokes);
+  const items = selectedLayouts(layouts, selection);
+  previews.set(selection, { strokes, layouts, items });
+}
+
+function transformedGeometry({ stroke, geom }) {
+  return computeDimensionLineGeometry(stroke, {
+    offset: geom.offset, referenceFlipped: geom.flipped, isManual: geom.isManual
+  });
+}
+
+export function endCadPreview(selection, commitManualOffset = null) {
+  const preview = previews.get(selection);
+  previews.delete(selection);
+  if (!preview || !commitManualOffset) return;
+  for (const item of preview.items) {
+    if (!item.geom.isManual) continue;
+    const final = transformedGeometry(item);
+    if (final && final.offset !== item.geom.offset) commitManualOffset(item.stroke, final.offset);
+  }
+}
+
+export function drawSelectedCadDimensions(ctx, strokes, selection, opts, dragOffset) {
+  if (!strokes || !selection.length) return;
+  const preview = previews.get(selection);
+  const live = preview?.strokes === strokes;
+  const items = live ? preview.items : selectedLayouts(getCadLayouts(strokes), selection);
+  // Con lo snapshot basta traslare le quote di partenza, anche quando
+  // sono esterne al ritaglio. Negli altri casi si usano i punti correnti.
+  if (items.length) drawCadLayouts(ctx, items, opts, live && !dragOffset, dragOffset);
 }
 
 let _hoveredStroke = null;
@@ -47,13 +90,20 @@ export function setActiveCadDimensionVisualState(next = {}) {
  *   clipRect?: { minX:number, maxX:number, minY:number, maxY:number } | null,
  *   denominator?: number,
  *   unit?: 'mm'|'cm'|'m',
- *   selectedSet?: Set<object> | null
+ *   selectedSet?: Set<object> | null,
+ *   movingSelection?: object[] | null
  * }} [opts]
  */
 export function drawCadDimensionsForPage(ctx, pageData, opts = {}) {
   const strokes = pageData?.strokes;
   if (!ctx || !Array.isArray(strokes) || strokes.length === 0) return;
 
+  const preview = previews.get(opts.movingSelection);
+  const layouts = preview?.strokes === strokes ? preview.layouts : getCadLayouts(strokes);
+  drawCadLayouts(ctx, layouts, opts);
+}
+
+function drawCadLayouts(ctx, layouts, opts, transform = false, dragOffset = null) {
   const {
     inkDark = false,
     clipRect = null,
@@ -63,16 +113,16 @@ export function drawCadDimensionsForPage(ctx, pageData, opts = {}) {
   } = opts;
 
   ctx.save();
+  if (dragOffset) ctx.translate(dragOffset.dx, dragOffset.dy);
   ctx.font = LABEL_FONT;
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
   ctx.lineCap = 'round';
   ctx.lineJoin = 'round';
 
-  const layouts = getCadLayouts(strokes);
-
   for (let i = 0; i < layouts.length; i++) {
-    const { stroke, geom } = layouts[i];
+    const { stroke } = layouts[i];
+    const geom = transform ? transformedGeometry(layouts[i]) : layouts[i].geom;
     if (!geom || selectedSet?.has(stroke)) continue;
     if (clipRect && !bboxesOverlap(geom.bbox, clipRect, 48)) continue;
 

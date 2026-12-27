@@ -1515,7 +1515,8 @@ class ViewportCompositor {
           clipRect: vis,
           denominator: state.cadScaleDenominator,
           unit: state.cadUnit,
-          selectedSet: (state.isDraggingSelection || state.isResizingSelection) ? selectedSet : null
+          selectedSet,
+          movingSelection: (state.isDraggingSelection || state.isResizingSelection) ? state.selectedStrokes : null
         });
       }
 
@@ -1887,7 +1888,8 @@ class ViewportCompositor {
         clipRect: subRect,
         denominator: state.cadScaleDenominator,
         unit: state.cadUnit,
-        selectedSet: (state.isDraggingSelection || state.isResizingSelection) ? selectedSet : null
+        selectedSet,
+        movingSelection: (state.isDraggingSelection || state.isResizingSelection) ? state.selectedStrokes : null
       });
     }
 

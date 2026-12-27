@@ -491,7 +491,7 @@ export function normalizeCadDimOffset(raw) {
  * e posizione/angolo sempre diritto dell'etichetta.
  * Supporta offset sia positivi ("sopra/sinistra") sia negativi ("sotto/destra").
  * @param {object} stroke
- * @param {{ offset?: number, tickHalf?: number, extOverhang?: number, extGap?: number, isManual?: boolean }} [opts]
+ * @param {{ offset?: number, tickHalf?: number, extOverhang?: number, extGap?: number, isManual?: boolean, referenceFlipped?: boolean }} [opts]
  * @returns {object | null}
  */
 export function computeDimensionLineGeometry(stroke, opts = {}) {
@@ -517,7 +517,10 @@ export function computeDimensionLineGeometry(stroke, opts = {}) {
   const ny = -ux;
 
   const rawOffset = Number.isFinite(opts.offset) ? opts.offset : CAD_DIM_BASE_OFFSET;
-  const offset = rawOffset === 0 ? CAD_DIM_BASE_OFFSET : rawOffset;
+  // L'etichetta torna diritta oltre la verticale, ma la quota segue lo stesso
+  // lato fisico del segmento rispetto alla direzione iniziale del gesto.
+  const reverse = typeof opts.referenceFlipped === 'boolean' && opts.referenceFlipped !== flipped;
+  const offset = (rawOffset || CAD_DIM_BASE_OFFSET) * (reverse ? -1 : 1);
   const sign = offset >= 0 ? 1 : -1;
   const tickHalf = Number.isFinite(opts.tickHalf) ? opts.tickHalf : 4.5;
   const extOverhang = Number.isFinite(opts.extOverhang) ? opts.extOverhang : 5;
@@ -539,6 +542,7 @@ export function computeDimensionLineGeometry(stroke, opts = {}) {
   return {
     lengthPx,
     angleRad: uprightAngle,
+    flipped,
     offset,
     signedOffset: offset,
     isManual: Boolean(opts.isManual),

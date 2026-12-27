@@ -112,7 +112,7 @@ import {
   hitTestDimensionLine,
   computeDraggedDimensionOffset
 } from '../cad/cad-dimensioning.js';
-import { getCadLayouts, setActiveCadDimensionVisualState } from '../cad/cad-dimension-renderer.js';
+import { beginCadPreview, endCadPreview, getCadLayouts, setActiveCadDimensionVisualState } from '../cad/cad-dimension-renderer.js';
 
 let _clipboard = null; // { strokes: [], textBoxes: [], sourcePageId: string|null, lastTargetPageId: string|null, targetPasteCount: number, wasCut: boolean }
 let _selectionPageId = null;
@@ -611,6 +611,7 @@ export function startResizeSelection(handle, startPoint) {
   _setSelectionMenuInteracting(true);
   const current = _resolveSelectionPage();
   if (getPageSurfaceElement(current)) {
+    if (state.cadEnabled && state.cadShowDimensions) beginCadPreview(current.strokes, state.selectedStrokes);
     setCanvasCursor(current, _getSelectionCursorForHandle(handle, true));
     redrawSelectionOverlay(current);
   }
@@ -812,6 +813,10 @@ export function endResizeSelection(pageData, wasMoved = false, { skipMenuReveal 
     _applyResizeNow(pendingPt, targetPage);
   }
   const finalMoved = !!(wasMoved || state.selectionMoved);
+  endCadPreview(state.selectedStrokes, finalMoved ? (stroke, offset) => {
+    stroke.cadDimOffset = offset;
+    invalidateStrokePacked(stroke);
+  } : null);
 
   _resizeInitialDirtyRect = null;
   _resetResizeStateFields();
@@ -1772,6 +1777,12 @@ function _hitSelectedTextBox(point) {
   return null;
 }
 
+function _refreshCadDimension(pageData, reason) {
+  viewportCompositor.renderNow({ reason });
+  // Durante il contatto il compositor non richiama gli overlay live.
+  if (state.isDrawing && hasLassoSelectionItems()) redrawSelectionOverlay(pageData);
+}
+
 export function beginLasso(pageData, point) {
   const now = performance.now();
   const shapeGeo = getActiveEditableShapeGeometry();
@@ -1834,7 +1845,7 @@ export function beginLasso(pageData, point) {
     state.isDrawing = true;
     setActiveCadDimensionVisualState({ draggingStroke: dimHit.stroke, hoveredStroke: null });
     setCanvasCursor(pageData, 'grabbing');
-    viewportCompositor.renderNow({ reason: 'cadDimDragStart' });
+    _refreshCadDimension(pageData, 'cadDimDragStart');
     return 'cad-dim-drag';
   }
 
@@ -1857,7 +1868,7 @@ export function moveLasso(pageData, e) {
       if (_dimDragRaf === null) {
         _dimDragRaf = requestAnimationFrame(() => {
           _dimDragRaf = null;
-          viewportCompositor.renderNow({ reason: 'cadDimDrag' });
+          _refreshCadDimension(pageData, 'cadDimDrag');
         });
       }
     }
@@ -1900,7 +1911,7 @@ export function endLasso(pageData) {
         pushHistory({ immediate: true });
       }
     }
-    viewportCompositor.renderNow({ reason: 'cadDimDragEnd' });
+    _refreshCadDimension(job.pageData, 'cadDimDragEnd');
     return;
   }
   flushLassoFrame(pageData);
