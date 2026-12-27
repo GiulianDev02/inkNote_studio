@@ -4,7 +4,7 @@
  * Modale «Calibra scrittura…» per addestrare e gestire in locale i 29 simboli
  * riconoscibili (17 lettere greche + 12 simboli matematici, inclusa `⇒`).
  *
- * - Tab «Calibra»: modalità Guidata / Scelta singola, pad multi-tratto (1–3 tratti),
+ * - Tab «Calibra»: selezione diretta dalla griglia dei simboli, pad multi-tratto (1–3 tratti),
  *   scelta per singolo simbolo tra «Aggiungi» e «Sostituisci», fino a 3 campioni.
  * - Tab «Gestisci salvati»: anteprime vettoriali dei campioni salvati, cambio modalità
  *   immediato, rimozione singolo campione/simbolo e ripristino completo inline.
@@ -47,7 +47,6 @@ const MATH_SYMBOLS = USER_CALIBRATABLE_SYMBOLS.filter((s) => s.category === 'mat
 
 let _root = null;
 let _activeTab = 'calibrate';
-let _flowMode = 'single'; // 'guided' | 'single'
 let _selectedId = USER_CALIBRATABLE_SYMBOLS[0].id;
 const _draftModeBySymbol = new Map();
 let _draftStrokes = [];
@@ -250,7 +249,6 @@ function _renderCalibrateBody(profile) {
   const mode = _getEffectiveMode(profile, meta.id);
   const renderPrefs = getUserSymbolRenderPrefs(profile);
   const glyphFontCss = TEXT_FONTS[renderPrefs.fontFamily] || TEXT_FONTS.serif;
-  const idx = USER_CALIBRATABLE_SYMBOLS.findIndex((s) => s.id === meta.id);
   const modeDesc = mode === 'replace'
     ? 'Usa solo i tuoi campioni ed esclude il riconoscimento integrato di questo simbolo.'
     : 'Mantiene il riconoscimento integrato e aggiunge anche i tuoi campioni.';
@@ -258,15 +256,10 @@ function _renderCalibrateBody(profile) {
   return `
     <div class="symcal-calib-layout">
       <div>
-        <div class="symcal-flow-row">
-          <div class="symcal-seg" role="group" aria-label="Modalità di calibrazione">
-            <button type="button" class="symcal-seg-btn" data-action="set-flow" data-flow="single" aria-pressed="${_flowMode === 'single'}">Scelta singola</button>
-            <button type="button" class="symcal-seg-btn" data-action="set-flow" data-flow="guided" aria-pressed="${_flowMode === 'guided'}">Guidata</button>
-          </div>
+        <div class="symcal-grid-head">
+          <div class="symcal-group-label">Lettere greche (${GREEK_SYMBOLS.length})</div>
           <span class="symcal-step-info">${countCalibratedSymbols(profile)}/${USER_CALIBRATABLE_SYMBOLS.length} calibrati</span>
         </div>
-
-        <div class="symcal-group-label">Lettere greche (${GREEK_SYMBOLS.length})</div>
         <div class="symcal-symbol-grid">
           ${GREEK_SYMBOLS.map((s) => _renderSymbolButton(s, profile, glyphFontCss)).join('')}
         </div>
@@ -311,14 +304,6 @@ function _renderCalibrateBody(profile) {
         </div>
 
         <div class="symcal-feedback" role="status" aria-live="polite">${_escapeHtml(_feedbackText)}</div>
-
-        ${_flowMode === 'guided' ? `
-          <div class="symcal-nav-row">
-            <button type="button" class="symcal-btn" data-action="prev-symbol">← Indietro</button>
-            <span class="symcal-step-info">Simbolo ${idx + 1} di ${USER_CALIBRATABLE_SYMBOLS.length}</span>
-            <button type="button" class="symcal-btn" data-action="next-symbol">Salta / Avanti →</button>
-          </div>
-        ` : ''}
       </div>
     </div>
   `;
@@ -460,15 +445,6 @@ function _renderModal() {
   }
 }
 
-function _stepSymbol(delta) {
-  const idx = USER_CALIBRATABLE_SYMBOLS.findIndex((s) => s.id === _selectedId);
-  const nextIdx = (idx + delta + USER_CALIBRATABLE_SYMBOLS.length) % USER_CALIBRATABLE_SYMBOLS.length;
-  _selectedId = USER_CALIBRATABLE_SYMBOLS[nextIdx].id;
-  _draftStrokes = [];
-  _drawingStroke = null;
-  _renderModal();
-}
-
 function _handleClick(e) {
   if (e.target === _root) {
     closeSymbolCalibrationModal();
@@ -489,11 +465,6 @@ function _handleClick(e) {
     _renderModal();
     return;
   }
-  if (action === 'set-flow') {
-    _flowMode = btn.dataset.flow === 'guided' ? 'guided' : 'single';
-    _renderModal();
-    return;
-  }
   if (action === 'set-output-mode') {
     const outputMode = btn.dataset.outputMode === 'vector' ? 'vector' : 'text';
     _persistProfile(setUserSymbolRenderPrefs(getActiveUserSymbolProfile(), { outputMode }));
@@ -511,14 +482,6 @@ function _handleClick(e) {
     _draftStrokes = [];
     _drawingStroke = null;
     _renderModal();
-    return;
-  }
-  if (action === 'prev-symbol') {
-    _stepSymbol(-1);
-    return;
-  }
-  if (action === 'next-symbol') {
-    _stepSymbol(1);
     return;
   }
   if (action === 'set-mode') {

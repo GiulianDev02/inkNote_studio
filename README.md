@@ -50,7 +50,6 @@ Nel **menu dello strumento** regoli spessore, colore, opacità e stabilizzazione
 Apri **Forme → Calibra scrittura…** (sotto **Lettere greche**) per adattare il riconoscimento alla tua grafia.
 
 - **29 simboli personalizzabili**: 17 lettere greche (`α β γ δ ε ζ θ λ μ π σ φ ψ ω Δ Σ Ω`) e 12 simboli matematici (`( ) [ ] { } ∑ ∫ = ≠ ≈ ⇒`). La freccia di conseguenza (`⇒`) fa parte dei simboli matematici multi-tratto.
-- **Modalità Scelta singola o Guidata**: scegli liberamente quale simbolo addestrare oppure seguili in ordine.
 - **Fino a 3 esempi per simbolo**: ciascun esempio può essere composto da **1 a 3 tratti** (colorati in sequenza per distinguere l’ordine).
 - **Aggiungi o Sostituisci (per singolo simbolo)**:
   - **Aggiungi**: mantiene il riconoscimento integrato e affianca i tuoi esempi.

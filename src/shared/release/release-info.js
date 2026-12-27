@@ -2,17 +2,22 @@
 // NON modificare manualmente: viene rigenerato ad ogni `npm run build`.
 
 export const RELEASE_INFO = Object.freeze({
-  "version": "0.8.90",
-  "builtAt": "2026-12-27T00:07:31.750Z",
-  "date": "2026-12-26",
+  "version": "0.8.91",
+  "builtAt": "2026-12-27T08:43:11.776Z",
+  "date": "2026-12-27",
   "currentNotes": [
-    "La gomma e lo scarabocchio cancellano ora tutte le caselle di testo (anche quelle scritte a mano libera o i simboli riconosciuti), con evidenziazione rossa durante lo scarabocchio e recupero completo con Annulla.",
-    "Tutte le 29 lettere greche e simboli matematici riconosciuti possono ora diventare testo tipografico compatto (`Serif`, `Sans`, `Mono` o `Mano`) oppure restare tratti vettoriali: scegli modalità e font direttamente in **Calibra scrittura…** con anteprima immediata nella tabella.",
-    "Selezionando un testo o un simbolo con il lazo restano disponibili i comandi rapidi nella barra flottante e, con un doppio tocco, si apre subito l’editor completo con tutta la barra del testo."
+    "Semplificata la finestra **Calibra scrittura…**: rimossa la modalità guidata e il relativo selettore, lasciando sempre la scelta diretta del simbolo dalla griglia con il conteggio dei simboli calibrati accanto al titolo."
   ],
-  "notesSourceVersion": "0.8.90",
+  "notesSourceVersion": "0.8.91",
   "hasExactChangelog": true,
   "releases": [
+    {
+      "version": "0.8.91",
+      "date": "2026-12-27",
+      "items": [
+        "Semplificata la finestra **Calibra scrittura…**: rimossa la modalità guidata e il relativo selettore, lasciando sempre la scelta diretta del simbolo dalla griglia con il conteggio dei simboli calibrati accanto al titolo."
+      ]
+    },
     {
       "version": "0.8.90",
       "date": "2026-12-26",

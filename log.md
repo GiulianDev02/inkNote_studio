@@ -1,5 +1,9 @@
 # InkNote Studio — Changelog
 
+## v0.8.91 — 2026-12-27
+
+- Semplificata la finestra **Calibra scrittura…**: rimossa la modalità guidata e il relativo selettore, lasciando sempre la scelta diretta del simbolo dalla griglia con il conteggio dei simboli calibrati accanto al titolo.
+
 ## v0.8.90 — 2026-12-26
 
 - La gomma e lo scarabocchio cancellano ora tutte le caselle di testo (anche quelle scritte a mano libera o i simboli riconosciuti), con evidenziazione rossa durante lo scarabocchio e recupero completo con Annulla.
