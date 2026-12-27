@@ -7,6 +7,7 @@ import {
   evaluatePalmAreaGrowth,
   evaluateActivePanPalmGuard,
   shouldDelayPanCommitInPalmZone,
+  shouldDelayPinchCommit,
   evaluateTwoFingerPinchPair,
   evaluateThirdTouchDuringPinch,
   resolvePalmRejectionPolicy,
@@ -233,28 +234,57 @@ test('evaluatePalmAreaGrowth detects flattening edge palms and stationary knuckl
   }), false);
 });
 
-test('shouldDelayPanCommitInPalmZone requires higher displacement and dwell in rest zone', () => {
+test('pre-pen contact is held even without recent hover or a reliable touch size', () => {
+  const wait = (elapsedMs, displacementPx, zone = false) => shouldDelayPanCommitInPalmZone({
+    elapsedMs, displacementPx, startedInPalmZone: zone
+  });
+  assert.equal(wait(10, 6), true);
+  assert.equal(wait(36, 18), true);
+  assert.equal(wait(110, 18), false);
+  assert.equal(wait(110, 18, true), true);
+  assert.equal(wait(160, 11, true), false);
+  assert.equal(wait(250, 8, true), true);
+  assert.equal(wait(30, 40, true), false);
+  assert.equal(wait(30, 26), false);
   assert.equal(shouldDelayPanCommitInPalmZone({
-    startedInRestCorner: false,
-    startedInPalmZone: false,
-    elapsedMs: 10,
-    displacementPx: 6
-  }), false);
-  assert.equal(shouldDelayPanCommitInPalmZone({
-    startedInRestCorner: true,
-    elapsedMs: 25,
-    displacementPx: 8
+    startedInRestCorner: true, elapsedMs: 20, displacementPx: 16
   }), true);
-  assert.equal(shouldDelayPanCommitInPalmZone({
-    startedInPalmZone: true,
-    elapsedMs: 75,
-    displacementPx: 11
-  }), false);
-  assert.equal(shouldDelayPanCommitInPalmZone({
-    startedInRestCorner: true,
-    elapsedMs: 20,
-    displacementPx: 16
-  }), false);
+});
+
+test('both hands get the longer guard on their own side even before the first pen event', () => {
+  const tracker = createPalmRejectionTracker();
+  for (const handedness of ['left', 'right']) {
+    for (const x of [100, 900]) {
+      const touch = tracker.evaluateTouchDown({
+        pointerType: 'touch', clientX: x, clientY: 700, width: 1, height: 1
+      }, { now: 1000, palmRejection: true, handedness,
+        viewportRect: { left: 0, top: 0, width: 1000, height: 800 } });
+      assert.equal(touch.allow, true);
+      assert.equal(shouldDelayPanCommitInPalmZone({
+        startedInPalmZone: touch.inZone, elapsedMs: 125, displacementPx: 18
+      }), handedness === 'left' ? x === 100 : x === 900);
+    }
+  }
+});
+
+test('knuckle and heel arriving together cannot trigger pinch on the first distance change', () => {
+  const a = { downTime: 100, pinchX: 540, pinchY: 390, x: 540, y: 390 };
+  const b = { downTime: 115, pinchX: 640, pinchY: 425, x: 661, y: 429 };
+  assert.equal(shouldDelayPinchCommit(a, b, 149), true);
+  assert.equal(shouldDelayPinchCommit(b, a, 300), true);
+  assert.equal(shouldDelayPinchCommit(a, b, 365), false);
+  assert.equal(shouldDelayPinchCommit({ ...a, x: 556 }, b, 150), true);
+  assert.equal(shouldDelayPinchCommit({ ...a, x: 556 }, b, 190), false);
+  assert.equal(shouldDelayPinchCommit({ ...a, x: 524 }, b, 150), false);
+  assert.equal(shouldDelayPinchCommit(a, { ...b, x: 684 }, 195), false);
+});
+
+test('pinch uses the newer contact time and movement since pairing, including a second touch in the palm zone', () => {
+  const a = { downTime: 0, initX: 50, pinchX: 200, pinchY: 500, x: 200, y: 500 };
+  const b = { downTime: 500, pinchX: 310, pinchY: 505, x: 337, y: 505 };
+  assert.equal(shouldDelayPinchCommit(a, b, 525), true);
+  assert.equal(shouldDelayPinchCommit(a, b, 610), false);
+  assert.equal(shouldDelayPinchCommit(a, { ...b, inPalmZone: true }, 610), true);
 });
 
 test('palm contact on touch down triggers cooldown and pen hover unlocks within shorter timeout', () => {

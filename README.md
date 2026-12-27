@@ -41,7 +41,7 @@ Nel **menu dello strumento** regoli spessore, colore, opacità e stabilizzazione
 
 ### Regolare lo stilo
 
-- **Input** raccoglie zoom, gesti, scrittura con il dito e protezione dal palmo.
+- **Input** raccoglie zoom, gesti, scrittura con il dito e protezione dal palmo. Per scrivere con lo stilo, disattiva **Scrittura con il dito** e scegli la mano dominante. Se la mano tocca il foglio prima della punta, l’app aspetta di distinguere l’appoggio da uno scorrimento o uno zoom. I gesti molto piccoli possono partire con un breve ritardo.
 - **Calibrazione** permette di provare la sensibilità, la curva di pressione e l’adattamento automatico nel riquadro di prova. Premi **Salva** per applicare le modifiche ai nuovi tratti.
 - **Avanzate** raccoglie inclinazione, curve, spessore e rifiniture. Attiva **Modalità sviluppatore** per mostrare **Opzioni sviluppatore** con i controlli tecnici, la diagnostica e il confronto con i filtri precedenti.
 

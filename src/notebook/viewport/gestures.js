@@ -47,6 +47,8 @@ import {
   isPointInDominantRestCorner,
   evaluateActivePanPalmGuard,
   shouldDelayPanCommitInPalmZone,
+  shouldDelayPinchCommit,
+  evaluatePalmAreaGrowth,
   evaluateTwoFingerPinchPair,
   evaluateThirdTouchDuringPinch,
   shouldCommitPinch,
@@ -403,8 +405,14 @@ function _cancelCurrentGesture(rollbackPosition) {
   _cancelMomentum();
   _clearWheelScrollTimer();
   if (rollbackPosition) {
-    if (_gestureMachine.isPinchCommitted || _gestureMachine.isPanCommitted || _gestureMachine.isDoubleTapZoomCommitted) {
-      const origin = _gestureMachine.originTransform;
+    // Un pan può aver già mosso il foglio prima che il secondo contatto
+    // lo trasformi in un pinch ancora in attesa di conferma.
+    const origin = _gestureMachine.originTransform;
+    const recentPair = state.palmRejection && _gestureMachine.mode === 'pinch-pending' &&
+      !_gestureMachine.hadCommittedPinch && performance.now() - _gestureMachine.gestureStartTime < PAN_RECENT_PALM_ROLLBACK_MS;
+    if ((recentPair || _gestureMachine.isPanCommitted || _gestureMachine.isPinchCommitted || _gestureMachine.isDoubleTapZoomCommitted) &&
+        (viewport.x !== origin.x || viewport.y !== origin.y || viewport.scale !== origin.scale ||
+         viewport.fitWidthAnchored !== _gestureMachine.originFitAnchored)) {
       viewport.x = origin.x;
       viewport.y = origin.y;
       viewport.scale = origin.scale;
@@ -871,6 +879,7 @@ export function setupViewportGestures() {
       initWidth: e.width || 0,
       initHeight: e.height || 0,
       downTime: now,
+      inPalmZone: Boolean(touchEval.inZone),
       lastActivityTime: now,
       pointerType: e.pointerType,
       fingerWriting: !!state.fingerWriting
@@ -1023,7 +1032,11 @@ export function setupViewportGestures() {
       if (initDist < minInitialDist || !pairEval.allow || exceedsMaxInitialDist) {
         viewport.activePointers.delete(e.pointerId);
         try { viewportEl.releasePointerCapture(e.pointerId); } catch {}
-        if (!pairEval.allow && !_gestureMachine.isPanCommitted) {
+        // Se due impronte sono troppo vicine per un pinch, non lasciare
+        // che la prima avvii da sola un pan mentre la mano si appoggia.
+        const closeTouches = !isHandMode && state.palmRejection && initDist < minInitialDist &&
+          _tmpP0.pointerType === 'touch' && _tmpP1.pointerType === 'touch';
+        if ((!pairEval.allow || closeTouches) && !_gestureMachine.isPanCommitted) {
           _palmTracker.blockGesturesUntil(now + policy.palmCooldownMs);
           _cancelCurrentGesture(false);
           _clearTouchPointers(viewportEl);
@@ -1036,6 +1049,10 @@ export function setupViewportGestures() {
       abortCurrentDrawing();
 
       _pinchBreakoutLocked = false;
+      _tmpP0.pinchX = _tmpP0.x;
+      _tmpP0.pinchY = _tmpP0.y;
+      _tmpP1.pinchX = _tmpP1.x;
+      _tmpP1.pinchY = _tmpP1.y;
       _gestureMachine.beginPinch({
         p0: _tmpP0,
         p1: _tmpP1,
@@ -1184,6 +1201,8 @@ export function setupViewportGestures() {
     const ptr = viewport.activePointers.get(e.pointerId);
     if (!ptr) return;
 
+    const prevX = ptr.x;
+    const prevY = ptr.y;
     ptr.x = e.clientX;
     ptr.y = e.clientY;
     ptr.width = e.width || ptr.width;
@@ -1219,7 +1238,12 @@ export function setupViewportGestures() {
         const inRestZone = Boolean(zone.inZone || _gestureMachine.startedInRestCorner);
 
         if (_gestureMachine.isPinchingState && !_gestureMachine.isPinchCommitted) {
-          if (isPalmContact(e, state.platform.isIOS, { inRestZone })) {
+          if (isPalmContact(e, state.platform.isIOS, { inRestZone }) || evaluatePalmAreaGrowth({
+            initWidth: ptr.initWidth, initHeight: ptr.initHeight,
+            currWidth: ptr.width, currHeight: ptr.height,
+            displacementPx: dispFromDown, elapsedMs: now - ptr.downTime,
+            isIOS: state.platform.isIOS, inRestZone
+          })) {
             _cancelTouchLongPress();
             _palmTracker.blockGesturesUntil(now + policy.palmCooldownMs);
             _cancelCurrentGesture(false);
@@ -1274,20 +1298,25 @@ export function setupViewportGestures() {
 
       if (!_gestureMachine.isPanCommitted) {
         if (rawDist < policy.panStartThresholdPx) return;
-        if (state.palmRejection && e.pointerType === 'touch' && shouldDelayPanCommitInPalmZone({
+        if (!isHandMode && state.palmRejection && e.pointerType === 'touch' && shouldDelayPanCommitInPalmZone({
           startedInRestCorner: _gestureMachine.startedInRestCorner,
-          startedInPalmZone: _gestureMachine.startedInPalmZone,
+          startedInPalmZone: _gestureMachine.startedInPalmZone || ptr.inPalmZone,
           elapsedMs: Math.max(0, now - _gestureMachine.panStartTime),
           displacementPx: rawDist,
           isIOS: state.platform.isIOS
         })) {
+          // Non riprodurre lo spostamento accumulato durante l'appoggio.
+          ptr.panHeld = true;
+          _cancelTouchLongPress();
           return;
         }
+        const held = Boolean(ptr.panHeld);
+        if (held) _resetVelocitySamples();
         _gestureMachine.commitPan({
-          x: e.clientX,
-          y: e.clientY,
+          x: held ? prevX : e.clientX,
+          y: held ? prevY : e.clientY,
           transform: { x: viewport.x, y: viewport.y },
-          fromReanchor: false
+          fromReanchor: held
         });
         _cancelTouchLongPress();
         hideSelectionStylePopover();
@@ -1371,6 +1400,9 @@ export function setupViewportGestures() {
         )) {
           return;
         }
+        if (!isHandMode && state.palmRejection &&
+            _tmpP0.pointerType === 'touch' && _tmpP1.pointerType === 'touch' &&
+            shouldDelayPinchCommit(_tmpP0, _tmpP1, now)) return;
         _gestureMachine.commitPinch({
           dist: currentDist,
           center: _pinchCenter,
@@ -1456,6 +1488,7 @@ export function setupViewportGestures() {
     _cancelTouchLongPress();
     if (!viewport.activePointers.has(e.pointerId)) return;
 
+    const ended = viewport.activePointers.get(e.pointerId);
     viewport.activePointers.delete(e.pointerId);
     try { viewportEl.releasePointerCapture(e.pointerId); } catch {}
 
@@ -1473,6 +1506,7 @@ export function setupViewportGestures() {
         _gestureMachine.startedAtBottom &&
         state.pullOverscrollY >= PULL_THRESHOLD;
       const wasQuickTap = _gestureMachine.isPanningState &&
+        !ended.panHeld &&
         !_gestureMachine.isPanCommitted &&
         !_gestureMachine.hadCommittedPinch &&
         (now - _gestureMachine.panStartTime) < 350 &&
@@ -1619,6 +1653,7 @@ export function setupViewportGestures() {
       if (!state.fingerWriting) {
         const remaining = viewport.activePointers.values().next().value;
         if (remaining) {
+          remaining.panHeld = false;
           _gestureMachine.transitionPinchToSingleFinger({
             remaining,
             transform: { x: viewport.x, y: viewport.y },

@@ -1,4 +1,4 @@
-# Algoritmo e Pipeline di Scrittura — InkNote Studio (`v0.8.102`)
+# Algoritmo e Pipeline di Scrittura — InkNote Studio (`v0.8.103`)
 
 > **Guida tecnica leggibile** alla pipeline di scrittura, cancellazione, rendering e memoria di InkNote Studio.
 > La panoramica in alto usa schemi **Mermaid**; clicca sulle sezioni richiudibili per approfondire file, parametri e dettagli interni.
@@ -191,6 +191,16 @@ La registrazione (`input-diagnostics.js`, `diagnostic-timeline.js`) è opzionale
 ## Modifiche recenti alla pipeline
 
 <details open>
+<summary><strong>v0.8.103 — Appoggio della mano prima della punta</strong></summary>
+
+- In modalità solo penna, i piccoli movimenti touch restano in attesa prima di modificare la vista. La protezione opera anche prima del primo evento di prossimità e con driver che non comunicano la dimensione dell’impronta. Non introduce attese sul percorso della penna.
+- Per un contatto la finestra iniziale è di 95 ms sotto 24 pixel CSS, oppure 155 ms sotto 34 pixel nella zona di appoggio. Lo scorrimento riparte dall’ultimo campione senza recuperare lo spostamento accumulato né usarlo per l’inerzia.
+- Per due contatti si misurano entrambi i movimenti dall’arrivo del secondo. Un allontanamento o avvicinamento deciso può confermare subito lo zoom. La finestra ordinaria sale a 180 ms per appoggi ravvicinati nel tempo o nella zona della mano, fino a 240 ms se una delle due impronte resta quasi ferma e l’altra si muove poco.
+- L’arrivo dello stilo annulla i gesti ancora in attesa. Le soglie si applicano sui movimenti ricevuti, senza timer. La modalità Mano e la scrittura con il dito non usano questa attesa.
+
+</details>
+
+<details>
 <summary><strong>v0.8.102 — Quote CAD durante le trasformazioni con il lazo</strong></summary>
 
 - Il compositor esclude le quote della selezione sia nel ridisegno completo sia in quello parziale. Il lazo le disegna sul livello live insieme alle linee, anche quando la selezione è ferma. Il riquadro usa scala e unità del quaderno prima di arrotondare la misura.

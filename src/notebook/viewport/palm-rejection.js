@@ -37,7 +37,12 @@ export const PEN_POS_MEMORY_MS = 1600;
 
 export const PAN_START_THRESHOLD_PX = 5;
 export const PAN_ZONE_START_THRESHOLD_PX = 10;
-export const PAN_REST_CORNER_DELAY_MS = 65;
+// Finestra di disambiguazione PRIMA dell'hover, in ms e pixel CSS.
+// Solo i movimenti incerti restano pendenti, senza timer sul percorso penna.
+export const PAN_REST_CORNER_DELAY_MS = 155;
+const TOUCH_SETTLE_MS = 95;
+const PALM_PAIR_SETTLE_MS = 180;
+const PALM_PAIR_QUIET_MS = 240;
 export const PAN_RECENT_PALM_ROLLBACK_MS = 200;
 export const PAN_ROLLBACK_MAX_DISPLACEMENT_PX = 22;
 export const PAN_ACTIVE_SLIDE_DISP_PX = 10;
@@ -241,10 +246,40 @@ export function shouldDelayPanCommitInPalmZone({
   isIOS = false
 } = {}) {
   const inZone = Boolean(startedInRestCorner || startedInPalmZone);
-  if (!inZone) return false;
   const policy = resolvePalmRejectionPolicy(isIOS);
-  if (displacementPx < policy.panZoneStartThresholdPx) return true;
-  return elapsedMs < policy.panRestDelayMs && displacementPx < (policy.panZoneStartThresholdPx + 5);
+  if (inZone && displacementPx < policy.panZoneStartThresholdPx) return true;
+  // Anche al centro pagina la nocca può arrivare prima di qualsiasi evento
+  // della penna. Uno scorrimento ampio può partire senza attendere la finestra.
+  const wait = inZone ? policy.panRestDelayMs : TOUCH_SETTLE_MS;
+  return elapsedMs < wait && displacementPx < (inZone ? 34 : 24);
+}
+
+/**
+ * Dopo la soglia geometrica di pinch, distingue due dita in movimento
+ * dall'appoggio quasi simultaneo di nocca e palmo. La distanza è misurata
+ * dall'arrivo del secondo contatto, senza contare un pan precedente.
+ */
+export function shouldDelayPinchCommit(p0, p1, now) {
+  const age = now - Math.max(p0.downTime, p1.downTime);
+  if (age >= PALM_PAIR_QUIET_MS) return false;
+  const d0 = Math.hypot(p0.x - p0.pinchX, p0.y - p0.pinchY);
+  const d1 = Math.hypot(p1.x - p1.pinchX, p1.y - p1.pinchY);
+  const smaller = Math.min(d0, d1);
+  const larger = Math.max(d0, d1);
+  const inZone = p0.inPalmZone || p1.inPalmZone;
+  const nearSimultaneous = Math.abs(p0.downTime - p1.downTime) < TOUCH_SETTLE_MS;
+
+  // Due dita che si muovono chiaramente (zoom o pan), oppure zoom
+  // intenzionale con un dito fermo come perno.
+  if (smaller >= (inZone ? 12 : 8) && larger >= 14) {
+    const dot = (p0.x - p0.pinchX) * (p1.x - p1.pinchX) + (p0.y - p0.pinchY) * (p1.y - p1.pinchY);
+    // Dita in direzioni opposte: zoom. Due impronte che slittano insieme
+    // nei primi istanti possono invece appartenere alla stessa mano.
+    if (dot < 0 || age >= 60) return false;
+  }
+  if (larger >= 36 && age >= 60) return false;
+  if (smaller < 4 && larger < 22) return true;
+  return age < (inZone || nearSimultaneous ? PALM_PAIR_SETTLE_MS : TOUCH_SETTLE_MS);
 }
 
 function _isBroadFlatPalm(contact, isIOS = false) {

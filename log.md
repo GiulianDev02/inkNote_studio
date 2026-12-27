@@ -1,5 +1,9 @@
 # InkNote Studio — Changelog
 
+## v0.8.103 — 2026-12-27
+
+- Se appoggi il mignolo e il palmo appena prima di scrivere, il foglio ha meno probabilità di spostarsi o cambiare zoom. La protezione si adatta alla mano destra o sinistra.
+
 ## v0.8.102 — 2026-12-27
 
 - In CAD le quote seguono le linee mentre le sposti, le ruoti o ne trascini gli estremi con il lazo, anche quando ridimensioni più linee insieme.

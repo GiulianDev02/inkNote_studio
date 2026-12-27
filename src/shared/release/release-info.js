@@ -2,16 +2,22 @@
 // NON modificare manualmente: viene rigenerato ad ogni `npm run build`.
 
 export const RELEASE_INFO = Object.freeze({
-  "version": "0.8.102",
-  "builtAt": "2026-12-27T17:02:19.514Z",
+  "version": "0.8.103",
+  "builtAt": "2026-12-27T17:38:54.710Z",
   "date": "2026-12-27",
   "currentNotes": [
-    "In CAD le quote seguono le linee mentre le sposti, le ruoti o ne trascini gli estremi con il lazo, anche quando ridimensioni più linee insieme.",
-    "Durante la modifica di una linea puoi leggere la misura nell’unità del quaderno e l’angolo. Le quote spostate a mano mantengono il lato scelto durante la rotazione."
+    "Se appoggi il mignolo e il palmo appena prima di scrivere, il foglio ha meno probabilità di spostarsi o cambiare zoom. La protezione si adatta alla mano destra o sinistra."
   ],
-  "notesSourceVersion": "0.8.102",
+  "notesSourceVersion": "0.8.103",
   "hasExactChangelog": true,
   "releases": [
+    {
+      "version": "0.8.103",
+      "date": "2026-12-27",
+      "items": [
+        "Se appoggi il mignolo e il palmo appena prima di scrivere, il foglio ha meno probabilità di spostarsi o cambiare zoom. La protezione si adatta alla mano destra o sinistra."
+      ]
+    },
     {
       "version": "0.8.102",
       "date": "2026-12-27",
