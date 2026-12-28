@@ -3,6 +3,8 @@
 > **Guida tecnica leggibile** alla pipeline di scrittura, cancellazione, rendering e memoria di InkNote Studio.
 > La panoramica in alto usa schemi **Mermaid**; clicca sulle sezioni richiudibili per approfondire file, parametri e dettagli interni.
 
+[Guida d’uso](README.md) · [Filtri e rendering illustrati](documentazione/filtri-e-rendering.md) · [Riconoscimento e quote CAD](documentazione/riconoscimento.md)
+
 ---
 
 ## Panoramica rapida

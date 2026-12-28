@@ -4,6 +4,7 @@
 
 - In CAD puoi riscrivere una misura nel riquadro a penna o correggerla con il tastierino, senza toccare il disegno.
 - Le quote tengono conto dell’inclinazione delle cifre e della posizione della virgola. Dopo il separatore puoi continuare a scrivere prima di confermare.
+- La guida separa scrittura, riconoscimento e quote CAD. Le nuove illustrazioni mostrano come curve e riempimenti cambiano il tratto.
 
 ## v0.8.107 — 2026-12-28
 
