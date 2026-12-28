@@ -2098,7 +2098,7 @@ function _collectBracketCandidatesInFrame(orderedPts, origM, candidates, skipSet
           symbol: side,
           label: `Parentesi graffa ${side}`,
           icon: side,
-          score: err * 0.90,
+          score: err,
           points: evalUnitCurve(buildCurlyBraceUnit(side), renderX, origM.minY, renderW, origM.h)
         });
       }
@@ -2166,6 +2166,32 @@ function _collectBracketCandidatesInFrame(orderedPts, origM, candidates, skipSet
   }
 }
 
+// A lone '<' or '>' has one corner and two straight arms. A brace has
+// bends along its arms and a parenthesis has continuous curvature. Measure
+// the residual relative to the bow, independently of zoom and writing slant.
+export function isBareChevron(pts) {
+  if (!pts || pts.length < 3) return false;
+  const a = pts[0], b = pts.at(-1);
+  const dx = b.x - a.x, dy = b.y - a.y;
+  if (!dy || Math.abs(dx) > Math.abs(dy) * 0.75) return false;
+  let peak = 0, index = 0;
+  for (let i = 1; i < pts.length - 1; i++) {
+    const p = pts[i];
+    const d = distSqPointToSegment(p.x, p.y, a.x, a.y, b.x, b.y);
+    if (d > peak) { peak = d; index = i; }
+  }
+  if (peak < (dx * dx + dy * dy) * 0.008) return false;
+  const tip = pts[index];
+  const y = (tip.y - a.y) / dy;
+  if (y < 0.20 || y > 0.80) return false;
+  let residual = 0;
+  for (let i = 1; i < pts.length - 1; i++) {
+    const p = pts[i], end = i < index ? a : b;
+    residual += distSqPointToSegment(p.x, p.y, end.x, end.y, tip.x, tip.y);
+  }
+  return residual <= peak * (pts.length - 2) * 0.05 ** 2;
+}
+
 function _recognizeMathSymbolSingleStrokeCore(pts, skipSet = null) {
   if (!Array.isArray(pts) || pts.length < 6) return null;
   const res = resamplePath(pts, TEMPLATE_SAMPLES);
@@ -2188,7 +2214,7 @@ function _recognizeMathSymbolSingleStrokeCore(pts, skipSet = null) {
     skipSet.has('paren_left') && skipSet.has('paren_right') &&
     skipSet.has('bracket_left') && skipSet.has('bracket_right') &&
     skipSet.has('brace_left') && skipSet.has('brace_right');
-  if (!skipAllBrackets) {
+  if (!skipAllBrackets && !isBareChevron(pts)) {
     const goingDown = res[res.length - 1].y >= res[0].y;
     const ordered = goingDown ? res : [...res].reverse();
 
@@ -2202,7 +2228,11 @@ function _recognizeMathSymbolSingleStrokeCore(pts, skipSet = null) {
 
   if (candidates.length === 0) return null;
   candidates.sort((a, b) => a.score - b.score);
-  return candidates[0];
+  const best = candidates[0];
+  // The deskewed copy of the same symbol is not a competing interpretation.
+  const second = candidates.find(c => c.id !== best.id);
+  if (second && best.score > 0.035 && second.score - best.score < 0.006) return null;
+  return best;
 }
 
 export function recognizeMathSymbolSingleStroke(rawPts, opts = {}) {

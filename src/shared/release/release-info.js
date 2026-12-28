@@ -2,16 +2,28 @@
 // NON modificare manualmente: viene rigenerato ad ogni `npm run build`.
 
 export const RELEASE_INFO = Object.freeze({
-  "version": "0.8.113",
-  "builtAt": "2026-12-28T14:42:44.641Z",
+  "version": "0.8.114",
+  "builtAt": "2026-12-28T19:00:06.065Z",
   "date": "2026-12-28",
   "currentNotes": [
-    "Quaderno e quote CAD leggono le cifre dalla stessa traccia della penna, prima della stabilizzazione.",
-    "In «Calibra scrittura» puoi adattare la rete alla tua grafia con «Aggiungi». Gli esempi restano sul dispositivo."
+    "Il pulsante CAD resta illuminato anche a menu chiuso e nella barra compatta.",
+    "Puoi completare un uguale appena scritto con una punta o una diagonale per ottenere ⇒ o ≠ anche in testo tipografico.",
+    "Il riconoscimento tiene conto della modalità e della tua calibrazione per distinguere meglio cifre, lettere e simboli.",
+    "La ricerca dei tratti vicini è più leggera sui fogli densi."
   ],
-  "notesSourceVersion": "0.8.113",
+  "notesSourceVersion": "0.8.114",
   "hasExactChangelog": true,
   "releases": [
+    {
+      "version": "0.8.114",
+      "date": "2026-12-28",
+      "items": [
+        "Il pulsante CAD resta illuminato anche a menu chiuso e nella barra compatta.",
+        "Puoi completare un uguale appena scritto con una punta o una diagonale per ottenere ⇒ o ≠ anche in testo tipografico.",
+        "Il riconoscimento tiene conto della modalità e della tua calibrazione per distinguere meglio cifre, lettere e simboli.",
+        "La ricerca dei tratti vicini è più leggera sui fogli densi."
+      ]
+    },
     {
       "version": "0.8.113",
       "date": "2026-12-28",

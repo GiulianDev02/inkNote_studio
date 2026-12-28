@@ -1,4 +1,4 @@
-# Algoritmo e Pipeline di Scrittura — InkNote Studio (`v0.8.113`)
+# Algoritmo e Pipeline di Scrittura — InkNote Studio (`v0.8.114`)
 
 > **Guida tecnica leggibile** alla pipeline di scrittura, cancellazione, rendering e memoria di InkNote Studio.
 > La panoramica in alto usa schemi **Mermaid**; clicca sulle sezioni richiudibili per approfondire file, parametri e dettagli interni.
@@ -193,6 +193,31 @@ La registrazione (`input-diagnostics.js`, `diagnostic-timeline.js`) è opzionale
 ## Modifiche recenti alla pipeline
 
 <details open>
+<summary><strong>v0.8.114 — Riconoscimento in base al contesto e simboli composti</strong></summary>
+
+```mermaid
+flowchart TD
+    A["Rilascio fuori da una quota"] --> B{"Uguale recente e ancora valido?"}
+    B -->|Sì| C{"Punta o diagonale compatibile?"}
+    C -->|Sì| D["Aggiorna la casella e conserva Annulla"]
+    C -->|No| E["Cerca i tratti vicini"]
+    B -->|No| E
+    E --> F{"Riconoscimento rapido sufficiente?"}
+    F -->|Sì| G["Consolida"]
+    F -->|No| H["Worker con profilo e modalità"]
+    H -->|Corrispondenza| G
+    H -->|Dubbio| I["Mantieni il tratto e applica i filtri"]
+    style H fill:#2563a6,color:#fff
+```
+
+- `recent-equals.js` conserva una sola coppia di barre per il completamento tipografico. Le identità di pagina e casella sono riferimenti deboli. La validità termina dopo 1.500 ms. Si verificano posizione, strumento, colore e stato della casella prima di riutilizzare il suo ID.
+- `release-recognition-core.js` usa l’indice spaziale sulle pagine con oltre 30 tratti e copia al massimo 30 candidati vicini in ordine di disegno. Le aggiunte di inchiostro aggiornano un indice già pronto. Con soli numeri rimane il percorso dedicato ai due tratti precedenti. Il CAD verifica anche le quote spostate lontano dalla linea.
+- Il worker considera il profilo prima di accettare una parentesi in conflitto con una calibrazione. Un margine di 0,012 separa i candidati personali. In CAD una cifra affidabile ha precedenza nei conflitti fra singoli segni abilitati. Per le misure il percorso numerico dedicato resta indipendente da **Forme**.
+- [Regole e limiti del riconoscimento](documentazione/riconoscimento.md) · [Test di regressione](src/notebook/tools/shapes/context-recognition.test.js)
+
+</details>
+
+<details>
 <summary><strong>v0.8.113 — Traccia numerica comune e fine-tuning sul dispositivo</strong></summary>
 
 ```mermaid

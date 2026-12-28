@@ -1,5 +1,12 @@
 # InkNote Studio — Changelog
 
+## v0.8.114 — 2026-12-28
+
+- Il pulsante CAD resta illuminato anche a menu chiuso e nella barra compatta.
+- Puoi completare un uguale appena scritto con una punta o una diagonale per ottenere ⇒ o ≠ anche in testo tipografico.
+- Il riconoscimento tiene conto della modalità e della tua calibrazione per distinguere meglio cifre, lettere e simboli.
+- La ricerca dei tratti vicini è più leggera sui fogli densi.
+
 ## v0.8.113 — 2026-12-28
 
 - Quaderno e quote CAD leggono le cifre dalla stessa traccia della penna, prima della stabilizzazione.

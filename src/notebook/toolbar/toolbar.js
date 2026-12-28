@@ -410,6 +410,7 @@ export function mountToolbar() {
 
   onToolbarSettingsChanged(({ changed }) => {
     if (changed.includes('init') || changed.includes('reset')) {
+      applyCadControlsToUI();
       _syncToolbarModeToActiveTool();
       return;
     }
@@ -2550,6 +2551,14 @@ export function applyCadControlsToUI() {
   const showDims = state.cadShowDimensions !== false;
   const unit = normalizeCadUnit(state.cadUnit);
   const denom = normalizeCadScaleDenominator(pageCadScale(state));
+
+  // A menu can be closed while the drawing mode remains enabled.
+  const button = document.getElementById('menuBtn-cad');
+  if (button) {
+    button.classList.toggle('cad-enabled', enabled);
+    button.title = enabled ? 'CAD attivo · Impostazioni e scala' : 'CAD e scala';
+    button.setAttribute('aria-label', enabled ? 'CAD attivo, apri impostazioni' : 'CAD disattivato, apri impostazioni');
+  }
 
   const toggle = document.getElementById('cadEnabledToggle');
   if (toggle) toggle.checked = enabled;

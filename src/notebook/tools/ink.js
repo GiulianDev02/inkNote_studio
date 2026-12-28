@@ -61,7 +61,7 @@ import {
   invalidatePageOverview
 } from '../render/tiles/page-overview-cache.js';
 import { buildTileRenderContext } from '../render/render.js';
-import { invalidateSpatialIndex } from '../ink-engine/spatial-index.js';
+import { invalidateSpatialIndex, indexAppendedStroke } from '../ink-engine/spatial-index.js';
 import { isTileWorkerAvailable, noteWorkerTileEdit } from '../render/render-worker-client.js';
 import {
   isSmoothWorkerAvailable,
@@ -1186,8 +1186,8 @@ export function endInkStroke(pageData, opts = null) {
           }
           return 'ink';
         };
-        if (canRunFastSyncRecog) {
-          const fastRes = runReleaseRecognitionCore({
+        if (prepared.completion || canRunFastSyncRecog) {
+          const fastRes = prepared.completion || runReleaseRecognitionCore({
             ...prepared.payload,
             stage: needsHeavyStage ? 'fast' : 'all'
           });
@@ -1352,6 +1352,7 @@ export function endInkStroke(pageData, opts = null) {
   const preMeta = ensurePageTileMeta(pageData);
   const prevOvVer = preMeta ? (preMeta.overviewVersion || 1) : 1;
   pageData.strokes.push(stroke);
+  indexAppendedStroke(pageData);
   syncPageTileMetaStrokesLength(pageData);
 
   let stampRes = null;
@@ -1400,6 +1401,7 @@ export function endInkStroke(pageData, opts = null) {
       const exMeta = ensurePageTileMeta(pageData);
       const exPrevOvVer = exMeta ? (exMeta.overviewVersion || 1) : 1;
       pageData.strokes.push(ex);
+      indexAppendedStroke(pageData);
       syncPageTileMetaStrokesLength(pageData);
       const exStamp = stampStrokeOntoCachedTiles(pageData, ex, {
         inkDark: prewarmInkDark,
@@ -1453,6 +1455,7 @@ export function endInkStroke(pageData, opts = null) {
       const ex = extraStrokes[i];
       ensurePageTileMeta(pageData);
       pageData.strokes.push(ex);
+      indexAppendedStroke(pageData);
       syncPageTileMetaStrokesLength(pageData);
       invalidateTilesForStroke(pageData, ex);
       if (workerAvailTiles && (ex.tool === 'pencil' || hasStaleOv)) {

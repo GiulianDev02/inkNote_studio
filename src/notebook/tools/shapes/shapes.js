@@ -52,7 +52,7 @@ import {
   mergeDirtyBBox,
   setNonEnumerable
 } from '../../render/stroke-geometry.js';
-import { pushHistory } from '../../history/history.js';
+import { flushHistory, pushHistory } from '../../history/history.js';
 import { scheduleSave } from '../../../shared/persistence/autosave.js';
 import {
   detectGeometricShape,
@@ -89,6 +89,20 @@ import { clearNumericInk, recordNumericCandidate, takeNumericInk } from './recog
 import { setUserSymbolProfileInWorker } from './recognition-worker-client.js';
 import { cloneInkParams } from '../ink/pen-style.js';
 
+import { createEqualsMemory } from './recent-equals.js';
+import { on } from '../../../shared/core/events.js';
+
+const equalsMemory = createEqualsMemory();
+on('history:restore', equalsMemory.clear);
+on('settings:profile-switch', equalsMemory.clear);
+// The dispatcher also emits this on pointerdown on the current page.
+on('editor:page-count-changed', () => equalsMemory.retainPage(state.pages[state.activePageIndex]));
+on('toolbar-settings:changed', ({ changed }) => {
+  if (changed?.some(k => ['cadEnabled', 'activeTool', 'snapMathSymbols', 'reset', 'init'].includes(k))) {
+    equalsMemory.clear();
+  }
+});
+
 let _activeUserProfile = null;
 
 export function getActiveUserSymbolProfile() {
@@ -101,6 +115,7 @@ export function getActiveUserSymbolProfile() {
 
 export function setActiveUserSymbolProfile(profile) {
   clearNumericInk();
+  equalsMemory.clear();
   _activeUserProfile = profile || null;
   setUserSymbolProfileInWorker(_activeUserProfile);
   return _activeUserProfile;
@@ -457,6 +472,7 @@ export function finalizePendingShape() {
 
 function _getReleaseRecognitionFlags() {
   return {
+    cadEnabled: Boolean(state.cadEnabled),
     allowLines: state.snapLines !== false,
     allowArrow: Boolean(state.snapShapes && state.snapArrows !== false),
     allowMath: Boolean(state.snapShapes && state.snapMathSymbols !== false),
@@ -537,17 +553,26 @@ export function collectReleaseRecognitionPayload(stroke, pageData) {
   const enrichedFlags = {
     ...flags,
     neuralNumbers: flags.allowNumbers,
+    hasSymbolCalibration: hasCalibrated && hasActiveCalibratedSymbols(userProfile, {
+      allowMath: flags.allowMath, allowGreek: flags.allowGreek, allowNumbers: false
+    }),
     hasCalibrated,
     hasMultiStrokeCalibrated,
     skipSymbolIds
   };
 
   const recogOpts = _getRecognitionOpts(stroke);
+  if (flags.allowMath && getUserSymbolRenderPrefs(userProfile).outputMode === 'text') {
+    const completion = equalsMemory.take(pageData, stroke, recogOpts, userProfile);
+    if (completion) return { payload: { flags }, completion };
+  } else {
+    equalsMemory.clear();
+  }
   const needCandidates = flags.allowArrow || flags.allowMath || flags.allowGreek || flags.allowNumbers || hasMultiStrokeCalibrated;
   const { candidates, targetRefs } = needCandidates && pageData && Array.isArray(pageData.strokes)
     ? buildReleaseCandidateSnapshots(stroke.points, pageData.strokes, {
         ...recogOpts, numericOnly: flags.allowNumbers && !flags.allowArrow && !flags.allowGreek && !flags.allowMath
-      })
+      }, pageData)
     : { candidates: [], targetRefs: new Map() };
 
   const numericPoints = flags.allowNumbers ? takeNumericInk(stroke) : null;
@@ -603,6 +628,7 @@ export function applyReleaseRecognitionResult(stroke, pageData, res, {
     : getRecognizedSymbolInfo(res.kind);
   const renderPrefs = getActiveSymbolRenderPrefs();
   if (symbolInfo && renderPrefs.outputMode === 'text' && pageData) {
+    const originalCount = pageData.strokes?.length;
     const partnerStrokes = [];
     const seen = new Set();
     if (hasUpdates && Array.isArray(pageData.strokes)) {
@@ -630,14 +656,23 @@ export function applyReleaseRecognitionResult(stroke, pageData, res, {
       }
     }
 
-    const combinedBBox = computeCombinedSymbolBBox(stroke, partnerStrokes, res.symbolBBox || null);
+    const previous = res.previousEquals;
+    if (previous && pageData.textBoxes?.at(-1) !== previous) return { applied: false };
+    const combinedBBox = computeCombinedSymbolBBox(stroke, res.bars || partnerStrokes, res.symbolBBox || null);
     const textBox = buildSymbolTextBox({
       symbol: symbolInfo.symbol,
       bbox: combinedBBox,
       color: stroke.color || '#000000',
+      id: previous?.id,
       fontFamily: renderPrefs.fontFamily
     });
     if (textBox) {
+      if (previous) {
+        // Preserve the single '=' as an undo boundary even for a rapid '=>'.
+        flushHistory();
+        const old = getTextBoxAABB(previous);
+        if (old) dirtyRect = mergeDirtyBBox(dirtyRect, old.minX - 12, old.maxX + 12, old.minY - 12, old.maxY + 12);
+      }
       for (const targetStroke of partnerStrokes) {
         const dBefore = _mergeStrokeIntoDirty(null, targetStroke);
         dirtyRect = dBefore ? mergeDirtyBBox(dirtyRect, dBefore.minX, dBefore.maxX, dBefore.minY, dBefore.maxY) : dirtyRect;
@@ -659,13 +694,16 @@ export function applyReleaseRecognitionResult(stroke, pageData, res, {
         syncPageTileMetaStrokesLength(pageData);
       }
       if (!Array.isArray(pageData.textBoxes)) pageData.textBoxes = [];
-      pageData.textBoxes.push(textBox);
+      if (previous) pageData.textBoxes[pageData.textBoxes.length - 1] = textBox;
+      else pageData.textBoxes.push(textBox);
+      if (symbolInfo.symbol === '=') equalsMemory.remember(pageData, textBox, stroke, res);
 
       const tbBox = getTextBoxAABB(textBox);
       if (tbBox) {
         dirtyRect = mergeDirtyBBox(dirtyRect, tbBox.minX - 12, tbBox.maxX + 12, tbBox.minY - 12, tbBox.maxY + 12);
       }
-      invalidateSpatialIndex(pageData);
+      // A synchronous text-only replacement leaves the stroke grid intact.
+      if (pageData.strokes?.length !== originalCount) invalidateSpatialIndex(pageData);
       triggerSnapAnimation(pageData);
       if (Array.isArray(res.toast) && res.toast.length >= 1) {
         showToast(res.toast[0], res.toast[1] || 'sparkles');
@@ -764,7 +802,8 @@ export function applyReleaseRecognitionResult(stroke, pageData, res, {
     }
   }
 
-  if (pageData && pageData.strokes?.includes(stroke)) {
+  const onPage = pageData?.strokes?.includes(stroke);
+  if (onPage) {
     dirtyRect = _mergeStrokeIntoDirty(dirtyRect, stroke);
     if (invalidateSelfTiles) invalidateTilesForStroke(pageData, stroke);
   }
@@ -774,9 +813,7 @@ export function applyReleaseRecognitionResult(stroke, pageData, res, {
   stroke.cadGeometry = !!state.cadEnabled && !symbolInfo;
   stroke.postBaked = true;
   _invalidateStrokeCaches(stroke, invalidateSelfTiles ? pageData : null);
-  if (pageData && pageData.strokes?.includes(stroke)) {
-    dirtyRect = _mergeStrokeIntoDirty(dirtyRect, stroke);
-  }
+  if (onPage) dirtyRect = _mergeStrokeIntoDirty(dirtyRect, stroke);
 
   if (hasExtraHeads) {
     for (let i = 0; i < res.extraHeads.length; i++) {
@@ -796,7 +833,8 @@ export function applyReleaseRecognitionResult(stroke, pageData, res, {
   }
 
   if (pageData) {
-    invalidateSpatialIndex(pageData);
+    // A fresh single path is indexed by the normal append in ink.js.
+    if (onPage || hasUpdates || hasRemovals || hasExtraHeads) invalidateSpatialIndex(pageData);
     triggerSnapAnimation(pageData);
   }
   if (Array.isArray(res.toast) && res.toast.length >= 1) {
@@ -818,7 +856,7 @@ export function applyReleaseRecognitionResult(stroke, pageData, res, {
 export function detectReleaseShapeOrSymbol(stroke, pageData, extraStrokes = []) {
   const prepared = collectReleaseRecognitionPayload(stroke, pageData);
   if (!prepared) return false;
-  const res = runReleaseRecognitionCore({
+  const res = prepared.completion || runReleaseRecognitionCore({
     ...prepared.payload,
     userProfile: prepared.userProfile || null
   });

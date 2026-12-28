@@ -17,6 +17,7 @@
  *    - Confronto profilo calligrafico personale (29 simboli: 17 greci + 12 matematici).
  */
 
+import { querySpatialIndicesForRect } from '../../ink-engine/spatial-index.js';
 import { pointStride } from '../../../shared/persistence/point-format.js';
 import { getRawStrokeBBox, bboxesOverlap } from '../../render/stroke-geometry.js';
 import {
@@ -34,6 +35,7 @@ import {
 } from './arrow-recognition.js';
 import {
   recognizeMathSymbolSingleStroke,
+  isBareChevron,
   recognizeMathMultiStroke,
   matchSummationOrUpperSigma,
   recognizeGreekSingleStroke,
@@ -145,10 +147,10 @@ function _cloneLightweightPoints(pts, includeTime = false) {
 
 /**
  * Raccoglie gli snapshot serializzabili degli stroke candidati vicini sulla pagina.
- * Preserva l'ordine crescente e gli indici originali, includendo gli ultimi 30 tratti
- * più eventuali stroke più vecchi la cui bounding box è vicina a quella dello stroke corrente.
+ * Sul foglio seleziona fino a 30 tratti locali in ordine di disegno. Senza
+ * pagina (analisi offline) conserva anche la coda originale.
  */
-export function buildReleaseCandidateSnapshots(strokePoints, existingStrokes, recogOpts = {}) {
+export function buildReleaseCandidateSnapshots(strokePoints, existingStrokes, recogOpts = {}, page = null) {
   const candidates = [];
   const targetRefs = new Map();
   if (!Array.isArray(existingStrokes) || existingStrokes.length === 0) {
@@ -172,9 +174,16 @@ export function buildReleaseCandidateSnapshots(strokePoints, existingStrokes, re
   const len = existingStrokes.length;
   const tailStart = Math.max(0, len - 30);
 
-  for (let i = 0; i < len; i++) {
+  const local = strokeBox && page?.strokes === existingStrokes;
+  const indices = local && len > 30 ? querySpatialIndicesForRect(page, strokeBox, pad) : null;
+  const count = indices ? indices.length : len;
+  // Filter in reverse before copying points, including on packed pages.
+  for (let j = count - 1; j >= 0; j--) {
+    if (local && candidates.length === 30) break;
+    const i = indices ? indices[j] : j;
     const s = existingStrokes[i];
-    const inRecentTail = i >= tailStart;
+    if (local && !bboxesOverlap(getRawStrokeBBox(s), strokeBox, pad)) continue;
+    const inRecentTail = local || i >= tailStart;
 
     let include = inRecentTail;
     let vis = null;
@@ -216,6 +225,7 @@ export function buildReleaseCandidateSnapshots(strokePoints, existingStrokes, re
     if (s) targetRefs.set(i, s);
   }
 
+  candidates.reverse();
   return { candidates, targetRefs };
 }
 
@@ -471,6 +481,16 @@ export function runReleaseRecognitionCore({
   const hasNearby = hasCandidates && _hasNearbyCandidate(strokeBox, candidates, physScale);
   const straightLike = isStraightLineLikeFast(pts, { physScale });
 
+  // The main thread has flags only. In mixed cases defer single symbols
+  // until the worker can compare profile and digit candidates in one pass.
+  const preferDigits = Boolean(flags.cadEnabled && neuralNumbers);
+  const coordinateMath = allowMath && (preferDigits || (flags.hasSymbolCalibration ?? hasCalibrated));
+  const canBeMath = allowMath && !straightLike && pts.length >= 6 && bboxDiagPhys >= 15;
+  const mathResult = match => _withSymbolMeta({
+    matched: true, kind: match.id || 'math_symbol',
+    toast: [`Simbolo: ${match.label}`, match.icon], strokePoints: match.points
+  });
+
   const runFast = stage === 'all' || stage === 'fast';
   const runHeavy = stage === 'all' || stage === 'heavy';
 
@@ -709,17 +729,11 @@ export function runReleaseRecognitionCore({
 
     // 5. Simboli matematici a 1 tratto: (), [], {}, ∑, ∫
     //    Eseguito prima della linea dritta per proteggere `[ ]` / `(` `)` piatte / `∫` quasi dritto.
-    if (!straightLike && allowMath && pts.length >= 6 && bboxDiagPhys >= 15) {
-      const mathMatch = recognizeMathSymbolSingleStroke(pts, subRecogOpts);
-      if (mathMatch) {
-        return _withSymbolMeta({
-          matched: true,
-          kind: mathMatch.id || 'math_symbol',
-          toast: [`Simbolo: ${mathMatch.label}`, mathMatch.icon],
-          strokePoints: mathMatch.points
-        });
-      }
+    if (canBeMath && !coordinateMath) {
+      const match = recognizeMathSymbolSingleStroke(pts, subRecogOpts);
+      if (match) return mathResult(match);
     }
+    if (canBeMath && coordinateMath && stage === 'fast') return { matched: false };
 
     // 6. Linea dritta al rilascio (solo se non ci sono simboli calibrati multi-tratto vicini
     //    che potrebbero completarsi proprio con questo segmento dritto).
@@ -744,24 +758,40 @@ export function runReleaseRecognitionCore({
 
   // --- FASE PESANTE (greche a 1 tratto + profilo calibrato personale) ---
   if (runHeavy) {
-    // Nel solo worker (`stage: 'heavy'`), se il main aveva rinviato la retta per verificare
-    // prima un eventuale simbolo multi-tratto calibrato, proviamo prima il profilo utente.
-    if (userProfile && (allowMath || allowGreek || (allowNumbers && !neuralNumbers))) {
-      const userMatch = matchUserSymbolProfile(pts, candidates, userProfile, {
-        allowMath,
-        allowGreek,
-        allowNumbers: allowNumbers && !neuralNumbers,
-        physScale
-      });
-      if (userMatch) {
-        const res = _buildUserProfileRecognitionResult(userMatch, candidates);
+    // Resolve conflicts within a recognizer using its own distance scale.
+    // Model probabilities and geometric errors are not directly comparable.
+    const personal = userProfile && (allowMath || allowGreek || (allowNumbers && !neuralNumbers))
+      ? matchUserSymbolProfile(pts, candidates, userProfile, {
+          allowMath, allowGreek, allowNumbers: allowNumbers && !neuralNumbers,
+          physScale, ambiguityMargin: 0.012
+        }) : null;
+    if (personal?.strokeCount > 1) {
+      const res = _buildUserProfileRecognitionResult(personal, candidates);
+      if (res) return res;
+    }
+    const math = canBeMath && coordinateMath ? recognizeMathSymbolSingleStroke(pts, subRecogOpts) : null;
+    if (preferDigits && !straightLike) {
+      const digit = readNumber();
+      if (digit) return digit;
+    }
+    if (personal?.ambiguous) return { matched: false };
+    if (personal) {
+      const bracket = /^(brace|paren|bracket)_/.test(personal.id);
+      if (bracket && isBareChevron(pts)) return { matched: false };
+      if (math && math.id !== personal.id && personal.score > 0.085) {
+        // A weak template match must not silently overwrite another plausible symbol.
+        return { matched: false };
+      }
+      if (!bracket || math?.id === personal.id || personal.score <= 0.105) {
+        const res = _buildUserProfileRecognitionResult(personal, candidates);
         if (res) return res;
       }
     }
+    if (math) return mathResult(math);
 
     // Se in `stage: 'heavy'` la retta era stata rinviata per un calibrato multi-tratto ma
     // nessun calibrato ha fatto match, applichiamo ora la retta pulita.
-    if (neuralNumbers && flags.hasNumericPartner) {
+    if (neuralNumbers && flags.hasNumericPartner && (!preferDigits || straightLike)) {
       const grouped = readNumber(candidates, true);
       if (grouped?.removeTargets?.length) return grouped;
     }
@@ -823,7 +853,7 @@ export function runReleaseRecognitionCore({
       }
     }
 
-    if (neuralNumbers) {
+    if (neuralNumbers && (!preferDigits || straightLike)) {
       const digit = readNumber([]);
       if (digit) return digit;
     }

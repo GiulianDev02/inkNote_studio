@@ -256,6 +256,40 @@ body.dark .main-menu-btn.active {
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06);
 }
 
+/* Persistent mode, separate from the open popover. The indicator also
+   survives the compact toolbar, where labels are hidden. */
+#menuBtn-cad.cad-enabled {
+  position: relative;
+  color: #fff;
+  background: #1264bb;
+  border-color: #0e56a7;
+  box-shadow: inset 0 1px 0 #ffffff38, 0 0 0 2px #2884e425;
+}
+body.dark #menuBtn-cad.cad-enabled {
+  background: #165da8;
+  border-color: #66b2ff;
+  box-shadow: 0 0 0 2px #3095ff30;
+}
+#menuBtn-cad.cad-enabled::after {
+  content: '';
+  position: absolute;
+  right: 3px;
+  top: 3px;
+  width: 5px;
+  height: 5px;
+  background: currentColor;
+  border-radius: 50%;
+  pointer-events: none;
+}
+#menuBtn-cad.cad-enabled[aria-expanded="true"] {
+  outline: 2px solid #68b7ff;
+  outline-offset: 1px;
+}
+@media (forced-colors: active) {
+  #menuBtn-cad.cad-enabled { border: 2px solid Highlight; }
+  #menuBtn-cad.cad-enabled::after { background: Highlight; forced-color-adjust: none; }
+}
+
 /* Utility buttons (Mano & Laser) in top header, outside draggable #mainMenuBar */
 .header-utility-divider {
   width: 1px;

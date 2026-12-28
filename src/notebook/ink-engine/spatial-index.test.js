@@ -8,6 +8,7 @@ import {
   SPATIAL_CELL_COUNT,
   applyStrokeReplacements,
   ensureSpatialIndex,
+  indexAppendedStroke,
   invalidateSpatialIndex,
   querySpatialIndicesForRect,
   doesDirtyRectOverlapOtherStrokes
@@ -49,6 +50,25 @@ describe('ink-engine/spatial-index', () => {
 
     const empty = querySpatialIndicesForRect(pageData, { minX: 250, minY: 400, maxX: 320, maxY: 450 }, 8);
     assert.deepEqual(empty, []);
+  });
+
+  it('indexes known appends incrementally and rebuilds on an array replacement', () => {
+    const page = { strokes: [makeStroke(8, 8, 18, 18)] };
+    indexAppendedStroke(page);
+    assert.equal(page._spatialIndex, undefined);
+    const index = ensureSpatialIndex(page);
+    Object.defineProperty(page.strokes[0], 'points', {
+      get() { throw new Error('an append must not traverse existing ink'); }
+    });
+    for (let i = 0; i < 80; i++) {
+      page.strokes.push(makeStroke(300, 300, 330, 330));
+      indexAppendedStroke(page);
+    }
+    assert.equal(index.strokesLen, 81);
+    assert.deepEqual(querySpatialIndicesForRect(page, { x: 310, y: 310 }), Array.from({ length: 80 }, (_, i) => i + 1));
+    page.strokes = [makeStroke(8, 8, 18, 18)];
+    indexAppendedStroke(page);
+    assert.deepEqual(querySpatialIndicesForRect(page, { x: 310, y: 310 }), []);
   });
 
   it('auto-rebuilds when strokes array length/reference changes and respects explicit invalidation', () => {

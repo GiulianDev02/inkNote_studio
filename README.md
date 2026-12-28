@@ -87,6 +87,8 @@ flowchart TD
     style D fill:#2563a6,color:#fff
 ```
 
+Con **Simboli matematici** attivo puoi completare un `=` appena scritto. Aggiungi una punta `>` sulla destra per ottenere `⇒` oppure una diagonale attraverso le due barre per ottenere `≠`. In **Testo tipografico** basta farlo entro un secondo e mezzo. **Annulla** ripristina l’uguale.
+
 Puoi salvare fino a **quattro esempi per simbolo**, ciascuno di uno, due o tre tratti. Con **Aggiungi** la rete si adatta alle tue cifre sul dispositivo, anche per le quote CAD. Se scrivi il 7 con e senza barretta, salva entrambe le versioni. Per lettere greche e simboli matematici gli esempi affiancano le forme integrate.
 
 **Sostituisci** usa solo i tuoi esempi per quel simbolo. In **Gestisci salvati** puoi rivederli o rimuoverli. Il quaderno riconosce le cifre singolarmente. Per inserire un’intera misura decimale usa il CAD.
@@ -94,6 +96,8 @@ Puoi salvare fino a **quattro esempi per simbolo**, ciascuno di uno, due o tre t
 [Come vengono riconosciuti i 39 simboli e le quote decimali](documentazione/riconoscimento.md)
 
 ## CAD
+
+Quando il CAD è attivo, il righello resta blu con un puntino anche a menu chiuso. Se hai abilitato più categorie in **Forme**, nella scrittura hanno precedenza lettere greche e simboli. In CAD una cifra riconosciuta con sicurezza ha precedenza sui singoli simboli.
 
 ### Mostrare una quota
 

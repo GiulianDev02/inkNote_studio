@@ -51,6 +51,21 @@ function addToCells(cells, stroke, sIdx) {
   }
 }
 
+// Only call immediately after a known append. Length alone cannot distinguish
+// an append from an arbitrary edit, so ensureSpatialIndex still rebuilds on
+// untracked changes. A cold page does not allocate an index just for a push.
+export function indexAppendedStroke(pageData) {
+  const index = pageData._spatialIndex;
+  const strokes = pageData.strokes;
+  if (!index || index.strokesRef !== strokes || index.strokesLen + 1 !== strokes.length) return;
+  if (index.visitMarks.length < strokes.length) {
+    index.visitMarks = new Uint32Array(strokes.length + 64);
+    index.visitId = 0;
+  }
+  addToCells(index.cells, strokes[index.strokesLen], index.strokesLen);
+  index.strokesLen++;
+}
+
 // The eraser replaces whole strokes or splits them into new fragments. Keep
 // untouched cell memberships and remap their positions once per input batch.
 export function applyStrokeReplacements(pageData, replacements) {

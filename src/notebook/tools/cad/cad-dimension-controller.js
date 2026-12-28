@@ -9,7 +9,7 @@ import { scheduleSave } from '../../../shared/persistence/autosave.js';
 import { pushHistory, groupRecentInkHistory, flushHistory, syncHistoryToPage } from '../../history/history.js';
 import { viewportCompositor } from '../../editor/viewport-compositor.js';
 import { isTileWorkerAvailable, noteWorkerTileEdit } from '../../render/render-worker-client.js';
-import { invalidateSpatialIndex } from '../../ink-engine/spatial-index.js';
+import { invalidateSpatialIndex, querySpatialIndicesForRect } from '../../ink-engine/spatial-index.js';
 import {
   ensurePageTileMeta,
   invalidateTilesForStroke,
@@ -136,7 +136,16 @@ export function prepareCadInput(stroke, pageData) {
   if (!job) {
     if (diag < CAD_DIM_MIN_ANNOT_DIAG_PX) return null;
     const layouts = state.cadShowDimensions ? getCadLayouts(pageData.strokes) : null;
-    const hit = findCandidateLineForAnnotation(pageData.strokes, box, null, { physScale: scale, layouts });
+    let targets = pageData.strokes;
+    if (targets.length > 30) {
+      // The centre gate is at most 98 px along and 68 px across the line.
+      // Keep explicitly placed dimensions even when far from their segment.
+      const indices = querySpatialIndicesForRect(pageData, box, 120 / scale);
+      const nearby = new Set(indices.map(i => targets[i]));
+      if (layouts) for (const { stroke: line } of layouts) nearby.add(line);
+      targets = [...nearby];
+    }
+    const hit = findCandidateLineForAnnotation(targets, box, null, { physScale: scale, layouts });
     if (!hit) return null;
     const line = hit.stroke;
     const a = line.points[0], b = line.points.at(-1);

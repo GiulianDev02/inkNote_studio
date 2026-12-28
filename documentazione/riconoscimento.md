@@ -59,20 +59,29 @@ I campioni rimangono locali e separati per profilo. Restano esclusi dalla sincro
 
 ## Scrittura nel quaderno
 
-Al rilascio InkNote verifica prima se il tratto appartiene a un inserimento CAD. Nel quaderno il [riconoscitore](../src/notebook/tools/shapes/release-recognition-core.js) considera solo le categorie attive. Il modello numerico funziona anche senza esempi personali. Un riconoscimento certo di una forma o di un simbolo può precedere la lettura numerica.
+Al rilascio InkNote verifica se il tratto appartiene a un inserimento CAD. Altrove il [riconoscitore](../src/notebook/tools/shapes/release-recognition-core.js) considera solo le categorie attive. I simboli composti e le frecce riconosciute conservano la precedenza su una cifra isolata.
 
 ```mermaid
 flowchart TD
-    A["Tratto libero"] --> B{"Forma o simbolo già riconosciuto?"}
-    B -->|Sì| C["Applica il risultato"]
-    B -->|No| D{"Numeri attivo?"}
-    D -->|No| E["Mantieni la grafia"]
-    D -->|Sì| F["Leggi una cifra nel worker"]
-    F -->|Affidabile| C
-    F -->|Dubbio| E
-    E --> G["Applica le rifiniture richieste"]
-    style F fill:#2563a6,color:#fff
+    A["Rilascio della penna"] --> B{"Inserimento di una lunghezza?"}
+    B -->|Sì| C["Leggi la misura nel CAD"]
+    B -->|No| D{"Completa un simbolo recente?"}
+    D -->|Sì| E["Aggiorna il simbolo"]
+    D -->|No| F["Verifica forme e categorie attive"]
+    F --> G{"Come interpretare un segno isolato?"}
+    G -->|Scrittura| H["Prima greco e matematica"]
+    G -->|CAD| I["Prima una cifra affidabile se abilitata"]
+    H --> J{"Candidato convincente?"}
+    I --> J
+    J -->|Sì| K["Applica il risultato"]
+    J -->|No| L["Conserva la grafia e le rifiniture"]
+    style C fill:#2563a6,color:#fff
+    style E fill:#238636,color:#fff
 ```
+
+Con **Simboli matematici** e **Testo tipografico** l’uguale compare subito. Per 1,5 s InkNote conserva in memoria le due barre necessarie a [completare l’uguale](../src/notebook/tools/shapes/recent-equals.js). Una punta a destra o un taglio diagonale sullo stesso simbolo aggiorna la casella in `⇒` o `≠`. Un cambio di pagina, una modifica alla casella o un tratto estraneo interrompono il completamento. In modalità vettoriale le due barre restano sul foglio.
+
+Una punta isolata con due lati rettilinei non basta per convertire un tratto in una parentesi. Nei casi ambigui il worker confronta i modelli geometrici con gli esempi personali. Se due simboli calibrati ottengono punteggi quasi uguali, il tratto può restare manoscritto. La calibrazione delle greche e dei simboli rimane per somiglianza.
 
 Due tratti precedenti recenti e sovrapposti possono completare una stessa cifra, per esempio la barretta del 7. Il quaderno continua a gestire una cifra per volta. Le sequenze decimali sono disponibili nel CAD. Se manca il worker, la conversione neurale si ferma e il pannello della quota consente comunque la correzione manuale.
 

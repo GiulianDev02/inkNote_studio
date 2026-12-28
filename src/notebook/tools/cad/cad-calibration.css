@@ -514,7 +514,7 @@ body.dark .cad-scale-dialog::backdrop {
   border-color: transparent;
 }
 .cad-scale-marker {
-  --cad-marker-fg: rgba(24, 24, 27, 0.78);
+  --cad-marker-fg: #125da9;
   --cad-marker-fg-muted: rgba(82, 82, 91, 0.86);
   --cad-marker-halo: rgba(255, 255, 255, 0.88);
   position: absolute;
@@ -538,7 +538,7 @@ body.dark .cad-scale-dialog::backdrop {
   transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease;
 }
 .cad-scale-marker[data-paper-dark="true"] {
-  --cad-marker-fg: rgba(244, 245, 247, 0.82);
+  --cad-marker-fg: #8fcaff;
   --cad-marker-fg-muted: rgba(196, 201, 212, 0.82);
   --cad-marker-halo: rgba(28, 30, 36, 0.88);
 }
