@@ -1,5 +1,10 @@
 # InkNote Studio — Changelog
 
+## v0.8.106 — 2026-12-28
+
+- Nelle quote CAD il trattino del 7 barrato viene distinto meglio dalla virgola, anche se aggiunto alla fine.
+- Le cifre scritte in più tratti restano unite più facilmente lungo le linee inclinate.
+
 ## v0.8.105 — 2026-12-28
 
 - Aggiunte prove per verificare la lettura delle quote scritte a mano, anche inclinate e con cifre barrate. La scrittura nell’app resta invariata.

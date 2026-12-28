@@ -34,7 +34,7 @@ import { previewCadScale, openPlacementPrompt, openLengthPrompt } from './cad-di
 import { getCadLayouts } from './cad-dimension-renderer.js';
 import {
   CAD_DIM_MAX_ANNOT_DIM_PX, CAD_DIM_MIN_ANNOT_DIAG_PX, CAD_MIN_LENGTH_PX, CAD_MAX_INPUT_STROKES,
-  computeStrokeBBox, findCandidateLineForAnnotation, continuesCadWriting, cadInputDelay,
+  computeStrokeBBox, findCandidateLineForAnnotation, continuesCadWriting, continuesCadCrossbar, cadInputDelay,
   isStraightLineStroke, recognizeCadWriting, resizeLineStrokeToLength
 } from './cad-dimensioning.js';
 
@@ -117,7 +117,8 @@ export function prepareCadInput(stroke, pageData) {
   const diag = box.diag * scale;
   let job = pending;
   if (job && (job.physScale !== scale || performance.now() - job.lastTime > 3500 ||
-      !continuesCadWriting(job.lastBox, box, job.angleRad, scale, job.height))) {
+      (!continuesCadWriting(job.lastBox, box, job.angleRad, scale, job.height) &&
+       !continuesCadCrossbar(job.input, stroke, job.angleRad, scale, job.height)))) {
     cancelPendingCadDimension();
     job = null;
   }

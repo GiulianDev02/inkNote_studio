@@ -61,7 +61,7 @@ Puoi mostrare una misura sul disegno oppure cambiare la lunghezza della linea. L
 - Con il **Lazo** puoi trascinare l’etichetta. La quota segue la linea mentre la sposti, la ruoti o ne modifichi gli estremi.
 - Per togliere la misura mantenendo il segmento, scegli **Quota**, tocca la linea o l’etichetta e premi **Rimuovi quota**.
 
-**Cambiare lunghezza.** Con la modalità CAD attiva, scrivi ad esempio `123,5` vicino al centro della retta o alla sua quota visibile. Puoi scrivere in orizzontale o lungo il segmento, anche dal basso verso l’alto sulle verticali. Il segmento si illumina e compare **Lunghezza**.
+**Cambiare lunghezza.** Con la modalità CAD attiva, scrivi ad esempio `123,5` vicino al centro della retta o alla sua quota visibile. Puoi scrivere in orizzontale o lungo il segmento, anche dal basso verso l’alto sulle verticali. Il segmento si illumina e compare **Lunghezza**. Se scrivi un 7 barrato, puoi aggiungere la barretta anche alla fine della sequenza prima della conferma.
 
 1. Scrivi le cifre, con la virgola o il punto decimale. L’app usa anche le tue cifre di **Forme → Calibra scrittura**.
 2. Dopo una breve pausa verifica la proposta. Se compare più di una lettura, scegli quella corretta. Puoi anche toccare il campo e digitare la misura.
@@ -112,7 +112,7 @@ flowchart TD
 
 ### Calibrazione personale dei simboli e riconoscimento
 
-Per confrontare il riconoscimento delle quote con e senza calibrazione, consulta le [prove riproducibili della fase 1A](scripts/recognition/README.md). Usano solo esempi sintetici.
+Per confrontare il riconoscimento delle quote con e senza calibrazione, consulta le [prove di riconoscimento e prestazioni della fase 1A.2](scripts/recognition/README.md). Usano solo esempi sintetici.
 
 Apri **Forme → Calibra scrittura…** (sotto **Lettere greche**) per adattare il riconoscimento alla tua grafia.
 

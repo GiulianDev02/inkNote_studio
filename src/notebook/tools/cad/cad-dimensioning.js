@@ -235,6 +235,37 @@ export function continuesCadWriting(previous, next, angle, scale, height) {
     (Math.abs(angle) >= Math.PI / 3 && continuesCadInput(previous, next, angle + Math.PI, scale, height));
 }
 
+// Only when ordinary adjacency fails: allow a small transverse mark over
+// earlier ink in the same pending amount. Classification stays in the worker.
+export function continuesCadCrossbar(input, stroke, angle, scale, height) {
+  const a = stroke.points[0], b = stroke.points.at(-1);
+  if (!a || !b) return false;
+  const dx = b.x - a.x, dy = b.y - a.y;
+  const length = Math.hypot(dx, dy);
+  if (length * scale < 6 || length * scale > height * 0.75) return false;
+  if (Math.abs(dy) > length * 0.4 &&
+      Math.abs(dy * Math.cos(angle) - dx * Math.sin(angle)) > length * 0.4) return false;
+  const normal = p => ((p.y - a.y) * dx - (p.x - a.x) * dy) / length;
+  if (stroke.points.some(p => Math.abs(normal(p)) > length * 0.25)) return false;
+  return input.some(({ points }) => {
+    let low = Infinity, high = -Infinity, crosses = false;
+    let prev;
+    for (let i = 0; i < points.length; i++) {
+      const p = points[i], d = normal(p);
+      low = Math.min(low, d);
+      high = Math.max(high, d);
+      if (i && d !== prev && d * prev <= 0) {
+        const q = points[i - 1], t = d / (d - prev);
+        const along = ((p.x + t * (q.x - p.x) - a.x) * dx +
+          (p.y + t * (q.y - p.y) - a.y) * dy) / (length * length);
+        if (along > 0 && along < 1) crosses = true;
+      }
+      prev = d;
+    }
+    return crosses && Math.min(-low, high) * scale > height * 0.15;
+  });
+}
+
 export function cadInputDelay(count, diag, height) {
   if (count === 1) return 900;
   return diag <= height * 0.6 ? 1500 : 700;
@@ -297,15 +328,38 @@ function readGlyph(group, options, userProfile) {
   return recognizeNumberSingleStroke(points, options)?.symbol;
 }
 
-// Try adjacent, overlapping groups of 1–3 strokes. A failed grouping must
-// never silently discard a stroke or commit just the valid prefix.
-function readDigits(items, height, profile) {
-  const options = {
+function digitOptions(profile) {
+  return {
     allowStraightOne: true, dimensionInput: true,
     skipSymbolIds: getDisabledBuiltInSymbolIds(profile, {
       allowNumbers: true, allowGreek: false, allowMath: false
     })
   };
+}
+
+// A short crossbar can lie inside the separator band. Require an actual
+// crossing of the middle of a stem and confirmation by the shared matcher.
+// Looking at all stems also handles bars added after the following digit.
+function isSevenBar(bar, main, options, profile) {
+  const b = bar.box;
+  if (b.w < 6 || b.h > b.w * 0.45) return false;
+  return main.some(stem => {
+    const box = stem.box;
+    const y = (b.cy - box.minY) / box.h;
+    if (y < 0.28 || y > 0.78 || b.cx < box.minX || b.cx > box.maxX) return false;
+    for (let i = 1; i < stem.points.length; i++) {
+      const p = stem.points[i - 1], q = stem.points[i];
+      if (p.y === q.y || (p.y - b.cy) * (q.y - b.cy) > 0) continue;
+      const x = p.x + (q.x - p.x) * (b.cy - p.y) / (q.y - p.y);
+      if (x > b.minX && x < b.maxX) return readGlyph([stem, bar], options, profile) === '7';
+    }
+    return false;
+  });
+}
+
+// Try adjacent, overlapping groups of 1–3 strokes. A failed grouping must
+// never silently discard a stroke or commit just the valid prefix.
+function readDigits(items, height, profile, options) {
   const suffix = new Array(items.length + 1).fill(null);
   suffix[items.length] = [];
   for (let i = items.length - 1; i >= 0; i--) {
@@ -349,10 +403,12 @@ export function recognizeCadNumberSequence(strokes, lineAngleRad = 0, opts = {})
   if (height < 12) return null;
   const main = items.filter(it => it.box.h >= height * 0.5);
   const bottom = main.reduce((sum, it) => sum + it.box.maxY, 0) / main.length;
-  const dotCandidates = items.filter(it => isSeparator(it.box, height, bottom));
+  const options = digitOptions(opts.userProfile);
+  const dotCandidates = items.filter(it => isSeparator(it.box, height, bottom) &&
+    !isSevenBar(it, main, options, opts.userProfile));
   if (dotCandidates.length > 1) return null;
   const digits = items.filter(it => it !== dotCandidates[0]).sort((a, b) => a.box.cx - b.box.cx);
-  const tokens = readDigits(digits, height, opts.userProfile);
+  const tokens = readDigits(digits, height, opts.userProfile, options);
   if (!tokens?.length) return null;
   const digitTokens = tokens.slice().sort((a, b) => a.cx - b.cx);
 
@@ -445,8 +501,24 @@ export function recognizeCadWriting(strokes, lineAngleRad = 0, opts = {}) {
     const direction = (b.cx - a.cx) * Math.cos(line) + (b.cy - a.cy) * Math.sin(line);
     const angle = direction < 0 ? line + Math.PI : line;
     const cos = Math.cos(angle), sin = Math.sin(angle);
+    // Trasla insieme i due tratti sovrapposti di una cifra riconosciuta.
+    // Ruotare i centri separatamente può spostare la barra del 5 o del 7.
+    const centers = boxes.slice();
+    const scale = opts.physScale ?? resolveRecognitionPhysScale({ scale: opts.recognitionScale });
+    const options = digitOptions(opts.userProfile);
+    for (let i = 1; i < boxes.length; i++) {
+      const prev = boxes[i - 1], next = boxes[i];
+      if (Math.min(prev.diag, next.diag) < size * 0.2 ||
+          Math.max(prev.minX, next.minX) > Math.min(prev.maxX, next.maxX) ||
+          Math.max(prev.minY, next.minY) > Math.min(prev.maxY, next.maxY) + size * 0.08) continue;
+      const pair = [i - 1, i].map(index => ({ index, points: strokes[index].points.map(
+        p => ({ x: p.x * scale, y: p.y * scale })) }));
+      if (!readGlyph(pair, options, opts.userProfile)) continue;
+      centers[i - 1] = centers[i] = computeStrokesBBox([strokes[i - 1], strokes[i]]);
+      i++;
+    }
     const aligned = strokes.map(({ points }, i) => {
-      const { cx, cy } = boxes[i];
+      const { cx, cy } = centers[i];
       const dx = cx - a.cx, dy = cy - a.cy;
       const x = dx * cos + dy * sin, y = dy * cos - dx * sin;
       return { points: points.map(p => ({ x: x + p.x - cx, y: y + p.y - cy })) };

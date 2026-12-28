@@ -1,8 +1,63 @@
 # Riconoscimento delle quote CAD · fase 1A
 
-Riferimento [DEV v0.8.105](https://github.com/GiulianDev02/inkNote_studio/tree/d9c626801416c1128424839e14d3b2c4a39f8abd). Prove offline di `recognizeCadWriting`, la funzione usata dal worker. I due profili usano il motore attuale. Nessuna rete è inclusa o eseguita.
+Riferimento [DEV v0.8.105](https://github.com/GiulianDev02/inkNote_studio/tree/d9c626801416c1128424839e14d3b2c4a39f8abd). Prove offline di `recognizeCadWriting`, la funzione usata dal worker. I due profili del benchmark principale usano il motore dell’app. Il confronto opzionale con MNIST è separato.
 
-## Riproduzione
+## Fase 1A.2 · v0.8.106
+
+**Decisione** — tenere il riconoscimento attuale in produzione. La CNN resta un esperimento riproducibile, esterno all'app. I pesi non sono distribuiti. Le tabelle della fase 1A più avanti documentano il riferimento precedente.
+
+### Correzioni e confronto sullo stesso corpus
+
+Il lettore usa l'intersezione con il corpo della cifra e il riconoscitore condiviso per distinguere la traversa del 7 da un separatore. Se l'utente torna indietro durante la stessa sequenza, il controllo di adiacenza accetta anche una barretta corta che attraversa un tratto precedente. L'analisi dei simboli rimane nel worker. Durante il riallineamento di cifre dritte disposte lungo una diagonale, le due parti di una cifra riconosciuta condividono la stessa traslazione.
+
+| Esito | 0.8.105 | 0.8.106 |
+|---|---:|---:|
+| Esatte senza profilo | 561/777 | 603/777 |
+| Esatte con profilo sintetico | 729/777 | 774/777 |
+| Risposte uniche errate su quote valide con profilo | 6 | 0 |
+| Con profilo, alternative contenenti la risposta | 3 | 3 |
+| Controllo sulla barra originale con profilo | 0/18 | 18/18 |
+| Proposte sui negativi con profilo | 21/168 | 21/168 |
+
+Nessuna risposta prima esatta è peggiorata. I 21 falsi positivi derivano ancora dallo zigzag, ripetuto a più angoli e zoom. La prova in Chromium con input sintetici attraverso la fine del tratto e il worker reale ha riconosciuto `47,5` con traversa aggiunta per ultima al 300% a 0°, 45° e −65°.
+
+### Riprodurre il confronto dei costi
+
+```sh
+node scripts/bench-recognition-cost.mjs
+node scripts/bench-recognition-cost.mjs /percorso/locale/mnist.onnx
+```
+
+La prima variante misura solo InkNote. La seconda richiede il [file di prova CNTK di Microsoft ONNX Runtime](https://github.com/microsoft/onnxruntime/blob/eb6af0d87a696dd96d7b93b01f301a8be3f2e26e/onnxruntime/test/testdata/mnist.onnx) di 26.454 byte. Lo script verifica il digest SHA-256 prima di leggere i tensori del grafo. L'implementazione JS dedicata esegue due convoluzioni, ReLU, max pooling e un classificatore a 10 uscite. Un controllo sui dieci punteggi per il 7 barrato usa come riferimento un calcolo NumPy indipendente. Nessun download automatico o dipendenza ONNX Runtime. I risultati riguardano questa specifica implementazione CPU, non altre reti o runtime accelerati.
+
+**Cifra isolata** — mediana delle statistiche di tre processi Node 24.24.0 Linux x64. Per ciascun metodo 10 giri di riscaldamento e 40 misurati sui medesimi 21 casi orizzontali al 200%. Una sola valutazione di correttezza per caso. InkNote riceve un input CAD di una cifra, la rete riceve la cifra già isolata e include la rasterizzazione 28×28. Nessuna personalizzazione nella rete. Non è un confronto sulla segmentazione di intere quote.
+
+| Motore | Esatte | Mediana | p95 |
+|---|---:|---:|---:|
+| InkNote generale | 18/21 | 0,023 ms | 0,698 ms |
+| InkNote calibrato | 21/21 | 0,012 ms | 0,227 ms |
+| CNN preaddestrata | 17/21 | 0,631 ms | 0,779 ms |
+
+**Scalabilità** — solo la funzione di confronto personale. Campioni a un tratto replicati per controllare il numero di confronti. Nessun valore predittivo per la precisione. 2.100 chiamate per configurazione e processo. La modalità cifre scorre il profilo e scarta le categorie non numeriche prima del calcolo delle distanze.
+
+| Classi × campioni | Solo cifre, mediana | Tutte le categorie, mediana |
+|---|---:|---:|
+| 10 × 1 | 0,0066 ms | 0,0065 ms |
+| 10 × 4 | 0,0126 ms | 0,0127 ms |
+| 39 × 1 | 0,0108 ms | 0,0168 ms |
+| 39 × 4 | 0,0170 ms | 0,0412 ms |
+
+La CNN ha dieci uscite fisse. Nessuna misura disponibile su una rete a 39 classi. Prima di ampliare il profilo conviene valutare un indice per categoria e numero di tratti. Anche con una rete, confrontare gli embedding con tutti i campioni personali avrebbe un costo crescente.
+
+**Residenza e avvio** — 44.816 byte nei buffer numerici persistenti del prototipo, compresi pesi e aree di lavoro. Esclusi motore JS, codice compilato, file temporaneo, oggetti e worker. Lettura locale, verifica e inizializzazione 1,08–1,58 ms. Prima classificazione 6,50–7,99 ms nelle tre prove. Il prototipo non ha polling. Le finestre di inattività da 500 ms misurano il processo Node intero e sono troppo rumorose per attribuire un costo CPU o energetico a riposo alla rete.
+
+**Prova esplorativa nell'editor** — Chromium headless, quaderno vuoto, 6 finestre da 120 frame in ordine spento, residente, attivo, attivo, residente, spento. Ogni 6 frame una richiesta sintetica al worker CAD per `47,5`. Nelle finestre attive si aggiungevano in serie tre classificazioni di cifre isolate in un secondo worker sperimentale già caldo. Le risposte della CNN non modificavano la quota. Tempi mediani di andata e ritorno 0,7–1,1 ms con il solo CAD, 0,7–0,9 ms con rete inattiva, 3,5–3,7 ms con le tre classificazioni aggiuntive. p95 degli intervalli tra frame 16,7–16,8 ms e nessun intervallo sopra 25 ms. Non misura consumo totale, scrittura continua, pagine dense, latenza penna-schermo o prestazioni del Surface.
+
+Per una futura integrazione richiedere un guadagno su grafie reali distinte dai campioni di calibrazione. Provare il modello soltanto sui casi incerti in un worker, a caricamento differito, misurando anche code, memoria di processo, frame lunghi e consumo sul tablet.
+
+---
+
+## Fase 1A · riproduzione
 
 Dalla radice del progetto con Node 24, senza accedere a quaderni o profili personali:
 
@@ -22,7 +77,7 @@ Il JSON contiene conteggi, tempi, singole letture non esatte e il confronto sull
 - I negativi comprendono zeri, separatori non validi, croce e zigzag. Qualsiasi proposta conta come falso positivo. Si misura la lettura dopo l'aggancio alla linea, senza verificare l'attivazione, il raggruppamento temporale o la conferma dell'utente.
 - Un giro di riscaldamento e tre giri cronometrati per profilo. Ogni caso ha un solo voto. I tempi comprendono i tentativi angolari e la classificazione dell'intera sequenza. Sono esclusi messaggi del worker, disegno, preparazione dei campioni e attesa dopo la scrittura.
 
-## Risultato di riferimento
+## Risultato di riferimento v0.8.105
 
 Due esecuzioni su Node 24.24.0, Linux x64, identiche nelle risposte. Tempi della seconda esecuzione. Le righe per tipo di quota riportano le risposte uniche esatte.
 

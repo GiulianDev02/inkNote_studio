@@ -2,17 +2,24 @@
 // NON modificare manualmente: viene rigenerato ad ogni `npm run build`.
 
 export const RELEASE_INFO = Object.freeze({
-  "version": "0.8.105",
-  "builtAt": "2026-12-28T00:30:32.849Z",
+  "version": "0.8.106",
+  "builtAt": "2026-12-28T00:40:00.599Z",
   "date": "2026-12-28",
   "currentNotes": [
-    "Aggiunte prove per verificare la lettura delle quote scritte a mano, anche inclinate e con cifre barrate. La scrittura nell’app resta invariata.",
-    "Ogni pagina CAD può avere la sua scala. La barra graduata sul foglio mostra le distanze anche nel PDF.",
-    "Se una linea supera il foglio, puoi vedere in anteprima il disegno adattato, correggere la misura o annullare. Le altre misure restano invariate."
+    "Nelle quote CAD il trattino del 7 barrato viene distinto meglio dalla virgola, anche se aggiunto alla fine.",
+    "Le cifre scritte in più tratti restano unite più facilmente lungo le linee inclinate."
   ],
-  "notesSourceVersion": "0.8.105",
+  "notesSourceVersion": "0.8.106",
   "hasExactChangelog": true,
   "releases": [
+    {
+      "version": "0.8.106",
+      "date": "2026-12-28",
+      "items": [
+        "Nelle quote CAD il trattino del 7 barrato viene distinto meglio dalla virgola, anche se aggiunto alla fine.",
+        "Le cifre scritte in più tratti restano unite più facilmente lungo le linee inclinate."
+      ]
+    },
     {
       "version": "0.8.105",
       "date": "2026-12-28",

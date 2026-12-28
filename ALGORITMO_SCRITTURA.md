@@ -1,4 +1,4 @@
-# Algoritmo e Pipeline di Scrittura — InkNote Studio (`v0.8.105`)
+# Algoritmo e Pipeline di Scrittura — InkNote Studio (`v0.8.106`)
 
 > **Guida tecnica leggibile** alla pipeline di scrittura, cancellazione, rendering e memoria di InkNote Studio.
 > La panoramica in alto usa schemi **Mermaid**; clicca sulle sezioni richiudibili per approfondire file, parametri e dettagli interni.
@@ -191,6 +191,15 @@ La registrazione (`input-diagnostics.js`, `diagnostic-timeline.js`) è opzionale
 ## Modifiche recenti alla pipeline
 
 <details open>
+<summary><strong>v0.8.106 — Separatore decimale e cifre a più tratti</strong></summary>
+
+- Dopo la normalizzazione delle coordinate, il lettore CAD verifica se un possibile separatore orizzontale attraversa la parte centrale di una cifra. Lo mantiene nel gruppo solo se il riconoscitore condiviso conferma il 7 barrato. Una virgola distinta rimane disponibile per la parte decimale. Il controllo include le barre disegnate in ritardo.
+- Quando le rotazioni non trovano una misura e le cifre dritte sono disposte lungo una diagonale, due tratti consecutivi sovrapposti riconosciuti come cifra condividono il centro di traslazione. Così la barretta non viene spostata rispetto al corpo della cifra.
+- La rete MNIST e il confronto dei costi rimangono in [scripts/recognition](scripts/recognition/README.md). Il worker e il percorso di scrittura live non caricano i pesi.
+
+</details>
+
+<details>
 <summary><strong>v0.8.105 — Scala CAD per pagina</strong></summary>
 
 - La scala effettiva si ricava da `cadPageScales[pageId]` con fallback a `cadScaleDenominator` del quaderno. La duplicazione copia il rapporto prima del primo salvataggio e della cronologia. La calibrazione aggiorna la scala senza trasformare le coordinate.
