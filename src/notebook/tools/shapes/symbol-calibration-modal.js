@@ -442,6 +442,7 @@ function _renderModal() {
 
       <div class="symcal-body">
         ${_activeTab === 'calibrate' ? _renderCalibrateBody(profile) : _renderManageBody(profile)}
+        <p class="symcal-active-hint">Rete per cifre addestrata su UCI PenDigits · Alpaydin e Alimoglu (1996) · DOI 10.24432/C5MG6K · CC BY 4.0</p>
       </div>
     </div>
   `;

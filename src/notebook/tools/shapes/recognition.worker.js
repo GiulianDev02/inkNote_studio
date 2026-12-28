@@ -8,6 +8,7 @@
  */
 
 import { recognizeCadWriting } from '../cad/cad-dimensioning.js';
+import { createDigitModel } from './vector/digits.js';
 import { runReleaseRecognitionCore } from './release-recognition-core.js';
 import {
   computePostSmoothedPoints,
@@ -72,6 +73,13 @@ function _runSmoothPayload(payload) {
   });
 }
 
+// Decode once, only when a completed gesture needs the second pass.
+let digitModel;
+function predictDigit(paths, profile) {
+  digitModel ??= createDigitModel();
+  return digitModel(paths, profile);
+}
+
 let _cachedUserSymbolProfile = null;
 
 function _runRecognitionWithCachedProfile(payload) {
@@ -79,7 +87,7 @@ function _runRecognitionWithCachedProfile(payload) {
   const effective = payload.userProfile !== undefined
     ? payload
     : { ...payload, userProfile: _cachedUserSymbolProfile };
-  return runReleaseRecognitionCore(effective);
+  return runReleaseRecognitionCore({ ...effective, predictDigit });
 }
 
 self.onmessage = (e) => {
@@ -93,7 +101,7 @@ self.onmessage = (e) => {
     }
     if (type === 'cadNumber') {
       const result = recognizeCadWriting(payload.strokes, payload.angleRad, {
-        physScale: payload.physScale, userProfile: _cachedUserSymbolProfile
+        physScale: payload.physScale, userProfile: _cachedUserSymbolProfile, predictDigit
       });
       self.postMessage({ id, ok: true, result });
       return;

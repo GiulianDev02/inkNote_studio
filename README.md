@@ -112,7 +112,11 @@ flowchart TD
 
 ### Calibrazione personale dei simboli e riconoscimento
 
-Per confrontare il riconoscimento delle quote con e senza calibrazione, consulta le [prove di riconoscimento e prestazioni della fase 1A.2](scripts/recognition/README.md). Usano solo esempi sintetici.
+In **CAD**, se la prima lettura non produce una misura, una piccola rete locale riprova sulle coordinate delle cifre. Punto e virgola vengono individuati tra le cifre, così `0.75` e `0,75` indicano la stessa misura. Controlla il valore prima di premere **Applica**.
+
+Nel **quaderno**, con il riconoscimento dei numeri attivo, la rete aiuta a leggere anche le cifre a tratto singolo molto simili a un tuo esempio in **Aggiungi**. Prova con due grafie naturali della stessa cifra. I tuoi esempi modificano il confronto sul dispositivo e puoi rimuoverli in qualsiasi momento. La rete interviene dopo il rilascio, senza elaborare ogni movimento della penna.
+
+Le [prove della fase 1B](scripts/recognition/README.md) distinguono cifre reali, quote ricomposte e controlli sintetici.
 
 Apri **Forme → Calibra scrittura…** (sotto **Lettere greche**) per adattare il riconoscimento alla tua grafia.
 

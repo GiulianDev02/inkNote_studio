@@ -1,4 +1,4 @@
-# Algoritmo e Pipeline di Scrittura — InkNote Studio (`v0.8.106`)
+# Algoritmo e Pipeline di Scrittura — InkNote Studio (`v0.8.107`)
 
 > **Guida tecnica leggibile** alla pipeline di scrittura, cancellazione, rendering e memoria di InkNote Studio.
 > La panoramica in alto usa schemi **Mermaid**; clicca sulle sezioni richiudibili per approfondire file, parametri e dettagli interni.
@@ -191,6 +191,32 @@ La registrazione (`input-diagnostics.js`, `diagnostic-timeline.js`) è opzionale
 ## Modifiche recenti alla pipeline
 
 <details open>
+<summary><strong>v0.8.107 — Seconda lettura delle cifre nel worker</strong></summary>
+
+```mermaid
+flowchart TD
+    A["Fine tratto o pausa CAD"] --> B["Profilo e regole geometriche"]
+    B -->|Lettura disponibile| C["Conserva risultato e alternative"]
+    B -->|Nessuna lettura| D{"Contesto"}
+    D -->|CAD| E["Orienta e separa cifre e decimali"]
+    D -->|Quaderno| F{"Numeri attivi ed esempi personali?"}
+    F -->|No| G["Conserva inchiostro"]
+    E --> H["Rete locale e confronto con esempi"]
+    F -->|Sì| H
+    H -->|Quota completa| I["Proposta da confermare"]
+    H -->|Cifra singola molto simile| J["Simbolo nel quaderno"]
+    H -->|Nessuna lettura valida| G
+```
+
+- Solo il worker di riconoscimento importa i pesi e li decodifica al primo uso. Con worker assente resta la lettura tradizionale. Nessuna inferenza durante il campionamento o il rendering. Il worker è condiviso con i filtri al rilascio, quindi una richiesta lunga può ritardare la successiva.
+- Per la quota si conservano le letture complete già disponibili. Nel secondo passaggio il profilo resta prioritario. Per una cifra a un tratto la rete precede le regole geometriche con punteggio almeno 0,995. Per due tratti sovrapposti interviene solo dopo le regole, con soglia 0,999. Il separatore dipende da posizione e dimensione. L’utente conferma la proposta.
+- Nel quaderno la rete viene dopo linee, simboli e cifre nella fase pesante. Servono un tratto singolo, una cifra personale in modalità Aggiungi, similarità almeno 0,83 e punteggio almeno 0,995. I punteggi non sono probabilità di correttezza certificate.
+- Descrittore di 195 componenti da coordinate e stacchi di penna. Due strati di 96 e 48 unità, dieci cifre e una classe di scarto. Pesi INT8, accumulo numerico in JavaScript. Le rappresentazioni dei campioni personali sono associate al profilo con una WeakMap e vengono ricostruite al cambio di profilo. Nessun aggiornamento dei pesi durante l’uso.
+- [Dati, addestramento, misure e limiti](scripts/recognition/README.md). La rete è specifica per le cifre. Lettere greche e simboli matematici conservano i propri riconoscitori.
+
+</details>
+
+<details>
 <summary><strong>v0.8.106 — Separatore decimale e cifre a più tratti</strong></summary>
 
 - Dopo la normalizzazione delle coordinate, il lettore CAD verifica se un possibile separatore orizzontale attraversa la parte centrale di una cifra. Lo mantiene nel gruppo solo se il riconoscitore condiviso conferma il 7 barrato. Una virgola distinta rimane disponibile per la parte decimale. Il controllo include le barre disegnate in ritardo.

@@ -365,6 +365,7 @@ export function runReleaseRecognitionCore({
   flags = {},
   candidates = [],
   userProfile = null,
+  predictDigit = null,
   stage = 'all'
 } = {}) {
   const allowLines = flags.allowLines !== false;
@@ -755,6 +756,22 @@ export function runReleaseRecognitionCore({
             toast: [greekMatch.label, greekMatch.icon],
             strokePoints: greekMatch.points
           });
+        }
+      }
+    }
+
+    // Free ink also contains letters and sketches. Require a close personal
+    // example as well as a strong model score, after all existing recognizers.
+    if (predictDigit && allowNumbers && (!straightLike || !allowLines) && pts.length >= 5 &&
+        bboxDiagPhys >= 16 && Object.keys(userProfile?.symbols ?? {}).some(id => id.startsWith('digit_'))) {
+      const digit = predictDigit([pts], userProfile);
+      if (digit && digit.similarity >= 0.83 && digit.confidence >= 0.995) {
+        const id = 'digit_' + digit.symbol;
+        if (!skipSet.has(id) && userProfile.symbols[id]?.mode === 'add') {
+          const result = _buildUserProfileRecognitionResult({
+            id, symbol: digit.symbol, category: 'number', bbox: strokeBox
+          }, candidates);
+          if (result) return { ...result, source: 'vector' };
         }
       }
     }

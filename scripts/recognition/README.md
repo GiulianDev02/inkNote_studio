@@ -1,4 +1,56 @@
-# Riconoscimento delle quote CAD · fase 1A
+# Riconoscimento della scrittura
+
+## Fase 1B · v0.8.107 · cifre da coordinate
+
+La rete a pesi interi è inclusa solo nel worker di riconoscimento del ramo sperimentale. Usa le traiettorie direttamente. Il confronto con la CNN su immagini rimane nella sezione storica. I dati personali non vengono usati per addestrare la rete distribuita.
+
+### Riproduzione
+
+Dati di Alpaydin, E. e Alimoglu, F. (1996), [Pen-Based Recognition of Handwritten Digits](https://doi.org/10.24432/C5MG6K), UCI Machine Learning Repository, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Vedi [attribuzione e trasformazioni](../../src/notebook/tools/shapes/vector/NOTICE.md).
+
+1. Scarica i file UNIPEN originali `pendigits-orig.tra` e `pendigits-orig.tes` in una cartella separata dal progetto. [Copia dei file utilizzati](https://github.com/duytk2204-bit/Learning-SDE/tree/2cea6f1bae954b9e04337d830471d78f16e6c682/data/pen). Il lettore verifica gli hash SHA-256 dopo la normalizzazione dei fine riga.
+2. Dalla radice del progetto esegui i comandi seguenti. La valutazione usa i pesi inclusi. Solo la rigenerazione richiede Python e NumPy. Ambiente di riferimento con Node 24.24 e NumPy 2.3.5 su Linux.
+
+```sh
+node --test scripts/recognition/vector.test.js
+node scripts/recognition/eval-vector.mjs /percorso/dati
+python3 scripts/recognition/train-vector.py /percorso/dati /tmp/inknote-weights.js
+cmp /tmp/inknote-weights.js src/notebook/tools/shapes/vector/weights.js
+```
+
+La rigenerazione locale ha prodotto lo stesso file di 35.238 byte. Librerie numeriche diverse possono variare gli arrotondamenti. 7.494 cifre di 30 persone nel gruppo di addestramento. Per ogni esempio si tentano l'originale e cinque varianti, più 5.000 esempi sintetici di scarto complessivi. Si escludono gli input che il descrittore non può rappresentare. I 23.856 pesi a 8 bit sono separati dai bias. Il test indipendente dagli scriventi usa altri 14 autori. Nessun aggiornamento dei pesi su questo gruppo.
+
+### Cifre isolate e adattamento personale
+
+La sola rete sceglie correttamente 3.420 cifre su 3.498 (97,77%). Il conteggio include gli scarti come errori. Per il confronto seguente si riservano **sempre** i primi quattro esempi validi di ciascuna cifra per persona, anche nella prova senza profilo. Restano 2.938 cifre identiche in tutte le righe. La modalità Aggiungi modifica i punteggi usando la somiglianza tra descrittori e attivazioni del secondo strato. Sostituisci mantiene il solo confronto personale per quella cifra.
+
+| Esempi per cifra | Corrette | Scriventi migliorati rispetto a zero esempi | Scriventi peggiorati | Mediana / p95 in ms |
+|---:|---:|---:|---:|---:|
+| 0 | 2.872 | 0 | 0 | 0,024 / 0,036 |
+| 1 | 2.899 | 9 | 0 | 0,031 / 0,043 |
+| 2 | 2.902 | 9 | 0 | 0,032 / 0,045 |
+| 4 | 2.907 | 9 | 0 | 0,040 / 0,055 |
+
+La misura riguarda la funzione di predizione a caldo in Node. Sulle 2.306 cifre a un tratto dello stesso sottoinsieme, la fase pesante del quaderno con quattro esempi e solo Numeri attivo passa da 2.121 a 2.267 corrette. Queste prove non misurano le conversioni indesiderate in appunti con testo o disegni.
+
+### Quote con separatore
+
+Si compongono 977 quote positive con terne consecutive dello stesso scrivente. Le cifre reali sono separate artificialmente, con punto o virgola sintetici tra seconda e terza cifra, a 0° o 45° e zoom 300%. Il lettore riceve solo tratti, angolo, scala e profilo eventuale. Si confrontano la prima lettura e quella con recupero nel worker. La seconda conserva le risposte già disponibili, anche quelle sbagliate.
+
+| Lettore | Esempi per cifra | Esatte | Uniche errate | Alternative | Senza risposta | Mediana / p95 in ms |
+|---|---:|---:|---:|---:|---:|---:|
+| Precedente | 0 | 56 | 20 | 0 | 901 | 0,120 / 3,388 |
+| Con rete | 0 | 815 | 28 | 0 | 134 | 0,370 / 3,612 |
+| Precedente | 4 | 837 | 16 | 1 | 123 | 0,088 / 0,795 |
+| Con rete | 4 | 923 | 16 | 1 | 37 | 0,091 / 0,851 |
+
+Si tratta di prove di sviluppo. Le soglie e la precedenza tra riconoscitori sono state regolate osservando anche questi casi. Serve una verifica indipendente su misure scritte di seguito da altri utenti. La rete non ha esempi reali di punteggiatura. Il separatore dipende ancora dalla posizione rispetto alle cifre. Resta necessaria la conferma della misura.
+
+Sul corpus sintetico di regressione si passa da 603 a 744 quote esatte su 777 senza profilo e si confermano 774 con profilo. Rimangono 21 proposte indesiderate su 168 controlli, tutte sullo zigzag. I tempi in tabella includono il lettore completo in Node a caldo, senza messaggistica e interfaccia.
+
+In un banco prova Chromium con worker compilato da Vite, 12 riavvii e 132 richieste a caldo per gruppo, la risposta per `0,75`, `80,06` e `5.04` nelle varianti recuperate ha richiesto 23,5 ms mediani a freddo e 1,6 ms a caldo (p95 4,2 ms a caldo). L'avvio e l'invio sul thread principale hanno richiesto 0,6 ms mediani a freddo. Con le varianti canoniche riconosciute alla prima lettura si misurano 18,7 ms e 1,7 ms. Questi tempi includono lo scambio di messaggi. Escludono la pausa di fine quota, il rendering e la latenza penna-schermo. Il dispositivo di prova non è un Surface Go.
+
+## Archivio · fase 1A
 
 Riferimento [DEV v0.8.105](https://github.com/GiulianDev02/inkNote_studio/tree/d9c626801416c1128424839e14d3b2c4a39f8abd). Prove offline di `recognizeCadWriting`, la funzione usata dal worker. I due profili del benchmark principale usano il motore dell’app. Il confronto opzionale con MNIST è separato.
 

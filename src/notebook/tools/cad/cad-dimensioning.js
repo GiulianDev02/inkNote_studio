@@ -304,6 +304,12 @@ function isSeparator(box, height, bottom) {
 
 // Coordinates in this section are already in recognition space. Keep time
 // order inside one glyph (including late crossbars), spatial order between glyphs.
+function vectorDigit(paths, options, profile) {
+  const match = options.predictDigit?.(paths, profile);
+  if (!match || match.confidence < (paths.length > 1 ? 0.999 : 0.995) || options.skipSymbolIds.has('digit_' + match.symbol)) return null;
+  return match.symbol;
+}
+
 function readGlyph(group, options, userProfile) {
   const ordered = group.slice().sort((a, b) => a.index - b.index);
   const last = ordered.pop();
@@ -313,7 +319,15 @@ function readGlyph(group, options, userProfile) {
   });
   if (personal?.ambiguous) return null;
   if (personal) return personal.symbol;
-  if (group.length === 2) return recognizeNumberMultiStroke(last.points, ordered, options)?.icon;
+  if (group.length === 2) {
+    const known = recognizeNumberMultiStroke(last.points, ordered, options)?.icon;
+    if (known || !options.predictDigit) return known;
+    // Do not collapse two adjacent digits into one neural guess.
+    const a = ordered[0].box, b = last.box;
+    if (Math.max(a.minX, b.minX) > Math.min(a.maxX, b.maxX) ||
+        Math.max(a.minY, b.minY) > Math.min(a.maxY, b.maxY)) return null;
+    return vectorDigit([ordered[0].points, last.points], options, userProfile);
+  }
   if (group.length !== 1) return null;
   let points = last.points;
   // A fast, straight 1 can consist of just two samples. Interpolate only
@@ -325,7 +339,8 @@ function readGlyph(group, options, userProfile) {
       return [0, 0.25, 0.5, 0.75].map(t => ({ x: p.x + (q.x - p.x) * t, y: p.y + (q.y - p.y) * t }));
     });
   }
-  return recognizeNumberSingleStroke(points, options)?.symbol;
+  return vectorDigit([points], options, userProfile) ??
+    recognizeNumberSingleStroke(points, options)?.symbol;
 }
 
 function digitOptions(profile) {
@@ -404,6 +419,7 @@ export function recognizeCadNumberSequence(strokes, lineAngleRad = 0, opts = {})
   const main = items.filter(it => it.box.h >= height * 0.5);
   const bottom = main.reduce((sum, it) => sum + it.box.maxY, 0) / main.length;
   const options = digitOptions(opts.userProfile);
+  options.predictDigit = opts.predictDigit;
   const dotCandidates = items.filter(it => isSeparator(it.box, height, bottom) &&
     !isSevenBar(it, main, options, opts.userProfile));
   if (dotCandidates.length > 1) return null;
@@ -466,6 +482,11 @@ export function recognizeCadNumberSequence(strokes, lineAngleRad = 0, opts = {})
 // di scrittura è orientata: su una verticale si può scrivere dal basso.
 export function recognizeCadWriting(strokes, lineAngleRad = 0, opts = {}) {
   if (!Array.isArray(strokes) || !strokes.length || strokes.length > CAD_MAX_INPUT_STROKES) return null;
+  // Preserve previous results, including alternative readings at other angles.
+  if (opts.predictDigit) {
+    const existing = recognizeCadWriting(strokes, lineAngleRad, { ...opts, predictDigit: null });
+    if (existing) return existing;
+  }
   const boxes = strokes.map(computeStrokeBBox);
   if (boxes.some(box => !box)) return null;
   const size = Math.max(...boxes.map(box => box.diag));

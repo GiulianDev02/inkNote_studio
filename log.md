@@ -1,5 +1,10 @@
 # InkNote Studio — Changelog
 
+## v0.8.107 — 2026-12-28
+
+- Nelle quote CAD l’app prova a leggere anche le cifre che prima restavano senza risposta. Controlla la misura proposta prima di applicarla.
+- Gli esempi aggiunti in Calibra scrittura aiutano a riconoscere la tua grafia anche nel quaderno. La lettura funziona offline.
+
 ## v0.8.106 — 2026-12-28
 
 - Nelle quote CAD il trattino del 7 barrato viene distinto meglio dalla virgola, anche se aggiunto alla fine.

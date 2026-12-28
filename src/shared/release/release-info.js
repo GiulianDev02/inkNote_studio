@@ -2,16 +2,24 @@
 // NON modificare manualmente: viene rigenerato ad ogni `npm run build`.
 
 export const RELEASE_INFO = Object.freeze({
-  "version": "0.8.106",
-  "builtAt": "2026-12-28T00:40:00.599Z",
+  "version": "0.8.107",
+  "builtAt": "2026-12-28T09:08:36.542Z",
   "date": "2026-12-28",
   "currentNotes": [
-    "Nelle quote CAD il trattino del 7 barrato viene distinto meglio dalla virgola, anche se aggiunto alla fine.",
-    "Le cifre scritte in più tratti restano unite più facilmente lungo le linee inclinate."
+    "Nelle quote CAD l’app prova a leggere anche le cifre che prima restavano senza risposta. Controlla la misura proposta prima di applicarla.",
+    "Gli esempi aggiunti in Calibra scrittura aiutano a riconoscere la tua grafia anche nel quaderno. La lettura funziona offline."
   ],
-  "notesSourceVersion": "0.8.106",
+  "notesSourceVersion": "0.8.107",
   "hasExactChangelog": true,
   "releases": [
+    {
+      "version": "0.8.107",
+      "date": "2026-12-28",
+      "items": [
+        "Nelle quote CAD l’app prova a leggere anche le cifre che prima restavano senza risposta. Controlla la misura proposta prima di applicarla.",
+        "Gli esempi aggiunti in Calibra scrittura aiutano a riconoscere la tua grafia anche nel quaderno. La lettura funziona offline."
+      ]
+    },
     {
       "version": "0.8.106",
       "date": "2026-12-28",
