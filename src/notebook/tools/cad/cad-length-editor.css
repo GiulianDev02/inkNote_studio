@@ -1,0 +1,142 @@
+.cad-prompt.cad-length {
+  --cad-accent: #80dcff;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 42px 42px 100px;
+  grid-template-rows: 30px 46px;
+  gap: 7px;
+  width: min(394px, calc(100vw - 16px));
+  max-width: none;
+  max-height: calc(100dvh - 12px);
+  overflow: auto;
+  box-sizing: border-box;
+  padding: 8px 12px 12px;
+  background: linear-gradient(155deg, #1d3046, #101c2d 80%);
+  border: 1px solid #53677d;
+  border-radius: 20px;
+  box-shadow: 0 10px 28px #06142635, 0 2px 6px #0f172a20;
+  color: #f3f8ff;
+  color-scheme: dark;
+}
+.cad-length .cad-fields { display: contents; }
+.cad-length svg { width: 20px; height: 20px; flex: none; }
+.cad-length strong,
+.cad-length button,
+.cad-reading { display: flex; align-items: center; justify-content: center; gap: 7px; }
+.cad-length strong {
+  grid-area: 1 / 1 / 2 / 3;
+  justify-self: start;
+  color: inherit;
+  font-size: 13px;
+  font-weight: 600;
+}
+.cad-length strong svg { color: var(--cad-accent); margin-left: 3px; }
+.cad-length [role=status] {
+  grid-area: 1 / 2 / 2 / 5;
+  justify-self: end;
+  margin-right: 40px;
+  color: #bbd0e3;
+  font-size: 12px;
+}
+.cad-length button {
+  font: inherit; color: inherit;
+  min-height: 42px;
+  padding: 0;
+  background: #ffffff0c;
+  border: 1px solid #ffffff20;
+  border-radius: 12px;
+  touch-action: manipulation;
+}
+.cad-length button:focus-visible { outline: 2px solid var(--cad-accent); outline-offset: 1px; }
+.cad-length button[aria-pressed=true] {
+  color: var(--cad-accent);
+  background: #0369a14d;
+  border-color: #57c5fb99;
+}
+.cad-length .cad-dismiss {
+  font-size: 22px;
+  grid-area: 1 / 4 / 2 / 5;
+  width: 36px;
+  min-height: 32px;
+  margin-right: -6px;
+  justify-self: end;
+  background: transparent;
+  border: none;
+  color: #cbd9ea;
+}
+.cad-reading {
+  grid-area: 2 / 1;
+  background: #07132399;
+  padding: 0 10px;
+  border: 1px solid #45627f;
+  border-radius: 12px;
+  color: var(--cad-accent);
+  font-size: 14px;
+}
+.cad-reading:focus-within { border-color: var(--cad-accent); }
+.cad-length .cad-reading input {
+  width: 100%;
+  min-width: 0;
+  height: 42px;
+  padding: 0;
+  background: transparent;
+  border: 0;
+  outline: none;
+  font-size: 24px;
+  font-weight: 550;
+  font-variant-numeric: tabular-nums;
+  color: white;
+  caret-color: var(--cad-accent);
+  user-select: text;
+}
+.cad-reading input::placeholder { font-size: 17px; color: #96aec6; }
+.cad-length .cad-pen { grid-area: 2 / 2; }
+.cad-length .cad-keys { grid-area: 2 / 3; }
+.cad-length .cad-accept {
+  font-weight: 650;
+  grid-area: 2 / 4;
+  background: var(--cad-accent);
+  color: #09263b;
+  border-color: transparent;
+  font-size: 14px;
+}
+.cad-length .cad-accept:hover:not(:disabled) { background: #b6ebff; }
+.cad-length .cad-choices,
+.cad-length .cad-pad,
+.cad-length .cad-keypad { grid-column: 1 / -1; gap: 6px; }
+.cad-length .cad-choices { justify-content: center; }
+.cad-length .cad-choices button { min-width: 64px; padding: 0 12px; font-size: 17px; }
+.cad-length .cad-keypad { display: grid; grid-template-columns: repeat(6,1fr); }
+.cad-keypad button { font-size: 18px; font-variant-numeric: tabular-nums; }
+.cad-keypad button:last-child, .cad-keypad button:nth-child(6) { color: var(--cad-accent); background: #254560; }
+.cad-length .cad-pad { display: grid; grid-template-columns: 1fr 44px; }
+.cad-pad-tools { display: grid; gap: 6px; }
+.cad-paper {
+  position: relative;
+  display: grid;
+  place-items: center;
+  height: 104px;
+  background: #091829 radial-gradient(#8fd4ff28 1px, transparent 1px) 0 0/14px 14px;
+  border-radius: 12px;
+  border: 1px solid #426689;
+  overflow: hidden;
+  color: #9fb9d2;
+  pointer-events: auto;
+  user-select: none;
+}
+.cad-paper::before { content: ''; position: absolute; inset: auto 12px 22% 12px; border-bottom: 1px dashed #61cfff85; }
+.cad-paper.has-ink span { visibility: hidden; }
+.cad-length .cad-paper canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  position: absolute;
+  inset: 0;
+  touch-action: none;
+  cursor: crosshair;
+}
+@media (max-width: 380px) {
+  .cad-prompt.cad-length { grid-template-columns: minmax(0,1fr) 40px 40px 68px; gap: 5px; padding-inline: 8px; }
+  .cad-length .cad-accept svg, .cad-length strong svg { display: none; }
+  .cad-length [role=status] { grid-column-start: 1; }
+  .cad-length .cad-reading input { font-size: 20px; }
+}

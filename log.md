@@ -1,5 +1,10 @@
 # InkNote Studio — Changelog
 
+## v0.8.108 — 2026-12-28
+
+- In CAD puoi riscrivere una misura nel riquadro a penna o correggerla con il tastierino, senza toccare il disegno.
+- Le quote tengono conto dell’inclinazione delle cifre e della posizione della virgola. Dopo il separatore puoi continuare a scrivere prima di confermare.
+
 ## v0.8.107 — 2026-12-28
 
 - Nelle quote CAD l’app prova a leggere anche le cifre che prima restavano senza risposta. Controlla la misura proposta prima di applicarla.

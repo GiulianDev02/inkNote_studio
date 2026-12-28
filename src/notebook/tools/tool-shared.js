@@ -70,6 +70,7 @@ import {
   preprocessInputBatch,
   applyLandingHookFix
 } from './filters/preprocess.js';
+import { captureCadBatch } from './cad/cad-ink.js';
 import { createLiveFilter } from './filters/live-filter.js';
 import { getHoldMoveTolerancePx } from './shapes/line-snap.js';
 import {
@@ -731,6 +732,7 @@ function _processFlushedBatch(pageData, batch) {
     ? (surfaceEl ? getCanvasRect(surfaceEl) : (stroke._coordRect || null))
     : null;
 
+  if (state.cadEnabled) captureCadBatch(stroke, batch, rect);
   if (!stroke._lastRawAcceptedPt && stroke.points?.length > 0) {
     const seedSrc = coordSpace === 'screen'
       ? (stroke._screenPoints?.length ? stroke._screenPoints[stroke._screenPoints.length - 1] : pagePointToScreen(stroke.points[stroke.points.length - 1], rect, {}))

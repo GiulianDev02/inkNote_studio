@@ -31,6 +31,7 @@ import { getActiveUserSymbolProfile } from '../shapes/shapes.js';
 import { resolveRecognitionPhysScale } from '../shapes/recognition-scale.js';
 import { recognizeCadNumberInWorker } from '../shapes/recognition-worker-client.js';
 import { previewCadScale, openPlacementPrompt, openLengthPrompt } from './cad-dimension-ui.js';
+import { takeCadPoints } from './cad-ink.js';
 import { getCadLayouts } from './cad-dimension-renderer.js';
 import {
   CAD_DIM_MAX_ANNOT_DIM_PX, CAD_DIM_MIN_ANNOT_DIAG_PX, CAD_MIN_LENGTH_PX, CAD_MAX_INPUT_STROKES,
@@ -98,8 +99,7 @@ function current(job) {
     job.strokes.every(s => pageData.strokes.includes(s));
 }
 
-// Run once before smoothing or simplification. Only potential dimensions
-// need a short-lived copy of the input coordinates used by the normal matcher.
+// Use the visible ink for targeting, the pre-stabilization trace for recognition.
 export function prepareCadInput(stroke, pageData) {
   if (placement || !state.cadEnabled || !pageData?.strokes) return null;
   if (pending && (pending.pageData !== pageData || !current(pending))) cancelPendingCadDimension();
@@ -136,7 +136,7 @@ export function prepareCadInput(stroke, pageData) {
       physScale: scale, strokes: [], input: [], height: 0
     };
   }
-  return { job, box, diag, points: stroke.points.map(({ x, y }) => ({ x, y })) };
+  return { job, box, diag, points: takeCadPoints(stroke) };
 }
 
 export function commitCadInput(stroke, input) {
@@ -154,10 +154,10 @@ export function commitCadInput(stroke, input) {
         return;
       }
       if (applyDimension(job, { value })) cancelPendingCadDimension();
-    });
+    }, strokes => readAmount(job, strokes, 0, 1));
   }
   pending = job;
-  job.ui.writing();
+  job.revision = job.ui.writing();
   job.lastTime = performance.now();
   job.lastBox = box;
   job.height = Math.max(job.height, diag);
@@ -177,13 +177,13 @@ function flushPending() {
     job.timer = setTimeout(flushPending, 100);
     return;
   }
-  void recognize(job);
+  void readAmount(job, job.input, job.angleRad, job.physScale, job.revision);
 }
 
-async function recognize(job) {
+async function readAmount(job, strokes, angleRad, physScale, revision) {
   const userProfile = getActiveUserSymbolProfile();
   const count = job.input.length;
-  const payload = { strokes: job.input, angleRad: job.angleRad, physScale: job.physScale };
+  const payload = { strokes, angleRad, physScale, preview: true };
   let result;
   try {
     const task = recognizeCadNumberInWorker(payload);
@@ -194,11 +194,12 @@ async function recognize(job) {
   if (pending !== job || count !== job.input.length) return;
   if (!current(job) || userProfile !== getActiveUserSymbolProfile()) return cancelPendingCadDimension();
   if (result === undefined) {
-    result = recognizeCadWriting(job.input, job.angleRad, { userProfile, physScale: job.physScale });
+    result = recognizeCadWriting(strokes, angleRad, { userProfile, physScale, preview: true });
   }
   // L'anteprima non consuma l'inchiostro. Una cifra successiva può ancora
   // estendere la sequenza, anche quando il worker ha già restituito un valore.
-  job.ui.suggest(result);
+  if (revision !== undefined) job.ui.suggest(result, revision);
+  return result;
 }
 
 function _invalidateStrokeCaches(stroke, pageData) {

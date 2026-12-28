@@ -64,7 +64,9 @@ Puoi mostrare una misura sul disegno oppure cambiare la lunghezza della linea. L
 **Cambiare lunghezza.** Con la modalità CAD attiva, scrivi ad esempio `123,5` vicino al centro della retta o alla sua quota visibile. Puoi scrivere in orizzontale o lungo il segmento, anche dal basso verso l’alto sulle verticali. Il segmento si illumina e compare **Lunghezza**. Se scrivi un 7 barrato, puoi aggiungere la barretta anche alla fine della sequenza prima della conferma.
 
 1. Scrivi le cifre, con la virgola o il punto decimale. L’app usa anche le tue cifre di **Forme → Calibra scrittura**.
-2. Dopo una breve pausa verifica la proposta. Se compare più di una lettura, scegli quella corretta. Puoi anche toccare il campo e digitare la misura.
+2. Dopo una breve pausa verifica la proposta. Se compaiono più letture, scegli quella corretta. Una misura come `12,` attende i decimali.
+   - Tocca la **penna** per riscrivere l’intera misura nel riquadro puntinato. La freccia annulla un tratto e il cestino svuota il riquadro. Questo inchiostro è temporaneo.
+   - Tocca il **numero** o il **tastierino** per correggere le cifre, anche con una tastiera fisica. L’unità rimane visibile.
 3. **Applica** mantiene fermo il primo estremo, ridimensiona la linea e rimuove le cifre manoscritte. Aggiorna la quota solo se è già presente. Con **×** o **Esc** lasci la scrittura sul foglio e la linea invariata.
 
 **Annulla** recupera la lunghezza precedente. Angoli, raggi e diametri non sono ancora supportati dal comando Quota.
@@ -112,11 +114,11 @@ flowchart TD
 
 ### Calibrazione personale dei simboli e riconoscimento
 
-In **CAD**, se la prima lettura non produce una misura, una piccola rete locale riprova sulle coordinate delle cifre. Punto e virgola vengono individuati tra le cifre, così `0.75` e `0,75` indicano la stessa misura. Controlla il valore prima di premere **Applica**.
+In **CAD**, vicino al centro del segmento o alla quota, il lettore cerca una misura numerica anche se il riconoscimento dei numeri nel quaderno è spento. Controlla prima i campioni personali, poi prova la rete locale e ricorre alle regole geometriche sulle cifre incerte. Punto e virgola vengono individuati tra le cifre, così `0.75` e `0,75` indicano la stessa misura. Controlla il valore prima di premere **Applica**.
 
 Nel **quaderno**, con il riconoscimento dei numeri attivo, la rete aiuta a leggere anche le cifre a tratto singolo molto simili a un tuo esempio in **Aggiungi**. Prova con due grafie naturali della stessa cifra. I tuoi esempi modificano il confronto sul dispositivo e puoi rimuoverli in qualsiasi momento. La rete interviene dopo il rilascio, senza elaborare ogni movimento della penna.
 
-Le [prove della fase 1B](scripts/recognition/README.md) distinguono cifre reali, quote ricomposte e controlli sintetici.
+Le [prove del riconoscitore](scripts/recognition/README.md) distinguono cifre reali, quote ricomposte e controlli sintetici.
 
 Apri **Forme → Calibra scrittura…** (sotto **Lettere greche**) per adattare il riconoscimento alla tua grafia.
 

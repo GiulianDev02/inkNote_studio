@@ -102,6 +102,7 @@ import { runReleaseRecognitionCore } from './shapes/release-recognition-core.js'
 import {
   prepareCadInput, commitCadInput
 } from './cad/cad-dimension-controller.js';
+import { captureCadBatch } from './cad/cad-ink.js';
 import {
   getPressureParams,
   createStrokeInkParams,
@@ -1100,6 +1101,7 @@ export function endInkStroke(pageData, opts = null) {
           timeStamp: rawEndpoint.timeStamp || 0,
           ...(rawEndpoint.twist ? { twist: rawEndpoint.twist } : {})
         };
+    if (state.cadEnabled) captureCadBatch(stroke, [epPagePt], null);
     const lastPagePt = pts[pts.length - 1];
     const minDistPage = isScreenSpace
       ? Math.max(0.15, 0.35 * (rect?.scaleX || 1))

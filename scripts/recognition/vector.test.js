@@ -34,14 +34,14 @@ test('Prototype matching follows the selected profile, respects Replace and rese
   assert.deepEqual(predictDigit([points]), plain);
 });
 
-test('Worker fallback rescues both decimal separators, never overrides known sequences', () => {
+test('CAD reads both separators and falls back on uncertain digits', () => {
   for (const label of ['0,75', '80,06', '5.04']) {
     const item = cases.find(i => i.label === label && i.angle === 0 && !baseline(i, null));
     assert.equal(run(item, null)?.text, item.expected);
   }
   for (const label of ['123,5', '4,50', '7']) {
     const item = cases.find(i => i.label === label && i.angle === 0 && baseline(i, null));
-    assert.deepEqual(run(item, null, () => assert.fail('unnecessary vector pass')), baseline(item, null));
+    assert.deepEqual(run(item, null, () => null), baseline(item, null));
   }
   assert.equal(run(eight, null, () => ({symbol: '8', confidence: 0.9})), null);
 });
@@ -68,4 +68,33 @@ test('Freehand requires the heavy stage, a personal example, high similarity and
   userProfile.symbols.digit_8 = {...calibration().symbols.digit_1};
   assert.equal(runReleaseRecognitionCore({...opts, predictDigit: proposal(0.7)}).matched, false);
   assert.equal(runReleaseRecognitionCore({...opts, predictDigit: proposal(1)}).source, 'vector');
+});
+
+test('CAD scores digits once per orientation with a lower threshold inside decimals', () => {
+  const item = cases.find(i => i.label === '123,5' && i.angle === 0 && i.style === 'canonical');
+  const model = () => ({symbol: '8', confidence: 0.99});
+  assert.equal(run(item, null, model)?.text, '888,8');
+  assert.equal(run({...item, strokes: item.strokes.slice(0, 3)}, null, model)?.text, '123');
+  assert.equal(run(item, null, () => null)?.text, '123,5');
+  const original = structuredClone(item);
+  assert.equal(run(item, null)?.text, '123,5');
+  assert.deepEqual(item, original);
+});
+
+test('After a decimal mark the editor receives an incomplete value, never a length', () => {
+  for (const item of cases.filter(i => ['123,5', '123.5'].includes(i.label) &&
+    ['horizontal', 'parallel'].includes(i.orientation) && i.style === 'canonical')) {
+    const ink = item.strokes.slice(0, -1);
+    const opts = {physScale: item.zoom, predictDigit};
+    assert.equal(recognizeCadWriting(ink, item.angle, opts), null);
+    assert.deepEqual(recognizeCadWriting(ink, item.angle, {...opts, preview: true}), {partial:'123,'});
+  }
+});
+
+test('An alternative orientation cannot silently turn 0,75 into 0,15', () => {
+  const profile = calibration();
+  for (const item of cases.filter(i => i.orientation === 'upright' && ['0,75','475'].includes(i.label))) {
+    const result = run(item, profile);
+    assert.ok(result?.text === item.expected || result?.alternatives?.includes(item.expected));
+  }
 });

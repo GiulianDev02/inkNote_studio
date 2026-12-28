@@ -1,4 +1,4 @@
-# Algoritmo e Pipeline di Scrittura — InkNote Studio (`v0.8.107`)
+# Algoritmo e Pipeline di Scrittura — InkNote Studio (`v0.8.108`)
 
 > **Guida tecnica leggibile** alla pipeline di scrittura, cancellazione, rendering e memoria di InkNote Studio.
 > La panoramica in alto usa schemi **Mermaid**; clicca sulle sezioni richiudibili per approfondire file, parametri e dettagli interni.
@@ -191,6 +191,37 @@ La registrazione (`input-diagnostics.js`, `diagnostic-timeline.js`) è opzionale
 ## Modifiche recenti alla pipeline
 
 <details open>
+<summary><strong>v0.8.108 — Inserimento numerico delle quote CAD</strong></summary>
+
+```mermaid
+flowchart TD
+    A["Campioni in modalità CAD"] --> B["Inchiostro live e scelta del segmento"]
+    A --> C["Copia XY prima della stabilizzazione"]
+    B -->|Vicino a una quota o al centro| D["Raggruppa i tratti"]
+    C --> D
+    B -->|Altrove| E["Percorso normale"]
+    D --> F["Worker per la misura"]
+    G["Riquadro a penna"] --> F
+    F --> H{"Lettura della sequenza"}
+    H -->|Completa| I["Verifica valore e unità"]
+    H -->|Ambigua| J["Scegli una lettura"]
+    H -->|Incompleta| K["Continua o correggi"]
+    J --> I
+    K --> G
+    K --> L["Tastierino"]
+    L --> I
+    I -->|Applica| M["Controlla limiti del foglio e ridimensiona"]
+```
+
+- Solo in CAD, un buffer Float32 riutilizzabile da 4 KiB raccoglie fino a 512 coppie XY prima dei filtri live. Si trasferisce una copia solo per i tratti associati alla misura. Se i campioni mancano o superano il limite si usa l’intero tratto live. Il buffer resta fuori da salvataggio e cronologia.
+- Il riquadro a penna e la raccolta sul foglio usano una distanza minima di 1,2 pixel CSS come il pannello di calibrazione. La calibrazione mantiene il suo ricampionamento a 32 punti per tratto. L’inferenza usa gli stessi pesi della v0.8.107. La scrittura ordinaria e il riconoscimento delle lettere greche restano invariati.
+- Per ciascun orientamento, il riconoscitore CAD separa cifre e segni decimali. Il confronto personale ha priorità. Per una cifra a un tratto il punteggio minimo della rete scende da 0,995 a 0,98 solo con separatore tra cifre allineate. Per due tratti sovrapposti resta 0,999. Le regole geometriche intervengono sulle cifre senza una risposta affidabile o se manca il worker.
+- Anche con una prima lettura inclinata si può verificare la disposizione di cifre dritte lungo la retta. I valori discordanti rimangono alternative da selezionare. Un separatore finale produce solo un’anteprima incompleta. Le modifiche manuali invalidano le risposte precedenti. L’inchiostro del riquadro non entra nella pagina.
+- [Confronto fra le due versioni e limiti delle prove](scripts/recognition/README.md).
+
+</details>
+
+<details>
 <summary><strong>v0.8.107 — Seconda lettura delle cifre nel worker</strong></summary>
 
 ```mermaid

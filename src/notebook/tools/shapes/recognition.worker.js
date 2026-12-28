@@ -101,7 +101,7 @@ self.onmessage = (e) => {
     }
     if (type === 'cadNumber') {
       const result = recognizeCadWriting(payload.strokes, payload.angleRad, {
-        physScale: payload.physScale, userProfile: _cachedUserSymbolProfile, predictDigit
+        physScale: payload.physScale, userProfile: _cachedUserSymbolProfile, predictDigit, preview: payload.preview
       });
       self.postMessage({ id, ok: true, result });
       return;

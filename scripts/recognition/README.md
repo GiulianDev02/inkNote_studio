@@ -1,5 +1,20 @@
 # Riconoscimento della scrittura
 
+## Fase 1C · v0.8.108 · solo quote CAD
+
+Per ripetere il confronto, eseguire `node scripts/recognition/eval-vector.mjs /percorso/dati` su ciascuna versione e confrontare le righe `hybrid`. La voce `baseline` indica il lettore senza rete della versione in esecuzione. Il protocollo e i dati sono descritti nella fase 1B.
+
+| 977 quote ricomposte | Esempi per cifra | Esatte univoche | Uniche errate | Corrette tra le alternative | Nessuna lettura |
+|---|---:|---:|---:|---:|---:|
+| v0.8.107 | 0 | 815 | 28 | 0 | 134 |
+| v0.8.108 | 0 | 851 | 8 | 3 | 115 |
+| v0.8.107 | 4 | 923 | 16 | 1 | 37 |
+| v0.8.108 | 4 | 928 | 10 | 5 | 34 |
+
+In Node, mediana e p95 del lettore v0.8.108 sono stati 0,272 e 0,926 ms senza calibrazione, 0,257 e 1,046 ms con quattro esempi. Con profilo il costo mediano è aumentato rispetto ai precedenti 0,091 ms. Le misure escludono acquisizione, interfaccia e messaggi al worker. Le cifre reali sono disposte artificialmente con separatori sintetici. Le soglie sono state sviluppate anche su questi dati.
+
+Sul controllo sintetico di 777 quote, senza profilo si passa da 744 a 717 risposte esatte univoche e da 3 a 30 alternative contenenti la risposta. Con profilo si passa da 774 a 744 esatte univoche e da 3 a 33 alternative utili. In entrambi i casi non ci sono letture univoche errate su quote valide. Restano 21 proposte indesiderate su 168 controlli negativi per lo zigzag. Serve una prova con grafie naturali e separatori scritti di seguito sul dispositivo.
+
 ## Fase 1B · v0.8.107 · cifre da coordinate
 
 La rete a pesi interi è inclusa solo nel worker di riconoscimento del ramo sperimentale. Usa le traiettorie direttamente. Il confronto con la CNN su immagini rimane nella sezione storica. I dati personali non vengono usati per addestrare la rete distribuita.

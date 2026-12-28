@@ -2,16 +2,24 @@
 // NON modificare manualmente: viene rigenerato ad ogni `npm run build`.
 
 export const RELEASE_INFO = Object.freeze({
-  "version": "0.8.107",
-  "builtAt": "2026-12-28T09:08:36.542Z",
+  "version": "0.8.108",
+  "builtAt": "2026-12-28T09:44:22.361Z",
   "date": "2026-12-28",
   "currentNotes": [
-    "Nelle quote CAD l’app prova a leggere anche le cifre che prima restavano senza risposta. Controlla la misura proposta prima di applicarla.",
-    "Gli esempi aggiunti in Calibra scrittura aiutano a riconoscere la tua grafia anche nel quaderno. La lettura funziona offline."
+    "In CAD puoi riscrivere una misura nel riquadro a penna o correggerla con il tastierino, senza toccare il disegno.",
+    "Le quote tengono conto dell’inclinazione delle cifre e della posizione della virgola. Dopo il separatore puoi continuare a scrivere prima di confermare."
   ],
-  "notesSourceVersion": "0.8.107",
+  "notesSourceVersion": "0.8.108",
   "hasExactChangelog": true,
   "releases": [
+    {
+      "version": "0.8.108",
+      "date": "2026-12-28",
+      "items": [
+        "In CAD puoi riscrivere una misura nel riquadro a penna o correggerla con il tastierino, senza toccare il disegno.",
+        "Le quote tengono conto dell’inclinazione delle cifre e della posizione della virgola. Dopo il separatore puoi continuare a scrivere prima di confermare."
+      ]
+    },
     {
       "version": "0.8.107",
       "date": "2026-12-28",

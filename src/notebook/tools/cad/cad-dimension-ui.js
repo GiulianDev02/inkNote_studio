@@ -2,11 +2,12 @@
 // senza disegnare sulle tile o cancellare l'inchiostro live.
 import { state, viewport } from '../../../shared/core/state.js';
 import { PAGE_WIDTH, PAGE_HEIGHT } from '../../render/canvas-helpers.js';
-import { pageCadScale, formatCadLength, pxToCadUnits, pointToSegmentDistance, parseCadNumberInput } from './cad-scale.js';
+import { pageCadScale, formatCadLength, pxToCadUnits, pointToSegmentDistance } from './cad-scale.js';
 import {
   isStraightLineStroke, computeDimensionLineGeometry, computeDraggedDimensionOffset,
   hitTestDimensionLine, CAD_MIN_LENGTH_PX, CAD_DIM_BASE_OFFSET
 } from './cad-dimensioning.js';
+import { attachLengthEditor } from './cad-length-editor.js';
 import { getCadLayouts } from './cad-dimension-renderer.js';
 
 function promptBar(title, cancel) {
@@ -49,18 +50,27 @@ function promptBar(title, cancel) {
     svg.firstElementChild.setAttribute('d', `M${a.x} ${a.y}L${b.x} ${b.y}`);
     page.wrapper.appendChild(svg);
     if (!inputBox) return;
-    const pageRect = page.wrapper.getBoundingClientRect();
-    const x = pageRect.left + inputBox.cx * pageRect.width / PAGE_WIDTH;
-    const y = pageRect.top + inputBox.cy * pageRect.height / PAGE_HEIGHT;
-    // Riserva spazio in entrambe le direzioni anche per la scrittura
-    // dal basso verso l'alto. Non spostare i pulsanti tra due cifre.
     const steep = Math.abs(b.y - a.y) > Math.abs(b.x - a.x) * 0.3;
-    const gap = steep ? 205 : 100;
-    const above = y - rect.top;
-    const below = rect.bottom - y;
-    const top = above >= gap + 90 || above > below ? y - gap - 64 : y + gap;
-    bar.style.top = Math.max(rect.top + 10, Math.min(rect.bottom - 105, top)) + 'px';
-    if (rect.width >= 560) bar.style.left = Math.max(rect.left + 260, Math.min(rect.right - 260, x)) + 'px';
+    const gap = steep ? 180 : 72;
+    function place() {
+      const pageRect = page.wrapper.getBoundingClientRect();
+      const bounds = document.getElementById('viewport').getBoundingClientRect();
+      const x = pageRect.left + inputBox.cx * pageRect.width / PAGE_WIDTH;
+      const y = pageRect.top + inputBox.cy * pageRect.height / PAGE_HEIGHT;
+      const half = bar.offsetWidth / 2 + 8;
+      const height = bar.offsetHeight;
+      const above = y - bounds.top, below = bounds.bottom - y;
+      const top = above >= gap + height + 10 || above > below ? y - gap - height : y + gap;
+      bar.style.top = Math.max(6, Math.min(window.innerHeight - height - 6,
+        Math.max(bounds.top + 6, Math.min(bounds.bottom - height - 6, top)))) + 'px';
+      bar.style.left = Math.max(half, Math.min(window.innerWidth - half, x)) + 'px';
+    }
+    place();
+    const observer = new ResizeObserver(place);
+    observer.observe(bar);
+    window.addEventListener('resize', place, { signal });
+    signal.addEventListener('abort', () => observer.disconnect(), { once: true });
+    return place;
   }
   function preview(g, page) {
     const group = svg.lastElementChild;
@@ -81,43 +91,8 @@ function promptBar(title, cancel) {
   return { bar, fields, status, accept, highlight, preview, signal, dispose };
 }
 
-export function openLengthPrompt(job, inputBox, cancel, apply) {
-  const ui = promptBar('Lunghezza', cancel);
-  const { fields, status, accept, bar } = ui;
-  ui.highlight(job.pageData, job.line, inputBox);
-  fields.innerHTML = `<div class="cad-choices"></div>
-    <input aria-label="Nuova lunghezza" type="text" inputmode="decimal" autocomplete="off" placeholder="Misura">
-    <span></span>`;
-  fields.lastElementChild.textContent = job.unit;
-  const input = fields.querySelector('input');
-  const choices = fields.firstElementChild;
-  const valid = () => /^\d+(?:[.,]\d+)?$/.test(input.value.trim()) && parseCadNumberInput(input.value) > 0;
-  input.oninput = () => { accept.disabled = !valid(); };
-  input.onfocus = () => input.select();
-  bar.onsubmit = e => {
-    e.preventDefault();
-    if (!accept.hidden && valid()) apply(parseCadNumberInput(input.value));
-  };
-  function writing() {
-    status.textContent = 'Scrivi la misura…';
-    fields.hidden = accept.hidden = true;
-    input.value = '';
-    choices.replaceChildren();
-  }
-  function suggest(result) {
-    status.textContent = result?.alternatives ? 'Scegli' : result ? '' : 'Inserisci il valore';
-    input.value = result?.text || '';
-    for (const text of result?.alternatives || []) {
-      const btn = document.createElement('button');
-      btn.type = 'button';
-      btn.textContent = text;
-      btn.onclick = () => { input.value = text; input.oninput(); };
-      choices.appendChild(btn);
-    }
-    fields.hidden = accept.hidden = false;
-    input.oninput();
-  }
-  return { writing, suggest, dispose: ui.dispose };
+export function openLengthPrompt(job, inputBox, cancel, apply, read) {
+  return attachLengthEditor(promptBar('Lunghezza', cancel), job, inputBox, apply, read);
 }
 
 function pickLine(page, point) {

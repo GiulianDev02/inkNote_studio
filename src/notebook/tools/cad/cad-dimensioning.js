@@ -306,7 +306,10 @@ function isSeparator(box, height, bottom) {
 // order inside one glyph (including late crossbars), spatial order between glyphs.
 function vectorDigit(paths, options, profile) {
   const match = options.predictDigit?.(paths, profile);
-  if (!match || match.confidence < (paths.length > 1 ? 0.999 : 0.995) || options.skipSymbolIds.has('digit_' + match.symbol)) return null;
+  // The number is already anchored to a segment. A separator between
+  // full-height strokes is further evidence for a handwritten amount.
+  const minimum = paths.length > 1 ? 0.999 : options.decimal ? 0.98 : 0.995;
+  if (!match || !(match.confidence >= minimum) || options.skipSymbolIds.has('digit_' + match.symbol)) return null;
   return match.symbol;
 }
 
@@ -320,13 +323,13 @@ function readGlyph(group, options, userProfile) {
   if (personal?.ambiguous) return null;
   if (personal) return personal.symbol;
   if (group.length === 2) {
-    const known = recognizeNumberMultiStroke(last.points, ordered, options)?.icon;
-    if (known || !options.predictDigit) return known;
+    const fallback = () => recognizeNumberMultiStroke(last.points, ordered, options)?.icon;
+    if (!options.predictDigit) return fallback();
     // Do not collapse two adjacent digits into one neural guess.
     const a = ordered[0].box, b = last.box;
     if (Math.max(a.minX, b.minX) > Math.min(a.maxX, b.maxX) ||
-        Math.max(a.minY, b.minY) > Math.min(a.maxY, b.maxY)) return null;
-    return vectorDigit([ordered[0].points, last.points], options, userProfile);
+        Math.max(a.minY, b.minY) > Math.min(a.maxY, b.maxY)) return fallback();
+    return vectorDigit([ordered[0].points, last.points], options, userProfile) ?? fallback();
   }
   if (group.length !== 1) return null;
   let points = last.points;
@@ -423,6 +426,15 @@ export function recognizeCadNumberSequence(strokes, lineAngleRad = 0, opts = {})
   const dotCandidates = items.filter(it => isSeparator(it.box, height, bottom) &&
     !isSevenBar(it, main, options, opts.userProfile));
   if (dotCandidates.length > 1) return null;
+  const separator = dotCandidates[0]?.box;
+  if (separator && main.length >= 2) {
+    // When the line and the writing disagree, only relax the threshold
+    // for the orientation consistent with the row of digits.
+    const left = main.reduce((a, b) => a.box.cx < b.box.cx ? a : b).box;
+    const right = main.reduce((a, b) => a.box.cx > b.box.cx ? a : b).box;
+    options.decimal = left.cx < separator.cx && right.cx > separator.cx &&
+      Math.abs(right.cy - left.cy) <= (right.cx - left.cx) * 0.1;
+  }
   const digits = items.filter(it => it !== dotCandidates[0]).sort((a, b) => a.box.cx - b.box.cx);
   const tokens = readDigits(digits, height, opts.userProfile, options);
   if (!tokens?.length) return null;
@@ -444,6 +456,12 @@ export function recognizeCadNumberSequence(strokes, lineAngleRad = 0, opts = {})
         return null;
       }
     }
+  }
+
+  // The editor can show the pending fraction without ever submitting a prefix.
+  if (separator && separator.cx > digitTokens.at(-1).cx) {
+    opts.onPendingFraction?.(digitTokens.map(t => t.char).join('') + ',');
+    return null;
   }
 
   // Eventuali punti/virgole validi solo se cadono tra due cifre (es. `4,50` o `3.5`)
@@ -482,11 +500,6 @@ export function recognizeCadNumberSequence(strokes, lineAngleRad = 0, opts = {})
 // di scrittura è orientata: su una verticale si può scrivere dal basso.
 export function recognizeCadWriting(strokes, lineAngleRad = 0, opts = {}) {
   if (!Array.isArray(strokes) || !strokes.length || strokes.length > CAD_MAX_INPUT_STROKES) return null;
-  // Preserve previous results, including alternative readings at other angles.
-  if (opts.predictDigit) {
-    const existing = recognizeCadWriting(strokes, lineAngleRad, { ...opts, predictDigit: null });
-    if (existing) return existing;
-  }
   const boxes = strokes.map(computeStrokeBBox);
   if (boxes.some(box => !box)) return null;
   const size = Math.max(...boxes.map(box => box.diag));
@@ -505,8 +518,10 @@ export function recognizeCadWriting(strokes, lineAngleRad = 0, opts = {}) {
     if (angles.some(angle => Math.cos(angle - baseline) >= 0.82)) add(baseline);
   }
   const matches = new Map();
+  const fractions = new Set();
+  const onPendingFraction = opts.preview ? text => fractions.add(text) : null;
   function attempt(angle) {
-    const result = recognizeCadNumberSequence(strokes, angle, { ...opts, directed: true });
+    const result = recognizeCadNumberSequence(strokes, angle, { ...opts, directed: true, onPendingFraction });
     if (result && !matches.has(result.text)) matches.set(result.text, result);
   }
   for (const angle of angles) attempt(angle);
@@ -518,7 +533,8 @@ export function recognizeCadWriting(strokes, lineAngleRad = 0, opts = {}) {
   }
   // Cifre dritte ma distribuite lungo una diagonale: raddrizza soltanto
   // la disposizione dei centri, conservando i tratti usati in calibrazione.
-  if (!matches.size && main.length >= 2 && Math.abs(line) >= Math.PI / 8) {
+  if ((!matches.size || (opts.predictDigit && ![...matches.values()].some(r => r.targetAngleRad === 0))) &&
+      main.length >= 2 && Math.abs(line) >= Math.PI / 8) {
     const direction = (b.cx - a.cx) * Math.cos(line) + (b.cy - a.cy) * Math.sin(line);
     const angle = direction < 0 ? line + Math.PI : line;
     const cos = Math.cos(angle), sin = Math.sin(angle);
@@ -527,12 +543,13 @@ export function recognizeCadWriting(strokes, lineAngleRad = 0, opts = {}) {
     const centers = boxes.slice();
     const scale = opts.physScale ?? resolveRecognitionPhysScale({ scale: opts.recognitionScale });
     const options = digitOptions(opts.userProfile);
+    options.predictDigit = opts.predictDigit;
     for (let i = 1; i < boxes.length; i++) {
       const prev = boxes[i - 1], next = boxes[i];
       if (Math.min(prev.diag, next.diag) < size * 0.2 ||
           Math.max(prev.minX, next.minX) > Math.min(prev.maxX, next.maxX) ||
           Math.max(prev.minY, next.minY) > Math.min(prev.maxY, next.maxY) + size * 0.08) continue;
-      const pair = [i - 1, i].map(index => ({ index, points: strokes[index].points.map(
+      const pair = [i - 1, i].map(index => ({ index, box: boxes[index], points: strokes[index].points.map(
         p => ({ x: p.x * scale, y: p.y * scale })) }));
       if (!readGlyph(pair, options, opts.userProfile)) continue;
       centers[i - 1] = centers[i] = computeStrokesBBox([strokes[i - 1], strokes[i]]);
@@ -544,8 +561,10 @@ export function recognizeCadWriting(strokes, lineAngleRad = 0, opts = {}) {
       const x = dx * cos + dy * sin, y = dy * cos - dx * sin;
       return { points: points.map(p => ({ x: x + p.x - cx, y: y + p.y - cy })) };
     });
-    return recognizeCadNumberSequence(aligned, 0, opts);
+    const upright = recognizeCadNumberSequence(aligned, 0, { ...opts, onPendingFraction });
+    if (upright && !matches.has(upright.text)) matches.set(upright.text, upright);
   }
+  if (!matches.size && fractions.size === 1) return { partial: fractions.values().next().value };
   if (!matches.size) return null;
   if (matches.size > 1) return { alternatives: [...matches.keys()] };
   return matches.values().next().value;
