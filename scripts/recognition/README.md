@@ -1,5 +1,54 @@
 # Riconoscimento della scrittura
 
+## v0.8.113 · cifre nel quaderno e nelle quote CAD
+
+Per ripetere i test usa i [comandi di riproduzione](#riproduzione) qui sotto. In questa versione `neural` indica il motore dell’app, `baseline` il confronto geometrico offline. Per il confronto con la v0.8.112 usa `hybrid` su quella versione. Le sezioni dalla fase 1C in poi conservano i risultati storici.
+
+La nuova rete generale usa la normalizzazione della calibrazione. L’addestramento usa le traiettorie del gruppo di 30 scriventi di PenDigits, variazioni geometriche, cifre sintetiche e segni da scartare. La rigenerazione ha riprodotto esattamente il file di 35.201 byte. Sulle 3.498 cifre dei 14 altri scriventi la sola rete ha indovinato 3.406 cifre, contro 3.420 con la rete precedente.
+
+### Calibrazione con Aggiungi
+
+Per ogni scrivente si riservano quattro esempi per cifra in tutte le prove. Il worker adatta solo le uscite delle cifre calibrate e verifica il risultato. La colonna dei profili conta gli adattamenti accettati su 14. Restano le stesse 2.938 cifre da riconoscere.
+
+| Esempi per cifra | Corrette | Errate | Senza risposta | Profili adattati |
+|---:|---:|---:|---:|---:|
+| 0 | 2.859 | 24 | 55 | 0 |
+| 1 | 2.880 | 21 | 37 | 14 |
+| 2 | 2.902 | 16 | 20 | 11 |
+| 4 | 2.905 | 13 | 20 | 11 |
+
+Con quattro esempi la preparazione del profilo richiede in mediana 2,19 ms. La lettura di una cifra richiede 0,031 ms in mediana e 0,043 ms al 95° percentile. Cinque scriventi migliorano nel totale rispetto a zero esempi, nessuno peggiora nel totale, ma una cifra prima corretta viene persa. La versione precedente con quattro esempi arrivava a 2.907 corrette. Questa prova misura direttamente la rete, senza applicare le soglie del quaderno o del CAD.
+
+### Quanto incide il solo fine-tuning
+
+I controlli `frozen with profile` usano gli stessi quattro esempi per cifra, lo stesso confronto personale e le stesse soglie dell’app, mantenendo fissi i pesi. Si può così distinguere l’effetto dell’addestramento da quello del semplice confronto con i campioni.
+
+| Prova | Pesi | Corrette univoche | Errate univoche | Alternative | Senza risposta |
+|---|---|---:|---:|---:|---:|
+| Quaderno | Fissi | 2.212 | 5 | 0 | 89 |
+| Quaderno | Adattati | 2.261 | 1 | 0 | 44 |
+| Quote CAD | Fissi | 885 | 10 | 1 | 81 |
+| Quote CAD | Adattati | 919 | 5 | 2 | 51 |
+
+### Quaderno con soli Numeri abilitati
+
+Su 2.306 cifre a tratto singolo, senza altri segni vicini, la fase di riconoscimento del quaderno dà 2.167 letture corrette, 6 errate e 133 scarti senza profilo. Con quattro esempi si passa a 2.261 corrette, 1 errata e 44 scarti. La prova non copre il conflitto con lettere e simboli, né il raggruppamento di più cifre.
+
+### Misure decimali nel CAD
+
+Le 977 misure combinano tre cifre reali dello stesso scrivente con punto o virgola sintetici, a 0° o 45° e zoom 300%. Sono prove di regressione. Le soglie sono state sviluppate anche su questi dati.
+
+| Versione | Esempi per cifra | Esatte univoche | Uniche errate | Corrette tra le alternative | Nessuna lettura |
+|---|---:|---:|---:|---:|---:|
+| v0.8.112 | 0 | 851 | 8 | 3 | 115 |
+| v0.8.113 | 0 | 847 | 11 | 1 | 118 |
+| v0.8.112 | 4 | 928 | 10 | 5 | 34 |
+| v0.8.113 | 4 | 919 | 5 | 2 | 51 |
+
+Con profilo si dimezzano le proposte univoche sbagliate, ma aumentano di 17 le misure senza risposta. Senza profilo aumentano sia gli errori sia gli scarti. Con quattro esempi il lettore richiede 0,35 ms in mediana e 0,94 ms al 95° percentile. Tutti i tempi sono misure di calcolo in Node 24, esclusi input, comunicazione con il worker e rendering. La latenza sul Surface resta da misurare.
+
+Sulle 777 quote sintetiche le letture univoche corrette sono 756 senza calibrazione e 750 con calibrazione. Le altre producono alternative che includono il valore atteso. Nessuna proposta sui 168 controlli negativi. Alcune famiglie di segni sintetici compaiono anche nell’addestramento, quindi serve una verifica con misure scritte di seguito da persone diverse.
+
 ## Fase 1C · v0.8.108 · solo quote CAD
 
 Per ripetere il confronto, eseguire `node scripts/recognition/eval-vector.mjs /percorso/dati` su ciascuna versione e confrontare le righe `hybrid`. La voce `baseline` indica il lettore senza rete della versione in esecuzione. Il protocollo e i dati sono descritti nella fase 1B.

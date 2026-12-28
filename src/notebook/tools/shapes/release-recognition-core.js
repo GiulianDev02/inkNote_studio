@@ -50,6 +50,7 @@ import {
   hasActiveMultiStrokeCalibrated,
   matchUserSymbolProfile
 } from './user-symbol-profile.js';
+import { readNumericGlyph } from './numeric-glyph.js';
 import { getRecognizedSymbolInfo } from './symbol-text-box.js';
 import {
   applyAngleSnap,
@@ -154,6 +155,17 @@ export function buildReleaseCandidateSnapshots(strokePoints, existingStrokes, re
     return { candidates, targetRefs };
   }
 
+  if (recogOpts.numericOnly) {
+    // At most the two last physical strokes can form one glyph. No traversal
+    // of the page, no decompression and no copying of distant strokes.
+    for (let i = Math.max(0, existingStrokes.length - 2); i < existingStrokes.length; i++) {
+      const s = existingStrokes[i];
+      if (!s || s.isShape || s._deferredPoints || !s.points?.length) continue;
+      candidates.push({ origIndex: i, origLen: s.points.length, points: [] });
+      targetRefs.set(i, s);
+    }
+    return { candidates, targetRefs };
+  }
   const physScale = resolveRecognitionPhysScale(recogOpts);
   const pad = 72 / Math.max(0.25, physScale);
   const strokeBox = _computePointArrayBBox(strokePoints);
@@ -338,6 +350,48 @@ function _buildUserProfileRecognitionResult(match, candidates) {
   };
 }
 
+function readNotebookDigit(points, candidates, userProfile, predictDigit, physScale, flags, onlyGroup) {
+  if (!points || points.length < 2) return null;
+  let box = _computePointArrayBBox(points);
+  if (!box) return null;
+  const paths = [points], indices = [];
+  const options = { predictDigit, userProfile, physScale, mixed: flags.allowGreek || flags.allowMath };
+  const make = symbol => {
+    const result = _buildUserProfileRecognitionResult({
+      id: 'digit_' + symbol, symbol, category: 'number', bbox: box, matchedCandidateIndices: indices
+    }, candidates);
+    if (result) result.source = userProfile?.symbols?.[result.kind]?.mode === 'replace' ? 'user_profile' : 'vector';
+    return result;
+  };
+  // Only join recent overlapping strokes. Never use a previous stroke's
+  // smoothed coordinates for a multi-stroke prediction.
+  const first = box;
+  for (let i = candidates.length - 1; i >= 0 && paths.length < 3; i--) {
+    const previous = candidates[i].numericPoints;
+    if (!previous || previous.length < 2) break;
+    const b = _computePointArrayBBox(previous);
+    if (!b || b.minX > box.maxX || box.minX > b.maxX ||
+        b.minY > box.maxY || box.minY > b.maxY) break;
+    box = { minX: Math.min(b.minX, box.minX), minY: Math.min(b.minY, box.minY),
+      maxX: Math.max(b.maxX, box.maxX), maxY: Math.max(b.maxY, box.maxY) };
+    if ((box.maxY - box.minY) * physScale < 12) break;
+    paths.unshift(previous);
+    indices.unshift(i);
+    const digit = readNumericGlyph(paths, options);
+    if (digit && (['4', '5', '7'].includes(digit) ||
+        userProfile?.symbols?.['digit_' + digit]?.samples.some(s => s.strokeCount === paths.length))) {
+      return make(digit);
+    }
+  }
+  if (onlyGroup) return null;
+  box = first;
+  indices.length = 0;
+  if ((box.maxY - box.minY) * physScale < 12 ||
+      (flags.allowLines !== false && isStraightLineLikeFast(points, { physScale }))) return null;
+  const digit = readNumericGlyph([points], options);
+  return digit ? make(digit) : null;
+}
+
 function _withSymbolMeta(result) {
   if (!result || !result.matched || result.symbolText) return result;
   const info = getRecognizedSymbolInfo(result.kind);
@@ -361,6 +415,7 @@ function _withSymbolMeta(result) {
  */
 export function runReleaseRecognitionCore({
   rawPoints,
+  numericPoints = rawPoints,
   recogOpts = {},
   flags = {},
   candidates = [],
@@ -373,15 +428,18 @@ export function runReleaseRecognitionCore({
   const allowMath = !!flags.allowMath;
   const allowGreek = !!flags.allowGreek;
   const allowNumbers = !!flags.allowNumbers;
+  const neuralNumbers = allowNumbers && !!(flags.neuralNumbers || predictDigit);
+  const physScale = resolveRecognitionPhysScale(recogOpts);
+  const readNumber = (partners = candidates, onlyGroup = false) => neuralNumbers && stage !== 'fast' && predictDigit &&
+    readNotebookDigit(numericPoints, partners, userProfile, predictDigit, physScale, flags, onlyGroup);
   const hasCalibrated = Boolean(flags.hasCalibrated || userProfile);
   if (!allowLines && !allowArrow && !allowMath && !allowGreek && !allowNumbers && !hasCalibrated) {
     return { matched: false };
   }
-  if (!Array.isArray(rawPoints) || rawPoints.length < 3) {
-    return { matched: false };
+  if (!Array.isArray(rawPoints) || rawPoints.length < 3 ||
+      (neuralNumbers && !allowLines && !allowArrow && !allowGreek && !allowMath)) {
+    return readNumber() || { matched: false };
   }
-
-  const physScale = resolveRecognitionPhysScale(recogOpts);
   const needScale = Math.abs(physScale - 1.0) >= 1e-4;
   const rec = getDeviceProfile(recogOpts.platform || 'desktop').recognition;
   const trimRadius = rec.releaseTailTrimRadius || 5.5;
@@ -394,7 +452,7 @@ export function runReleaseRecognitionCore({
           )
         : trimStationaryTail(rawPoints, trimRadius));
   if (!Array.isArray(pts) || pts.length < 3) {
-    return { matched: false };
+    return readNumber() || { matched: false };
   }
 
   const strokeBox = _computePointArrayBBox(pts);
@@ -579,8 +637,8 @@ export function runReleaseRecognitionCore({
       }
     }
 
-    // 3c. Numeri multi-tratto (4, 5, 7 barrato) — eseguiti prima della retta
-    if (allowNumbers && hasNearby) {
+    // Legacy reference for offline comparisons only. The app always sets neuralNumbers.
+    if (allowNumbers && !neuralNumbers && hasNearby) {
       const numMulti = recognizeNumberMultiStroke(pts, candidates, subRecogOpts);
       if (numMulti) {
         const updates = [];
@@ -670,7 +728,7 @@ export function runReleaseRecognitionCore({
       hasNearby &&
       Boolean(flags.hasMultiStrokeCalibrated || (userProfile && hasActiveMultiStrokeCalibrated(userProfile, { allowMath, allowGreek, allowNumbers })));
 
-    if (allowLines && !deferStraightForCalibratedMulti) {
+    if (allowLines && !deferStraightForCalibratedMulti && !(neuralNumbers && flags.hasNumericPartner)) {
       const lineInputPts = typeof rec.cleanLinePoints === 'function' ? rawPoints : pts;
       const lineCand = evaluateUltraStraightLineCandidate(lineInputPts, recogOpts);
       if (lineCand) {
@@ -688,11 +746,11 @@ export function runReleaseRecognitionCore({
   if (runHeavy) {
     // Nel solo worker (`stage: 'heavy'`), se il main aveva rinviato la retta per verificare
     // prima un eventuale simbolo multi-tratto calibrato, proviamo prima il profilo utente.
-    if (userProfile && (allowMath || allowGreek || allowNumbers)) {
+    if (userProfile && (allowMath || allowGreek || (allowNumbers && !neuralNumbers))) {
       const userMatch = matchUserSymbolProfile(pts, candidates, userProfile, {
         allowMath,
         allowGreek,
-        allowNumbers,
+        allowNumbers: allowNumbers && !neuralNumbers,
         physScale
       });
       if (userMatch) {
@@ -703,7 +761,12 @@ export function runReleaseRecognitionCore({
 
     // Se in `stage: 'heavy'` la retta era stata rinviata per un calibrato multi-tratto ma
     // nessun calibrato ha fatto match, applichiamo ora la retta pulita.
-    if (stage === 'heavy' && allowLines && flags.deferStraightToHeavy) {
+    if (neuralNumbers && flags.hasNumericPartner) {
+      const grouped = readNumber(candidates, true);
+      if (grouped?.removeTargets?.length) return grouped;
+    }
+    if (allowLines && ((stage === 'heavy' && flags.deferStraightToHeavy) ||
+        (stage === 'all' && neuralNumbers && flags.hasNumericPartner))) {
       const lineInputPts = typeof rec.cleanLinePoints === 'function' ? rawPoints : pts;
       const lineCand = evaluateUltraStraightLineCandidate(lineInputPts, recogOpts);
       if (lineCand) {
@@ -718,7 +781,7 @@ export function runReleaseRecognitionCore({
 
     // Numeri a 1 tratto (0–9): controllati prima delle greche se allowNumbers è attivo,
     // rispettando il bivio di linearità quando le linee dritte sono abilitate.
-    if (allowNumbers && (!straightLike || !allowLines) && pts.length >= 5 && bboxDiagPhys >= 16) {
+    if (allowNumbers && !neuralNumbers && (!straightLike || !allowLines) && pts.length >= 5 && bboxDiagPhys >= 16) {
       const numMatch = recognizeNumberSingleStroke(pts, {
         ...subRecogOpts,
         allowStraightOne: !allowLines
@@ -760,20 +823,9 @@ export function runReleaseRecognitionCore({
       }
     }
 
-    // Free ink also contains letters and sketches. Require a close personal
-    // example as well as a strong model score, after all existing recognizers.
-    if (predictDigit && allowNumbers && (!straightLike || !allowLines) && pts.length >= 5 &&
-        bboxDiagPhys >= 16 && Object.keys(userProfile?.symbols ?? {}).some(id => id.startsWith('digit_'))) {
-      const digit = predictDigit([pts], userProfile);
-      if (digit && digit.similarity >= 0.83 && digit.confidence >= 0.995) {
-        const id = 'digit_' + digit.symbol;
-        if (!skipSet.has(id) && userProfile.symbols[id]?.mode === 'add') {
-          const result = _buildUserProfileRecognitionResult({
-            id, symbol: digit.symbol, category: 'number', bbox: strokeBox
-          }, candidates);
-          if (result) return { ...result, source: 'vector' };
-        }
-      }
+    if (neuralNumbers) {
+      const digit = readNumber([]);
+      if (digit) return digit;
     }
   }
 

@@ -1,5 +1,5 @@
 import { state } from '../../../shared/core/state.js';
-import { appendCadPoint } from './cad-ink.js';
+import { appendPadSamples } from '../shapes/recognition-ink.js';
 import { CAD_MAX_INPUT_STROKES } from './cad-dimensioning.js';
 import { parseCadNumberInput } from './cad-scale.js';
 
@@ -190,20 +190,14 @@ export function attachLengthEditor(ui, job, inputBox, apply, read) {
     const rect = canvas.getBoundingClientRect();
     const path = paths.at(-1);
     const ctx = canvas.getContext('2d');
-    const events = e.getCoalescedEvents?.();
     ctx.beginPath();
     ctx.moveTo(path.at(-1).x, path.at(-1).y);
-    for (const sample of events?.length ? events : [e]) {
-      if (path.length >= 1024) {
-        pointer = null;
-        paths.pop();
-        paint();
-        display('', 'Tratto troppo lungo');
-        return;
-      }
-      if (appendCadPoint(path, sample.clientX - rect.left, sample.clientY - rect.top)) {
-        ctx.lineTo(path.at(-1).x, path.at(-1).y);
-      }
+    if (!appendPadSamples(path, e, rect, (x, y) => ctx.lineTo(x, y))) {
+      pointer = null;
+      paths.pop();
+      paint();
+      display('', 'Tratto troppo lungo');
+      return;
     }
     ctx.stroke();
   }

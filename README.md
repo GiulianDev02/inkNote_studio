@@ -87,7 +87,9 @@ flowchart TD
     style D fill:#2563a6,color:#fff
 ```
 
-Puoi salvare fino a **quattro esempi per simbolo**, ciascuno di uno, due o tre tratti. **Aggiungi** affianca la tua grafia al riconoscimento integrato. **Sostituisci** usa solo i tuoi esempi per quel simbolo. In **Gestisci salvati** puoi rivederli o rimuoverli.
+Puoi salvare fino a **quattro esempi per simbolo**, ciascuno di uno, due o tre tratti. Con **Aggiungi** la rete si adatta alle tue cifre sul dispositivo, anche per le quote CAD. Se scrivi il 7 con e senza barretta, salva entrambe le versioni. Per lettere greche e simboli matematici gli esempi affiancano le forme integrate.
+
+**Sostituisci** usa solo i tuoi esempi per quel simbolo. In **Gestisci salvati** puoi rivederli o rimuoverli. Il quaderno riconosce le cifre singolarmente. Per inserire un’intera misura decimale usa il CAD.
 
 [Come vengono riconosciuti i 39 simboli e le quote decimali](documentazione/riconoscimento.md)
 

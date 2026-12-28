@@ -1,8 +1,8 @@
 /**
  * @module notebook/tools/shapes/symbol-calibration-modal
  *
- * Modale «Calibra scrittura…» per addestrare e gestire in locale i 29 simboli
- * riconoscibili (17 lettere greche + 12 simboli matematici, inclusa `⇒`).
+ * Modale «Calibra scrittura…» per addestrare e gestire in locale i 39 simboli
+ * riconoscibili (10 cifre + 17 lettere greche + 12 simboli matematici, inclusa `⇒`).
  *
  * - Tab «Calibra»: selezione diretta dalla griglia dei simboli, pad multi-tratto (1–3 tratti),
  *   scelta per singolo simbolo tra «Aggiungi» e «Sostituisci», fino a 4 campioni.
@@ -12,6 +12,7 @@
  */
 
 import './symbol-calibration-modal.css';
+import { appendPadSamples } from './recognition-ink.js';
 import {
   USER_CALIBRATABLE_SYMBOLS,
   MAX_SAMPLES_PER_SYMBOL,
@@ -183,31 +184,34 @@ function _attachPadEvents() {
     _drawPadCanvas();
   });
 
+  function append(e) {
+    if (appendPadSamples(_drawingStroke, e, _canvasEl.getBoundingClientRect())) return true;
+    _drawingStroke = null;
+    _activePointerId = null;
+    _showFeedback('Tratto troppo lungo. Riprova.');
+    _drawPadCanvas();
+    return false;
+  }
   _canvasEl.addEventListener('pointermove', (e) => {
     if (!_drawingStroke || e.pointerId !== _activePointerId) return;
     e.preventDefault();
-    const p = _getCanvasPoint(e);
-    const prev = _drawingStroke[_drawingStroke.length - 1];
-    if (!prev || Math.hypot(p.x - prev.x, p.y - prev.y) >= 1.2) {
-      _drawingStroke.push(p);
-      _drawPadCanvas();
-    }
+    const length = _drawingStroke.length;
+    if (append(e) && _drawingStroke.length !== length) _drawPadCanvas();
   });
-
   const finishStroke = (e) => {
     if (!_drawingStroke || e.pointerId !== _activePointerId) return;
-    const stroke = _drawingStroke;
+    if (e.type === 'pointerup' && append(e) && _drawingStroke.length >= 2) {
+      _draftStrokes.push(_drawingStroke);
+    }
     _drawingStroke = null;
     _activePointerId = null;
     try { _canvasEl.releasePointerCapture(e.pointerId); } catch {}
-    if (stroke.length >= 2) {
-      _draftStrokes.push(stroke);
-    }
     _drawPadCanvas();
   };
 
   _canvasEl.addEventListener('pointerup', finishStroke);
   _canvasEl.addEventListener('pointercancel', finishStroke);
+  _canvasEl.addEventListener('lostpointercapture', finishStroke);
 
   requestAnimationFrame(_drawPadCanvas);
 }
@@ -252,7 +256,9 @@ function _renderCalibrateBody(profile) {
   const glyphFontCss = TEXT_FONTS[renderPrefs.fontFamily] || TEXT_FONTS.serif;
   const modeDesc = mode === 'replace'
     ? 'Usa solo i tuoi campioni ed esclude il riconoscimento integrato di questo simbolo.'
-    : 'Mantiene il riconoscimento integrato e aggiunge anche i tuoi campioni.';
+    : meta.category === 'number'
+      ? 'Adatta la rete alla tua grafia su questo dispositivo, anche per le quote CAD.'
+      : 'Mantiene il riconoscimento integrato e aggiunge anche i tuoi campioni.';
 
   return `
     <div class="symcal-calib-layout">

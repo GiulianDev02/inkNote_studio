@@ -31,7 +31,7 @@ import { getActiveUserSymbolProfile } from '../shapes/shapes.js';
 import { resolveRecognitionPhysScale } from '../shapes/recognition-scale.js';
 import { recognizeCadNumberInWorker } from '../shapes/recognition-worker-client.js';
 import { previewCadScale, openPlacementPrompt, openLengthPrompt } from './cad-dimension-ui.js';
-import { takeCadPoints } from './cad-ink.js';
+import { takeNumericInk } from '../shapes/recognition-ink.js';
 import { getCadLayouts } from './cad-dimension-renderer.js';
 import {
   CAD_DIM_MAX_ANNOT_DIM_PX, CAD_DIM_MIN_ANNOT_DIAG_PX, CAD_MIN_LENGTH_PX, CAD_MAX_INPUT_STROKES,
@@ -147,7 +147,12 @@ export function prepareCadInput(stroke, pageData) {
       physScale: scale, strokes: [], input: [], height: 0
     };
   }
-  return { job, box, diag, points: takeCadPoints(stroke) };
+  const points = takeNumericInk(stroke);
+  if (!points.length) {
+    cancelPendingCadDimension();
+    return null;
+  }
+  return { job, box, diag, points };
 }
 
 export function commitCadInput(stroke, input) {
@@ -205,7 +210,7 @@ async function readAmount(job, strokes, angleRad, physScale, revision) {
   if (pending !== job || count !== job.input.length) return;
   if (!current(job) || userProfile !== getActiveUserSymbolProfile()) return cancelPendingCadDimension();
   if (result === undefined) {
-    result = recognizeCadWriting(strokes, angleRad, { userProfile, physScale, preview: true });
+    result = recognizeCadWriting(strokes, angleRad, { userProfile, physScale, preview: true, predictDigit: () => null });
   }
   // L'anteprima non consuma l'inchiostro. Una cifra successiva può ancora
   // estendere la sequenza, anche quando il worker ha già restituito un valore.

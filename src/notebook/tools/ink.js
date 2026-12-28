@@ -102,7 +102,7 @@ import { runReleaseRecognitionCore } from './shapes/release-recognition-core.js'
 import {
   prepareCadInput, commitCadInput
 } from './cad/cad-dimension-controller.js';
-import { captureCadBatch } from './cad/cad-ink.js';
+import { beginNumericInk, captureNumericBatch, wantsNumericInk } from './shapes/recognition-ink.js';
 import {
   getPressureParams,
   createStrokeInkParams,
@@ -427,6 +427,7 @@ export function beginInkStroke(point, pageData = null, rawEvent = null, pointerD
     _lastSnapCheck: 0,
     points
   };
+  if (wantsNumericInk(state)) beginNumericInk(state.currentStroke);
   setNonEnumerable(state.currentStroke, '_pointerType', point.pointerType || null);
   setNonEnumerable(
     state.currentStroke,
@@ -1101,7 +1102,7 @@ export function endInkStroke(pageData, opts = null) {
           timeStamp: rawEndpoint.timeStamp || 0,
           ...(rawEndpoint.twist ? { twist: rawEndpoint.twist } : {})
         };
-    if (state.cadEnabled) captureCadBatch(stroke, [epPagePt], null);
+    if (wantsNumericInk(state)) captureNumericBatch(stroke, [epPagePt], null);
     const lastPagePt = pts[pts.length - 1];
     const minDistPage = isScreenSpace
       ? Math.max(0.15, 0.35 * (rect?.scaleX || 1))
@@ -1143,7 +1144,7 @@ export function endInkStroke(pageData, opts = null) {
   let recognitionDirtyRect = null;
   let recognitionHadUpdates = false;
   const cadInput = state.cadEnabled && prepareCadInput(stroke, pageData);
-  if (pts.length > 2 && !cadInput) {
+  if (!cadInput && (pts.length > 2 || (!isHighlighter && state.snapShapes && state.snapNumbers))) {
     if (isHighlighter) {
       if (state.snapShapes && trySnapHighlighter(stroke)) {
         showToast('Evidenziatore raddrizzato', '🖍️');
@@ -1210,7 +1211,7 @@ export function endInkStroke(pageData, opts = null) {
               stage: 'heavy',
               flags: {
                 ...flags,
-                deferStraightToHeavy: Boolean(flags.allowLines && flags.hasMultiStrokeCalibrated && candCount > 0)
+                deferStraightToHeavy: Boolean(flags.allowLines && (flags.hasMultiStrokeCalibrated || flags.hasNumericPartner) && candCount > 0)
               }
             };
             if (isRecognitionWorkerAvailable()) {

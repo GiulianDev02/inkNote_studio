@@ -2,7 +2,7 @@
  * @module notebook/tools/shapes/user-symbol-profile
  *
  * Profilo locale e privato di calibrazione calligrafica personale per le
- * 17 lettere greche e i 12 simboli matematici (inclusa `⇒` in matematica multi-tratto).
+ * 10 cifre, le 17 lettere greche e i 12 simboli matematici (inclusa `⇒` in matematica multi-tratto).
  *
  * Modulo puro (zero DOM / zero store globale), sicuro anche nel Web Worker.
  * I campioni restano salvati solo in `localStorage` sul dispositivo corrente.
@@ -42,7 +42,7 @@ export function getUserSymbolRenderPrefs(profile) {
 }
 
 /**
- * Catalogo completo dei 29 simboli calibrabili (17 greci + 12 matematici).
+ * Catalogo completo dei 39 simboli calibrabili (10 cifre + 17 greci + 12 matematici).
  * `builtInIds` elenca gli ID emessi dai riconoscitori integrati da saltare quando
  * l'utente imposta il simbolo in modalità `replace`.
  */
@@ -227,7 +227,13 @@ export function normalizeUserSymbolSample(strokeList) {
   const cx = (box.minX + box.maxX) * 0.5;
   const cy = (box.minY + box.maxY) * 0.5;
 
-  const strokes = cleanStrokes.map((raw) => {
+  const strokes = normalizedStrokes(cleanStrokes, cx, cy, maxDim);
+  return { strokeCount: strokes.length, aspectWH, strokes, createdAt: Date.now() };
+}
+
+// The persisted 32-point representation also feeds the network at inference.
+export function normalizedStrokes(paths, cx, cy, maxDim) {
+  return paths.map((raw) => {
     const resampled = _resampleStrokeXY(raw, SAMPLE_POINTS_PER_STROKE);
     const flat = new Array(resampled.length * 2);
     for (let i = 0; i < resampled.length; i++) {
@@ -236,13 +242,6 @@ export function normalizeUserSymbolSample(strokeList) {
     }
     return flat;
   });
-
-  return {
-    strokeCount: strokes.length,
-    aspectWH,
-    strokes,
-    createdAt: Date.now()
-  };
 }
 
 function _sanitizeSample(sample) {

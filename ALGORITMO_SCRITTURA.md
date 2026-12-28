@@ -1,4 +1,4 @@
-# Algoritmo e Pipeline di Scrittura — InkNote Studio (`v0.8.108`)
+# Algoritmo e Pipeline di Scrittura — InkNote Studio (`v0.8.113`)
 
 > **Guida tecnica leggibile** alla pipeline di scrittura, cancellazione, rendering e memoria di InkNote Studio.
 > La panoramica in alto usa schemi **Mermaid**; clicca sulle sezioni richiudibili per approfondire file, parametri e dettagli interni.
@@ -193,6 +193,33 @@ La registrazione (`input-diagnostics.js`, `diagnostic-timeline.js`) è opzionale
 ## Modifiche recenti alla pipeline
 
 <details open>
+<summary><strong>v0.8.113 — Traccia numerica comune e fine-tuning sul dispositivo</strong></summary>
+
+```mermaid
+flowchart TD
+    A["Campioni dello stilo"] --> B["Tratto live e filtri grafici"]
+    A --> C["Copia XY se Numeri o CAD sono attivi"]
+    B --> D["Canvas live"]
+    C --> E{"Contesto al rilascio"}
+    E -->|Quaderno| F["Cifra singola"]
+    E -->|Quota| G["Raggruppa e orienta la misura"]
+    H["Riquadro Lunghezza"] --> G
+    G --> I["Rete nel worker"]
+    F --> I
+    J["Calibrazione locale"] --> K["Adatta le uscite e verifica"]
+    K --> I
+    I --> L["Risultato per il contesto attivo"]
+    style I fill:#2563a6,color:#fff
+```
+
+- `recognition-ink.js` separa i punti numerici prima dei filtri live. Un buffer da 8 KiB conserva fino a 1.024 coppie XY. Due tracce recenti possono contribuire a una cifra entro 1,8 s. Con soli numeri ed eventuali rette si evita la scansione dell’intera pagina per i candidati.
+- `features.js` usa la stessa normalizzazione a 32 punti della calibrazione e produce 195 valori. Il modello generale è stato rigenerato offline su PenDigits e forme sintetiche. In modalità Aggiungi il worker esegue 20 passi di discesa del gradiente per ciascuna uscita calibrata, con penalità L2 e controlli locali. La correzione viene ricostruita dai campioni attivi e non viene sincronizzata.
+- Le risposte ancora in volo vengono invalidate quando cambia il profilo. La richiesta combinata esegue la rifinitura solo dopo una mancata conversione. Le quote conservano la propria attesa di fine sequenza e richiedono conferma.
+- [Calibrazione e limiti del riconoscitore](documentazione/riconoscimento.md) · [Misure e riproduzione](scripts/recognition/README.md)
+
+</details>
+
+<details>
 <summary><strong>v0.8.108 — Inserimento numerico delle quote CAD</strong></summary>
 
 ```mermaid

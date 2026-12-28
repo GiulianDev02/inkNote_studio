@@ -6,11 +6,12 @@
 
 ## Ordine delle operazioni
 
-Lo schema segue un tratto a mano libera. Il percorso per le [quote CAD](riconoscimento.md#quote-cad) si separa già all’ingresso, prima della stabilizzazione.
+Lo schema segue un tratto a mano libera. Quando attivi Numeri o CAD, il [riconoscimento numerico](riconoscimento.md) raccoglie una copia XY prima della stabilizzazione. La stessa rete legge le cifre nel quaderno e nelle [quote CAD](riconoscimento.md#quote-cad).
 
 ```mermaid
 flowchart TD
     A["Campioni e sottocampioni dello stilo"] --> B["Doppio buffer"]
+    B --> N["Copia XY per Numeri o CAD"]
     B --> C["Deduplica"]
     C --> D["Stabilizzazione della posizione"]
     C --> E["Pressione e inclinazione"]
@@ -118,7 +119,7 @@ Il [worker di riconoscimento](../src/notebook/tools/shapes/recognition.worker.js
 
 Il [Render Worker](../src/notebook/render/render-worker-client.js) ricostruisce i riquadri della pagina, detti *tile*. La [coda](../src/notebook/render/render-worker-queue.js) rivaluta le priorità prima di ogni lotto. Favorisce le zone visibili senza anteprima, poi la zona cancellata e la punta. Prepara anche i riquadri nella direzione dello scorrimento.
 
-| Situazione | Comportamento nella v0.8.108 |
+| Situazione | Comportamento nella v0.8.113 |
 | --- | --- |
 | Pausa di scrittura | La coda riparte dopo 220 ms. Un singolo worker elabora in sequenza lotti di 1, 2 o 4 riquadri secondo il dispositivo. Una tile molto densa può viaggiare da sola. |
 | Gomma o scarabocchio | La cancellazione locale è visibile subito. Per il nuovo aggiornamento in background è previsto un ritardo separato di 900 ms. |

@@ -8,12 +8,14 @@ Un piccolo segno orizzontale può essere il meno in un appunto, la barretta di u
 
 Il riconoscimento usa le coordinate della traiettoria. La grana della Matita, il colore, l’opacità e la costruzione dei bordi con trapezi o nastro restano fuori dal calcolo.
 
-| Origine | Coordinate usate |
+In v0.8.113, [l’acquisizione numerica](../src/notebook/tools/shapes/recognition-ink.js) usa una distanza minima di 1,2 pixel CSS, tenendo conto dello zoom sul foglio. Include i sottocampioni disponibili e l’ultimo punto al rilascio. Una traccia che supera 1.024 punti viene scartata dal riconoscimento per evitare di leggere solo il prefisso. Il disegno sul foglio rimane intatto.
+
+| Origine | Cosa cambia |
 | --- | --- |
-| [Calibra scrittura](../src/notebook/tools/shapes/symbol-calibration-modal.js) | Il riquadro acquisisce la posizione della punta e scarta gli spostamenti inferiori a 1,2 pixel CSS. |
-| [Scrittura nel quaderno](../src/notebook/tools/shapes/shapes.js) | La copia chiamata `rawPoints` contiene già i punti accettati dai filtri durante la scrittura, prima dell’arrotondamento finale. La stabilizzazione può quindi incidere sulla lettura. |
-| [Quota scritta sul foglio](../src/notebook/tools/cad/cad-ink.js) | Una copia temporanea precede la stabilizzazione e usa la stessa distanza minima della calibrazione, corretta per lo zoom. Oltre 512 punti per tratto, o se la copia manca, il sistema usa il percorso della scrittura live. |
-| [Riquadro Lunghezza](../src/notebook/tools/cad/cad-length-editor.js) | I tratti temporanei del riquadro sono indipendenti dal disegno. La lettura riparte dopo 420 ms di pausa. |
+| [Calibra scrittura](../src/notebook/tools/shapes/symbol-calibration-modal.js) | Il riquadro conserva solo gesti completati. Un gesto annullato non diventa un esempio. |
+| [Quaderno](../src/notebook/tools/shapes/shapes.js) | Per le cifre la copia XY precede deduplica grafica, stabilizzazione e rifiniture. Le altre categorie continuano a usare i punti del tratto live. |
+| [Quota sul foglio](../src/notebook/tools/cad/cad-dimension-controller.js) | L’inchiostro visibile serve a scegliere il segmento. La copia XY viene letta nel sistema di riferimento della misura. |
+| [Riquadro Lunghezza](../src/notebook/tools/cad/cad-length-editor.js) | Le coordinate del riquadro sono indipendenti dal disegno. La lettura riparte dopo 420 ms di pausa. |
 
 ## Calibrazione personale
 
@@ -29,27 +31,50 @@ Il [profilo di grafia](../src/notebook/tools/shapes/user-symbol-profile.js) cons
 
 Se scrivi il `7` sia con la barretta sia senza, salva un esempio per ciascuna variante. Usa **Aggiungi** per affiancarli ai modelli integrati. Con **Sostituisci** il riconoscimento di quel simbolo si basa solo sui tuoi esempi. Puoi rimuoverli in **Gestisci salvati**.
 
-La calibrazione aggiorna subito il confronto locale senza riaddestrare la rete. I campioni restano sul dispositivo, separati per profilo. Al passaggio da ospite ad account puoi scegliere se associarli. Sono esclusi dalla sincronizzazione delle impostazioni e dal backup del quaderno.
+### Fine-tuning locale delle cifre
 
-## Scrittura nel quaderno
-
-Al rilascio, InkNote verifica prima se il tratto appartiene a un inserimento CAD. Negli altri casi il [riconoscitore del quaderno](../src/notebook/tools/shapes/release-recognition-core.js) considera le opzioni attive, le proporzioni del segno e i tratti vicini. Le verifiche più brevi possono concludersi subito. Per le analisi più lunghe interviene il [worker di riconoscimento](../src/notebook/tools/shapes/recognition.worker.js).
+Con **Aggiungi**, il [worker di riconoscimento](../src/notebook/tools/shapes/recognition.worker.js) adatta la rete alle cifre del profilo attivo. **Sostituisci** mantiene il confronto esclusivo con i propri campioni della cifra. Lettere greche e simboli matematici conservano la calibrazione per somiglianza.
 
 ```mermaid
 flowchart TD
-    A["Tratto libero e segni vicini"] --> B["Verifica forme e categorie attive"]
-    B --> C{"Corrispondenza geometrica o personale?"}
-    C -->|Sì| D["Applica il risultato"]
-    C -->|No| E{"Cifra a un tratto con esempi personali?"}
-    E -->|No| F["Conserva la scrittura"]
-    E -->|Sì| G["Verifica la cifra nel worker"]
-    G -->|Punteggio alto ed esempio simile| D
-    G -->|Incerta o rete non disponibile| F
-    F --> H["Esegue le eventuali rifiniture"]
+    A["Salvataggio, modifica o caricamento del profilo"] --> B["Riparti dalla rete generale"]
+    B --> C{"Esempi numerici in Aggiungi?"}
+    C -->|Sì| D["Aggiorna le uscite delle cifre calibrate"]
+    D --> E["Controlla esempi personali e segni di riferimento"]
+    E --> F{"Aggiornamento accettabile?"}
+    F -->|Sì| G["Usa la correzione locale"]
+    F -->|No| H["Riduci la correzione e riprova"]
+    H -->|Tentativi rimasti| E
+    H -->|Esauriti| I["Usa la rete generale"]
+    C -->|No| I
+    G --> J["Quaderno e quote CAD"]
+    I --> J
+    style D fill:#2563a6,color:#fff
+    style G fill:#238636,color:#fff
+```
+
+Il [fine-tuning](../src/notebook/tools/shapes/vector/fine-tune.js) modifica solo i pesi e il bias dell’uscita di ogni cifra calibrata. I due strati nascosti e l’uscita di scarto restano fissi. Se una correzione danneggia una classificazione di controllo, il worker la dimezza fino a quattro volte, poi torna alla rete generale. È una verifica di regressione limitata, senza garanzia sulle grafie mai viste.
+
+I campioni rimangono locali e separati per profilo. Restano esclusi dalla sincronizzazione delle impostazioni e dai backup dei quaderni. La correzione occupa circa 2,1 KiB in memoria. Cambiando profilo, rimuovendo un esempio o riavviando il worker, l’app riparte dai pesi distribuiti e dai campioni ancora presenti. Nessuna correzione viene salvata nel quaderno.
+
+## Scrittura nel quaderno
+
+Al rilascio InkNote verifica prima se il tratto appartiene a un inserimento CAD. Nel quaderno il [riconoscitore](../src/notebook/tools/shapes/release-recognition-core.js) considera solo le categorie attive. Il modello numerico funziona anche senza esempi personali. Un riconoscimento certo di una forma o di un simbolo può precedere la lettura numerica.
+
+```mermaid
+flowchart TD
+    A["Tratto libero"] --> B{"Forma o simbolo già riconosciuto?"}
+    B -->|Sì| C["Applica il risultato"]
+    B -->|No| D{"Numeri attivo?"}
+    D -->|No| E["Mantieni la grafia"]
+    D -->|Sì| F["Leggi una cifra nel worker"]
+    F -->|Affidabile| C
+    F -->|Dubbio| E
+    E --> G["Applica le rifiniture richieste"]
     style F fill:#2563a6,color:#fff
 ```
 
-Qui un cerchio potrebbe essere uno zero, una lettera o un disegno. Per evitare sostituzioni indesiderate, la rete può recuperare una cifra solo se il riconoscimento ordinario non ha trovato una corrispondenza. Servono il riconoscimento numerico attivo, un esempio in modalità **Aggiungi** per la cifra proposta, somiglianza di almeno 0,83 e punteggio di almeno 0,995. Restano attivi anche i controlli sulla dimensione e sulla forma del tratto.
+Due tratti precedenti recenti e sovrapposti possono completare una stessa cifra, per esempio la barretta del 7. Il quaderno continua a gestire una cifra per volta. Le sequenze decimali sono disponibili nel CAD. Se manca il worker, la conversione neurale si ferma e il pannello della quota consente comunque la correzione manuale.
 
 Per i simboli puoi scegliere **Testo tipografico** o **Tratto vettoriale**. La rete si occupa delle cifre. Le lettere greche e i simboli matematici usano i riconoscitori geometrici e gli esempi personali. Il sistema lavora su singoli segni e misure, senza trascrivere parole intere.
 
@@ -78,7 +103,7 @@ flowchart TD
 1. **Attesa.** Sul foglio, la prima pausa è di 900 ms. Dopo i tratti successivi bastano di norma 700 ms. Un segno piccolo può estendere la pausa a 1.500 ms per lasciare il tempo di scrivere i decimali.
 2. **Orientamento.** Il [lettore delle quote](../src/notebook/tools/cad/cad-dimensioning.js) prova la lettura orizzontale, lungo il segmento e, quando possibile, lungo la direzione stimata delle cifre. Ruota le coordinate di lavoro lasciando intatto il disegno.
 3. **Raggruppamento.** La posizione stabilisce l’ordine delle cifre. Dentro ogni cifra rimane l’ordine dei tratti. Una barretta aggiunta dopo può così completare il `7`. Posizione, dimensione e incroci aiutano a distinguere una barretta dal separatore decimale.
-4. **Lettura di ogni cifra.** Hanno precedenza gli esempi personali. Se due esempi sono ambigui, il sistema scarta quella lettura. In assenza di una corrispondenza personale, prova la rete sui singoli tratti o su due tratti sovrapposti. Se la risposta manca o è debole, prova le regole geometriche. Per tre tratti serve un esempio personale.
+4. **Lettura di ogni cifra.** Il [lettore numerico condiviso](../src/notebook/tools/shapes/numeric-glyph.js) interroga la rete sui gruppi plausibili. Gli esempi personali ambigui possono bloccare la lettura. Il classificatore numerico geometrico rimane per le prove di confronto e non prende il posto di una risposta incerta nell’app.
 5. **Conferma.** Controlla valore e unità prima di premere **Applica**. Se la misura non entra nel foglio, verifica l’anteprima della [scala della pagina](../README.md#scegliere-la-scala).
 
 | Scrivi | Risultato atteso |
@@ -91,8 +116,8 @@ flowchart TD
 
 Il [descrittore](../src/notebook/tools/shapes/vector/features.js) ripartisce **24 campioni sull’intera cifra**. Per ciascuno registra posizione, spostamento e inizio del tratto. A questi 120 valori aggiunge 75 valori che descrivono le direzioni locali in una griglia 5 × 5. Pressione, inclinazione e tempo restano esclusi.
 
-La [rete](../src/notebook/tools/shapes/vector/digits.js) ha 195 ingressi, due livelli intermedi da 96 e 48 unità e 11 uscite, una per cifra più una per scartare i segni estranei. Il worker prepara i pesi al primo utilizzo. Gli esempi personali in modalità **Aggiungi** possono rafforzare il punteggio combinando la somiglianza delle traiettorie (60%) e quella delle rappresentazioni interne (40%).
+La [rete](../src/notebook/tools/shapes/vector/digits.js) ha 195 ingressi, due livelli intermedi da 96 e 48 unità e 11 uscite, una per cifra più una per scartare i segni estranei. Il worker prepara i pesi al primo utilizzo. Addestramento e lettura partono dagli stessi 32 punti per tratto normalizzati. Il descrittore ricava i 24 campioni dell’intera cifra.
 
-In CAD la soglia per una cifra a un tratto è 0,995. Scende a 0,98 quando la posizione del separatore e l’allineamento delle cifre suggeriscono una misura decimale. Per due tratti sovrapposti sale a 0,999, per evitare di fondere cifre adiacenti. **Le soglie sono criteri di accettazione.** Per conoscere l’accuratezza occorre misurarla su esempi indipendenti.
+La soglia a un tratto è 0,994 e scende a 0,98 per un decimale ben allineato. Per più tratti sale a 0,999. Quando un esempio personale concorda con la cifra proposta basta 0,70. Nel quaderno con greco o matematica attivi prevale la soglia prudente di 0,999. Questi punteggi non misurano la probabilità reale di successo.
 
 [Origine dei dati e licenza](../src/notebook/tools/shapes/vector/NOTICE.md) · [Riprodurre le prove e confrontare i modelli](../scripts/recognition/README.md)

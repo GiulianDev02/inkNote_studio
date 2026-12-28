@@ -2,15 +2,24 @@
 // NON modificare manualmente: viene rigenerato ad ogni `npm run build`.
 
 export const RELEASE_INFO = Object.freeze({
-  "version": "0.8.112",
-  "builtAt": "2026-12-28T13:27:31.583Z",
+  "version": "0.8.113",
+  "builtAt": "2026-12-28T14:42:44.641Z",
   "date": "2026-12-28",
   "currentNotes": [
-    "Il comando «Quota» in modalità CAD resta ora attivo dopo ogni quota inserita o rimossa, così puoi quotare più segmenti di seguito; si disattiva quando scegli un altro strumento o chiudi il comando."
+    "Quaderno e quote CAD leggono le cifre dalla stessa traccia della penna, prima della stabilizzazione.",
+    "In «Calibra scrittura» puoi adattare la rete alla tua grafia con «Aggiungi». Gli esempi restano sul dispositivo."
   ],
-  "notesSourceVersion": "0.8.112",
+  "notesSourceVersion": "0.8.113",
   "hasExactChangelog": true,
   "releases": [
+    {
+      "version": "0.8.113",
+      "date": "2026-12-28",
+      "items": [
+        "Quaderno e quote CAD leggono le cifre dalla stessa traccia della penna, prima della stabilizzazione.",
+        "In «Calibra scrittura» puoi adattare la rete alla tua grafia con «Aggiungi». Gli esempi restano sul dispositivo."
+      ]
+    },
     {
       "version": "0.8.112",
       "date": "2026-12-28",

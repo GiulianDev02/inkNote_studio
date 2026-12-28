@@ -7,6 +7,7 @@ import { createEmptyUserSymbolProfile, upsertUserSymbolSample } from '../../src/
 import { runReleaseRecognitionCore } from '../../src/notebook/tools/shapes/release-recognition-core.js';
 
 const predict = createDigitModel();
+const reference = createDigitModel();
 const data = loadDigits(process.argv[2], 'tes');
 const writers = new Map();
 const counts = [0, 1, 2, 4];
@@ -27,15 +28,21 @@ for (const item of data) {
 console.log({ total: data.length, exact });
 const probes = [...writers.values()].flatMap(w => w.probes);
 for (const [i, samples] of counts.entries()) {
-  let correct = 0, better = 0, worse = 0, regressions = 0;
+  let correct = 0, better = 0, worse = 0, regressions = 0, wrong = 0, adapted = 0;
+  const preparation = [];
   const times = [];
   for (const w of writers.values()) {
     const profile = samples ? w.profiles[i] : null;
+    const startTrain = performance.now();
+    if (predict.prepare(profile)) adapted++;
+    preparation.push(performance.now() - startTrain);
     let delta = 0;
     for (const item of w.probes) {
-      const was = predict(item.paths)?.symbol === item.label;
+      const was = reference(item.paths)?.symbol === item.label;
       const start = performance.now();
-      const ok = predict(item.paths, profile)?.symbol === item.label;
+      const result = predict(item.paths, profile);
+      const ok = result?.symbol === item.label;
+      if (result && !ok) wrong++;
       times.push(performance.now() - start);
       correct += +ok;
       delta += +ok - +was;
@@ -45,7 +52,9 @@ for (const [i, samples] of counts.entries()) {
     if (delta < 0) worse++;
   }
   times.sort((a,b) => a-b);
-  console.log({ samples, total: probes.length, correct, better, worse, regressions,
+  preparation.sort((a,b) => a-b);
+  console.log({ samples, total: probes.length, correct, wrong, better, worse, regressions,
+    adapted, preparationMedianMs: preparation[Math.floor(preparation.length/2)],
     medianMs: times[Math.floor(times.length / 2)], p95Ms: times[Math.floor(times.length * 0.95)] });
 }
 
@@ -81,10 +90,17 @@ for (const w of writers.values()) {
     if (item.expected !== '00,0') cases.push({ ...item, profile: w.profiles.at(-1) });
   }
 }
-function hybrid(item, userProfile) {
+function neural(item, userProfile) {
   return recognizeCadWriting(item.strokes, item.angle, {physScale: item.zoom, userProfile, predictDigit: predict});
 }
-for (const run of [baseline, hybrid]) {
+// Preserve personal matching and all acceptance thresholds while holding
+// the classifier fixed. This isolates the contribution of the learned weights.
+const frozen = paths => reference(paths);
+function frozenWithProfile(item, userProfile) {
+  return recognizeCadWriting(item.strokes, item.angle, {physScale: item.zoom, userProfile, predictDigit: frozen});
+}
+console.log('CAD frozen with profile', measure(cases, null, item => frozenWithProfile(item, item.profile), 1).all);
+for (const run of [baseline, neural]) {
   for (const calibrated of [false, true]) {
     const report = measure(cases, null, item => run(item, calibrated ? item.profile : null), 1);
     console.log(run.name, calibrated, report.all);
@@ -94,21 +110,20 @@ for (const run of [baseline, hybrid]) {
 
 // Exercise the same late stage as the worker for isolated one-stroke digits.
 // No other symbols or surrounding ink are supplied here.
-for (const i of [1, 3]) {
-  const stats = { samples: counts[i], total: 0, original: 0, added: 0, addedWrong: 0 };
+for (const [i, model] of [[0, predict], [1, predict], [3, frozen], [3, predict]]) {
+  const stats = { samples: counts[i], total: 0, correct: 0, wrong: 0, missed: 0 };
   for (const w of writers.values()) {
     for (const item of w.probes) {
       if (item.paths.length !== 1) continue;
       const r = runReleaseRecognitionCore({
         rawPoints: item.paths[0], flags: { allowNumbers: true, allowLines: false },
-        stage: 'heavy', userProfile: w.profiles[i], predictDigit: predict
+        stage: 'heavy', userProfile: w.profiles[i], predictDigit: model
       });
       stats.total++;
-      if (r.source === 'vector') {
-        if (r.symbolText === item.label) stats.added++;
-        else stats.addedWrong++;
-      } else if (r.symbolText === item.label) stats.original++;
+      if (r.symbolText === item.label) stats.correct++;
+      else if (r.symbolText) stats.wrong++;
+      else stats.missed++;
     }
   }
-  console.log('notebook', stats);
+  console.log(model === frozen ? 'notebook frozen with profile' : 'notebook', stats);
 }

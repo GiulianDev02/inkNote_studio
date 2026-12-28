@@ -85,6 +85,7 @@ import {
   computeCombinedSymbolBBox,
   buildSymbolTextBox
 } from './symbol-text-box.js';
+import { clearNumericInk, recordNumericCandidate, takeNumericInk } from './recognition-ink.js';
 import { setUserSymbolProfileInWorker } from './recognition-worker-client.js';
 import { cloneInkParams } from '../ink/pen-style.js';
 
@@ -99,6 +100,7 @@ export function getActiveUserSymbolProfile() {
 }
 
 export function setActiveUserSymbolProfile(profile) {
+  clearNumericInk();
   _activeUserProfile = profile || null;
   setUserSymbolProfileInWorker(_activeUserProfile);
   return _activeUserProfile;
@@ -506,8 +508,9 @@ function _createHeadStrokeFromParent(stroke, points) {
  * (o `null` se tutti i riconoscimenti al rilascio risultano disabilitati).
  */
 export function collectReleaseRecognitionPayload(stroke, pageData) {
-  if (!stroke || !Array.isArray(stroke.points) || stroke.points.length < 3) return null;
+  if (!stroke || !Array.isArray(stroke.points)) return null;
   const flags = _getReleaseRecognitionFlags();
+  if (stroke.points.length < 3 && !flags.allowNumbers) return null;
   const userProfile = getActiveUserSymbolProfile();
   const hasCalibrated = hasActiveCalibratedSymbols(userProfile, {
     allowMath: flags.allowMath,
@@ -533,6 +536,7 @@ export function collectReleaseRecognitionPayload(stroke, pageData) {
 
   const enrichedFlags = {
     ...flags,
+    neuralNumbers: flags.allowNumbers,
     hasCalibrated,
     hasMultiStrokeCalibrated,
     skipSymbolIds
@@ -541,12 +545,20 @@ export function collectReleaseRecognitionPayload(stroke, pageData) {
   const recogOpts = _getRecognitionOpts(stroke);
   const needCandidates = flags.allowArrow || flags.allowMath || flags.allowGreek || flags.allowNumbers || hasMultiStrokeCalibrated;
   const { candidates, targetRefs } = needCandidates && pageData && Array.isArray(pageData.strokes)
-    ? buildReleaseCandidateSnapshots(stroke.points, pageData.strokes, recogOpts)
+    ? buildReleaseCandidateSnapshots(stroke.points, pageData.strokes, {
+        ...recogOpts, numericOnly: flags.allowNumbers && !flags.allowArrow && !flags.allowGreek && !flags.allowMath
+      })
     : { candidates: [], targetRefs: new Map() };
 
+  const numericPoints = flags.allowNumbers ? takeNumericInk(stroke) : null;
+  if (numericPoints?.length) {
+    enrichedFlags.hasNumericPartner = recordNumericCandidate(stroke, numericPoints, candidates, targetRefs);
+  }
   return {
     payload: {
-      rawPoints: _cloneRawPointsForRecognition(stroke.points),
+      numericPoints,
+      rawPoints: flags.allowNumbers && !flags.allowLines && !flags.allowArrow && !flags.allowGreek && !flags.allowMath
+        ? numericPoints : _cloneRawPointsForRecognition(stroke.points),
       recogOpts,
       flags: enrichedFlags,
       candidates
@@ -575,6 +587,14 @@ export function applyReleaseRecognitionResult(stroke, pageData, res, {
   const hasUpdates = Boolean(pageData && Array.isArray(pageData.strokes) && Array.isArray(res.updates) && res.updates.length > 0);
   const hasRemovals = Boolean(pageData && Array.isArray(pageData.strokes) && Array.isArray(res.removeTargets) && res.removeTargets.length > 0);
   const hasExtraHeads = Boolean(Array.isArray(res.extraHeads) && res.extraHeads.length > 0);
+
+  if (res.symbolCategory === 'number' && hasRemovals && res.removeTargets.some(rem => {
+    const target = targetRefs?.get(rem.origIndex);
+    return !target || target.isShape || !pageData.strokes.includes(target) ||
+      target.points?.length !== rem.origLen;
+  })) {
+    return { applied: false };
+  }
 
   // Modalità «Testo tipografico»: sostituisce il simbolo (e gli eventuali tratti
   // multi-tratto collegati) con una casella di testo compatta centrata.

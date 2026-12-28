@@ -1,4 +1,5 @@
 // Worker only. The profile is read locally. Nothing is written to storage.
+import { adjustLogits, fineTune, makeControls } from './fine-tune.js';
 import encoded from './weights.js';
 import { describe, INPUTS } from './features.js';
 
@@ -22,64 +23,43 @@ function relu(values) {
   return values;
 }
 
-function similarity(a, b) {
-  let ab = 0, aa = 0, bb = 0;
-  for (let j = 0; j < a.length; j++) {
-    ab += a[j] * b[j];
-    aa += a[j] * a[j];
-    bb += b[j] * b[j];
-  }
-  return ab / Math.sqrt(aa * bb || 1);
-}
-
-function expand(flat) {
-  const points = [];
-  for (let i = 0; i < flat.length; i += 2) points.push({ x: flat[i], y: flat[i + 1] });
-  return points;
-}
-
 export function createDigitModel() {
   const [first, second, classify] = encoded.map(dense);
   const input = new Float32Array(INPUTS);
   const embed = x => relu(second(relu(first(x))));
-  const cache = new WeakMap();
+  const project = x => {
+    const hidden = embed(x).slice();
+    return { hidden, scores: classify(hidden).slice() };
+  };
+  let controls = null;
+  let active = null;
+  let delta = null;
 
-  function templates(profile) {
-    if (!profile?.symbols) return null;
-    if (cache.has(profile)) return cache.get(profile);
-    const list = [];
-    for (let i = 0; i < 10; i++) {
-      const entry = profile.symbols['digit_' + i];
-      if (!entry || entry.mode === 'replace') continue;
-      for (const sample of entry.samples ?? []) {
-        const x = describe(sample.strokes.map(expand));
-        if (x) list.push({ digit: i, input: x, embedding: embed(x).slice() });
-      }
+  function prepare(profile) {
+    if (profile === active) return Boolean(delta);
+    delta?.fill(0);
+    delta = null;
+    active = profile;
+    if (Object.entries(profile?.symbols || {}).some(([id, entry]) =>
+      id.startsWith('digit_') && entry?.mode === 'add' && entry.samples?.length)) {
+      controls ??= makeControls(project);
+      delta = fineTune(profile, project, controls);
     }
-    cache.set(profile, list);
-    return list;
+    return Boolean(delta);
   }
 
-  return function predict(paths, profile = null) {
-    const personal = templates(profile);
+  function predict(paths, profile = null) {
+    prepare(profile);
     if (!describe(paths, input)) return null;
-    const embedding = embed(input);
-    const scores = classify(embedding);
-    let closest = null;
-    if (personal?.length) {
-      const matches = new Float32Array(10);
-      for (const t of personal) {
-        const s = 0.6 * similarity(input, t.input) + 0.4 * similarity(embedding, t.embedding);
-        matches[t.digit] = Math.max(matches[t.digit], s);
-      }
-      for (let d = 0; d < 10; d++) scores[d] += 18 * Math.max(0, matches[d] - 0.74);
-      closest = matches;
-    }
+    const hidden = embed(input);
+    const scores = adjustLogits(classify(hidden), hidden, delta);
     let best = 0;
     for (let i = 1; i < scores.length; i++) if (scores[i] > scores[best]) best = i;
     if (best === 10 || profile?.symbols?.['digit_' + best]?.mode === 'replace') return null;
     let sum = 0;
     for (const score of scores) sum += Math.exp(score - scores[best]);
-    return { symbol: String(best), confidence: 1 / sum, similarity: closest?.[best] ?? 0 };
-  };
+    return { symbol: String(best), confidence: 1 / sum };
+  }
+  predict.prepare = prepare;
+  return predict;
 }

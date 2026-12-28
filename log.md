@@ -1,5 +1,10 @@
 # InkNote Studio — Changelog
 
+## v0.8.113 — 2026-12-28
+
+- Quaderno e quote CAD leggono le cifre dalla stessa traccia della penna, prima della stabilizzazione.
+- In «Calibra scrittura» puoi adattare la rete alla tua grafia con «Aggiungi». Gli esempi restano sul dispositivo.
+
 ## v0.8.112 — 2026-12-28
 
 - Il comando «Quota» in modalità CAD resta ora attivo dopo ogni quota inserita o rimossa, così puoi quotare più segmenti di seguito; si disattiva quando scegli un altro strumento o chiudi il comando.

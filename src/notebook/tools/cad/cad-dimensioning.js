@@ -18,6 +18,7 @@
  *      sempre diritta e centrata (`computeDimensionLineGeometry`).
  */
 
+import { readNumericGlyph } from '../shapes/numeric-glyph.js';
 import { buildStraightLinePoints } from '../shapes/line-snap.js';
 import {
   recognizeNumberMultiStroke,
@@ -304,17 +305,20 @@ function isSeparator(box, height, bottom) {
 
 // Coordinates in this section are already in recognition space. Keep time
 // order inside one glyph (including late crossbars), spatial order between glyphs.
-function vectorDigit(paths, options, profile) {
-  const match = options.predictDigit?.(paths, profile);
-  // The number is already anchored to a segment. A separator between
-  // full-height strokes is further evidence for a handwritten amount.
-  const minimum = paths.length > 1 ? 0.999 : options.decimal ? 0.98 : 0.995;
-  if (!match || !(match.confidence >= minimum) || options.skipSymbolIds.has('digit_' + match.symbol)) return null;
-  return match.symbol;
-}
-
 function readGlyph(group, options, userProfile) {
   const ordered = group.slice().sort((a, b) => a.index - b.index);
+  if (options.predictDigit) {
+    if (ordered.length === 2) {
+      // Neighbouring full-height digits must not become one neural guess.
+      const [a, b] = ordered.map(it => it.box);
+      if (Math.max(a.minX, b.minX) > Math.min(a.maxX, b.maxX) ||
+          Math.max(a.minY, b.minY) > Math.min(a.maxY, b.maxY) + Math.max(a.h, b.h) * 0.28) return null;
+    }
+    return readNumericGlyph(ordered.map(it => it.points), {
+      predictDigit: options.predictDigit, userProfile, decimal: options.decimal
+    });
+  }
+  // Reference path for offline comparisons without an injected classifier.
   const last = ordered.pop();
   const personal = userProfile && matchUserSymbolProfile(last.points, ordered, userProfile, {
     allowGreek: false, allowMath: false, allowNumbers: true, requiredStrokeCount: group.length,
@@ -323,13 +327,7 @@ function readGlyph(group, options, userProfile) {
   if (personal?.ambiguous) return null;
   if (personal) return personal.symbol;
   if (group.length === 2) {
-    const fallback = () => recognizeNumberMultiStroke(last.points, ordered, options)?.icon;
-    if (!options.predictDigit) return fallback();
-    // Do not collapse two adjacent digits into one neural guess.
-    const a = ordered[0].box, b = last.box;
-    if (Math.max(a.minX, b.minX) > Math.min(a.maxX, b.maxX) ||
-        Math.max(a.minY, b.minY) > Math.min(a.maxY, b.maxY)) return fallback();
-    return vectorDigit([ordered[0].points, last.points], options, userProfile) ?? fallback();
+    return recognizeNumberMultiStroke(last.points, ordered, options)?.icon;
   }
   if (group.length !== 1) return null;
   let points = last.points;
@@ -342,8 +340,7 @@ function readGlyph(group, options, userProfile) {
       return [0, 0.25, 0.5, 0.75].map(t => ({ x: p.x + (q.x - p.x) * t, y: p.y + (q.y - p.y) * t }));
     });
   }
-  return vectorDigit([points], options, userProfile) ??
-    recognizeNumberSingleStroke(points, options)?.symbol;
+  return recognizeNumberSingleStroke(points, options)?.symbol;
 }
 
 function digitOptions(profile) {

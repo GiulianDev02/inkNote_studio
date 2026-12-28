@@ -47,6 +47,7 @@ function _getWorker() {
       else entry.reject(new Error(error || 'recognition worker error'));
     };
     instance.onerror = (e) => {
+      if (_worker !== instance) return;
       console.warn('[recognition-worker] Worker error, fallback temporaneo main thread:', e.message || e);
       try { instance.terminate(); } catch {}
       if (_worker === instance) {
@@ -64,12 +65,11 @@ function _getWorker() {
       }
     };
     if (_pendingProfile) {
-      try {
-        instance.postMessage({ id: _nextId++, type: 'setUserSymbolProfile', payload: _pendingProfile });
-      } catch {}
+      instance.postMessage({ id: _nextId++, type: 'setUserSymbolProfile', payload: _pendingProfile });
     }
     return instance;
   } catch (err) {
+    terminateRecognitionWorker();
     console.warn('[recognition-worker] Worker non disponibile, fallback main thread:', err);
     _workerFailed = true;
     return null;
@@ -92,7 +92,7 @@ export function recognizeCadNumberInWorker(payload) {
   if (!worker) return null;
   return new Promise((resolve, reject) => {
     const id = _nextId++;
-    _pending.set(id, { resolve, reject });
+    _pending.set(id, { resolve, reject, recognition: 'cad' });
     try {
       worker.postMessage({ id, type: 'cadNumber', payload });
     } catch (error) {
@@ -127,7 +127,7 @@ export function recognizeAndSmoothInWorker(payload, smoothPayload = null) {
   if (!worker) return Promise.resolve(null);
   return new Promise((resolve, reject) => {
     const id = _nextId++;
-    _pending.set(id, { resolve, reject });
+    _pending.set(id, { resolve, reject, recognition: 'ink' });
     try {
       const transfer = _collectTransferables(payload, smoothPayload);
       if (transfer) {
@@ -143,11 +143,23 @@ export function recognizeAndSmoothInWorker(payload, smoothPayload = null) {
 }
 
 export function setUserSymbolProfileInWorker(profile) {
+  if (_pendingProfile === profile) return;
   _pendingProfile = profile || null;
-  if (!_worker) return;
+  // Do not apply a queued conversion using another account's output.
+  for (const [id, request] of _pending) {
+    if (!request.recognition) continue;
+    _pending.delete(id);
+    request.resolve(request.recognition === 'cad' ? null : { recogResult: { matched: false } });
+  }
+  if (!_worker) {
+    if (Object.keys(profile?.symbols ?? {}).some(id => id.startsWith('digit_'))) _getWorker();
+    return;
+  }
   try {
     _worker.postMessage({ id: _nextId++, type: 'setUserSymbolProfile', payload: _pendingProfile });
-  } catch {}
+  } catch {
+    terminateRecognitionWorker();
+  }
 }
 
 export function terminateRecognitionWorker() {

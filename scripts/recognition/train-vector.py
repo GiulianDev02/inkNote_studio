@@ -20,9 +20,9 @@ for a, b in zip(sizes, sizes[1:]):
     params.extend([(rng.normal(size=(a, b)) * np.sqrt(2 / a)).astype('f'), np.zeros(b, 'f')])
 m, v = [[np.zeros_like(p) for p in params] for _ in range(2)]
 step = 0
-for epoch in range(20):
+for epoch in range(30):
     order = rng.permutation(len(y))
-    lr = 0.002 * (0.25 if epoch >= 15 else 1)
+    lr = 0.002 * (0.25 if epoch >= 22 else 1)
     w, b, u, c, z, d = params
     for i in range(0, len(y), 192):
         idx = order[i:i+192]

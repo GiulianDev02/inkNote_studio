@@ -73,7 +73,7 @@ function _runSmoothPayload(payload) {
   });
 }
 
-// Decode once, only when a completed gesture needs the second pass.
+// Load once, on numeric calibration or the first digit.
 let digitModel;
 function predictDigit(paths, profile) {
   digitModel ??= createDigitModel();
@@ -96,6 +96,11 @@ self.onmessage = (e) => {
   try {
     if (type === 'setUserSymbolProfile') {
       _cachedUserSymbolProfile = payload || null;
+      if (Object.keys(payload?.symbols ?? {}).some(key => key.startsWith('digit_'))) {
+        digitModel ??= createDigitModel();
+      }
+      // FIFO with recognition requests. Never train on a pointer event.
+      digitModel?.prepare(_cachedUserSymbolProfile);
       self.postMessage({ id, ok: true, result: true });
       return;
     }
