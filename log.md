@@ -2,6 +2,7 @@
 
 ## v0.8.105 — 2026-12-28
 
+- Aggiunte prove per verificare la lettura delle quote scritte a mano, anche inclinate e con cifre barrate. La scrittura nell’app resta invariata.
 - Ogni pagina CAD può avere la sua scala. La barra graduata sul foglio mostra le distanze anche nel PDF.
 - Se una linea supera il foglio, puoi vedere in anteprima il disegno adattato, correggere la misura o annullare. Le altre misure restano invariate.
 

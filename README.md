@@ -112,6 +112,8 @@ flowchart TD
 
 ### Calibrazione personale dei simboli e riconoscimento
 
+Per confrontare il riconoscimento delle quote con e senza calibrazione, consulta le [prove riproducibili della fase 1A](scripts/recognition/README.md). Usano solo esempi sintetici.
+
 Apri **Forme → Calibra scrittura…** (sotto **Lettere greche**) per adattare il riconoscimento alla tua grafia.
 
 - **39 simboli personalizzabili**: 17 lettere greche (`α β γ δ ε ζ θ λ μ π σ φ ψ ω Δ Σ Ω`), 10 cifre e 12 simboli matematici (`( ) [ ] { } ∑ ∫ = ≠ ≈ ⇒`). La freccia di conseguenza (`⇒`) fa parte dei simboli matematici multi-tratto.
