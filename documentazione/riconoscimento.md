@@ -27,7 +27,7 @@ In **Forme → Calibra scrittura** puoi personalizzare 39 segni.
 | 17 lettere greche | α β γ δ ε ζ θ λ μ π σ φ ψ ω Δ Σ Ω |
 | 12 simboli matematici | ( ) [ ] { } ∑ ∫ = ≠ ≈ ⇒ |
 
-Il [profilo di grafia](../src/notebook/tools/shapes/user-symbol-profile.js) conserva fino a quattro esempi per simbolo. Ogni esempio contiene da uno a tre tratti, centrati e ridimensionati mantenendo le proporzioni. Ogni tratto viene ricampionato in 32 punti.
+Il [profilo di grafia](../src/notebook/tools/shapes/user-symbol-profile.js) conserva fino a 10 esempi per cifra e 4 per ciascuna lettera greca o simbolo matematico. Al limite, il successivo sostituisce il più vecchio. Per le cifre la calibrazione segnala esempi quasi identici e suggerisce di variare la grafia. Ogni esempio contiene da uno a tre tratti, centrati e ridimensionati mantenendo le proporzioni. Ogni tratto viene ricampionato in 32 punti.
 
 Se scrivi il `7` sia con la barretta sia senza, salva un esempio per ciascuna variante. Usa **Aggiungi** per affiancarli ai modelli integrati. Con **Sostituisci** il riconoscimento di quel simbolo si basa solo sui tuoi esempi. Puoi rimuoverli in **Gestisci salvati**.
 
@@ -52,6 +52,8 @@ flowchart TD
     style D fill:#2563a6,color:#fff
     style G fill:#238636,color:#fff
 ```
+
+Il gradiente viene mediato per cifra. Salvare più esempi della stessa cifra non moltiplica il peso del suo aggiornamento. Ripetere una sola variante può comunque favorirla rispetto alle altre.
 
 Il [fine-tuning](../src/notebook/tools/shapes/vector/fine-tune.js) modifica solo i pesi e il bias dell’uscita di ogni cifra calibrata. I due strati nascosti e l’uscita di scarto restano fissi. Se una correzione danneggia una classificazione di controllo, il worker la dimezza fino a quattro volte, poi torna alla rete generale. È una verifica di regressione limitata, senza garanzia sulle grafie mai viste.
 
@@ -83,7 +85,9 @@ Con **Simboli matematici** e **Testo tipografico** l’uguale compare subito. Pe
 
 Una punta isolata con due lati rettilinei non basta per convertire un tratto in una parentesi. Nei casi ambigui il worker confronta i modelli geometrici con gli esempi personali. Se due simboli calibrati ottengono punteggi quasi uguali, il tratto può restare manoscritto. La calibrazione delle greche e dei simboli rimane per somiglianza.
 
-Due tratti precedenti recenti e sovrapposti possono completare una stessa cifra, per esempio la barretta del 7. Il quaderno continua a gestire una cifra per volta. Le sequenze decimali sono disponibili nel CAD. Se manca il worker, la conversione neurale si ferma e il pannello della quota consente comunque la correzione manuale.
+Due tratti precedenti recenti e sovrapposti possono completare una stessa cifra, per esempio la barretta del 7. Il worker riconosce una cifra per volta. Con **Testo tipografico** il [raggruppamento](../src/notebook/tools/shapes/recent-number.js) verifica l’ordine dei rilasci, la vicinanza, la riga, l’altezza, lo strumento e il colore. Fino a 1,8 s tra segni compatibili riutilizza la casella e l’altezza della prima cifra. Uno spazio ampio, una modifica alla casella o il cambio pagina interrompono la sequenza.
+
+Il separatore rimane in inchiostro fino alla cifra seguente. Se la posizione è coerente, la casella conserva il segno originale e gli zeri iniziali, come in `002.50`. Un segno incerto, spostato o ripetuto resta sul foglio. In modalità vettoriale i tratti restano indipendenti. Se manca il worker, la conversione neurale si ferma e il pannello della quota consente comunque la correzione manuale.
 
 Per i simboli puoi scegliere **Testo tipografico** o **Tratto vettoriale**. La rete si occupa delle cifre. Le lettere greche e i simboli matematici usano i riconoscitori geometrici e gli esempi personali. Il sistema lavora su singoli segni e misure, senza trascrivere parole intere.
 
@@ -111,7 +115,7 @@ flowchart TD
 
 1. **Attesa.** Sul foglio, la prima pausa è di 900 ms. Dopo i tratti successivi bastano di norma 700 ms. Un segno piccolo può estendere la pausa a 1.500 ms per lasciare il tempo di scrivere i decimali.
 2. **Orientamento.** Il [lettore delle quote](../src/notebook/tools/cad/cad-dimensioning.js) prova la lettura orizzontale, lungo il segmento e, quando possibile, lungo la direzione stimata delle cifre. Ruota le coordinate di lavoro lasciando intatto il disegno.
-3. **Raggruppamento.** La posizione stabilisce l’ordine delle cifre. Dentro ogni cifra rimane l’ordine dei tratti. Una barretta aggiunta dopo può così completare il `7`. Posizione, dimensione e incroci aiutano a distinguere una barretta dal separatore decimale.
+3. **Raggruppamento.** Il [controllo del separatore](../src/notebook/tools/shapes/decimal-mark.js) confronta il segno con l’altezza tipica delle cifre e la linea di base locale. Una virgola lunga deve partire vicino alla base e scendere sotto la riga. Una barretta interna resta disponibile per il 7. Una riga allineata con un possibile separatore isolato impedisce di proporre solo un intero da un altro orientamento. La posizione stabilisce l’ordine delle cifre. Dentro ogni cifra rimane l’ordine dei tratti. Una barretta aggiunta dopo può così completare il `7`. Posizione, dimensione e incroci aiutano a distinguere una barretta dal separatore decimale.
 4. **Lettura di ogni cifra.** Il [lettore numerico condiviso](../src/notebook/tools/shapes/numeric-glyph.js) interroga la rete sui gruppi plausibili. Gli esempi personali ambigui possono bloccare la lettura. Il classificatore numerico geometrico rimane per le prove di confronto e non prende il posto di una risposta incerta nell’app.
 5. **Conferma.** Controlla valore e unità prima di premere **Applica**. Se la misura non entra nel foglio, verifica l’anteprima della [scala della pagina](../README.md#scegliere-la-scala).
 

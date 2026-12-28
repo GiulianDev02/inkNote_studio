@@ -2,6 +2,7 @@
 // bias) per calibrated digit. Neither the frozen MLP nor rejection is rewritten.
 import { buildCanonicalDigitGeometry } from '../number-recognition.js';
 import { buildCanonicalSymbolGeometry } from '../math-greek-recognition.js';
+import { MAX_DIGIT_SAMPLES } from '../user-symbol-profile.js';
 import { describe, describeSample } from './features.js';
 
 const WIDTH = 49;
@@ -66,7 +67,7 @@ export function fineTune(profile, project, controls) {
   for (let label = 0; label < 10; label++) {
     const entry = profile?.symbols?.['digit_' + label];
     if (entry?.mode !== 'add') continue;
-    for (const sample of entry.samples.slice(0, 4)) {
+    for (const sample of entry.samples.slice(0, MAX_DIGIT_SAMPLES)) {
       const features = describeSample(sample.strokes);
       if (features) rows.push({ ...project(features), label });
     }

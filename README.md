@@ -82,16 +82,19 @@ flowchart TD
     B -->|Sì| C["Cerca un numero con eventuali decimali"]
     C --> D["Propone una lunghezza da confermare"]
     B -->|No| E["Controlla le categorie attive"]
-    E -->|Simbolo riconosciuto| F["Testo tipografico o tratto vettoriale"]
+    E -->|Cifre vicine in testo| H["Un solo numero modificabile"]
+    E -->|Altri simboli riconosciuti| F["Testo tipografico o tratto vettoriale"]
     E -->|Nessuna corrispondenza| G["Lascia la grafia originale"]
     style D fill:#2563a6,color:#fff
 ```
 
 Con **Simboli matematici** attivo puoi completare un `=` appena scritto. Aggiungi una punta `>` sulla destra per ottenere `⇒` oppure una diagonale attraverso le due barre per ottenere `≠`. In **Testo tipografico** basta farlo entro un secondo e mezzo. **Annulla** ripristina l’uguale.
 
-Puoi salvare fino a **quattro esempi per simbolo**, ciascuno di uno, due o tre tratti. Con **Aggiungi** la rete si adatta alle tue cifre sul dispositivo, anche per le quote CAD. Se scrivi il 7 con e senza barretta, salva entrambe le versioni. Per lettere greche e simboli matematici gli esempi affiancano le forme integrate.
+Con **Numeri** e **Testo tipografico** attivi, scrivi le cifre vicine sulla stessa riga. `02,5` diventa un’unica casella modificabile. Il punto o la virgola restano scritti a mano finché non aggiungi la cifra successiva. Per iniziare un altro numero, lascia più spazio o fai una pausa.
 
-**Sostituisci** usa solo i tuoi esempi per quel simbolo. In **Gestisci salvati** puoi rivederli o rimuoverli. Il quaderno riconosce le cifre singolarmente. Per inserire un’intera misura decimale usa il CAD.
+Puoi salvare **10 esempi per cifra** e **4 per lettera greca o simbolo matematico**. Inizia con 4–6 esempi diversi per cifra. Con **Aggiungi** la rete si adatta alle tue cifre sul dispositivo, anche per le quote CAD. Se scrivi il 7 con e senza barretta, salva entrambe le versioni. Per lettere greche e simboli matematici gli esempi affiancano le forme integrate.
+
+**Sostituisci** usa solo i tuoi esempi per quel simbolo. In **Gestisci salvati** puoi rivederli o rimuoverli.
 
 [Come vengono riconosciuti i 39 simboli e le quote decimali](documentazione/riconoscimento.md)
 

@@ -2,18 +2,26 @@
 // NON modificare manualmente: viene rigenerato ad ogni `npm run build`.
 
 export const RELEASE_INFO = Object.freeze({
-  "version": "0.8.114",
-  "builtAt": "2026-12-28T19:00:06.065Z",
+  "version": "0.8.115",
+  "builtAt": "2026-12-28T20:18:46.104Z",
   "date": "2026-12-28",
   "currentNotes": [
-    "Il pulsante CAD resta illuminato anche a menu chiuso e nella barra compatta.",
-    "Puoi completare un uguale appena scritto con una punta o una diagonale per ottenere ⇒ o ≠ anche in testo tipografico.",
-    "Il riconoscimento tiene conto della modalità e della tua calibrazione per distinguere meglio cifre, lettere e simboli.",
-    "La ricerca dei tratti vicini è più leggera sui fogli densi."
+    "Le quote CAD riconoscono meglio le virgole con la coda lunga e le distinguono dalla barretta del 7.",
+    "Nel quaderno, in Testo tipografico, le cifre vicine formano un solo numero modificabile, con punto o virgola.",
+    "Puoi salvare fino a 10 esempi per cifra. Un avviso ti segnala gli esempi molto simili."
   ],
-  "notesSourceVersion": "0.8.114",
+  "notesSourceVersion": "0.8.115",
   "hasExactChangelog": true,
   "releases": [
+    {
+      "version": "0.8.115",
+      "date": "2026-12-28",
+      "items": [
+        "Le quote CAD riconoscono meglio le virgole con la coda lunga e le distinguono dalla barretta del 7.",
+        "Nel quaderno, in Testo tipografico, le cifre vicine formano un solo numero modificabile, con punto o virgola.",
+        "Puoi salvare fino a 10 esempi per cifra. Un avviso ti segnala gli esempi molto simili."
+      ]
+    },
     {
       "version": "0.8.114",
       "date": "2026-12-28",

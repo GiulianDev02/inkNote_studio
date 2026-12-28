@@ -89,17 +89,22 @@ import { clearNumericInk, recordNumericCandidate, takeNumericInk } from './recog
 import { setUserSymbolProfileInWorker } from './recognition-worker-client.js';
 import { cloneInkParams } from '../ink/pen-style.js';
 
+import { createNumberMemory } from './recent-number.js';
 import { createEqualsMemory } from './recent-equals.js';
 import { on } from '../../../shared/core/events.js';
 
 const equalsMemory = createEqualsMemory();
-on('history:restore', equalsMemory.clear);
-on('settings:profile-switch', equalsMemory.clear);
-// The dispatcher also emits this on pointerdown on the current page.
-on('editor:page-count-changed', () => equalsMemory.retainPage(state.pages[state.activePageIndex]));
+const numberMemory = createNumberMemory();
+for (const memory of [equalsMemory, numberMemory]) {
+  on('history:restore', memory.clear);
+  on('settings:profile-switch', memory.clear);
+  // The dispatcher also emits this on pointerdown on the current page.
+  on('editor:page-count-changed', () => memory.retainPage(state.pages[state.activePageIndex]));
+}
 on('toolbar-settings:changed', ({ changed }) => {
-  if (changed?.some(k => ['cadEnabled', 'activeTool', 'snapMathSymbols', 'reset', 'init'].includes(k))) {
+  if (changed?.some(k => ['cadEnabled', 'activeTool', 'snapMathSymbols', 'snapNumbers', 'snapShapes', 'reset', 'init'].includes(k))) {
     equalsMemory.clear();
+    numberMemory.clear();
   }
 });
 
@@ -115,6 +120,7 @@ export function getActiveUserSymbolProfile() {
 
 export function setActiveUserSymbolProfile(profile) {
   clearNumericInk();
+  numberMemory.clear();
   equalsMemory.clear();
   _activeUserProfile = profile || null;
   setUserSymbolProfileInWorker(_activeUserProfile);
@@ -564,7 +570,10 @@ export function collectReleaseRecognitionPayload(stroke, pageData) {
   const recogOpts = _getRecognitionOpts(stroke);
   if (flags.allowMath && getUserSymbolRenderPrefs(userProfile).outputMode === 'text') {
     const completion = equalsMemory.take(pageData, stroke, recogOpts, userProfile);
-    if (completion) return { payload: { flags }, completion };
+    if (completion) {
+      numberMemory.clear();
+      return { payload: { flags }, completion };
+    }
   } else {
     equalsMemory.clear();
   }
@@ -576,6 +585,11 @@ export function collectReleaseRecognitionPayload(stroke, pageData) {
     : { candidates: [], targetRefs: new Map() };
 
   const numericPoints = flags.allowNumbers ? takeNumericInk(stroke) : null;
+  if (numericPoints?.length && getUserSymbolRenderPrefs(userProfile).outputMode === 'text') {
+    numberMemory.record(pageData, stroke, numericPoints);
+    // Keep a trailing mark as ordinary ink until a following digit confirms it.
+    if (numberMemory.pending(pageData, stroke)) return null;
+  } else numberMemory.clear();
   if (numericPoints?.length) {
     enrichedFlags.hasNumericPartner = recordNumericCandidate(stroke, numericPoints, candidates, targetRefs);
   }
@@ -612,6 +626,9 @@ export function applyReleaseRecognitionResult(stroke, pageData, res, {
   const hasUpdates = Boolean(pageData && Array.isArray(pageData.strokes) && Array.isArray(res.updates) && res.updates.length > 0);
   const hasRemovals = Boolean(pageData && Array.isArray(pageData.strokes) && Array.isArray(res.removeTargets) && res.removeTargets.length > 0);
   const hasExtraHeads = Boolean(Array.isArray(res.extraHeads) && res.extraHeads.length > 0);
+
+  // A preceding digit can finish recognition while this stroke is queued.
+  if (!hasUpdates && !hasRemovals && numberMemory.pending(pageData, stroke)) return { applied: false };
 
   if (res.symbolCategory === 'number' && hasRemovals && res.removeTargets.some(rem => {
     const target = targetRefs?.get(rem.origIndex);
@@ -656,12 +673,16 @@ export function applyReleaseRecognitionResult(stroke, pageData, res, {
       }
     }
 
-    const previous = res.previousEquals;
+    const number = symbolInfo.category === 'number'
+      ? numberMemory.plan(pageData, stroke, partnerStrokes, symbolInfo.symbol, res.symbolBBox)
+      : null;
+    if (number?.separator) partnerStrokes.push(number.separator);
+    const previous = res.previousEquals || number?.previous;
     if (previous && pageData.textBoxes?.at(-1) !== previous) return { applied: false };
     const combinedBBox = computeCombinedSymbolBBox(stroke, res.bars || partnerStrokes, res.symbolBBox || null);
     const textBox = buildSymbolTextBox({
-      symbol: symbolInfo.symbol,
-      bbox: combinedBBox,
+      symbol: number?.text || symbolInfo.symbol,
+      bbox: number?.area || combinedBBox,
       color: stroke.color || '#000000',
       id: previous?.id,
       fontFamily: renderPrefs.fontFamily
@@ -669,7 +690,7 @@ export function applyReleaseRecognitionResult(stroke, pageData, res, {
     if (textBox) {
       if (previous) {
         // Preserve the single '=' as an undo boundary even for a rapid '=>'.
-        flushHistory();
+        if (res.previousEquals) flushHistory();
         const old = getTextBoxAABB(previous);
         if (old) dirtyRect = mergeDirtyBBox(dirtyRect, old.minX - 12, old.maxX + 12, old.minY - 12, old.maxY + 12);
       }
@@ -696,6 +717,7 @@ export function applyReleaseRecognitionResult(stroke, pageData, res, {
       if (!Array.isArray(pageData.textBoxes)) pageData.textBoxes = [];
       if (previous) pageData.textBoxes[pageData.textBoxes.length - 1] = textBox;
       else pageData.textBoxes.push(textBox);
+      if (number) numberMemory.remember(number, textBox);
       if (symbolInfo.symbol === '=') equalsMemory.remember(pageData, textBox, stroke, res);
 
       const tbBox = getTextBoxAABB(textBox);
@@ -706,7 +728,7 @@ export function applyReleaseRecognitionResult(stroke, pageData, res, {
       if (pageData.strokes?.length !== originalCount) invalidateSpatialIndex(pageData);
       triggerSnapAnimation(pageData);
       if (Array.isArray(res.toast) && res.toast.length >= 1) {
-        showToast(res.toast[0], res.toast[1] || 'sparkles');
+        if (!number?.previous) showToast(res.toast[0], res.toast[1] || 'sparkles');
       }
       return {
         applied: true,

@@ -13,6 +13,7 @@ import { profileKey } from '../../../shared/core/profile-scope.js';
 export const USER_SYMBOL_PROFILE_VERSION = 1;
 export const USER_SYMBOL_PROFILE_STORAGE_KEY = 'inknote_user_symbol_profile_v1';
 export const MAX_SAMPLES_PER_SYMBOL = 4;
+export const MAX_DIGIT_SAMPLES = 10;
 export const MAX_STROKES_PER_SAMPLE = 3;
 export const SAMPLE_POINTS_PER_STROKE = 32;
 
@@ -97,6 +98,18 @@ const _SYMBOL_BY_ID = new Map(USER_CALIBRATABLE_SYMBOLS.map((item) => [item.id, 
 
 export function getCalibratableSymbolMeta(symbolId) {
   return _SYMBOL_BY_ID.get(symbolId) || null;
+}
+
+export function maxSamplesForSymbol(id) {
+  return getCalibratableSymbolMeta(id)?.category === 'number' ? MAX_DIGIT_SAMPLES : MAX_SAMPLES_PER_SYMBOL;
+}
+
+// Advisory only. Similar variants can still represent the user's natural style.
+export function isSimilarDigitSample(profile, id, paths) {
+  const samples = profile?.symbols?.[id]?.samples;
+  if (!samples?.length || getCalibratableSymbolMeta(id)?.category !== 'number') return false;
+  const probe = normalizeUserSymbolSample(paths);
+  return !!probe && samples.some(s => _compareFlatStrokeSets(probe.strokes, s.strokes) < 0.035);
 }
 
 export function createEmptyUserSymbolProfile() {
@@ -285,7 +298,7 @@ export function sanitizeUserSymbolProfile(raw) {
     const mode = entry.mode === 'replace' ? 'replace' : 'add';
     const rawSamples = Array.isArray(entry.samples) ? entry.samples : [];
     const samples = [];
-    for (let i = 0; i < rawSamples.length && samples.length < MAX_SAMPLES_PER_SYMBOL; i++) {
+    for (let i = 0; i < rawSamples.length && samples.length < maxSamplesForSymbol(id); i++) {
       const clean = _sanitizeSample(rawSamples[i]);
       if (clean) samples.push(clean);
     }
@@ -321,7 +334,7 @@ export function upsertUserSymbolSample(profile, symbolId, strokeList, preferredM
     ? preferredMode
     : (prev?.mode === 'replace' ? 'replace' : 'add');
   const samples = prev ? [...prev.samples] : [];
-  if (samples.length >= MAX_SAMPLES_PER_SYMBOL) {
+  if (samples.length >= maxSamplesForSymbol(symbolId)) {
     samples.shift();
   }
   samples.push(sample);

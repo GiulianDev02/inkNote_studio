@@ -18,6 +18,7 @@
  *      sempre diritta e centrata (`computeDimensionLineGeometry`).
  */
 
+import { decimalMark } from '../shapes/decimal-mark.js';
 import { readNumericGlyph } from '../shapes/numeric-glyph.js';
 import { buildStraightLinePoints } from '../shapes/line-snap.js';
 import {
@@ -227,7 +228,11 @@ export function continuesCadInput(previous, next, angle, scale, height) {
   const along = dx * Math.cos(angle) + dy * Math.sin(angle);
   const normal = dy * Math.cos(angle) - dx * Math.sin(angle);
   const h = Math.max(18, height, next.diag * scale * 0.75);
-  return Math.abs(normal) <= h * 0.78 && along >= -h * 0.72 && along <= h * 1.45;
+  // A descending comma can put its centre farther below the row. Only
+  // widen the gate for a short forward step to or from a smaller mark.
+  const tail = along > 0 && along < h * 0.8 &&
+    (normal > 0 ? next : previous).diag * scale <= h * 0.85;
+  return Math.abs(normal) <= h * (tail ? 0.94 : 0.78) && along >= -h * 0.72 && along <= h * 1.45;
 }
 
 export function continuesCadWriting(previous, next, angle, scale, height) {
@@ -298,9 +303,39 @@ export function rotatePointsAround(pts, cx, cy, angleRad) {
   return out;
 }
 
-function isSeparator(box, height, bottom) {
-  return box.h <= height * 0.48 && box.w <= height * 0.44 &&
-    box.diag <= height * 0.56 && Math.abs(box.cy - bottom) <= height * 0.46;
+function median(values) {
+  values.sort((a, b) => a - b);
+  const mid = Math.floor(values.length / 2);
+  return (values[mid] + values[(values.length - 1) >> 1]) / 2;
+}
+
+function findMarks(items, main) {
+  const marks = [];
+  const heights = main.map(it => it.box.h);
+  const height = Math.max(median(heights), Math.max(...heights) * 0.85);
+  const stems = main.filter(it => it.box.h >= height * 0.78);
+  const rowBottom = median(stems.map(it => it.box.maxY));
+  for (const item of items) {
+    const b = item.box;
+    if (b.h > height * 0.94 || b.w > height * 0.44) continue;
+    const peers = stems.filter(it => it !== item);
+    if (!peers.length) continue;
+    const left = peers.filter(it => it.box.cx < b.cx).at(-1)?.box;
+    const right = peers.find(it => it.box.cx > b.cx)?.box;
+    const bottom = left && right
+      ? left.maxY + (right.maxY - left.maxY) * (b.cx - left.cx) / (right.cx - left.cx)
+      : (left || right)?.maxY;
+    const mark = decimalMark(b, item.points, height, bottom) ||
+      decimalMark(b, item.points, height, rowBottom);
+    if (!mark || isCrossbar(item, main)) continue;
+    // Keep an interior stem available to the multi-stroke digit decoder.
+    if (main.some(it => it !== item && b.cx > it.box.minX && b.cx < it.box.maxX &&
+        ((b.h > height * 0.48 && b.minY < it.box.maxY) ||
+         (b.w >= height * 0.2 && b.cy < it.box.maxY - height * 0.18 &&
+          b.cy > it.box.minY && b.minX >= it.box.minX && b.maxX <= it.box.maxX)))) continue;
+    marks.push({ item, mark });
+  }
+  return marks;
 }
 
 // Coordinates in this section are already in recognition space. Keep time
@@ -353,9 +388,9 @@ function digitOptions(profile) {
 }
 
 // A short crossbar can lie inside the separator band. Require an actual
-// crossing of the middle of a stem and confirmation by the shared matcher.
-// Looking at all stems also handles bars added after the following digit.
-function isSevenBar(bar, main, options, profile) {
+// crossing of the middle of a stem. Leave it to readDigits for confirmation
+// with its neighbour, so we never score a pair twice in one orientation.
+function isCrossbar(bar, main) {
   const b = bar.box;
   if (b.w < 6 || b.h > b.w * 0.45) return false;
   return main.some(stem => {
@@ -366,7 +401,7 @@ function isSevenBar(bar, main, options, profile) {
       const p = stem.points[i - 1], q = stem.points[i];
       if (p.y === q.y || (p.y - b.cy) * (q.y - b.cy) > 0) continue;
       const x = p.x + (q.x - p.x) * (b.cy - p.y) / (q.y - p.y);
-      if (x > b.minX && x < b.maxX) return readGlyph([stem, bar], options, profile) === '7';
+      if (x > b.minX && x < b.maxX) return true;
     }
     return false;
   });
@@ -416,23 +451,33 @@ export function recognizeCadNumberSequence(strokes, lineAngleRad = 0, opts = {})
   }
   const height = Math.max(...items.map(it => it.box.h));
   if (height < 12) return null;
-  const main = items.filter(it => it.box.h >= height * 0.5);
-  const bottom = main.reduce((sum, it) => sum + it.box.maxY, 0) / main.length;
+  const main = items.filter(it => it.box.h >= height * 0.5).sort((a, b) => a.box.cx - b.box.cx);
   const options = digitOptions(opts.userProfile);
   options.predictDigit = opts.predictDigit;
-  const dotCandidates = items.filter(it => isSeparator(it.box, height, bottom) &&
-    !isSevenBar(it, main, options, opts.userProfile));
-  if (dotCandidates.length > 1) return null;
-  const separator = dotCandidates[0]?.box;
-  if (separator && main.length >= 2) {
+  const marks = findMarks(items, main);
+  // A low mark between aligned stems must not turn into a bare integer
+  // merely because an alternative rotation failed to separate it.
+  if (marks.length && main.length >= 2 && opts.onDecimalRow) {
+    const row = main.filter(it => !marks.some(m => m.item === it));
+    const a = row[0]?.box, b = row.at(-1)?.box;
+    if (row.length >= 2 && b.cx - a.cx > height * 0.55 &&
+        Math.abs(b.cy - a.cy) <= (b.cx - a.cx) * 0.14 &&
+        marks.some(({ item }) => item.box.cx > a.cx && row.every(({ box }) =>
+          item.box.cx < box.minX || item.box.cx > box.maxX))) opts.onDecimalRow();
+  }
+  if (marks.length > 1 || marks[0]?.mark === '?') return null;
+  const mark = marks[0]?.item;
+  const separator = mark?.box;
+  const stems = main.filter(it => it !== mark);
+  if (separator && stems.length >= 2) {
     // When the line and the writing disagree, only relax the threshold
     // for the orientation consistent with the row of digits.
-    const left = main.reduce((a, b) => a.box.cx < b.box.cx ? a : b).box;
-    const right = main.reduce((a, b) => a.box.cx > b.box.cx ? a : b).box;
+    const left = stems[0].box;
+    const right = stems.at(-1).box;
     options.decimal = left.cx < separator.cx && right.cx > separator.cx &&
       Math.abs(right.cy - left.cy) <= (right.cx - left.cx) * 0.1;
   }
-  const digits = items.filter(it => it !== dotCandidates[0]).sort((a, b) => a.box.cx - b.box.cx);
+  const digits = items.filter(it => it !== mark).sort((a, b) => a.box.cx - b.box.cx);
   const tokens = readDigits(digits, height, opts.userProfile, options);
   if (!tokens?.length) return null;
   const digitTokens = tokens.slice().sort((a, b) => a.cx - b.cx);
@@ -462,22 +507,9 @@ export function recognizeCadNumberSequence(strokes, lineAngleRad = 0, opts = {})
   }
 
   // Eventuali punti/virgole validi solo se cadono tra due cifre (es. `4,50` o `3.5`)
-  if (dotCandidates.length === 1 && digitTokens.length >= 2) {
-    const dot = dotCandidates[0];
-    const minX = digitTokens[0].cx;
-    const maxX = digitTokens[digitTokens.length - 1].cx;
-    if (dot.box.cx > minX && dot.box.cx < maxX) {
-      tokens.push({
-        char: ',',
-        cx: dot.box.cx,
-        cy: dot.box.cy,
-        isDigit: false
-      });
-    } else {
-      return null;
-    }
-  } else if (dotCandidates.length === 1) {
-    return null;
+  if (separator) {
+    if (separator.cx <= digitTokens[0].cx || separator.cx >= digitTokens.at(-1).cx) return null;
+    tokens.push({ char: ',', cx: separator.cx, cy: separator.cy, isDigit: false });
   }
 
   tokens.sort((a, b) => a.cx - b.cx);
@@ -516,9 +548,11 @@ export function recognizeCadWriting(strokes, lineAngleRad = 0, opts = {}) {
   }
   const matches = new Map();
   const fractions = new Set();
+  let decimalRow = false;
+  const onDecimalRow = () => { decimalRow = true; };
   const onPendingFraction = opts.preview ? text => fractions.add(text) : null;
   function attempt(angle) {
-    const result = recognizeCadNumberSequence(strokes, angle, { ...opts, directed: true, onPendingFraction });
+    const result = recognizeCadNumberSequence(strokes, angle, { ...opts, directed: true, onPendingFraction, onDecimalRow });
     if (result && !matches.has(result.text)) matches.set(result.text, result);
   }
   for (const angle of angles) attempt(angle);
@@ -558,9 +592,10 @@ export function recognizeCadWriting(strokes, lineAngleRad = 0, opts = {}) {
       const x = dx * cos + dy * sin, y = dy * cos - dx * sin;
       return { points: points.map(p => ({ x: x + p.x - cx, y: y + p.y - cy })) };
     });
-    const upright = recognizeCadNumberSequence(aligned, 0, { ...opts, onPendingFraction });
+    const upright = recognizeCadNumberSequence(aligned, 0, { ...opts, onPendingFraction, onDecimalRow });
     if (upright && !matches.has(upright.text)) matches.set(upright.text, upright);
   }
+  if (decimalRow && ![...matches.keys()].some(text => text.includes(','))) matches.clear();
   if (!matches.size && fractions.size === 1) return { partial: fractions.values().next().value };
   if (!matches.size) return null;
   if (matches.size > 1) return { alternatives: [...matches.keys()] };

@@ -150,10 +150,13 @@ export function buildSymbolTextBox({
         ? Math.max(rawH * 1.05, rawW * 0.95)
         : rawH * 1.12);
 
-  const fontSize = Math.max(14, Math.min(72, Math.round(targetSize)));
+  // Leave enough room for every digit even with the monospaced family.
+  const textUnits = /^[0-9]+(?:[.,][0-9]+)?$/.test(symbol) && symbol.length > 1 ? 0.68 * symbol.length : 0;
+  const maxSize = textUnits ? Math.floor((pageWidth - 16 - 2 * TEXT_PAD_X) / textUnits) : 72;
+  const fontSize = Math.max(14, Math.min(72, maxSize, Math.round(targetSize)));
   const minInnerW = isWideFlat
     ? Math.max(rawW, fontSize * 1.18)
-    : Math.max(rawW, fontSize * 0.92);
+    : Math.max(rawW, fontSize * Math.max(0.92, textUnits));
   const width = Math.max(
     SYMBOL_MIN_BOX_WIDTH,
     Math.min(pageWidth - 16, Math.ceil(minInnerW + TEXT_PAD_X * 2))

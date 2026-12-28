@@ -5,7 +5,7 @@
  * riconoscibili (10 cifre + 17 lettere greche + 12 simboli matematici, inclusa `⇒`).
  *
  * - Tab «Calibra»: selezione diretta dalla griglia dei simboli, pad multi-tratto (1–3 tratti),
- *   scelta per singolo simbolo tra «Aggiungi» e «Sostituisci», fino a 4 campioni.
+ *   scelta per singolo simbolo tra «Aggiungi» e «Sostituisci», fino a 10 esempi per cifra e 4 per gli altri simboli.
  * - Tab «Gestisci salvati»: anteprime vettoriali dei campioni salvati, cambio modalità
  *   immediato, rimozione singolo campione/simbolo e ripristino completo inline.
  * - Privacy: tutto resta in `localStorage` su questo dispositivo.
@@ -15,7 +15,7 @@ import './symbol-calibration-modal.css';
 import { appendPadSamples } from './recognition-ink.js';
 import {
   USER_CALIBRATABLE_SYMBOLS,
-  MAX_SAMPLES_PER_SYMBOL,
+  MAX_SAMPLES_PER_SYMBOL, MAX_DIGIT_SAMPLES, maxSamplesForSymbol, isSimilarDigitSample,
   MAX_STROKES_PER_SAMPLE,
   SAMPLE_POINTS_PER_STROKE,
   getCalibratableSymbolMeta,
@@ -229,7 +229,7 @@ function _renderSymbolButton(meta, profile, glyphFontCss) {
   const count = entry?.samples?.length || 0;
   const isSelected = meta.id === _selectedId;
   const isReplace = entry?.mode === 'replace';
-  const aria = `${meta.label} (${meta.symbol}), ${count} su ${MAX_SAMPLES_PER_SYMBOL} campioni${isReplace ? ', modalità sostituisci' : ''}`;
+  const aria = `${meta.label} (${meta.symbol}), ${count} su ${maxSamplesForSymbol(meta.id)} campioni${isReplace ? ', modalità sostituisci' : ''}`;
   return `
     <button
       type="button"
@@ -242,7 +242,7 @@ function _renderSymbolButton(meta, profile, glyphFontCss) {
     >
       ${isReplace ? '<span class="symcal-mode-dot" title="Sostituisce il riconoscimento integrato"></span>' : ''}
       <span class="symcal-symbol-glyph" style="font-family:${_escapeHtml(glyphFontCss)}">${meta.symbol}</span>
-      <span class="symcal-symbol-count">${count}/${MAX_SAMPLES_PER_SYMBOL}</span>
+      <span class="symcal-symbol-count">${count}/${maxSamplesForSymbol(meta.id)}</span>
     </button>
   `;
 }
@@ -287,8 +287,13 @@ function _renderCalibrateBody(profile) {
           <div class="symcal-active-id">
             <span class="symcal-big-glyph" style="font-family:${_escapeHtml(glyphFontCss)}" aria-hidden="true">${meta.symbol}</span>
             <div>
-              <div class="symcal-active-name">${_escapeHtml(meta.label)} · ${sampleCount}/${MAX_SAMPLES_PER_SYMBOL}</div>
+              <div class="symcal-active-name">${_escapeHtml(meta.label)} · ${sampleCount}/${maxSamplesForSymbol(meta.id)}</div>
               <div class="symcal-active-hint">${_escapeHtml(meta.hint)}</div>
+              ${sampleCount >= maxSamplesForSymbol(meta.id)
+                ? '<div class="symcal-active-hint">Il prossimo esempio sostituirà il più vecchio.</div>'
+                : meta.category === 'number'
+                  ? '<div class="symcal-active-hint">Prova 4–6 esempi diversi. Ripetere la stessa forma può favorirla troppo.</div>'
+                  : ''}
             </div>
           </div>
         </div>
@@ -330,7 +335,7 @@ function _renderManageBody(profile) {
     return `
       <div class="symcal-empty">
         Nessun simbolo calibrato al momento.<br>
-        Apri la scheda <strong>Calibra</strong> per aggiungere fino a ${MAX_SAMPLES_PER_SYMBOL} esempi personali per lettera greca, simbolo matematico o cifra.
+        In <strong>Calibra</strong> puoi salvare fino a ${MAX_DIGIT_SAMPLES} esempi per cifra e ${MAX_SAMPLES_PER_SYMBOL} per lettera greca o simbolo matematico.
       </div>
     `;
   }
@@ -352,7 +357,7 @@ function _renderManageBody(profile) {
             <span class="symcal-big-glyph" aria-hidden="true">${meta.symbol}</span>
             <div>
               <div class="symcal-active-name">${_escapeHtml(meta.label)}</div>
-              <div class="symcal-active-hint">${entry.samples.length}/${MAX_SAMPLES_PER_SYMBOL} campioni · ${meta.category === 'greek' ? 'Greca' : (meta.category === 'number' ? 'Numero' : 'Matematica')}</div>
+              <div class="symcal-active-hint">${entry.samples.length}/${maxSamplesForSymbol(meta.id)} campioni · ${meta.category === 'greek' ? 'Greca' : (meta.category === 'number' ? 'Numero' : 'Matematica')}</div>
             </div>
           </div>
 
@@ -524,6 +529,7 @@ function _handleClick(e) {
     if (_draftStrokes.length === 0) return;
     const profile = getActiveUserSymbolProfile();
     const mode = _getEffectiveMode(profile, _selectedId);
+    const similar = isSimilarDigitSample(profile, _selectedId, _draftStrokes);
     const updated = upsertUserSymbolSample(profile, _selectedId, _draftStrokes, mode);
     _persistProfile(updated);
     const savedMeta = getCalibratableSymbolMeta(_selectedId);
@@ -531,7 +537,7 @@ function _handleClick(e) {
     _draftStrokes = [];
     _drawingStroke = null;
     _renderModal();
-    _showFeedback(`Salvato «${savedMeta?.symbol || ''}» (${newCount}/${MAX_SAMPLES_PER_SYMBOL})`);
+    _showFeedback(`Salvato «${savedMeta?.symbol || ''}» (${newCount}/${maxSamplesForSymbol(_selectedId)})${similar ? ' · Esempio molto simile. Prova una variante.' : ''}`);
     return;
   }
   if (action === 'manage-mode') {

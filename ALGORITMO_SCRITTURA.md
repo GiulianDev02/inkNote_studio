@@ -1,4 +1,4 @@
-# Algoritmo e Pipeline di Scrittura — InkNote Studio (`v0.8.114`)
+# Algoritmo e Pipeline di Scrittura — InkNote Studio (`v0.8.115`)
 
 > **Guida tecnica leggibile** alla pipeline di scrittura, cancellazione, rendering e memoria di InkNote Studio.
 > La panoramica in alto usa schemi **Mermaid**; clicca sulle sezioni richiudibili per approfondire file, parametri e dettagli interni.
@@ -193,6 +193,30 @@ La registrazione (`input-diagnostics.js`, `diagnostic-timeline.js`) è opzionale
 ## Modifiche recenti alla pipeline
 
 <details open>
+<summary><strong>v0.8.115 — Decimali e numeri in una sola casella</strong></summary>
+
+```mermaid
+flowchart TD
+    A["Traccia XY al rilascio"] --> B{"Inserimento di una quota?"}
+    B -->|Sì| C["Orienta la riga e controlla i separatori"]
+    C --> D{"Misura completa?"}
+    D -->|Sì| E["Chiedi conferma"]
+    D -->|No| F["Conserva i tratti"]
+    B -->|No| G{"Cifra in testo tipografico?"}
+    G -->|Sì| H{"Casella recente e segni compatibili?"}
+    H -->|Sì| I["Aggiorna la casella"]
+    H -->|No| J["Crea una casella"]
+    G -->|No| K["Mantieni il percorso dello strumento"]
+    style I fill:#2563a6,color:#fff
+```
+
+- Il CAD valuta la posizione del segno rispetto alle cifre vicine dopo aver orientato la riga. Le barrette che attraversano una cifra tornano al raggruppamento prima della classificazione. La rete di base e le soglie di confidenza delle cifre restano invariate.
+- Il quaderno usa i tempi di rilascio e fino a 32 descrizioni geometriche recenti con riferimenti deboli. Una sequenza si interrompe dopo una pausa di 1,8 s. Per unire il separatore si verificano l’identità del tratto e lo stato della casella. La sostituzione conserva l’ID, aggiorna entrambe le aree e usa la cronologia ordinaria.
+- In **Aggiungi**, il worker usa fino a 10 esempi per cifra con gradiente medio per classe. Greco e matematica restano a 4. [Dettagli e limiti del riconoscimento](documentazione/riconoscimento.md)
+
+</details>
+
+<details>
 <summary><strong>v0.8.114 — Riconoscimento in base al contesto e simboli composti</strong></summary>
 
 ```mermaid

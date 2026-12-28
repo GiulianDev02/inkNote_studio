@@ -1,5 +1,11 @@
 # InkNote Studio — Changelog
 
+## v0.8.115 — 2026-12-28
+
+- Le quote CAD riconoscono meglio le virgole con la coda lunga e le distinguono dalla barretta del 7.
+- Nel quaderno, in Testo tipografico, le cifre vicine formano un solo numero modificabile, con punto o virgola.
+- Puoi salvare fino a 10 esempi per cifra. Un avviso ti segnala gli esempi molto simili.
+
 ## v0.8.114 — 2026-12-28
 
 - Il pulsante CAD resta illuminato anche a menu chiuso e nella barra compatta.

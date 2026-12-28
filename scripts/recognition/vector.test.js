@@ -7,7 +7,10 @@ import { runReleaseRecognitionCore } from '../../src/notebook/tools/shapes/relea
 import { fineTune } from '../../src/notebook/tools/shapes/vector/fine-tune.js';
 import { createDigitModel } from '../../src/notebook/tools/shapes/vector/digits.js';
 import { describe, describeSample } from '../../src/notebook/tools/shapes/vector/features.js';
-import { setUserSymbolMode, normalizeUserSymbolSample, removeUserSymbol } from '../../src/notebook/tools/shapes/user-symbol-profile.js';
+import {
+  isSimilarDigitSample, sanitizeUserSymbolProfile, upsertUserSymbolSample,
+  setUserSymbolMode, normalizeUserSymbolSample, removeUserSymbol
+} from '../../src/notebook/tools/shapes/user-symbol-profile.js';
 
 const predictDigit = createDigitModel();
 const cases = corpus();
@@ -138,4 +141,39 @@ test('An alternative orientation cannot silently turn 0,75 into 0,15', () => {
     const result = run(item, profile);
     assert.ok(result?.text === item.expected || result?.alternatives?.includes(item.expected));
   }
+});
+
+test('Long decimal tails follow the writing direction on tablet zoom and never become an extra digit', () => {
+  for (const item of cases.filter(i => i.label === '123,5' && i.style === 'canonical' && i.orientation !== 'upright')) {
+    const angle = ({ across: 0, oblique: 37 * Math.PI / 180, vertical: -Math.PI / 2 })[item.orientation] ?? item.angle;
+    const c = Math.cos(angle), s = Math.sin(angle);
+    const strokes = structuredClone(item.strokes);
+    const origin = strokes[3].points[0];
+    for (const length of [18, 21, 24, 27]) {
+      strokes[3].points = [[0, 0], [1, 4], [0, length * 0.57], [-4, length]].map(([x, y]) => ({
+        x: origin.x + (x * c - y * s) / item.zoom, y: origin.y + (x * s + y * c) / item.zoom
+      }));
+      const result = run({ ...item, strokes }, null);
+      if (length <= 24) assert.equal(result?.text, '123,5', item.orientation);
+      if (result) assert.equal(result.text, '123,5');
+      assert.equal(run({ ...item, strokes: strokes.slice(0, -1) }, null), null);
+    }
+  }
+});
+
+test('Up to ten samples reach fine-tuning, with a mean gradient and an advisory duplicate check', () => {
+  let profile = null;
+  const input = [points.map(p => ({x: p.x * 4, y: p.y * 4}))];
+  const project = () => ({ hidden: new Float32Array(48), scores: new Float32Array(11) });
+  profile = upsertUserSymbolSample(profile, 'digit_8', input, 'add');
+  const first = fineTune(profile, project, []);
+  assert.ok(isSimilarDigitSample(profile, 'digit_8', input));
+  assert.ok(!isSimilarDigitSample(profile, 'digit_7', input));
+  for (let i = 1; i < 11; i++) profile = upsertUserSymbolSample(profile, 'digit_8', input, 'add');
+  const saved = sanitizeUserSymbolProfile(JSON.parse(JSON.stringify(profile)));
+  assert.equal(saved.symbols.digit_8.samples.length, 10);
+  let seen = 0;
+  assert.deepEqual(fineTune(saved, () => { seen++; return project(); }, []), first);
+  assert.equal(seen, 10);
+  assert.equal(fineTune(setUserSymbolMode(saved, 'digit_8', 'replace'), project, []), null);
 });
