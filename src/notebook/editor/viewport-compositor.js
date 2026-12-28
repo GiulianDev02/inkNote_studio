@@ -1511,7 +1511,7 @@ class ViewportCompositor {
         }
       }
 
-      updateCadMarker(page, state.cadEnabled ? pageCadScale(state, page) : null, viewport.scale);
+      updateCadMarker(page, state.cadEnabled ? pageCadScale(state, page) : null, viewport.scale, inkDark);
       if (state.cadEnabled && state.cadShowDimensions) {
         drawCadDimensionsForPage(ctx, page, {
           inkDark,

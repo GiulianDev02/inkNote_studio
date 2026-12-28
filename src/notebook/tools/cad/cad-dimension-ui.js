@@ -83,12 +83,17 @@ function promptBar(title, cancel) {
     text.setAttribute('transform', `translate(${g.labelX} ${g.labelY}) rotate(${g.angleRad * 180 / Math.PI})`);
     text.textContent = formatCadLength(pxToCadUnits(g.lengthPx, pageCadScale(state, page), state.cadUnit), state.cadUnit);
   }
+  function clear() {
+    svg.firstElementChild.setAttribute('d', '');
+    svg.lastElementChild.setAttribute('visibility', 'hidden');
+    svg.remove();
+  }
   function dispose() {
     events.abort();
     svg.remove();
     bar.remove();
   }
-  return { bar, fields, status, accept, highlight, preview, signal, dispose };
+  return { bar, fields, status, accept, highlight, preview, clear, signal, dispose };
 }
 
 export function openLengthPrompt(job, inputBox, cancel, apply, read) {
@@ -125,6 +130,14 @@ export function openPlacementPrompt(cancel, save, preselected = null) {
   let target = null;
   let pointer = null;
 
+  function reset(message = 'Seleziona un segmento con la penna o il mouse') {
+    target = null;
+    pointer = null;
+    ui.clear();
+    status.textContent = message;
+    accept.hidden = true;
+    remove.hidden = true;
+  }
   function select(page, line) {
     const offset = line.cadDimOffset || CAD_DIM_BASE_OFFSET;
     const geom = computeDimensionLineGeometry(line, { offset });
@@ -142,7 +155,9 @@ export function openPlacementPrompt(cancel, save, preselected = null) {
     e.preventDefault();
     if (target) save(target.page, target.line, target.offset);
   };
-  remove.onclick = () => save(target.page, target.line, null);
+  remove.onclick = () => {
+    if (target) save(target.page, target.line, null);
+  };
 
   function position(point) {
     target.offset = computeDraggedDimensionOffset(target.geom, point);
@@ -192,30 +207,48 @@ export function openPlacementPrompt(cancel, save, preselected = null) {
   window.addEventListener('pointercancel', e => {
     if (pointer?.id === e.pointerId) cancel();
   }, { capture: true, signal });
+  ui.reset = reset;
   return ui;
 }
 
 export function previewCadScale(plan, from, target, confirm, cancel) {
   const dialog = document.createElement('dialog');
   dialog.className = 'cad-scale-dialog';
-  dialog.innerHTML = `<h3></h3><p></p><canvas></canvas><form method="dialog">
-    <button value="cancel">Annulla</button>
-    <button value="edit">Modifica misura</button>
-    <button value="apply" autofocus>Adatta scala</button></form>`;
-  dialog.querySelector('h3').textContent = 'Scala pagina · 1:' + String(from).replace('.', ',') +
-    ' → 1:' + String(plan.to).replace('.', ',');
-  dialog.querySelector('p').textContent = (target ? 'La linea supera il foglio. ' : '') +
+  dialog.innerHTML = `<div class="cad-scale-dialog-head">
+    <h3>Scala pagina</h3>
+    <span class="cad-scale-dialog-ratio"></span>
+  </div>
+  <p class="cad-scale-dialog-desc"></p>
+  <div class="cad-scale-dialog-preview"><canvas></canvas></div>
+  <form method="dialog">
+    <button value="cancel" type="submit">Annulla</button>
+    <button value="edit" type="submit">Modifica misura</button>
+    <button value="apply" type="submit" autofocus>Adatta scala</button>
+  </form>`;
+  const fmt = v => String(v).replace('.', ',');
+  dialog.querySelector('.cad-scale-dialog-ratio').textContent = `1:${fmt(from)} → 1:${fmt(plan.to)}`;
+  dialog.querySelector('.cad-scale-dialog-desc').textContent = (target ? 'La linea supera il foglio. ' : '') +
     'Tutto il disegno CAD cambia scala. Le altre misure restano invariate. Appunti e PDF restano fermi.';
   dialog.querySelector('[value=edit]').hidden = !target;
+
+  const isDark = Boolean(state.isDarkMode || document.body.classList.contains('dark'));
   const canvas = dialog.querySelector('canvas');
   canvas.width = plan.width;
   canvas.height = plan.height;
   const ctx = canvas.getContext('2d');
+  ctx.fillStyle = isDark ? '#23262C' : '#FFFFFF';
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
   for (const { stroke, points } of plan.items) {
-    ctx.strokeStyle = stroke === target ? '#2563eb' : '#334155';
+    if (!points?.length) continue;
+    ctx.strokeStyle = stroke === target
+      ? (isDark ? '#60A5FA' : '#2563EB')
+      : (isDark ? '#C4C9D4' : '#3F3F46');
     ctx.lineWidth = Math.max(stroke === target ? 7 : 3, stroke.size || 1);
     ctx.beginPath();
-    for (const p of points) ctx.lineTo(p.x, p.y);
+    ctx.moveTo(points[0].x, points[0].y);
+    for (let i = 1; i < points.length; i++) ctx.lineTo(points[i].x, points[i].y);
     ctx.stroke();
   }
   document.body.appendChild(dialog);

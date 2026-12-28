@@ -2,22 +2,50 @@
 // NON modificare manualmente: viene rigenerato ad ogni `npm run build`.
 
 export const RELEASE_INFO = Object.freeze({
-  "version": "0.8.108",
-  "builtAt": "2026-12-28T09:44:22.361Z",
+  "version": "0.8.112",
+  "builtAt": "2026-12-28T13:27:31.583Z",
   "date": "2026-12-28",
   "currentNotes": [
-    "In CAD puoi riscrivere una misura nel riquadro a penna o correggerla con il tastierino, senza toccare il disegno.",
-    "Le quote tengono conto dell’inclinazione delle cifre e della posizione della virgola. Dopo il separatore puoi continuare a scrivere prima di confermare."
+    "Il comando «Quota» in modalità CAD resta ora attivo dopo ogni quota inserita o rimossa, così puoi quotare più segmenti di seguito; si disattiva quando scegli un altro strumento o chiudi il comando."
   ],
-  "notesSourceVersion": "0.8.108",
+  "notesSourceVersion": "0.8.112",
   "hasExactChangelog": true,
   "releases": [
+    {
+      "version": "0.8.112",
+      "date": "2026-12-28",
+      "items": [
+        "Il comando «Quota» in modalità CAD resta ora attivo dopo ogni quota inserita o rimossa, così puoi quotare più segmenti di seguito; si disattiva quando scegli un altro strumento o chiudi il comando."
+      ]
+    },
+    {
+      "version": "0.8.111",
+      "date": "2026-12-28",
+      "items": [
+        "Nel menu CAD, accanto al campo «Scala libera 1:», è ora presente il tasto «Applica» per confermare comodamente la scala anche da touch e tablet."
+      ]
+    },
+    {
+      "version": "0.8.110",
+      "date": "2026-12-28",
+      "items": [
+        "La finestra di anteprima del cambio scala CAD segue ora lo stesso stile e i colori dell’app, sia in tema chiaro sia in tema scuro."
+      ]
+    },
+    {
+      "version": "0.8.109",
+      "date": "2026-12-28",
+      "items": [
+        "In modalità CAD l’indicatore di scala nell’angolo del foglio è ora trasparente e più essenziale, coerente con lo stile dell’app e ben leggibile sia su carta chiara sia in modalità scura."
+      ]
+    },
     {
       "version": "0.8.108",
       "date": "2026-12-28",
       "items": [
         "In CAD puoi riscrivere una misura nel riquadro a penna o correggerla con il tastierino, senza toccare il disegno.",
-        "Le quote tengono conto dell’inclinazione delle cifre e della posizione della virgola. Dopo il separatore puoi continuare a scrivere prima di confermare."
+        "Le quote tengono conto dell’inclinazione delle cifre e della posizione della virgola. Dopo il separatore puoi continuare a scrivere prima di confermare.",
+        "La guida separa scrittura, riconoscimento e quote CAD. Le nuove illustrazioni mostrano come curve e riempimenti cambiano il tratto."
       ]
     },
     {

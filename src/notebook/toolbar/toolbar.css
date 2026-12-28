@@ -1242,30 +1242,33 @@ body.dark .cad-custom-scale-input {
   color: #f8fafc;
 }
 
-.cad-reset-scale-btn {
+.cad-apply-scale-btn {
   height: 30px;
-  padding: 0 8px;
+  padding: 0 11px;
   border-radius: 8px;
-  border: 1px solid #cbd5e1;
-  background: transparent;
-  color: #475569;
-  font-size: 11px;
+  border: 1px solid transparent;
+  background: var(--ink-accent);
+  color: #ffffff;
+  font-size: 11.5px;
   font-weight: 600;
   cursor: pointer;
   white-space: nowrap;
+  flex-shrink: 0;
+  transition: background-color 140ms ease, opacity 140ms ease;
 }
 
-.cad-reset-scale-btn:hover {
-  background: rgba(15, 23, 42, 0.05);
+.cad-apply-scale-btn:hover:not(:disabled) {
+  background: var(--ink-accent-hover);
 }
 
-body.dark .cad-reset-scale-btn {
-  border-color: #475569;
-  color: #cbd5e1;
+.cad-apply-scale-btn:focus-visible {
+  outline: 2px solid var(--ink-accent);
+  outline-offset: 2px;
 }
 
-.cad-reset-scale-btn.hidden {
-  display: none;
+.cad-apply-scale-btn:disabled {
+  opacity: 0.45;
+  cursor: default;
 }
 
 .cad-sheet-info {

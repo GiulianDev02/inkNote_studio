@@ -411,25 +411,208 @@ body.dark .cad-cal-btn--ghost:hover {
 body.cad-placing .page-wrapper { cursor: crosshair !important; }
 
 .cad-scale-dialog {
-  margin: auto; width: min(94vw, 430px); max-height: 92dvh; padding: 20px;
-  color: #17243a; background: #f8fafc; border-radius: 20px;
-  box-shadow: 0 16px 64px #0f172a40; font-size: 14px;
+  margin: auto;
+  width: min(94vw, 420px);
+  max-height: 92dvh;
+  padding: 20px;
+  color: var(--ink-text-primary);
+  background: var(--ink-bg-elevated);
+  border: 1px solid var(--ink-border);
+  border-radius: 16px;
+  box-shadow: var(--ink-elevation-float);
+  font-family: var(--ink-font-sans);
+  font-size: 13px;
 }
-.cad-scale-dialog::backdrop { background: #0f172a70; }
-.cad-scale-dialog h3 { font-weight: 700; font-size: 18px; margin-bottom: 6px; }
-.cad-scale-dialog canvas { margin: 16px auto; max-width: 100%; max-height: 44dvh; background: white; box-shadow: 0 1px 6px #0f172a33; }
-.cad-scale-dialog form { display: flex; flex-wrap: wrap; gap: 6px; justify-content: flex-end; }
-.cad-scale-dialog button { padding: 10px; border-radius: 10px; font-weight: 600; background: #e2e8f0; }
-.cad-scale-dialog [value=apply] { background: #1d4ed8; color: white; }
+.cad-scale-dialog::backdrop {
+  background: rgba(15, 17, 21, 0.42);
+  -webkit-backdrop-filter: blur(4px);
+  backdrop-filter: blur(4px);
+}
+body.dark .cad-scale-dialog::backdrop {
+  background: rgba(0, 0, 0, 0.58);
+}
+.cad-scale-dialog-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 6px;
+}
+.cad-scale-dialog h3 {
+  margin: 0;
+  font-weight: 700;
+  font-size: 16px;
+  letter-spacing: -0.015em;
+  color: var(--ink-text-primary);
+}
+.cad-scale-dialog-ratio {
+  font-family: var(--ink-font-mono);
+  font-size: 12px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--ink-text-secondary);
+  white-space: nowrap;
+}
+.cad-scale-dialog-desc {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--ink-text-secondary);
+}
+.cad-scale-dialog-preview {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin: 16px 0;
+  padding: 12px;
+  border-radius: 12px;
+  background: var(--ink-bg-subtle);
+  border: 1px solid var(--ink-border-subtle);
+}
+.cad-scale-dialog canvas {
+  display: block;
+  max-width: 100%;
+  max-height: 40dvh;
+  border-radius: 4px;
+  border: 1px solid var(--ink-border);
+  box-shadow: var(--ink-elevation-paper);
+}
+.cad-scale-dialog form {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  justify-content: flex-end;
+  align-items: center;
+}
+.cad-scale-dialog button {
+  height: 36px;
+  padding: 0 14px;
+  border-radius: 9px;
+  border: 1px solid var(--ink-border);
+  background: var(--ink-bg-subtle);
+  color: var(--ink-text-primary);
+  font: 600 13px/1 var(--ink-font-sans);
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease;
+}
+.cad-scale-dialog button:hover {
+  background: var(--ink-bg-hover);
+  border-color: var(--ink-border-strong);
+}
+.cad-scale-dialog button:focus-visible {
+  outline: 2px solid var(--ink-accent);
+  outline-offset: 2px;
+}
+.cad-scale-dialog [value=apply] {
+  background: var(--ink-accent);
+  border-color: transparent;
+  color: #ffffff;
+}
+.cad-scale-dialog [value=apply]:hover {
+  background: var(--ink-accent-hover);
+  border-color: transparent;
+}
 .cad-scale-marker {
-  position: absolute; bottom: 0; right: 0; transform-origin: bottom right;
-  padding: 6px 24px 7px; color: #17324d; background: #fffffff0; border-radius: 10px;
-  box-shadow: 0 1px 6px #0f172a30; font: 600 11px/1.2 system-ui; cursor: pointer;
+  --cad-marker-fg: rgba(24, 24, 27, 0.78);
+  --cad-marker-fg-muted: rgba(82, 82, 91, 0.86);
+  --cad-marker-halo: rgba(255, 255, 255, 0.88);
+  position: absolute;
+  bottom: 0;
+  right: 0;
+  transform-origin: bottom right;
+  display: inline-flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 2px;
+  padding: 5px 7px 6px;
+  color: var(--cad-marker-fg);
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  box-shadow: none;
+  font-family: var(--ink-font-mono);
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+  cursor: pointer;
+  transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease;
 }
-.cad-scale-marker span { position: relative; display: block; height: 14px; margin: 2px auto; font-size: 10px; }
-.cad-scale-marker b { position: absolute; white-space: nowrap; transform: translateX(-50%); }
-.cad-scale-marker b:first-child { left: 0; }
-.cad-scale-marker b:nth-child(2) { left: 50%; }
-.cad-scale-marker b:last-child { left: 100%; }
-.cad-scale-marker i { display: block; margin: auto; height: 5px; border: 2px solid; border-top: 0; }
-.cad-scale-marker i::after { content: ''; display: block; margin: auto; width: 2px; height: 4px; background: currentColor; }
+.cad-scale-marker[data-paper-dark="true"] {
+  --cad-marker-fg: rgba(244, 245, 247, 0.82);
+  --cad-marker-fg-muted: rgba(196, 201, 212, 0.82);
+  --cad-marker-halo: rgba(28, 30, 36, 0.88);
+}
+.cad-scale-marker:hover {
+  background: color-mix(in srgb, var(--ink-bg-surface) 76%, transparent);
+  border-color: var(--ink-border-float);
+  -webkit-backdrop-filter: blur(8px);
+  backdrop-filter: blur(8px);
+  color: var(--ink-text-primary);
+}
+.cad-scale-marker:focus-visible {
+  outline: 2px solid var(--ink-accent);
+  outline-offset: 2px;
+}
+.cad-scale-marker-ratio {
+  font-size: 9.5px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  color: var(--cad-marker-fg);
+  text-shadow: 0 0 3px var(--cad-marker-halo), 0 0 1px var(--cad-marker-halo);
+  white-space: nowrap;
+}
+.cad-scale-marker-ticks {
+  position: relative;
+  display: block;
+  height: 10px;
+  margin-top: 1px;
+  font-size: 9px;
+  font-weight: 500;
+  color: var(--cad-marker-fg-muted);
+  text-shadow: 0 0 3px var(--cad-marker-halo), 0 0 1px var(--cad-marker-halo);
+}
+.cad-scale-marker-ticks span {
+  position: absolute;
+  top: 0;
+  white-space: nowrap;
+}
+.cad-scale-marker-ticks span:first-child {
+  left: 0;
+}
+.cad-scale-marker-ticks span:nth-child(2) {
+  left: 50%;
+  transform: translateX(-50%);
+}
+.cad-scale-marker-ticks span:last-child {
+  right: 0;
+}
+.cad-scale-marker[data-compact="true"] .cad-scale-marker-ticks span:nth-child(2) {
+  display: none;
+}
+.cad-scale-marker-bar {
+  position: relative;
+  display: block;
+  height: 5px;
+  border-left: 1.5px solid currentColor;
+  border-right: 1.5px solid currentColor;
+  border-bottom: 1.5px solid currentColor;
+  filter: drop-shadow(0 0 1px var(--cad-marker-halo));
+}
+.cad-scale-marker-bar::after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  bottom: 0;
+  width: 1px;
+  height: 3.5px;
+  margin-left: -0.5px;
+  background: currentColor;
+}
+body.printing-pdf .cad-scale-marker {
+  display: none !important;
+}
+@media print {
+  .cad-scale-marker {
+    display: none !important;
+  }
+}

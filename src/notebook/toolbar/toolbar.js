@@ -65,7 +65,6 @@ import {
 import {
   pageCadScale,
   CAD_STANDARD_SCALES,
-  DEFAULT_CAD_SCALE_DENOMINATOR,
   computePageAreaCad,
   formatCadScaleRatio,
   formatItalianNumber,
@@ -768,6 +767,7 @@ export function setUtilityMode(mode, { silent = false } = {}) {
     clearLaserOverlay();
   }
   if (next && !silent) {
+    cancelPendingCadDimension();
     closeAllEditorMenus();
     if (state.activeTool === 'text') clearTextBoxSelection();
     if (state.activeTool === 'lasso') clearSelection({ dismissPinnedPaste: true });
@@ -1309,6 +1309,7 @@ function _setMainMenu(menu, opts = {}) {
   if (switchingFromQuickPopover) {
     _markSubmenuSwitching(220);
   }
+  cancelPendingCadDimension();
   closeAllEditorMenus();
   _syncQuickPopoverBodyClass();
 
@@ -1483,6 +1484,7 @@ export function setTool(toolName, opts = {}) {
   if (state.utilityMode) {
     setUtilityMode(null, { silent: true });
   }
+  cancelPendingCadDimension();
   closeAllEditorMenus({ keep: keepMenus });
   updateToolbarSettings({ activeTool: toolName });
   clearSelection({ dismissPinnedPaste: toolName !== 'lasso' });
@@ -2577,10 +2579,12 @@ export function applyCadControlsToUI() {
     customInput.value = isInt ? String(Math.round(denom)) : formatItalianNumber(denom, 2, true);
   }
 
-  const resetBtn = document.getElementById('cadResetScaleBtn');
-  if (resetBtn) {
-    const isDefault = Math.abs(denom - DEFAULT_CAD_SCALE_DENOMINATOR) < 0.005;
-    resetBtn.classList.toggle('hidden', isDefault);
+  const applyBtn = document.getElementById('cadApplyScaleBtn');
+  if (applyBtn) {
+    const parsed = customInput ? parseCadNumberInput(customInput.value) : NaN;
+    const isValid = Number.isFinite(parsed) && parsed > 0;
+    const changed = isValid && Math.abs(normalizeCadScaleDenominator(parsed) - denom) >= 0.005;
+    applyBtn.disabled = !changed;
   }
 
   const areaEl = document.getElementById('cadSheetAreaValue');
@@ -2640,6 +2644,17 @@ function _setupCadPopover() {
   });
 
   const customInput = document.getElementById('cadCustomScaleInput');
+  const applyScaleBtn = document.getElementById('cadApplyScaleBtn');
+  let _skipCustomScaleBlur = false;
+
+  const syncApplyScaleState = () => {
+    if (!applyScaleBtn || !customInput) return;
+    const parsed = parseCadNumberInput(customInput.value);
+    const isValid = Number.isFinite(parsed) && parsed > 0;
+    const changed = isValid && Math.abs(normalizeCadScaleDenominator(parsed) - pageCadScale(state)) >= 0.005;
+    applyScaleBtn.disabled = !changed;
+  };
+
   const commitCustomScale = () => {
     if (!customInput) return;
     const parsed = parseCadNumberInput(customInput.value);
@@ -2651,27 +2666,40 @@ function _setupCadPopover() {
     requestCadScale(safeDenom);
     applyCadControlsToUI();
   };
+
+  customInput?.addEventListener('input', syncApplyScaleState);
   customInput?.addEventListener('keydown', (e) => {
     if (e.key === 'Enter') {
       e.preventDefault();
+      _skipCustomScaleBlur = true;
+      commitCustomScale();
       customInput.blur();
+      _skipCustomScaleBlur = false;
     } else if (e.key === 'Escape') {
       e.stopPropagation();
+      _skipCustomScaleBlur = true;
       customInput.value = String(pageCadScale(state));
+      syncApplyScaleState();
       customInput.blur();
+      _skipCustomScaleBlur = false;
     }
   });
   customInput?.addEventListener('blur', () => {
-    commitCustomScale();
+    if (!_skipCustomScaleBlur) commitCustomScale();
     _quickPopoverHoverPreview.scheduleCloseCheck();
   });
 
-  document.getElementById('cadResetScaleBtn')
-    ?.addEventListener('click', (e) => {
-      e.stopPropagation();
-      requestCadScale(DEFAULT_CAD_SCALE_DENOMINATOR);
-      applyCadControlsToUI();
-    });
+  applyScaleBtn?.addEventListener('pointerdown', (e) => {
+    // Evita il blur anticipato dell'input su touch/mouse prima del click esplicito.
+    e.preventDefault();
+  });
+  applyScaleBtn?.addEventListener('click', (e) => {
+    e.stopPropagation();
+    _skipCustomScaleBlur = true;
+    commitCustomScale();
+    customInput?.blur();
+    _skipCustomScaleBlur = false;
+  });
 
   document.getElementById('cadPlaceBtn')?.addEventListener('click', e => {
     e.stopPropagation();

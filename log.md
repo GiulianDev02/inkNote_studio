@@ -1,5 +1,21 @@
 # InkNote Studio — Changelog
 
+## v0.8.112 — 2026-12-28
+
+- Il comando «Quota» in modalità CAD resta ora attivo dopo ogni quota inserita o rimossa, così puoi quotare più segmenti di seguito; si disattiva quando scegli un altro strumento o chiudi il comando.
+
+## v0.8.111 — 2026-12-28
+
+- Nel menu CAD, accanto al campo «Scala libera 1:», è ora presente il tasto «Applica» per confermare comodamente la scala anche da touch e tablet.
+
+## v0.8.110 — 2026-12-28
+
+- La finestra di anteprima del cambio scala CAD segue ora lo stesso stile e i colori dell’app, sia in tema chiaro sia in tema scuro.
+
+## v0.8.109 — 2026-12-28
+
+- In modalità CAD l’indicatore di scala nell’angolo del foglio è ora trasparente e più essenziale, coerente con lo stile dell’app e ben leggibile sia su carta chiara sia in modalità scura.
+
 ## v0.8.108 — 2026-12-28
 
 - In CAD puoi riscrivere una misura nel riquadro a penna o correggerla con il tastierino, senza toccare il disegno.

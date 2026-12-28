@@ -58,21 +58,32 @@ export function cancelPendingCadDimension() {
 export function startCadPlacement(preselected) {
   cancelPendingCadDimension();
   placement = openPlacementPrompt(cancelPendingCadDimension, (page, line, offset) => {
-    cancelPendingCadDimension();
-    if (!state.cadEnabled || !state.pages.includes(page) || !page.strokes.includes(line) ||
-        !isStraightLineStroke(line, CAD_MIN_LENGTH_PX) || line.cadDimOffset === offset) return;
-    flushHistory();
-    if (state.pages[state.activePageIndex] !== page) {
-      state.activePageIndex = page.index;
-      syncHistoryToPage();
-      emit('editor:page-count-changed');
+    if (!state.cadEnabled) {
+      cancelPendingCadDimension();
+      return;
     }
-    if (offset == null) delete line.cadDimOffset;
-    else { line.cadDimOffset = offset; line.cadGeometry = true; }
-    invalidateStrokePacked(line);
-    viewportCompositor.renderNow({ pageData: page, reason: 'cadPlacement' });
-    pushHistory({ immediate: true });
-    scheduleSave({ pageId: page.pageId });
+    if (!state.pages.includes(page) || !page.strokes.includes(line) ||
+        !isStraightLineStroke(line, CAD_MIN_LENGTH_PX)) {
+      placement?.reset();
+      return;
+    }
+    if (line.cadDimOffset !== offset) {
+      flushHistory();
+      if (state.pages[state.activePageIndex] !== page) {
+        state.activePageIndex = page.index;
+        syncHistoryToPage();
+        emit('editor:page-count-changed');
+      }
+      if (offset == null) delete line.cadDimOffset;
+      else { line.cadDimOffset = offset; line.cadGeometry = true; }
+      invalidateStrokePacked(line);
+      viewportCompositor.renderNow({ pageData: page, reason: 'cadPlacement' });
+      pushHistory({ immediate: true });
+      scheduleSave({ pageId: page.pageId });
+    }
+    placement?.reset(offset == null
+      ? 'Quota rimossa · Seleziona un segmento'
+      : 'Quota salvata · Seleziona un altro segmento');
   }, preselected);
 }
 
