@@ -2007,7 +2007,7 @@ function bracketContour(pts, scale = 1) {
   const a = pts[0], b = pts[end];
   const dx = b.x - a.x, dy = b.y - a.y;
   const h = Math.hypot(dx, dy);
-  if (h * scale < 16 || h * scale > 520 || Math.abs(dx) > Math.abs(dy) * 0.52) return null;
+  if (h * scale < 16 || h * scale > 520 || Math.abs(dx) > Math.abs(dy) * 0.62) return null;
 
   // Project along and across the chord. This removes writing slant without
   // rotating the points or creating another trajectory.
@@ -2024,8 +2024,8 @@ function bracketContour(pts, scale = 1) {
     if (Math.abs(x) > Math.abs(peak)) { peak = x; index = i; }
   }
   const depth = Math.abs(peak);
-  if (depth * scale < 3.5 || depth < h * 0.085 || depth > h * 0.48 ||
-      back > 0.12 || Math.min(high, -low) > depth * 0.12) return null;
+  if (depth * scale < 3 || depth < h * 0.075 || depth > h * 0.55 ||
+      back > 0.17 || Math.min(high, -low) > depth * 0.20) return null;
   const side = peak * dy < 0 ? '_left' : '_right';
   let top = 0, bottom = 0, spine = 1, fold = 0;
   last = 0;
@@ -2038,9 +2038,9 @@ function bracketContour(pts, scale = 1) {
     last = x;
   }
   // Square brackets need two distinct horizontal ends and a full spine.
-  if (top >= 0.74 && bottom >= 0.74 && spine >= 0.74 && back <= 0.10) return 'bracket' + side;
+  if (top >= 0.58 && bottom >= 0.58 && spine >= 0.66 && back <= 0.15) return 'bracket' + side;
   const center = along(pts[index]);
-  if (center < 0.32 || center > 0.68 || depth < h * 0.115 || fold > 0.35) return null;
+  if (center < 0.25 || center > 0.75 || fold > 0.48) return null;
 
   // Compare both arms at a quarter and three quarters of their length.
   // A brace has shoulders and an inward turn before the central point.
@@ -2048,10 +2048,10 @@ function bracketContour(pts, scale = 1) {
   const arm = (start, t) => across(pts[Math.round(start + (index - start) * t)]) / peak;
   const u = arm(0, 0.25), v = arm(end, 0.25);
   const l = arm(0, 0.75), r = arm(end, 0.75);
-  if (Math.min(u, v) < 0.21 || Math.abs(u - v) > 0.31 || Math.abs(l - r) > 0.24) return null;
-  if (l + r >= 1.65 && Math.min(l, r) >= 0.74 && u + v >= 0.60) return 'paren' + side;
-  if (Math.min(u, v) >= 0.28 && u + v >= 0.65 && Math.max(l, r) <= 0.84 &&
-      l + r <= 1.57 && fold < 0.19) return 'brace' + side;
+  if (Math.min(u, v) < 0.15 || Math.abs(u - v) > 0.43 || Math.abs(l - r) > 0.34) return null;
+  if (l + r >= 1.61 && Math.min(l, r) >= 0.65 && u + v >= 0.48) return 'paren' + side;
+  if (Math.min(u, v) >= 0.20 && u + v >= 0.50 && Math.max(l, r) <= 0.90 &&
+      l + r < 1.61 && fold < 0.32) return 'brace' + side;
   return null;
 }
 

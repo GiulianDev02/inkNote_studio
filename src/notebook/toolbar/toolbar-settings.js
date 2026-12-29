@@ -69,7 +69,7 @@ export const DEFAULT_TOOLBAR_SETTINGS = {
   snapRectangles: true,
   snapTriangles: true,
   snapArrows: true,
-  snapMathSymbols: true,
+  snapMathSymbols: false,
   snapGreekLetters: false,
   snapNumbers: false,
   cadEnabled: false,
@@ -363,7 +363,7 @@ function _normalize(raw) {
     merged.snapRectangles   = raw.snapShapes;
     merged.snapTriangles    = raw.snapShapes;
     merged.snapArrows       = raw.snapShapes;
-    merged.snapMathSymbols  = raw.snapShapes;
+    merged.snapMathSymbols  = false;
     merged.snapGreekLetters = false;
     merged.snapNumbers      = false;
   } else {
@@ -371,7 +371,7 @@ function _normalize(raw) {
     merged.snapRectangles   = merged.snapRectangles   !== false;
     merged.snapTriangles    = merged.snapTriangles    !== false;
     merged.snapArrows       = merged.snapArrows       !== false;
-    merged.snapMathSymbols  = merged.snapMathSymbols  !== false;
+    merged.snapMathSymbols  = merged.snapMathSymbols  === true;
     merged.snapGreekLetters = merged.snapGreekLetters === true;
     merged.snapNumbers      = merged.snapNumbers      === true;
   }

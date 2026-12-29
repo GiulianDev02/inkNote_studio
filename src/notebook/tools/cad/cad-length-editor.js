@@ -78,7 +78,7 @@ export function attachLengthEditor(ui, job, inputBox, apply, read) {
   function suggest(result, token) {
     if (signal.aborted || revision !== token) return;
     if (result?.alternatives?.length) {
-      display('', 'Scegli una lettura');
+      display('', result.alternatives.length === 1 ? 'Verifica la proposta' : 'Scegli una lettura');
       for (const text of result.alternatives) {
         const btn = document.createElement('button');
         btn.type = 'button';

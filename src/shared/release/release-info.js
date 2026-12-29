@@ -2,16 +2,26 @@
 // NON modificare manualmente: viene rigenerato ad ogni `npm run build`.
 
 export const RELEASE_INFO = Object.freeze({
-  "version": "0.8.116",
-  "builtAt": "2026-12-29T10:35:04.983Z",
+  "version": "0.8.117",
+  "builtAt": "2026-12-29T11:10:45.728Z",
   "date": "2026-12-29",
   "currentNotes": [
-    "Meno conversioni involontarie in parentesi graffe, tonde e quadre, anche con la calibrazione personale.",
-    "Migliorato il riconoscimento delle parentesi inclinate e scritte dal basso verso l’alto."
+    "Le quote CAD accettano più varianti della virgola e ti chiedono di scegliere le letture incerte.",
+    "Nel quaderno, numeri, lettere greche e simboli matematici sono disattivati di default. Restano valide le preferenze salvate.",
+    "Se attivi i simboli matematici, le parentesi sono riconosciute con più tolleranza."
   ],
-  "notesSourceVersion": "0.8.116",
+  "notesSourceVersion": "0.8.117",
   "hasExactChangelog": true,
   "releases": [
+    {
+      "version": "0.8.117",
+      "date": "2026-12-29",
+      "items": [
+        "Le quote CAD accettano più varianti della virgola e ti chiedono di scegliere le letture incerte.",
+        "Nel quaderno, numeri, lettere greche e simboli matematici sono disattivati di default. Restano valide le preferenze salvate.",
+        "Se attivi i simboli matematici, le parentesi sono riconosciute con più tolleranza."
+      ]
+    },
     {
       "version": "0.8.116",
       "date": "2026-12-29",

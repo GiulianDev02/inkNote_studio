@@ -2,13 +2,13 @@
 
 [Guida di InkNote](../README.md) · [Filtri e rendering](filtri-e-rendering.md) · [Prove e addestramento](../scripts/recognition/README.md)
 
-Un piccolo segno orizzontale può essere il meno in un appunto, la barretta di un `7` o parte di un `=`. Per interpretarlo, InkNote considera **dove stai scrivendo e quali altri tratti lo circondano**. In CAD vicino a un segmento cerca una misura. Nel quaderno cerca solo le categorie abilitate in **Forme**.
+Un piccolo segno orizzontale può essere il meno in un appunto, la barretta di un `7` o parte di un `=`. Per interpretarlo, InkNote considera **dove stai scrivendo e quali altri tratti lo circondano**. In CAD vicino a un segmento cerca una misura. Nel quaderno cerca solo le categorie abilitate in **Forme**. Numeri, lettere greche e simboli matematici partono disattivati in assenza di preferenze salvate.
 
 ## Quali punti vengono letti
 
 Il riconoscimento usa le coordinate della traiettoria. La grana della Matita, il colore, l’opacità e la costruzione dei bordi con trapezi o nastro restano fuori dal calcolo.
 
-In v0.8.113, [l’acquisizione numerica](../src/notebook/tools/shapes/recognition-ink.js) usa una distanza minima di 1,2 pixel CSS, tenendo conto dello zoom sul foglio. Include i sottocampioni disponibili e l’ultimo punto al rilascio. Una traccia che supera 1.024 punti viene scartata dal riconoscimento per evitare di leggere solo il prefisso. Il disegno sul foglio rimane intatto.
+Dalla v0.8.113, [l’acquisizione numerica](../src/notebook/tools/shapes/recognition-ink.js) usa una distanza minima di 1,2 pixel CSS, tenendo conto dello zoom sul foglio. Include i sottocampioni disponibili e l’ultimo punto al rilascio. Una traccia che supera 1.024 punti viene scartata dal riconoscimento per evitare di leggere solo il prefisso. Il disegno sul foglio rimane intatto.
 
 | Origine | Cosa cambia |
 | --- | --- |
@@ -111,13 +111,17 @@ Scrivendo `123,5` vicino al centro di una retta o alla sua etichetta, il [contro
 
 ```mermaid
 flowchart TD
-    A["Tratti vicino alla retta o alla quota"] --> B["Prova le direzioni di lettura"]
+    A["Retta o quota sul foglio"] --> R["Segui la riga delle cifre"]
+    R --> B["Prova le direzioni di lettura"]
+    P["Riquadro Lunghezza"] --> B
     B --> C["Raggruppa i tratti e individua il separatore"]
     C --> D["Legge le cifre da sinistra a destra"]
     D --> E{"Misura valida?"}
     E -->|Mancano decimali| F["Attende altre cifre"]
     F --> B
-    E -->|Sì| G["Propone una o più letture"]
+    E -->|Sì| G["Mostra la misura"]
+    E -->|Incerta| K["Richiede una scelta"]
+    K --> I
     E -->|No| H["Consente la correzione manuale"]
     G --> I["Verifica nel pannello Lunghezza"]
     H --> I
@@ -126,6 +130,8 @@ flowchart TD
 ```
 
 ### Dalla grafia alla misura
+
+Sul foglio occorre stabilire se ogni nuovo tratto appartiene ancora alla misura. La prima cifra individua il segmento tramite l’inchiostro visibile. Per i tratti successivi si usano le stesse coordinate XY inviate al worker. Dopo un segno piccolo, l’ultima cifra grande rimane un riferimento per ritrovare la riga. Un cambio di scala o una pausa superiore a 3,5 s tra i rilasci inizia una nuova ricerca. Nel riquadro tutti i tratti appartengono alla misura e la guida è orizzontale.
 
 1. **Attesa.** Sul foglio, la prima pausa è di 900 ms. Dopo i tratti successivi bastano di norma 700 ms. Un segno piccolo può estendere la pausa a 1.500 ms per lasciare il tempo di scrivere i decimali.
 2. **Orientamento.** Il [lettore delle quote](../src/notebook/tools/cad/cad-dimensioning.js) prova la lettura orizzontale, lungo il segmento e, quando possibile, lungo la direzione stimata delle cifre. Ruota le coordinate di lavoro lasciando intatto il disegno.
@@ -146,5 +152,9 @@ Il [descrittore](../src/notebook/tools/shapes/vector/features.js) ripartisce **2
 La [rete](../src/notebook/tools/shapes/vector/digits.js) ha 195 ingressi, due livelli intermedi da 96 e 48 unità e 11 uscite, una per cifra più una per scartare i segni estranei. Il worker prepara i pesi al primo utilizzo. Addestramento e lettura partono dagli stessi 32 punti per tratto normalizzati. Il descrittore ricava i 24 campioni dell’intera cifra.
 
 La soglia a un tratto è 0,994 e scende a 0,98 per un decimale ben allineato. Per più tratti sale a 0,999. Quando un esempio personale concorda con la cifra proposta basta 0,70. Nel quaderno con greco o matematica attivi prevale la soglia prudente di 0,999. Questi punteggi non misurano la probabilità reale di successo.
+
+### Proposte da verificare in CAD
+
+Se manca una lettura sicura, l’anteprima può recuperare una cifra a un tratto con punteggio da 0,98 oppure da 0,96 nei decimali allineati. Un confronto personale in conflitto esclude il recupero. Una coda discendente isolata, lunga fino a 1,05 volte l’altezza tipica delle cifre, può essere proposta come virgola. Si ammette una sola incertezza per misura. Il campo resta vuoto e **Applica** rimane disabilitato finché si sceglie una proposta o si inserisce un valore valido. Nessun aggiornamento dei pesi della rete è necessario.
 
 [Origine dei dati e licenza](../src/notebook/tools/shapes/vector/NOTICE.md) · [Riprodurre le prove e confrontare i modelli](../scripts/recognition/README.md)

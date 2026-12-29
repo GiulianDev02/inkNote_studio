@@ -1,4 +1,4 @@
-# Algoritmo e Pipeline di Scrittura — InkNote Studio (`v0.8.116`)
+# Algoritmo e Pipeline di Scrittura — InkNote Studio (`v0.8.117`)
 
 > **Guida tecnica leggibile** alla pipeline di scrittura, cancellazione, rendering e memoria di InkNote Studio.
 > La panoramica in alto usa schemi **Mermaid**; clicca sulle sezioni richiudibili per approfondire file, parametri e dettagli interni.
@@ -193,6 +193,31 @@ La registrazione (`input-diagnostics.js`, `diagnostic-timeline.js`) è opzionale
 ## Modifiche recenti alla pipeline
 
 <details open>
+<summary><strong>v0.8.117 — Quote CAD e riconoscimento su richiesta</strong></summary>
+
+```mermaid
+flowchart TD
+    A["Tratto sul foglio"] --> B{"Quota CAD individuata?"}
+    B -->|No| C["Categorie attive in Forme"]
+    B -->|Sì| D["Continuità della misura sui punti XY"]
+    D --> E["Worker numerico condiviso"]
+    F["Riquadro Lunghezza"] --> E
+    E --> G{"Lettura"}
+    G -->|Completa| H["Verifica valore e unità"]
+    G -->|Incerta| I["Scegli una proposta"]
+    I --> H
+    G -->|Incompleta| J["Continua o correggi"]
+    H --> K["Applica alla linea"]
+```
+
+- **Quaderno.** Matematica, greco e numeri sono facoltativi anche nel recupero delle preferenze precedenti prive di questi campi. Un valore esplicito viene conservato. Il controllo del contorno tollera parentesi più strette, inclinate e asimmetriche. Restano i controlli sulla connessione dei tratti e sulle calibrazioni ambigue.
+- **Foglio CAD.** Dopo il primo aggancio, `peekNumericInk` consente di valutare la continuità sui campioni prima della stabilizzazione, lasciandoli disponibili al quaderno se il gesto viene escluso. Una breve discesa in avanti può essere una virgola. Dopo un tratto piccolo si conserva come riferimento anche l’ultimo tratto di dimensione comparabile alle cifre.
+- **Worker.** La rete e i campioni personali sono condivisi col pannello. Un separatore discendente più lungo oppure una singola cifra vicina alla soglia possono produrre una proposta senza valore preselezionato. La scelta esplicita precede l’applicazione. Le soglie ordinarie del quaderno e i filtri di disegno restano invariati.
+- [Regole e soglie CAD](documentazione/riconoscimento.md#proposte-da-verificare-in-cad) · [Test numerici](scripts/recognition/vector.test.js) · [Continuità sul foglio](src/notebook/tools/cad/cad-dimensioning.test.js)
+
+</details>
+
+<details>
 <summary><strong>v0.8.116 — Controlli sulle parentesi al rilascio</strong></summary>
 
 ```mermaid

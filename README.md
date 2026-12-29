@@ -74,7 +74,7 @@ Su pagine dense, InkNote riusa le zone già disegnate. Se riprendi a scrivere do
 
 ## Riconoscimento della scrittura
 
-Dal menu **Forme** scegli cosa riconoscere. Tieni ferma la punta a fine gesto per regolarizzare una retta, un cerchio o un rettangolo. Per personalizzare cifre, lettere greche e simboli matematici apri **Forme → Calibra scrittura**.
+Nel menu **Forme**, **Numeri**, **Lettere greche** e **Simboli matematici** partono disattivati. Puoi attivarli singolarmente. Le scelte già salvate restano valide. Tieni ferma la punta a fine gesto per regolarizzare una retta, un cerchio o un rettangolo. Per personalizzare cifre, lettere greche e simboli matematici apri **Forme → Calibra scrittura**.
 
 ```mermaid
 flowchart TD
@@ -120,6 +120,8 @@ flowchart TD
     B -->|Mancano i decimali| C["Continua dopo la virgola"]
     C --> B
     B -->|Sì| D["Verifica valore e unità"]
+    B -->|Lettura incerta| J["Tocca la proposta corretta"]
+    J --> D
     D -->|Correggi| E["Riscrivi o usa il tastierino"]
     E --> D
     D -->|Applica| F{"La linea entra nel foglio?"}
@@ -130,7 +132,7 @@ flowchart TD
     style D fill:#2563a6,color:#fff
 ```
 
-Nel pannello **Lunghezza** scegli la lettura corretta se ne compaiono diverse. Tocca la **penna** per riscrivere la misura nel riquadro temporaneo, oppure il **numero** per aprire il tastierino. La freccia annulla un tratto del riquadro e il cestino lo svuota.
+Nel pannello **Lunghezza** tocca la lettura corretta. Se una cifra o la virgola è incerta, anche una proposta singola richiede la tua scelta prima di **Applica**. Tocca la **penna** per riscrivere la misura nel riquadro temporaneo, oppure il **numero** per aprire il tastierino. La freccia annulla un tratto del riquadro e il cestino lo svuota.
 
 **Applica** mantiene fermo il primo estremo, rimuove le cifre manoscritte e aggiorna la quota se presente. Premi **×** o **Esc** per lasciare intatti linea e appunti. Dopo la conferma puoi usare **Annulla**.
 

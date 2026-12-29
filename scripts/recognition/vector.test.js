@@ -125,6 +125,24 @@ test('CAD scores digits once per orientation with a lower threshold inside decim
   assert.deepEqual(item, original);
 });
 
+test('CAD near misses require a choice and never relax notebook or multi-digit safety', () => {
+  const preview = (item, confidence) => recognizeCadWriting(item.strokes, item.angle, {
+    physScale: item.zoom, preview: true, predictDigit: () => ({ symbol: '8', confidence })
+  });
+  assert.deepEqual(preview(eight, 0.99), { alternatives: ['8'] });
+  assert.equal(preview(eight, 0.9), null);
+  assert.equal(run(eight, null, () => ({ symbol: '8', confidence: 0.99 })), null);
+  const decimal = cases.find(i => i.label === '123,5' && i.angle === 0);
+  assert.equal(preview(decimal, 0.97), null);
+  for (const item of cases.filter(i => !i.expected)) {
+    const result = recognizeCadWriting(item.strokes, item.angle, { physScale: item.zoom, preview: true, predictDigit });
+    if (result) {
+      assert.equal(item.label, '12,');
+      assert.deepEqual(result, { partial: '12,' });
+    }
+  }
+});
+
 test('After a decimal mark the editor receives an incomplete value, never a length', () => {
   for (const item of cases.filter(i => ['123,5', '123.5'].includes(i.label) &&
     ['horizontal', 'parallel'].includes(i.orientation) && i.style === 'canonical')) {
@@ -156,6 +174,9 @@ test('Long decimal tails follow the writing direction on tablet zoom and never b
       const result = run({ ...item, strokes }, null);
       if (length <= 24) assert.equal(result?.text, '123,5', item.orientation);
       if (result) assert.equal(result.text, '123,5');
+      const preview = recognizeCadWriting(strokes, item.angle, { physScale: item.zoom, predictDigit, preview: true });
+      if (length === 27) assert.deepEqual(preview, { alternatives: ['123,5'] });
+      else assert.equal(preview?.text, '123,5');
       assert.equal(run({ ...item, strokes: strokes.slice(0, -1) }, null), null);
     }
   }

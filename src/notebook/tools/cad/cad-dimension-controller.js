@@ -31,7 +31,7 @@ import { getActiveUserSymbolProfile } from '../shapes/shapes.js';
 import { resolveRecognitionPhysScale } from '../shapes/recognition-scale.js';
 import { recognizeCadNumberInWorker } from '../shapes/recognition-worker-client.js';
 import { previewCadScale, openPlacementPrompt, openLengthPrompt } from './cad-dimension-ui.js';
-import { takeNumericInk } from '../shapes/recognition-ink.js';
+import { peekNumericInk } from '../shapes/recognition-ink.js';
 import { getCadLayouts } from './cad-dimension-renderer.js';
 import {
   CAD_DIM_MAX_ANNOT_DIM_PX, CAD_DIM_MIN_ANNOT_DIAG_PX, CAD_MIN_LENGTH_PX, CAD_MAX_INPUT_STROKES,
@@ -125,16 +125,19 @@ export function prepareCadInput(stroke, pageData) {
     return null;
   }
 
-  const diag = box.diag * scale;
   let job = pending;
+  // Do not copy samples for unrelated ink. Once a line is targeted use the
+  // same trajectory for spatial continuity and the worker's digit groups.
+  const trace = job ? peekNumericInk(stroke) : null;
+  const rawBox = trace && computeStrokeBBox({ points: trace });
   if (job && (job.physScale !== scale || performance.now() - job.lastTime > 3500 ||
-      (!continuesCadWriting(job.lastBox, box, job.angleRad, scale, job.height) &&
-       !continuesCadCrossbar(job.input, stroke, job.angleRad, scale, job.height)))) {
+      !rawBox || (!continuesCadWriting(job.lastBox, rawBox, job.angleRad, scale, job.height, job.anchor) &&
+       !continuesCadCrossbar(job.input, { points: trace }, job.angleRad, scale, job.height)))) {
     cancelPendingCadDimension();
     job = null;
   }
   if (!job) {
-    if (diag < CAD_DIM_MIN_ANNOT_DIAG_PX) return null;
+    if (box.diag * scale < CAD_DIM_MIN_ANNOT_DIAG_PX) return null;
     const layouts = state.cadShowDimensions ? getCadLayouts(pageData.strokes) : null;
     let targets = pageData.strokes;
     if (targets.length > 30) {
@@ -156,16 +159,17 @@ export function prepareCadInput(stroke, pageData) {
       physScale: scale, strokes: [], input: [], height: 0
     };
   }
-  const points = takeNumericInk(stroke);
-  if (!points.length) {
+  const points = trace ?? peekNumericInk(stroke);
+  const bounds = rawBox ?? computeStrokeBBox({ points });
+  if (!bounds) {
     cancelPendingCadDimension();
     return null;
   }
-  return { job, box, diag, points };
+  return { job, box, bounds, diag: bounds.diag * scale, points };
 }
 
 export function commitCadInput(stroke, input) {
-  const { job, box, diag, points } = input;
+  const { job, box, bounds, diag, points } = input;
   if (job.generation !== generation) return;
   if (job.strokes.length >= CAD_MAX_INPUT_STROKES) {
     cancelPendingCadDimension();
@@ -184,7 +188,8 @@ export function commitCadInput(stroke, input) {
   pending = job;
   job.revision = job.ui.writing();
   job.lastTime = performance.now();
-  job.lastBox = box;
+  job.lastBox = bounds;
+  if (diag >= job.height * 0.65) job.anchor = bounds;
   job.height = Math.max(job.height, diag);
   job.strokes.push(stroke);
   job.input.push({ points });

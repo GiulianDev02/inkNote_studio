@@ -61,8 +61,16 @@ export function captureNumericBatch(stroke, batch, rect) {
 // Synthetic strokes without a capture have only one XY source. An overflow
 // is never submitted as a prefix or replaced with a filtered trajectory.
 export function takeNumericInk(stroke) {
+  const points = peekNumericInk(stroke);
+  owner.delete(stroke);
+  return points;
+}
+
+// A pending CAD sequence may reject the stroke. Leave the original samples
+// available for the notebook until ownership has been decided.
+export function peekNumericInk(stroke) {
   if (rejected.has(stroke)) return [];
-  if (!owner.delete(stroke)) return stroke.points.map(({ x, y }) => ({ x, y }));
+  if (!owner.has(stroke)) return stroke.points.map(({ x, y }) => ({ x, y }));
   if (count < 0) {
     rejected.add(stroke);
     return [];

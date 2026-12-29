@@ -47,6 +47,9 @@ describe('toolbar-settings: activeTool & last-saved persistence', () => {
     assert.equal(s.tools.pencil.smoothing, 35);
     assert.equal(s.tools.marker.smoothing, 35);
     assert.equal(s.tools.highlighter.smoothing, 0);
+    assert.equal(DEFAULT_TOOLBAR_SETTINGS.snapMathSymbols, false);
+    assert.equal(s.snapMathSymbols, false);
+    assert.equal(state.snapMathSymbols, false);
     assert.equal(DEFAULT_TOOLBAR_SETTINGS.snapGreekLetters, false);
     assert.equal(s.snapGreekLetters, false);
     assert.equal(state.snapGreekLetters, false);
@@ -67,6 +70,18 @@ describe('toolbar-settings: activeTool & last-saved persistence', () => {
     assert.equal(DEFAULT_TOOLBAR_SETTINGS.snapMidpoints, true);
     assert.equal(s.snapMidpoints, true);
     assert.equal(state.snapMidpoints, true);
+  });
+
+  it('keeps recognition opt-in for legacy notebooks and preserves saved choices independently of CAD', () => {
+    const legacy = initToolbarSettings({ snapShapes: true, cadEnabled: true });
+    assert.equal(legacy.snapCircles, true);
+    for (const key of ['snapMathSymbols', 'snapGreekLetters', 'snapNumbers']) {
+      assert.equal(legacy[key], false);
+      updateToolbarSettings({ [key]: true });
+      const saved = getToolbarSettingsForSave();
+      assert.equal(initToolbarSettings(saved)[key], true);
+      assert.equal(getInitialNewNotebookToolbarSettings()[key], true);
+    }
   });
 
   it('persists and normalizes per-notebook CAD scale settings', () => {

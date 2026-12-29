@@ -3,7 +3,7 @@ import { matchUserSymbolProfile } from './user-symbol-profile.js';
 // A shared numerical decision for all three surfaces. The caller still owns
 // targeting, orientation, decimal syntax and whether a group is plausible.
 export function readNumericGlyph(paths, {
-  predictDigit, userProfile, physScale = 1, decimal = false, mixed = false
+  predictDigit, userProfile, physScale = 1, decimal = false, mixed = false, onTentative = null
 }) {
   if (!paths.length || paths.length > 3 || paths.some(p => p.length < 2)) return null;
   const last = paths.at(-1);
@@ -25,5 +25,10 @@ export function readNumericGlyph(paths, {
   // but cannot change the digit selected by the network.
   const minimum = mixed ? 0.999 : personal?.symbol === match.symbol ? 0.7 :
     paths.length > 1 ? 0.999 : decimal ? 0.98 : 0.994;
-  return match.confidence >= minimum ? match.symbol : null;
+  if (match.confidence >= minimum) return match.symbol;
+  // Only an explicit CAD preview can offer a near miss for manual selection.
+  if (!onTentative || mixed || personal || paths.length !== 1 ||
+      !(match.confidence >= (decimal ? 0.96 : 0.98))) return null;
+  onTentative();
+  return match.symbol;
 }

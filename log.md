@@ -1,5 +1,11 @@
 # InkNote Studio — Changelog
 
+## v0.8.117 — 2026-12-29
+
+- Le quote CAD accettano più varianti della virgola e ti chiedono di scegliere le letture incerte.
+- Nel quaderno, numeri, lettere greche e simboli matematici sono disattivati di default. Restano valide le preferenze salvate.
+- Se attivi i simboli matematici, le parentesi sono riconosciute con più tolleranza.
+
 ## v0.8.116 — 2026-12-29
 
 - Meno conversioni involontarie in parentesi graffe, tonde e quadre, anche con la calibrazione personale.

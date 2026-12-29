@@ -481,7 +481,7 @@ function _getReleaseRecognitionFlags() {
     cadEnabled: Boolean(state.cadEnabled),
     allowLines: state.snapLines !== false,
     allowArrow: Boolean(state.snapShapes && state.snapArrows !== false),
-    allowMath: Boolean(state.snapShapes && state.snapMathSymbols !== false),
+    allowMath: Boolean(state.snapShapes && state.snapMathSymbols === true),
     allowGreek: Boolean(state.snapShapes && state.snapGreekLetters === true),
     allowNumbers: Boolean(state.snapShapes && state.snapNumbers === true)
   };

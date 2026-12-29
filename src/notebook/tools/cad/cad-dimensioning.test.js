@@ -442,6 +442,19 @@ describe('Explicit CAD dimensions and length proposals', () => {
     }
   });
 
+  it('retains the digit row after a low mark without joining distant ink', () => {
+    for (const angle of [0, Math.PI / 4, -Math.PI / 2]) {
+      const box = (x, y, diag) => ({
+        cx: x * Math.cos(angle) - y * Math.sin(angle),
+        cy: x * Math.sin(angle) + y * Math.cos(angle), diag
+      });
+      const first = box(0, 0, 10), low = box(4, 10, 4), next = box(15, 0, 10);
+      assert.ok(continuesCadWriting(first, low, angle, 3, 30));
+      assert.ok(continuesCadWriting(low, next, angle, 3, 30, first));
+      assert.ok(!continuesCadWriting(low, box(45, 0, 10), angle, 3, 30, first));
+    }
+  });
+
   it('handles upright digits distributed along a sloping line', () => {
     const angle = Math.PI / 4;
     const ink = sequence('123,5', 3).map(stroke => {

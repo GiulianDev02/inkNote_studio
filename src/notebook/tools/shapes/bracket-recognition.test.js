@@ -34,6 +34,17 @@ test('brackets retain orientation, short ends and personal matches across zoom a
   }
 });
 
+test('narrow parentheses survive the contour check, also in Replace mode', () => {
+  for (const id of ['paren_left', 'paren_right']) {
+    const narrow = glyph(id).map(({ x, y }) => ({ x: x * 0.47, y }));
+    const profile = upsertUserSymbolSample(null, id, [narrow], 'replace');
+    for (const input of [narrow, narrow.slice().reverse()]) {
+      assert.equal(recognize(input, null).kind, id);
+      assert.equal(recognize(input, profile).kind, id);
+    }
+  }
+});
+
 test('one-sided hooks, incomplete corners, bent lines and zigzags stay ink even with Replace', () => {
   const strokes = [
     path([0,0], [0,59], [14,60]),

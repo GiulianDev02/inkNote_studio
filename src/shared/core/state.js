@@ -148,7 +148,7 @@ export const state = {
   /** @type {boolean} riconoscimento frecce (1 tratto e punta a V su linea) */
   snapArrows: true,
   /** @type {boolean} riconoscimento simboli matematici (parentesi, ∑, ⇒) */
-  snapMathSymbols: true,
+  snapMathSymbols: false,
   /** @type {boolean} riconoscimento lettere greche */
   snapGreekLetters: false,
   /** @type {boolean} riconoscimento numeri (0–9) */

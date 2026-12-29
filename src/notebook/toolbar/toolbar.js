@@ -2077,7 +2077,7 @@ export function applySnapTogglesToUI() {
   if (rectsEl)     rectsEl.checked     = s.snapRectangles !== false;
   if (trianglesEl) trianglesEl.checked = s.snapTriangles !== false;
   if (arrowsEl)    arrowsEl.checked    = s.snapArrows !== false;
-  if (mathEl)      mathEl.checked      = s.snapMathSymbols !== false;
+  if (mathEl)      mathEl.checked      = s.snapMathSymbols === true;
   if (greekEl)     greekEl.checked     = s.snapGreekLetters === true;
   if (numbersEl)   numbersEl.checked   = s.snapNumbers === true;
   if (endpointsEl) endpointsEl.checked = s.snapEndpoints !== false;

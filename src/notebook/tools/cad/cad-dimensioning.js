@@ -230,15 +230,23 @@ export function continuesCadInput(previous, next, angle, scale, height) {
   const h = Math.max(18, height, next.diag * scale * 0.75);
   // A descending comma can put its centre farther below the row. Only
   // widen the gate for a short forward step to or from a smaller mark.
-  const tail = along > 0 && along < h * 0.8 &&
-    (normal > 0 ? next : previous).diag * scale <= h * 0.85;
-  return Math.abs(normal) <= h * (tail ? 0.94 : 0.78) && along >= -h * 0.72 && along <= h * 1.45;
+  const tail = along > 0 && along < h * 0.9 &&
+    (normal > 0 ? next : previous).diag * scale <= h * 0.95;
+  return Math.abs(normal) <= h * (tail ? 1.1 : 0.78) && along >= -h * 0.72 && along <= h * 1.45;
 }
 
-export function continuesCadWriting(previous, next, angle, scale, height) {
-  return continuesCadInput(previous, next, angle, scale, height) ||
-    continuesCadInput(previous, next, 0, scale, height) ||
-    (Math.abs(angle) >= Math.PI / 3 && continuesCadInput(previous, next, angle + Math.PI, scale, height));
+export function continuesCadWriting(previous, next, angle, scale, height, anchor = previous) {
+  function follows(direction) {
+    if (continuesCadInput(previous, next, direction, scale, height)) return true;
+    if (anchor === previous || next.diag * scale < height * 0.5) return false;
+    // A low dot or a short crossbar should not become the next digit's baseline.
+    const dx = (next.cx - anchor.cx) * scale, dy = (next.cy - anchor.cy) * scale;
+    const along = dx * Math.cos(direction) + dy * Math.sin(direction);
+    const normal = dy * Math.cos(direction) - dx * Math.sin(direction);
+    return along > 0 && along <= height * 1.8 && Math.abs(normal) <= height * 0.4;
+  }
+  return follows(angle) || (angle !== 0 && follows(0)) ||
+    (Math.abs(angle) >= Math.PI / 3 && follows(angle + Math.PI));
 }
 
 // Only when ordinary adjacency fails: allow a small transverse mark over
@@ -309,7 +317,7 @@ function median(values) {
   return (values[mid] + values[(values.length - 1) >> 1]) / 2;
 }
 
-function findMarks(items, main) {
+function findMarks(items, main, preview) {
   const marks = [];
   const heights = main.map(it => it.box.h);
   const height = Math.max(median(heights), Math.max(...heights) * 0.85);
@@ -317,7 +325,7 @@ function findMarks(items, main) {
   const rowBottom = median(stems.map(it => it.box.maxY));
   for (const item of items) {
     const b = item.box;
-    if (b.h > height * 0.94 || b.w > height * 0.44) continue;
+    if (b.h > height * (preview ? 1.05 : 0.94) || b.w > height * 0.44) continue;
     const peers = stems.filter(it => it !== item);
     if (!peers.length) continue;
     const left = peers.filter(it => it.box.cx < b.cx).at(-1)?.box;
@@ -325,8 +333,18 @@ function findMarks(items, main) {
     const bottom = left && right
       ? left.maxY + (right.maxY - left.maxY) * (b.cx - left.cx) / (right.cx - left.cx)
       : (left || right)?.maxY;
-    const mark = decimalMark(b, item.points, height, bottom) ||
+    let mark = decimalMark(b, item.points, height, bottom) ||
       decimalMark(b, item.points, height, rowBottom);
+    // A longer, lower tail is a proposal only. Require a clear descent
+    // starting near the local baseline, outside the neighbouring digits.
+    if (preview && (!mark || mark === '?') && left && b.minX >= left.maxX &&
+        (!right || b.maxX <= right.minX) && b.w <= height * 0.4 &&
+        Math.abs(item.points[0].y - bottom) <= height * 0.38 &&
+        item.points.at(-1).y - bottom >= height * 0.22 &&
+        item.points.at(-1).y - bottom <= height * 1.06 &&
+        item.points.at(-1).y - item.points[0].y >= b.h * 0.6 && b.h >= height * 0.1) {
+      mark = 'tentative';
+    }
     if (!mark || isCrossbar(item, main)) continue;
     // Keep an interior stem available to the multi-stroke digit decoder.
     if (main.some(it => it !== item && b.cx > it.box.minX && b.cx < it.box.maxX &&
@@ -340,7 +358,7 @@ function findMarks(items, main) {
 
 // Coordinates in this section are already in recognition space. Keep time
 // order inside one glyph (including late crossbars), spatial order between glyphs.
-function readGlyph(group, options, userProfile) {
+function readGlyph(group, options, userProfile, onTentative) {
   const ordered = group.slice().sort((a, b) => a.index - b.index);
   if (options.predictDigit) {
     if (ordered.length === 2) {
@@ -350,7 +368,7 @@ function readGlyph(group, options, userProfile) {
           Math.max(a.minY, b.minY) > Math.min(a.maxY, b.maxY) + Math.max(a.h, b.h) * 0.28) return null;
     }
     return readNumericGlyph(ordered.map(it => it.points), {
-      predictDigit: options.predictDigit, userProfile, decimal: options.decimal
+      predictDigit: options.predictDigit, userProfile, decimal: options.decimal, onTentative
     });
   }
   // Reference path for offline comparisons without an injected classifier.
@@ -419,9 +437,16 @@ function readDigits(items, height, profile, options) {
       const box = n === 1 ? items[i].box : computeStrokesBBox(group);
       if (n > 1 && (box.w > height * 1.45 || group.some((it, k) =>
         k && it.box.minX > group[k - 1].box.maxX + height * 0.08))) continue;
-      const char = readGlyph(group, options, profile);
+      let tentative = false;
+      const char = readGlyph(group, options, profile,
+        options.preview && n === 1 ? () => { tentative = true; } : null);
       if (!char || !/^[0-9]$/.test(char)) continue;
-      suffix[i] = [{ char, cx: box.cx, cy: box.cy, isDigit: true }, ...suffix[i + n]];
+      const tokens = [{ char, cx: box.cx, cy: box.cy, isDigit: true, tentative }, ...suffix[i + n]];
+      if (tokens.some(t => t.tentative)) {
+        suffix[i] ??= tokens;
+        continue;
+      }
+      suffix[i] = tokens;
       break;
     }
   }
@@ -454,7 +479,8 @@ export function recognizeCadNumberSequence(strokes, lineAngleRad = 0, opts = {})
   const main = items.filter(it => it.box.h >= height * 0.5).sort((a, b) => a.box.cx - b.box.cx);
   const options = digitOptions(opts.userProfile);
   options.predictDigit = opts.predictDigit;
-  const marks = findMarks(items, main);
+  options.preview = opts.preview && !!opts.onTentative;
+  const marks = findMarks(items, main, opts.preview);
   // A low mark between aligned stems must not turn into a bare integer
   // merely because an alternative rotation failed to separate it.
   if (marks.length && main.length >= 2 && opts.onDecimalRow) {
@@ -502,7 +528,9 @@ export function recognizeCadNumberSequence(strokes, lineAngleRad = 0, opts = {})
 
   // The editor can show the pending fraction without ever submitting a prefix.
   if (separator && separator.cx > digitTokens.at(-1).cx) {
-    opts.onPendingFraction?.(digitTokens.map(t => t.char).join('') + ',');
+    if (!digitTokens.some(t => t.tentative)) {
+      opts.onPendingFraction?.(digitTokens.map(t => t.char).join('') + ',');
+    }
     return null;
   }
 
@@ -517,6 +545,14 @@ export function recognizeCadNumberSequence(strokes, lineAngleRad = 0, opts = {})
   const value = parseCadNumberInput(text);
   if (!Number.isFinite(value) || value <= 0) return null;
 
+  const uncertain = digitTokens.filter(t => t.tentative).length + Number(marks[0]?.mark === 'tentative');
+  if (uncertain) {
+    // Do not stack guesses or turn overlapping parts of one glyph into
+    // extra digits just because a weak single-stroke reading is available.
+    if (uncertain === 1 && digitTokens.every((t, i) => !i ||
+        t.cx - digitTokens[i - 1].cx >= height * 0.3)) opts.onTentative?.(text);
+    return null;
+  }
   return {
     text,
     value,
@@ -548,19 +584,24 @@ export function recognizeCadWriting(strokes, lineAngleRad = 0, opts = {}) {
   }
   const matches = new Map();
   const fractions = new Set();
+  const tentative = new Set();
+  const onTentative = text => tentative.add(text);
   let decimalRow = false;
   const onDecimalRow = () => { decimalRow = true; };
   const onPendingFraction = opts.preview ? text => fractions.add(text) : null;
-  function attempt(angle) {
-    const result = recognizeCadNumberSequence(strokes, angle, { ...opts, directed: true, onPendingFraction, onDecimalRow });
+  function attempt(angle, allowTentative = true) {
+    const result = recognizeCadNumberSequence(strokes, angle, {
+      ...opts, directed: true, onPendingFraction, onDecimalRow,
+      onTentative: allowTentative ? onTentative : null
+    });
     if (result && !matches.has(result.text)) matches.set(result.text, result);
   }
   for (const angle of angles) attempt(angle);
   // Due cifre strette possono falsare la stima dai centri. Solo in caso
   // di mancata lettura si provano due piccoli scarti attorno all'asse.
   if (!matches.size && main.length >= 2 && Math.abs(line) > 0.08) {
-    attempt(line - Math.PI / 24);
-    attempt(line + Math.PI / 24);
+    attempt(line - Math.PI / 24, false);
+    attempt(line + Math.PI / 24, false);
   }
   // Cifre dritte ma distribuite lungo una diagonale: raddrizza soltanto
   // la disposizione dei centri, conservando i tratti usati in calibrazione.
@@ -592,12 +633,15 @@ export function recognizeCadWriting(strokes, lineAngleRad = 0, opts = {}) {
       const x = dx * cos + dy * sin, y = dy * cos - dx * sin;
       return { points: points.map(p => ({ x: x + p.x - cx, y: y + p.y - cy })) };
     });
-    const upright = recognizeCadNumberSequence(aligned, 0, { ...opts, onPendingFraction, onDecimalRow });
+    const upright = recognizeCadNumberSequence(aligned, 0, { ...opts, onPendingFraction, onDecimalRow, onTentative });
     if (upright && !matches.has(upright.text)) matches.set(upright.text, upright);
   }
-  if (decimalRow && ![...matches.keys()].some(text => text.includes(','))) matches.clear();
+  if (decimalRow) {
+    for (const text of matches.keys()) if (!text.includes(',')) matches.delete(text);
+    for (const text of tentative) if (!text.includes(',')) tentative.delete(text);
+  }
   if (!matches.size && fractions.size === 1) return { partial: fractions.values().next().value };
-  if (!matches.size) return null;
+  if (!matches.size) return tentative.size ? { alternatives: [...tentative] } : null;
   if (matches.size > 1) return { alternatives: [...matches.keys()] };
   return matches.values().next().value;
 }

@@ -10,7 +10,9 @@ Con il file di test PenDigits già disponibile in locale, esegui `node scripts/r
 | Aggiungi | 311 | 2 | 251 | 323 |
 | Sostituisci | 5 | 2 | 216 | 323 |
 
-Nella prova con matematica, greco e numeri attivi il conteggio delle cifre scambiate per parentesi coincide con quello della sola matematica. I due errori rimasti riguardano il `3`.
+Nella prova della v0.8.116 con matematica, greco e numeri attivi il conteggio delle cifre scambiate per parentesi coincide con quello della sola matematica. I due errori rimasti riguardano il `3`.
+
+Nella v0.8.117, con il riconoscimento matematico attivato manualmente, le parentesi corrette rimangono 323 su 324 nei tre profili. La maggiore tolleranza costa qualche falso positivo sulle 2.744 cifre. I casi sono 13 senza profilo, 10 con Aggiungi e 3 con Sostituisci. Il test aggiuntivo sulle tonde strette è in [bracket-recognition.test.js](../../src/notebook/tools/shapes/bracket-recognition.test.js).
 
 Le 324 parentesi sono variazioni dei modelli integrati per inclinazione, dimensioni, direzione e rumore. Servono a individuare regressioni. I dati sono stati usati durante lo sviluppo e non misurano la precisione sulla grafia personale, sulle parole in corsivo o su un tablet reale.
 

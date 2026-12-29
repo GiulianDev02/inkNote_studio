@@ -217,7 +217,7 @@ export function sanitizeToolbarSettingsForCloud(raw) {
   const snapRectangles = src.snapRectangles !== false;
   const snapTriangles = src.snapTriangles !== false;
   const snapArrows = src.snapArrows !== false;
-  const snapMathSymbols = src.snapMathSymbols !== false;
+  const snapMathSymbols = src.snapMathSymbols === true;
   const snapGreekLetters = src.snapGreekLetters === true;
   const snapNumbers = src.snapNumbers === true;
   const cadEnabled = src.cadEnabled === true;
