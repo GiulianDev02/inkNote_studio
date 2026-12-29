@@ -1,5 +1,9 @@
 # InkNote Studio — Changelog
 
+## v0.8.119 — 2026-12-29
+
+- Aggiunto il pulsante «Demo parametrica» nel menu CAD per provare il nuovo disegno parametrico in una schermata separata sopra il quaderno, senza modificare gli appunti salvati.
+
 ## v0.8.118 — 2026-12-29
 
 - Nella demo CAD separata, i punti fissi restano fermi e le quote incompatibili lasciano intatto il disegno.

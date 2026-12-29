@@ -1,0 +1,501 @@
+.cad-param-overlay {
+  --cad-bg: #f4f6fa;
+  --cad-paper: #ffffff;
+  --cad-grid-minor: rgba(56, 102, 160, 0.08);
+  --cad-grid-major: rgba(56, 102, 160, 0.16);
+  --cad-ink: #1e293b;
+  --cad-dim: #0284c7;
+  --cad-dim-dark: #075985;
+  --cad-accent: #80dcff;
+  --cad-conflict: #e11d48;
+  --cad-redundant: #d97706;
+  --cad-navy-1: #1d3046;
+  --cad-navy-2: #101c2d;
+  --cad-border: #53677d;
+
+  position: fixed;
+  inset: 0;
+  z-index: 120;
+  overflow: hidden;
+  background: var(--cad-bg);
+  color: var(--cad-ink);
+  font-family: Inter, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  user-select: none;
+  -webkit-user-select: none;
+  touch-action: none;
+}
+
+.cad-param-overlay *,
+.cad-param-overlay *::before,
+.cad-param-overlay *::after {
+  box-sizing: border-box;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.cad-param-overlay .cp-canvas-wrap {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  background:
+    radial-gradient(circle at 20% 10%, rgba(14, 165, 233, 0.04), transparent 40%),
+    var(--cad-bg);
+}
+
+.cad-param-overlay .cp-stage {
+  width: 100%;
+  height: 100%;
+  background-color: var(--cad-paper);
+  background-image:
+    linear-gradient(to right, var(--cad-grid-minor) 1px, transparent 1px),
+    linear-gradient(to bottom, var(--cad-grid-minor) 1px, transparent 1px),
+    linear-gradient(to right, var(--cad-grid-major) 1px, transparent 1px),
+    linear-gradient(to bottom, var(--cad-grid-major) 1px, transparent 1px);
+  background-size: 20px 20px, 20px 20px, 100px 100px, 100px 100px;
+  cursor: default;
+  touch-action: none;
+  display: block;
+}
+
+.cad-param-overlay .cp-hud-top {
+  position: absolute;
+  top: max(14px, env(safe-area-inset-top));
+  left: max(16px, env(safe-area-inset-left));
+  right: max(16px, env(safe-area-inset-right));
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  pointer-events: none;
+  z-index: 20;
+  flex-wrap: wrap;
+}
+
+.cad-param-overlay .cp-hud-right {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  pointer-events: none;
+}
+
+.cad-param-overlay .cp-hud-pill {
+  pointer-events: auto;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 10px;
+  background: linear-gradient(155deg, var(--cad-navy-1), var(--cad-navy-2) 85%);
+  border: 1px solid var(--cad-border);
+  border-radius: 14px;
+  box-shadow: 0 8px 24px rgba(6, 20, 38, 0.22);
+  color: #f1f5f9;
+  font-size: 12.5px;
+}
+
+.cad-param-overlay .cp-brand {
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  padding: 0 6px 0 4px;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  white-space: nowrap;
+}
+
+.cad-param-overlay .cp-brand-tag {
+  font-weight: 400;
+  color: #94a3b8;
+}
+
+.cad-param-overlay .cp-brand-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--cad-accent);
+  box-shadow: 0 0 8px var(--cad-accent);
+}
+
+.cad-param-overlay .cp-seg-btn {
+  font: inherit;
+  font-size: 12px;
+  font-weight: 500;
+  color: #cbd5e1;
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 9px;
+  padding: 5px 10px;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background 0.15s, color 0.15s, border-color 0.15s;
+}
+
+.cad-param-overlay .cp-seg-btn:hover {
+  color: #fff;
+  background: rgba(255, 255, 255, 0.08);
+}
+
+.cad-param-overlay .cp-seg-btn.active {
+  color: #082f49;
+  background: var(--cad-accent);
+  font-weight: 650;
+}
+
+.cad-param-overlay .cp-close-btn {
+  pointer-events: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: #f1f5f9;
+  padding: 8px 13px;
+  background: linear-gradient(155deg, var(--cad-navy-1), var(--cad-navy-2) 85%);
+  border: 1px solid var(--cad-border);
+  border-radius: 14px;
+  box-shadow: 0 8px 24px rgba(6, 20, 38, 0.22);
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.cad-param-overlay .cp-close-btn:hover {
+  border-color: var(--cad-accent);
+  color: #ffffff;
+}
+
+.cad-param-overlay .cp-close-btn svg {
+  width: 15px;
+  height: 15px;
+}
+
+.cad-param-overlay .cp-status-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #34d399;
+  flex: none;
+}
+
+.cad-param-overlay .cp-status-dot.conflict {
+  background: var(--cad-conflict);
+  box-shadow: 0 0 8px rgba(225, 29, 72, 0.7);
+}
+
+.cad-param-overlay .cp-status-dot.redundant {
+  background: var(--cad-redundant);
+}
+
+.cad-param-overlay .cp-status-meta {
+  color: #94a3b8;
+  font-variant-numeric: tabular-nums;
+  margin-left: 4px;
+  font-size: 11.5px;
+}
+
+.cad-param-overlay .cp-toolbar-bottom {
+  position: absolute;
+  bottom: max(16px, env(safe-area-inset-bottom));
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 6px;
+  background: linear-gradient(155deg, var(--cad-navy-1), var(--cad-navy-2) 85%);
+  border: 1px solid var(--cad-border);
+  border-radius: 18px;
+  box-shadow: 0 12px 32px rgba(6, 20, 38, 0.28);
+  z-index: 20;
+  max-width: calc(100vw - 20px);
+  overflow-x: auto;
+}
+
+.cad-param-overlay .cp-tool-btn {
+  font: inherit;
+  color: #cbd5e1;
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 12px;
+  padding: 7px 12px;
+  min-width: 60px;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  font-size: 11px;
+  font-weight: 500;
+  white-space: nowrap;
+  transition: background 0.15s, color 0.15s, border-color 0.15s;
+}
+
+.cad-param-overlay .cp-tool-btn svg {
+  width: 19px;
+  height: 19px;
+}
+
+.cad-param-overlay .cp-tool-btn:hover {
+  background: rgba(255, 255, 255, 0.08);
+  color: #fff;
+}
+
+.cad-param-overlay .cp-tool-btn.active {
+  color: var(--cad-accent);
+  background: rgba(3, 105, 161, 0.35);
+  border-color: rgba(128, 220, 255, 0.55);
+}
+
+.cad-param-overlay .cp-tool-btn:disabled {
+  opacity: 0.35;
+  cursor: not-allowed;
+}
+
+.cad-param-overlay .cp-tb-sep {
+  width: 1px;
+  height: 32px;
+  background: rgba(255, 255, 255, 0.14);
+  margin: 0 3px;
+  flex: none;
+}
+
+.cad-param-overlay .cp-tb-sep--sm {
+  height: 20px;
+}
+
+.cad-param-overlay .cp-conflict-bar {
+  position: absolute;
+  top: max(64px, calc(env(safe-area-inset-top) + 52px));
+  left: 50%;
+  transform: translateX(-50%);
+  display: none;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 14px;
+  background: linear-gradient(155deg, #2a1824, #141222 85%);
+  border: 1px solid rgba(244, 63, 94, 0.55);
+  border-radius: 16px;
+  box-shadow: 0 10px 28px rgba(15, 23, 42, 0.28);
+  color: #ffe4e6;
+  font-size: 12.5px;
+  z-index: 30;
+  max-width: calc(100vw - 24px);
+}
+
+.cad-param-overlay .cp-conflict-bar.show {
+  display: flex;
+}
+
+.cad-param-overlay .cp-conflict-bar button {
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  border-radius: 9px;
+  padding: 5px 10px;
+  cursor: pointer;
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  background: rgba(255, 255, 255, 0.06);
+  color: #fff;
+}
+
+.cad-param-overlay .cp-hint-chip {
+  position: absolute;
+  bottom: max(82px, calc(env(safe-area-inset-bottom) + 66px));
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 5px 12px;
+  border-radius: 999px;
+  background: rgba(16, 28, 45, 0.86);
+  color: #e2e8f0;
+  font-size: 12px;
+  pointer-events: none;
+  z-index: 15;
+  white-space: nowrap;
+  max-width: calc(100vw - 24px);
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.cad-param-overlay .cp-editor-card {
+  position: absolute;
+  right: max(18px, env(safe-area-inset-right));
+  top: max(72px, calc(env(safe-area-inset-top) + 58px));
+  width: min(368px, calc(100vw - 24px));
+  padding: 10px 12px 12px;
+  display: none;
+  flex-direction: column;
+  gap: 8px;
+  background: linear-gradient(155deg, var(--cad-navy-1), var(--cad-navy-2) 82%);
+  border: 1px solid var(--cad-border);
+  border-radius: 20px;
+  box-shadow: 0 14px 36px rgba(6, 20, 38, 0.34);
+  color: #f3f8ff;
+  z-index: 35;
+}
+
+.cad-param-overlay .cp-editor-card.show {
+  display: flex;
+}
+
+.cad-param-overlay .cp-ed-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.cad-param-overlay .cp-ed-title {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 13.5px;
+  font-weight: 650;
+}
+
+.cad-param-overlay .cp-ed-title svg {
+  width: 18px;
+  height: 18px;
+  color: var(--cad-accent);
+}
+
+.cad-param-overlay .cp-ed-sub {
+  font-size: 11.5px;
+  color: #9fb7cf;
+  margin-left: auto;
+}
+
+.cad-param-overlay .cp-ed-close {
+  background: transparent;
+  border: 0;
+  color: #cbd9ea;
+  font-size: 20px;
+  line-height: 1;
+  width: 30px;
+  height: 28px;
+  border-radius: 8px;
+  cursor: pointer;
+}
+
+.cad-param-overlay .cp-ed-close:hover {
+  background: rgba(255, 255, 255, 0.08);
+}
+
+.cad-param-overlay .cp-ed-main {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 92px;
+  gap: 7px;
+}
+
+.cad-param-overlay .cp-ed-input-wrap {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  background: #07132399;
+  border: 1px solid #45627f;
+  border-radius: 12px;
+  padding: 0 10px;
+  height: 44px;
+}
+
+.cad-param-overlay .cp-ed-input-wrap:focus-within {
+  border-color: var(--cad-accent);
+}
+
+.cad-param-overlay .cp-ed-input-wrap input {
+  width: 100%;
+  min-width: 0;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  color: #fff;
+  font-size: 22px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  user-select: text;
+  -webkit-user-select: text;
+}
+
+.cad-param-overlay .cp-ed-unit {
+  color: var(--cad-accent);
+  font-size: 13.5px;
+  font-weight: 600;
+  flex: none;
+}
+
+.cad-param-overlay .cp-ed-apply {
+  border: 0;
+  border-radius: 12px;
+  background: var(--cad-accent);
+  color: #09263b;
+  font: inherit;
+  font-size: 14px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.cad-param-overlay .cp-ed-apply:hover {
+  background: #b6ebff;
+}
+
+.cad-param-overlay .cp-ed-presets {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.cad-param-overlay .cp-ed-chip {
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  padding: 6px 11px;
+  border-radius: 10px;
+  cursor: pointer;
+  color: #dce9f7;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+}
+
+.cad-param-overlay .cp-ed-chip.active {
+  background: var(--cad-accent);
+  color: #082f49;
+  border-color: transparent;
+}
+
+.cad-param-overlay .cp-ed-chip.danger {
+  color: #fda4af;
+  border-color: rgba(244, 63, 94, 0.45);
+  margin-left: auto;
+}
+
+.cad-param-overlay .cp-ed-keypad {
+  display: grid;
+  grid-template-columns: repeat(6, 1fr);
+  gap: 6px;
+}
+
+.cad-param-overlay .cp-ed-keypad button {
+  font: inherit;
+  font-size: 17px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  height: 40px;
+  border-radius: 11px;
+  cursor: pointer;
+  color: #f1f5f9;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+}
+
+.cad-param-overlay .cp-ed-keypad button.accent {
+  color: var(--cad-accent);
+  background: #254560;
+}
+
+@media (max-width: 680px) {
+  .cad-param-overlay .cp-editor-card {
+    left: 12px;
+    right: 12px;
+    top: auto;
+    bottom: max(84px, calc(env(safe-area-inset-bottom) + 68px));
+    width: auto;
+  }
+}

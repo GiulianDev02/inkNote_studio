@@ -2,17 +2,22 @@
 // NON modificare manualmente: viene rigenerato ad ogni `npm run build`.
 
 export const RELEASE_INFO = Object.freeze({
-  "version": "0.8.118",
-  "builtAt": "2026-12-29T11:55:41.306Z",
+  "version": "0.8.119",
+  "builtAt": "2026-12-29T13:39:12.773Z",
   "date": "2026-12-29",
   "currentNotes": [
-    "Nella demo CAD separata, i punti fissi restano fermi e le quote incompatibili lasciano intatto il disegno.",
-    "Puoi aprire e chiudere una quota senza modificare l’angolo. I raccordi restano circolari anche senza quota del raggio.",
-    "Trascinamento più fluido negli schizzi con più gruppi indipendenti."
+    "Aggiunto il pulsante «Demo parametrica» nel menu CAD per provare il nuovo disegno parametrico in una schermata separata sopra il quaderno, senza modificare gli appunti salvati."
   ],
-  "notesSourceVersion": "0.8.118",
+  "notesSourceVersion": "0.8.119",
   "hasExactChangelog": true,
   "releases": [
+    {
+      "version": "0.8.119",
+      "date": "2026-12-29",
+      "items": [
+        "Aggiunto il pulsante «Demo parametrica» nel menu CAD per provare il nuovo disegno parametrico in una schermata separata sopra il quaderno, senza modificare gli appunti salvati."
+      ]
+    },
     {
       "version": "0.8.118",
       "date": "2026-12-29",

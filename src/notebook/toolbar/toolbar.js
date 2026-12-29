@@ -2730,6 +2730,16 @@ function _setupCadPopover() {
       startCadCalibration();
     });
 
+  document.getElementById('cadParametricDemoBtn')
+    ?.addEventListener('click', async (e) => {
+      e.stopPropagation();
+      hideCadPopover();
+      cancelPendingCadDimension();
+      cancelCadCalibration();
+      const { openParametricDemoOverlay } = await import('../tools/cad/parametric/demo-overlay.js');
+      openParametricDemoOverlay();
+    });
+
   applyCadControlsToUI();
 }
 
