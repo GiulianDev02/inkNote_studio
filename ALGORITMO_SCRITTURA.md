@@ -1,4 +1,4 @@
-# Algoritmo e Pipeline di Scrittura — InkNote Studio (`v0.8.115`)
+# Algoritmo e Pipeline di Scrittura — InkNote Studio (`v0.8.116`)
 
 > **Guida tecnica leggibile** alla pipeline di scrittura, cancellazione, rendering e memoria di InkNote Studio.
 > La panoramica in alto usa schemi **Mermaid**; clicca sulle sezioni richiudibili per approfondire file, parametri e dettagli interni.
@@ -193,6 +193,30 @@ La registrazione (`input-diagnostics.js`, `diagnostic-timeline.js`) è opzionale
 ## Modifiche recenti alla pipeline
 
 <details open>
+<summary><strong>v0.8.116 — Controlli sulle parentesi al rilascio</strong></summary>
+
+```mermaid
+flowchart TD
+    A["Possibile parentesi"] --> B{"Modalità Sostituisci?"}
+    B -->|Sì| C{"Corrisponde a un esempio personale?"}
+    B -->|No| D{"Proposta integrata o personale?"}
+    C -->|Sì| E{"Contorno coerente con il simbolo?"}
+    D -->|Sì| E
+    C -->|No| F["Scarta la proposta"]
+    D -->|No| F
+    E -->|No| F
+    E -->|Sì| G["Verifica i conflitti e il formato di uscita"]
+    style E fill:#2563a6,color:#fff
+```
+
+- `math-greek-recognition.js` misura su 48 punti la profondità relativa all’asse fra gli estremi. Valuta il dorso e i terminali delle quadre, la progressione dell’arco delle tonde e la punta centrale delle graffe. Per i campioni composti verifica che gli estremi siano vicini prima di riunire i tratti per la sola analisi.
+- `user-symbol-profile.js` confronta le parentesi a un tratto in un sistema di coordinate allineato al gesto. Le rappresentazioni dei campioni salvati vengono riusate tramite riferimenti deboli. La soglia di distanza per le parentesi nel quaderno è 0,095.
+- `release-recognition-core.js` conserva su desktop il terminale di un simbolo matematico singolo se procede in modo coerente. Il controllo si svolge al rilascio. Il disegno live, la rete numerica e il percorso delle quote restano invariati.
+- [Test sulle parentesi](src/notebook/tools/shapes/bracket-recognition.test.js) · [Confronto con la versione precedente](scripts/recognition/README.md#parentesi)
+
+</details>
+
+<details>
 <summary><strong>v0.8.115 — Decimali e numeri in una sola casella</strong></summary>
 
 ```mermaid

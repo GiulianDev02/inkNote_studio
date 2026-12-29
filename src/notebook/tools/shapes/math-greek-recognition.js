@@ -1999,7 +1999,95 @@ function _matchIntegralCore(pts) {
   return best;
 }
 
-function _collectBracketCandidatesInFrame(orderedPts, origM, candidates, skipSet = null) {
+// All three families can have a tiny template error when divided by the
+// height of a tall stroke. Measure the sides relative to their own depth
+// instead, on the same evenly spaced samples in either writing direction.
+function bracketContour(pts, scale = 1) {
+  const end = pts.length - 1;
+  const a = pts[0], b = pts[end];
+  const dx = b.x - a.x, dy = b.y - a.y;
+  const h = Math.hypot(dx, dy);
+  if (h * scale < 16 || h * scale > 520 || Math.abs(dx) > Math.abs(dy) * 0.52) return null;
+
+  // Project along and across the chord. This removes writing slant without
+  // rotating the points or creating another trajectory.
+  const along = p => ((p.x - a.x) * dx + (p.y - a.y) * dy) / (h * h);
+  const across = p => ((p.x - a.x) * dy - (p.y - a.y) * dx) / h;
+  let peak = 0, index = 0, back = 0, last = 0;
+  let low = 0, high = 0;
+  for (let i = 1; i <= end; i++) {
+    const y = along(pts[i]), x = across(pts[i]);
+    back += Math.max(0, last - y);
+    last = y;
+    low = Math.min(low, x);
+    high = Math.max(high, x);
+    if (Math.abs(x) > Math.abs(peak)) { peak = x; index = i; }
+  }
+  const depth = Math.abs(peak);
+  if (depth * scale < 3.5 || depth < h * 0.085 || depth > h * 0.48 ||
+      back > 0.12 || Math.min(high, -low) > depth * 0.12) return null;
+  const side = peak * dy < 0 ? '_left' : '_right';
+  let top = 0, bottom = 0, spine = 1, fold = 0;
+  last = 0;
+  for (let i = 1; i <= end; i++) {
+    const x = across(pts[i]) / peak, y = along(pts[i]);
+    if (y <= 0.075) top = Math.max(top, x);
+    if (y >= 0.925) bottom = Math.max(bottom, x);
+    if (y > 0.24 && y < 0.76) spine = Math.min(spine, x);
+    fold += Math.max(0, i <= index ? last - x : x - last);
+    last = x;
+  }
+  // Square brackets need two distinct horizontal ends and a full spine.
+  if (top >= 0.74 && bottom >= 0.74 && spine >= 0.74 && back <= 0.10) return 'bracket' + side;
+  const center = along(pts[index]);
+  if (center < 0.32 || center > 0.68 || depth < h * 0.115 || fold > 0.35) return null;
+
+  // Compare both arms at a quarter and three quarters of their length.
+  // A brace has shoulders and an inward turn before the central point.
+  // A round bracket approaches its maximum progressively on both sides.
+  const arm = (start, t) => across(pts[Math.round(start + (index - start) * t)]) / peak;
+  const u = arm(0, 0.25), v = arm(end, 0.25);
+  const l = arm(0, 0.75), r = arm(end, 0.75);
+  if (Math.min(u, v) < 0.21 || Math.abs(u - v) > 0.31 || Math.abs(l - r) > 0.24) return null;
+  if (l + r >= 1.65 && Math.min(l, r) >= 0.74 && u + v >= 0.60) return 'paren' + side;
+  if (Math.min(u, v) >= 0.28 && u + v >= 0.65 && Math.max(l, r) <= 0.84 &&
+      l + r <= 1.57 && fold < 0.19) return 'brace' + side;
+  return null;
+}
+
+export function matchesBracketContour(id, pts, scale) {
+  return pts.length >= 6 && !isBareChevron(pts) && bracketContour(resamplePath(pts), scale) === id;
+}
+
+// A calibrated bracket may have up to two pen lifts. Reconstruct only a
+// connected path, without changing the order or direction of the source ink.
+export function matchesJoinedBracket(match, candidates, points, scale) {
+  const paths = match.matchedCandidateIndices.map(i => candidates[i].points);
+  paths.push(points);
+  if (paths.some(p => !p || p.length < 2)) return false;
+  const maxGap = match.bbox.h * 0.14;
+  while (paths.length > 1) {
+    let best = Infinity, pair;
+    for (let i = 0; i < paths.length; i++) {
+      for (let j = i + 1; j < paths.length; j++) {
+        for (const a of [0, -1]) for (const b of [0, -1]) {
+          const u = paths[i].at(a), v = paths[j].at(b);
+          const gap = Math.hypot(u.x - v.x, u.y - v.y);
+          if (gap < best) { best = gap; pair = { i, j, a, b }; }
+        }
+      }
+    }
+    if (!pair || best > maxGap) return false;
+    const { i, j, a, b } = pair;
+    const left = a === 0 ? paths[i].slice().reverse() : paths[i];
+    const right = b === 0 ? paths[j] : paths[j].slice().reverse();
+    paths[i] = left.concat(right);
+    paths.splice(j, 1);
+  }
+  return matchesBracketContour(match.id, paths[0], scale);
+}
+
+function _collectBracketCandidatesInFrame(orderedPts, origM, candidates, contour) {
   const m = computeMetrics(orderedPts);
   if (m.h < 16 || m.h > 520 || m.w < 4) return;
   const aspectHW = m.h / Math.max(m.w, 1);
@@ -2024,7 +2112,7 @@ function _collectBracketCandidatesInFrame(orderedPts, origM, candidates, skipSet
   if (m.w >= 5 && aspectHW <= 13.5 && wrongDirLen <= m.h * 0.16) {
     for (const side of ['[', ']']) {
       const id = side === '[' ? 'bracket_left' : 'bracket_right';
-      if (skipSet && skipSet.has(id)) continue;
+      if (contour !== id) continue;
       const err = fitSquareBracketScore(orderedPts, m, side);
       if (err <= 0.088) {
         const renderW = Math.min(Math.max(m.w, 6), Math.max(10, origM.h * 0.28));
@@ -2046,7 +2134,7 @@ function _collectBracketCandidatesInFrame(orderedPts, origM, candidates, skipSet
   if (m.w >= 6 && aspectHW <= 9.5) {
     for (const side of ['{', '}']) {
       const isLeft = side === '{';
-      if (skipSet && skipSet.has(isLeft ? 'brace_left' : 'brace_right')) continue;
+      if (contour !== (isLeft ? 'brace_left' : 'brace_right')) continue;
       let cuspIdx = -1;
       let cuspExt = isLeft ? Infinity : -Infinity;
       for (let i = 0; i < orderedPts.length; i++) {
@@ -2115,7 +2203,7 @@ function _collectBracketCandidatesInFrame(orderedPts, origM, candidates, skipSet
       const ny = -cdx / cLen;
       for (const side of ['(', ')']) {
         const isLeft = side === '(';
-        if (skipSet && skipSet.has(isLeft ? 'paren_left' : 'paren_right')) continue;
+        if (contour !== (isLeft ? 'paren_left' : 'paren_right')) continue;
         let maxBow = 0;
         let maxOpp = 0;
         let peakRy = 0.5;
@@ -2214,15 +2302,16 @@ function _recognizeMathSymbolSingleStrokeCore(pts, skipSet = null) {
     skipSet.has('paren_left') && skipSet.has('paren_right') &&
     skipSet.has('bracket_left') && skipSet.has('bracket_right') &&
     skipSet.has('brace_left') && skipSet.has('brace_right');
-  if (!skipAllBrackets && !isBareChevron(pts)) {
+  const contour = !skipAllBrackets && bracketContour(res);
+  if (contour && !skipSet?.has(contour) && !isBareChevron(pts)) {
     const goingDown = res[res.length - 1].y >= res[0].y;
     const ordered = goingDown ? res : [...res].reverse();
 
     // Valuta sia nel frame originale sia nel frame raddrizzato dall'inclinazione della scrittura
-    _collectBracketCandidatesInFrame(ordered, origM, candidates, skipSet);
+    _collectBracketCandidatesInFrame(ordered, origM, candidates, contour);
     const deskew = _buildVerticalDeskewFrame(ordered, ordered[0], ordered[ordered.length - 1], origM.cx, origM.cy, 26);
     if (deskew.tiltRad !== 0) {
-      _collectBracketCandidatesInFrame(deskew.pts, origM, candidates, skipSet);
+      _collectBracketCandidatesInFrame(deskew.pts, origM, candidates, contour);
     }
   }
 

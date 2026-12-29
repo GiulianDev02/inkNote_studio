@@ -83,7 +83,21 @@ flowchart TD
 
 Con **Simboli matematici** e **Testo tipografico** l’uguale compare subito. Per 1,5 s InkNote conserva in memoria le due barre necessarie a [completare l’uguale](../src/notebook/tools/shapes/recent-equals.js). Una punta a destra o un taglio diagonale sullo stesso simbolo aggiorna la casella in `⇒` o `≠`. Un cambio di pagina, una modifica alla casella o un tratto estraneo interrompono il completamento. In modalità vettoriale le due barre restano sul foglio.
 
-Una punta isolata con due lati rettilinei non basta per convertire un tratto in una parentesi. Nei casi ambigui il worker confronta i modelli geometrici con gli esempi personali. Se due simboli calibrati ottengono punteggi quasi uguali, il tratto può restare manoscritto. La calibrazione delle greche e dei simboli rimane per somiglianza.
+### Come si distinguono le parentesi
+
+Il [controllo della forma](../src/notebook/tools/shapes/math-greek-recognition.js) segue l’asse che unisce i due estremi del segno. Funziona anche per una parentesi inclinata o tracciata dal basso verso l’alto.
+
+| Segno | Caratteristiche richieste |
+|---|---|
+| `( )` | Un arco continuo su un solo lato, con una curvatura visibile su entrambe le metà. |
+| `[ ]` | Due estremità trasversali collegate da un dorso. Una L da sola è incompleta. |
+| `{ }` | Due rientranze e una punta centrale distinta. Due sole diagonali come `>` non bastano. |
+
+Con **Aggiungi** restano disponibili sia il riconoscimento integrato sia il confronto personale. Con **Sostituisci** il modello integrato di quel simbolo viene escluso. In entrambi i casi la forma deve essere coerente con la parentesi proposta. Un campione personale troppo diverso dalla forma prevista può quindi restare in inchiostro. Una parentesi calibrata in più tratti deve formare un contorno connesso.
+
+Se due simboli calibrati ottengono punteggi quasi uguali, il tratto può restare manoscritto. La calibrazione delle lettere greche e dei simboli continua a usare la somiglianza con gli esempi personali. [Confronto fra versioni e limiti della prova](../scripts/recognition/README.md#parentesi).
+
+### Cifre e decimali
 
 Due tratti precedenti recenti e sovrapposti possono completare una stessa cifra, per esempio la barretta del 7. Il worker riconosce una cifra per volta. Con **Testo tipografico** il [raggruppamento](../src/notebook/tools/shapes/recent-number.js) verifica l’ordine dei rilasci, la vicinanza, la riga, l’altezza, lo strumento e il colore. Fino a 1,8 s tra segni compatibili riutilizza la casella e l’altezza della prima cifra. Uno spazio ampio, una modifica alla casella o il cambio pagina interrompono la sequenza.
 

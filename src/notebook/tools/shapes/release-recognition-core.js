@@ -35,7 +35,8 @@ import {
 } from './arrow-recognition.js';
 import {
   recognizeMathSymbolSingleStroke,
-  isBareChevron,
+  matchesBracketContour,
+  matchesJoinedBracket,
   recognizeMathMultiStroke,
   matchSummationOrUpperSigma,
   recognizeGreekSingleStroke,
@@ -313,6 +314,17 @@ export function isStraightLineLikeFast(pts, { physScale = 1.0 } = {}) {
   return true;
 }
 
+function hasMovingEnd(points, start, scale) {
+  const a = points[start], b = points.at(-1);
+  const distance = Math.hypot(b.x - a.x, b.y - a.y);
+  if (distance * scale < 1.5) return false;
+  let length = 0;
+  for (let i = start + 1; i < points.length; i++) {
+    length += Math.hypot(points[i].x - points[i - 1].x, points[i].y - points[i - 1].y);
+  }
+  return distance >= length * 0.85;
+}
+
 function _buildUserProfileRecognitionResult(match, candidates) {
   const geom = match.category === 'number'
     ? buildCanonicalDigitGeometry(match.id, match.bbox)
@@ -486,6 +498,10 @@ export function runReleaseRecognitionCore({
   const preferDigits = Boolean(flags.cadEnabled && neuralNumbers);
   const coordinateMath = allowMath && (preferDigits || (flags.hasSymbolCalibration ?? hasCalibrated));
   const canBeMath = allowMath && !straightLike && pts.length >= 6 && bboxDiagPhys >= 15;
+  // Desktop tail trimming also drops a short, deliberate final serif.
+  // Keep the original end for isolated math when the tail kept moving.
+  const mathPoints = canBeMath && !rec.cleanReleasePoints && pts.length < rawPoints.length &&
+    hasMovingEnd(rawPoints, pts.length - 1, physScale) ? rawPoints : pts;
   const mathResult = match => _withSymbolMeta({
     matched: true, kind: match.id || 'math_symbol',
     toast: [`Simbolo: ${match.label}`, match.icon], strokePoints: match.points
@@ -730,7 +746,7 @@ export function runReleaseRecognitionCore({
     // 5. Simboli matematici a 1 tratto: (), [], {}, ∑, ∫
     //    Eseguito prima della linea dritta per proteggere `[ ]` / `(` `)` piatte / `∫` quasi dritto.
     if (canBeMath && !coordinateMath) {
-      const match = recognizeMathSymbolSingleStroke(pts, subRecogOpts);
+      const match = recognizeMathSymbolSingleStroke(mathPoints, subRecogOpts);
       if (match) return mathResult(match);
     }
     if (canBeMath && coordinateMath && stage === 'fast') return { matched: false };
@@ -763,29 +779,29 @@ export function runReleaseRecognitionCore({
     const personal = userProfile && (allowMath || allowGreek || (allowNumbers && !neuralNumbers))
       ? matchUserSymbolProfile(pts, candidates, userProfile, {
           allowMath, allowGreek, allowNumbers: allowNumbers && !neuralNumbers,
-          physScale, ambiguityMargin: 0.012
+          physScale, bracketPoints: mathPoints, ambiguityMargin: 0.012
         }) : null;
+    const bracket = personal && /^(brace|paren|bracket)_/.test(personal.id);
     if (personal?.strokeCount > 1) {
+      if (bracket && !matchesJoinedBracket(personal, candidates, pts, physScale)) return { matched: false };
       const res = _buildUserProfileRecognitionResult(personal, candidates);
       if (res) return res;
     }
-    const math = canBeMath && coordinateMath ? recognizeMathSymbolSingleStroke(pts, subRecogOpts) : null;
+    const math = canBeMath && coordinateMath ? recognizeMathSymbolSingleStroke(mathPoints, subRecogOpts) : null;
     if (preferDigits && !straightLike) {
       const digit = readNumber();
       if (digit) return digit;
     }
     if (personal?.ambiguous) return { matched: false };
     if (personal) {
-      const bracket = /^(brace|paren|bracket)_/.test(personal.id);
-      if (bracket && isBareChevron(pts)) return { matched: false };
+      if (bracket && math?.id !== personal.id &&
+          (!canBeMath || !matchesBracketContour(personal.id, mathPoints, physScale))) return { matched: false };
       if (math && math.id !== personal.id && personal.score > 0.085) {
         // A weak template match must not silently overwrite another plausible symbol.
         return { matched: false };
       }
-      if (!bracket || math?.id === personal.id || personal.score <= 0.105) {
-        const res = _buildUserProfileRecognitionResult(personal, candidates);
-        if (res) return res;
-      }
+      const res = _buildUserProfileRecognitionResult(personal, candidates);
+      if (res) return res;
     }
     if (math) return mathResult(math);
 

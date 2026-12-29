@@ -1,5 +1,10 @@
 # InkNote Studio — Changelog
 
+## v0.8.116 — 2026-12-29
+
+- Meno conversioni involontarie in parentesi graffe, tonde e quadre, anche con la calibrazione personale.
+- Migliorato il riconoscimento delle parentesi inclinate e scritte dal basso verso l’alto.
+
 ## v0.8.115 — 2026-12-28
 
 - Le quote CAD riconoscono meglio le virgole con la coda lunga e le distinguono dalla barretta del 7.

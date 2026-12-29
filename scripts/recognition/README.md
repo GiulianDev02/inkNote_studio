@@ -1,5 +1,19 @@
 # Riconoscimento della scrittura
 
+## Parentesi
+
+Con il file di test PenDigits già disponibile in locale, esegui `node scripts/recognition/eval-brackets.mjs CARTELLA_DATI`. Per confrontare le versioni usa lo stesso script su entrambe. Il test seleziona 2.744 cifre a tratto singolo, normalizzate a 60 pixel di altezza. Ogni conversione di una cifra in parentesi è un falso positivo. Con la calibrazione attiva si usa un esempio sintetico per ciascuna delle sei parentesi.
+
+| Profilo | Cifre scambiate per parentesi v0.8.115 | v0.8.116 | Parentesi corrette su 324 v0.8.115 | v0.8.116 |
+|---|---:|---:|---:|---:|
+| Nessuno | 332 | 2 | 281 | 323 |
+| Aggiungi | 311 | 2 | 251 | 323 |
+| Sostituisci | 5 | 2 | 216 | 323 |
+
+Nella prova con matematica, greco e numeri attivi il conteggio delle cifre scambiate per parentesi coincide con quello della sola matematica. I due errori rimasti riguardano il `3`.
+
+Le 324 parentesi sono variazioni dei modelli integrati per inclinazione, dimensioni, direzione e rumore. Servono a individuare regressioni. I dati sono stati usati durante lo sviluppo e non misurano la precisione sulla grafia personale, sulle parole in corsivo o su un tablet reale.
+
 ## v0.8.113 · cifre nel quaderno e nelle quote CAD
 
 Per ripetere i test usa i [comandi di riproduzione](#riproduzione) qui sotto. In questa versione `neural` indica il motore dell’app, `baseline` il confronto geometrico offline. Per il confronto con la v0.8.112 usa `hybrid` su quella versione. Le sezioni dalla fase 1C in poi conservano i risultati storici.

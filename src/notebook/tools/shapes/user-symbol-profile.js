@@ -455,6 +455,34 @@ function _pairStrokeDistance(flatA, flatB) {
   return Math.min(Math.sqrt(mseFwd), Math.sqrt(mseRev) * 1.08);
 }
 
+// Compare a tall, single-stroke bracket in the frame of its endpoints.
+// Narrow signs can have similar height-normalized distances even when
+// their horizontal profiles differ. Keep that difference measurable.
+function bracketFrame(flat) {
+  const end = flat.length - 2;
+  const first = flat[1] < flat[end + 1] ? 0 : end;
+  const x = flat[first], y = flat[first + 1];
+  const dx = flat[end - first] - x, dy = flat[end - first + 1] - y;
+  const norm = dx * dx + dy * dy;
+  if (norm < 0.45 || Math.abs(dx) > dy * 0.55) return null;
+  const out = new Float32Array(flat.length);
+  for (let i = 0; i <= end; i += 2) {
+    const j = first ? end - i : i;
+    const px = flat[j] - x, py = flat[j + 1] - y;
+    out[i] = (px * dy - py * dx) / norm * 1.5;
+    out[i + 1] = (px * dx + py * dy) / norm;
+  }
+  return out;
+}
+
+// Only immutable saved samples are cached. Profile edits replace the
+// sample arrays and make the old entries collectible.
+const bracketFrames = new WeakMap();
+function exampleFrame(flat) {
+  if (!bracketFrames.has(flat)) bracketFrames.set(flat, bracketFrame(flat));
+  return bracketFrames.get(flat);
+}
+
 function _compareFlatStrokeSets(probeFlatStrokes, sampleStrokes) {
   const count = sampleStrokes.length;
   if (probeFlatStrokes.length !== count) return Infinity;
@@ -528,6 +556,7 @@ export function matchUserSymbolProfile(newPts, candidates, profile, {
   allowGreek = true,
   allowNumbers = false,
   physScale = 1.0,
+  bracketPoints = null,
   requiredStrokeCount = 0,
   ambiguityMargin = 0,
   singleStrokeThreshold = 0.145,
@@ -594,23 +623,34 @@ export function matchUserSymbolProfile(newPts, candidates, profile, {
 
   let best = null;
   let runnerUp = Infinity;
+  let bracketProbe, frame;
   for (let e = 0; e < entries.length; e++) {
     const { id, meta, samples } = entries[e];
+    const bracket = bracketPoints && /^(brace|paren|bracket)_/.test(id);
     for (let s = 0; s < samples.length; s++) {
       const sample = samples[s];
       const sc = sample.strokeCount;
       if (requiredStrokeCount && sc !== requiredStrokeCount) continue;
-      const probe = probes[sc];
+      const probe = sc === 1 && bracket && bracketPoints !== newPts
+        ? (bracketProbe ??= _buildNormalizedProbe([bracketPoints]))
+        : probes[sc];
       if (!probe) continue;
 
       // Scarto rapido sulle proporzioni (evita confronti su simboli visibilmente incompatibili).
-      const ratio = probe.aspectWH / sample.aspectWH;
-      if (ratio < 0.42 || ratio > 2.38) continue;
-
-      const d = _compareFlatStrokeSets(probe.flatStrokes, sample.strokes);
-      const aspectPenalty = Math.abs(Math.log(ratio)) * 0.045;
-      const score = d + aspectPenalty;
-      const threshold = sc === 1 ? singleStrokeThreshold : multiStrokeThreshold;
+      let score;
+      if (bracket && sc === 1) {
+        if (frame === undefined) frame = bracketFrame(probe.flatStrokes[0]);
+        if (!frame) continue;
+        const example = exampleFrame(sample.strokes[0]);
+        if (!example) continue;
+        score = _pairStrokeDistance(frame, example);
+      } else {
+        const ratio = probe.aspectWH / sample.aspectWH;
+        if (ratio < 0.42 || ratio > 2.38) continue;
+        const d = _compareFlatStrokeSets(probe.flatStrokes, sample.strokes);
+        score = d + Math.abs(Math.log(ratio)) * 0.045;
+      }
+      const threshold = bracket ? 0.095 : sc === 1 ? singleStrokeThreshold : multiStrokeThreshold;
       if (score > threshold) continue;
 
       if (ambiguityMargin && best && best.id !== id) {

@@ -96,6 +96,8 @@ Puoi salvare **10 esempi per cifra** e **4 per lettera greca o simbolo matematic
 
 **Sostituisci** usa solo i tuoi esempi per quel simbolo. In **Gestisci salvati** puoi rivederli o rimuoverli.
 
+Anche dopo la calibrazione, InkNote controlla la forma delle parentesi. Per una graffa traccia una punta centrale distinta, per una quadra completa entrambe le estremità. Nel dubbio il segno rimane a mano libera.
+
 [Come vengono riconosciuti i 39 simboli e le quote decimali](documentazione/riconoscimento.md)
 
 ## CAD

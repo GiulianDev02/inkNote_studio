@@ -2,17 +2,24 @@
 // NON modificare manualmente: viene rigenerato ad ogni `npm run build`.
 
 export const RELEASE_INFO = Object.freeze({
-  "version": "0.8.115",
-  "builtAt": "2026-12-28T20:18:46.104Z",
-  "date": "2026-12-28",
+  "version": "0.8.116",
+  "builtAt": "2026-12-29T10:35:04.983Z",
+  "date": "2026-12-29",
   "currentNotes": [
-    "Le quote CAD riconoscono meglio le virgole con la coda lunga e le distinguono dalla barretta del 7.",
-    "Nel quaderno, in Testo tipografico, le cifre vicine formano un solo numero modificabile, con punto o virgola.",
-    "Puoi salvare fino a 10 esempi per cifra. Un avviso ti segnala gli esempi molto simili."
+    "Meno conversioni involontarie in parentesi graffe, tonde e quadre, anche con la calibrazione personale.",
+    "Migliorato il riconoscimento delle parentesi inclinate e scritte dal basso verso l’alto."
   ],
-  "notesSourceVersion": "0.8.115",
+  "notesSourceVersion": "0.8.116",
   "hasExactChangelog": true,
   "releases": [
+    {
+      "version": "0.8.116",
+      "date": "2026-12-29",
+      "items": [
+        "Meno conversioni involontarie in parentesi graffe, tonde e quadre, anche con la calibrazione personale.",
+        "Migliorato il riconoscimento delle parentesi inclinate e scritte dal basso verso l’alto."
+      ]
+    },
     {
       "version": "0.8.115",
       "date": "2026-12-28",
