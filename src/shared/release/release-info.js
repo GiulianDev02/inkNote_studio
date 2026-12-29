@@ -2,16 +2,24 @@
 // NON modificare manualmente: viene rigenerato ad ogni `npm run build`.
 
 export const RELEASE_INFO = Object.freeze({
-  "version": "0.8.121",
-  "builtAt": "2026-12-29T14:20:12.535Z",
+  "version": "0.8.122",
+  "builtAt": "2026-12-29T21:44:02.990Z",
   "date": "2026-12-29",
   "currentNotes": [
-    "Selezionando un cerchio o un’ellisse con il lazo, ora puoi spostarli afferrando il centro o i quattro quadranti per agganciarli agli snap delle altre forme geometriche, usando simboli coerenti con gli altri agganci.",
-    "Per deformare la forma lungo una sola direzione puoi trascinare i lati del riquadro lontano dal punto medio, mentre i quattro angoli continuano a ridimensionare in modo proporzionale."
+    "Nella demo CAD puoi disegnare a mano libera e raddrizzare tutto lo schizzo o solo un’area. Controlla l’anteprima, regola le soglie ed escludi le linee che vuoi lasciare a mano libera.",
+    "Puoi leggere e inserire angoli in gradi decimali o centesimali e scegliere separatamente i comandi per pareti parallele e perpendicolari."
   ],
-  "notesSourceVersion": "0.8.121",
+  "notesSourceVersion": "0.8.122",
   "hasExactChangelog": true,
   "releases": [
+    {
+      "version": "0.8.122",
+      "date": "2026-12-29",
+      "items": [
+        "Nella demo CAD puoi disegnare a mano libera e raddrizzare tutto lo schizzo o solo un’area. Controlla l’anteprima, regola le soglie ed escludi le linee che vuoi lasciare a mano libera.",
+        "Puoi leggere e inserire angoli in gradi decimali o centesimali e scegliere separatamente i comandi per pareti parallele e perpendicolari."
+      ]
+    },
     {
       "version": "0.8.121",
       "date": "2026-12-29",

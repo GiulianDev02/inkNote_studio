@@ -19,7 +19,8 @@ import { drawTextBoxOnCanvas } from '../../render/text-box-render.js';
 import { renderFullStroke } from '../../render/stroke-renderer.js';
 import { drawSelectedCadDimensions } from '../cad/cad-dimension-renderer.js';
 import { pageCadScale, formatCadLength, pxToCadUnits } from '../cad/cad-scale.js';
-import { computeLineAngleDegrees } from '../shapes/line-snap.js';
+import { angleBadge } from '../cad/cad-angle.js';
+import { computeLineAngleRadians } from '../shapes/line-snap.js';
 import {
   OSNAP_COLORS,
   drawSegmentSnapMarker,
@@ -388,18 +389,17 @@ export function drawSelectionHandles(ctx, visualBBox, shapeGeo = null) {
     const length = line ? Math.hypot(shapeGeo.vertices[1].x - shapeGeo.vertices[0].x,
       shapeGeo.vertices[1].y - shapeGeo.vertices[0].y) : 0;
     if (state.resizeMode === 'rotate') {
-      const deg = Math.round(state.resizeCurrentAngle * 180 / Math.PI);
-      const formatted = deg > 0 ? `+${deg}°` : `${deg}°`;
+      const formatted = angleBadge(state.resizeCurrentAngle, state.cadEnabled ? state.cadAngleUnit : 'deg', true);
       const label = showCad && line ? `${cadLength(length)} · ${formatted}` : formatted;
       if (badgeBox) drawSelectionBadge(ctx, badgeBox, label);
     } else if (state.resizeMode === 'vertex' && line) {
       const [a, b] = shapeGeo.vertices;
       const len = showCad ? cadLength(length) : `${Math.round(length)}px`;
-      const angleDeg = computeLineAngleDegrees(a, b, state.lineAngleOrigin);
+      const angleRad = computeLineAngleRadians(a, b, state.lineAngleOrigin);
       const dotColor = activeVertexOsnap
         ? _getOsnapColor(activeVertexOsnap.type)
         : (state.vertexEditSnapAxis != null ? OSNAP_COLORS.endpoint : null);
-      const label = `${len} · ${angleDeg}°${formatSnapBadgeSuffix(activeVertexOsnap)}`;
+      const label = `${len} · ${angleBadge(angleRad, state.cadEnabled ? state.cadAngleUnit : 'deg')}${formatSnapBadgeSuffix(activeVertexOsnap)}`;
       if (badgeBox) {
         drawSelectionBadge(ctx, badgeBox, label, null, dotColor);
       }

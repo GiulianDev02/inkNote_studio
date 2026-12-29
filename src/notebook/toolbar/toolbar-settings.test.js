@@ -58,6 +58,7 @@ describe('toolbar-settings: activeTool & last-saved persistence', () => {
     assert.equal(state.snapNumbers, false);
     assert.equal(DEFAULT_TOOLBAR_SETTINGS.cadEnabled, false);
     assert.equal(DEFAULT_TOOLBAR_SETTINGS.cadShowDimensions, true);
+    assert.equal(DEFAULT_TOOLBAR_SETTINGS.cadAngleUnit, 'deg');
     assert.equal(DEFAULT_TOOLBAR_SETTINGS.cadUnit, 'm');
     assert.equal(DEFAULT_TOOLBAR_SETTINGS.cadScaleDenominator, 100);
     assert.equal(state.cadEnabled, false);
@@ -86,7 +87,7 @@ describe('toolbar-settings: activeTool & last-saved persistence', () => {
 
   it('persists and normalizes per-notebook CAD scale settings', () => {
     initToolbarSettings(null);
-    updateToolbarSettings({ cadEnabled: true, cadShowDimensions: false, cadUnit: 'cm', cadScaleDenominator: 50 });
+    updateToolbarSettings({ cadEnabled: true, cadShowDimensions: false, cadUnit: 'cm', cadAngleUnit: 'gon', cadScaleDenominator: 50 });
     assert.equal(state.cadEnabled, true);
     assert.equal(state.cadShowDimensions, false);
     assert.equal(state.cadUnit, 'cm');
@@ -95,18 +96,23 @@ describe('toolbar-settings: activeTool & last-saved persistence', () => {
     assert.equal(saved.cadEnabled, true);
     assert.equal(saved.cadShowDimensions, false);
     assert.equal(saved.cadUnit, 'cm');
+    assert.equal(saved.cadAngleUnit, 'gon');
+    assert.equal(initToolbarSettings(saved).cadAngleUnit, 'gon');
+    assert.equal(state.cadAngleUnit, 'gon');
     assert.equal(saved.cadScaleDenominator, 50);
 
     const fresh = getInitialNewNotebookToolbarSettings();
     assert.equal(fresh.cadEnabled, false);
     assert.equal(fresh.cadShowDimensions, true);
     assert.equal(fresh.cadUnit, 'm');
+    assert.equal(fresh.cadAngleUnit, 'deg');
     assert.equal(fresh.cadScaleDenominator, 100);
 
-    const invalid = initToolbarSettings({ cadEnabled: 'yes', cadShowDimensions: false, cadUnit: 'ft', cadScaleDenominator: -5 });
+    const invalid = initToolbarSettings({ cadEnabled: 'yes', cadShowDimensions: false, cadUnit: 'ft', cadAngleUnit: 'bad', cadScaleDenominator: -5 });
     assert.equal(invalid.cadEnabled, false);
     assert.equal(invalid.cadShowDimensions, false);
     assert.equal(invalid.cadUnit, 'm');
+    assert.equal(invalid.cadAngleUnit, 'deg');
     assert.equal(invalid.cadScaleDenominator, 100);
   });
 

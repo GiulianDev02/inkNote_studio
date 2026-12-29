@@ -426,7 +426,7 @@ export function mountToolbar() {
     if (
       changed.includes('cadEnabled') ||
       changed.includes('cadShowDimensions') ||
-      changed.includes('cadUnit') ||
+      changed.includes('cadUnit') || changed.includes('cadAngleUnit') ||
       changed.includes('cadPageScales') || changed.includes('cadScaleDenominator')
     ) {
       applyCadControlsToUI();
@@ -2572,6 +2572,12 @@ export function applyCadControlsToUI() {
     btn.setAttribute('aria-pressed', isActive ? 'true' : 'false');
   });
 
+  document.querySelectorAll('[data-cad-angle]').forEach(btn => {
+    const active = btn.dataset.cadAngle === state.cadAngleUnit;
+    btn.classList.toggle('active', active);
+    btn.setAttribute('aria-pressed', String(active));
+  });
+
   const badge = document.getElementById('cadCurrentScaleBadge');
   if (badge) badge.textContent = formatCadScaleRatio(denom);
 
@@ -2639,6 +2645,15 @@ function _setupCadPopover() {
       updateToolbarSettings({ cadUnit: nextUnit });
       scheduleSave({ markDirty: false });
       applyCadControlsToUI();
+    });
+  });
+
+  popover.querySelectorAll('[data-cad-angle]').forEach(btn => {
+    btn.addEventListener('click', e => {
+      e.stopPropagation();
+      if (state.cadAngleUnit === btn.dataset.cadAngle) return;
+      updateToolbarSettings({ cadAngleUnit: btn.dataset.cadAngle });
+      scheduleSave({ markDirty: false });
     });
   });
 
@@ -2737,7 +2752,10 @@ function _setupCadPopover() {
       cancelPendingCadDimension();
       cancelCadCalibration();
       const { openParametricDemoOverlay } = await import('../tools/cad/parametric/demo-overlay.js');
-      openParametricDemoOverlay();
+      openParametricDemoOverlay(state.cadAngleUnit, cadAngleUnit => {
+        updateToolbarSettings({ cadAngleUnit });
+        scheduleSave({ markDirty: false });
+      });
     });
 
   applyCadControlsToUI();

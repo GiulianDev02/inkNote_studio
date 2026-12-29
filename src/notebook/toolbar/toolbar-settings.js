@@ -1,3 +1,4 @@
+import { normalizeAngleUnit } from '../tools/cad/cad-angle.js';
 import { normalizeCadPageScales } from '../../shared/persistence/cad-page-scales.js';
 // ============================================================
 // TOOLBAR SETTINGS — impostazioni per-notebook della toolbar.
@@ -75,6 +76,7 @@ export const DEFAULT_TOOLBAR_SETTINGS = {
   cadEnabled: false,
   cadShowDimensions: true,
   cadUnit: DEFAULT_CAD_UNIT,
+  cadAngleUnit: 'deg',
   cadScaleDenominator: DEFAULT_CAD_SCALE_DENOMINATOR,
   stabilization: 30,
   stabilizerAlgorithm: DEFAULT_STABILIZER_ALGORITHM,
@@ -213,6 +215,7 @@ function _syncRuntime() {
   );
   state.cadEnabled          = !!_current.cadEnabled;
   state.cadShowDimensions   = _current.cadShowDimensions !== false;
+  state.cadAngleUnit = normalizeAngleUnit(_current.cadAngleUnit);
   state.cadUnit             = normalizeCadUnit(_current.cadUnit);
   state.cadPageScales = _current.cadPageScales;
   state.cadScaleDenominator = normalizeCadScaleDenominator(_current.cadScaleDenominator);
@@ -386,6 +389,7 @@ function _normalize(raw) {
   );
   merged.cadEnabled          = merged.cadEnabled === true;
   merged.cadShowDimensions   = merged.cadShowDimensions !== false;
+  merged.cadAngleUnit = normalizeAngleUnit(merged.cadAngleUnit);
   merged.cadUnit             = normalizeCadUnit(merged.cadUnit);
   merged.cadPageScales = normalizeCadPageScales(merged.cadPageScales);
   merged.cadScaleDenominator = normalizeCadScaleDenominator(merged.cadScaleDenominator);
@@ -513,6 +517,7 @@ export function getToolbarSettingsForSave() {
     snapNumbers:      _current.snapNumbers,
     cadEnabled:       !!_current.cadEnabled,
     cadShowDimensions: _current.cadShowDimensions !== false,
+    cadAngleUnit:     normalizeAngleUnit(_current.cadAngleUnit),
     cadUnit:          normalizeCadUnit(_current.cadUnit),
     cadPageScales: { ..._current.cadPageScales },
     cadScaleDenominator: normalizeCadScaleDenominator(_current.cadScaleDenominator),
@@ -541,6 +546,7 @@ export function getInitialNewNotebookToolbarSettings() {
   base.cadEnabled = false;
   base.cadShowDimensions = true;
   base.cadUnit = DEFAULT_CAD_UNIT;
+  base.cadAngleUnit = 'deg';
   base.cadPageScales = {};
   base.cadScaleDenominator = DEFAULT_CAD_SCALE_DENOMINATOR;
   return base;

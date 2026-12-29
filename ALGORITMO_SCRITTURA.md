@@ -1,4 +1,4 @@
-# Algoritmo e Pipeline di Scrittura — InkNote Studio (`v0.8.118`)
+# Algoritmo e Pipeline di Scrittura — InkNote Studio (`v0.8.122`)
 
 > **Guida tecnica leggibile** alla pipeline di scrittura, cancellazione, rendering e memoria di InkNote Studio.
 > La panoramica in alto usa schemi **Mermaid**; clicca sulle sezioni richiudibili per approfondire file, parametri e dettagli interni.
@@ -7,7 +7,9 @@
 
 ---
 
-La [demo CAD parametrica](documentazione/cad-parametrico.md) funziona separatamente. La v0.8.118 mantiene invariati i percorsi di acquisizione, riconoscimento e rendering del quaderno.
+La [demo CAD parametrica](documentazione/cad-parametrico.md) funziona separatamente. Dalla v0.8.122, **Schizzo** acquisisce coordinate XY locali (anche eventi coalescenti) e disegna polilinee SVG temporanee. **Raddrizza** interpreta i tratti solo su richiesta, senza invocare il riconoscimento numerico né modificare i campioni originali durante l’anteprima. Vedi [motore di rilievo, soglie e prove](documentazione/rilievo-architettonico.md).
+
+Nel quaderno i badge CAD di linea e rotazione convertono i radianti in gradi o gon prima di arrotondare. L’unità è salvata per quaderno; origine dell’angolo, agganci, filtri e tratti salvati restano invariati.
 
 ## Panoramica rapida
 

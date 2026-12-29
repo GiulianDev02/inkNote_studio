@@ -10,7 +10,8 @@ import {
   getEffectiveColor, isPaperDark, roundRect, getStrokeBaseSize
 } from '../../render/canvas-helpers.js';
 import { fastHypot } from '../../../shared/core/helpers.js';
-import { computeLineAngleDegrees } from './line-snap.js';
+import { angleBadge } from '../cad/cad-angle.js';
+import { computeLineAngleRadians } from './line-snap.js';
 import { pageCadScale, formatCadLength, pxToCadUnits } from '../cad/cad-scale.js';
 import {
   OSNAP_COLORS,
@@ -158,11 +159,11 @@ export function drawPendingShape(ctx, forceTargetDark, options = null) {
   const midX = (startPt.x + endPt.x) / 2;
   const midY = (startPt.y + endPt.y) / 2;
   const len = fastHypot(endPt.x - startPt.x, endPt.y - startPt.y);
-  const angleDeg = computeLineAngleDegrees(startPt, endPt, state.lineAngleOrigin);
+  const angleRad = computeLineAngleRadians(startPt, endPt, state.lineAngleOrigin);
   const lengthLabel = state.cadEnabled
     ? formatCadLength(pxToCadUnits(len, pageCadScale(state), state.cadUnit), state.cadUnit)
     : `${Math.round(len)}px`;
-  const label = `${lengthLabel} · ${angleDeg}°${formatSnapBadgeSuffix(activeOsnap)}`;
+  const label = `${lengthLabel} · ${angleBadge(angleRad, state.cadEnabled ? state.cadAngleUnit : 'deg')}${formatSnapBadgeSuffix(activeOsnap)}`;
   ctx.font = '600 12px Inter, system-ui, sans-serif';
   const textW = ctx.measureText(label).width;
   const hasIndicator = Boolean(activeOsnap || isAxisSnapped);

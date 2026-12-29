@@ -114,6 +114,9 @@ test('sanitizeToolbarSettingsForCloud strips undefined and preserves paperColor/
   assert.equal(sanitizeToolbarSettingsForCloud({}).cadShowDimensions, true);
   assert.equal(sanitizeToolbarSettingsForCloud({ cadShowDimensions: false }).cadShowDimensions, false);
   assert.equal(sanitizeToolbarSettingsForCloud({}).cadUnit, 'm');
+  assert.equal(sanitizeToolbarSettingsForCloud({}).cadAngleUnit, 'deg');
+  assert.equal(sanitizeToolbarSettingsForCloud({ cadAngleUnit: 'gon' }).cadAngleUnit, 'gon');
+  assert.equal(sanitizeToolbarSettingsForCloud({ cadAngleUnit: 'rad' }).cadAngleUnit, 'deg');
   assert.equal(sanitizeToolbarSettingsForCloud({}).cadScaleDenominator, 100);
   assert.equal(sanitizeToolbarSettingsForCloud({ cadEnabled: true, cadUnit: 'mm', cadScaleDenominator: 20 }).cadScaleDenominator, 20);
   assert.equal(sanitizeToolbarSettingsForCloud({ cadEnabled: true, cadUnit: 'mm', cadScaleDenominator: 20 }).cadUnit, 'mm');

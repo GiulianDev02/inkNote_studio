@@ -2,6 +2,8 @@
 
 La demo serve a verificare la geometria con la penna prima di collegarla al quaderno. Il disegno resta in memoria fino al cambio di esempio o alla chiusura della pagina. L’editor di InkNote, le quote lineari, il salvataggio e il riconoscimento numerico restano invariati.
 
+Per disegnare a mano libera, convertire un’area e provare le unità angolari, consulta [Rilievo architettonico rapido](rilievo-architettonico.md).
+
 ## Prova rapida
 
 Puoi aprirla direttamente dal pulsante **Demo parametrica** in fondo al menu **CAD e Scala** (come schermata temporanea sopra il quaderno, disponibile anche su tablet, PWA e desktop), oppure in sviluppo avviando `npm run dev` dalla radice e aprendo `/src/notebook/tools/cad/parametric/demo.html`. La [demo](../src/notebook/tools/cad/parametric/demo.html) usa esclusivamente moduli JavaScript del progetto.

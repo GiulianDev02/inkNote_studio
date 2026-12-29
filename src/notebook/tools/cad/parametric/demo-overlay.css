@@ -499,3 +499,95 @@
     width: auto;
   }
 }
+
+.cad-param-overlay .cp-angle-unit,
+.cad-param-overlay .cp-survey {
+  pointer-events: auto;
+  font: 500 12px/1.35 system-ui, sans-serif;
+  color: #f1f5f9;
+  background: linear-gradient(155deg, var(--cad-navy-1), var(--cad-navy-2));
+  border: 1px solid var(--cad-border);
+  border-radius: 14px;
+  padding: 9px;
+  box-shadow: 0 8px 24px #06142633;
+}
+
+.cad-param-overlay .cp-angle-unit {
+  color-scheme: dark;
+  background-color: var(--cad-navy-1);
+  cursor: pointer;
+}
+
+.cad-param-overlay.cp-in-survey .cp-stage * { pointer-events: none; }
+.cad-param-overlay .cp-tool-btn { flex-shrink: 0; }
+.cad-param-overlay.cp-in-preview .cp-toolbar-bottom { display: none; }
+.cad-param-overlay.cp-in-preview .cp-hint-chip { bottom: max(103px, calc(env(safe-area-inset-bottom) + 87px)); }
+.cad-param-overlay.cp-in-preview:has(.cp-tuning:not([hidden])) .cp-hint-chip { display: none; }
+.cad-param-overlay .cp-survey {
+  position: absolute;
+  z-index: 25;
+  bottom: max(16px, env(safe-area-inset-bottom));
+  left: 50%;
+  transform: translateX(-50%);
+  width: min(390px, calc(100vw - 20px));
+  max-height: calc(100% - 115px);
+  overflow-y: auto;
+  touch-action: pan-y;
+  text-align: center;
+}
+
+.cad-param-overlay .cp-actions {
+  display: flex;
+  gap: 4px;
+  margin-top: 7px;
+}
+
+.cad-param-overlay .cp-survey button {
+  flex: 1;
+  background: #ffffff10;
+  border: 1px solid #ffffff26;
+  border-radius: 9px;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+  min-height: 36px;
+  padding: 3px 5px;
+}
+
+.cad-param-overlay .cp-survey button[aria-pressed="true"] { border-color: var(--cad-accent); }
+.cad-param-overlay .cp-survey [data-role="applySurvey"] {
+  background: var(--cad-accent);
+  color: #082f49;
+  font-weight: 700;
+}
+.cad-param-overlay .cp-survey button:disabled { opacity: 0.45; }
+.cad-param-overlay .cp-tuning:not([hidden]) {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: center;
+  gap: 9px 16px;
+  margin: 10px 4px 2px;
+  text-align: left;
+}
+
+.cad-param-overlay .cp-tuning output { float: right; color: var(--cad-accent); }
+.cad-param-overlay .cp-tuning input { accent-color: var(--cad-accent); vertical-align: middle; }
+.cad-param-overlay .cp-tuning input[type="range"] {
+  width: 100%;
+  height: 28px;
+  margin: 0;
+  touch-action: none;
+}
+
+@media (max-width: 860px) {
+  .cad-param-overlay .cp-brand, .cad-param-overlay .cp-brand + .cp-tb-sep,
+  .cad-param-overlay .cp-status-meta { display: none; }
+  .cad-param-overlay .cp-tool-btn { padding-inline: 8px; }
+}
+
+@media (max-width: 570px) {
+  .cad-param-overlay .cp-hud-top { gap: 4px; justify-content: center; }
+  .cad-param-overlay .cp-hud-pill { padding: 4px; }
+  .cad-param-overlay .cp-survey { font-size: 11px; }
+  .cad-param-overlay .cp-survey button { padding-inline: 2px; }
+}

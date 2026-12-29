@@ -1,5 +1,10 @@
 # InkNote Studio — Changelog
 
+## v0.8.122 — 2026-12-29
+
+- Nella demo CAD puoi disegnare a mano libera e raddrizzare tutto lo schizzo o solo un’area. Controlla l’anteprima, regola le soglie ed escludi le linee che vuoi lasciare a mano libera.
+- Puoi leggere e inserire angoli in gradi decimali o centesimali e scegliere separatamente i comandi per pareti parallele e perpendicolari.
+
 ## v0.8.121 — 2026-12-29
 
 - Selezionando un cerchio o un’ellisse con il lazo, ora puoi spostarli afferrando il centro o i quattro quadranti per agganciarli agli snap delle altre forme geometriche, usando simboli coerenti con gli altri agganci.

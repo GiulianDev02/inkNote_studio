@@ -51,6 +51,11 @@ export function normalizeLineAngleOrigin(origin) {
  * @returns {number}
  */
 export function computeLineAngleDegrees(startPt, endPt, angleOrigin = 'x') {
+  const rad = computeLineAngleRadians(startPt, endPt, angleOrigin);
+  return ((Math.round(rad * 180 / Math.PI) % 360) + 360) % 360;
+}
+
+export function computeLineAngleRadians(startPt, endPt, angleOrigin = 'x') {
   if (!startPt || !endPt) return 0;
   const dx = endPt.x - startPt.x;
   const dy = endPt.y - startPt.y;
@@ -61,9 +66,7 @@ export function computeLineAngleDegrees(startPt, endPt, angleOrigin = 'x') {
   const rad = origin === 'y'
     ? Math.atan2(dx, -dy)
     : Math.atan2(dy, dx);
-  const rounded = Math.round(rad * 180 / Math.PI);
-  const normalized = ((rounded % 360) + 360) % 360;
-  return normalized === 0 ? 0 : normalized;
+  return rad;
 }
 
 /**

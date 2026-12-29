@@ -161,6 +161,7 @@ export const state = {
   cadShowDimensions: true,
   /** @type {'mm'|'cm'|'m'} unità di misura CAD del quaderno */
   cadUnit: 'm',
+  cadAngleUnit: 'deg',
   /** @type {number} denominatore scala tecnica 1:N del quaderno */
   cadScaleDenominator: 100,
   /** @type {number} 0..1 (frazione dello slider 0..100 stabilizzazione live anti-tremolio) */

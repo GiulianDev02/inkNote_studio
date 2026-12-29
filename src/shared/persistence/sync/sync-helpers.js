@@ -270,6 +270,7 @@ export function sanitizeToolbarSettingsForCloud(raw) {
     cadEnabled,
     cadShowDimensions,
     cadUnit,
+    cadAngleUnit: src.cadAngleUnit === 'gon' ? 'gon' : 'deg',
     cadScaleDenominator,
     cadPageScales: normalizeCadPageScales(src.cadPageScales),
     stabilization: topStabilization,

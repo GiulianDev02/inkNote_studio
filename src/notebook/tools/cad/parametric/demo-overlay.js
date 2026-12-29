@@ -1,4 +1,6 @@
 import './demo-overlay.css';
+import { angleSuffix, fromRadians, toRadians } from '../cad-angle.js';
+import { appendProposal, createSurvey, surveyMarkup } from './survey.js';
 import {
   cloneSketch, createSketch, addPoint, addSegment, addConstraint, removeConstraint,
   getPoint, getSegment, segmentLength, segmentAngle,
@@ -23,6 +25,7 @@ function buildMarkup(showCloseButton) {
     <svg class="cp-stage" data-role="stage" aria-label="Sandbox CAD parametrico"></svg>
   </div>
 
+  ${surveyMarkup}
   <div class="cp-hud-top">
     <div class="cp-hud-pill">
       <div class="cp-brand"><span class="cp-brand-dot"></span>Solver Parametrico <span class="cp-brand-tag">bozza</span></div>
@@ -33,6 +36,10 @@ function buildMarkup(showCloseButton) {
     </div>
 
     <div class="cp-hud-right">
+      <select class="cp-angle-unit" data-role="angleUnit" aria-label="Unità angolari">
+        <option value="deg">360°</option>
+        <option value="gon">400 gon</option>
+      </select>
       <div class="cp-hud-pill" data-role="statusPill" role="status">
         <span class="cp-status-dot" data-role="statusDot"></span>
         <span data-role="statusText">Pronto</span>
@@ -69,6 +76,14 @@ function buildMarkup(showCloseButton) {
   </form>
 
   <nav class="cp-toolbar-bottom" aria-label="Strumenti schizzo parametrico">
+    <button type="button" class="cp-tool-btn" data-tool="ink">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M3 16C6 9 10 5 10 8S5 21 11 16S15 12 16 15Q17 18 21 13"/></svg>
+      <span>Schizzo</span>
+    </button>
+    <button type="button" class="cp-tool-btn" data-tool="straighten">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M3 8Q7 2 12 7T21 6M3 17h18"/><circle cx="3" cy="17" r="1.5"/><circle cx="21" cy="17" r="1.5"/></svg>
+      <span>Raddrizza</span>
+    </button>
     <button type="button" class="cp-tool-btn active" data-tool="move">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 3l14 9-6 1.5L9.5 20z"/></svg>
       <span>Sposta</span>
@@ -92,7 +107,11 @@ function buildMarkup(showCloseButton) {
     </button>
     <button type="button" class="cp-tool-btn" data-tool="perp">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M4 19h16M12 19V5"/></svg>
-      <span>⊥ / ∥</span>
+      <span>Perpend.</span>
+    </button>
+    <button type="button" class="cp-tool-btn" data-tool="parallel">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M4 19L12 5M12 19L20 5"/></svg>
+      <span>Parallelo</span>
     </button>
     <button type="button" class="cp-tool-btn" data-tool="pin">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 17v5M8 4h8l-1 6 3 4H6l3-4z"/></svg>
@@ -106,7 +125,7 @@ function buildMarkup(showCloseButton) {
   </nav>`;
 }
 
-export function mountParametricDemo(parent, { onClose = null, showCloseButton = Boolean(onClose) } = {}) {
+export function mountParametricDemo(parent, { onClose = null, showCloseButton = Boolean(onClose), angleUnit = 'deg', onAngleUnit = null } = {}) {
   const root = document.createElement('div');
   root.className = 'cad-param-overlay';
   root.setAttribute('role', 'dialog');
@@ -163,8 +182,38 @@ export function mountParametricDemo(parent, { onClose = null, showCloseButton = 
   const fmt = (v, dec = 1) => Number(v).toFixed(dec).replace(/\.0+$/, '').replace('.', ',');
   const parseNum = s => Number(String(s).trim().replace(',', '.'));
 
+  const survey = createSurvey({
+    q, svgEl, stage, getAngleUnit: () => angleUnit, render,
+    exit: () => setTool('ink'),
+    apply(proposal, remainder) {
+      if (!change(draft => appendProposal(draft, proposal), 'Conversione non riuscita. Schizzo invariato.')) return;
+      survey.ink = remainder;
+      setTool('dim');
+    }
+  });
+
+  q('angleUnit').value = angleUnit;
+  q('angleUnit').onchange = e => {
+    const previousUnit = angleUnit;
+    angleUnit = e.target.value;
+    onAngleUnit?.(angleUnit);
+    survey.updateControls();
+    if (editorCtx?.type === 'angle') {
+      const c = editorCtx.pending || sketch.constraints.find(item => item.id === editorCtx.constraintId);
+      const pending = !!editorCtx.pending;
+      const original = edInput.value === editorCtx.display ? editorCtx.original
+        : toRadians(parseNum(edInput.value), previousUnit);
+      openConstraintEditor(c, pending);
+      if (Number.isFinite(original)) {
+        editorCtx.original = original;
+        edInput.value = editorCtx.display = fmt(fromRadians(original, angleUnit), 4);
+      }
+    }
+    render();
+  };
+
   function pushUndo(previous) {
-    history.push(previous);
+    history.push({ sketch: previous, ink: survey.ink });
     if (history.length > 40) history.shift();
     undoBtn.disabled = history.length === 0;
   }
@@ -186,12 +235,16 @@ export function mountParametricDemo(parent, { onClose = null, showCloseButton = 
     hideConflict();
     closeEditor();
     updateStatus();
+    return true;
   }
 
   function undo() {
     cancelGesture();
+    if (tool === 'straighten') { setTool('ink'); return; }
     if (!history.length) return;
-    sketch = history.pop();
+    const previous = history.pop();
+    sketch = previous.sketch;
+    survey.ink = previous.ink;
     undoBtn.disabled = history.length === 0;
     closeEditor();
     hideConflict();
@@ -227,6 +280,8 @@ export function mountParametricDemo(parent, { onClose = null, showCloseButton = 
   function loadPreset(name) {
     cancelGesture();
     history = [];
+    survey.ink = [];
+    if (tool === 'straighten') setTool('ink');
     undoBtn.disabled = true;
     closeEditor();
     hideConflict();
@@ -252,18 +307,24 @@ export function mountParametricDemo(parent, { onClose = null, showCloseButton = 
     hideConflict();
     if (editorCtx) closeEditor();
     tool = next;
+    root.classList.toggle('cp-in-survey', next === 'ink' || next === 'straighten');
+    root.classList.toggle('cp-in-preview', next === 'straighten');
+    survey.activate(next === 'straighten');
     lineStart = null;
     lineCursor = null;
     firstSeg = null;
     root.querySelectorAll('[data-tool]').forEach(b => b.classList.toggle('active', b.dataset.tool === next));
-    stage.style.cursor = next === 'line' ? 'crosshair' : 'default';
+    stage.style.cursor = ['line', 'ink', 'straighten'].includes(next) ? 'crosshair' : 'default';
     const hints = {
+      ink: 'Disegna a mano libera, poi scegli Raddrizza',
+      straighten: 'Tocca una linea per escluderla o reinserirla · Arancione: incerta',
       move: 'Trascina un vertice per testare il solver · Tocca una quota o badge H/V',
       line: 'Tocca e trascina per aggiungere segmenti (snap + H/V automatici)',
       dim: 'Tocca un segmento per la lunghezza o un vertice condiviso per l’angolo',
       fillet: 'Tocca uno spigolo condiviso per creare un raccordo tangente',
       hv: 'Tocca un segmento per aggiungere o togliere il vincolo Orizzontale / Verticale',
-      perp: 'Tocca il primo segmento, poi il secondo (aggiunge ⊥ o ∥ automatico)',
+      perp: 'Tocca due segmenti per renderli perpendicolari',
+      parallel: 'Tocca due segmenti per renderli paralleli',
       pin: 'Tocca un punto per fissarlo o sbloccarlo sul foglio'
     };
     setHint(hints[next] || '');
@@ -339,7 +400,7 @@ export function mountParametricDemo(parent, { onClose = null, showCloseButton = 
     if (pointer != null) return;
     const isAngle = c.type === 'angle';
     const isRadius = c.type === 'radius';
-    const currentVal = isAngle ? (c.value * 180 / Math.PI) : c.value;
+    const currentVal = isAngle ? fromRadians(c.value, angleUnit) : c.value;
     editorCtx = { kind: 'constraint', constraintId: c.id, type: c.type, pending: pending ? c : null };
     edTitle.innerHTML = isAngle
       ? `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 19h16M4 19L16 7"/><path d="M11 19a7 7 0 0 0-2-5"/></svg>Angolo`
@@ -347,17 +408,17 @@ export function mountParametricDemo(parent, { onClose = null, showCloseButton = 
         ? `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 5h6a9 9 0 0 1 9 9v5"/></svg>Raggio`
         : `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 5v14m18-14v14M3 12h18"/></svg>Lunghezza`;
     edSub.textContent = pending ? 'Nuova quota' : 'Modifica valore';
-    edUnit.textContent = isAngle ? '°' : 'mm';
+    edUnit.textContent = isAngle ? angleSuffix(angleUnit).trim() : 'mm';
     edInput.value = fmt(currentVal, 4);
     editorCtx.display = edInput.value;
     editorCtx.original = c.value;
     edPresets.innerHTML = '';
-    const chips = isAngle ? [30, 45, 60, 90, 120] : isRadius ? [10, 15, 25, 40] : [100, 150, 220, 300];
+    const chips = isAngle ? (angleUnit === 'gon' ? [25, 50, 75, 100, 150] : [30, 45, 60, 90, 120]) : isRadius ? [10, 15, 25, 40] : [100, 150, 220, 300];
     for (const v of chips) {
       const b = document.createElement('button');
       b.type = 'button';
       b.className = 'cp-ed-chip' + (Math.abs(currentVal - v) < 0.5 ? ' active' : '');
-      b.textContent = isAngle ? `${v}°` : (isRadius ? `R${v}` : `${v}`);
+      b.textContent = isAngle ? `${v}${angleSuffix(angleUnit)}` : (isRadius ? `R${v}` : `${v}`);
       b.onclick = () => { edInput.value = String(v); editorCard.requestSubmit(); };
       edPresets.appendChild(b);
     }
@@ -433,7 +494,7 @@ export function mountParametricDemo(parent, { onClose = null, showCloseButton = 
     const { pending, constraintId, original, display } = editorCtx;
     const c = pending || sketch.constraints.find(item => item.id === constraintId);
     if (!c) return;
-    const nextVal = edInput.value === display ? original : c.type === 'angle' ? num * Math.PI / 180 : num;
+    const nextVal = edInput.value === display ? original : c.type === 'angle' ? toRadians(num, angleUnit) : num;
     const message = 'Quota incompatibile, disegno invariato';
     if (pending) {
       change(draft => {
@@ -464,6 +525,7 @@ export function mountParametricDemo(parent, { onClose = null, showCloseButton = 
   function endGesture(cancel) {
     cancelAnimationFrame(frame);
     frame = 0;
+    if (dragState?.survey) survey.finish(cancel, () => pushUndo(cloneSketch(sketch)));
     if (dragState?.session) {
       if (!cancel) moveVertex();
       if (dragState.session.finish(cancel)) pushUndo(dragState.before);
@@ -499,6 +561,13 @@ export function mountParametricDemo(parent, { onClose = null, showCloseButton = 
   stage.addEventListener('pointerdown', e => {
     if (pointer != null || e.button !== 0) return;
     const pt = getPointerPos(e);
+    if (tool === 'ink' || tool === 'straighten') {
+      if (survey.begin(pt, tool === 'straighten')) {
+        dragState = { survey: true };
+        capture(e);
+      }
+      return;
+    }
     if (tool === 'move') {
       const hitPt = findNearestPoint(sketch, pt.x, pt.y, 18);
       if (hitPt) {
@@ -585,24 +654,22 @@ export function mountParametricDemo(parent, { onClose = null, showCloseButton = 
       return;
     }
 
-    if (tool === 'perp') {
+    if (tool === 'perp' || tool === 'parallel') {
       const seg = findNearestSegment(pt.x, pt.y, 16);
       if (!seg) return;
       if (!firstSeg) {
         firstSeg = seg.id;
-        setHint('Ora tocca il secondo segmento (⊥ se vicini a 90°, altrimenti ∥)');
+        setHint('Ora tocca il secondo segmento');
         render();
         return;
       }
       if (firstSeg !== seg.id) {
-        const sA = getSegment(sketch, firstSeg);
-        const angDeg = segmentAngle(sketch, sA, seg) * 180 / Math.PI;
-        const type = Math.abs(angDeg - 90) <= 35 ? 'perpendicular' : 'parallel';
+        const type = tool === 'perp' ? 'perpendicular' : 'parallel';
         change(draft => addConstraint(draft, { type, segA: firstSeg, segB: seg.id }),
           'Relazione incompatibile con i vincoli esistenti');
       }
       firstSeg = null;
-      setHint('Tocca il primo segmento, poi il secondo (aggiunge ⊥ o ∥ automatico)');
+      setHint(tool === 'perp' ? 'Tocca due segmenti per renderli perpendicolari' : 'Tocca due segmenti per renderli paralleli');
       render();
       return;
     }
@@ -620,6 +687,16 @@ export function mountParametricDemo(parent, { onClose = null, showCloseButton = 
 
   stage.addEventListener('pointermove', e => {
     if (pointer != null && pointer !== e.pointerId) return;
+    if (tool === 'ink' || tool === 'straighten') {
+      if (!dragState?.survey) return;
+      const samples = e.getCoalescedEvents?.();
+      const bounds = stage.getBoundingClientRect();
+      for (const sample of samples?.length ? samples : [e]) {
+        survey.move({ x: sample.clientX - bounds.left, y: sample.clientY - bounds.top });
+      }
+      if (!frame) frame = requestAnimationFrame(() => { frame = 0; survey.drawLive(); });
+      return;
+    }
     const pt = getPointerPos(e);
     if (dragState?.dragFillet && editorCtx?.kind === 'fillet') {
       const prev = computeCornerFillet(sketch, editorCtx.segAId, editorCtx.segBId, editorCtx.radius);
@@ -656,6 +733,7 @@ export function mountParametricDemo(parent, { onClose = null, showCloseButton = 
   stage.addEventListener('pointerup', e => {
     if (pointer !== e.pointerId) return;
     const pt = getPointerPos(e);
+    if (dragState?.survey) survey.move(pt);
     if (dragState?.session) {
       target = { x: pt.x + dragState.dx, y: pt.y + dragState.dy };
     }
@@ -681,6 +759,7 @@ export function mountParametricDemo(parent, { onClose = null, showCloseButton = 
     if (!moving) {
       stage.replaceChildren();
       drawSketch(sketch, stage);
+      survey.draw();
       return;
     }
     if (!dragState.layer) {
@@ -690,6 +769,7 @@ export function mountParametricDemo(parent, { onClose = null, showCloseButton = 
         rest[key] = sketch[key].filter(item => !selected.has(item));
       }
       stage.replaceChildren();
+      survey.draw();
       drawSketch(rest, stage);
       dragState.layer = svgEl('g', { 'pointer-events': 'none' }, stage);
     }
@@ -824,15 +904,17 @@ export function mountParametricDemo(parent, { onClose = null, showCloseButton = 
         const midA = a1 + sw * 0.5;
         const lx = V.x + Math.cos(midA) * (r + 18);
         const ly = V.y + Math.sin(midA) * (r + 18);
+        const angleLabel = fmt(fromRadians(Math.abs(sw), angleUnit), 2) + angleSuffix(angleUnit);
+        const width = Math.max(42, angleLabel.length * 7 + 12);
         svgEl('rect', {
-          x: lx - 21, y: ly - 10, width: 42, height: 20, rx: 6,
+          x: lx - width / 2, y: ly - 10, width, height: 20, rx: 6,
           fill: isBad ? '#e11d48' : '#ffffff', stroke: col, 'stroke-width': 1.15
         }, grp);
         const t = svgEl('text', {
           x: lx, y: ly + 4, 'text-anchor': 'middle', 'font-size': 11,
           'font-weight': 650, fill: isBad ? '#ffffff' : '#075985'
         }, grp);
-        t.textContent = `${fmt(Math.abs(sw) * 180 / Math.PI, 0)}°`;
+        t.textContent = angleLabel;
         grp.addEventListener('pointerdown', e => { e.stopPropagation(); openConstraintEditor(c); });
       } else if (c.type === 'horizontal' || c.type === 'vertical') {
         const seg = getSegment(current, c.seg);
@@ -971,6 +1053,8 @@ export function mountParametricDemo(parent, { onClose = null, showCloseButton = 
       e.stopPropagation();
       if (pointer != null) {
         cancelGesture();
+      } else if (tool === 'straighten') {
+        setTool('ink');
       } else if (editorCtx || firstSeg || lineStart) {
         hideConflict();
         closeEditor();
@@ -1009,10 +1093,10 @@ export function mountParametricDemo(parent, { onClose = null, showCloseButton = 
   return { destroy, loadPreset, setTool };
 }
 
-export function openParametricDemoOverlay() {
+export function openParametricDemoOverlay(angleUnit = 'deg', onAngleUnit = null) {
   if (activeOverlay) return activeOverlay;
   activeOverlay = mountParametricDemo(document.body, {
-    showCloseButton: true,
+    showCloseButton: true, angleUnit, onAngleUnit,
     onClose: () => {
       activeOverlay = null;
     }
