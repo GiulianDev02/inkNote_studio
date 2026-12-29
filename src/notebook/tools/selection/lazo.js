@@ -55,6 +55,7 @@ import {
   EDGE_HANDLES,
   getOppositeCornerHandle,
   getOppositeEdgeHandle,
+  getSelectionControlsLayout,
   getBBoxCenter,
   computePureRotationDeltaAngle,
   computeRotatedSelectionItems,
@@ -469,7 +470,7 @@ function _getSelectionCursorForHandle(handle, active = false) {
     penEraserActive: !!state._penEraserActive,
     showPenCursor: state.settings?.showPenCursor !== false
   });
-  if (handle === 'rotate' || handle.startsWith('vertex:')) {
+  if (handle === 'rotate' || handle.startsWith('vertex:') || handle.startsWith('move:')) {
     return active ? 'grabbing' : 'grab';
   }
   if (handle === 'n' || handle === 's') return 'ns-resize';
@@ -1793,6 +1794,29 @@ export function beginLasso(pageData, point) {
       _lastLassoTapBoxId = null;
       _lastLassoTapTime = 0;
       _lastLassoTapPt = null;
+      if (handle.startsWith('move:')) {
+        const anchorName = handle.slice(5);
+        const controls = getSelectionControlsLayout({
+          frameBox: visualBBox,
+          scale: viewport.scale,
+          shapeGeo
+        });
+        const anchorPt = controls?.moveAnchors?.[anchorName] || null;
+        if (anchorPt) {
+          const snapTargets = extractShapeSnapTargets(pageData?.strokes || [], {
+            excludeStrokes: state.selectedStrokes,
+            snapEndpoints: true,
+            snapMidpoints: true,
+            snapCenters: true
+          });
+          beginSelectionDrag(point, pageData, {
+            basePoint: anchorPt,
+            snapAnchor: anchorName,
+            snapTargets
+          });
+          return 'drag';
+        }
+      }
       startResizeSelection(handle, point);
       return 'resize';
     }
@@ -1955,8 +1979,8 @@ export function resetSelectionDragState() {
   _dragCtrl.reset();
 }
 
-export function beginSelectionDrag(point, pageData) {
-  _dragCtrl.begin(point, pageData);
+export function beginSelectionDrag(point, pageData, opts = null) {
+  _dragCtrl.begin(point, pageData, opts);
 }
 
 export function moveSelectionDrag(pageData, rawPoint) {

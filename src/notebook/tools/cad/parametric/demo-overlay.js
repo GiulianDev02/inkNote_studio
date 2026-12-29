@@ -879,6 +879,19 @@ export function mountParametricDemo(parent, { onClose = null, showCloseButton = 
           e.stopPropagation();
           if (pointer == null) change(draft => removeConstraint(draft, c.id), 'Impossibile rimuovere il vincolo');
         });
+      } else if (c.type === 'pointOnLine') {
+        const seg = getSegment(current, c.seg);
+        const vp = getPoint(current, c.p);
+        if (!seg || !vp || !vp.virtual) continue;
+        const a = getPoint(current, seg.p1);
+        const b = getPoint(current, seg.p2);
+        if (!a || !b) continue;
+        const near = Math.hypot(a.x - vp.x, a.y - vp.y) <= Math.hypot(b.x - vp.x, b.y - vp.y) ? a : b;
+        svgEl('line', {
+          x1: near.x, y1: near.y, x2: vp.x, y2: vp.y,
+          stroke: '#94a3b8', 'stroke-width': 1.25, 'stroke-dasharray': '4 3',
+          'pointer-events': 'none'
+        }, gPreview);
       }
     }
 
@@ -925,6 +938,17 @@ export function mountParametricDemo(parent, { onClose = null, showCloseButton = 
       const isHov = hover.pointId === p.id || hover.cornerId === p.id;
       if (isArcCenter) {
         svgEl('circle', { cx: p.x, cy: p.y, r: 3, fill: '#94a3b8' }, gPts);
+        continue;
+      }
+      if (p.virtual) {
+        svgEl('circle', {
+          cx: p.x, cy: p.y, r: isHov ? 7.5 : 5.2,
+          fill: isFixed ? '#0284c7' : '#ffffff',
+          stroke: isFixed ? '#075985' : '#64748b',
+          'stroke-width': isHov ? 2.4 : 1.7,
+          'stroke-dasharray': isFixed ? 'none' : '2.5 2',
+          style: 'cursor:pointer'
+        }, gPts);
         continue;
       }
       svgEl('circle', {

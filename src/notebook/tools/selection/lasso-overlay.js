@@ -28,7 +28,10 @@ import {
 import {
   CORNER_HANDLES,
   EDGE_HANDLES,
+  MOVE_ANCHOR_HANDLES,
+  isEllipseShapeGeo,
   detectEditableShapeGeometry,
+  detectEditableEllipseGeometry,
   getShapeSelectionFrameBox,
   getSelectionControlsLayout,
   hitTestSelectionControlAtScale,
@@ -74,7 +77,8 @@ export function getActiveEditableShapeGeometry() {
       vertices: state.vertexEditCurrentVertices
     };
   }
-  return detectEditableShapeGeometry(state.selectedStrokes, state.selectedTextBoxes);
+  return detectEditableShapeGeometry(state.selectedStrokes, state.selectedTextBoxes) ||
+    detectEditableEllipseGeometry(state.selectedStrokes, state.selectedTextBoxes);
 }
 
 export function getVisualBoundingBoxFromReal(real, scale = 1) {
@@ -243,6 +247,49 @@ function cadLength(px) {
   return formatCadLength(pxToCadUnits(px, pageCadScale(state), state.cadUnit), state.cadUnit);
 }
 
+function _getOsnapColor(type) {
+  if (type === 'midpoint') return OSNAP_COLORS.midpoint;
+  if (type === 'center') return OSNAP_COLORS.center;
+  return OSNAP_COLORS.endpoint;
+}
+
+function _drawEllipseEdgeBars(ctx, edgeSegments, scale, accent, activeHandle) {
+  if (!Array.isArray(edgeSegments) || edgeSegments.length === 0) return;
+  ctx.save();
+  ctx.lineCap = 'round';
+  for (let i = 0; i < edgeSegments.length; i++) {
+    const seg = edgeSegments[i];
+    const isActive = activeHandle === seg.name;
+    const isHoriz = Math.abs(seg.x2 - seg.x1) >= Math.abs(seg.y2 - seg.y1);
+    const len = isHoriz ? Math.abs(seg.x2 - seg.x1) : Math.abs(seg.y2 - seg.y1);
+    if (len < 6 / scale) continue;
+    const drawLen = isActive ? len : Math.min(len * 0.62, 16 / scale);
+    const mx = (seg.x1 + seg.x2) * 0.5;
+    const my = (seg.y1 + seg.y2) * 0.5;
+    const x1 = isHoriz ? mx - drawLen * 0.5 : mx;
+    const x2 = isHoriz ? mx + drawLen * 0.5 : mx;
+    const y1 = isHoriz ? my : my - drawLen * 0.5;
+    const y2 = isHoriz ? my : my + drawLen * 0.5;
+
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.9)';
+    ctx.lineWidth = (isActive ? 4.4 : 3.6) / scale;
+    ctx.beginPath();
+    ctx.moveTo(x1, y1);
+    ctx.lineTo(x2, y2);
+    ctx.stroke();
+
+    ctx.strokeStyle = isActive
+      ? accent
+      : (state.isDarkMode ? 'rgba(129, 140, 248, 0.85)' : 'rgba(37, 99, 235, 0.72)');
+    ctx.lineWidth = (isActive ? 2.4 : 1.9) / scale;
+    ctx.beginPath();
+    ctx.moveTo(x1, y1);
+    ctx.lineTo(x2, y2);
+    ctx.stroke();
+  }
+  ctx.restore();
+}
+
 export function drawSelectionHandles(ctx, visualBBox, shapeGeo = null) {
   const scale = viewport.scale;
   const accent = state.isDarkMode ? '#818cf8' : '#2563eb';
@@ -254,7 +301,12 @@ export function drawSelectionHandles(ctx, visualBBox, shapeGeo = null) {
   if (!controls) return;
 
   ctx.save();
-  if (controls.edges) {
+  if (Array.isArray(controls.edgeSegments) && controls.edgeSegments.length > 0) {
+    const activeEdge = (state.isResizingSelection && state.resizeMode === 'edge')
+      ? state.resizeHandle
+      : null;
+    _drawEllipseEdgeBars(ctx, controls.edgeSegments, scale, accent, activeEdge);
+  } else if (controls.edges) {
     for (const name of EDGE_HANDLES) {
       const p = controls.edges[name];
       if (!p) continue;
@@ -289,9 +341,24 @@ export function drawSelectionHandles(ctx, visualBBox, shapeGeo = null) {
     _drawRotationGrip(ctx, controls.rotateAnchor, controls.rotate, scale, accent, isRotating);
   }
 
-  const activeOsnap = (state.isResizingSelection && state.resizeMode === 'vertex')
+  const activeVertexOsnap = (state.isResizingSelection && state.resizeMode === 'vertex')
     ? (state.vertexEditSnapPoint || null)
     : null;
+  const activeDragOsnap = state.isDraggingSelection
+    ? (state.dragSnapPoint || null)
+    : null;
+  const activeOsnap = activeVertexOsnap || activeDragOsnap;
+
+  if (controls.moveAnchors) {
+    for (const name of MOVE_ANCHOR_HANDLES) {
+      const a = controls.moveAnchors[name];
+      if (!a) continue;
+      // Quando un'ancora è in snap sul target di un'altra forma, il marcatore attivo la sovrasta nitidamente
+      if (state.isDraggingSelection && state.dragSnapAnchor === name && activeDragOsnap) continue;
+      drawSegmentSnapMarker(ctx, a, scale);
+    }
+  }
+
   if (activeOsnap) {
     drawSegmentSnapMarker(ctx, activeOsnap, scale);
   }
@@ -301,15 +368,19 @@ export function drawSelectionHandles(ctx, visualBBox, shapeGeo = null) {
       const v = controls.vertices[i];
       const isActive = state.isResizingSelection && state.resizeMode === 'vertex' && state.vertexEditIndex === i;
       const snapColor = isActive
-        ? (activeOsnap
-            ? (activeOsnap.type === 'midpoint' ? OSNAP_COLORS.midpoint : OSNAP_COLORS.endpoint)
+        ? (activeVertexOsnap
+            ? _getOsnapColor(activeVertexOsnap.type)
             : (shapeGeo?.kind === 'line' && state.vertexEditSnapAxis != null ? '#10b981' : null))
         : null;
       _drawVertexGrip(ctx, v, scale, accent, isActive, snapColor);
     }
   }
 
-  if (state.isResizingSelection) {
+  if (activeDragOsnap && visualBBox) {
+    const dotColor = _getOsnapColor(activeDragOsnap.type);
+    const label = `Aggancio${formatSnapBadgeSuffix(activeDragOsnap)}`;
+    drawSelectionBadge(ctx, visualBBox, label, null, dotColor);
+  } else if (state.isResizingSelection) {
     const realBBox = getSelectionBoundingBox(false);
     const badgeBox = visualBBox || realBBox;
     const showCad = state.cadEnabled && state.cadShowDimensions;
@@ -325,21 +396,19 @@ export function drawSelectionHandles(ctx, visualBBox, shapeGeo = null) {
       const [a, b] = shapeGeo.vertices;
       const len = showCad ? cadLength(length) : `${Math.round(length)}px`;
       const angleDeg = computeLineAngleDegrees(a, b, state.lineAngleOrigin);
-      const dotColor = activeOsnap
-        ? (activeOsnap.type === 'midpoint' ? OSNAP_COLORS.midpoint : OSNAP_COLORS.endpoint)
+      const dotColor = activeVertexOsnap
+        ? _getOsnapColor(activeVertexOsnap.type)
         : (state.vertexEditSnapAxis != null ? OSNAP_COLORS.endpoint : null);
-      const label = `${len} · ${angleDeg}°${formatSnapBadgeSuffix(activeOsnap)}`;
+      const label = `${len} · ${angleDeg}°${formatSnapBadgeSuffix(activeVertexOsnap)}`;
       if (badgeBox) {
         drawSelectionBadge(ctx, badgeBox, label, null, dotColor);
       }
     } else if (realBBox && badgeBox) {
-      const dotColor = activeOsnap
-        ? (activeOsnap.type === 'midpoint' ? OSNAP_COLORS.midpoint : OSNAP_COLORS.endpoint)
-        : null;
+      const dotColor = activeVertexOsnap ? _getOsnapColor(activeVertexOsnap.type) : null;
       const size = showCad
         ? `${cadLength(realBBox.width)} × ${cadLength(realBBox.height)}`
         : `${Math.round(realBBox.width)} × ${Math.round(realBBox.height)} px`;
-      const label = size + formatSnapBadgeSuffix(activeOsnap);
+      const label = size + formatSnapBadgeSuffix(activeVertexOsnap);
       drawSelectionBadge(ctx, badgeBox, label, null, dotColor);
     }
   }
@@ -425,9 +494,30 @@ export function drawLassoIncrementalOnOverlay(pageData) {
 
 function _shiftShapeGeo(shapeGeo, dx, dy) {
   if (!shapeGeo || (!dx && !dy)) return shapeGeo;
+  if (isEllipseShapeGeo(shapeGeo)) {
+    return {
+      ...shapeGeo,
+      center: { x: shapeGeo.center.x + dx, y: shapeGeo.center.y + dy },
+      cardinals: {
+        n: { x: shapeGeo.cardinals.n.x + dx, y: shapeGeo.cardinals.n.y + dy },
+        e: { x: shapeGeo.cardinals.e.x + dx, y: shapeGeo.cardinals.e.y + dy },
+        s: { x: shapeGeo.cardinals.s.x + dx, y: shapeGeo.cardinals.s.y + dy },
+        w: { x: shapeGeo.cardinals.w.x + dx, y: shapeGeo.cardinals.w.y + dy }
+      },
+      bbox: {
+        ...shapeGeo.bbox,
+        minX: shapeGeo.bbox.minX + dx,
+        maxX: shapeGeo.bbox.maxX + dx,
+        minY: shapeGeo.bbox.minY + dy,
+        maxY: shapeGeo.bbox.maxY + dy
+      }
+    };
+  }
   return {
     ...shapeGeo,
-    vertices: shapeGeo.vertices.map(v => ({ x: v.x + dx, y: v.y + dy }))
+    vertices: Array.isArray(shapeGeo.vertices)
+      ? shapeGeo.vertices.map(v => ({ x: v.x + dx, y: v.y + dy }))
+      : []
   };
 }
 
@@ -466,12 +556,18 @@ export function drawSelectionBBoxOnOverlay(pageData, overrideVisualBBox = null, 
       octx.lineTo(b.x, b.y);
       octx.stroke();
     } else if (visualBBox) {
-      octx.fillStyle = fillCol;
+      octx.fillStyle = isEllipseShapeGeo(shapeGeo) ? 'transparent' : fillCol;
       octx.strokeStyle = strokeCol;
       octx.lineWidth = 1 / scale;
-      roundRect(octx, visualBBox.minX, visualBBox.minY, visualBBox.width, visualBBox.height, 4 / scale);
-      octx.fill();
-      octx.stroke();
+      if (isEllipseShapeGeo(shapeGeo)) {
+        octx.setLineDash([4 / scale, 3 / scale]);
+        octx.strokeRect(visualBBox.minX, visualBBox.minY, visualBBox.width, visualBBox.height);
+        octx.setLineDash([]);
+      } else {
+        roundRect(octx, visualBBox.minX, visualBBox.minY, visualBBox.width, visualBBox.height, 4 / scale);
+        octx.fill();
+        octx.stroke();
+      }
     }
 
     const realBBox = visualBBox || {

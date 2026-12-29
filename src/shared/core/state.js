@@ -250,6 +250,10 @@ export const state = {
   isDraggingSelection: false,
   /** @type {Point|null} */
   dragStartPoint: null,
+  /** @type {{x:number,y:number,type:'endpoint'|'midpoint'|'center',dist:number}|null} */
+  dragSnapPoint: null,
+  /** @type {string|null} */
+  dragSnapAnchor: null,
   /** @type {boolean} */
   selectionMoved: false,
 

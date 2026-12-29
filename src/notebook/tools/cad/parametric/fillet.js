@@ -101,13 +101,15 @@ export function computeCornerFillet(sketch, segAId, segBId, radius) {
 export function applyCornerFillet(sketch, segAId, segBId, radius) {
   const f = computeCornerFillet(sketch, segAId, segBId, radius);
   if (!f || radius > f.maxRadius) return null;
-  // Trimming must not silently erase a pin or change the meaning of an
-  // angular dimension whose vertex would disappear.
+  // Keep rejecting an angle dimension whose shared vertex would disappear.
   if (sketch.constraints.some(c =>
+    c.type === 'angle' && [c.segA, c.segB].includes(segAId) && [c.segA, c.segB].includes(segBId)
+  )) return null;
+  const keepCornerConstraint = sketch.constraints.some(c =>
     (c.type === 'fixed' && c.p === f.cornerId) ||
     (c.type === 'coincident' && (c.p1 === f.cornerId || c.p2 === f.cornerId)) ||
-    (c.type === 'angle' && [c.segA, c.segB].includes(segAId) && [c.segA, c.segB].includes(segBId))
-  )) return null;
+    (c.type === 'pointOnLine' && c.p === f.cornerId)
+  );
   const segA = getSegment(sketch, segAId);
   const segB = getSegment(sketch, segBId);
 
@@ -121,10 +123,15 @@ export function applyCornerFillet(sketch, segAId, segBId, radius) {
   if (segB.p1 === f.cornerId) segB.p1 = pTB.id;
   else segB.p2 = pTB.id;
 
-  // Elimina solo i vertici rimasti senza riferimenti.
+  // Conserva lo spigolo teorico come punto di costruzione se vincolato o condiviso.
   const usedByOther = sketch.segments.some(s => s.p1 === f.cornerId || s.p2 === f.cornerId) ||
     sketch.arcs.some(a => a.cx === f.cornerId || a.p1 === f.cornerId || a.p2 === f.cornerId);
-  if (!usedByOther) {
+  if (keepCornerConstraint) {
+    const cornerPt = getPoint(sketch, f.cornerId);
+    if (cornerPt && !usedByOther) cornerPt.virtual = true;
+    addConstraint(sketch, { type: 'pointOnLine', p: f.cornerId, seg: segA.id });
+    addConstraint(sketch, { type: 'pointOnLine', p: f.cornerId, seg: segB.id });
+  } else if (!usedByOther) {
     sketch.points = sketch.points.filter(p => p.id !== f.cornerId);
     if (sketch.anchorPointId === f.cornerId) sketch.anchorPointId = f.otherAId;
   }

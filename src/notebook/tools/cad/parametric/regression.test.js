@@ -157,15 +157,48 @@ test('dry runs and failure of a second group never commit changes in the first',
   assert.deepEqual(s, original);
 });
 
-test('an oversized fillet and a trim deleting a pin cannot alter the sketch', () => {
+test('an oversized fillet cannot alter the sketch, and filleting a pinned corner preserves the pin as a virtual corner', () => {
   const s = chain([[0, 0], [100, 0], [100, 100]]);
   const original = structuredClone(s);
   assert.equal(applyCornerFillet(s, 's1', 's2', 150), null);
   assert.deepEqual(s, original);
   pin(s, 1);
-  const pinned = structuredClone(s);
-  assert.equal(applyCornerFillet(s, 's1', 's2', 20), null);
-  assert.deepEqual(s, pinned);
+  m.addConstraint(s, { type: 'horizontal', seg: 's1' });
+  m.addConstraint(s, { type: 'vertical', seg: 's2' });
+  const res = applyCornerFillet(s, 's1', 's2', 20);
+  assert.ok(res);
+  const corner = m.getPoint(s, 'p1');
+  assert.ok(corner && corner.virtual);
+  assert.ok(s.constraints.some(c => c.type === 'fixed' && c.p === 'p1'));
+  const solved = solveSketch(s);
+  assert.equal(solved.status, 'ok');
+  near(corner.x, 100);
+  near(corner.y, 0);
+  const radC = s.constraints.find(c => c.type === 'radius');
+  assert.ok(updateConstraintValue(s, radC.id, 30).converged);
+  near(corner.x, 100);
+  near(corner.y, 0);
+  near(m.getPoint(s, res.arc.p1).x, 70);
+  near(m.getPoint(s, res.arc.p2).y, 30);
+});
+
+test('filleting the pinned anchor corner of the sample L-bracket stays full-rank with zero dof', () => {
+  const s = m.createSampleBracketSketch(180, 400);
+  const res = applyCornerFillet(s, 's0', 's5', 24);
+  assert.ok(res);
+  const solved = solveSketch(s);
+  assert.equal(solved.status, 'ok');
+  assert.equal(solved.dof, 0);
+  const p0 = m.getPoint(s, 'p0');
+  assert.ok(p0.virtual);
+  near(p0.x, 180);
+  near(p0.y, 400);
+  const radC = s.constraints.find(c => c.type === 'radius');
+  assert.ok(updateConstraintValue(s, radC.id, 36).converged);
+  near(p0.x, 180);
+  near(p0.y, 400);
+  near(m.getPoint(s, res.arc.p1).x, 216);
+  near(m.getPoint(s, res.arc.p2).y, 364);
 });
 
 test('a redundant relation is attributed to the later constraint', () => {

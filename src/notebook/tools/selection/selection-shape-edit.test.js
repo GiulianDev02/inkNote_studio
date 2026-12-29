@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   detectEditableShapeGeometry,
+  detectEditableEllipseGeometry,
   rebuildShapeStrokePoints,
   applyVertexEditToVertices,
   getShapeSelectionFrameBox,
@@ -242,4 +243,68 @@ test('computeAxisScaleFromEdge stretches or squashes horizontally/vertically whi
   });
   assert.ok(clampedMin);
   assert.ok(Math.abs(clampedMin.scaleX - 0.12) < 1e-6);
+});
+
+test('detectEditableEllipseGeometry uses tight frame, move-only center/quadrants, 1D side segments, and 2D corners', () => {
+  const makeCircleStroke = (cx, cy, r, segments = 48) => {
+    const points = [];
+    for (let i = 0; i <= segments; i++) {
+      const a = (i / segments) * Math.PI * 2;
+      points.push({ x: cx + Math.cos(a) * r, y: cy + Math.sin(a) * r, pressure: 0.5 });
+    }
+    return { tool: 'pen', isShape: true, points };
+  };
+
+  const circleStroke = makeCircleStroke(200, 200, 60);
+  const geo = detectEditableEllipseGeometry([circleStroke]);
+  assert.equal(geo?.kind, 'circle');
+  assert.equal(geo?.tightFrame, true);
+  assert.ok(Math.hypot(geo.center.x - 200, geo.center.y - 200) < 0.5);
+
+  const frameBox = getShapeSelectionFrameBox(geo.bbox, 1, geo);
+  // Zero padding: midpoints of frame sit directly on the 4 quadrants
+  assert.equal(frameBox.minX, geo.bbox.minX);
+  assert.equal(frameBox.maxX, geo.bbox.maxX);
+  assert.equal(frameBox.minY, geo.bbox.minY);
+  assert.equal(frameBox.maxY, geo.bbox.maxY);
+
+  const controls = getSelectionControlsLayout({ frameBox, scale: 1, shapeGeo: geo });
+  assert.equal(Object.keys(controls.edges).length, 0);
+  assert.ok(controls.moveAnchors);
+  assert.equal(controls.edgeSegments.length, 8);
+
+  // Center & 4 quadrants -> MOVE + OSNAP only (never deform)
+  assert.equal(hitTestSelectionControlAtScale({ x: 200, y: 200 }, controls, 1), 'move:center');
+  assert.equal(hitTestSelectionControlAtScale({ x: 200, y: 140 }, controls, 1), 'move:n');
+  assert.equal(hitTestSelectionControlAtScale({ x: 200, y: 260 }, controls, 1), 'move:s');
+  assert.equal(hitTestSelectionControlAtScale({ x: 140, y: 200 }, controls, 1), 'move:w');
+  assert.equal(hitTestSelectionControlAtScale({ x: 260, y: 200 }, controls, 1), 'move:e');
+
+  // 4 corners -> 2D resize
+  assert.equal(hitTestSelectionControlAtScale({ x: 140, y: 140 }, controls, 1), 'nw');
+  assert.equal(hitTestSelectionControlAtScale({ x: 260, y: 140 }, controls, 1), 'ne');
+  assert.equal(hitTestSelectionControlAtScale({ x: 140, y: 260 }, controls, 1), 'sw');
+  assert.equal(hitTestSelectionControlAtScale({ x: 260, y: 260 }, controls, 1), 'se');
+
+  // Sides away from corners and quadrant midpoints -> 1D stretch
+  assert.equal(hitTestSelectionControlAtScale({ x: 170, y: 140 }, controls, 1), 'n');
+  assert.equal(hitTestSelectionControlAtScale({ x: 230, y: 260 }, controls, 1), 's');
+  assert.equal(hitTestSelectionControlAtScale({ x: 140, y: 170 }, controls, 1), 'w');
+  assert.equal(hitTestSelectionControlAtScale({ x: 260, y: 230 }, controls, 1), 'e');
+
+  // Tiny circle omits edgeSegments so touch targets never collide with quadrants/corners
+  const tiny = makeCircleStroke(100, 100, 18);
+  const tinyGeo = detectEditableEllipseGeometry([tiny]);
+  assert.ok(tinyGeo);
+  const tinyControls = getSelectionControlsLayout({
+    frameBox: getShapeSelectionFrameBox(tinyGeo.bbox, 1, tinyGeo),
+    scale: 1,
+    shapeGeo: tinyGeo
+  });
+  assert.equal(tinyControls.edgeSegments.length, 0);
+  assert.equal(hitTestSelectionControlAtScale({ x: 100, y: 82 }, tinyControls, 1), 'move:n');
+
+  // Multi-stroke or non-ellipse polygon returns null
+  assert.equal(detectEditableEllipseGeometry([circleStroke, tiny]), null);
+  assert.equal(detectEditableEllipseGeometry([{ tool: 'pen', points: makeRectPoints(10, 10, 100, 100) }]), null);
 });

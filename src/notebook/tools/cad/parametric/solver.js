@@ -241,6 +241,38 @@ function appendConstraintRows(rows, c, idx, params) {
       [ic, nx], [ic + 1, ny], [ir, -sign],
       [ep.i1, gX1], [ep.i1 + 1, gY1], [ep.i2, gX2], [ep.i2 + 1, gY2]
     ]);
+    return;
+  }
+
+  if (c.type === 'pointOnLine') {
+    const ep = segEndpoints(idx, c.seg);
+    const ip = idx.pointIdx.get(c.p);
+    if (!ep || ip === undefined) return;
+    const x1 = params[ep.i1], y1 = params[ep.i1 + 1];
+    const x2 = params[ep.i2], y2 = params[ep.i2 + 1];
+    const px = params[ip], py = params[ip + 1];
+    const dx = x2 - x1, dy = y2 - y1;
+    const len = Math.hypot(dx, dy);
+    if (len < EPS) return;
+    const invLen = 1 / len;
+    const invLen3 = invLen * invLen * invLen;
+    const rx = px - x1, ry = py - y1;
+    const num = -rx * dy + ry * dx;
+    const r = num * invLen;
+    const nx = -dy * invLen, ny = dx * invLen;
+    const gX1 = (dy - ry) * invLen + num * dx * invLen3;
+    const gY1 = (-dx + rx) * invLen + num * dy * invLen3;
+    const gX2 = ry * invLen - num * dx * invLen3;
+    const gY2 = -rx * invLen - num * dy * invLen3;
+    const merged = new Map();
+    for (const [k, v] of [
+      [ip, nx], [ip + 1, ny],
+      [ep.i1, gX1], [ep.i1 + 1, gY1],
+      [ep.i2, gX2], [ep.i2 + 1, gY2]
+    ]) {
+      merged.set(k, (merged.get(k) || 0) + v);
+    }
+    push(r, [...merged.entries()]);
   }
 }
 

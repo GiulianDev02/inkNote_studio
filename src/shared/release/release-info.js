@@ -2,15 +2,31 @@
 // NON modificare manualmente: viene rigenerato ad ogni `npm run build`.
 
 export const RELEASE_INFO = Object.freeze({
-  "version": "0.8.119",
-  "builtAt": "2026-12-29T13:39:12.773Z",
+  "version": "0.8.121",
+  "builtAt": "2026-12-29T14:20:12.535Z",
   "date": "2026-12-29",
   "currentNotes": [
-    "Aggiunto il pulsante «Demo parametrica» nel menu CAD per provare il nuovo disegno parametrico in una schermata separata sopra il quaderno, senza modificare gli appunti salvati."
+    "Selezionando un cerchio o un’ellisse con il lazo, ora puoi spostarli afferrando il centro o i quattro quadranti per agganciarli agli snap delle altre forme geometriche, usando simboli coerenti con gli altri agganci.",
+    "Per deformare la forma lungo una sola direzione puoi trascinare i lati del riquadro lontano dal punto medio, mentre i quattro angoli continuano a ridimensionare in modo proporzionale."
   ],
-  "notesSourceVersion": "0.8.119",
+  "notesSourceVersion": "0.8.121",
   "hasExactChangelog": true,
   "releases": [
+    {
+      "version": "0.8.121",
+      "date": "2026-12-29",
+      "items": [
+        "Selezionando un cerchio o un’ellisse con il lazo, ora puoi spostarli afferrando il centro o i quattro quadranti per agganciarli agli snap delle altre forme geometriche, usando simboli coerenti con gli altri agganci.",
+        "Per deformare la forma lungo una sola direzione puoi trascinare i lati del riquadro lontano dal punto medio, mentre i quattro angoli continuano a ridimensionare in modo proporzionale."
+      ]
+    },
+    {
+      "version": "0.8.120",
+      "date": "2026-12-29",
+      "items": [
+        "Nella demo CAD parametrica ora puoi raccordare anche gli spigoli fissati: il vecchio vertice rimane visibile come riferimento tratteggiato e mantiene la sua posizione."
+      ]
+    },
     {
       "version": "0.8.119",
       "date": "2026-12-29",

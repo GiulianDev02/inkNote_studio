@@ -18,7 +18,7 @@ function freshId(items, prefix) {
 export function createSketch({ points = [], segments = [], arcs = [], constraints = [], anchorPointId = null } = {}) {
   return {
     version: 1,
-    points: points.map(p => ({ id: p.id, x: p.x, y: p.y })),
+    points: points.map(p => (p.virtual ? { id: p.id, x: p.x, y: p.y, virtual: true } : { id: p.id, x: p.x, y: p.y })),
     segments: segments.map(s => ({ id: s.id, p1: s.p1, p2: s.p2 })),
     arcs: arcs.map(a => ({ id: a.id, cx: a.cx, cy: a.cy, p1: a.p1, p2: a.p2, r: a.r, ccw: a.ccw !== false, isFillet: !!a.isFillet, segA: a.segA || null, segB: a.segB || null })),
     constraints: constraints.map(c => ({ ...c })),

@@ -11,7 +11,7 @@ Puoi aprirla direttamente dal pulsante **Demo parametrica** in fondo al menu **C
 3. Disegna due gruppi separati. Con **Sposta**, trascina un punto libero e verifica che il secondo gruppo rimanga fermo. **Annulla** ripristina l’intero gesto. Anche Esc durante il trascinamento lo annulla.
 4. Applica un **Raccordo** a uno spigolo libero. Rimuovi il valore del raggio e trascina un estremo. L’arco deve rimanere circolare.
 
-Una quota sui lati di un raccordo continua a vincolare la parte rettilinea. Di conseguenza l’ingombro esterno può cambiare. Il comando rifiuta un raggio eccessivo o un taglio che eliminerebbe il vertice di una quota angolare, di un punto fisso o di una coincidenza esplicita.
+Una quota sui lati di un raccordo continua a vincolare la parte rettilinea. Di conseguenza l’ingombro esterno può cambiare. Se raccordi uno spigolo fissato o con coincidenza esplicita, il vertice originale viene conservato come punto di costruzione tratteggiato allineato ai prolungamenti dei due lati (`pointOnLine`). Il comando rifiuta ancora un raggio eccessivo o un taglio che eliminerebbe il vertice di una quota angolare.
 
 ## Dal gesto alla geometria
 

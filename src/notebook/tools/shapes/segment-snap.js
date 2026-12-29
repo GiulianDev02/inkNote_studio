@@ -7,13 +7,17 @@
  * Si applica esclusivamente a tratti riconosciuti come linee o forme geometriche (`isShape === true`).
  */
 
-import { detectEditableShapeGeometry } from '../selection/selection-shape-edit.js';
+import {
+  detectEditableShapeGeometry,
+  extractEllipseGeometry
+} from '../selection/selection-shape-edit.js';
 
 export const DEFAULT_OSNAP_RADIUS_SCREEN_PX = 12;
 
 export const OSNAP_COLORS = Object.freeze({
   endpoint: '#10b981',
-  midpoint: '#f59e0b'
+  midpoint: '#f59e0b',
+  center: '#0ea5e9'
 });
 
 /**
@@ -39,83 +43,31 @@ function _pushUniqueTarget(out, x, y, type) {
   out.push({ x, y, type });
 }
 
-function _extractEllipseCardinalPoints(pts) {
-  if (!Array.isArray(pts) || pts.length < 12) return null;
-  const first = pts[0];
-  const last = pts[pts.length - 1];
-  if (Math.hypot(last.x - first.x, last.y - first.y) > 4.5) return null;
-
-  let minX = Infinity;
-  let maxX = -Infinity;
-  let minY = Infinity;
-  let maxY = -Infinity;
-  for (let i = 0; i < pts.length; i++) {
-    const p = pts[i];
-    if (p.x < minX) minX = p.x;
-    if (p.x > maxX) maxX = p.x;
-    if (p.y < minY) minY = p.y;
-    if (p.y > maxY) maxY = p.y;
-  }
-  const w = maxX - minX;
-  const h = maxY - minY;
-  if (w < 12 || h < 12) return null;
-
-  const cx = (minX + maxX) * 0.5;
-  const cy = (minY + maxY) * 0.5;
-  const rx = w * 0.5;
-  const ry = h * 0.5;
-  const cardinals = [
-    { x: cx, y: minY },
-    { x: maxX, y: cy },
-    { x: cx, y: maxY },
-    { x: minX, y: cy }
-  ];
-  const tol = Math.max(3.5, Math.min(w, h) * 0.08);
-  const tolSq = tol * tol;
-
-  // Verifica che tutti i punti giacciano realmente sul perimetro ellittico
-  // (esclude simboli chiusi spuri come lettere o parentesi)
-  for (let i = 0; i < pts.length; i++) {
-    const p = pts[i];
-    const nx = (p.x - cx) / rx;
-    const ny = (p.y - cy) / ry;
-    const r = Math.hypot(nx, ny);
-    if (Math.abs(r - 1) > 0.16) return null;
-  }
-
-  for (let c = 0; c < cardinals.length; c++) {
-    const cp = cardinals[c];
-    let found = false;
-    for (let i = 0; i < pts.length; i++) {
-      const dx = pts[i].x - cp.x;
-      const dy = pts[i].y - cp.y;
-      if (dx * dx + dy * dy <= tolSq) {
-        found = true;
-        break;
-      }
-    }
-    if (!found) return null;
-  }
-
-  return cardinals;
-}
-
 /**
- * Estrae i punti di snap geometrici (`endpoint` / `midpoint`) esclusivamente
+ * Estrae i punti di snap geometrici (`endpoint` / `midpoint` / `center`) esclusivamente
  * da linee e forme geometriche già presenti nella pagina (`stroke.isShape === true`).
  */
 export function extractShapeSnapTargets(strokes, {
   excludeStroke = null,
+  excludeStrokes = null,
   snapEndpoints = true,
-  snapMidpoints = true
+  snapMidpoints = true,
+  snapCenters = undefined
 } = {}) {
+  const effectiveSnapCenters = snapCenters !== undefined
+    ? Boolean(snapCenters)
+    : Boolean(snapEndpoints || snapMidpoints);
   if (!Array.isArray(strokes) || strokes.length === 0) return [];
-  if (!snapEndpoints && !snapMidpoints) return [];
+  if (!snapEndpoints && !snapMidpoints && !effectiveSnapCenters) return [];
+
+  const excludedSet = Array.isArray(excludeStrokes) && excludeStrokes.length > 0
+    ? new Set(excludeStrokes)
+    : null;
 
   const targets = [];
   for (let i = 0; i < strokes.length; i++) {
     const stroke = strokes[i];
-    if (!stroke || stroke === excludeStroke || stroke.isShape !== true) continue;
+    if (!stroke || stroke === excludeStroke || (excludedSet && excludedSet.has(stroke)) || stroke.isShape !== true) continue;
     const pts = stroke.points;
     if (!Array.isArray(pts) || pts.length < 2) continue;
 
@@ -146,11 +98,18 @@ export function extractShapeSnapTargets(strokes, {
       continue;
     }
 
-    if (snapEndpoints) {
-      const cardinals = _extractEllipseCardinalPoints(pts);
-      if (cardinals) {
-        for (let c = 0; c < cardinals.length; c++) {
-          _pushUniqueTarget(targets, cardinals[c].x, cardinals[c].y, 'endpoint');
+    if (snapEndpoints || effectiveSnapCenters) {
+      const ellipse = extractEllipseGeometry(pts);
+      if (ellipse) {
+        if (snapEndpoints) {
+          const { n, e, s, w } = ellipse.cardinals;
+          _pushUniqueTarget(targets, n.x, n.y, 'endpoint');
+          _pushUniqueTarget(targets, e.x, e.y, 'endpoint');
+          _pushUniqueTarget(targets, s.x, s.y, 'endpoint');
+          _pushUniqueTarget(targets, w.x, w.y, 'endpoint');
+        }
+        if (effectiveSnapCenters) {
+          _pushUniqueTarget(targets, ellipse.center.x, ellipse.center.y, 'center');
         }
       }
     }
@@ -159,21 +118,29 @@ export function extractShapeSnapTargets(strokes, {
 }
 
 /**
- * Trova il miglior punto di snap entro `radius`: gli estremi hanno sempre priorità
- * sui punti medi quando entrambi ricadono dentro il raggio di aggancio.
+ * Trova il miglior punto di snap entro `radius` con priorità:
+ *   1. Estremo (`endpoint`)
+ *   2. Centro (`center`)
+ *   3. Punto medio (`midpoint`)
  */
 export function findBestSegmentSnapPoint(point, targets, {
   radius = DEFAULT_OSNAP_RADIUS_SCREEN_PX,
   snapEndpoints = true,
-  snapMidpoints = true
+  snapMidpoints = true,
+  snapCenters = undefined
 } = {}) {
+  const effectiveSnapCenters = snapCenters !== undefined
+    ? Boolean(snapCenters)
+    : Boolean(snapEndpoints || snapMidpoints);
   if (!point || !Array.isArray(targets) || targets.length === 0) return null;
-  if (!snapEndpoints && !snapMidpoints) return null;
+  if (!snapEndpoints && !snapMidpoints && !effectiveSnapCenters) return null;
   if (!Number.isFinite(radius) || radius <= 0) return null;
 
   const rSq = radius * radius;
   let bestEnd = null;
   let bestEndSq = rSq;
+  let bestCenter = null;
+  let bestCenterSq = rSq;
   let bestMid = null;
   let bestMidSq = rSq;
 
@@ -187,6 +154,15 @@ export function findBestSegmentSnapPoint(point, targets, {
       if (dSq <= bestEndSq) {
         bestEndSq = dSq;
         bestEnd = t;
+      }
+    } else if (t.type === 'center') {
+      if (!effectiveSnapCenters) continue;
+      const dx = t.x - point.x;
+      const dy = t.y - point.y;
+      const dSq = dx * dx + dy * dy;
+      if (dSq <= bestCenterSq) {
+        bestCenterSq = dSq;
+        bestCenter = t;
       }
     } else if (t.type === 'midpoint') {
       if (!snapMidpoints) continue;
@@ -206,6 +182,14 @@ export function findBestSegmentSnapPoint(point, targets, {
       y: bestEnd.y,
       type: 'endpoint',
       dist: Math.sqrt(bestEndSq)
+    };
+  }
+  if (bestCenter) {
+    return {
+      x: bestCenter.x,
+      y: bestCenter.y,
+      type: 'center',
+      dist: Math.sqrt(bestCenterSq)
     };
   }
   if (bestMid) {
@@ -267,14 +251,16 @@ export function snapEndpointsToTargets(startPt, endPt, targets, opts = {}) {
 export function formatSnapBadgeSuffix(snap) {
   if (!snap) return '';
   if (snap.type === 'endpoint') return ' · Estremo';
+  if (snap.type === 'center') return ' · Centro';
   if (snap.type === 'midpoint') return ' · Medio';
   return '';
 }
 
 /**
  * Disegna il marcatore visivo stile CAD moderno (OSNAP):
- *   - Quadrato smussato smeraldo con punto centrale per Estremo (`endpoint`)
+ *   - Quadrato smussato smeraldo con punto centrale per Estremo / Quadrante (`endpoint`)
  *   - Triangolo equilatero ambra con punto centrale per Punto medio (`midpoint`)
+ *   - Cerchio azzurro con punto centrale per Centro (`center`)
  */
 export function drawSegmentSnapMarker(ctx, snap, scale = 1) {
   if (!ctx || !snap || !Number.isFinite(snap.x) || !Number.isFinite(snap.y)) return;
@@ -282,9 +268,12 @@ export function drawSegmentSnapMarker(ctx, snap, scale = 1) {
     ? Math.max(0.25, Math.min(8, scale))
     : 1;
   const isMid = snap.type === 'midpoint';
-  const strokeColor = isMid ? '#d97706' : '#059669';
-  const accentColor = isMid ? OSNAP_COLORS.midpoint : OSNAP_COLORS.endpoint;
-  const fillColor = isMid ? 'rgba(245, 158, 11, 0.14)' : 'rgba(16, 185, 129, 0.14)';
+  const isCenter = snap.type === 'center';
+  const strokeColor = isMid ? '#d97706' : (isCenter ? '#0284c7' : '#059669');
+  const accentColor = isMid ? OSNAP_COLORS.midpoint : (isCenter ? OSNAP_COLORS.center : OSNAP_COLORS.endpoint);
+  const fillColor = isMid
+    ? 'rgba(245, 158, 11, 0.14)'
+    : (isCenter ? 'rgba(14, 165, 233, 0.14)' : 'rgba(16, 185, 129, 0.14)');
   const haloWidth = 2.8 / safeScale;
   const lineWidth = 1.5 / safeScale;
   const dotR = 1.25 / safeScale;
@@ -302,6 +291,9 @@ export function drawSegmentSnapMarker(ctx, snap, scale = 1) {
     ctx.lineTo(snap.x + halfBase, baseY);
     ctx.lineTo(snap.x - halfBase, baseY);
     ctx.closePath();
+  } else if (isCenter) {
+    const r = 5.1 / safeScale;
+    ctx.arc(snap.x, snap.y, r, 0, Math.PI * 2);
   } else {
     const half = 5.1 / safeScale;
     const r = Math.min(half * 0.35, 1.6 / safeScale);

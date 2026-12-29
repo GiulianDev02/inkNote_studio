@@ -19,6 +19,11 @@ import { buildStraightLinePoints } from '../shapes/line-snap.js';
 
 export const CORNER_HANDLES = ['nw', 'ne', 'sw', 'se'];
 export const EDGE_HANDLES = ['n', 's', 'e', 'w'];
+export const MOVE_ANCHOR_HANDLES = ['center', 'n', 's', 'e', 'w'];
+
+export function isEllipseShapeGeo(shapeGeo) {
+  return Boolean(shapeGeo && (shapeGeo.kind === 'circle' || shapeGeo.kind === 'ellipse'));
+}
 
 const LINE_VERTEX_SNAP_DEG = 2.5;
 const ROTATION_CARDINAL_SNAP_DEG = 2.5;
@@ -264,6 +269,95 @@ export function detectEditableShapeGeometry(strokes, textBoxes = []) {
 }
 
 /**
+ * Estrae la geometria di un cerchio o ellisse chiuso allineato agli assi
+ * da un insieme di punti, verificando che il perimetro e i 4 quadranti siano validi.
+ */
+export function extractEllipseGeometry(pts) {
+  if (!Array.isArray(pts) || pts.length < 12) return null;
+  const first = pts[0];
+  const last = pts[pts.length - 1];
+  if (Math.hypot(last.x - first.x, last.y - first.y) > 4.5) return null;
+
+  let minX = Infinity;
+  let maxX = -Infinity;
+  let minY = Infinity;
+  let maxY = -Infinity;
+  for (let i = 0; i < pts.length; i++) {
+    const p = pts[i];
+    if (p.x < minX) minX = p.x;
+    if (p.x > maxX) maxX = p.x;
+    if (p.y < minY) minY = p.y;
+    if (p.y > maxY) maxY = p.y;
+  }
+  const w = maxX - minX;
+  const h = maxY - minY;
+  if (w < 12 || h < 12) return null;
+
+  const cx = (minX + maxX) * 0.5;
+  const cy = (minY + maxY) * 0.5;
+  const rx = w * 0.5;
+  const ry = h * 0.5;
+  const cardinals = {
+    n: { x: cx, y: minY },
+    e: { x: maxX, y: cy },
+    s: { x: cx, y: maxY },
+    w: { x: minX, y: cy }
+  };
+  const cardinalList = [cardinals.n, cardinals.e, cardinals.s, cardinals.w];
+  const tol = Math.max(3.5, Math.min(w, h) * 0.08);
+  const tolSq = tol * tol;
+
+  // Verifica che tutti i punti giacciano realmente sul perimetro ellittico
+  // (esclude simboli chiusi spuri come lettere o parentesi)
+  for (let i = 0; i < pts.length; i++) {
+    const p = pts[i];
+    const nx = (p.x - cx) / rx;
+    const ny = (p.y - cy) / ry;
+    const r = Math.hypot(nx, ny);
+    if (Math.abs(r - 1) > 0.16) return null;
+  }
+
+  for (let c = 0; c < cardinalList.length; c++) {
+    const cp = cardinalList[c];
+    let found = false;
+    for (let i = 0; i < pts.length; i++) {
+      const dx = pts[i].x - cp.x;
+      const dy = pts[i].y - cp.y;
+      if (dx * dx + dy * dy <= tolSq) {
+        found = true;
+        break;
+      }
+    }
+    if (!found) return null;
+  }
+
+  const isCircle = Math.abs(rx - ry) <= Math.max(rx, ry) * 0.06;
+  return {
+    kind: isCircle ? 'circle' : 'ellipse',
+    closed: true,
+    tightFrame: true,
+    center: { x: cx, y: cy },
+    rx,
+    ry,
+    cardinals,
+    bbox: { minX, maxX, minY, maxY, width: w, height: h }
+  };
+}
+
+/**
+ * Riconosce se una singola forma selezionata è un cerchio o ellisse
+ * (con riquadro aderente, snap ai 4 quadranti + centro per spostamento
+ * e lati fuori dai punti medi per deformazione mono-asse).
+ */
+export function detectEditableEllipseGeometry(strokes, textBoxes = []) {
+  if (Array.isArray(textBoxes) && textBoxes.length > 0) return null;
+  if (!Array.isArray(strokes) || strokes.length !== 1) return null;
+  const stroke = strokes[0];
+  if (!stroke || !Array.isArray(stroke.points) || stroke.points.length < 12) return null;
+  return extractEllipseGeometry(stroke.points);
+}
+
+/**
  * Ricostruisce i punti campionati dello stroke a partire dai vertici modificati,
  * preservando lati dritti e angoli netti sotto Catmull-Rom.
  */
@@ -317,6 +411,16 @@ export function applyVertexEditToVertices(baseVertices, vertexIndex, rawPoint, {
 export function getShapeSelectionFrameBox(realBBox, scale = 1, shapeGeo = null) {
   if (!realBBox) return null;
   const safeScale = Math.max(0.05, scale || 1);
+  if (shapeGeo && shapeGeo.tightFrame) {
+    return {
+      minX: realBBox.minX,
+      maxX: realBBox.maxX,
+      minY: realBBox.minY,
+      maxY: realBBox.maxY,
+      width: realBBox.width,
+      height: realBBox.height
+    };
+  }
   if (shapeGeo && shapeGeo.closed) {
     const pad = SHAPE_FRAME_PAD_PX / safeScale;
     return {
@@ -409,12 +513,45 @@ export function getSelectionControlsLayout({
 
   const cx = frameBox.minX + frameBox.width * 0.5;
   const cy = frameBox.minY + frameBox.height * 0.5;
-  const edges = {
-    n: { x: cx, y: frameBox.minY },
-    s: { x: cx, y: frameBox.maxY },
-    w: { x: frameBox.minX, y: cy },
-    e: { x: frameBox.maxX, y: cy }
-  };
+  const isEllipse = isEllipseShapeGeo(shapeGeo);
+  const edges = isEllipse
+    ? {}
+    : {
+        n: { x: cx, y: frameBox.minY },
+        s: { x: cx, y: frameBox.maxY },
+        w: { x: frameBox.minX, y: cy },
+        e: { x: frameBox.maxX, y: cy }
+      };
+
+  let moveAnchors = null;
+  const edgeSegments = [];
+  if (isEllipse) {
+    moveAnchors = {
+      center: { x: cx, y: cy, type: 'center' },
+      n: { x: cx, y: frameBox.minY, type: 'endpoint' },
+      s: { x: cx, y: frameBox.maxY, type: 'endpoint' },
+      w: { x: frameBox.minX, y: cy, type: 'endpoint' },
+      e: { x: frameBox.maxX, y: cy, type: 'endpoint' }
+    };
+    const cornerClear = 14 / safeScale;
+    const midClear = 15 / safeScale;
+    const minSegLen = 6 / safeScale;
+    const pushH = (name, x1, x2, y) => {
+      if (x2 - x1 >= minSegLen) edgeSegments.push({ name, x1, y1: y, x2, y2: y });
+    };
+    const pushV = (name, x, y1, y2) => {
+      if (y2 - y1 >= minSegLen) edgeSegments.push({ name, x1: x, y1, x2: x, y2 });
+    };
+    // Due semilati per ciascun bordo, lasciando liberi gli angoli (2D) e i quadranti (sposta/OSNAP)
+    pushH('n', frameBox.minX + cornerClear, cx - midClear, frameBox.minY);
+    pushH('n', cx + midClear, frameBox.maxX - cornerClear, frameBox.minY);
+    pushH('s', frameBox.minX + cornerClear, cx - midClear, frameBox.maxY);
+    pushH('s', cx + midClear, frameBox.maxX - cornerClear, frameBox.maxY);
+    pushV('w', frameBox.minX, frameBox.minY + cornerClear, cy - midClear);
+    pushV('w', frameBox.minX, cy + midClear, frameBox.maxY - cornerClear);
+    pushV('e', frameBox.maxX, frameBox.minY + cornerClear, cy - midClear);
+    pushV('e', frameBox.maxX, cy + midClear, frameBox.maxY - cornerClear);
+  }
 
   const offset = ROTATE_HANDLE_OFFSET_PX / safeScale;
   const edgeMargin = 16 / safeScale;
@@ -433,7 +570,11 @@ export function getSelectionControlsLayout({
     frameBox,
     corners,
     edges,
-    vertices: shapeGeo ? shapeGeo.vertices.map(v => ({ x: v.x, y: v.y })) : [],
+    moveAnchors,
+    edgeSegments,
+    vertices: (shapeGeo && Array.isArray(shapeGeo.vertices))
+      ? shapeGeo.vertices.map(v => ({ x: v.x, y: v.y }))
+      : [],
     rotate: { x: Math.max(edgeMargin, Math.min(pageWidth - edgeMargin, cx)), y: rotateY },
     rotateAnchor,
     rotatePlacement: placeBelow ? 'bottom' : 'top'
@@ -465,6 +606,24 @@ export function hitTestSelectionControlAtScale(point, controls, scale = 1) {
     }
     if (bestIdx !== -1) {
       return `vertex:${bestIdx}`;
+    }
+  }
+
+  if (controls.moveAnchors) {
+    const anchorRadius = 14 / safeScale;
+    let bestAnchor = null;
+    let bestDist = anchorRadius;
+    for (const name of MOVE_ANCHOR_HANDLES) {
+      const a = controls.moveAnchors[name];
+      if (!a) continue;
+      const d = Math.hypot(point.x - a.x, point.y - a.y);
+      if (d < bestDist) {
+        bestDist = d;
+        bestAnchor = name;
+      }
+    }
+    if (bestAnchor) {
+      return `move:${bestAnchor}`;
     }
   }
 
@@ -502,6 +661,22 @@ export function hitTestSelectionControlAtScale(point, controls, scale = 1) {
       if (d < bestDist) {
         bestDist = d;
         bestName = name;
+      }
+    }
+    if (bestName) return bestName;
+  }
+
+  if (Array.isArray(controls.edgeSegments) && controls.edgeSegments.length > 0) {
+    const segHitRadius = 11 / safeScale;
+    const maxDistSq = segHitRadius * segHitRadius;
+    let bestName = null;
+    let bestDistSq = maxDistSq;
+    for (let i = 0; i < controls.edgeSegments.length; i++) {
+      const seg = controls.edgeSegments[i];
+      const dSq = distSqPointToSegment(point.x, point.y, seg.x1, seg.y1, seg.x2, seg.y2);
+      if (dSq <= bestDistSq) {
+        bestDistSq = dSq;
+        bestName = seg.name;
       }
     }
     if (bestName) return bestName;

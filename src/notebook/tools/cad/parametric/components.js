@@ -59,10 +59,13 @@ export function partitionSketch(sketch) {
         if (c.side != null && Math.abs(c.side) !== 1) return invalid(c.id);
         point = arcs.get(c.arc); other = segments.get(c.seg);
         break;
+      case 'pointOnLine':
+        point = c.p; other = segments.get(c.seg);
+        break;
       default: return invalid(c.id);
     }
     if (!parent.has(point)) return invalid(c.id);
-    if (['coincident', 'angle', 'parallel', 'perpendicular', 'tangent'].includes(c.type)) {
+    if (['coincident', 'angle', 'parallel', 'perpendicular', 'tangent', 'pointOnLine'].includes(c.type)) {
       if (!parent.has(other)) return invalid(c.id);
       join(point, other);
     }

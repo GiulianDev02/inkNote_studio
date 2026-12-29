@@ -1,5 +1,14 @@
 # InkNote Studio — Changelog
 
+## v0.8.121 — 2026-12-29
+
+- Selezionando un cerchio o un’ellisse con il lazo, ora puoi spostarli afferrando il centro o i quattro quadranti per agganciarli agli snap delle altre forme geometriche, usando simboli coerenti con gli altri agganci.
+- Per deformare la forma lungo una sola direzione puoi trascinare i lati del riquadro lontano dal punto medio, mentre i quattro angoli continuano a ridimensionare in modo proporzionale.
+
+## v0.8.120 — 2026-12-29
+
+- Nella demo CAD parametrica ora puoi raccordare anche gli spigoli fissati: il vecchio vertice rimane visibile come riferimento tratteggiato e mantiene la sua posizione.
+
 ## v0.8.119 — 2026-12-29
 
 - Aggiunto il pulsante «Demo parametrica» nel menu CAD per provare il nuovo disegno parametrico in una schermata separata sopra il quaderno, senza modificare gli appunti salvati.

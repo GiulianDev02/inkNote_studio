@@ -76,14 +76,17 @@ describe('segment-snap (AutoCAD OSNAP)', () => {
     const targets = extractShapeSnapTargets([line, tri, rect, circle, freehandLine, mathCurve]);
     const endpoints = targets.filter(t => t.type === 'endpoint');
     const midpoints = targets.filter(t => t.type === 'midpoint');
+    const centers = targets.filter(t => t.type === 'center');
 
-    // Line: 2 ends + 1 mid; Tri: 3 ends + 3 mids; Rect: 4 ends + 4 mids; Circle: 4 cardinals + 0 mids
+    // Line: 2 ends + 1 mid; Tri: 3 ends + 3 mids; Rect: 4 ends + 4 mids; Circle: 4 cardinals + 1 center + 0 mids
     assert.equal(endpoints.length, 2 + 3 + 4 + 4);
     assert.equal(midpoints.length, 1 + 3 + 4);
+    assert.equal(centers.length, 1);
 
     assert.ok(endpoints.some(t => Math.hypot(t.x - 10, t.y - 20) < 0.5));
     assert.ok(midpoints.some(t => Math.hypot(t.x - 60, t.y - 20) < 0.5));
     assert.ok(endpoints.some(t => Math.hypot(t.x - 140, t.y - 250) < 1));
+    assert.ok(centers.some(t => Math.hypot(t.x - 100, t.y - 250) < 0.5));
     assert.ok(!targets.some(t => Math.hypot(t.x - 10, t.y - 300) < 1));
   });
 
@@ -103,6 +106,21 @@ describe('segment-snap (AutoCAD OSNAP)', () => {
     assert.equal(onlyMid[0].type, 'midpoint');
 
     assert.deepEqual(extractShapeSnapTargets([lineA], { snapEndpoints: false, snapMidpoints: false }), []);
+
+    const circle = makeEllipseStroke(150, 200, 50, 50);
+    const onlyCenter = extractShapeSnapTargets([circle], {
+      snapEndpoints: false,
+      snapMidpoints: false,
+      snapCenters: true
+    });
+    assert.equal(onlyCenter.length, 1);
+    assert.equal(onlyCenter[0].type, 'center');
+    assert.ok(Math.hypot(onlyCenter[0].x - 150, onlyCenter[0].y - 200) < 0.5);
+    assert.equal(extractShapeSnapTargets([circle], {
+      snapEndpoints: true,
+      snapMidpoints: true,
+      snapCenters: false
+    }).filter(t => t.type === 'center').length, 0);
   });
 
   it('prioritizes endpoint over midpoint within radius and honors toggles', () => {
@@ -138,6 +156,17 @@ describe('segment-snap (AutoCAD OSNAP)', () => {
       snapEndpoints: false,
       snapMidpoints: false
     }), null);
+
+    // Center priority: endpoint > center > midpoint
+    const mixed = [
+      { x: 100, y: 100, type: 'midpoint' },
+      { x: 105, y: 100, type: 'center' }
+    ];
+    const centerWin = findBestSegmentSnapPoint({ x: 100, y: 100 }, mixed, { radius: 12 });
+    assert.equal(centerWin?.type, 'center');
+    mixed.push({ x: 109, y: 100, type: 'endpoint' });
+    const endWin = findBestSegmentSnapPoint({ x: 100, y: 100 }, mixed, { radius: 12 });
+    assert.equal(endWin?.type, 'endpoint');
   });
 
   it('snaps line endpoints independently and guards against collapsing short lines', () => {
@@ -174,6 +203,7 @@ describe('segment-snap (AutoCAD OSNAP)', () => {
   it('formats badge suffixes cleanly', () => {
     assert.equal(formatSnapBadgeSuffix(null), '');
     assert.equal(formatSnapBadgeSuffix({ type: 'endpoint' }), ' · Estremo');
+    assert.equal(formatSnapBadgeSuffix({ type: 'center' }), ' · Centro');
     assert.equal(formatSnapBadgeSuffix({ type: 'midpoint' }), ' · Medio');
   });
 });
