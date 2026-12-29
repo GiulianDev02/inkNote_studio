@@ -9,6 +9,12 @@ export function nextParametricId(prefix = 'e') {
   return `${prefix}_${(_seq++).toString(36)}`;
 }
 
+function freshId(items, prefix) {
+  let id;
+  do { id = nextParametricId(prefix); } while (items.some(item => item.id === id));
+  return id;
+}
+
 export function createSketch({ points = [], segments = [], arcs = [], constraints = [], anchorPointId = null } = {}) {
   return {
     version: 1,
@@ -24,27 +30,27 @@ export function cloneSketch(sketch) {
   return createSketch(sketch);
 }
 
-export function addPoint(sketch, x, y, id = nextParametricId('p')) {
+export function addPoint(sketch, x, y, id = freshId(sketch.points, 'p')) {
   const pt = { id, x, y };
   sketch.points.push(pt);
   if (!sketch.anchorPointId) sketch.anchorPointId = id;
   return pt;
 }
 
-export function addSegment(sketch, p1, p2, id = nextParametricId('s')) {
+export function addSegment(sketch, p1, p2, id = freshId(sketch.segments, 's')) {
   const seg = { id, p1, p2 };
   sketch.segments.push(seg);
   return seg;
 }
 
-export function addArc(sketch, { cx, cy, p1, p2, r, ccw = true, isFillet = false, segA = null, segB = null }, id = nextParametricId('a')) {
+export function addArc(sketch, { cx, cy, p1, p2, r, ccw = true, isFillet = false, segA = null, segB = null }, id = freshId(sketch.arcs, 'a')) {
   const arc = { id, cx, cy, p1, p2, r, ccw, isFillet, segA, segB };
   sketch.arcs.push(arc);
   return arc;
 }
 
 export function addConstraint(sketch, constraint) {
-  const c = { id: constraint.id || nextParametricId('c'), ...constraint };
+  const c = { ...constraint, id: constraint.id || freshId(sketch.constraints, 'c') };
   sketch.constraints.push(c);
   return c;
 }
@@ -74,14 +80,16 @@ export function segmentLength(sketch, seg) {
   return Math.hypot(b.x - a.x, b.y - a.y);
 }
 
-/**
- * Angolo interno positivo (0..PI) oppure angolo orientato tra due segmenti.
- */
+// Use the two outgoing rays for a corner, regardless of drawing order.
+// A disconnected pair keeps the directions of the segments.
+export function angleEndpoints(a, b) {
+  const first = a.p2 === b.p1 || a.p2 === b.p2;
+  const second = b.p2 === a.p1 || b.p2 === a.p2;
+  return [first ? a.p2 : a.p1, first ? a.p1 : a.p2,
+    second ? b.p2 : b.p1, second ? b.p1 : b.p2];
+}
 export function segmentAngle(sketch, segA, segB) {
-  const a1 = getPoint(sketch, segA.p1);
-  const a2 = getPoint(sketch, segA.p2);
-  const b1 = getPoint(sketch, segB.p1);
-  const b2 = getPoint(sketch, segB.p2);
+  const [a1, a2, b1, b2] = angleEndpoints(segA, segB).map(id => getPoint(sketch, id));
   if (!a1 || !a2 || !b1 || !b2) return 0;
   const uax = a2.x - a1.x, uay = a2.y - a1.y;
   const ubx = b2.x - b1.x, uby = b2.y - b1.y;

@@ -1,5 +1,11 @@
 # InkNote Studio — Changelog
 
+## v0.8.118 — 2026-12-29
+
+- Nella demo CAD separata, i punti fissi restano fermi e le quote incompatibili lasciano intatto il disegno.
+- Puoi aprire e chiudere una quota senza modificare l’angolo. I raccordi restano circolari anche senza quota del raggio.
+- Trascinamento più fluido negli schizzi con più gruppi indipendenti.
+
 ## v0.8.117 — 2026-12-29
 
 - Le quote CAD accettano più varianti della virgola e ti chiedono di scegliere le letture incerte.

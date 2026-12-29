@@ -305,7 +305,7 @@
       findNearestPoint, findSegmentsAtPoint, distancePointToSegment,
       inferOrthogonalConstraint, createSampleBracketSketch, createSampleAngleSketch
     } from './model.js';
-    import { solveSketch, updateConstraintValue } from './solver.js';
+    import { solveSketch, updateConstraintValue, trySketchEdit, beginSketchDrag } from './solver.js';
     import { computeCornerFillet, applyCornerFillet } from './fillet.js';
 
     const SVG_NS = 'http://www.w3.org/2000/svg';
@@ -333,7 +333,7 @@
     let lastSolve = { status: 'ok', dof: 0, conflicts: [], elapsedMs: 0 };
     let history = [];
     let tool = 'move';
-    let dragState = null;       // { pointId, offsetX, offsetY } | { filletPreview }
+    let dragState = null;
     let lineStart = null;       // { id, x, y }
     let lineCursor = null;      // { x, y }
     let firstSeg = null;        // segId per vincoli ⊥ / ∥
@@ -352,13 +352,34 @@
     const fmt = (v, dec = 1) => Number(v).toFixed(dec).replace(/\.0+$/, '').replace('.', ',');
     const parseNum = s => Number(String(s).trim().replace(',', '.'));
 
-    function pushUndo() {
-      history.push(cloneSketch(sketch));
+    function pushUndo(previous) {
+      history.push(previous);
       if (history.length > 40) history.shift();
       undoBtn.disabled = history.length === 0;
     }
 
+    // Never publish the draft or consume an undo slot on failure.
+    function change(edit, message, retry = null, dimension = false) {
+      const before = cloneSketch(sketch);
+      const result = dimension ? edit(sketch) : trySketchEdit(sketch, edit);
+      lastSolve = result;
+      if (!result.converged) {
+        updateStatus();
+        showConflict(message, result.conflicts, retry);
+        return;
+      }
+      pushUndo(before);
+      if (dimension) {
+        const metrics = solveSketch(sketch, { dryRun: true });
+        lastSolve = { ...metrics, elapsedMs: result.elapsedMs + metrics.elapsedMs };
+      }
+      hideConflict();
+      closeEditor();
+      updateStatus();
+    }
+
     function undo() {
+      cancelGesture();
       if (!history.length) return;
       sketch = history.pop();
       undoBtn.disabled = history.length === 0;
@@ -384,12 +405,17 @@
     }
 
     function hideConflict() {
+      if (lastSolve.status === 'conflict') {
+        lastSolve = solveSketch(sketch, {dryRun:true});
+        updateStatus();
+      }
       activeConflicts.clear();
       lastConflictCtx = null;
       conflictBar.classList.remove('show');
     }
 
     function loadPreset(name) {
+      cancelGesture();
       history = [];
       undoBtn.disabled = true;
       closeEditor();
@@ -411,11 +437,13 @@
     }
 
     function setTool(next) {
+      cancelGesture();
+      hideConflict();
+      if (editorCtx) closeEditor();
       tool = next;
       lineStart = null;
       lineCursor = null;
       firstSeg = null;
-      if (next !== 'fillet' && editorCtx?.kind === 'fillet') closeEditor();
       document.querySelectorAll('[data-tool]').forEach(b => b.classList.toggle('active', b.dataset.tool === next));
       stage.style.cursor = next === 'line' ? 'crosshair' : 'default';
       const hints = {
@@ -495,19 +523,22 @@
     }
     buildKeypad();
 
-    function openConstraintEditor(c) {
+    function openConstraintEditor(c, pending = false) {
+      if (pointer != null) return;
       const isAngle = c.type === 'angle';
       const isRadius = c.type === 'radius';
       const currentVal = isAngle ? (c.value * 180 / Math.PI) : c.value;
-      editorCtx = { kind: 'constraint', constraintId: c.id, type: c.type };
+      editorCtx = { kind: 'constraint', constraintId: c.id, type: c.type, pending: pending ? c : null };
       edTitle.innerHTML = isAngle
         ? `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 19h16M4 19L16 7"/><path d="M11 19a7 7 0 0 0-2-5"/></svg>Angolo`
         : isRadius
           ? `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 5h6a9 9 0 0 1 9 9v5"/></svg>Raggio`
           : `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 5v14m18-14v14M3 12h18"/></svg>Lunghezza`;
-      edSub.textContent = 'Modifica valore';
+      edSub.textContent = pending ? 'Nuova quota' : 'Modifica valore';
       edUnit.textContent = isAngle ? '°' : 'mm';
-      edInput.value = fmt(currentVal, 1);
+      edInput.value = fmt(currentVal, 4);
+      editorCtx.display = edInput.value;
+      editorCtx.original = c.value;
       edPresets.innerHTML = '';
       const chips = isAngle ? [30, 45, 60, 90, 120] : isRadius ? [10, 15, 25, 40] : [100, 150, 220, 300];
       for (const v of chips) {
@@ -522,17 +553,8 @@
       del.type = 'button';
       del.className = 'ed-chip danger';
       del.textContent = 'Rimuovi';
-      del.onclick = () => {
-        pushUndo();
-        removeConstraint(sketch, c.id);
-        closeEditor();
-        hideConflict();
-        lastSolve = solveSketch(sketch, { softAnchor: true });
-        activeConflicts = new Set(lastSolve.conflicts);
-        updateStatus();
-        render();
-      };
-      edPresets.appendChild(del);
+      del.onclick = () => change(draft => removeConstraint(draft,c.id), 'Impossibile rimuovere la quota');
+      if (!pending) edPresets.appendChild(del);
       editorCard.classList.add('show');
     }
 
@@ -577,71 +599,113 @@
       if (!editorCtx || editorCtx.kind !== 'fillet') return;
       const preview = computeCornerFillet(sketch, editorCtx.segAId, editorCtx.segBId, radiusVal);
       if (!preview) return;
-      pushUndo();
-      // Adatta eventuali quote lineari sui 2 segmenti accorciati dal raccordo
-      for (const segId of [editorCtx.segAId, editorCtx.segBId]) {
-        const seg = getSegment(sketch, segId);
-        const lenC = sketch.constraints.find(c => c.type === 'length' && c.seg === segId);
-        if (seg && lenC) lenC.value = Math.max(10, segmentLength(sketch, seg) - preview.trimDist);
+      if (radiusVal > preview.maxRadius) {
+        showConflict('Raggio massimo disponibile ' + fmt(preview.maxRadius, 2) + ' mm');
+        return;
       }
-      applyCornerFillet(sketch, editorCtx.segAId, editorCtx.segBId, preview.radius);
-      closeEditor();
-      hideConflict();
-      lastSolve = solveSketch(sketch, { softAnchor: true });
-      activeConflicts = new Set(lastSolve.conflicts);
-      updateStatus();
-      render();
+      const {segAId,segBId} = editorCtx;
+      change(draft => !!applyCornerFillet(draft,segAId,segBId,radiusVal),
+        'Raccordo incompatibile con i vincoli del vertice o dei segmenti');
     }
 
-    edClose.onclick = closeEditor;
+    edClose.onclick = () => { hideConflict(); closeEditor(); };
     editorCard.addEventListener('submit', e => {
       e.preventDefault();
       if (!editorCtx) return;
+      if (pointer != null) return;
       const num = parseNum(edInput.value);
       if (!Number.isFinite(num) || num <= 0) return;
       if (editorCtx.kind === 'fillet') {
         applyActiveFillet(num);
         return;
       }
-      const c = sketch.constraints.find(item => item.id === editorCtx.constraintId);
+      const {pending, constraintId, original, display} = editorCtx;
+      const c = pending || sketch.constraints.find(item => item.id === constraintId);
       if (!c) return;
-      const nextVal = c.type === 'angle' ? (Math.min(179, Math.max(1, num)) * Math.PI / 180) : num;
-      pushUndo();
-      const res = updateConstraintValue(sketch, c.id, nextVal, 10);
-      lastSolve = res;
-      updateStatus();
-      if (!res.converged) {
-        history.pop();
-        undoBtn.disabled = history.length === 0;
-        showConflict('Conflitto vincoli: ultima geometria valida mantenuta', res.conflicts, c);
+      const nextVal = edInput.value === display ? original : c.type === 'angle' ? num * Math.PI / 180 : num;
+      const message = 'Quota incompatibile, disegno invariato';
+      if (pending) {
+        change(draft => {
+          const created = addConstraint(draft,c);
+          return updateConstraintValue(draft,created.id,nextVal,10).converged;
+        }, message, {c, pending:true});
       } else {
-        hideConflict();
-        closeEditor();
+        change(target => updateConstraintValue(target,c.id,nextVal,10), message, {c}, true);
       }
-      render();
     });
 
     conflictDismissBtn.onclick = () => { hideConflict(); render(); };
     conflictFixBtn.onclick = () => {
-      if (lastConflictCtx) openConstraintEditor(lastConflictCtx);
+      if (lastConflictCtx) openConstraintEditor(lastConflictCtx.c, lastConflictCtx.pending);
     };
+
+    // Keep only the most recent target in a display frame. The final
+    // pointerup is consumed synchronously, including a fast flick.
+    let frame = 0, target = null, pointer = null;
+    function moveVertex() {
+      frame = 0;
+      if (!dragState?.session || !target) return;
+      const res = dragState.session.move(target.x, target.y);
+      target = null;
+      lastSolve = res.converged ? { ...dragState.status, elapsedMs:res.elapsedMs } : res;
+      activeConflicts = new Set(res.conflicts);
+      updateStatus();
+      render();
+    }
+
+    function endGesture(cancel) {
+      cancelAnimationFrame(frame);
+      frame = 0;
+      if (dragState?.session) {
+        if (!cancel) moveVertex();
+        if (dragState.session.finish(cancel)) pushUndo(dragState.before);
+        lastSolve = solveSketch(sketch, {dryRun:true});
+        activeConflicts = new Set(lastSolve.conflicts);
+        updateStatus();
+      }
+      if (cancel && dragState?.dragFillet && editorCtx?.kind === 'fillet') {
+        editorCtx.radius = dragState.radius;
+        edInput.value = fmt(editorCtx.radius);
+      }
+      target = null;
+      pointer = null;
+      dragState = null;
+      lineStart = null;
+      lineCursor = null;
+      render();
+    }
+    function cancelGesture() {
+      if (pointer != null) endGesture(true);
+    }
+    function capture(e) {
+      pointer = e.pointerId;
+      stage.setPointerCapture(pointer);
+    }
+    for (const event of ['pointercancel','lostpointercapture']) {
+      stage.addEventListener(event, e => { if (pointer === e.pointerId) cancelGesture(); });
+    }
 
     // ---------- INTERAZIONE PUNTATORE ----------
     stage.addEventListener('pointerdown', e => {
+      if (pointer != null || e.button !== 0) return;
       const pt = getPointerPos(e);
       if (tool === 'move') {
         const hitPt = findNearestPoint(sketch, pt.x, pt.y, 18);
         if (hitPt) {
-          pushUndo();
-          dragState = { pointId: hitPt.id };
-          stage.setPointerCapture(e.pointerId);
+          const session = beginSketchDrag(sketch,hitPt.id);
+          if (!session) return;
+          if (editorCtx) closeEditor();
+          hideConflict();
+          dragState = { session, before:cloneSketch(sketch), status:lastSolve,
+            dx:hitPt.x-pt.x, dy:hitPt.y-pt.y };
+          capture(e);
           return;
         }
         if (editorCtx?.kind === 'fillet') {
           const prev = computeCornerFillet(sketch, editorCtx.segAId, editorCtx.segBId, editorCtx.radius);
           if (prev && Math.hypot(pt.x - prev.midPoint.x, pt.y - prev.midPoint.y) < 22) {
-            dragState = { dragFillet: true };
-            stage.setPointerCapture(e.pointerId);
+            dragState = { dragFillet: true, radius:editorCtx.radius };
+            capture(e);
             return;
           }
         }
@@ -652,7 +716,7 @@
         const snap = findNearestPoint(sketch, pt.x, pt.y, 16);
         lineStart = snap ? { id: snap.id, x: snap.x, y: snap.y } : { id: null, x: pt.x, y: pt.y };
         lineCursor = { x: pt.x, y: pt.y };
-        stage.setPointerCapture(e.pointerId);
+        capture(e);
         render();
         return;
       }
@@ -666,28 +730,15 @@
             ((c.segA === corner.segA.id && c.segB === corner.segB.id) || (c.segA === corner.segB.id && c.segB === corner.segA.id))
           );
           if (existing) { openConstraintEditor(existing); return; }
-          pushUndo();
-          const ang = segmentAngle(sketch, corner.segA, corner.segB);
-          const c = addConstraint(sketch, { type: 'angle', segA: corner.segA.id, segB: corner.segB.id, value: ang, radius: 66 });
-          lastSolve = solveSketch(sketch, { softAnchor: true });
-          activeConflicts = new Set(lastSolve.conflicts);
-          updateStatus();
-          openConstraintEditor(c);
-          render();
+          const value = segmentAngle(sketch, corner.segA, corner.segB);
+          openConstraintEditor({ type:'angle', segA:corner.segA.id, segB:corner.segB.id, value, radius:66 },true);
           return;
         }
         const seg = findNearestSegment(pt.x, pt.y, 16);
         if (seg) {
           const existing = sketch.constraints.find(c => c.type === 'length' && c.seg === seg.id);
           if (existing) { openConstraintEditor(existing); return; }
-          pushUndo();
-          const len = segmentLength(sketch, seg);
-          const c = addConstraint(sketch, { type: 'length', seg: seg.id, value: len, offset: 40 });
-          lastSolve = solveSketch(sketch, { softAnchor: true });
-          activeConflicts = new Set(lastSolve.conflicts);
-          updateStatus();
-          openConstraintEditor(c);
-          render();
+          openConstraintEditor({ type:'length', seg:seg.id, value:segmentLength(sketch,seg), offset:40 },true);
         }
         return;
       }
@@ -697,8 +748,8 @@
         if (editorCtx?.kind === 'fillet' && (!corner || corner.preview.cornerId === editorCtx.cornerId)) {
           const prev = computeCornerFillet(sketch, editorCtx.segAId, editorCtx.segBId, editorCtx.radius);
           if (prev && Math.hypot(pt.x - prev.midPoint.x, pt.y - prev.midPoint.y) < 26) {
-            dragState = { dragFillet: true };
-            stage.setPointerCapture(e.pointerId);
+            dragState = { dragFillet: true, radius:editorCtx.radius };
+            capture(e);
             return;
           }
         }
@@ -711,18 +762,11 @@
         if (!seg) return;
         const a = getPoint(sketch, seg.p1), b = getPoint(sketch, seg.p2);
         const existing = sketch.constraints.find(c => (c.type === 'horizontal' || c.type === 'vertical') && c.seg === seg.id);
-        pushUndo();
-        if (existing) removeConstraint(sketch, existing.id);
-        else {
-          const kind = Math.abs(b.x - a.x) >= Math.abs(b.y - a.y) ? 'horizontal' : 'vertical';
-          addConstraint(sketch, { type: kind, seg: seg.id });
-        }
-        const res = solveSketch(sketch, { softAnchor: true });
-        lastSolve = res;
-        updateStatus();
-        if (!res.converged) showConflict('Conflitto aggiungendo il vincolo H/V', res.conflicts);
-        else hideConflict();
-        render();
+        change(draft => {
+          if (existing) return removeConstraint(draft,existing.id);
+          const kind = Math.abs(b.x-a.x) >= Math.abs(b.y-a.y) ? 'horizontal' : 'vertical';
+          addConstraint(draft,{type:kind, seg:seg.id});
+        },'Conflitto aggiungendo il vincolo H/V');
         return;
       }
 
@@ -739,13 +783,8 @@
           const sA = getSegment(sketch, firstSeg);
           const angDeg = segmentAngle(sketch, sA, seg) * 180 / Math.PI;
           const type = Math.abs(angDeg - 90) <= 35 ? 'perpendicular' : 'parallel';
-          pushUndo();
-          addConstraint(sketch, { type, segA: firstSeg, segB: seg.id });
-          const res = solveSketch(sketch, { softAnchor: true });
-          lastSolve = res;
-          updateStatus();
-          if (!res.converged) showConflict(`Conflitto aggiungendo vincolo ${type === 'perpendicular' ? '⊥' : '∥'}`, res.conflicts);
-          else hideConflict();
+          change(draft => addConstraint(draft,{type,segA:firstSeg,segB:seg.id}),
+            'Relazione incompatibile con i vincoli esistenti');
         }
         firstSeg = null;
         setHint('Tocca il primo segmento, poi il secondo (aggiunge ⊥ o ∥ automatico)');
@@ -757,17 +796,15 @@
         const hitPt = findNearestPoint(sketch, pt.x, pt.y, 20);
         if (!hitPt) return;
         const existing = sketch.constraints.find(c => c.type === 'fixed' && c.p === hitPt.id);
-        pushUndo();
-        if (existing) removeConstraint(sketch, existing.id);
-        else addConstraint(sketch, { type: 'fixed', p: hitPt.id, x: hitPt.x, y: hitPt.y });
-        lastSolve = solveSketch(sketch, { softAnchor: true });
-        activeConflicts = new Set(lastSolve.conflicts);
-        updateStatus();
-        render();
+        change(draft => {
+          if (existing) return removeConstraint(draft, existing.id);
+          addConstraint(draft, { type:'fixed', p:hitPt.id, x:hitPt.x, y:hitPt.y });
+        }, 'Impossibile modificare il punto fisso');
       }
     });
 
     stage.addEventListener('pointermove', e => {
+      if (pointer != null && pointer !== e.pointerId) return;
       const pt = getPointerPos(e);
       if (dragState?.dragFillet && editorCtx?.kind === 'fillet') {
         const prev = computeCornerFillet(sketch, editorCtx.segAId, editorCtx.segBId, editorCtx.radius);
@@ -782,18 +819,9 @@
         }
         return;
       }
-      if (dragState?.pointId) {
-        const isFixed = sketch.constraints.some(c => c.type === 'fixed' && c.p === dragState.pointId);
-        if (isFixed) return;
-        const res = solveSketch(sketch, {
-          softAnchor: true,
-          drag: { pointId: dragState.pointId, x: pt.x, y: pt.y, weight: 0.16 },
-          maxIter: 32
-        });
-        lastSolve = res;
-        activeConflicts = new Set(res.conflicts);
-        updateStatus();
-        render();
+      if (dragState?.session) {
+        target = { x:pt.x + dragState.dx, y:pt.y + dragState.dy };
+        if (!frame) frame = requestAnimationFrame(moveVertex);
         return;
       }
       if (tool === 'line' && lineStart) {
@@ -811,41 +839,59 @@
       }
     });
 
-    stage.addEventListener('pointerup', () => {
-      if (dragState) {
-        dragState = null;
-        return;
+    stage.addEventListener('pointerup', e => {
+      if (pointer !== e.pointerId) return;
+      const pt = getPointerPos(e);
+      if (dragState?.session) {
+        target = { x:pt.x + dragState.dx, y:pt.y + dragState.dy };
       }
-      if (tool === 'line' && lineStart && lineCursor) {
-        const dist = Math.hypot(lineCursor.x - lineStart.x, lineCursor.y - lineStart.y);
-        if (dist >= 16) {
-          pushUndo();
-          const p1 = lineStart.id ? getPoint(sketch, lineStart.id) : addPoint(sketch, lineStart.x, lineStart.y);
-          const p2 = lineCursor.snapId ? getPoint(sketch, lineCursor.snapId) : addPoint(sketch, lineCursor.x, lineCursor.y);
-          if (p1.id !== p2.id) {
-            const seg = addSegment(sketch, p1.id, p2.id);
-            const ortho = inferOrthogonalConstraint(p1, p2, 6);
-            if (ortho) addConstraint(sketch, { type: ortho, seg: seg.id });
-            lastSolve = solveSketch(sketch, { softAnchor: true });
-            activeConflicts = new Set(lastSolve.conflicts);
-            updateStatus();
-          }
+      if (tool === 'line' && lineStart) {
+        const snap = findNearestPoint(sketch, pt.x, pt.y, 14, lineStart.id);
+        const end = snap || pt;
+        if (Math.hypot(end.x-lineStart.x, end.y-lineStart.y) >= 16) {
+          change(draft => {
+            const p1 = lineStart.id ? getPoint(draft,lineStart.id) : addPoint(draft,lineStart.x,lineStart.y);
+            const p2 = snap ? getPoint(draft,snap.id) : addPoint(draft,pt.x,pt.y);
+            const seg = addSegment(draft,p1.id,p2.id);
+            const ortho = inferOrthogonalConstraint(p1,p2,6);
+            if (ortho) addConstraint(draft,{ type:ortho, seg:seg.id });
+          },'Il nuovo segmento è incompatibile con lo schizzo');
         }
-        lineStart = null;
-        lineCursor = null;
-        render();
       }
+      endGesture(false);
     });
 
     // ---------- RENDERING SVG ----------
     function render() {
       if (!sketch) return;
-      stage.innerHTML = '';
-      const gDims = svgEl('g', {}, stage);
-      const gGeom = svgEl('g', {}, stage);
-      const gBadges = svgEl('g', {}, stage);
-      const gPts = svgEl('g', {}, stage);
-      const gPreview = svgEl('g', {}, stage);
+      const moving = dragState?.session?.component;
+      if (!moving) {
+        stage.replaceChildren();
+        drawSketch(sketch, stage);
+        return;
+      }
+      // Build the static layer once per gesture. Moving a small group
+      // does not recreate dimensions, badges or listeners on other groups.
+      if (!dragState.layer) {
+        const rest = {};
+        for (const key of ['points','segments','arcs','constraints']) {
+          const selected = new Set(moving[key]);
+          rest[key] = sketch[key].filter(item => !selected.has(item));
+        }
+        stage.replaceChildren();
+        drawSketch(rest, stage);
+        dragState.layer = svgEl('g', { 'pointer-events': 'none' }, stage);
+      }
+      dragState.layer.replaceChildren();
+      drawSketch(moving, dragState.layer);
+    }
+
+    function drawSketch(sketch, parent) {
+      const gDims = svgEl('g', {}, parent);
+      const gGeom = svgEl('g', {}, parent);
+      const gBadges = svgEl('g', {}, parent);
+      const gPts = svgEl('g', {}, parent);
+      const gPreview = svgEl('g', {}, parent);
 
       // 1) Segmenti
       for (const seg of sketch.segments) {
@@ -916,7 +962,7 @@
           svgEl('line', { x1: b.x, y1: b.y, x2: x2 + nx * 5 * Math.sign(off), y2: y2 + ny * 5 * Math.sign(off), stroke: col, 'stroke-opacity': 0.45, 'stroke-width': 1 }, grp);
           svgEl('line', { x1, y1, x2, y2, stroke: col, 'stroke-width': 1.25 }, grp);
           const mx = (x1 + x2) * 0.5, my = (y1 + y2) * 0.5;
-          const lbl = `${fmt(c.value, 0)} mm`;
+          const lbl = `${fmt(c.value, 2)} mm`;
           const w = Math.max(50, lbl.length * 7.2 + 12);
           svgEl('rect', {
             x: mx - w / 2, y: my - 10, width: w, height: 20, rx: 6,
@@ -982,12 +1028,7 @@
           t.textContent = c.type === 'horizontal' ? 'H' : 'V';
           grp.addEventListener('pointerdown', e => {
             e.stopPropagation();
-            pushUndo();
-            removeConstraint(sketch, c.id);
-            lastSolve = solveSketch(sketch, { softAnchor: true });
-            activeConflicts = new Set(lastSolve.conflicts);
-            updateStatus();
-            render();
+            if (pointer == null) change(draft => removeConstraint(draft,c.id), 'Impossibile rimuovere il vincolo');
           });
         } else if (c.type === 'perpendicular' || c.type === 'parallel') {
           const sA = getSegment(sketch, c.segA), sB = getSegment(sketch, c.segB);
@@ -1006,12 +1047,7 @@
           t.textContent = c.type === 'perpendicular' ? '⊥' : '∥';
           grp.addEventListener('pointerdown', e => {
             e.stopPropagation();
-            pushUndo();
-            removeConstraint(sketch, c.id);
-            lastSolve = solveSketch(sketch, { softAnchor: true });
-            activeConflicts = new Set(lastSolve.conflicts);
-            updateStatus();
-            render();
+            if (pointer == null) change(draft => removeConstraint(draft,c.id), 'Impossibile rimuovere il vincolo');
           });
         }
       }
@@ -1087,6 +1123,8 @@
         e.preventDefault();
         undo();
       } else if (e.key === 'Escape') {
+        cancelGesture();
+        hideConflict();
         closeEditor();
         firstSeg = null;
         lineStart = null;

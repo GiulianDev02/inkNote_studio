@@ -9,8 +9,14 @@
  * Nessuna dipendenza esterna.
  */
 
+import { angleEndpoints, cloneSketch } from './model.js';
+import { partitionSketch } from './components.js';
+
 const ANGLE_SCALE = 100; // bilancia errori in radianti (~0.01) con pixel/mm (~1)
 const EPS = 1e-9;
+const TOLERANCE = 1e-6;
+// A segment collapsed to the accuracy of the solver has no usable direction.
+const MIN_SPAN = 2 * TOLERANCE;
 
 function buildIndex(sketch) {
   const pointIdx = new Map();
@@ -33,7 +39,30 @@ function buildIndex(sketch) {
     arcRadiusIdx.set(a.id, params.length);
     params.push(a.r);
   }
-  return { pointIdx, segMap, arcMap, arcRadiusIdx, params };
+  // Pins are exact boundary conditions. Keep their values available for
+  // geometry, but never allocate columns for them in the linear system.
+  const pins = new Map();
+  for (const c of sketch.constraints) {
+    if (c.type !== 'fixed' || pins.has(c.p)) continue;
+    pins.set(c.p, c);
+    const i = pointIdx.get(c.p);
+    params[i] = c.x;
+    params[i + 1] = c.y;
+  }
+  const free = [];
+  for (const p of sketch.points) {
+    const i = pointIdx.get(p.id);
+    if (!pins.has(p.id)) free.push(i, i + 1);
+  }
+  free.push(...arcRadiusIdx.values());
+  const column = new Int32Array(params.length).fill(-1);
+  free.forEach((i, k) => { column[i] = k; });
+  const n = free.length;
+  const anchor = sketch.points.find(p => p.id === sketch.anchorPointId);
+  return { pointIdx, segMap, arcMap, arcRadiusIdx, pins, free, column,
+    params: Float64Array.from(params), trial: new Float64Array(params.length),
+    anchor: anchor && { ...anchor }, stride: 0,
+    rhs: new Float64Array(n), step: new Float64Array(n) };
 }
 
 function writeBack(sketch, idx, params) {
@@ -44,7 +73,7 @@ function writeBack(sketch, idx, params) {
   }
   for (const a of sketch.arcs) {
     const i = idx.arcRadiusIdx.get(a.id);
-    a.r = Math.max(1e-3, params[i]);
+    a.r = params[i];
   }
 }
 
@@ -58,7 +87,7 @@ function segEndpoints(idx, segId) {
 }
 
 function normalizeAngleDiff(diff) {
-  let d = diff;
+  let d = diff % (2 * Math.PI);
   while (d > Math.PI) d -= 2 * Math.PI;
   while (d < -Math.PI) d += 2 * Math.PI;
   return d;
@@ -66,13 +95,11 @@ function normalizeAngleDiff(diff) {
 
 /**
  * Calcola tutte le righe di residuo e derivate analitiche per un vincolo.
- * Ogni riga è `{ r, grads: Array<[paramIndex, derivative]>, w, hard, constraintId }`.
+ * Ogni riga è `{ r, grads: Array<[paramIndex, derivative]>, hard, constraintId }`.
  */
-function appendConstraintRows(rows, c, idx, params, weight = 1, hard = true) {
+function appendConstraintRows(rows, c, idx, params) {
   const cid = c.id || null;
-  const push = (r, grads, w = weight) => {
-    rows.push({ r: r * w, grads: grads.map(([k, v]) => [k, v * w]), raw: r, w, hard, constraintId: cid });
-  };
+  const push = (r, grads) => rows.push({ r, grads, hard: true, constraintId: cid });
 
   if (c.type === 'fixed') {
     const i = idx.pointIdx.get(c.p);
@@ -117,68 +144,27 @@ function appendConstraintRows(rows, c, idx, params, weight = 1, hard = true) {
     return;
   }
 
-  if (c.type === 'parallel' || c.type === 'perpendicular') {
+  if (c.type === 'angle' || c.type === 'parallel' || c.type === 'perpendicular') {
     const a = segEndpoints(idx, c.segA);
     const b = segEndpoints(idx, c.segB);
-    if (!a || !b) return;
-    const ax = params[a.i2] - params[a.i1], ay = params[a.i2 + 1] - params[a.i1 + 1];
-    const bx = params[b.i2] - params[b.i1], by = params[b.i2 + 1] - params[b.i1 + 1];
-    const la = Math.hypot(ax, ay), lb = Math.hypot(bx, by);
-    if (la < EPS || lb < EPS) return;
-    const uax = ax / la, uay = ay / la;
-    const ubx = bx / lb, uby = by / lb;
-    const invLa = 1 / la, invLb = 1 / lb;
-    // Derivata vettore unitario u lungo il proprio segmento
-    const dUax = (1 - uax * uax) * invLa, dUay_x = (-uax * uay) * invLa;
-    const dUay = (1 - uay * uay) * invLa;
-    const dUbx = (1 - ubx * ubx) * invLb, dUby_x = (-ubx * uby) * invLb;
-    const dUby = (1 - uby * uby) * invLb;
-
-    if (c.type === 'parallel') {
-      const r = (uax * uby - uay * ubx) * ANGLE_SCALE;
-      const gAx = (dUax * uby - dUay_x * ubx) * ANGLE_SCALE;
-      const gAy = (dUay_x * uby - dUay * ubx) * ANGLE_SCALE;
-      const gBx = (uax * dUby_x - uay * dUbx) * ANGLE_SCALE;
-      const gBy = (uax * dUby - uay * dUby_x) * ANGLE_SCALE;
-      push(r, [
-        [a.i1, -gAx], [a.i1 + 1, -gAy], [a.i2, gAx], [a.i2 + 1, gAy],
-        [b.i1, -gBx], [b.i1 + 1, -gBy], [b.i2, gBx], [b.i2 + 1, gBy]
-      ]);
-    } else {
-      const r = (uax * ubx + uay * uby) * ANGLE_SCALE;
-      const gAx = (dUax * ubx + dUay_x * uby) * ANGLE_SCALE;
-      const gAy = (dUay_x * ubx + dUay * uby) * ANGLE_SCALE;
-      const gBx = (uax * dUbx + uay * dUby_x) * ANGLE_SCALE;
-      const gBy = (uax * dUby_x + uay * dUby) * ANGLE_SCALE;
-      push(r, [
-        [a.i1, -gAx], [a.i1 + 1, -gAy], [a.i2, gAx], [a.i2 + 1, gAy],
-        [b.i1, -gBx], [b.i1 + 1, -gBy], [b.i2, gBx], [b.i2 + 1, gBy]
-      ]);
-    }
-    return;
-  }
-
-  if (c.type === 'angle') {
-    const a = segEndpoints(idx, c.segA);
-    const b = segEndpoints(idx, c.segB);
-    if (!a || !b) return;
-    // Se i segmenti condividono un vertice, usa i raggi uscenti dal vertice
-    let a1 = a.i1, a2 = a.i2, b1 = b.i1, b2 = b.i2;
-    if (a.seg.p2 === b.seg.p1) { a1 = a.i2; a2 = a.i1; b1 = b.i1; b2 = b.i2; }
-    else if (a.seg.p2 === b.seg.p2) { a1 = a.i2; a2 = a.i1; b1 = b.i2; b2 = b.i1; }
-    else if (a.seg.p1 === b.seg.p2) { a1 = a.i1; a2 = a.i2; b1 = b.i2; b2 = b.i1; }
-
+    const [a1, a2, b1, b2] = angleEndpoints(a.seg, b.seg).map(id => idx.pointIdx.get(id));
     const ax = params[a2] - params[a1], ay = params[a2 + 1] - params[a1 + 1];
     const bx = params[b2] - params[b1], by = params[b2 + 1] - params[b1 + 1];
     const la2 = ax * ax + ay * ay, lb2 = bx * bx + by * by;
-    if (la2 < EPS || lb2 < EPS) return;
+    if (la2 < EPS * EPS || lb2 < EPS * EPS) return;
 
     const angA = Math.atan2(ay, ax);
     const angB = Math.atan2(by, bx);
     const signed = normalizeAngleDiff(angB - angA);
-    // Rispetta il verso corrente se il vincolo non forza un segno esplicito
-    const targetSign = c.sign != null ? c.sign : (signed >= 0 ? 1 : -1);
-    const diff = normalizeAngleDiff(signed - targetSign * Math.abs(c.value));
+    // Angular distance modulo PI has a nonzero derivative even when
+    // starting exactly perpendicular to the requested parallel direction.
+    const sign = c.sign ?? (signed >= 0 ? 1 : -1);
+    let diff;
+    if (c.type === 'angle') diff = normalizeAngleDiff(signed - sign * Math.abs(c.value));
+    else {
+      diff = signed - (c.type === 'perpendicular' ? Math.PI / 2 : 0);
+      diff -= Math.PI * Math.round(diff / Math.PI);
+    }
     // d(atan2(y,x))/dx = -y/r^2, d/dy = x/r^2
     const daX = -ay / la2, daY = ax / la2;
     const dbX = -by / lb2, dbY = bx / lb2;
@@ -190,26 +176,8 @@ function appendConstraintRows(rows, c, idx, params, weight = 1, hard = true) {
   }
 
   if (c.type === 'radius') {
-    const arc = idx.arcMap.get(c.arc);
-    if (!arc) return;
-    const ic = idx.pointIdx.get(arc.cx);
-    const ip1 = idx.pointIdx.get(arc.p1);
-    const ip2 = idx.pointIdx.get(arc.p2);
-    const ir = idx.arcRadiusIdx.get(arc.id);
-    if (ic === undefined || ip1 === undefined || ip2 === undefined || ir === undefined) return;
-    // Raggio fissato esplicitamente
-    if (Number.isFinite(c.value)) {
-      push(params[ir] - c.value, [[ir, 1]]);
-    }
-    // Coerenza geometrica centro-estremi arco
-    for (const ip of [ip1, ip2]) {
-      const dx = params[ip] - params[ic];
-      const dy = params[ip + 1] - params[ic + 1];
-      const d = Math.hypot(dx, dy);
-      if (d < EPS) continue;
-      const nx = dx / d, ny = dy / d;
-      push(d - params[ir], [[ip, nx], [ip + 1, ny], [ic, -nx], [ic + 1, -ny], [ir, -1]]);
-    }
+    const ir = idx.arcRadiusIdx.get(c.arc);
+    push(params[ir] - c.value, [[ir, 1]]);
     return;
   }
 
@@ -276,296 +244,335 @@ function appendConstraintRows(rows, c, idx, params, weight = 1, hard = true) {
   }
 }
 
+// Return no system for a degenerate trial, so LM can increase damping.
+// A missing equation must never make the candidate appear more accurate.
 function buildSystem(sketch, idx, params, options) {
   const rows = [];
+  for (const seg of sketch.segments) {
+    const i = idx.pointIdx.get(seg.p1), j = idx.pointIdx.get(seg.p2);
+    if (!(Math.hypot(params[i] - params[j], params[i + 1] - params[j + 1]) > MIN_SPAN)) return null;
+  }
+  // An arc always has two points on its circle, even without a dimension.
+  for (const a of sketch.arcs) {
+    const i = idx.pointIdx.get(a.cx), ir = idx.arcRadiusIdx.get(a.id);
+    const start = idx.pointIdx.get(a.p1), end = idx.pointIdx.get(a.p2);
+    if (!(params[ir] > MIN_SPAN) ||
+        !(Math.hypot(params[start] - params[end], params[start + 1] - params[end + 1]) > MIN_SPAN)) return null;
+    for (const id of [a.p1, a.p2]) {
+      const j = idx.pointIdx.get(id);
+      const x = params[j] - params[i], y = params[j + 1] - params[i + 1];
+      const d = Math.hypot(x, y);
+      if (!(d > EPS)) return null;
+      rows.push({ r: d - params[ir], hard: true, constraintId: null,
+        grads: [[i, -x / d], [i + 1, -y / d], [j, x / d], [j + 1, y / d], [ir, -1]] });
+    }
+  }
   for (const c of sketch.constraints) {
-    appendConstraintRows(rows, c, idx, params, 1, true);
+    if (idx.pins.get(c.p) === c) continue;
+    appendConstraintRows(rows, c, idx, params);
   }
-  // Ancoraggio morbido sul primo punto se non è già fissato esplicitamente
-  const hasExplicitFixed = sketch.constraints.some(c => c.type === 'fixed' && c.p === sketch.anchorPointId);
-  if (options.softAnchor && sketch.anchorPointId && !hasExplicitFixed && options.drag?.pointId !== sketch.anchorPointId) {
-    const i = idx.pointIdx.get(sketch.anchorPointId);
-    const pt = sketch.points.find(p => p.id === sketch.anchorPointId);
-    if (i !== undefined && pt) {
-      const w = 0.08;
-      rows.push({ r: (params[i] - pt.x) * w, grads: [[i, w]], raw: 0, w, hard: false, constraintId: null });
-      rows.push({ r: (params[i + 1] - pt.y) * w, grads: [[i + 1, w]], raw: 0, w, hard: false, constraintId: null });
-    }
+  function spring(id, x, y, w) {
+    const i = idx.pointIdx.get(id);
+    rows.push({ r: (params[i] - x) * w, grads: [[i, w]], hard: false });
+    rows.push({ r: (params[i + 1] - y) * w, grads: [[i + 1, w]], hard: false });
   }
-  // Vincolo morbido per il trascinamento interattivo (stile SolveSpace)
-  if (options.drag) {
-    const { pointId, x, y, weight = 0.12 } = options.drag;
-    const i = idx.pointIdx.get(pointId);
-    if (i !== undefined) {
-      rows.push({ r: (params[i] - x) * weight, grads: [[i, weight]], raw: 0, w: weight, hard: false, constraintId: null });
-      rows.push({ r: (params[i + 1] - y) * weight, grads: [[i + 1, weight]], raw: 0, w: weight, hard: false, constraintId: null });
-    }
-  }
-  return rows;
-}
+  const a = idx.anchor, drag = options.drag;
+  if (options.softAnchor && a && !idx.pins.has(a.id) && drag?.pointId !== a.id) spring(a.id, a.x, a.y, 0.08);
+  if (drag) spring(drag.pointId, drag.x, drag.y, drag.weight ?? 0.12);
 
-/**
- * Risoluzione sistema lineare denso Ax = b con eliminazione gaussiana + pivoting parziale.
- */
-function solveLinear(A, b, n) {
-  const M = new Array(n);
-  for (let i = 0; i < n; i++) {
-    M[i] = new Float64Array(n + 1);
-    M[i].set(A[i]);
-    M[i][n] = b[i];
-  }
-  for (let col = 0; col < n; col++) {
-    let pivotRow = col;
-    let maxVal = Math.abs(M[col][col]);
-    for (let r = col + 1; r < n; r++) {
-      const v = Math.abs(M[r][col]);
-      if (v > maxVal) { maxVal = v; pivotRow = r; }
-    }
-    if (maxVal < 1e-12) return null;
-    if (pivotRow !== col) {
-      const tmp = M[col]; M[col] = M[pivotRow]; M[pivotRow] = tmp;
-    }
-    const pv = M[col][col];
-    for (let r = col + 1; r < n; r++) {
-      const f = M[r][col] / pv;
-      if (Math.abs(f) < 1e-15) continue;
-      for (let k = col; k <= n; k++) M[r][k] -= f * M[col][k];
-    }
-  }
-  const x = new Float64Array(n);
-  for (let i = n - 1; i >= 0; i--) {
-    let sum = M[i][n];
-    for (let k = i + 1; k < n; k++) sum -= M[i][k] * x[k];
-    x[i] = sum / M[i][i];
-  }
-  return x;
-}
-
-function estimateRank(rows, n, tol = 1e-5) {
-  const hardRows = rows.filter(r => r.hard);
-  const m = hardRows.length;
-  if (m === 0 || n === 0) return { rank: 0, equations: m };
-  const M = hardRows.map(row => {
-    const arr = new Float64Array(n);
-    for (const [k, v] of row.grads) arr[k] += v;
-    return arr;
-  });
-  let rank = 0;
-  for (let col = 0; col < n && rank < m; col++) {
-    let pivot = rank;
-    let best = Math.abs(M[rank][col]);
-    for (let r = rank + 1; r < m; r++) {
-      const v = Math.abs(M[r][col]);
-      if (v > best) { best = v; pivot = r; }
-    }
-    if (best < tol) continue;
-    const tmp = M[rank]; M[rank] = M[pivot]; M[pivot] = tmp;
-    const pv = M[rank][col];
-    for (let k = col; k < n; k++) M[rank][k] /= pv;
-    for (let r = rank + 1; r < m; r++) {
-      const f = M[r][col];
-      if (Math.abs(f) < 1e-12) continue;
-      for (let k = col; k < n; k++) M[r][k] -= f * M[rank][k];
-    }
-    rank++;
-  }
-  return { rank, equations: m };
-}
-
-function evalCost(rows, onlyHard = false) {
-  let sum = 0;
+  let cost = 0, error = 0;
   for (const row of rows) {
-    if (onlyHard && !row.hard) continue;
-    sum += row.r * row.r;
+    cost += row.r * row.r;
+    if (row.hard) error = Math.max(error, Math.abs(row.r));
   }
-  return 0.5 * sum;
+  return Number.isFinite(cost) ? { rows, cost, error } : null;
 }
 
-function maxHardResidual(rows) {
-  let m = 0;
-  for (const row of rows) {
-    if (!row.hard) continue;
-    const v = Math.abs(row.r);
-    if (v > m) m = v;
+// Cholesky preserves the bandwidth of a positive definite matrix.
+// Compute the envelope from parameter indices, including zero derivatives.
+// A chain in drawing order needs only a few diagonals, not an n-by-n array.
+function allocateBand(idx, rows) {
+  const n = idx.free.length;
+  let stride = 1;
+  for (const { grads } of rows) {
+    let first = n, last = -1;
+    for (const [k] of grads) {
+      const col = idx.column[k];
+      if (col < 0) continue;
+      first = Math.min(first, col);
+      last = Math.max(last, col);
+    }
+    stride = Math.max(stride, last - first + 1);
   }
-  return m;
+  idx.stride = stride;
+  idx.normal = new Float64Array(n * stride);
+  idx.matrix = new Float64Array(n * stride);
 }
 
-/**
- * Risolve i vincoli dello schizzo **sul posto** (o senza alterare se `dryRun: true`).
- * Restituisce stato, conflitti, gradi di libertà stimati e tempo impiegato.
- */
-export function solveSketch(sketch, options = {}) {
-  const start = typeof performance !== 'undefined' ? performance.now() : Date.now();
-  const maxIter = options.maxIter ?? 45;
-  const tol = options.tol ?? 1e-3;
-  const idx = buildIndex(sketch);
-  const n = idx.params.length;
-  const params = Float64Array.from(idx.params);
-  let lambda = 1e-3;
-  let iterations = 0;
-
-  if (n > 0) {
-    for (let iter = 0; iter < maxIter; iter++) {
-      iterations = iter + 1;
-      const rows = buildSystem(sketch, idx, params, options);
-      if (rows.length === 0) break;
-      const hardErr = maxHardResidual(rows);
-      const cost = evalCost(rows, false);
-      if (hardErr < tol && !options.drag) break;
-
-      // Assembla J^T J e -J^T r
-      const JTJ = Array.from({ length: n }, () => new Float64Array(n));
-      const JTr = new Float64Array(n);
-      for (const row of rows) {
-        const g = row.grads;
-        for (let a = 0; a < g.length; a++) {
-          const [ia, va] = g[a];
-          JTr[ia] -= va * row.r;
-          for (let b = 0; b < g.length; b++) {
-            const [ib, vb] = g[b];
-            JTJ[ia][ib] += va * vb;
-          }
-        }
+function assemble(idx, rows) {
+  if (!idx.stride) allocateBand(idx, rows);
+  const { normal, rhs, column, stride } = idx;
+  normal.fill(0);
+  rhs.fill(0);
+  for (const { r, grads } of rows) {
+    for (const [k, v] of grads) {
+      const i = column[k];
+      if (i < 0) continue;
+      rhs[i] -= v * r;
+      for (const [l, w] of grads) {
+        const j = column[l];
+        if (j >= 0 && j <= i) normal[i * stride + i - j] += v * w;
       }
+    }
+  }
+}
 
-      let accepted = false;
-      for (let attempt = 0; attempt < 8; attempt++) {
-        const A = JTJ.map((row, i) => {
-          const copy = new Float64Array(row);
-          copy[i] += lambda * (copy[i] > 1e-6 ? copy[i] : 1);
-          return copy;
-        });
-        const step = solveLinear(A, JTr, n);
-        if (!step) {
-          lambda *= 10;
-          continue;
+function dampedStep(idx, lambda) {
+  const { normal, matrix: a, rhs, step, free, stride } = idx;
+  const n = free.length;
+  // Row i stores the diagonal first, then L(i,i-1), L(i,i-2), ...
+  for (let i = 0; i < n; i++) {
+    const off = i * stride;
+    const first = Math.max(0, i - stride + 1);
+    let b = rhs[i];
+    for (let j = first; j <= i; j++) {
+      let v = normal[off + i - j];
+      if (i === j) v += lambda * Math.max(v, 1);
+      const base = j * stride;
+      for (let k = first; k < j; k++) v -= a[off + i - k] * a[base + j - k];
+      if (i === j) {
+        if (!(v > 0)) return false;
+        a[off] = Math.sqrt(v);
+        step[i] = b / a[off];
+      } else {
+        a[off + i - j] = v / a[base];
+        b -= a[off + i - j] * step[j];
+      }
+    }
+  }
+  for (let i = n - 1; i >= 0; i--) {
+    let v = step[i];
+    for (let j = i + 1; j < Math.min(n, i + stride); j++) v -= a[j * stride + j - i] * step[j];
+    step[i] = v / a[i * stride];
+  }
+  return true;
+}
+
+function minimize(group, idx, options, maxIter, tol) {
+  let system = buildSystem(group, idx, idx.params, options);
+  let lambda = 1e-3, iterations = 0;
+  while (system && idx.free.length && iterations < maxIter && (options.drag || system.error > tol)) {
+    iterations++;
+    assemble(idx, system.rows);
+    let accepted = false;
+    for (let attempt = 0; attempt < 8; attempt++) {
+      if (dampedStep(idx, lambda)) {
+        idx.trial.set(idx.params);
+        let maxStep = 0;
+        for (let i = 0; i < idx.free.length; i++) {
+          idx.trial[idx.free[i]] += idx.step[i];
+          maxStep = Math.max(maxStep, Math.abs(idx.step[i]));
         }
-        const stepNorm = Math.hypot(...step);
-        const trial = Float64Array.from(params);
-        for (let i = 0; i < n; i++) trial[i] += step[i];
-        const trialRows = buildSystem(sketch, idx, trial, options);
-        const trialCost = evalCost(trialRows, false);
-        if (trialCost < cost - 1e-12) {
-          params.set(trial);
-          lambda = Math.max(1e-7, lambda * 0.35);
+        if (maxStep < 1e-10) return { system, iterations };
+        const trial = buildSystem(group, idx, idx.trial, options);
+        if (trial && trial.cost < system.cost) {
+          idx.params.set(idx.trial);
+          system = trial;
+          lambda = Math.max(1e-9, lambda * 0.35);
           accepted = true;
-          if (stepNorm < 1e-5 && maxHardResidual(trialRows) < tol) iter = maxIter;
+          if (maxStep < 1e-6 && trial.error <= tol) return { system, iterations };
           break;
         }
-        lambda = Math.min(1e7, lambda * 5);
       }
-      if (!accepted) break;
+      lambda *= 5;
     }
+    if (!accepted) break;
+  }
+  return { system, iterations };
+}
 
-    // Fase 2 (solo durante drag): proiezione esatta sui vincoli rigidi
-    // senza la molla del cursore, così lunghezze e angoli restano esatti!
-    if (options.drag) {
-      const hardOpts = { ...options, drag: null, softAnchor: false };
-      let pLambda = 1e-3;
-      for (let iter = 0; iter < 18; iter++) {
-        const rows = buildSystem(sketch, idx, params, hardOpts);
-        if (maxHardResidual(rows) < tol) break;
-        const cost = evalCost(rows, true);
-        const JTJ = Array.from({ length: n }, () => new Float64Array(n));
-        const JTr = new Float64Array(n);
-        for (const row of rows) {
-          const g = row.grads;
-          for (let a = 0; a < g.length; a++) {
-            const [ia, va] = g[a];
-            JTr[ia] -= va * row.r;
-            for (let b = 0; b < g.length; b++) {
-              const [ib, vb] = g[b];
-              JTJ[ia][ib] += va * vb;
-            }
-          }
-        }
-        let ok = false;
-        for (let attempt = 0; attempt < 6; attempt++) {
-          const A = JTJ.map((row, i) => {
-            const copy = new Float64Array(row);
-            copy[i] += pLambda * (copy[i] > 1e-6 ? copy[i] : 1);
-            return copy;
-          });
-          const step = solveLinear(A, JTr, n);
-          if (!step) { pLambda *= 10; continue; }
-          const trial = Float64Array.from(params);
-          for (let i = 0; i < n; i++) trial[i] += step[i];
-          const trialCost = evalCost(buildSystem(sketch, idx, trial, hardOpts), true);
-          if (trialCost < cost - 1e-12) {
-            params.set(trial);
-            pLambda = Math.max(1e-7, pLambda * 0.35);
-            ok = true;
-            break;
-          }
-          pLambda = Math.min(1e7, pLambda * 5);
-        }
-        if (!ok) break;
+// Incremental row rank in constraint order. Report a constraint only when
+// none of its equations adds information. Never count the drag springs.
+function diagnostics(idx, rows) {
+  const basis = [], ids = new Set(), independent = new Set();
+  const fixed = 2 * idx.pins.size;
+  let equations = fixed;
+  for (const row of rows) {
+    if (!row.hard) continue;
+    equations++;
+    if (row.constraintId) ids.add(row.constraintId);
+    const v = new Float64Array(idx.free.length);
+    for (const [k, value] of row.grads) {
+      const col = idx.column[k];
+      if (col >= 0) v[col] += value;
+    }
+    const original = Math.hypot(...v);
+    for (const u of basis) {
+      let d = 0;
+      for (let i = 0; i < v.length; i++) d += v[i] * u[i];
+      for (let i = 0; i < v.length; i++) v[i] -= d * u[i];
+    }
+    const length = Math.hypot(...v);
+    if (length <= 1e-9 * original) continue;
+    for (let i = 0; i < v.length; i++) v[i] /= length;
+    basis.push(v);
+    independent.add(row.constraintId);
+  }
+  return { rank: fixed + basis.length, equations, dof: idx.free.length - basis.length,
+    redundantIds: [...ids].filter(id => !independent.has(id)) };
+}
+
+function failure(conflicts = [], reason = 'invalid') {
+  return { status: 'conflict', converged: false, reason, conflicts, redundant: false, redundantIds: [],
+    dof: 0, rank: 0, equations: 0, iterations: 0, elapsedMs: 0, maxError: Infinity };
+}
+
+function solveGroup(group, idx, options, cachedRank, skipRank = false) {
+  const tol = options.tol ?? TOLERANCE;
+  if (!(Number.isFinite(tol) && tol > 0)) return failure();
+  const drag = options.drag;
+  if (drag && (!Number.isFinite(drag.x) || !Number.isFinite(drag.y) ||
+      !Number.isFinite(drag.weight ?? 0.12))) return failure();
+  let { system, iterations } = minimize(group, idx, options, options.maxIter ?? 45, tol);
+  // A soft objective must never relax a hard dimension. Project back onto
+  // the hard constraints without the cursor and anchor springs.
+  if (system && system.error > tol && (drag || options.softAnchor)) {
+    const projection = minimize(group, idx, {}, 18, tol);
+    system = projection.system;
+    iterations += projection.iterations;
+  }
+  if (!system) return failure(group.constraints.map(c => c.id), 'degenerate');
+  const converged = system.error <= tol;
+  if (skipRank && converged) return { converged, iterations };
+  const info = cachedRank ?? diagnostics(idx, system.rows);
+  const redundant = converged && info.equations > info.rank;
+  const conflicts = new Set();
+  if (!converged) {
+    for (const row of system.rows) {
+      if (!row.hard || Math.abs(row.r) <= tol) continue;
+      if (row.constraintId) conflicts.add(row.constraintId);
+      for (const [k] of row.grads) {
+        if (idx.column[k] >= 0) continue;
+        const id = group.points[Math.floor(k / 2)].id;
+        conflicts.add(idx.pins.get(id).id);
       }
     }
   }
+  return { ...info, iterations, converged, maxError: system.error, redundant,
+    status: !converged ? 'conflict' : redundant ? 'redundant' : 'ok',
+    conflicts: [...conflicts], elapsedMs: 0 };
+}
 
-  const finalRows = buildSystem(sketch, idx, params, options);
-  const { rank, equations } = estimateRank(finalRows, n);
-  const conflictSet = new Set();
-  for (const row of finalRows) {
-    if (row.hard && row.constraintId && Math.abs(row.r) > Math.max(tol * 20, 0.25)) {
-      conflictSet.add(row.constraintId);
-    }
+function summary(results) {
+  const total = { status: 'ok', converged: true, redundant: false, conflicts: [], redundantIds: [],
+    rank: 0, equations: 0, dof: 0, iterations: 0, maxError: 0, elapsedMs: 0 };
+  for (const r of results) {
+    for (const key of ['rank', 'equations', 'dof', 'iterations']) total[key] += r[key];
+    total.maxError = Math.max(total.maxError, r.maxError);
+    total.redundantIds.push(...r.redundantIds);
+    total.conflicts.push(...r.conflicts);
+    if (!r.converged) total.converged = false;
+    if (r.redundant) total.redundant = true;
   }
-  const hardErr = maxHardResidual(finalRows);
-  const converged = conflictSet.size === 0 && hardErr < Math.max(tol * 20, 0.25);
-  const redundant = converged && equations > rank;
-  const dof = Math.max(0, n - rank);
+  if (!total.converged) total.redundant = false;
+  total.status = !total.converged ? 'conflict' : total.redundant ? 'redundant' : 'ok';
+  return total;
+}
 
-  if (!options.dryRun && (converged || options.applyPartial)) {
-    writeBack(sketch, idx, params);
+// For a one-shot drag, diagnostics refer only to the affected component.
+// A regular solve validates the whole sketch and commits all groups together.
+export function solveSketch(sketch, options = {}) {
+  const started = performance.now();
+  const { groups, invalid } = partitionSketch(sketch);
+  if (invalid) return failure(invalid);
+  const target = options.drag?.pointId;
+  const active = options.drag ? groups.filter(g => g.points.some(p => p.id === target)) : groups;
+  if (options.drag && !active.length) return failure();
+  const pending = [], results = [];
+  for (const group of active) {
+    const idx = buildIndex(group);
+    const result = solveGroup(group, idx, options);
+    results.push(result);
+    pending.push({ group, idx });
   }
-  const elapsedMs = (typeof performance !== 'undefined' ? performance.now() : Date.now()) - start;
+  const result = summary(results);
+  if (result.converged && !options.dryRun) {
+    for (const { group, idx } of pending) writeBack(group, idx, idx.params);
+  }
+  result.elapsedMs = performance.now() - started;
+  return result;
+}
+
+// One gesture owns the graph and workspace until release/cancel. The
+// starting sketch must be valid. Structural edits end the gesture first.
+export function beginSketchDrag(sketch, pointId) {
+  const { groups, invalid } = partitionSketch(sketch);
+  const group = groups.find(g => g.points.some(p => p.id === pointId));
+  if (invalid || !group) return null;
+  const idx = buildIndex(group);
+  if (idx.pins.has(pointId)) return null;
+  const initial = buildSystem(group, idx, idx.params, {});
+  if (!initial || initial.error > TOLERANCE) return null;
+  const rank = diagnostics(idx, initial.rows);
+  const start = idx.params.slice(), valid = start.slice();
+  let active = true;
   return {
-    status: !converged ? 'conflict' : (redundant ? 'redundant' : 'ok'),
-    converged,
-    redundant,
-    dof,
-    rank,
-    equations,
-    maxError: hardErr,
-    conflicts: [...conflictSet],
-    iterations,
-    elapsedMs
+    component: group,
+    move(x, y) {
+      if (!active) return failure([], 'closed');
+      const started = performance.now();
+      const result = solveGroup(group, idx, {
+        softAnchor: true, drag: { pointId, x, y, weight: 0.16 }, maxIter: 32
+      }, rank);
+      if (result.converged) {
+        valid.set(idx.params);
+        writeBack(group, idx, valid);
+      } else idx.params.set(valid);
+      result.elapsedMs = performance.now() - started;
+      return result;
+    },
+    finish(cancel = false) {
+      if (!active) return false;
+      active = false;
+      if (cancel) writeBack(group, idx, start);
+      return !cancel && valid.some((v, i) => v !== start[i]);
+    }
   };
 }
 
-/**
- * Aggiorna il valore di una quota (lunghezza, angolo o raggio) procedendo
- * a piccoli passi (continuazione) per ridurre drasticamente i ribaltamenti.
- * In caso di conflitto mantiene intatta l'ultima geometria valida!
- */
+// A failed step never changes the original constraint, points, or radii.
 export function updateConstraintValue(sketch, constraintId, nextValue, steps = 8) {
-  const c = sketch.constraints.find(item => item.id === constraintId);
-  if (!c) return { status: 'missing', converged: false, conflicts: [] };
-  const prevValue = c.value;
-  const backupPoints = sketch.points.map(p => ({ ...p }));
-  const backupArcs = sketch.arcs.map(a => ({ ...a }));
-  const numSteps = Math.max(1, Math.min(20, steps));
-  let result = null;
-
-  for (let i = 1; i <= numSteps; i++) {
-    const t = i / numSteps;
-    c.value = prevValue + (nextValue - prevValue) * t;
-    result = solveSketch(sketch, { softAnchor: true, maxIter: 40 });
-    if (!result.converged) {
-      // Blocco morbido: ripristina la geometria precedente e segnala i conflitti
-      c.value = prevValue;
-      for (let k = 0; k < sketch.points.length; k++) {
-        sketch.points[k].x = backupPoints[k].x;
-        sketch.points[k].y = backupPoints[k].y;
-      }
-      for (let k = 0; k < sketch.arcs.length; k++) {
-        sketch.arcs[k].r = backupArcs[k].r;
-      }
-      return result;
-    }
+  const started = performance.now();
+  const { groups, invalid } = partitionSketch(sketch);
+  if (invalid) return failure(invalid);
+  const group = groups.find(g => g.constraints.some(c => c.id === constraintId));
+  if (!group) return { ...failure(), status: 'missing' };
+  const draft = cloneSketch(group);
+  const c = draft.constraints.find(item => item.id === constraintId);
+  if (!['angle', 'radius', 'length'].includes(c.type) || !Number.isFinite(nextValue) ||
+      (c.type === 'angle' ? nextValue < 0 || nextValue > Math.PI : nextValue <= 0)) return failure([constraintId]);
+  const prev = c.value, idx = buildIndex(draft);
+  const count = Number.isFinite(steps) ? Math.max(1, Math.min(20, Math.trunc(steps))) : 8;
+  let result, iterations = 0;
+  for (let i = 1; i <= count; i++) {
+    c.value = i === count ? nextValue : prev + (nextValue - prev) * (i / count);
+    // Only the final accepted geometry needs a rank estimate.
+    result = solveGroup(draft, idx, { softAnchor: true, maxIter: 40 }, null, i < count);
+    iterations += result.iterations;
+    if (!result.converged) break;
   }
+  if (result.converged) {
+    writeBack(group, idx, idx.params);
+    group.constraints.find(item => item.id === constraintId).value = nextValue;
+  } else if (!result.conflicts.includes(constraintId)) result.conflicts.push(constraintId);
+  return { ...result, iterations, elapsedMs: performance.now() - started };
+}
+
+// Topology changes (including trims) are staged before entering undo history.
+export function trySketchEdit(sketch, edit) {
+  const draft = cloneSketch(sketch);
+  if (edit(draft) === false) return failure();
+  const result = solveSketch(draft, { softAnchor: true });
+  if (result.converged) Object.assign(sketch, draft);
   return result;
 }

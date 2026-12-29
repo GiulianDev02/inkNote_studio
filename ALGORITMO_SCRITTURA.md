@@ -1,4 +1,4 @@
-# Algoritmo e Pipeline di Scrittura — InkNote Studio (`v0.8.117`)
+# Algoritmo e Pipeline di Scrittura — InkNote Studio (`v0.8.118`)
 
 > **Guida tecnica leggibile** alla pipeline di scrittura, cancellazione, rendering e memoria di InkNote Studio.
 > La panoramica in alto usa schemi **Mermaid**; clicca sulle sezioni richiudibili per approfondire file, parametri e dettagli interni.
@@ -6,6 +6,8 @@
 [Guida d’uso](README.md) · [Filtri e rendering illustrati](documentazione/filtri-e-rendering.md) · [Riconoscimento e quote CAD](documentazione/riconoscimento.md)
 
 ---
+
+La [demo CAD parametrica](documentazione/cad-parametrico.md) funziona separatamente. La v0.8.118 mantiene invariati i percorsi di acquisizione, riconoscimento e rendering del quaderno.
 
 ## Panoramica rapida
 

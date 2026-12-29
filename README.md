@@ -176,6 +176,7 @@ La sincronizzazione dei quaderni è separata. Registrazione diagnostica, pannell
 
 - [Filtri, curve, riempimenti e worker](documentazione/filtri-e-rendering.md)
 - [Riconoscimento, calibrazione e quote CAD](documentazione/riconoscimento.md)
+- [Demo separata del CAD parametrico e prove di trascinamento](documentazione/cad-parametrico.md)
 - [Architettura, memoria e storico della pipeline](ALGORITMO_SCRITTURA.md) · [Prove del riconoscitore](scripts/recognition/README.md)
 
 <details>

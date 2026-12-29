@@ -44,7 +44,8 @@ export function computeCornerFillet(sketch, segAId, segBId, radius) {
   const halfTan = Math.tan(theta * 0.5);
   const maxDist = Math.min(lenA, lenB) * 0.92;
   const maxRadius = maxDist * halfTan;
-  const r = Math.max(1, Math.min(radius, maxRadius));
+  if (!Number.isFinite(radius) || radius <= 0 || maxRadius <= EPS) return null;
+  const r = Math.min(radius, maxRadius);
   const trimDist = r / halfTan;
   const centerDist = r / Math.sin(theta * 0.5);
 
@@ -99,7 +100,14 @@ export function computeCornerFillet(sketch, segAId, segBId, radius) {
  */
 export function applyCornerFillet(sketch, segAId, segBId, radius) {
   const f = computeCornerFillet(sketch, segAId, segBId, radius);
-  if (!f) return null;
+  if (!f || radius > f.maxRadius) return null;
+  // Trimming must not silently erase a pin or change the meaning of an
+  // angular dimension whose vertex would disappear.
+  if (sketch.constraints.some(c =>
+    (c.type === 'fixed' && c.p === f.cornerId) ||
+    (c.type === 'coincident' && (c.p1 === f.cornerId || c.p2 === f.cornerId)) ||
+    (c.type === 'angle' && [c.segA, c.segB].includes(segAId) && [c.segA, c.segB].includes(segBId))
+  )) return null;
   const segA = getSegment(sketch, segAId);
   const segB = getSegment(sketch, segBId);
 
@@ -113,12 +121,11 @@ export function applyCornerFillet(sketch, segAId, segBId, radius) {
   if (segB.p1 === f.cornerId) segB.p1 = pTB.id;
   else segB.p2 = pTB.id;
 
-  // Rimuove eventuali vincoli `fixed` sul vecchio vertice ormai eliminato
+  // Elimina solo i vertici rimasti senza riferimenti.
   const usedByOther = sketch.segments.some(s => s.p1 === f.cornerId || s.p2 === f.cornerId) ||
     sketch.arcs.some(a => a.cx === f.cornerId || a.p1 === f.cornerId || a.p2 === f.cornerId);
   if (!usedByOther) {
     sketch.points = sketch.points.filter(p => p.id !== f.cornerId);
-    sketch.constraints = sketch.constraints.filter(c => !(c.type === 'fixed' && c.p === f.cornerId));
     if (sketch.anchorPointId === f.cornerId) sketch.anchorPointId = f.otherAId;
   }
 

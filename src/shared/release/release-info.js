@@ -2,24 +2,34 @@
 // NON modificare manualmente: viene rigenerato ad ogni `npm run build`.
 
 export const RELEASE_INFO = Object.freeze({
-  "version": "0.8.117",
-  "builtAt": "2026-12-29T11:10:45.728Z",
+  "version": "0.8.118",
+  "builtAt": "2026-12-29T11:55:41.306Z",
   "date": "2026-12-29",
   "currentNotes": [
-    "Le quote CAD accettano più varianti della virgola e ti chiedono di scegliere le letture incerte.",
-    "Nel quaderno, numeri, lettere greche e simboli matematici sono disattivati di default. Restano valide le preferenze salvate.",
-    "Se attivi i simboli matematici, le parentesi sono riconosciute con più tolleranza."
+    "Nella demo CAD separata, i punti fissi restano fermi e le quote incompatibili lasciano intatto il disegno.",
+    "Puoi aprire e chiudere una quota senza modificare l’angolo. I raccordi restano circolari anche senza quota del raggio.",
+    "Trascinamento più fluido negli schizzi con più gruppi indipendenti."
   ],
-  "notesSourceVersion": "0.8.117",
+  "notesSourceVersion": "0.8.118",
   "hasExactChangelog": true,
   "releases": [
+    {
+      "version": "0.8.118",
+      "date": "2026-12-29",
+      "items": [
+        "Nella demo CAD separata, i punti fissi restano fermi e le quote incompatibili lasciano intatto il disegno.",
+        "Puoi aprire e chiudere una quota senza modificare l’angolo. I raccordi restano circolari anche senza quota del raggio.",
+        "Trascinamento più fluido negli schizzi con più gruppi indipendenti."
+      ]
+    },
     {
       "version": "0.8.117",
       "date": "2026-12-29",
       "items": [
         "Le quote CAD accettano più varianti della virgola e ti chiedono di scegliere le letture incerte.",
         "Nel quaderno, numeri, lettere greche e simboli matematici sono disattivati di default. Restano valide le preferenze salvate.",
-        "Se attivi i simboli matematici, le parentesi sono riconosciute con più tolleranza."
+        "Se attivi i simboli matematici, le parentesi sono riconosciute con più tolleranza.",
+        "Rimossi alcuni residui interni non più usati negli strumenti CAD."
       ]
     },
     {
