@@ -5,6 +5,7 @@
 - Le quote CAD accettano più varianti della virgola e ti chiedono di scegliere le letture incerte.
 - Nel quaderno, numeri, lettere greche e simboli matematici sono disattivati di default. Restano valide le preferenze salvate.
 - Se attivi i simboli matematici, le parentesi sono riconosciute con più tolleranza.
+- Rimossi alcuni residui interni non più usati negli strumenti CAD.
 
 ## v0.8.116 — 2026-12-29
 

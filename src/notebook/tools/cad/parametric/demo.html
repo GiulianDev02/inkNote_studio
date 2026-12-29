@@ -1,0 +1,1100 @@
+<!doctype html>
+<html lang="it">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <title>InkNote — Sandbox Solver CAD Parametrico</title>
+  <style>
+    :root {
+      --cad-bg: #f4f6fa;
+      --cad-paper: #ffffff;
+      --cad-grid-minor: rgba(56, 102, 160, 0.08);
+      --cad-grid-major: rgba(56, 102, 160, 0.16);
+      --cad-ink: #1e293b;
+      --cad-dim: #0284c7;
+      --cad-dim-dark: #075985;
+      --cad-accent: #80dcff;
+      --cad-conflict: #e11d48;
+      --cad-redundant: #d97706;
+      --cad-navy-1: #1d3046;
+      --cad-navy-2: #101c2d;
+      --cad-border: #53677d;
+      font-family: Inter, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    }
+    * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+    html, body {
+      margin: 0; height: 100%; overflow: hidden;
+      background: var(--cad-bg); color: var(--cad-ink);
+      user-select: none; touch-action: none;
+    }
+    #canvas-wrap {
+      position: fixed; inset: 0;
+      display: grid; place-items: center;
+      background:
+        radial-gradient(circle at 20% 10%, rgba(14, 165, 233, 0.04), transparent 40%),
+        var(--cad-bg);
+    }
+    #stage {
+      width: min(100vw, 100%);
+      height: min(100vh, 100%);
+      background-color: var(--cad-paper);
+      background-image:
+        linear-gradient(to right, var(--cad-grid-minor) 1px, transparent 1px),
+        linear-gradient(to bottom, var(--cad-grid-minor) 1px, transparent 1px),
+        linear-gradient(to right, var(--cad-grid-major) 1px, transparent 1px),
+        linear-gradient(to bottom, var(--cad-grid-major) 1px, transparent 1px);
+      background-size: 20px 20px, 20px 20px, 100px 100px, 100px 100px;
+      cursor: default;
+      touch-action: none;
+      display: block;
+    }
+    .hud-top {
+      position: fixed; top: 14px; left: 16px; right: 16px;
+      display: flex; align-items: center; justify-content: space-between;
+      gap: 10px; pointer-events: none; z-index: 20; flex-wrap: wrap;
+    }
+    .hud-pill {
+      pointer-events: auto;
+      display: flex; align-items: center; gap: 6px;
+      padding: 6px 10px;
+      background: linear-gradient(155deg, var(--cad-navy-1), var(--cad-navy-2) 85%);
+      border: 1px solid var(--cad-border);
+      border-radius: 14px;
+      box-shadow: 0 8px 24px rgba(6, 20, 38, 0.22);
+      color: #f1f5f9;
+      font-size: 12.5px;
+    }
+    .brand {
+      font-weight: 700; letter-spacing: -0.01em; padding: 0 6px 0 4px;
+      display: flex; align-items: center; gap: 7px; white-space: nowrap;
+    }
+    .brand-dot {
+      width: 8px; height: 8px; border-radius: 50%; background: var(--cad-accent);
+      box-shadow: 0 0 8px var(--cad-accent);
+    }
+    .seg-btn {
+      font: inherit; font-size: 12px; font-weight: 500;
+      color: #cbd5e1; background: transparent;
+      border: 1px solid transparent; border-radius: 9px;
+      padding: 5px 10px; cursor: pointer; white-space: nowrap;
+      transition: background 0.15s, color 0.15s, border-color 0.15s;
+    }
+    .seg-btn:hover { color: #fff; background: rgba(255,255,255,0.08); }
+    .seg-btn.active {
+      color: #082f49; background: var(--cad-accent); font-weight: 650;
+    }
+    .status-dot {
+      width: 8px; height: 8px; border-radius: 50%; background: #34d399; flex: none;
+    }
+    .status-dot.conflict { background: var(--cad-conflict); box-shadow: 0 0 8px rgba(225, 29, 72, 0.7); }
+    .status-dot.redundant { background: var(--cad-redundant); }
+    .status-meta {
+      color: #94a3b8; font-variant-numeric: tabular-nums; margin-left: 4px; font-size: 11.5px;
+    }
+    .toolbar-bottom {
+      position: fixed; bottom: 16px; left: 50%; transform: translateX(-50%);
+      display: flex; align-items: center; gap: 4px; padding: 6px;
+      background: linear-gradient(155deg, var(--cad-navy-1), var(--cad-navy-2) 85%);
+      border: 1px solid var(--cad-border);
+      border-radius: 18px;
+      box-shadow: 0 12px 32px rgba(6, 20, 38, 0.28);
+      z-index: 20; max-width: calc(100vw - 20px); overflow-x: auto;
+    }
+    .tool-btn {
+      font: inherit; color: #cbd5e1; background: transparent;
+      border: 1px solid transparent; border-radius: 12px;
+      padding: 7px 12px; min-width: 60px; cursor: pointer;
+      display: flex; flex-direction: column; align-items: center; gap: 3px;
+      font-size: 11px; font-weight: 500; white-space: nowrap;
+      transition: background 0.15s, color 0.15s, border-color 0.15s;
+    }
+    .tool-btn svg { width: 19px; height: 19px; }
+    .tool-btn:hover { background: rgba(255,255,255,0.08); color: #fff; }
+    .tool-btn.active {
+      color: var(--cad-accent);
+      background: rgba(3, 105, 161, 0.35);
+      border-color: rgba(128, 220, 255, 0.55);
+    }
+    .tool-btn:disabled { opacity: 0.35; cursor: not-allowed; }
+    .tb-sep { width: 1px; height: 32px; background: rgba(255,255,255,0.14); margin: 0 3px; flex: none; }
+
+    /* Banner conflitto */
+    .conflict-bar {
+      position: fixed; top: 64px; left: 50%; transform: translateX(-50%);
+      display: none; align-items: center; gap: 10px;
+      padding: 8px 14px;
+      background: linear-gradient(155deg, #2a1824, #141222 85%);
+      border: 1px solid rgba(244, 63, 94, 0.55);
+      border-radius: 16px;
+      box-shadow: 0 10px 28px rgba(15, 23, 42, 0.28);
+      color: #ffe4e6; font-size: 12.5px; z-index: 30;
+    }
+    .conflict-bar.show { display: flex; }
+    .conflict-bar button {
+      font: inherit; font-size: 12px; font-weight: 600;
+      border-radius: 9px; padding: 5px 10px; cursor: pointer;
+      border: 1px solid rgba(255,255,255,0.2); background: rgba(255,255,255,0.06); color: #fff;
+    }
+    .conflict-bar button.danger {
+      border-color: rgba(244, 63, 94, 0.65); color: #fda4af; background: rgba(225, 29, 72, 0.16);
+    }
+
+    /* Hint contestuale compatto */
+    .hint-chip {
+      position: fixed; bottom: 82px; left: 50%; transform: translateX(-50%);
+      padding: 5px 12px; border-radius: 999px;
+      background: rgba(16, 28, 45, 0.86); color: #e2e8f0;
+      font-size: 12px; pointer-events: none; z-index: 15;
+      white-space: nowrap; max-width: calc(100vw - 24px); overflow: hidden; text-overflow: ellipsis;
+    }
+
+    /* Card unificata stile InkNote .cad-prompt.cad-length */
+    .editor-card {
+      position: fixed; right: 18px; top: 72px;
+      width: min(368px, calc(100vw - 24px));
+      padding: 10px 12px 12px;
+      display: none; flex-direction: column; gap: 8px;
+      background: linear-gradient(155deg, var(--cad-navy-1), var(--cad-navy-2) 82%);
+      border: 1px solid var(--cad-border);
+      border-radius: 20px;
+      box-shadow: 0 14px 36px rgba(6, 20, 38, 0.34);
+      color: #f3f8ff; z-index: 35;
+    }
+    .editor-card.show { display: flex; }
+    .ed-head {
+      display: flex; align-items: center; justify-content: space-between; gap: 8px;
+    }
+    .ed-title { display: flex; align-items: center; gap: 7px; font-size: 13.5px; font-weight: 650; }
+    .ed-title svg { width: 18px; height: 18px; color: var(--cad-accent); }
+    .ed-sub { font-size: 11.5px; color: #9fb7cf; margin-left: auto; }
+    .ed-close {
+      background: transparent; border: 0; color: #cbd9ea; font-size: 20px; line-height: 1;
+      width: 30px; height: 28px; border-radius: 8px; cursor: pointer;
+    }
+    .ed-close:hover { background: rgba(255,255,255,0.08); }
+    .ed-main {
+      display: grid; grid-template-columns: minmax(0, 1fr) 92px; gap: 7px;
+    }
+    .ed-input-wrap {
+      display: flex; align-items: center; gap: 6px;
+      background: #07132399; border: 1px solid #45627f; border-radius: 12px;
+      padding: 0 10px; height: 44px;
+    }
+    .ed-input-wrap:focus-within { border-color: var(--cad-accent); }
+    .ed-input-wrap input {
+      width: 100%; min-width: 0; border: 0; outline: 0; background: transparent;
+      color: #fff; font-size: 22px; font-weight: 600; font-variant-numeric: tabular-nums;
+      user-select: text;
+    }
+    .ed-unit { color: var(--cad-accent); font-size: 13.5px; font-weight: 600; flex: none; }
+    .ed-apply {
+      border: 0; border-radius: 12px; background: var(--cad-accent); color: #09263b;
+      font: inherit; font-size: 14px; font-weight: 700; cursor: pointer;
+    }
+    .ed-apply:hover { background: #b6ebff; }
+    .ed-presets { display: flex; flex-wrap: wrap; gap: 6px; }
+    .ed-chip {
+      font: inherit; font-size: 12px; font-weight: 600;
+      padding: 6px 11px; border-radius: 10px; cursor: pointer;
+      color: #dce9f7; background: rgba(255,255,255,0.06);
+      border: 1px solid rgba(255,255,255,0.16);
+    }
+    .ed-chip.active { background: var(--cad-accent); color: #082f49; border-color: transparent; }
+    .ed-chip.danger { color: #fda4af; border-color: rgba(244,63,94,0.45); margin-left: auto; }
+    .ed-keypad { display: grid; grid-template-columns: repeat(6, 1fr); gap: 6px; }
+    .ed-keypad button {
+      font: inherit; font-size: 17px; font-weight: 500; font-variant-numeric: tabular-nums;
+      height: 40px; border-radius: 11px; cursor: pointer;
+      color: #f1f5f9; background: rgba(255,255,255,0.06);
+      border: 1px solid rgba(255,255,255,0.14);
+    }
+    .ed-keypad button.accent { color: var(--cad-accent); background: #254560; }
+    @media (max-width: 680px) {
+      .editor-card { left: 12px; right: 12px; top: auto; bottom: 84px; width: auto; }
+    }
+  </style>
+</head>
+<body>
+  <div id="canvas-wrap">
+    <svg id="stage" aria-label="Sandbox CAD parametrico"></svg>
+  </div>
+
+  <div class="hud-top">
+    <div class="hud-pill">
+      <div class="brand"><span class="brand-dot"></span>Solver Parametrico <span style="font-weight:400;color:#94a3b8">bozza</span></div>
+      <span class="tb-sep" style="height:20px"></span>
+      <button type="button" class="seg-btn active" data-preset="bracket">Staffa a L</button>
+      <button type="button" class="seg-btn" data-preset="angle">Angolo</button>
+      <button type="button" class="seg-btn" data-preset="empty">Vuoto</button>
+    </div>
+
+    <div class="hud-pill" id="statusPill" role="status">
+      <span class="status-dot" id="statusDot"></span>
+      <span id="statusText">Pronto</span>
+      <span class="status-meta" id="statusMeta"></span>
+    </div>
+  </div>
+
+  <div class="conflict-bar" id="conflictBar" role="alert">
+    <span class="status-dot conflict"></span>
+    <span id="conflictText">Conflitto vincoli: geometria precedente mantenuta</span>
+    <button type="button" id="conflictFixBtn">Modifica</button>
+    <button type="button" id="conflictDismissBtn">Chiudi</button>
+  </div>
+
+  <div class="hint-chip" id="hintChip">Trascina un vertice o tocca una quota per modificarla</div>
+
+  <form class="editor-card" id="editorCard" autocomplete="off">
+    <div class="ed-head">
+      <div class="ed-title" id="edTitle">Lunghezza</div>
+      <span class="ed-sub" id="edSub">Modifica valore</span>
+      <button type="button" class="ed-close" id="edClose" aria-label="Chiudi">×</button>
+    </div>
+    <div class="ed-main">
+      <label class="ed-input-wrap">
+        <input type="text" id="edInput" inputmode="none" aria-label="Valore">
+        <span class="ed-unit" id="edUnit">mm</span>
+      </label>
+      <button type="submit" class="ed-apply">Applica</button>
+    </div>
+    <div class="ed-presets" id="edPresets"></div>
+    <div class="ed-keypad" id="edKeypad"></div>
+  </form>
+
+  <nav class="toolbar-bottom" aria-label="Strumenti schizzo parametrico">
+    <button type="button" class="tool-btn active" data-tool="move">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 3l14 9-6 1.5L9.5 20z"/></svg>
+      <span>Sposta</span>
+    </button>
+    <button type="button" class="tool-btn" data-tool="line">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="5" cy="19" r="2"/><circle cx="19" cy="5" r="2"/><path d="M6.5 17.5l11-11"/></svg>
+      <span>Linea</span>
+    </button>
+    <button type="button" class="tool-btn" data-tool="dim">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5v14M20 5v14M4 12h16M8 8l-4 4 4 4M16 8l4 4-4 4"/></svg>
+      <span>Quota</span>
+    </button>
+    <button type="button" class="tool-btn" data-tool="fillet">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5h6a9 9 0 0 1 9 9v5"/><path d="M12 12l4.5-4.5" stroke-dasharray="2 2"/></svg>
+      <span>Raccordo</span>
+    </button>
+    <span class="tb-sep"></span>
+    <button type="button" class="tool-btn" data-tool="hv">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M4 12h16M12 4v16" opacity=".4"/><path d="M5 17h14"/></svg>
+      <span>H / V</span>
+    </button>
+    <button type="button" class="tool-btn" data-tool="perp">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M4 19h16M12 19V5"/></svg>
+      <span>⊥ / ∥</span>
+    </button>
+    <button type="button" class="tool-btn" data-tool="pin">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 17v5M8 4h8l-1 6 3 4H6l3-4z"/></svg>
+      <span>Fissa</span>
+    </button>
+    <span class="tb-sep"></span>
+    <button type="button" class="tool-btn" id="undoBtn" disabled>
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 14L4 9l5-5"/><path d="M4 9h10a6 6 0 0 1 0 12h-3"/></svg>
+      <span>Annulla</span>
+    </button>
+  </nav>
+
+  <script type="module">
+    import {
+      cloneSketch, createSketch, addPoint, addSegment, addConstraint, removeConstraint,
+      getPoint, getSegment, getArc, segmentLength, segmentAngle,
+      findNearestPoint, findSegmentsAtPoint, distancePointToSegment,
+      inferOrthogonalConstraint, createSampleBracketSketch, createSampleAngleSketch
+    } from './model.js';
+    import { solveSketch, updateConstraintValue } from './solver.js';
+    import { computeCornerFillet, applyCornerFillet } from './fillet.js';
+
+    const SVG_NS = 'http://www.w3.org/2000/svg';
+    const stage = document.getElementById('stage');
+    const statusDot = document.getElementById('statusDot');
+    const statusText = document.getElementById('statusText');
+    const statusMeta = document.getElementById('statusMeta');
+    const hintChip = document.getElementById('hintChip');
+    const conflictBar = document.getElementById('conflictBar');
+    const conflictText = document.getElementById('conflictText');
+    const conflictFixBtn = document.getElementById('conflictFixBtn');
+    const conflictDismissBtn = document.getElementById('conflictDismissBtn');
+    const undoBtn = document.getElementById('undoBtn');
+
+    const editorCard = document.getElementById('editorCard');
+    const edTitle = document.getElementById('edTitle');
+    const edSub = document.getElementById('edSub');
+    const edInput = document.getElementById('edInput');
+    const edUnit = document.getElementById('edUnit');
+    const edPresets = document.getElementById('edPresets');
+    const edKeypad = document.getElementById('edKeypad');
+    const edClose = document.getElementById('edClose');
+
+    let sketch = null;
+    let lastSolve = { status: 'ok', dof: 0, conflicts: [], elapsedMs: 0 };
+    let history = [];
+    let tool = 'move';
+    let dragState = null;       // { pointId, offsetX, offsetY } | { filletPreview }
+    let lineStart = null;       // { id, x, y }
+    let lineCursor = null;      // { x, y }
+    let firstSeg = null;        // segId per vincoli ⊥ / ∥
+    let hover = { pointId: null, segId: null, cornerId: null };
+    let editorCtx = null;       // { kind: 'constraint'|'fillet', ... }
+    let activeConflicts = new Set();
+    let lastConflictCtx = null;
+
+    const svgEl = (tag, attrs = {}, parent = null) => {
+      const el = document.createElementNS(SVG_NS, tag);
+      for (const [k, v] of Object.entries(attrs)) el.setAttribute(k, String(v));
+      if (parent) parent.appendChild(el);
+      return el;
+    };
+
+    const fmt = (v, dec = 1) => Number(v).toFixed(dec).replace(/\.0+$/, '').replace('.', ',');
+    const parseNum = s => Number(String(s).trim().replace(',', '.'));
+
+    function pushUndo() {
+      history.push(cloneSketch(sketch));
+      if (history.length > 40) history.shift();
+      undoBtn.disabled = history.length === 0;
+    }
+
+    function undo() {
+      if (!history.length) return;
+      sketch = history.pop();
+      undoBtn.disabled = history.length === 0;
+      closeEditor();
+      hideConflict();
+      firstSeg = null;
+      lineStart = null;
+      lastSolve = solveSketch(sketch, { softAnchor: true });
+      activeConflicts = new Set(lastSolve.conflicts);
+      updateStatus();
+      render();
+    }
+
+    function setHint(msg) { hintChip.textContent = msg; }
+
+    function showConflict(msg, ids = [], retryCtx = null) {
+      activeConflicts = new Set(ids);
+      lastConflictCtx = retryCtx;
+      conflictText.textContent = msg;
+      conflictFixBtn.hidden = !retryCtx;
+      conflictBar.classList.add('show');
+      render();
+    }
+
+    function hideConflict() {
+      activeConflicts.clear();
+      lastConflictCtx = null;
+      conflictBar.classList.remove('show');
+    }
+
+    function loadPreset(name) {
+      history = [];
+      undoBtn.disabled = true;
+      closeEditor();
+      hideConflict();
+      firstSeg = null;
+      lineStart = null;
+      const vw = window.innerWidth;
+      const vh = window.innerHeight;
+      const cx = Math.max(160, Math.round(vw * 0.5 - 130));
+      const cy = Math.max(280, Math.round(vh * 0.5 + 110));
+      if (name === 'bracket') sketch = createSampleBracketSketch(cx, cy);
+      else if (name === 'angle') sketch = createSampleAngleSketch(cx, cy);
+      else sketch = createSketch();
+      lastSolve = solveSketch(sketch, { softAnchor: true });
+      activeConflicts = new Set(lastSolve.conflicts);
+      document.querySelectorAll('[data-preset]').forEach(b => b.classList.toggle('active', b.dataset.preset === name));
+      updateStatus();
+      render();
+    }
+
+    function setTool(next) {
+      tool = next;
+      lineStart = null;
+      lineCursor = null;
+      firstSeg = null;
+      if (next !== 'fillet' && editorCtx?.kind === 'fillet') closeEditor();
+      document.querySelectorAll('[data-tool]').forEach(b => b.classList.toggle('active', b.dataset.tool === next));
+      stage.style.cursor = next === 'line' ? 'crosshair' : 'default';
+      const hints = {
+        move: 'Trascina un vertice per testare il solver · Tocca una quota o badge H/V',
+        line: 'Tocca e trascina per aggiungere segmenti (snap + H/V automatici)',
+        dim: 'Tocca un segmento per la lunghezza o un vertice condiviso per l’angolo',
+        fillet: 'Tocca uno spigolo condiviso per creare un raccordo tangente',
+        hv: 'Tocca un segmento per aggiungere o togliere il vincolo Orizzontale / Verticale',
+        perp: 'Tocca il primo segmento, poi il secondo (aggiunge ⊥ o ∥ automatico)',
+        pin: 'Tocca un punto per fissarlo o sbloccarlo sul foglio'
+      };
+      setHint(hints[next] || '');
+      render();
+    }
+
+    function updateStatus() {
+      const s = lastSolve;
+      statusDot.className = 'status-dot' + (s.status === 'conflict' ? ' conflict' : s.status === 'redundant' ? ' redundant' : '');
+      if (s.status === 'conflict') statusText.textContent = 'Conflitto vincoli';
+      else if (s.status === 'redundant') statusText.textContent = 'Ridondante';
+      else if (s.dof === 0) statusText.textContent = 'Vincolato';
+      else statusText.textContent = `Libero (${s.dof} gdl)`;
+      statusMeta.textContent = `· ${s.elapsedMs.toFixed(1).replace('.', ',')} ms`;
+    }
+
+    function findNearestSegment(x, y, radius = 14) {
+      let best = null, bestD = radius;
+      for (const seg of sketch.segments) {
+        const a = getPoint(sketch, seg.p1), b = getPoint(sketch, seg.p2);
+        if (!a || !b) continue;
+        const { dist } = distancePointToSegment(x, y, a, b);
+        if (dist <= bestD) { best = seg; bestD = dist; }
+      }
+      return best;
+    }
+
+    function findNearestCorner(x, y, radius = 28) {
+      let best = null;
+      let bestD = radius;
+      for (const p of sketch.points) {
+        const d = Math.hypot(p.x - x, p.y - y);
+        if (d > bestD) continue;
+        const segs = findSegmentsAtPoint(sketch, p.id);
+        if (segs.length >= 2) {
+          const preview = computeCornerFillet(sketch, segs[0].id, segs[1].id, 24);
+          if (preview) {
+            best = { point: p, segA: segs[0], segB: segs[1], preview };
+            bestD = d;
+          }
+        }
+      }
+      return best;
+    }
+
+    function getPointerPos(e) {
+      const r = stage.getBoundingClientRect();
+      return { x: e.clientX - r.left, y: e.clientY - r.top };
+    }
+
+    // ---------- EDITOR CARD UNIFICATA ----------
+    function buildKeypad() {
+      edKeypad.innerHTML = '';
+      for (const k of '12345⌫67890,') {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.textContent = k;
+        if (k === '⌫' || k === ',') btn.className = 'accent';
+        btn.addEventListener('pointerdown', e => e.preventDefault());
+        btn.onclick = () => {
+          if (k === '⌫') edInput.value = edInput.value.slice(0, -1);
+          else if (k === ',' && edInput.value.includes(',')) return;
+          else edInput.value += k;
+          edInput.focus({ preventScroll: true });
+        };
+        edKeypad.appendChild(btn);
+      }
+    }
+    buildKeypad();
+
+    function openConstraintEditor(c) {
+      const isAngle = c.type === 'angle';
+      const isRadius = c.type === 'radius';
+      const currentVal = isAngle ? (c.value * 180 / Math.PI) : c.value;
+      editorCtx = { kind: 'constraint', constraintId: c.id, type: c.type };
+      edTitle.innerHTML = isAngle
+        ? `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 19h16M4 19L16 7"/><path d="M11 19a7 7 0 0 0-2-5"/></svg>Angolo`
+        : isRadius
+          ? `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 5h6a9 9 0 0 1 9 9v5"/></svg>Raggio`
+          : `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 5v14m18-14v14M3 12h18"/></svg>Lunghezza`;
+      edSub.textContent = 'Modifica valore';
+      edUnit.textContent = isAngle ? '°' : 'mm';
+      edInput.value = fmt(currentVal, 1);
+      edPresets.innerHTML = '';
+      const chips = isAngle ? [30, 45, 60, 90, 120] : isRadius ? [10, 15, 25, 40] : [100, 150, 220, 300];
+      for (const v of chips) {
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.className = 'ed-chip' + (Math.abs(currentVal - v) < 0.5 ? ' active' : '');
+        b.textContent = isAngle ? `${v}°` : (isRadius ? `R${v}` : `${v}`);
+        b.onclick = () => { edInput.value = String(v); editorCard.requestSubmit(); };
+        edPresets.appendChild(b);
+      }
+      const del = document.createElement('button');
+      del.type = 'button';
+      del.className = 'ed-chip danger';
+      del.textContent = 'Rimuovi';
+      del.onclick = () => {
+        pushUndo();
+        removeConstraint(sketch, c.id);
+        closeEditor();
+        hideConflict();
+        lastSolve = solveSketch(sketch, { softAnchor: true });
+        activeConflicts = new Set(lastSolve.conflicts);
+        updateStatus();
+        render();
+      };
+      edPresets.appendChild(del);
+      editorCard.classList.add('show');
+    }
+
+    function openFilletEditor(corner) {
+      const initR = Math.min(28, Math.round(corner.preview.maxRadius * 0.6));
+      editorCtx = {
+        kind: 'fillet',
+        cornerId: corner.preview.cornerId,
+        segAId: corner.segA.id,
+        segBId: corner.segB.id,
+        radius: Math.max(5, initR)
+      };
+      edTitle.innerHTML = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 5h6a9 9 0 0 1 9 9v5"/></svg>Raccordo`;
+      edSub.textContent = 'Trascina o imposta';
+      edUnit.textContent = 'mm';
+      edInput.value = fmt(editorCtx.radius, 0);
+      edPresets.innerHTML = '';
+      for (const r of [10, 18, 28, 40]) {
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.className = 'ed-chip' + (Math.abs(editorCtx.radius - r) < 1 ? ' active' : '');
+        b.textContent = `R${r}`;
+        b.onclick = () => {
+          editorCtx.radius = r;
+          edInput.value = String(r);
+          render();
+          applyActiveFillet(r);
+        };
+        edPresets.appendChild(b);
+      }
+      editorCard.classList.add('show');
+      render();
+    }
+
+    function closeEditor() {
+      editorCtx = null;
+      editorCard.classList.remove('show');
+      render();
+    }
+
+    function applyActiveFillet(radiusVal) {
+      if (!editorCtx || editorCtx.kind !== 'fillet') return;
+      const preview = computeCornerFillet(sketch, editorCtx.segAId, editorCtx.segBId, radiusVal);
+      if (!preview) return;
+      pushUndo();
+      // Adatta eventuali quote lineari sui 2 segmenti accorciati dal raccordo
+      for (const segId of [editorCtx.segAId, editorCtx.segBId]) {
+        const seg = getSegment(sketch, segId);
+        const lenC = sketch.constraints.find(c => c.type === 'length' && c.seg === segId);
+        if (seg && lenC) lenC.value = Math.max(10, segmentLength(sketch, seg) - preview.trimDist);
+      }
+      applyCornerFillet(sketch, editorCtx.segAId, editorCtx.segBId, preview.radius);
+      closeEditor();
+      hideConflict();
+      lastSolve = solveSketch(sketch, { softAnchor: true });
+      activeConflicts = new Set(lastSolve.conflicts);
+      updateStatus();
+      render();
+    }
+
+    edClose.onclick = closeEditor;
+    editorCard.addEventListener('submit', e => {
+      e.preventDefault();
+      if (!editorCtx) return;
+      const num = parseNum(edInput.value);
+      if (!Number.isFinite(num) || num <= 0) return;
+      if (editorCtx.kind === 'fillet') {
+        applyActiveFillet(num);
+        return;
+      }
+      const c = sketch.constraints.find(item => item.id === editorCtx.constraintId);
+      if (!c) return;
+      const nextVal = c.type === 'angle' ? (Math.min(179, Math.max(1, num)) * Math.PI / 180) : num;
+      pushUndo();
+      const res = updateConstraintValue(sketch, c.id, nextVal, 10);
+      lastSolve = res;
+      updateStatus();
+      if (!res.converged) {
+        history.pop();
+        undoBtn.disabled = history.length === 0;
+        showConflict('Conflitto vincoli: ultima geometria valida mantenuta', res.conflicts, c);
+      } else {
+        hideConflict();
+        closeEditor();
+      }
+      render();
+    });
+
+    conflictDismissBtn.onclick = () => { hideConflict(); render(); };
+    conflictFixBtn.onclick = () => {
+      if (lastConflictCtx) openConstraintEditor(lastConflictCtx);
+    };
+
+    // ---------- INTERAZIONE PUNTATORE ----------
+    stage.addEventListener('pointerdown', e => {
+      const pt = getPointerPos(e);
+      if (tool === 'move') {
+        const hitPt = findNearestPoint(sketch, pt.x, pt.y, 18);
+        if (hitPt) {
+          pushUndo();
+          dragState = { pointId: hitPt.id };
+          stage.setPointerCapture(e.pointerId);
+          return;
+        }
+        if (editorCtx?.kind === 'fillet') {
+          const prev = computeCornerFillet(sketch, editorCtx.segAId, editorCtx.segBId, editorCtx.radius);
+          if (prev && Math.hypot(pt.x - prev.midPoint.x, pt.y - prev.midPoint.y) < 22) {
+            dragState = { dragFillet: true };
+            stage.setPointerCapture(e.pointerId);
+            return;
+          }
+        }
+        return;
+      }
+
+      if (tool === 'line') {
+        const snap = findNearestPoint(sketch, pt.x, pt.y, 16);
+        lineStart = snap ? { id: snap.id, x: snap.x, y: snap.y } : { id: null, x: pt.x, y: pt.y };
+        lineCursor = { x: pt.x, y: pt.y };
+        stage.setPointerCapture(e.pointerId);
+        render();
+        return;
+      }
+
+      if (tool === 'dim') {
+        // Priorità al vertice condiviso: quota angolare automatica!
+        const corner = findNearestCorner(pt.x, pt.y, 28);
+        if (corner) {
+          const existing = sketch.constraints.find(c =>
+            c.type === 'angle' &&
+            ((c.segA === corner.segA.id && c.segB === corner.segB.id) || (c.segA === corner.segB.id && c.segB === corner.segA.id))
+          );
+          if (existing) { openConstraintEditor(existing); return; }
+          pushUndo();
+          const ang = segmentAngle(sketch, corner.segA, corner.segB);
+          const c = addConstraint(sketch, { type: 'angle', segA: corner.segA.id, segB: corner.segB.id, value: ang, radius: 66 });
+          lastSolve = solveSketch(sketch, { softAnchor: true });
+          activeConflicts = new Set(lastSolve.conflicts);
+          updateStatus();
+          openConstraintEditor(c);
+          render();
+          return;
+        }
+        const seg = findNearestSegment(pt.x, pt.y, 16);
+        if (seg) {
+          const existing = sketch.constraints.find(c => c.type === 'length' && c.seg === seg.id);
+          if (existing) { openConstraintEditor(existing); return; }
+          pushUndo();
+          const len = segmentLength(sketch, seg);
+          const c = addConstraint(sketch, { type: 'length', seg: seg.id, value: len, offset: 40 });
+          lastSolve = solveSketch(sketch, { softAnchor: true });
+          activeConflicts = new Set(lastSolve.conflicts);
+          updateStatus();
+          openConstraintEditor(c);
+          render();
+        }
+        return;
+      }
+
+      if (tool === 'fillet') {
+        const corner = findNearestCorner(pt.x, pt.y, 28);
+        if (editorCtx?.kind === 'fillet' && (!corner || corner.preview.cornerId === editorCtx.cornerId)) {
+          const prev = computeCornerFillet(sketch, editorCtx.segAId, editorCtx.segBId, editorCtx.radius);
+          if (prev && Math.hypot(pt.x - prev.midPoint.x, pt.y - prev.midPoint.y) < 26) {
+            dragState = { dragFillet: true };
+            stage.setPointerCapture(e.pointerId);
+            return;
+          }
+        }
+        if (corner) openFilletEditor(corner);
+        return;
+      }
+
+      if (tool === 'hv') {
+        const seg = findNearestSegment(pt.x, pt.y, 16);
+        if (!seg) return;
+        const a = getPoint(sketch, seg.p1), b = getPoint(sketch, seg.p2);
+        const existing = sketch.constraints.find(c => (c.type === 'horizontal' || c.type === 'vertical') && c.seg === seg.id);
+        pushUndo();
+        if (existing) removeConstraint(sketch, existing.id);
+        else {
+          const kind = Math.abs(b.x - a.x) >= Math.abs(b.y - a.y) ? 'horizontal' : 'vertical';
+          addConstraint(sketch, { type: kind, seg: seg.id });
+        }
+        const res = solveSketch(sketch, { softAnchor: true });
+        lastSolve = res;
+        updateStatus();
+        if (!res.converged) showConflict('Conflitto aggiungendo il vincolo H/V', res.conflicts);
+        else hideConflict();
+        render();
+        return;
+      }
+
+      if (tool === 'perp') {
+        const seg = findNearestSegment(pt.x, pt.y, 16);
+        if (!seg) return;
+        if (!firstSeg) {
+          firstSeg = seg.id;
+          setHint('Ora tocca il secondo segmento (⊥ se vicini a 90°, altrimenti ∥)');
+          render();
+          return;
+        }
+        if (firstSeg !== seg.id) {
+          const sA = getSegment(sketch, firstSeg);
+          const angDeg = segmentAngle(sketch, sA, seg) * 180 / Math.PI;
+          const type = Math.abs(angDeg - 90) <= 35 ? 'perpendicular' : 'parallel';
+          pushUndo();
+          addConstraint(sketch, { type, segA: firstSeg, segB: seg.id });
+          const res = solveSketch(sketch, { softAnchor: true });
+          lastSolve = res;
+          updateStatus();
+          if (!res.converged) showConflict(`Conflitto aggiungendo vincolo ${type === 'perpendicular' ? '⊥' : '∥'}`, res.conflicts);
+          else hideConflict();
+        }
+        firstSeg = null;
+        setHint('Tocca il primo segmento, poi il secondo (aggiunge ⊥ o ∥ automatico)');
+        render();
+        return;
+      }
+
+      if (tool === 'pin') {
+        const hitPt = findNearestPoint(sketch, pt.x, pt.y, 20);
+        if (!hitPt) return;
+        const existing = sketch.constraints.find(c => c.type === 'fixed' && c.p === hitPt.id);
+        pushUndo();
+        if (existing) removeConstraint(sketch, existing.id);
+        else addConstraint(sketch, { type: 'fixed', p: hitPt.id, x: hitPt.x, y: hitPt.y });
+        lastSolve = solveSketch(sketch, { softAnchor: true });
+        activeConflicts = new Set(lastSolve.conflicts);
+        updateStatus();
+        render();
+      }
+    });
+
+    stage.addEventListener('pointermove', e => {
+      const pt = getPointerPos(e);
+      if (dragState?.dragFillet && editorCtx?.kind === 'fillet') {
+        const prev = computeCornerFillet(sketch, editorCtx.segAId, editorCtx.segBId, editorCtx.radius);
+        if (prev) {
+          const d = Math.hypot(pt.x - prev.corner.x, pt.y - prev.corner.y);
+          const theta = prev.angleRad;
+          const sinH = Math.sin(theta * 0.5);
+          const r = d / Math.max(0.25, (1 / sinH) - 1);
+          editorCtx.radius = Math.max(4, Math.min(prev.maxRadius, r));
+          edInput.value = fmt(editorCtx.radius, 0);
+          render();
+        }
+        return;
+      }
+      if (dragState?.pointId) {
+        const isFixed = sketch.constraints.some(c => c.type === 'fixed' && c.p === dragState.pointId);
+        if (isFixed) return;
+        const res = solveSketch(sketch, {
+          softAnchor: true,
+          drag: { pointId: dragState.pointId, x: pt.x, y: pt.y, weight: 0.16 },
+          maxIter: 32
+        });
+        lastSolve = res;
+        activeConflicts = new Set(res.conflicts);
+        updateStatus();
+        render();
+        return;
+      }
+      if (tool === 'line' && lineStart) {
+        const snap = findNearestPoint(sketch, pt.x, pt.y, 14, lineStart.id);
+        lineCursor = snap ? { x: snap.x, y: snap.y, snapId: snap.id } : { x: pt.x, y: pt.y, snapId: null };
+        render();
+        return;
+      }
+      const nextPt = findNearestPoint(sketch, pt.x, pt.y, 16)?.id || null;
+      const nextCorner = (tool === 'fillet' || tool === 'dim') ? (findNearestCorner(pt.x, pt.y, 28)?.point.id || null) : null;
+      const nextSeg = nextPt || nextCorner ? null : (findNearestSegment(pt.x, pt.y, 14)?.id || null);
+      if (nextPt !== hover.pointId || nextSeg !== hover.segId || nextCorner !== hover.cornerId) {
+        hover = { pointId: nextPt, segId: nextSeg, cornerId: nextCorner };
+        render();
+      }
+    });
+
+    stage.addEventListener('pointerup', () => {
+      if (dragState) {
+        dragState = null;
+        return;
+      }
+      if (tool === 'line' && lineStart && lineCursor) {
+        const dist = Math.hypot(lineCursor.x - lineStart.x, lineCursor.y - lineStart.y);
+        if (dist >= 16) {
+          pushUndo();
+          const p1 = lineStart.id ? getPoint(sketch, lineStart.id) : addPoint(sketch, lineStart.x, lineStart.y);
+          const p2 = lineCursor.snapId ? getPoint(sketch, lineCursor.snapId) : addPoint(sketch, lineCursor.x, lineCursor.y);
+          if (p1.id !== p2.id) {
+            const seg = addSegment(sketch, p1.id, p2.id);
+            const ortho = inferOrthogonalConstraint(p1, p2, 6);
+            if (ortho) addConstraint(sketch, { type: ortho, seg: seg.id });
+            lastSolve = solveSketch(sketch, { softAnchor: true });
+            activeConflicts = new Set(lastSolve.conflicts);
+            updateStatus();
+          }
+        }
+        lineStart = null;
+        lineCursor = null;
+        render();
+      }
+    });
+
+    // ---------- RENDERING SVG ----------
+    function render() {
+      if (!sketch) return;
+      stage.innerHTML = '';
+      const gDims = svgEl('g', {}, stage);
+      const gGeom = svgEl('g', {}, stage);
+      const gBadges = svgEl('g', {}, stage);
+      const gPts = svgEl('g', {}, stage);
+      const gPreview = svgEl('g', {}, stage);
+
+      // 1) Segmenti
+      for (const seg of sketch.segments) {
+        const a = getPoint(sketch, seg.p1), b = getPoint(sketch, seg.p2);
+        if (!a || !b) continue;
+        const isFirst = firstSeg === seg.id;
+        const isHover = hover.segId === seg.id;
+        svgEl('line', {
+          x1: a.x, y1: a.y, x2: b.x, y2: b.y,
+          stroke: isFirst ? '#0284c7' : (isHover ? '#0ea5e9' : '#1e293b'),
+          'stroke-width': isFirst || isHover ? 3 : 2.2,
+          'stroke-linecap': 'round'
+        }, gGeom);
+      }
+
+      // 2) Archi / Raccordi
+      for (const arc of sketch.arcs) {
+        const c = getPoint(sketch, arc.cx);
+        const p1 = getPoint(sketch, arc.p1);
+        const p2 = getPoint(sketch, arc.p2);
+        if (!c || !p1 || !p2) continue;
+        const sweep = arc.ccw ? 1 : 0;
+        const d = `M ${p1.x} ${p1.y} A ${arc.r} ${arc.r} 0 0 ${sweep} ${p2.x} ${p2.y}`;
+        svgEl('path', {
+          d, fill: 'none', stroke: '#1e293b', 'stroke-width': 2.2, 'stroke-linecap': 'round'
+        }, gGeom);
+        const radC = sketch.constraints.find(x => x.type === 'radius' && x.arc === arc.id);
+        if (radC) {
+          const mx = (p1.x + p2.x) * 0.5, my = (p1.y + p2.y) * 0.5;
+          const dx = mx - c.x, dy = my - c.y, dl = Math.hypot(dx, dy) || 1;
+          const ax = c.x + dx / dl * arc.r, ay = c.y + dy / dl * arc.r;
+          const lx = c.x + dx / dl * (arc.r + 34), ly = c.y + dy / dl * (arc.r + 34);
+          const isBad = activeConflicts.has(radC.id);
+          const col = isBad ? '#e11d48' : '#0284c7';
+          const grp = svgEl('g', { style: 'cursor:pointer' }, gDims);
+          svgEl('line', { x1: c.x, y1: c.y, x2: ax, y2: ay, stroke: col, 'stroke-width': 1.1, 'stroke-dasharray': '3 3' }, grp);
+          svgEl('line', { x1: ax, y1: ay, x2: lx, y2: ly, stroke: col, 'stroke-width': 1.2 }, grp);
+          const pill = svgEl('rect', {
+            x: lx - 22, y: ly - 10, width: 44, height: 20, rx: 6,
+            fill: isBad ? '#ffe4e6' : '#ffffff', stroke: col, 'stroke-width': 1.1
+          }, grp);
+          void pill;
+          const txt = svgEl('text', {
+            x: lx, y: ly + 4, 'text-anchor': 'middle', 'font-size': 11,
+            'font-weight': 650, fill: isBad ? '#be123c' : '#075985'
+          }, grp);
+          txt.textContent = `R ${fmt(arc.r, 0)}`;
+          grp.addEventListener('pointerdown', e => { e.stopPropagation(); openConstraintEditor(radC); });
+        }
+      }
+
+      // 3) Quote lineari, quote angolari e badge H / V / ⊥ / ∥
+      for (const c of sketch.constraints) {
+        const isBad = activeConflicts.has(c.id);
+        const col = isBad ? '#e11d48' : '#0284c7';
+        if (c.type === 'length') {
+          const seg = getSegment(sketch, c.seg);
+          if (!seg) continue;
+          const a = getPoint(sketch, seg.p1), b = getPoint(sketch, seg.p2);
+          const dx = b.x - a.x, dy = b.y - a.y, len = Math.hypot(dx, dy);
+          if (len < 1) continue;
+          const nx = -dy / len, ny = dx / len;
+          const off = c.offset || 40;
+          const x1 = a.x + nx * off, y1 = a.y + ny * off;
+          const x2 = b.x + nx * off, y2 = b.y + ny * off;
+          const grp = svgEl('g', { style: 'cursor:pointer' }, gDims);
+          svgEl('line', { x1: a.x, y1: a.y, x2: x1 + nx * 5 * Math.sign(off), y2: y1 + ny * 5 * Math.sign(off), stroke: col, 'stroke-opacity': 0.45, 'stroke-width': 1 }, grp);
+          svgEl('line', { x1: b.x, y1: b.y, x2: x2 + nx * 5 * Math.sign(off), y2: y2 + ny * 5 * Math.sign(off), stroke: col, 'stroke-opacity': 0.45, 'stroke-width': 1 }, grp);
+          svgEl('line', { x1, y1, x2, y2, stroke: col, 'stroke-width': 1.25 }, grp);
+          const mx = (x1 + x2) * 0.5, my = (y1 + y2) * 0.5;
+          const lbl = `${fmt(c.value, 0)} mm`;
+          const w = Math.max(50, lbl.length * 7.2 + 12);
+          svgEl('rect', {
+            x: mx - w / 2, y: my - 10, width: w, height: 20, rx: 6,
+            fill: isBad ? '#e11d48' : '#ffffff', stroke: col, 'stroke-width': 1.15
+          }, grp);
+          const t = svgEl('text', {
+            x: mx, y: my + 4, 'text-anchor': 'middle', 'font-size': 11,
+            'font-weight': 650, fill: isBad ? '#ffffff' : '#075985'
+          }, grp);
+          t.textContent = lbl;
+          grp.addEventListener('pointerdown', e => { e.stopPropagation(); openConstraintEditor(c); });
+        } else if (c.type === 'angle') {
+          const sA = getSegment(sketch, c.segA), sB = getSegment(sketch, c.segB);
+          if (!sA || !sB) continue;
+          let vId = null, oA = null, oB = null;
+          if (sA.p1 === sB.p1) { vId = sA.p1; oA = sA.p2; oB = sB.p2; }
+          else if (sA.p1 === sB.p2) { vId = sA.p1; oA = sA.p2; oB = sB.p1; }
+          else if (sA.p2 === sB.p1) { vId = sA.p2; oA = sA.p1; oB = sB.p2; }
+          else if (sA.p2 === sB.p2) { vId = sA.p2; oA = sA.p1; oB = sB.p1; }
+          if (!vId) continue;
+          const V = getPoint(sketch, vId), A = getPoint(sketch, oA), B = getPoint(sketch, oB);
+          const a1 = Math.atan2(A.y - V.y, A.x - V.x);
+          const a2 = Math.atan2(B.y - V.y, B.x - V.x);
+          let sw = a2 - a1;
+          while (sw <= -Math.PI) sw += 2 * Math.PI;
+          while (sw > Math.PI) sw -= 2 * Math.PI;
+          const r = c.radius || 68;
+          const sx = V.x + Math.cos(a1) * r, sy = V.y + Math.sin(a1) * r;
+          const ex = V.x + Math.cos(a2) * r, ey = V.y + Math.sin(a2) * r;
+          const grp = svgEl('g', { style: 'cursor:pointer' }, gDims);
+          svgEl('path', {
+            d: `M ${sx} ${sy} A ${r} ${r} 0 0 ${sw >= 0 ? 1 : 0} ${ex} ${ey}`,
+            fill: 'none', stroke: col, 'stroke-width': 1.3
+          }, grp);
+          const midA = a1 + sw * 0.5;
+          const lx = V.x + Math.cos(midA) * (r + 18), ly = V.y + Math.sin(midA) * (r + 18);
+          svgEl('rect', {
+            x: lx - 21, y: ly - 10, width: 42, height: 20, rx: 6,
+            fill: isBad ? '#e11d48' : '#ffffff', stroke: col, 'stroke-width': 1.15
+          }, grp);
+          const t = svgEl('text', {
+            x: lx, y: ly + 4, 'text-anchor': 'middle', 'font-size': 11,
+            'font-weight': 650, fill: isBad ? '#ffffff' : '#075985'
+          }, grp);
+          t.textContent = `${fmt(Math.abs(sw) * 180 / Math.PI, 0)}°`;
+          grp.addEventListener('pointerdown', e => { e.stopPropagation(); openConstraintEditor(c); });
+        } else if (c.type === 'horizontal' || c.type === 'vertical') {
+          const seg = getSegment(sketch, c.seg);
+          if (!seg) continue;
+          const a = getPoint(sketch, seg.p1), b = getPoint(sketch, seg.p2);
+          const mx = (a.x + b.x) * 0.5, my = (a.y + b.y) * 0.5;
+          const bx = c.type === 'horizontal' ? mx : mx - 18;
+          const by = c.type === 'horizontal' ? my + 16 : my;
+          const grp = svgEl('g', { style: 'cursor:pointer' }, gBadges);
+          svgEl('rect', {
+            x: bx - 10, y: by - 10, width: 20, height: 20, rx: 6,
+            fill: isBad ? '#ffe4e6' : '#e0f2fe', stroke: isBad ? '#e11d48' : '#7dd3fc', 'stroke-width': 1
+          }, grp);
+          const t = svgEl('text', {
+            x: bx, y: by + 4, 'text-anchor': 'middle', 'font-size': 10.5,
+            'font-weight': 700, fill: isBad ? '#be123c' : '#0369a1'
+          }, grp);
+          t.textContent = c.type === 'horizontal' ? 'H' : 'V';
+          grp.addEventListener('pointerdown', e => {
+            e.stopPropagation();
+            pushUndo();
+            removeConstraint(sketch, c.id);
+            lastSolve = solveSketch(sketch, { softAnchor: true });
+            activeConflicts = new Set(lastSolve.conflicts);
+            updateStatus();
+            render();
+          });
+        } else if (c.type === 'perpendicular' || c.type === 'parallel') {
+          const sA = getSegment(sketch, c.segA), sB = getSegment(sketch, c.segB);
+          if (!sA || !sB) continue;
+          const b1 = getPoint(sketch, sB.p1), b2 = getPoint(sketch, sB.p2);
+          const mx = (b1.x + b2.x) * 0.5, my = (b1.y + b2.y) * 0.5;
+          const grp = svgEl('g', { style: 'cursor:pointer' }, gBadges);
+          svgEl('rect', {
+            x: mx - 10, y: my - 26, width: 20, height: 20, rx: 6,
+            fill: isBad ? '#ffe4e6' : '#e0f2fe', stroke: isBad ? '#e11d48' : '#7dd3fc', 'stroke-width': 1
+          }, grp);
+          const t = svgEl('text', {
+            x: mx, y: my - 12, 'text-anchor': 'middle', 'font-size': 12,
+            'font-weight': 700, fill: isBad ? '#be123c' : '#0369a1'
+          }, grp);
+          t.textContent = c.type === 'perpendicular' ? '⊥' : '∥';
+          grp.addEventListener('pointerdown', e => {
+            e.stopPropagation();
+            pushUndo();
+            removeConstraint(sketch, c.id);
+            lastSolve = solveSketch(sketch, { softAnchor: true });
+            activeConflicts = new Set(lastSolve.conflicts);
+            updateStatus();
+            render();
+          });
+        }
+      }
+
+      // 4) Anteprima linea in corso
+      if (tool === 'line' && lineStart && lineCursor) {
+        svgEl('line', {
+          x1: lineStart.x, y1: lineStart.y, x2: lineCursor.x, y2: lineCursor.y,
+          stroke: '#0284c7', 'stroke-width': 2.2, 'stroke-dasharray': '6 5'
+        }, gPreview);
+        const ortho = inferOrthogonalConstraint(lineStart, lineCursor, 6);
+        if (ortho) {
+          const mx = (lineStart.x + lineCursor.x) * 0.5, my = (lineStart.y + lineCursor.y) * 0.5 - 16;
+          svgEl('rect', { x: mx - 11, y: my - 10, width: 22, height: 20, rx: 6, fill: '#0284c7' }, gPreview);
+          const t = svgEl('text', { x: mx, y: my + 4, 'text-anchor': 'middle', 'font-size': 11, 'font-weight': 700, fill: '#fff' }, gPreview);
+          t.textContent = ortho === 'horizontal' ? 'H' : 'V';
+        }
+      }
+
+      // 5) Anteprima raccordo (fillet) live
+      if (editorCtx?.kind === 'fillet') {
+        const f = computeCornerFillet(sketch, editorCtx.segAId, editorCtx.segBId, editorCtx.radius);
+        if (f) {
+          svgEl('path', {
+            d: `M ${f.tA.x} ${f.tA.y} L ${f.corner.x} ${f.corner.y} L ${f.tB.x} ${f.tB.y}`,
+            fill: 'none', stroke: '#94a3b8', 'stroke-width': 1.5, 'stroke-dasharray': '5 4'
+          }, gPreview);
+          svgEl('path', {
+            d: `M ${f.tA.x} ${f.tA.y} A ${f.radius} ${f.radius} 0 0 ${f.ccw ? 1 : 0} ${f.tB.x} ${f.tB.y}`,
+            fill: 'none', stroke: '#0ea5e9', 'stroke-width': 3.5, 'stroke-linecap': 'round'
+          }, gPreview);
+          svgEl('line', {
+            x1: f.center.x, y1: f.center.y, x2: f.midPoint.x, y2: f.midPoint.y,
+            stroke: '#0284c7', 'stroke-width': 1.3
+          }, gPreview);
+          svgEl('circle', {
+            cx: f.midPoint.x, cy: f.midPoint.y, r: 9,
+            fill: 'rgba(14,165,233,0.28)', stroke: '#0284c7', 'stroke-width': 2
+          }, gPreview);
+        }
+      }
+
+      // 6) Vertici e ancore
+      for (const p of sketch.points) {
+        const isArcCenter = sketch.arcs.some(a => a.cx === p.id);
+        const isFixed = sketch.constraints.some(c => c.type === 'fixed' && c.p === p.id);
+        const isHov = hover.pointId === p.id || hover.cornerId === p.id;
+        if (isArcCenter) {
+          svgEl('circle', { cx: p.x, cy: p.y, r: 3, fill: '#94a3b8' }, gPts);
+          continue;
+        }
+        svgEl('circle', {
+          cx: p.x, cy: p.y, r: isHov ? 8.5 : 6.2,
+          fill: isFixed ? '#0284c7' : '#ffffff',
+          stroke: isFixed ? '#075985' : (isHov ? '#0ea5e9' : '#0284c7'),
+          'stroke-width': isHov ? 2.8 : 2,
+          style: tool === 'move' ? 'cursor:grab' : 'cursor:pointer'
+        }, gPts);
+      }
+    }
+
+    // Eventi UI
+    document.querySelectorAll('[data-preset]').forEach(btn => {
+      btn.onclick = () => loadPreset(btn.dataset.preset);
+    });
+    document.querySelectorAll('[data-tool]').forEach(btn => {
+      btn.onclick = () => setTool(btn.dataset.tool);
+    });
+    undoBtn.onclick = undo;
+    window.addEventListener('resize', render);
+    window.addEventListener('keydown', e => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'z') {
+        e.preventDefault();
+        undo();
+      } else if (e.key === 'Escape') {
+        closeEditor();
+        firstSeg = null;
+        lineStart = null;
+        render();
+      }
+    });
+
+    loadPreset('bracket');
+  </script>
+</body>
+</html>
