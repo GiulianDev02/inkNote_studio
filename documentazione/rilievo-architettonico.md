@@ -1,8 +1,8 @@
-# Rilievo architettonico rapido · v0.8.122
+# Rilievo architettonico rapido · v0.8.123
 
 La [demo parametrica](cad-parametrico.md) permette di provare il passaggio da schizzo a pianta quotabile. Si apre da **CAD e Scala → Demo parametrica**. In sviluppo, con il server Vite attivo, è disponibile anche la [pagina autonoma](../src/notebook/tools/cad/parametric/demo.html).
 
-**È un ambiente di prova.** Il disegno è temporaneo: cambiare esempio, premere **Vuoto** o chiudere la demo lo elimina. Il foglio del quaderno non viene importato o modificato. La preferenza angolare, invece, è salvata nel quaderno se si apre la demo dal menu CAD.
+**È un ambiente di prova.** Il disegno è temporaneo: cambiare esempio, premere **Vuoto** o chiudere la demo lo elimina. Il foglio del quaderno non viene importato o modificato. Le preferenze per unità lineari e angolari sono invece condivise con il quaderno se apri la demo dal menu CAD.
 
 ## Prova in due minuti
 
@@ -13,9 +13,20 @@ La [demo parametrica](cad-parametrico.md) permette di provare il passaggio da sc
 5. Con **Annulla** o Esc esci dall'anteprima senza alterare l'inchiostro. Con **Applica** passi a **Quota**: tocca il centro di una parete per la lunghezza, uno spigolo condiviso per l'angolo. Dopo la conversione, **Annulla** ripristina lo schizzo in un solo passo se non hai eseguito altre operazioni.
 6. Usa **H / V** per allineare una linea agli assi oppure **Perpend.** e **Parallelo** per imporre una relazione tra due segmenti. Questi vincoli restano attivi anche quando cambi le misure.
 
+## Quotatura delle pareti
+
+1. Scegli **mm**, **cm** o **m** in alto. In **Quota**, scrivi ad esempio **4,25** vicino al punto medio di una parete, anche inclinata. Puoi scrivere orizzontalmente o seguire il lato. L’inchiostro viola è provvisorio. In alternativa tocca il segmento per aprire il tastierino.
+2. Fai una breve pausa. Controlla il segmento evidenziato e la misura proposta. Se la lettura è dubbia, scegli una delle alternative o digita il valore. La prima cifra del tastierino sostituisce la proposta. Una virgola finale richiede altre cifre. Se due lati sono indistinguibili, tocca direttamente quello desiderato.
+3. Per la **prima misura** di uno schizzo raddrizzato senza punti fissi né quote di lunghezza o raggio, la casella **Imposta la scala** è preselezionata. Con **Applica** la parete acquisisce la lunghezza reale senza spostare i vertici. Ad esempio, 4,25 m per un lato di 250 unità danno 17 mm per unità per tutto il disegno. La scala è interna alla demo e non cambia la scala di stampa del quaderno. Per modificare subito la geometria, deseleziona la casella. Con **Linea** su un foglio vuoto in mm la casella parte disattivata.
+4. Per le altre misure scegli **Auto** per distribuire la correzione, oppure **A** o **B** per tenere fermo un estremo solo durante questa modifica. Le lettere sul disegno e le frecce nel pannello indicano gli estremi. Per un blocco permanente usa **Fissa**.
+5. Premi **Applica**. Le quote si dispongono automaticamente, preferendo il lato esterno e cercando di evitare altre linee ed etichette. Tocca un’etichetta per modificarla o rimuoverla. In **Quota** puoi anche riscrivere il valore sulla parete o sull’etichetta. Cambiare unità non ridimensiona il disegno: 4,25 m = 425 cm = 4250 mm.
+6. Se una misura è incompatibile, la geometria rimane ferma. Correggi il valore, prova **Auto** oppure verifica i vincoli già applicati. **×** chiude senza applicare. **Annulla** dopo una modifica ripristina anche la scala precedente.
+
+Il [motore di quotatura](../src/notebook/tools/cad/parametric/measurements.js) modifica una copia del disegno. Il [solver](../src/notebook/tools/cad/parametric/solver.js) limita gli spostamenti dei punti e le variazioni di direzione rispetto alla geometria prima della modifica. Queste preferenze sono morbide: le quote confermate e i fissaggi hanno priorità. Non si aggiungono automaticamente angoli retti. Il posizionamento è indicativo e può ancora produrre sovrapposizioni in disegni molto fitti.
+
 ## Unità angolari
 
-In **CAD e Scala → Angoli**, sotto mm/cm/m, seleziona **Decimali (°)** o **Centesimali (gon)**. Nella demo c'è anche un selettore in alto. Un angolo retto vale 90° o 100 gon, un giro completo 360° o 400 gon. Nella demo cambiano etichette, tastierino, valori rapidi e indicazione della tolleranza. Il solver usa sempre radianti. Le quote lineari della demo restano in mm; la scelta mm/cm/m riguarda il quaderno.
+In **CAD e Scala → Angoli**, sotto mm/cm/m, seleziona **Decimali (°)** o **Centesimali (gon)**. Nella demo c'è anche un selettore in alto. Un angolo retto vale 90° o 100 gon, un giro completo 360° o 400 gon. Nella demo cambiano etichette, tastierino, valori rapidi e indicazione della tolleranza. Il solver usa sempre radianti.
 
 Nel quaderno in modalità CAD cambiano le indicazioni di direzione e rotazione durante il disegno e la selezione. La scelta non cambia l'origine degli angoli (asse X o Nord), gli agganci o le coordinate. I vecchi quaderni partono in gradi decimali.
 

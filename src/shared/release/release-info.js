@@ -2,16 +2,26 @@
 // NON modificare manualmente: viene rigenerato ad ogni `npm run build`.
 
 export const RELEASE_INFO = Object.freeze({
-  "version": "0.8.122",
-  "builtAt": "2026-12-29T21:44:02.990Z",
+  "version": "0.8.123",
+  "builtAt": "2026-12-29T22:30:18.137Z",
   "date": "2026-12-29",
   "currentNotes": [
-    "Nella demo CAD puoi disegnare a mano libera e raddrizzare tutto lo schizzo o solo un’area. Controlla l’anteprima, regola le soglie ed escludi le linee che vuoi lasciare a mano libera.",
-    "Puoi leggere e inserire angoli in gradi decimali o centesimali e scegliere separatamente i comandi per pareti parallele e perpendicolari."
+    "Nella demo CAD puoi scrivere la misura al centro della parete, controllare la lettura e confermarla in mm, cm o m.",
+    "La prima misura può dare la scala allo schizzo. Per le successive puoi scegliere quale estremo tenere fermo. Se le misure sono incompatibili, il disegno resta invariato.",
+    "Le quote si dispongono automaticamente intorno alle pareti. Tocca una quota per correggerla o rimuoverla."
   ],
-  "notesSourceVersion": "0.8.122",
+  "notesSourceVersion": "0.8.123",
   "hasExactChangelog": true,
   "releases": [
+    {
+      "version": "0.8.123",
+      "date": "2026-12-29",
+      "items": [
+        "Nella demo CAD puoi scrivere la misura al centro della parete, controllare la lettura e confermarla in mm, cm o m.",
+        "La prima misura può dare la scala allo schizzo. Per le successive puoi scegliere quale estremo tenere fermo. Se le misure sono incompatibili, il disegno resta invariato.",
+        "Le quote si dispongono automaticamente intorno alle pareti. Tocca una quota per correggerla o rimuoverla."
+      ]
+    },
     {
       "version": "0.8.122",
       "date": "2026-12-29",

@@ -308,6 +308,22 @@ function buildSystem(sketch, idx, params, options) {
     rows.push({ r: (params[i] - x) * w, grads: [[i, w]], hard: false });
     rows.push({ r: (params[i + 1] - y) * w, grads: [[i + 1, w]], hard: false });
   }
+  // Solo durante la quotatura: limita spostamenti e cambi di direzione.
+  // Le coordinate di riferimento restano quelle precedenti all'intera modifica.
+  if (options.preserveShape) {
+    for (const p of sketch.points) {
+      if (!idx.pins.has(p.id)) spring(p.id, p.x, p.y, 0.008);
+    }
+    for (const seg of sketch.segments) {
+      const i = idx.pointIdx.get(seg.p1), j = idx.pointIdx.get(seg.p2);
+      const a = sketch.points[i / 2], b = sketch.points[j / 2];
+      const length = Math.hypot(b.x - a.x, b.y - a.y);
+      if (length <= MIN_SPAN) continue;
+      const nx = (a.y - b.y) * 0.05 / length, ny = (b.x - a.x) * 0.05 / length;
+      rows.push({ hard: false, r: (params[j] - params[i]) * nx + (params[j + 1] - params[i + 1]) * ny,
+        grads: [[i, -nx], [i + 1, -ny], [j, nx], [j + 1, ny]] });
+    }
+  }
   const a = idx.anchor, drag = options.drag;
   if (options.softAnchor && a && !idx.pins.has(a.id) && drag?.pointId !== a.id) spring(a.id, a.x, a.y, 0.08);
   if (drag) spring(drag.pointId, drag.x, drag.y, drag.weight ?? 0.12);
@@ -468,7 +484,7 @@ function solveGroup(group, idx, options, cachedRank, skipRank = false) {
   let { system, iterations } = minimize(group, idx, options, options.maxIter ?? 45, tol);
   // A soft objective must never relax a hard dimension. Project back onto
   // the hard constraints without the cursor and anchor springs.
-  if (system && system.error > tol && (drag || options.softAnchor)) {
+  if (system && system.error > tol && (drag || options.softAnchor || options.preserveShape)) {
     const projection = minimize(group, idx, {}, 18, tol);
     system = projection.system;
     iterations += projection.iterations;
@@ -573,7 +589,7 @@ export function beginSketchDrag(sketch, pointId) {
 }
 
 // A failed step never changes the original constraint, points, or radii.
-export function updateConstraintValue(sketch, constraintId, nextValue, steps = 8) {
+export function updateConstraintValue(sketch, constraintId, nextValue, steps = 8, { preserveShape = false } = {}) {
   const started = performance.now();
   const { groups, invalid } = partitionSketch(sketch);
   if (invalid) return failure(invalid);
@@ -589,7 +605,7 @@ export function updateConstraintValue(sketch, constraintId, nextValue, steps = 8
   for (let i = 1; i <= count; i++) {
     c.value = i === count ? nextValue : prev + (nextValue - prev) * (i / count);
     // Only the final accepted geometry needs a rank estimate.
-    result = solveGroup(draft, idx, { softAnchor: true, maxIter: 40 }, null, i < count);
+    result = solveGroup(draft, idx, { softAnchor: !preserveShape, preserveShape, maxIter: 40 }, null, i < count);
     iterations += result.iterations;
     if (!result.converged) break;
   }

@@ -72,6 +72,7 @@ import {
   normalizeCadUnit,
   parseCadNumberInput
 } from '../tools/cad/cad-scale.js';
+import { getActiveUserSymbolProfile } from '../tools/shapes/shapes.js';
 import { requestCadScale, startCadPlacement, cancelPendingCadDimension } from '../tools/cad/cad-dimension-controller.js';
 import {
   startCadCalibration,
@@ -2752,9 +2753,15 @@ function _setupCadPopover() {
       cancelPendingCadDimension();
       cancelCadCalibration();
       const { openParametricDemoOverlay } = await import('../tools/cad/parametric/demo-overlay.js');
-      openParametricDemoOverlay(state.cadAngleUnit, cadAngleUnit => {
-        updateToolbarSettings({ cadAngleUnit });
+      const saveUnit = patch => {
+        updateToolbarSettings(patch);
         scheduleSave({ markDirty: false });
+      };
+      openParametricDemoOverlay(state.cadAngleUnit, cadAngleUnit => saveUnit({ cadAngleUnit }), {
+        lengthUnit: state.cadUnit,
+        onLengthUnit: cadUnit => saveUnit({ cadUnit }),
+        platform: state.platform,
+        profile: getActiveUserSymbolProfile
       });
     });
 

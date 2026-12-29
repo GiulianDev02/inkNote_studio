@@ -1,4 +1,9 @@
 import './demo-overlay.css';
+import { resolveRecognitionPhysScale } from '../../shapes/recognition-scale.js';
+import { computeDimensionLineGeometry } from '../cad-dimensioning.js';
+import { normalizeCadUnit } from '../cad-scale.js';
+import { createMeasurementInk } from './measurement-ink.js';
+import { canCalibrate, displayLength, modelLength, measurementScene, setMeasuredLength } from './measurements.js';
 import { angleSuffix, fromRadians, toRadians } from '../cad-angle.js';
 import { appendProposal, createSurvey, surveyMarkup } from './survey.js';
 import {
@@ -36,6 +41,9 @@ function buildMarkup(showCloseButton) {
     </div>
 
     <div class="cp-hud-right">
+      <select class="cp-angle-unit" data-role="lengthUnit" aria-label="Unità di lunghezza">
+        <option value="mm">mm</option><option value="cm">cm</option><option value="m">m</option>
+      </select>
       <select class="cp-angle-unit" data-role="angleUnit" aria-label="Unità angolari">
         <option value="deg">360°</option>
         <option value="gon">400 gon</option>
@@ -71,6 +79,16 @@ function buildMarkup(showCloseButton) {
       </label>
       <button type="submit" class="cp-ed-apply">Applica</button>
     </div>
+    <div class="cp-length-options" data-role="lengthOptions" hidden>
+      <label data-role="scaleRow"><input type="checkbox" data-role="calibrate"> Prima misura: imposta la scala senza deformare</label>
+      <div data-role="anchorRow">
+        <span>Tieni fermo</span>
+        <button type="button" class="cp-ed-chip" data-anchor="auto">Auto</button>
+        <button type="button" class="cp-ed-chip" data-anchor="p1">A</button>
+        <button type="button" class="cp-ed-chip" data-anchor="p2">B</button>
+      </div>
+    </div>
+    <div data-role="reading" class="cp-reading" role="status" hidden></div>
     <div class="cp-ed-presets" data-role="edPresets"></div>
     <div class="cp-ed-keypad" data-role="edKeypad"></div>
   </form>
@@ -125,7 +143,7 @@ function buildMarkup(showCloseButton) {
   </nav>`;
 }
 
-export function mountParametricDemo(parent, { onClose = null, showCloseButton = Boolean(onClose), angleUnit = 'deg', onAngleUnit = null } = {}) {
+export function mountParametricDemo(parent, { onClose = null, showCloseButton = Boolean(onClose), angleUnit = 'deg', onAngleUnit = null, lengthUnit = 'mm', onLengthUnit = null, profile = null, platform = null } = {}) {
   const root = document.createElement('div');
   root.className = 'cad-param-overlay';
   root.setAttribute('role', 'dialog');
@@ -157,6 +175,10 @@ export function mountParametricDemo(parent, { onClose = null, showCloseButton = 
   const edClose = q('edClose');
 
   let sketch = null;
+  let mmPerUnit = 1;
+  let fromSurvey = false;
+  let scene = null;
+  const dimHint = 'Scrivi la misura al centro del lato · Tocca un lato o uno spigolo per il tastierino';
   let lastSolve = { status: 'ok', dof: 0, conflicts: [], elapsedMs: 0 };
   let history = [];
   let tool = 'move';
@@ -180,7 +202,15 @@ export function mountParametricDemo(parent, { onClose = null, showCloseButton = 
   };
 
   const fmt = (v, dec = 1) => Number(v).toFixed(dec).replace(/\.0+$/, '').replace('.', ',');
-  const parseNum = s => Number(String(s).trim().replace(',', '.'));
+  const parseNum = s => /^\d+(?:[.,]\d+)?$/.test(s.trim()) ? Number(s.trim().replace(',', '.')) : NaN;
+
+  const lengthText = value => String(Number(displayLength(value, lengthUnit, mmPerUnit).toFixed(6))).replace('.', ',');
+  const toModel = value => modelLength(value, lengthUnit, mmPerUnit);
+  const writing = createMeasurementInk({
+    stage, svgEl, profile, getScene: () => scene, tap: tapDimension,
+    physScale: resolveRecognitionPhysScale({ platform, physicalDensityRatio: platform?.physicalDensityRatio }),
+    suggest: (seg, result) => openLength(seg, { result }), hint: setHint
+  });
 
   const survey = createSurvey({
     q, svgEl, stage, getAngleUnit: () => angleUnit, render,
@@ -188,9 +218,33 @@ export function mountParametricDemo(parent, { onClose = null, showCloseButton = 
     apply(proposal, remainder) {
       if (!change(draft => appendProposal(draft, proposal), 'Conversione non riuscita. Schizzo invariato.')) return;
       survey.ink = remainder;
+      fromSurvey = true;
       setTool('dim');
     }
   });
+
+  q('lengthUnit').value = lengthUnit;
+  q('lengthUnit').onchange = e => {
+    const next = normalizeCadUnit(e.target.value);
+    cancelGesture();
+    if (editorCtx?.type === 'length') {
+      const current = edInput.value === editorCtx.display ? editorCtx.original : toModel(parseNum(edInput.value));
+      lengthUnit = next;
+      edUnit.textContent = next;
+      editorCtx.display = lengthText(editorCtx.original);
+      edInput.value = Number.isFinite(current) && current > 0 ? lengthText(current) : '';
+      q('reading').hidden = true;
+      writing.clear();
+    } else {
+      if (writing.active || (editorCtx && editorCtx.type !== 'angle')) {
+        hideConflict();
+        closeEditor();
+      }
+      lengthUnit = next;
+    }
+    onLengthUnit?.(next);
+    render();
+  };
 
   q('angleUnit').value = angleUnit;
   q('angleUnit').onchange = e => {
@@ -213,7 +267,7 @@ export function mountParametricDemo(parent, { onClose = null, showCloseButton = 
   };
 
   function pushUndo(previous) {
-    history.push({ sketch: previous, ink: survey.ink });
+    history.push({ sketch: previous, ink: survey.ink, mmPerUnit, fromSurvey });
     if (history.length > 40) history.shift();
     undoBtn.disabled = history.length === 0;
   }
@@ -240,10 +294,13 @@ export function mountParametricDemo(parent, { onClose = null, showCloseButton = 
 
   function undo() {
     cancelGesture();
+    if (writing.active) { hideConflict(); closeEditor(); return; }
     if (tool === 'straighten') { setTool('ink'); return; }
     if (!history.length) return;
     const previous = history.pop();
     sketch = previous.sketch;
+    mmPerUnit = previous.mmPerUnit;
+    fromSurvey = previous.fromSurvey;
     survey.ink = previous.ink;
     undoBtn.disabled = history.length === 0;
     closeEditor();
@@ -280,6 +337,8 @@ export function mountParametricDemo(parent, { onClose = null, showCloseButton = 
   function loadPreset(name) {
     cancelGesture();
     history = [];
+    mmPerUnit = 1;
+    fromSurvey = false;
     survey.ink = [];
     if (tool === 'straighten') setTool('ink');
     undoBtn.disabled = true;
@@ -305,8 +364,9 @@ export function mountParametricDemo(parent, { onClose = null, showCloseButton = 
   function setTool(next) {
     cancelGesture();
     hideConflict();
-    if (editorCtx) closeEditor();
+    if (editorCtx || writing.active) closeEditor();
     tool = next;
+    hover = { pointId: null, segId: null, cornerId: null };
     root.classList.toggle('cp-in-survey', next === 'ink' || next === 'straighten');
     root.classList.toggle('cp-in-preview', next === 'straighten');
     survey.activate(next === 'straighten');
@@ -320,7 +380,7 @@ export function mountParametricDemo(parent, { onClose = null, showCloseButton = 
       straighten: 'Tocca una linea per escluderla o reinserirla · Arancione: incerta',
       move: 'Trascina un vertice per testare il solver · Tocca una quota o badge H/V',
       line: 'Tocca e trascina per aggiungere segmenti (snap + H/V automatici)',
-      dim: 'Tocca un segmento per la lunghezza o un vertice condiviso per l’angolo',
+      dim: dimHint,
       fillet: 'Tocca uno spigolo condiviso per creare un raccordo tangente',
       hv: 'Tocca un segmento per aggiungere o togliere il vincolo Orizzontale / Verticale',
       perp: 'Tocca due segmenti per renderli perpendicolari',
@@ -377,6 +437,82 @@ export function mountParametricDemo(parent, { onClose = null, showCloseButton = 
     return { x: e.clientX - r.left, y: e.clientY - r.top };
   }
 
+  function tapDimension(pt, label) {
+    hideConflict();
+    closeEditor();
+    if (label) { openLength(getSegment(sketch, label)); return; }
+    const corner = findNearestCorner(pt.x, pt.y, 22);
+    const seg = findNearestSegment(pt.x, pt.y, 16);
+    if (seg && (!corner || segmentLength(sketch, seg) < 44 &&
+        Math.hypot(pt.x - corner.point.x, pt.y - corner.point.y) > 8)) {
+      openLength(seg);
+    } else if (corner) {
+      const { segA, segB } = corner;
+      const existing = sketch.constraints.find(c => c.type === 'angle' &&
+        ((c.segA === segA.id && c.segB === segB.id) || (c.segA === segB.id && c.segB === segA.id)));
+      openConstraintEditor(existing || { type: 'angle', segA: segA.id, segB: segB.id,
+        value: segmentAngle(sketch, segA, segB), radius: 66 }, !existing);
+    }
+  }
+
+  function openLength(seg, reading = null) {
+    if (!seg) return;
+    const existing = sketch.constraints.find(c => c.type === 'length' && c.seg === seg.id);
+    openConstraintEditor(existing || { type: 'length', seg: seg.id, value: segmentLength(sketch, seg) }, !existing);
+    if (!reading) return;
+    const result = reading.result;
+    const row = q('reading');
+    row.hidden = false;
+    row.textContent = result?.value ? 'Misura letta · Verifica e premi Applica'
+      : result?.alternatives ? 'Lettura incerta · Scegli o digita'
+      : result?.partial ? 'Completa i decimali' : 'Misura non letta · Usa il tastierino';
+    edInput.value = result?.text || result?.partial || '';
+    editorCtx.replace = !result?.partial;
+    for (const text of result?.alternatives || []) {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'cp-ed-chip';
+      button.textContent = text;
+      button.onclick = () => {
+        edInput.value = text;
+        editorCtx.replace = true;
+        row.textContent = 'Verifica e premi Applica';
+      };
+      row.appendChild(button);
+    }
+    setHint('Controlla il lato evidenziato prima di applicare');
+  }
+
+  function updateAnchor() {
+    if (!editorCtx?.seg) return;
+    q('anchorRow').hidden = q('calibrate').checked;
+    root.querySelectorAll('[data-anchor]').forEach(btn => {
+      const key = btn.dataset.anchor;
+      const active = editorCtx.anchor === key;
+      if (key !== 'auto') {
+        const a = getPoint(sketch, editorCtx.seg[key]);
+        const b = getPoint(sketch, editorCtx.seg[key === 'p1' ? 'p2' : 'p1']);
+        const arrows = ['→', '↘', '↓', '↙', '←', '↖', '↑', '↗'];
+        const dir = Math.round(Math.atan2(a.y - b.y, a.x - b.x) * 4 / Math.PI);
+        const label = key === 'p1' ? 'A' : 'B';
+        btn.setAttribute('aria-label', label);
+        btn.textContent = label + ' ' + arrows[(dir + 8) % 8];
+      }
+      btn.classList.toggle('active', active);
+      btn.setAttribute('aria-pressed', String(active));
+    });
+    render();
+  }
+
+  q('calibrate').onchange = updateAnchor;
+  root.querySelectorAll('[data-anchor]').forEach(btn => {
+    btn.onclick = () => {
+      editorCtx.anchor = btn.dataset.anchor;
+      updateAnchor();
+    };
+  });
+
+  edInput.oninput = () => { if (editorCtx) editorCtx.replace = false; };
   function buildKeypad() {
     edKeypad.innerHTML = '';
     for (const k of '12345⌫67890,') {
@@ -386,6 +522,8 @@ export function mountParametricDemo(parent, { onClose = null, showCloseButton = 
       if (k === '⌫' || k === ',') btn.className = 'accent';
       btn.addEventListener('pointerdown', e => e.preventDefault());
       btn.onclick = () => {
+        if (editorCtx.replace && k !== '⌫') edInput.value = k === ',' ? '0' : '';
+        editorCtx.replace = false;
         if (k === '⌫') edInput.value = edInput.value.slice(0, -1);
         else if (k === ',' && edInput.value.includes(',')) return;
         else edInput.value += k;
@@ -400,26 +538,43 @@ export function mountParametricDemo(parent, { onClose = null, showCloseButton = 
     if (pointer != null) return;
     const isAngle = c.type === 'angle';
     const isRadius = c.type === 'radius';
-    const currentVal = isAngle ? fromRadians(c.value, angleUnit) : c.value;
+    const currentVal = isAngle ? fromRadians(c.value, angleUnit) : displayLength(c.value, lengthUnit, mmPerUnit);
+    if (c.type !== 'length' && writing.active) { writing.clear(); render(); }
+    q('reading').hidden = true;
+    q('lengthOptions').hidden = c.type !== 'length';
     editorCtx = { kind: 'constraint', constraintId: c.id, type: c.type, pending: pending ? c : null };
+    editorCtx.replace = true;
+    editorCard.classList.remove('cp-left');
+    if (c.type === 'length') {
+      const seg = getSegment(sketch, c.seg);
+      editorCtx.seg = seg;
+      editorCtx.anchor = 'auto';
+      const calibratable = pending && canCalibrate(sketch);
+      q('scaleRow').hidden = !calibratable;
+      q('calibrate').checked = calibratable && (fromSurvey || lengthUnit !== 'mm');
+      const midX = (getPoint(sketch, seg.p1).x + getPoint(sketch, seg.p2).x) / 2;
+      editorCard.classList.toggle('cp-left', midX > stage.clientWidth / 2);
+      updateAnchor();
+    }
     edTitle.innerHTML = isAngle
       ? `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 19h16M4 19L16 7"/><path d="M11 19a7 7 0 0 0-2-5"/></svg>Angolo`
       : isRadius
         ? `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 5h6a9 9 0 0 1 9 9v5"/></svg>Raggio`
         : `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 5v14m18-14v14M3 12h18"/></svg>Lunghezza`;
     edSub.textContent = pending ? 'Nuova quota' : 'Modifica valore';
-    edUnit.textContent = isAngle ? angleSuffix(angleUnit).trim() : 'mm';
-    edInput.value = fmt(currentVal, 4);
+    edUnit.textContent = isAngle ? angleSuffix(angleUnit).trim() : lengthUnit;
+    edInput.value = isAngle ? fmt(currentVal, 4) : lengthText(c.value);
     editorCtx.display = edInput.value;
     editorCtx.original = c.value;
     edPresets.innerHTML = '';
-    const chips = isAngle ? (angleUnit === 'gon' ? [25, 50, 75, 100, 150] : [30, 45, 60, 90, 120]) : isRadius ? [10, 15, 25, 40] : [100, 150, 220, 300];
+    const chips = isAngle ? (angleUnit === 'gon' ? [25, 50, 75, 100, 150] : [30, 45, 60, 90, 120])
+      : isRadius ? [10, 15, 25, 40] : [];
     for (const v of chips) {
       const b = document.createElement('button');
       b.type = 'button';
-      b.className = 'cp-ed-chip' + (Math.abs(currentVal - v) < 0.5 ? ' active' : '');
-      b.textContent = isAngle ? `${v}${angleSuffix(angleUnit)}` : (isRadius ? `R${v}` : `${v}`);
-      b.onclick = () => { edInput.value = String(v); editorCard.requestSubmit(); };
+      b.className = 'cp-ed-chip' + (Math.abs((isAngle ? currentVal : c.value) - v) < 0.5 ? ' active' : '');
+      b.textContent = isAngle ? `${v}${angleSuffix(angleUnit)}` : `R${lengthText(v)}`;
+      b.onclick = () => { edInput.value = isAngle ? String(v) : lengthText(v); editorCard.requestSubmit(); };
       edPresets.appendChild(b);
     }
     const del = document.createElement('button');
@@ -432,9 +587,11 @@ export function mountParametricDemo(parent, { onClose = null, showCloseButton = 
   }
 
   function openFilletEditor(corner) {
+    q('lengthOptions').hidden = q('reading').hidden = true;
+    editorCard.classList.remove('cp-left');
     const initR = Math.min(28, Math.round(corner.preview.maxRadius * 0.6));
     editorCtx = {
-      kind: 'fillet',
+      kind: 'fillet', replace: true,
       cornerId: corner.preview.cornerId,
       segAId: corner.segA.id,
       segBId: corner.segB.id,
@@ -442,17 +599,17 @@ export function mountParametricDemo(parent, { onClose = null, showCloseButton = 
     };
     edTitle.innerHTML = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 5h6a9 9 0 0 1 9 9v5"/></svg>Raccordo`;
     edSub.textContent = 'Trascina o imposta';
-    edUnit.textContent = 'mm';
-    edInput.value = fmt(editorCtx.radius, 0);
+    edUnit.textContent = lengthUnit;
+    edInput.value = lengthText(editorCtx.radius);
     edPresets.innerHTML = '';
     for (const r of [10, 18, 28, 40]) {
       const b = document.createElement('button');
       b.type = 'button';
       b.className = 'cp-ed-chip' + (Math.abs(editorCtx.radius - r) < 1 ? ' active' : '');
-      b.textContent = `R${r}`;
+      b.textContent = `R${lengthText(r)}`;
       b.onclick = () => {
         editorCtx.radius = r;
-        edInput.value = String(r);
+        edInput.value = lengthText(r);
         render();
         applyActiveFillet(r);
       };
@@ -463,6 +620,8 @@ export function mountParametricDemo(parent, { onClose = null, showCloseButton = 
   }
 
   function closeEditor() {
+    writing.clear();
+    if (tool === 'dim') setHint(dimHint);
     editorCtx = null;
     editorCard.classList.remove('show');
     render();
@@ -473,7 +632,7 @@ export function mountParametricDemo(parent, { onClose = null, showCloseButton = 
     const preview = computeCornerFillet(sketch, editorCtx.segAId, editorCtx.segBId, radiusVal);
     if (!preview) return;
     if (radiusVal > preview.maxRadius) {
-      showConflict('Raggio massimo disponibile ' + fmt(preview.maxRadius, 2) + ' mm');
+      showConflict('Raggio massimo disponibile ' + lengthText(preview.maxRadius) + ' ' + lengthUnit);
       return;
     }
     const { segAId, segBId } = editorCtx;
@@ -486,16 +645,42 @@ export function mountParametricDemo(parent, { onClose = null, showCloseButton = 
     e.preventDefault();
     if (!editorCtx || pointer != null) return;
     const num = parseNum(edInput.value);
-    if (!Number.isFinite(num) || num <= 0) return;
+    if (!Number.isFinite(num) || num <= 0) {
+      q('reading').hidden = false;
+      q('reading').textContent = 'Inserisci un valore positivo';
+      return;
+    }
     if (editorCtx.kind === 'fillet') {
-      applyActiveFillet(num);
+      applyActiveFillet(toModel(num));
       return;
     }
     const { pending, constraintId, original, display } = editorCtx;
     const c = pending || sketch.constraints.find(item => item.id === constraintId);
     if (!c) return;
-    const nextVal = edInput.value === display ? original : c.type === 'angle' ? toRadians(num, angleUnit) : num;
+    const nextVal = edInput.value === display ? original : c.type === 'angle' ? toRadians(num, angleUnit) : toModel(num);
     const message = 'Quota incompatibile, disegno invariato';
+    if (c.type === 'length') {
+      const { seg, anchor } = editorCtx;
+      const calibrate = q('calibrate').checked && canCalibrate(sketch);
+      const scale = calibrate ? nextVal * mmPerUnit / original : mmPerUnit;
+      if (!(scale > 0) || !Number.isFinite(scale) || (!calibrate && nextVal < 2)) {
+        q('reading').hidden = false;
+        q('reading').textContent = 'Misura fuori scala. Controlla l’unità di lunghezza.';
+        return;
+      }
+      const pin = calibrate || anchor === 'auto' ? null : seg[anchor];
+      const accepted = change(target => setMeasuredLength(target, seg.id, calibrate ? original : nextVal, pin),
+        message, null, true);
+      if (accepted) {
+        mmPerUnit = scale;
+        if (calibrate) setHint('Scala impostata · Scrivi la misura della prossima parete');
+        render();
+      } else {
+        q('reading').hidden = false;
+        q('reading').textContent = 'Quota incompatibile. Verifica gli estremi fissi e le altre misure.';
+      }
+      return;
+    }
     if (pending) {
       change(draft => {
         const created = addConstraint(draft, c);
@@ -535,10 +720,11 @@ export function mountParametricDemo(parent, { onClose = null, showCloseButton = 
     }
     if (cancel && dragState?.dragFillet && editorCtx?.kind === 'fillet') {
       editorCtx.radius = dragState.radius;
-      edInput.value = fmt(editorCtx.radius);
+      edInput.value = lengthText(editorCtx.radius);
     }
     target = null;
     pointer = null;
+    if (dragState?.writing) writing.finish(cancel);
     dragState = null;
     lineStart = null;
     lineCursor = null;
@@ -606,23 +792,13 @@ export function mountParametricDemo(parent, { onClose = null, showCloseButton = 
     }
 
     if (tool === 'dim') {
-      const corner = findNearestCorner(pt.x, pt.y, 28);
-      if (corner) {
-        const existing = sketch.constraints.find(c =>
-          c.type === 'angle' &&
-          ((c.segA === corner.segA.id && c.segB === corner.segB.id) || (c.segA === corner.segB.id && c.segB === corner.segA.id))
-        );
-        if (existing) { openConstraintEditor(existing); return; }
-        const value = segmentAngle(sketch, corner.segA, corner.segB);
-        openConstraintEditor({ type: 'angle', segA: corner.segA.id, segB: corner.segB.id, value, radius: 66 }, true);
-        return;
-      }
-      const seg = findNearestSegment(pt.x, pt.y, 16);
-      if (seg) {
-        const existing = sketch.constraints.find(c => c.type === 'length' && c.seg === seg.id);
-        if (existing) { openConstraintEditor(existing); return; }
-        openConstraintEditor({ type: 'length', seg: seg.id, value: segmentLength(sketch, seg), offset: 40 }, true);
-      }
+      const label = e.target.closest('[data-length]')?.dataset.length;
+      hideConflict();
+      editorCard.classList.remove('show');
+      editorCtx = null;
+      writing.begin(pt, label);
+      dragState = { writing: true };
+      capture(e);
       return;
     }
 
@@ -687,14 +863,16 @@ export function mountParametricDemo(parent, { onClose = null, showCloseButton = 
 
   stage.addEventListener('pointermove', e => {
     if (pointer != null && pointer !== e.pointerId) return;
-    if (tool === 'ink' || tool === 'straighten') {
-      if (!dragState?.survey) return;
+    if (tool === 'dim' && !dragState?.writing) return;
+    if (dragState?.writing || tool === 'ink' || tool === 'straighten') {
+      if (!dragState?.survey && !dragState?.writing) return;
+      const input = dragState.writing ? writing : survey;
       const samples = e.getCoalescedEvents?.();
       const bounds = stage.getBoundingClientRect();
       for (const sample of samples?.length ? samples : [e]) {
-        survey.move({ x: sample.clientX - bounds.left, y: sample.clientY - bounds.top });
+        input.move({ x: sample.clientX - bounds.left, y: sample.clientY - bounds.top });
       }
-      if (!frame) frame = requestAnimationFrame(() => { frame = 0; survey.drawLive(); });
+      if (dragState.survey && !frame) frame = requestAnimationFrame(() => { frame = 0; survey.drawLive(); });
       return;
     }
     const pt = getPointerPos(e);
@@ -705,7 +883,7 @@ export function mountParametricDemo(parent, { onClose = null, showCloseButton = 
         const sinH = Math.sin(prev.angleRad * 0.5);
         const r = d / Math.max(0.25, (1 / sinH) - 1);
         editorCtx.radius = Math.max(4, Math.min(prev.maxRadius, r));
-        edInput.value = fmt(editorCtx.radius, 0);
+        edInput.value = lengthText(editorCtx.radius);
         render();
       }
       return;
@@ -722,7 +900,7 @@ export function mountParametricDemo(parent, { onClose = null, showCloseButton = 
       return;
     }
     const nextPt = findNearestPoint(sketch, pt.x, pt.y, 16)?.id || null;
-    const nextCorner = (tool === 'fillet' || tool === 'dim') ? (findNearestCorner(pt.x, pt.y, 28)?.point.id || null) : null;
+    const nextCorner = tool === 'fillet' ? (findNearestCorner(pt.x, pt.y, 28)?.point.id || null) : null;
     const nextSeg = nextPt || nextCorner ? null : (findNearestSegment(pt.x, pt.y, 14)?.id || null);
     if (nextPt !== hover.pointId || nextSeg !== hover.segId || nextCorner !== hover.cornerId) {
       hover = { pointId: nextPt, segId: nextSeg, cornerId: nextCorner };
@@ -734,6 +912,7 @@ export function mountParametricDemo(parent, { onClose = null, showCloseButton = 
     if (pointer !== e.pointerId) return;
     const pt = getPointerPos(e);
     if (dragState?.survey) survey.move(pt);
+    if (dragState?.writing) writing.move(pt);
     if (dragState?.session) {
       target = { x: pt.x + dragState.dx, y: pt.y + dragState.dy };
     }
@@ -758,8 +937,12 @@ export function mountParametricDemo(parent, { onClose = null, showCloseButton = 
     const moving = dragState?.session?.component;
     if (!moving) {
       stage.replaceChildren();
+      const labelWidth = Math.max(32, ...sketch.constraints.filter(c => c.type === 'length')
+        .map(c => (lengthText(c.value).length + lengthUnit.length + 1) * 3.6 + 6));
+      scene = measurementScene(sketch, stage.clientWidth, stage.clientHeight, labelWidth);
       drawSketch(sketch, stage);
       survey.draw();
+      writing.draw();
       return;
     }
     if (!dragState.layer) {
@@ -780,7 +963,7 @@ export function mountParametricDemo(parent, { onClose = null, showCloseButton = 
   function drawSketch(current, container) {
     const gDims = svgEl('g', {}, container);
     const gGeom = svgEl('g', {}, container);
-    const gBadges = svgEl('g', {}, container);
+    const gBadges = svgEl('g', { 'pointer-events': tool === 'dim' ? 'none' : 'auto' }, container);
     const gPts = svgEl('g', {}, container);
     const gPreview = svgEl('g', {}, container);
 
@@ -788,11 +971,13 @@ export function mountParametricDemo(parent, { onClose = null, showCloseButton = 
       const a = getPoint(current, seg.p1);
       const b = getPoint(current, seg.p2);
       if (!a || !b) continue;
-      const isFirst = firstSeg === seg.id;
+      const selected = editorCtx?.seg?.id === seg.id || writing.segment?.id === seg.id;
+      const isFirst = firstSeg === seg.id || selected;
+      const conflict = selected && lastSolve.status === 'conflict';
       const isHover = hover.segId === seg.id;
       svgEl('line', {
         x1: a.x, y1: a.y, x2: b.x, y2: b.y,
-        stroke: isFirst ? '#0284c7' : (isHover ? '#0ea5e9' : '#1e293b'),
+        stroke: conflict ? '#e11d48' : isFirst ? '#0284c7' : (isHover ? '#0ea5e9' : '#1e293b'),
         'stroke-width': isFirst || isHover ? 3 : 2.2,
         'stroke-linecap': 'round'
       }, gGeom);
@@ -823,15 +1008,17 @@ export function mountParametricDemo(parent, { onClose = null, showCloseButton = 
         const grp = svgEl('g', { style: 'cursor:pointer' }, gDims);
         svgEl('line', { x1: c.x, y1: c.y, x2: ax, y2: ay, stroke: col, 'stroke-width': 1.1, 'stroke-dasharray': '3 3' }, grp);
         svgEl('line', { x1: ax, y1: ay, x2: lx, y2: ly, stroke: col, 'stroke-width': 1.2 }, grp);
+        const radiusLabel = 'R ' + lengthText(arc.r) + ' ' + lengthUnit;
+        const radiusWidth = Math.max(44, radiusLabel.length * 7 + 12);
         svgEl('rect', {
-          x: lx - 22, y: ly - 10, width: 44, height: 20, rx: 6,
+          x: lx - radiusWidth / 2, y: ly - 10, width: radiusWidth, height: 20, rx: 6,
           fill: isBad ? '#ffe4e6' : '#ffffff', stroke: col, 'stroke-width': 1.1
         }, grp);
         const txt = svgEl('text', {
           x: lx, y: ly + 4, 'text-anchor': 'middle', 'font-size': 11,
           'font-weight': 650, fill: isBad ? '#be123c' : '#075985'
         }, grp);
-        txt.textContent = `R ${fmt(arc.r, 0)}`;
+        txt.textContent = radiusLabel;
         grp.addEventListener('pointerdown', e => { e.stopPropagation(); openConstraintEditor(radC); });
       }
     }
@@ -841,38 +1028,36 @@ export function mountParametricDemo(parent, { onClose = null, showCloseButton = 
       const col = isBad ? '#e11d48' : '#0284c7';
       if (c.type === 'length') {
         const seg = getSegment(current, c.seg);
-        if (!seg) continue;
-        const a = getPoint(current, seg.p1);
-        const b = getPoint(current, seg.p2);
-        const dx = b.x - a.x;
-        const dy = b.y - a.y;
-        const len = Math.hypot(dx, dy);
-        if (len < 1) continue;
-        const nx = -dy / len;
-        const ny = dx / len;
-        const off = c.offset || 40;
-        const x1 = a.x + nx * off;
-        const y1 = a.y + ny * off;
-        const x2 = b.x + nx * off;
-        const y2 = b.y + ny * off;
-        const grp = svgEl('g', { style: 'cursor:pointer' }, gDims);
-        svgEl('line', { x1: a.x, y1: a.y, x2: x1 + nx * 5 * Math.sign(off), y2: y1 + ny * 5 * Math.sign(off), stroke: col, 'stroke-opacity': 0.45, 'stroke-width': 1 }, grp);
-        svgEl('line', { x1: b.x, y1: b.y, x2: x2 + nx * 5 * Math.sign(off), y2: y2 + ny * 5 * Math.sign(off), stroke: col, 'stroke-opacity': 0.45, 'stroke-width': 1 }, grp);
-        svgEl('line', { x1, y1, x2, y2, stroke: col, 'stroke-width': 1.25 }, grp);
-        const mx = (x1 + x2) * 0.5;
-        const my = (y1 + y2) * 0.5;
-        const lbl = `${fmt(c.value, 2)} mm`;
+        const layout = scene.byId.get(c.seg);
+        if (!seg || !layout) continue;
+        const g = dragState?.session
+          ? computeDimensionLineGeometry({ points: [getPoint(current, seg.p1), getPoint(current, seg.p2)], isShape: true },
+            { offset: layout.offset, referenceFlipped: layout.flipped })
+          : layout;
+        if (!g) continue;
+        const grp = svgEl('g', { style: 'cursor:pointer', 'data-length': c.seg }, gDims);
+        const line = (a, b, opacity = 1) => svgEl('line', {
+          x1: a.x, y1: a.y, x2: b.x, y2: b.y, stroke: col, 'stroke-opacity': opacity, 'stroke-width': 1.25
+        }, grp);
+        line(g.extAStart, g.extAEnd, 0.45);
+        line(g.extBStart, g.extBEnd, 0.45);
+        line(g.dimStart, g.dimEnd);
+        line(g.tickA1, g.tickA2);
+        line(g.tickB1, g.tickB2);
+        const { labelX: mx, labelY: my } = g;
+        const lbl = lengthText(c.value) + ' ' + lengthUnit;
+        const badge = svgEl('g', { transform: `rotate(${g.angleRad * 180 / Math.PI} ${mx} ${my})` }, grp);
         const w = Math.max(50, lbl.length * 7.2 + 12);
         svgEl('rect', {
           x: mx - w / 2, y: my - 10, width: w, height: 20, rx: 6,
           fill: isBad ? '#e11d48' : '#ffffff', stroke: col, 'stroke-width': 1.15
-        }, grp);
+        }, badge);
         const t = svgEl('text', {
           x: mx, y: my + 4, 'text-anchor': 'middle', 'font-size': 11,
           'font-weight': 650, fill: isBad ? '#ffffff' : '#075985'
-        }, grp);
+        }, badge);
         t.textContent = lbl;
-        grp.addEventListener('pointerdown', e => { e.stopPropagation(); openConstraintEditor(c); });
+        if (tool !== 'dim') grp.addEventListener('pointerdown', e => { e.stopPropagation(); openLength(seg); });
       } else if (c.type === 'angle') {
         const sA = getSegment(current, c.segA);
         const sB = getSegment(current, c.segB);
@@ -1014,6 +1199,19 @@ export function mountParametricDemo(parent, { onClose = null, showCloseButton = 
       }
     }
 
+    if (editorCtx?.seg && !q('anchorRow').hidden) {
+      for (const key of ['p1', 'p2']) {
+        const p = getPoint(current, editorCtx.seg[key]);
+        if (!p) continue;
+        const chosen = editorCtx.anchor === key;
+        svgEl('circle', { cx: p.x, cy: p.y, r: 12, fill: chosen ? '#0369a1' : '#fff',
+          stroke: '#0369a1', 'stroke-width': 2 }, gPreview);
+        const text = svgEl('text', { x: p.x, y: p.y + 4, 'text-anchor': 'middle',
+          'font-size': 12, 'font-weight': 700, fill: chosen ? '#fff' : '#0369a1' }, gPreview);
+        text.textContent = key === 'p1' ? 'A' : 'B';
+      }
+    }
+
     for (const p of current.points) {
       const isArcCenter = current.arcs.some(a => a.cx === p.id);
       const isFixed = current.constraints.some(c => c.type === 'fixed' && c.p === p.id);
@@ -1055,7 +1253,7 @@ export function mountParametricDemo(parent, { onClose = null, showCloseButton = 
         cancelGesture();
       } else if (tool === 'straighten') {
         setTool('ink');
-      } else if (editorCtx || firstSeg || lineStart) {
+      } else if (editorCtx || writing.active || firstSeg || lineStart) {
         hideConflict();
         closeEditor();
         firstSeg = null;
@@ -1070,6 +1268,7 @@ export function mountParametricDemo(parent, { onClose = null, showCloseButton = 
 
   function destroy() {
     cancelGesture();
+    writing.clear();
     window.removeEventListener('resize', handleResize);
     window.removeEventListener('keydown', handleKeydown, true);
     root.remove();
@@ -1093,10 +1292,10 @@ export function mountParametricDemo(parent, { onClose = null, showCloseButton = 
   return { destroy, loadPreset, setTool };
 }
 
-export function openParametricDemoOverlay(angleUnit = 'deg', onAngleUnit = null) {
+export function openParametricDemoOverlay(angleUnit = 'deg', onAngleUnit = null, options = {}) {
   if (activeOverlay) return activeOverlay;
   activeOverlay = mountParametricDemo(document.body, {
-    showCloseButton: true, angleUnit, onAngleUnit,
+    ...options, showCloseButton: true, angleUnit, onAngleUnit,
     onClose: () => {
       activeOverlay = null;
     }

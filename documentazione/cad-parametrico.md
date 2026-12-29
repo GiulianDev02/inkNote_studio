@@ -1,6 +1,6 @@
 # CAD parametrico 2D · demo separata
 
-La demo serve a verificare la geometria con la penna prima di collegarla al quaderno. Il disegno resta in memoria fino al cambio di esempio o alla chiusura della pagina. L’editor di InkNote, le quote lineari, il salvataggio e il riconoscimento numerico restano invariati.
+La demo serve a verificare la geometria con la penna prima di collegarla al quaderno. Il disegno resta in memoria fino al cambio di esempio o alla chiusura della pagina. La demo usa il riconoscitore numerico CAD per proporre lunghezze al solver, senza salvare il disegno tra gli appunti. Le unità lineari e angolari sono condivise con il quaderno quando si entra dal menu CAD.
 
 Per disegnare a mano libera, convertire un’area e provare le unità angolari, consulta [Rilievo architettonico rapido](rilievo-architettonico.md).
 

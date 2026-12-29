@@ -1008,6 +1008,7 @@ function _computeOutwardPreferredSide(idx, lineInfos, comps, find) {
  *   pageWidth?: number,
  *   pageHeight?: number,
  *   selectedSet?: Set<object> | null,
+ *   includeDimension?: (stroke: object) => boolean,
  *   labelHalfW?: number,
  *   labelHalfH?: number
  * }} [opts]
@@ -1068,6 +1069,9 @@ export function resolvePageDimensionLayouts(strokes, opts = {}) {
   const autoInfos = [];
   for (let i = 0; i < lineInfos.length; i++) {
     const info = lineInfos[i];
+    // Keep unmeasured walls as obstacles and in the connected outline, but
+    // don't reserve space for labels that won't be drawn.
+    if (opts.includeDimension && !opts.includeDimension(info.stroke)) continue;
     if (info.manualOffset !== null) {
       const slot = makeSlot(info, info.manualOffset, true);
       if (slot) placed.push(slot);

@@ -1,5 +1,11 @@
 # InkNote Studio — Changelog
 
+## v0.8.123 — 2026-12-29
+
+- Nella demo CAD puoi scrivere la misura al centro della parete, controllare la lettura e confermarla in mm, cm o m.
+- La prima misura può dare la scala allo schizzo. Per le successive puoi scegliere quale estremo tenere fermo. Se le misure sono incompatibili, il disegno resta invariato.
+- Le quote si dispongono automaticamente intorno alle pareti. Tocca una quota per correggerla o rimuoverla.
+
 ## v0.8.122 — 2026-12-29
 
 - Nella demo CAD puoi disegnare a mano libera e raddrizzare tutto lo schizzo o solo un’area. Controlla l’anteprima, regola le soglie ed escludi le linee che vuoi lasciare a mano libera.
