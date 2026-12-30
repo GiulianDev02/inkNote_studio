@@ -156,10 +156,10 @@ function appendConstraintRows(rows, c, idx, params) {
     return;
   }
 
-  if (c.type === 'length' || c.type === 'chord') {
-    const arc = idx.arcMap.get(c.arc);
-    const ep = c.type === 'chord'
-      ? { i1: idx.pointIdx.get(arc.p1), i2: idx.pointIdx.get(arc.p2) }
+  if (c.type === 'length' || c.type === 'chord' || c.type === 'diagonal') {
+    const pair = c.type === 'diagonal' ? c : idx.arcMap.get(c.arc);
+    const ep = pair
+      ? { i1: idx.pointIdx.get(pair.p1), i2: idx.pointIdx.get(pair.p2) }
       : segEndpoints(idx, c.seg);
     if (!ep) return;
     const dx = params[ep.i2] - params[ep.i1];
@@ -328,7 +328,9 @@ function buildSystem(sketch, idx, params, options) {
   }
   for (const c of sketch.constraints) {
     if (idx.pins.get(c.p) === c) continue;
+    const count = rows.length;
     appendConstraintRows(rows, c, idx, params);
+    if (c.type === 'diagonal' && count === rows.length) return null;
   }
   function spring(id, x, y, w) {
     const i = idx.pointIdx.get(id);
@@ -466,10 +468,18 @@ function minimize(group, idx, options, maxIter, tol) {
   return { system, iterations };
 }
 
+function projectFree(v, basis) {
+  for (const u of basis) {
+    let d = 0;
+    for (let i = 0; i < v.length; i++) d += v[i] * u[i];
+    for (let i = 0; i < v.length; i++) v[i] -= d * u[i];
+  }
+}
+
 // Incremental row rank in constraint order. Report a constraint only when
 // none of its equations adds information. Never count the drag springs.
-function diagnostics(idx, rows) {
-  const basis = [], ids = new Set(), independent = new Set();
+function diagnostics(idx, rows, basis = []) {
+  const ids = new Set(), independent = new Set();
   const fixed = 2 * idx.pins.size;
   let equations = fixed;
   for (const row of rows) {
@@ -482,11 +492,7 @@ function diagnostics(idx, rows) {
       if (col >= 0) v[col] += value;
     }
     const original = Math.hypot(...v);
-    for (const u of basis) {
-      let d = 0;
-      for (let i = 0; i < v.length; i++) d += v[i] * u[i];
-      for (let i = 0; i < v.length; i++) v[i] -= d * u[i];
-    }
+    projectFree(v, basis);
     const length = Math.hypot(...v);
     if (length <= 1e-9 * original) continue;
     for (let i = 0; i < v.length; i++) v[i] /= length;
@@ -624,7 +630,7 @@ export function updateConstraintValue(sketch, constraintId, nextValue, steps = 8
   if (!group) return { ...failure(), status: 'missing' };
   const draft = cloneSketch(group);
   const c = draft.constraints.find(item => item.id === constraintId);
-  if (!['angle', 'radius', 'length', 'chord', 'sagitta'].includes(c.type) || !Number.isFinite(nextValue) ||
+  if (!['angle', 'radius', 'length', 'chord', 'sagitta', 'diagonal'].includes(c.type) || !Number.isFinite(nextValue) ||
       (c.type === 'angle' ? nextValue < 0 || nextValue > Math.PI : nextValue <= 0)) return failure([constraintId]);
   const prev = c.value, idx = buildIndex(draft);
   const count = Number.isFinite(steps) ? Math.max(1, Math.min(20, Math.trunc(steps))) : 8;
@@ -650,4 +656,88 @@ export function trySketchEdit(sketch, edit) {
   const result = solveSketch(draft, { softAnchor: true });
   if (result.converged) Object.assign(sketch, draft);
   return result;
+}
+
+// Gradi di libertà interni, senza traslazioni e rotazione dell'intero gruppo.
+// H/V fissa la rotazione; un solo punto fisso lascia ruotare attorno a sé.
+function rigidFreedom(group, idx) {
+  const pins = [...idx.pins.values()];
+  const aligned = group.constraints.some(c => ['horizontal', 'vertical', 'chordH', 'chordV'].includes(c.type));
+  const distinct = pins.some(p => Math.hypot(p.x - pins[0].x, p.y - pins[0].y) > MIN_SPAN);
+  return (pins.length ? 0 : 2) + (aligned || distinct || group.points.length < 2 ? 0 : 1);
+}
+
+export function networkRank(group) {
+  const idx = buildIndex(group);
+  const system = buildSystem(group, idx, idx.params, {});
+  if (!system) return null;
+  const info = diagnostics(idx, system.rows);
+  return { missing: Math.max(0, info.dof - rigidFreedom(group, idx)), rank: info.rank };
+}
+
+// Minimi quadrati vincolati. Ad ogni iterazione proiettiamo i gradienti delle
+// osservazioni sullo spazio tangente ai vincoli esatti. Dopo il passo LM
+// risolviamo di nuovo i soli vincoli esatti PRIMA di confrontare i costi.
+// Lavora esclusivamente su un componente della copia di anteprima.
+export function fitSurveyGroup(group, weighted) {
+  const fixed = { ...group, constraints: group.constraints.filter(c => !weighted.has(c.id)) };
+  const observations = group.constraints.filter(c => weighted.has(c.id));
+  const idx = buildIndex(fixed);
+  const { system: initial } = minimize(fixed, idx, {}, 80, TOLERANCE);
+  if (!initial || initial.error > TOLERANCE) return false;
+  if (!observations.length) {
+    writeBack(group, idx, idx.params);
+    return true;
+  }
+  const stepIndex = buildIndex(fixed);
+  const read = () => {
+    const rows = [];
+    for (const c of observations) appendConstraintRows(rows, c, idx, idx.params);
+    if (rows.length !== observations.length) return null;
+    const cost = rows.reduce((sum, row) => sum + weighted.get(row.constraintId) * row.r ** 2, 0);
+    return Number.isFinite(cost) ? { rows, cost } : null;
+  };
+  let current = read(), hard = initial, damping = 0.001;
+  if (!current) return false;
+  for (let iteration = 0; iteration < 80; iteration++) {
+    const basis = [];
+    diagnostics(idx, hard.rows, basis);
+    const rows = current.rows.map(row => {
+      const w = Math.sqrt(weighted.get(row.constraintId));
+      const v = new Float64Array(idx.free.length);
+      for (const [k, g] of row.grads) {
+        const col = idx.column[k];
+        if (col >= 0) v[col] += w * g;
+      }
+      projectFree(v, basis);
+      return { r: row.r * w, grads: idx.free.map((k, i) => [k, v[i]]) };
+    });
+    assemble(stepIndex, rows);
+    const gradient = Math.hypot(...stepIndex.rhs);
+    if (gradient < 1e-7 * Math.max(1, Math.sqrt(current.cost))) {
+      writeBack(group, idx, idx.params);
+      return true;
+    }
+    const before = idx.params.slice();
+    let accepted = false;
+    for (let trial = 0; trial < 14; trial++) {
+      if (dampedStep(stepIndex, damping)) {
+        projectFree(stepIndex.step, basis);
+        idx.params.set(before);
+        idx.free.forEach((k, i) => { idx.params[k] += stepIndex.step[i]; });
+        const projected = minimize(fixed, idx, {}, 32, TOLERANCE * 0.01).system;
+        const candidate = projected && projected.error <= TOLERANCE && read();
+        if (candidate && candidate.cost < current.cost) {
+          current = candidate;
+          hard = projected;
+          damping = Math.max(1e-10, damping / 3);
+          accepted = true;
+          break;
+        }
+      }
+      damping *= 5;
+    }
+    if (!accepted) return false;
+  }
+  return false;
 }

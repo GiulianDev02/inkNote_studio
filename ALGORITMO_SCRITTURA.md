@@ -1,4 +1,4 @@
-# Algoritmo e Pipeline di Scrittura — InkNote Studio (`v0.8.124`)
+# Algoritmo e Pipeline di Scrittura — InkNote Studio (`v0.8.125`)
 
 > **Guida tecnica leggibile** alla pipeline di scrittura, cancellazione, rendering e memoria di InkNote Studio.
 > La panoramica in alto usa schemi **Mermaid**; clicca sulle sezioni richiudibili per approfondire file, parametri e dettagli interni.
@@ -8,6 +8,8 @@
 ---
 
 La [demo CAD parametrica](documentazione/cad-parametrico.md) funziona separatamente. Dalla v0.8.122, **Schizzo** acquisisce coordinate XY locali (anche eventi coalescenti) e disegna polilinee SVG temporanee. **Ricostruisci** (prima **Raddrizza**) interpreta i tratti solo su richiesta, senza invocare il riconoscimento numerico né modificare i campioni originali durante l’anteprima. Vedi [motore di rilievo, soglie e prove](documentazione/rilievo-architettonico.md).
+
+Dalla v0.8.125, nella demo, **Diagonale** raccoglie prima i due vertici. La [riga di scrittura temporanea](src/notebook/tools/cad/parametric/network.js) comprende solo la coppia selezionata: l’incrocio con altre diagonali non cambia la destinazione delle cifre. Il [gestore della misura](src/notebook/tools/cad/parametric/measurement-ink.js) riusa i campioni locali e il riconoscimento numerico di **Quota**. La lettura va confermata; la linea tratteggiata non diventa né inchiostro né muro. L’anteprima di [verifica e compensazione](documentazione/rilievo-architettonico.md#triangolazioni-e-compensazione) ridisegna la copia del modello, non altera i tratti del quaderno.
 
 Dalla v0.8.124 la [ricostruzione](src/notebook/tools/cad/parametric/straighten.js) confronta anche archi circolari e rette. In anteprima e nel modello la parete curva è un singolo arco SVG, non una serie di segmenti. Il trascinamento di C usa la proiezione sulla normale alla corda; fino al rilascio cambia soltanto l’anteprima. In **Quota**, dopo aver scelto corda, freccia o raggio, la tangente in C serve da riga temporanea per l’associazione delle cifre. Non entra nel modello: la lettura usa il riconoscitore numerico esistente e deve essere confermata. Nessuna modifica ai campioni del quaderno.
 

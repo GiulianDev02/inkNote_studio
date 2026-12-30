@@ -107,7 +107,7 @@ export function applyCornerFillet(sketch, segAId, segBId, radius) {
   )) return null;
   const keepCornerConstraint = sketch.constraints.some(c =>
     (c.type === 'fixed' && c.p === f.cornerId) ||
-    (c.type === 'coincident' && (c.p1 === f.cornerId || c.p2 === f.cornerId)) ||
+    (['coincident', 'diagonal'].includes(c.type) && (c.p1 === f.cornerId || c.p2 === f.cornerId)) ||
     (c.type === 'pointOnLine' && c.p === f.cornerId)
   );
   const segA = getSegment(sketch, segAId);

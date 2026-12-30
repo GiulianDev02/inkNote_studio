@@ -2,17 +2,26 @@
 // NON modificare manualmente: viene rigenerato ad ogni `npm run build`.
 
 export const RELEASE_INFO = Object.freeze({
-  "version": "0.8.124",
-  "builtAt": "2026-12-30T09:00:57.813Z",
+  "version": "0.8.125",
+  "builtAt": "2026-12-30T09:29:15.207Z",
   "date": "2026-12-30",
   "currentNotes": [
-    "Nella demo CAD, **Ricostruisci** riconosce anche le pareti ad arco. Puoi correggere la curvatura trascinando il punto C o trasformare una retta in arco e viceversa.",
-    "Puoi quotare corda, freccia e raggio con la penna o il tastierino. Con due misure la terza viene calcolata. Sono visibili anche lo sviluppo e l’angolo dell’arco.",
-    "Con **Tangente** puoi raccordare la direzione di una parete dritta a quella di un arco adiacente."
+    "Nella demo CAD puoi misurare le diagonali tra due vertici, anche più volte, scrivendo con la penna o usando il tastierino.",
+    "Con **Verifica** confronti misure rilevate e calcolate. Puoi scegliere quali tenere fisse, quali usare solo per controllo e a quali dare più peso nella compensazione. L’anteprima mostra gli scarti prima di applicare le correzioni.",
+    "Vedi superficie e perimetro dei vani chiusi, anche con pareti curve. Prova l’esempio **Rilievo** per confrontare due diagonali discordanti."
   ],
-  "notesSourceVersion": "0.8.124",
+  "notesSourceVersion": "0.8.125",
   "hasExactChangelog": true,
   "releases": [
+    {
+      "version": "0.8.125",
+      "date": "2026-12-30",
+      "items": [
+        "Nella demo CAD puoi misurare le diagonali tra due vertici, anche più volte, scrivendo con la penna o usando il tastierino.",
+        "Con **Verifica** confronti misure rilevate e calcolate. Puoi scegliere quali tenere fisse, quali usare solo per controllo e a quali dare più peso nella compensazione. L’anteprima mostra gli scarti prima di applicare le correzioni.",
+        "Vedi superficie e perimetro dei vani chiusi, anche con pareti curve. Prova l’esempio **Rilievo** per confrontare due diagonali discordanti."
+      ]
+    },
     {
       "version": "0.8.124",
       "date": "2026-12-30",

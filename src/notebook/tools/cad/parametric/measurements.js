@@ -15,7 +15,8 @@ export function modelLength(value, unit, mmPerUnit) {
 }
 
 export function canCalibrate(sketch) {
-  return !sketch.constraints.some(c => ['length', 'radius', 'chord', 'sagitta', 'fixed'].includes(c.type));
+  return !sketch.constraints.some(c => ['length', 'radius', 'chord', 'sagitta', 'fixed'].includes(c.type) ||
+    (c.type === 'diagonal' && c.weight !== -1));
 }
 
 // The pin belongs only to the transaction. No failed trial touches the original
@@ -36,6 +37,8 @@ export function setMeasuredLength(sketch, segId, length, anchor = null) {
   }
   const result = updateConstraintValue(draft, constraint.id, length, 10, { preserveShape: true });
   if (result.converged) {
+    delete constraint.observed;
+    delete constraint.weight;
     if (pin) removeConstraint(draft, pin.id);
     Object.assign(sketch, draft);
   }

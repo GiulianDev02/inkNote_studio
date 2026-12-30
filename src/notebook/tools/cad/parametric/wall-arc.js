@@ -142,7 +142,11 @@ export function measureWall(draft, id, type, value) {
     b.y = a.y + (b.y - a.y) * chord / g.chord;
   }
   if (!reshape(draft, arc, Math.sign(g.height) * f)) return false;
-  if (old) old.value = value;
+  if (old) {
+    old.value = value;
+    delete old.observed;
+    delete old.weight;
+  }
   else addConstraint(draft, { type, arc: id, value });
   return true;
 }

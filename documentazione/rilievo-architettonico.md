@@ -1,4 +1,4 @@
-# Rilievo architettonico rapido · v0.8.124
+# Rilievo architettonico rapido · v0.8.125
 
 La [demo parametrica](cad-parametrico.md) permette di provare il passaggio da schizzo a pianta quotabile. Si apre da **CAD e Scala → Demo parametrica**. In sviluppo, con il server Vite attivo, è disponibile anche la [pagina autonoma](../src/notebook/tools/cad/parametric/demo.html).
 
@@ -23,6 +23,35 @@ La [demo parametrica](cad-parametrico.md) permette di provare il passaggio da sc
 6. Se una misura è incompatibile, la geometria rimane ferma. Correggi il valore, prova **Auto** oppure verifica i vincoli già applicati. **×** chiude senza applicare. **Annulla** dopo una modifica ripristina anche la scala precedente.
 
 Il [motore di quotatura](../src/notebook/tools/cad/parametric/measurements.js) modifica una copia del disegno. Il [solver](../src/notebook/tools/cad/parametric/solver.js) limita gli spostamenti dei punti e le variazioni di direzione rispetto alla geometria prima della modifica. Queste preferenze sono morbide: le quote confermate e i fissaggi hanno priorità. Non si aggiungono automaticamente angoli retti. Il posizionamento è indicativo e può ancora produrre sovrapposizioni in disegni molto fitti.
+
+## Triangolazioni e compensazione
+
+**Prova guidata:** scegli l’esempio **Rilievo** su una demo vuota: come gli altri esempi, sostituisce il disegno temporaneo. Il vano ha lati di 4 e 3 m, senza vincoli di ortogonalità, e due diagonali rilevate di 5,00 e 5,03 m. I quattro lati fissano le lunghezze ma consentono ancora al quadrilatero di deformarsi.
+
+| Prova in Verifica | Risultato atteso con Anteprima |
+| --- | --- |
+| Lascia i lati fissi e le due diagonali a peso 1. | Una misura sovrabbondante. D1 ≈ 4,98502 m, D2 ≈ 5,01493 m. Scarti −14,98 e −15,07 mm. |
+| Imposta D2 come **Controllo**. | Solo D1 determina la forma. D2 mostra −30 mm ma non influenza il calcolo. Non ci sono più misure sovrabbondanti nella compensazione. |
+| Imposta D1 e D2 entrambe **Fisse** con tutti i lati fissi. | Le distanze non sono compatibili. Il disegno rimane invariato. |
+| Riparti dall’esempio e scegli **Compensa anche i lati**. | Le sei distanze concorrono a peso uguale; lo scarto massimo scende a circa 7,53 mm. Non è una prova che le letture siano più accurate. |
+
+### Sul posto
+
+1. Ricostruisci lo schizzo, verifica gli estremi condivisi e imposta la scala con una misura nota. Le pareti rettificate non ricevono automaticamente vincoli di ortogonalità permanenti. **Linea**, invece, può aver aggiunto H/V: controlla questi vincoli se il locale è fuori squadra.
+2. Con **Diagonale** tocca due vertici, anche non adiacenti. Scrivi la distanza verso il centro della linea tratteggiata oppure digitala. Una nuova selezione della stessa coppia registra un’altra lettura; tocca invece l’etichetta D esistente per correggerla o rimuoverla. **Nascondi D / Mostra D** cambia solo la visibilità fuori dagli strumenti di verifica e inserimento.
+3. **Da compensare** registra la lettura senza spostare i vertici (… = in attesa). **Solo controllo** misura lo scarto senza vincolare il disegno, nemmeno dopo la compensazione. **Fissa** impone subito la distanza, se compatibile. Le prime diagonali non di controllo possono anche impostare la scala.
+4. In **Verifica**, L indica un lato, C la corda di una parete curva e D una diagonale. Tocca una sigla per localizzarla sul disegno. Le colonne delle lunghezze seguono mm/cm/m; **Δ è sempre in mm** e vale calcolata meno rilevata. Un segno negativo significa che il disegno è più corto della lettura.
+5. Le quote dei lati e delle corde sono inizialmente fisse. Puoi includerle tutte oppure scegliere riga per riga. I pesi relativi disponibili sono 0,25, 1 e 4. A parità di condizioni, una lettura con deviazione standard dimezzata merita peso quadruplo. Non aumentare un peso soltanto perché lo scarto è grande. Fissaggi, angoli, allineamenti, tangenze, raggi e frecce rimangono vincoli esatti.
+6. **Anteprima** calcola su una copia. **Torna all’originale** permette di confrontare le forme; cambiare un peso invalida l’anteprima. **×**, Esc o il cambio di strumento scartano la proposta. Solo **Applica compensazione** aggiorna il disegno. **Annulla** ripristina lo stato precedente in un passo. La demo conserva in memoria sia le letture originali sia le distanze compensate: riaprendo Verifica il calcolo riparte dalle letture, non dai valori già corretti. Dopo l’applicazione le distanze risultanti sono vincolate fino a una nuova compensazione, modifica o rimozione.
+
+### Come leggere il risultato
+
+Il [modulo di rilievo](../src/notebook/tools/cad/parametric/network.js) e il [solver](../src/notebook/tools/cad/parametric/solver.js) minimizzano localmente la somma dei quadrati degli scarti moltiplicati per i rispettivi pesi. A ogni passo proiettano le variazioni sulle direzioni consentite dai vincoli fissi e verificano di nuovo tali vincoli prima di accettare il passo. Le letture di solo controllo non entrano nel sistema, nelle statistiche o nel conteggio delle misure sovrabbondanti.
+
+- **RMS pesato** = radice di Σ(peso × scarto²) / Σ(peso). **Max assoluto** è il maggiore scarto in valore assoluto tra le misure compensate. Sono indicatori di coerenza interna, non una certificazione dell’accuratezza né una stima dell’errore dello strumento.
+- **Sovrabbondanza** = numero delle osservazioni pesate meno l’aumento di rango locale dovuto a queste osservazioni rispetto ai soli vincoli esatti. Può esserci ridondanza in una parte della pianta e mancare misure in un’altra. Scarti nulli senza sovrabbondanza non dimostrano che le letture siano corrette. Una lettura anomala va ricontrollata sul posto, non scartata automaticamente.
+- **Forma indeterminata** evidenzia in arancio i gruppi che conservano libertà interne, escluse le traslazioni e rotazioni rigide ancora ammesse. Il calcolo è locale: non esclude configurazioni speculari o altre soluzioni distanti. Il contatore generale del solver in alto include anche i movimenti rigidi.
+- **Superficie e perimetro** sono calcolati sui [contorni chiusi](../src/notebook/tools/cad/parametric/rooms.js) in m² e m. Le giunzioni a T suddividono le pareti solo per la ricerca dei vani. Si usano lunghezze d’arco e aree dei segmenti circolari, non le corde. Le diagonali non suddividono i vani. Verifica scala e chiusure: i valori descrivono la geometria corrente, anche quando mancano misure. Non si detraggono automaticamente fori o vani annidati; incroci privi di vertice condiviso non creano stanze.
 
 ## Unità angolari
 
@@ -75,7 +104,7 @@ Per confrontare le impostazioni prova anche una stanza ruotata, una parete a 85�
 
 Il riconoscimento automatico riguarda archi circolari fino a 270°, non spline, ellissi o cerchi completi. Una curva irregolare può restare inchiostro o produrre più proposte: controlla l’anteprima prima di applicare. Il motore non interpreta testi, porte o simboli: un numero rettilineo può sembrare un muro e una piccola apertura può chiudersi. Una selezione non taglia a metà una polilinea. I collegamenti automatici riguardano solo i lati della stessa conversione, non la geometria già quotata. Per rilievi fuori squadra non affidarti alla sola rettifica: verifica gli angoli con misure indipendenti.
 
-I tre livelli architettonici (in sezione, sotto, sopra), l'importazione dal quaderno, le diagonali di controllo e i comandi manoscritti R e Ø non fanno parte di questa prova.
+I tre livelli architettonici (in sezione, sotto, sopra), l'importazione dal quaderno e i comandi manoscritti R e Ø non fanno parte di questa prova.
 
 ### Test riproducibili
 

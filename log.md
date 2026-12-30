@@ -1,5 +1,11 @@
 # InkNote Studio — Changelog
 
+## v0.8.125 — 2026-12-30
+
+- Nella demo CAD puoi misurare le diagonali tra due vertici, anche più volte, scrivendo con la penna o usando il tastierino.
+- Con **Verifica** confronti misure rilevate e calcolate. Puoi scegliere quali tenere fisse, quali usare solo per controllo e a quali dare più peso nella compensazione. L’anteprima mostra gli scarti prima di applicare le correzioni.
+- Vedi superficie e perimetro dei vani chiusi, anche con pareti curve. Prova l’esempio **Rilievo** per confrontare due diagonali discordanti.
+
 ## v0.8.124 — 2026-12-30
 
 - Nella demo CAD, **Ricostruisci** riconosce anche le pareti ad arco. Puoi correggere la curvatura trascinando il punto C o trasformare una retta in arco e viceversa.

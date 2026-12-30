@@ -38,6 +38,16 @@ export function partitionSketch(sketch) {
         if (!Number.isFinite(c.x) || !Number.isFinite(c.y)) return invalid(c.id);
         point = c.p;
         break;
+      case 'diagonal':
+        if (c.p1 === c.p2 || !parent.has(c.p1) || !parent.has(c.p2) ||
+            !(Number.isFinite(c.value) && c.value > 0)) return invalid(c.id);
+        // Le letture in attesa e di solo controllo non collegano i componenti.
+        if (c.pending || c.weight === -1) {
+          constraints.set(c.id, null);
+          continue;
+        }
+        point = c.p1; other = c.p2;
+        break;
       case 'coincident':
         point = c.p1; other = c.p2;
         break;
@@ -68,7 +78,7 @@ export function partitionSketch(sketch) {
       default: return invalid(c.id);
     }
     if (!parent.has(point)) return invalid(c.id);
-    if (['coincident', 'angle', 'parallel', 'perpendicular', 'tangent', 'pointOnLine'].includes(c.type)) {
+    if (['diagonal', 'coincident', 'angle', 'parallel', 'perpendicular', 'tangent', 'pointOnLine'].includes(c.type)) {
       if (!parent.has(other)) return invalid(c.id);
       join(point, other);
     }
@@ -86,6 +96,9 @@ export function partitionSketch(sketch) {
   }
   for (const s of sketch.segments) group(s.p1).segments.push(s);
   for (const a of sketch.arcs) group(a.cx).arcs.push(a);
-  for (const c of sketch.constraints) group(constraints.get(c.id)).constraints.push(c);
+  for (const c of sketch.constraints) {
+    const point = constraints.get(c.id);
+    if (point != null) group(point).constraints.push(c);
+  }
   return { groups: [...groups.values()] };
 }

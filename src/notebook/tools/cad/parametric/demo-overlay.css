@@ -663,3 +663,53 @@
   overflow-wrap: anywhere;
 }
 .cad-param-overlay .cp-wall-tabs [aria-pressed="true"] { border-color: var(--cad-accent); color: var(--cad-accent); }
+
+.cad-param-overlay .cp-network:not([hidden]) {
+  position: absolute;
+  top: max(72px, calc(env(safe-area-inset-top) + 60px));
+  right: 12px;
+  z-index: 36;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px;
+  width: min(480px, calc(100vw - 24px));
+  max-height: calc(100% - 174px);
+  overflow: auto;
+  touch-action: pan-x pan-y;
+  color: #e2edf7;
+  background: linear-gradient(155deg, var(--cad-navy-1), var(--cad-navy-2));
+  border: 1px solid var(--cad-border);
+  border-radius: 18px;
+  box-shadow: 0 12px 32px #06142644;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.cad-param-overlay .cp-network.cp-left { left: 12px; right: auto; }
+.cad-param-overlay .cp-network .cp-ed-head strong { font-size: 15px; }
+.cad-param-overlay .cp-network-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+.cad-param-overlay .cp-network button { min-height: 34px; }
+.cad-param-overlay .cp-network button:disabled { opacity: .48; cursor: default; }
+.cad-param-overlay .cp-network-grid { overflow: auto; min-height: 74px; }
+.cad-param-overlay .cp-network table { width: 100%; border-collapse: collapse; text-align: right; }
+.cad-param-overlay .cp-network th { position: sticky; top: 0; background: #192b40; color: #bccee1; }
+.cad-param-overlay .cp-network :is(th,td) { padding: 4px; border-bottom: 1px solid #ffffff20; }
+.cad-param-overlay .cp-network td button { padding: 4px 8px; }
+.cad-param-overlay .cp-network [aria-pressed="true"] { border-color: var(--cad-accent); color: var(--cad-accent); }
+.cad-param-overlay .cp-network select, .cad-param-overlay .cp-diag-select {
+  background: #112238; color: white; font: inherit; border-radius: 7px; padding: 7px 4px; border: 1px solid #53677d;
+}
+.cad-param-overlay .cp-diag-select { font-size: 13px; width: 100%; }
+.cad-param-overlay .cp-network-key { color: #bfd1e5; }
+.cad-param-overlay .cp-network-summary, .cad-param-overlay .cp-network-result,
+.cad-param-overlay .cp-network .control { color: var(--cad-accent); }
+.cad-param-overlay .cp-network .warn { color: #ffca80; }
+.cad-param-overlay.cp-checking .cp-stage *,
+.cad-param-overlay.cp-diagonal .cp-stage :not([data-diag-label]) { pointer-events: none; }
+.cad-param-overlay.cp-diagonal .cp-stage [data-diag-label] { pointer-events: all; }
+.cad-param-overlay.cp-checking .cp-hint-chip { display: none; }
+@media (max-width: 700px) {
+  .cad-param-overlay .cp-network:not([hidden]) { top: auto; bottom: 94px; max-height: 55%; }
+  .cad-param-overlay .cp-network.cp-left:not([hidden]) { top: 110px; bottom: auto; }
+}
+.cad-param-overlay .cp-tool-btn[hidden] { display: none; }

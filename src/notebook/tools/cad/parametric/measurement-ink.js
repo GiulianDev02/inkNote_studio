@@ -83,6 +83,7 @@ export function createMeasurementInk({ stage, svgEl, getScene, tap, suggest, hin
       } else {
         clear();
         if (!moved) tap(points[0], label);
+        else if (scene?.lines[0]?.seg.diagonal) hint('Scrivi vicino al centro della diagonale o usa il tastierino');
         else if (scene) hint('Scrivi vicino a C oppure tocca di nuovo l’arco');
         else hint('Segmento non individuato · Scrivi vicino al centro o tocca il lato');
       }
