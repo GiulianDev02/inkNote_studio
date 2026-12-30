@@ -636,3 +636,30 @@
   .cad-param-overlay .cp-editor-card { left: auto; width: 322px; }
   .cad-param-overlay .cp-editor-card.cp-left { left: 12px; right: auto; }
 }
+
+.cad-param-overlay .cp-ed-keypad[hidden] { display: none; }
+.cad-param-overlay .cp-ed-apply:disabled { opacity: .48; cursor: default; }
+.cad-param-overlay .cp-wall-options { color: #cbd5e1; font-size: 12px; }
+.cad-param-overlay .cp-wall-tabs {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 5px;
+  margin-bottom: 8px;
+}
+.cad-param-overlay .cp-wall-tabs button {
+  font: inherit;
+  border-radius: 9px;
+  background: #ffffff0d;
+  border: 1px solid #ffffff30;
+  color: inherit;
+  padding: 6px 2px;
+  cursor: pointer;
+}
+.cad-param-overlay .cp-wall-tabs button::after {
+  content: attr(data-value);
+  display: block;
+  font-weight: 650;
+  margin-top: 3px;
+  overflow-wrap: anywhere;
+}
+.cad-param-overlay .cp-wall-tabs [aria-pressed="true"] { border-color: var(--cad-accent); color: var(--cad-accent); }

@@ -113,7 +113,7 @@ export function findNearestPoint(sketch, x, y, radius = 16, excludeId = null) {
   let best = null;
   let bestD = radius;
   for (const p of sketch.points) {
-    if (p.id === excludeId) continue;
+    if (p.id === excludeId || sketch.arcs.some(a => !a.isFillet && a.cx === p.id)) continue;
     const d = Math.hypot(p.x - x, p.y - y);
     if (d <= bestD) {
       best = p;

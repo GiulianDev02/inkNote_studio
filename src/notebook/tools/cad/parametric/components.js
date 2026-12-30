@@ -51,7 +51,10 @@ export function partitionSketch(sketch) {
              (c.sign != null && Math.abs(c.sign) !== 1)))) return invalid(c.id);
         point = segments.get(c.segA); other = segments.get(c.segB);
         break;
-      case 'radius':
+      case 'chordH': case 'chordV':
+        point = arcs.get(c.arc);
+        break;
+      case 'chord': case 'sagitta': case 'radius':
         if (!Number.isFinite(c.value) || c.value <= 0) return invalid(c.id);
         point = arcs.get(c.arc);
         break;

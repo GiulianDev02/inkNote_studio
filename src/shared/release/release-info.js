@@ -2,17 +2,26 @@
 // NON modificare manualmente: viene rigenerato ad ogni `npm run build`.
 
 export const RELEASE_INFO = Object.freeze({
-  "version": "0.8.123",
-  "builtAt": "2026-12-29T22:30:18.137Z",
-  "date": "2026-12-29",
+  "version": "0.8.124",
+  "builtAt": "2026-12-30T09:00:57.813Z",
+  "date": "2026-12-30",
   "currentNotes": [
-    "Nella demo CAD puoi scrivere la misura al centro della parete, controllare la lettura e confermarla in mm, cm o m.",
-    "La prima misura può dare la scala allo schizzo. Per le successive puoi scegliere quale estremo tenere fermo. Se le misure sono incompatibili, il disegno resta invariato.",
-    "Le quote si dispongono automaticamente intorno alle pareti. Tocca una quota per correggerla o rimuoverla."
+    "Nella demo CAD, **Ricostruisci** riconosce anche le pareti ad arco. Puoi correggere la curvatura trascinando il punto C o trasformare una retta in arco e viceversa.",
+    "Puoi quotare corda, freccia e raggio con la penna o il tastierino. Con due misure la terza viene calcolata. Sono visibili anche lo sviluppo e l’angolo dell’arco.",
+    "Con **Tangente** puoi raccordare la direzione di una parete dritta a quella di un arco adiacente."
   ],
-  "notesSourceVersion": "0.8.123",
+  "notesSourceVersion": "0.8.124",
   "hasExactChangelog": true,
   "releases": [
+    {
+      "version": "0.8.124",
+      "date": "2026-12-30",
+      "items": [
+        "Nella demo CAD, **Ricostruisci** riconosce anche le pareti ad arco. Puoi correggere la curvatura trascinando il punto C o trasformare una retta in arco e viceversa.",
+        "Puoi quotare corda, freccia e raggio con la penna o il tastierino. Con due misure la terza viene calcolata. Sono visibili anche lo sviluppo e l’angolo dell’arco.",
+        "Con **Tangente** puoi raccordare la direzione di una parete dritta a quella di un arco adiacente."
+      ]
+    },
     {
       "version": "0.8.123",
       "date": "2026-12-29",

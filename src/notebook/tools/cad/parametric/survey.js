@@ -1,4 +1,5 @@
 import { distancePointToSegment, addPoint, addSegment, addConstraint } from './model.js';
+import { addWall, wallDistance, wallPath } from './wall-arc.js';
 import { straighten, DEFAULT_STRAIGHTEN } from './straighten.js';
 import { angleSuffix, fromRadians, toRadians } from '../cad-angle.js';
 
@@ -7,6 +8,9 @@ export function appendProposal(draft, proposal) {
   const segments = new Map();
   for (const line of proposal.lines) {
     segments.set(line, addSegment(draft, ids.get(line.a), ids.get(line.b)).id);
+  }
+  for (const arc of proposal.arcs) {
+    addWall(draft, ids.get(arc.a), ids.get(arc.b), arc.height);
   }
   for (const { p, host } of proposal.links) {
     addConstraint(draft, { type: 'pointOnLine', p: ids.get(p), seg: segments.get(host) });
@@ -28,11 +32,14 @@ const controls = [
   ['join', 'Distanza di unione', 0, 24, 1],
   ['corner', 'Soglia spigoli', 2, 14, 1],
   ['error', 'Errore ammesso', 1, 8, 0.5],
+  ['minSagitta', 'Freccia minima / corda', 1, 25, 1],
+  ['minSweep', 'Angolo minimo arco', 5, 90, 1],
+  ['radialError', 'Errore radiale', 0.5, 8, 0.5],
   ['degrees', 'Tolleranza angolare', 0, 5, 0.25]
 ];
 
 export const surveyMarkup = `
-  <section class="cp-survey" data-role="survey" aria-label="Raddrizza schizzo" hidden>
+  <section class="cp-survey" data-role="survey" aria-label="Ricostruisci schizzo" hidden>
     <div role="status" data-role="summary"></div>
     <div class="cp-actions">
       <button type="button" data-role="all">Tutto</button>
@@ -46,6 +53,7 @@ export const surveyMarkup = `
         <label>${label}<output data-value="${key}"></output>
           <input type="range" min="${min}" max="${max}" step="${step}" data-setting="${key}">
         </label>`).join('')}
+      <label><input type="checkbox" data-setting="arcs"> Riconosci archi</label>
       <label><input type="checkbox" data-setting="square"> Correggi angoli retti</label>
       <label><input type="checkbox" data-setting="merge"> Unisci allineati</label>
       <button type="button" data-role="defaults">Ripristina valori</button>
@@ -70,9 +78,10 @@ export function createSurvey({ q, svgEl, stage, getAngleUnit, render, apply, exi
       input.value = value;
       const unit = getAngleUnit();
       const out = panel.querySelector('[data-value="' + key + '"]');
-      out.value = key === 'degrees'
+      out.value = key === 'degrees' || key === 'minSweep'
         ? Number(fromRadians(toRadians(value, 'deg'), unit).toFixed(2)).toLocaleString('it-IT') + angleSuffix(unit)
-        : String(value).replace('.', ',') + ' px';
+        : String(value).replace('.', ',') + (key === 'minSagitta' ? ' %' : ' px');
+      if (['minSagitta', 'minSweep', 'radialError'].includes(key)) input.disabled = !settings.arcs;
       input.setAttribute('aria-valuetext', out.value);
       if (key === 'degrees') input.disabled = !settings.square;
     });
@@ -80,13 +89,15 @@ export function createSurvey({ q, svgEl, stage, getAngleUnit, render, apply, exi
 
   function refresh() {
     proposal = selected ? straighten(selected, settings, excluded) : null;
-    const uncertain = proposal?.lines.filter(l => l.sources.some(s => s.uncertain)).length;
+    const uncertain = proposal?.candidates.filter(c => !excluded.has(c.key) && c.uncertain).length;
     q('summary').textContent = !ink.length ? 'Usa Schizzo per disegnare a mano libera'
       : !selected ? 'Circonda i tratti interi oppure scegli Tutto'
       : !selected.length ? 'Nessun tratto intero. Ripeti la selezione.'
-      : !proposal.candidates.length ? 'Nessun segmento. Regola le soglie o cambia area.'
-      : `${proposal.lines.length} segmenti · ${proposal.points.length} vertici · ${uncertain} incerti`;
-    q('applySurvey').disabled = !proposal?.lines.length;
+      : !proposal.candidates.length ? 'Nessuna parete. Regola le soglie o cambia area.'
+      : `${proposal.lines.length} ${proposal.lines.length === 1 ? 'segmento' : 'segmenti'} · ` +
+        `${proposal.arcs.length} ${proposal.arcs.length === 1 ? 'arco' : 'archi'} · ${proposal.points.length} vertici · ` +
+        `${uncertain} ${uncertain === 1 ? 'incerto' : 'incerti'}`;
+    q('applySurvey').disabled = !proposal?.points.length;
     q('all').disabled = !ink.length;
     q('area').disabled = !ink.length;
     q('tune').disabled = !ink.length;
@@ -103,7 +114,7 @@ export function createSurvey({ q, svgEl, stage, getAngleUnit, render, apply, exi
   function toggleAt(pt) {
     let best = 15, key;
     for (const c of proposal.candidates) {
-      const { dist } = distancePointToSegment(pt.x, pt.y, c.a, c.b);
+      const dist = c.height ? wallDistance(c, pt) : distancePointToSegment(pt.x, pt.y, c.a, c.b).dist;
       if (dist < best) { best = dist; key = c.key; }
     }
     if (key === undefined) return;
@@ -132,7 +143,7 @@ export function createSurvey({ q, svgEl, stage, getAngleUnit, render, apply, exi
   q('area').onclick = () => select(null);
   q('cancelSurvey').onclick = exit;
   q('applySurvey').onclick = () => {
-    if (!proposal?.lines.length || live) return;
+    if (!proposal?.points.length || live) return;
     const chosen = new Set(selected);
     const remainder = ink.filter(stroke => !chosen.has(stroke)).concat(proposal.rest);
     apply(proposal, remainder);
@@ -211,6 +222,10 @@ export function createSurvey({ q, svgEl, stage, getAngleUnit, render, apply, exi
       if (!proposal) return;
       for (const line of proposal.lines) {
         path([line.a, line.b], line.sources.some(c => c.uncertain) ? '#d97706' : '#0284c7');
+      }
+      for (const arc of proposal.arcs) {
+        svgEl('path', { d: wallPath(arc), fill: 'none', 'stroke-width': 2.5,
+          stroke: arc.sources[0].uncertain ? '#d97706' : '#0284c7' }, stage);
       }
       for (const p of proposal.points) {
         svgEl('circle', { cx: p.x, cy: p.y, r: 4, fill: '#fff', stroke: '#0284c7', 'stroke-width': 2 }, stage);

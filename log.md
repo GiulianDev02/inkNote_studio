@@ -1,5 +1,11 @@
 # InkNote Studio — Changelog
 
+## v0.8.124 — 2026-12-30
+
+- Nella demo CAD, **Ricostruisci** riconosce anche le pareti ad arco. Puoi correggere la curvatura trascinando il punto C o trasformare una retta in arco e viceversa.
+- Puoi quotare corda, freccia e raggio con la penna o il tastierino. Con due misure la terza viene calcolata. Sono visibili anche lo sviluppo e l’angolo dell’arco.
+- Con **Tangente** puoi raccordare la direzione di una parete dritta a quella di un arco adiacente.
+
 ## v0.8.123 — 2026-12-29
 
 - Nella demo CAD puoi scrivere la misura al centro della parete, controllare la lettura e confermarla in mm, cm o m.

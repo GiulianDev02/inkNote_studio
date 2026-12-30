@@ -1,4 +1,4 @@
-# Algoritmo e Pipeline di Scrittura — InkNote Studio (`v0.8.123`)
+# Algoritmo e Pipeline di Scrittura — InkNote Studio (`v0.8.124`)
 
 > **Guida tecnica leggibile** alla pipeline di scrittura, cancellazione, rendering e memoria di InkNote Studio.
 > La panoramica in alto usa schemi **Mermaid**; clicca sulle sezioni richiudibili per approfondire file, parametri e dettagli interni.
@@ -7,11 +7,13 @@
 
 ---
 
-La [demo CAD parametrica](documentazione/cad-parametrico.md) funziona separatamente. Dalla v0.8.122, **Schizzo** acquisisce coordinate XY locali (anche eventi coalescenti) e disegna polilinee SVG temporanee. **Raddrizza** interpreta i tratti solo su richiesta, senza invocare il riconoscimento numerico né modificare i campioni originali durante l’anteprima. Vedi [motore di rilievo, soglie e prove](documentazione/rilievo-architettonico.md).
+La [demo CAD parametrica](documentazione/cad-parametrico.md) funziona separatamente. Dalla v0.8.122, **Schizzo** acquisisce coordinate XY locali (anche eventi coalescenti) e disegna polilinee SVG temporanee. **Ricostruisci** (prima **Raddrizza**) interpreta i tratti solo su richiesta, senza invocare il riconoscimento numerico né modificare i campioni originali durante l’anteprima. Vedi [motore di rilievo, soglie e prove](documentazione/rilievo-architettonico.md).
+
+Dalla v0.8.124 la [ricostruzione](src/notebook/tools/cad/parametric/straighten.js) confronta anche archi circolari e rette. In anteprima e nel modello la parete curva è un singolo arco SVG, non una serie di segmenti. Il trascinamento di C usa la proiezione sulla normale alla corda; fino al rilascio cambia soltanto l’anteprima. In **Quota**, dopo aver scelto corda, freccia o raggio, la tangente in C serve da riga temporanea per l’associazione delle cifre. Non entra nel modello: la lettura usa il riconoscitore numerico esistente e deve essere confermata. Nessuna modifica ai campioni del quaderno.
 
 Dalla v0.8.123 **Quota** nella demo separa i tocchi dai tratti al rilascio. [Acquisizione della misura](src/notebook/tools/cad/parametric/measurement-ink.js) raccoglie XY locali e campioni coalescenti in polilinee SVG provvisorie, distinte dall’inchiostro dello schizzo. [Associazione al segmento](src/notebook/tools/cad/parametric/measurements.js) riusa la posizione delle etichette, la continuità della riga, la gestione delle barrette e la densità fisica del dispositivo. L’orientamento della parete e le coordinate dei tratti passano al worker numerico CAD dopo la pausa. In caso di indisponibilità si usa il riconoscimento geometrico. La demo aperta dal quaderno usa il profilo attivo.
 
-Ogni nuovo gesto invalida la lettura precedente. Un cambio di strumento, esempio o unità lineare, la chiusura e l’annullamento invalidano le letture pendenti. Risultati parziali e alternative restano proposte: serve **Applica** per passare la misura al solver. Gli originali del quaderno e il percorso di **Raddrizza** non vengono modificati. [Uso, scala e vincoli](documentazione/rilievo-architettonico.md#quotatura-delle-pareti).
+Ogni nuovo gesto invalida la lettura precedente. Un cambio di strumento, esempio o unità lineare, la chiusura e l’annullamento invalidano le letture pendenti. Risultati parziali e alternative restano proposte: serve **Applica** per passare la misura al solver. Gli originali del quaderno e il percorso di **Ricostruisci** non vengono modificati. [Uso, scala e vincoli](documentazione/rilievo-architettonico.md#quotatura-delle-pareti).
 
 Nel quaderno i badge CAD di linea e rotazione convertono i radianti in gradi o gon prima di arrotondare. L’unità è salvata per quaderno; origine dell’angolo, agganci, filtri e tratti salvati restano invariati.
 

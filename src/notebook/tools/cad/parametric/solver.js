@@ -132,8 +132,35 @@ function appendConstraintRows(rows, c, idx, params) {
     return;
   }
 
-  if (c.type === 'length') {
-    const ep = segEndpoints(idx, c.seg);
+  if (c.type === 'sagitta' || c.type === 'chordH' || c.type === 'chordV') {
+    const arc = idx.arcMap.get(c.arc);
+    const i = idx.pointIdx.get(arc.p1), j = idx.pointIdx.get(arc.p2);
+    if (c.type !== 'sagitta') {
+      const k = c.type === 'chordH' ? 1 : 0;
+      push(params[j + k] - params[i + k], [[j + k, 1], [i + k, -1]]);
+      return;
+    }
+    // f = R + (centro - medio) · normale orientata verso il punto C.
+    const ic = idx.pointIdx.get(arc.cx), ir = idx.arcRadiusIdx.get(arc.id);
+    const dx = params[j] - params[i], dy = params[j + 1] - params[i + 1];
+    const len = Math.hypot(dx, dy), sign = arc.ccw ? -1 : 1;
+    const nx = -sign * dy / len, ny = sign * dx / len;
+    const x = params[ic] - (params[i] + params[j]) / 2;
+    const y = params[ic + 1] - (params[i + 1] + params[j + 1]) / 2;
+    const t = (x * dx + y * dy) / (len * len);
+    push(params[ir] + x * nx + y * ny - c.value, [
+      [ir, 1], [ic, nx], [ic + 1, ny],
+      [i, nx * (t - 0.5)], [i + 1, ny * (t - 0.5)],
+      [j, -nx * (t + 0.5)], [j + 1, -ny * (t + 0.5)]
+    ]);
+    return;
+  }
+
+  if (c.type === 'length' || c.type === 'chord') {
+    const arc = idx.arcMap.get(c.arc);
+    const ep = c.type === 'chord'
+      ? { i1: idx.pointIdx.get(arc.p1), i2: idx.pointIdx.get(arc.p2) }
+      : segEndpoints(idx, c.seg);
     if (!ep) return;
     const dx = params[ep.i2] - params[ep.i1];
     const dy = params[ep.i2 + 1] - params[ep.i1 + 1];
@@ -597,7 +624,7 @@ export function updateConstraintValue(sketch, constraintId, nextValue, steps = 8
   if (!group) return { ...failure(), status: 'missing' };
   const draft = cloneSketch(group);
   const c = draft.constraints.find(item => item.id === constraintId);
-  if (!['angle', 'radius', 'length'].includes(c.type) || !Number.isFinite(nextValue) ||
+  if (!['angle', 'radius', 'length', 'chord', 'sagitta'].includes(c.type) || !Number.isFinite(nextValue) ||
       (c.type === 'angle' ? nextValue < 0 || nextValue > Math.PI : nextValue <= 0)) return failure([constraintId]);
   const prev = c.value, idx = buildIndex(draft);
   const count = Number.isFinite(steps) ? Math.max(1, Math.min(20, Math.trunc(steps))) : 8;

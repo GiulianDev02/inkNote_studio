@@ -3,8 +3,10 @@ import { resolveRecognitionPhysScale } from '../../shapes/recognition-scale.js';
 import { computeDimensionLineGeometry } from '../cad-dimensioning.js';
 import { normalizeCadUnit } from '../cad-scale.js';
 import { createMeasurementInk } from './measurement-ink.js';
-import { canCalibrate, displayLength, modelLength, measurementScene, setMeasuredLength } from './measurements.js';
+import { canCalibrate, displayLength, modelLength, measurementScene, setMeasuredLength, wallWritingScene } from './measurements.js';
 import { angleSuffix, fromRadians, toRadians } from '../cad-angle.js';
+import { bendWall, circularWall, convertWall, measureWall, signedHeight,
+  toggleTangent, wallDistance, wallGeometry, wallPath } from './wall-arc.js';
 import { appendProposal, createSurvey, surveyMarkup } from './survey.js';
 import {
   cloneSketch, createSketch, addPoint, addSegment, addConstraint, removeConstraint,
@@ -72,6 +74,14 @@ function buildMarkup(showCloseButton) {
       <span class="cp-ed-sub" data-role="edSub">Modifica valore</span>
       <button type="button" class="cp-ed-close" data-role="edClose" aria-label="Chiudi">×</button>
     </div>
+    <div data-role="wallOptions" class="cp-wall-options" hidden>
+      <div class="cp-wall-tabs">
+        <button type="button" data-metric="chord">Corda</button>
+        <button type="button" data-metric="sagitta">Freccia</button>
+        <button type="button" data-metric="radius">Raggio</button>
+      </div>
+      <div data-role="wallInfo"></div>
+    </div>
     <div class="cp-ed-main">
       <label class="cp-ed-input-wrap">
         <input type="text" data-role="edInput" inputmode="none" aria-label="Valore">
@@ -100,7 +110,7 @@ function buildMarkup(showCloseButton) {
     </button>
     <button type="button" class="cp-tool-btn" data-tool="straighten">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M3 8Q7 2 12 7T21 6M3 17h18"/><circle cx="3" cy="17" r="1.5"/><circle cx="21" cy="17" r="1.5"/></svg>
-      <span>Raddrizza</span>
+      <span title="Raddrizza le linee e riconosci gli archi">Ricostruisci</span>
     </button>
     <button type="button" class="cp-tool-btn active" data-tool="move">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 3l14 9-6 1.5L9.5 20z"/></svg>
@@ -113,6 +123,14 @@ function buildMarkup(showCloseButton) {
     <button type="button" class="cp-tool-btn" data-tool="dim">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5v14M20 5v14M4 12h16M8 8l-4 4 4 4M16 8l4 4-4 4"/></svg>
       <span>Quota</span>
+    </button>
+    <button type="button" class="cp-tool-btn" data-tool="curve">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M3 17a9 9 0 0 1 18 0"/><path d="M3 17h18" stroke-dasharray="3 3"/><circle cx="12" cy="8" r="2"/></svg>
+      <span>Curva</span>
+    </button>
+    <button type="button" class="cp-tool-btn" data-tool="tangent">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M2 5h20M12 5a9 9 0 0 1 9 9v6"/><circle cx="12" cy="5" r="2"/></svg>
+      <span>Tangente</span>
     </button>
     <button type="button" class="cp-tool-btn" data-tool="fillet">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5h6a9 9 0 0 1 9 9v5"/><path d="M12 12l4.5-4.5" stroke-dasharray="2 2"/></svg>
@@ -178,7 +196,7 @@ export function mountParametricDemo(parent, { onClose = null, showCloseButton = 
   let mmPerUnit = 1;
   let fromSurvey = false;
   let scene = null;
-  const dimHint = 'Scrivi la misura al centro del lato · Tocca un lato o uno spigolo per il tastierino';
+  const dimHint = 'Scrivi la misura sul lato · Tocca una retta, un arco o uno spigolo per quotarlo';
   let lastSolve = { status: 'ok', dof: 0, conflicts: [], elapsedMs: 0 };
   let history = [];
   let tool = 'move';
@@ -209,7 +227,12 @@ export function mountParametricDemo(parent, { onClose = null, showCloseButton = 
   const writing = createMeasurementInk({
     stage, svgEl, profile, getScene: () => scene, tap: tapDimension,
     physScale: resolveRecognitionPhysScale({ platform, physicalDensityRatio: platform?.physicalDensityRatio }),
-    suggest: (seg, result) => openLength(seg, { result }), hint: setHint
+    suggest: (seg, result) => {
+      if (seg.arc) {
+        openWall(seg.arc, seg.metric, true);
+        showReading(result);
+      } else openLength(seg, { result });
+    }, hint: setHint
   });
 
   const survey = createSurvey({
@@ -227,13 +250,14 @@ export function mountParametricDemo(parent, { onClose = null, showCloseButton = 
   q('lengthUnit').onchange = e => {
     const next = normalizeCadUnit(e.target.value);
     cancelGesture();
-    if (editorCtx?.type === 'length') {
+    if (editorCtx?.kind === 'wall' || editorCtx?.type === 'length') {
       const current = edInput.value === editorCtx.display ? editorCtx.original : toModel(parseNum(edInput.value));
       lengthUnit = next;
       edUnit.textContent = next;
       editorCtx.display = lengthText(editorCtx.original);
       edInput.value = Number.isFinite(current) && current > 0 ? lengthText(current) : '';
       q('reading').hidden = true;
+      if (editorCtx.kind === 'wall') updateWallInfo();
       writing.clear();
     } else {
       if (writing.active || (editorCtx && editorCtx.type !== 'angle')) {
@@ -252,6 +276,7 @@ export function mountParametricDemo(parent, { onClose = null, showCloseButton = 
     angleUnit = e.target.value;
     onAngleUnit?.(angleUnit);
     survey.updateControls();
+    if (editorCtx?.kind === 'wall') updateWallInfo();
     if (editorCtx?.type === 'angle') {
       const c = editorCtx.pending || sketch.constraints.find(item => item.id === editorCtx.constraintId);
       const pending = !!editorCtx.pending;
@@ -376,11 +401,13 @@ export function mountParametricDemo(parent, { onClose = null, showCloseButton = 
     root.querySelectorAll('[data-tool]').forEach(b => b.classList.toggle('active', b.dataset.tool === next));
     stage.style.cursor = ['line', 'ink', 'straighten'].includes(next) ? 'crosshair' : 'default';
     const hints = {
-      ink: 'Disegna a mano libera, poi scegli Raddrizza',
-      straighten: 'Tocca una linea per escluderla o reinserirla · Arancione: incerta',
-      move: 'Trascina un vertice per testare il solver · Tocca una quota o badge H/V',
+      ink: 'Disegna a mano libera, poi scegli Ricostruisci',
+      straighten: 'Tocca una parete per escluderla o reinserirla · Arancione: incerta',
+      move: 'Trascina un vertice o la maniglia C di un arco',
       line: 'Tocca e trascina per aggiungere segmenti (snap + H/V automatici)',
       dim: dimHint,
+      curve: 'Tocca una retta per curvarla o un arco per raddrizzarlo',
+      tangent: 'Tocca un arco, poi la retta adiacente per aggiungere o togliere la tangenza',
       fillet: 'Tocca uno spigolo condiviso per creare un raccordo tangente',
       hv: 'Tocca un segmento per aggiungere o togliere il vincolo Orizzontale / Verticale',
       perp: 'Tocca due segmenti per renderli perpendicolari',
@@ -437,10 +464,23 @@ export function mountParametricDemo(parent, { onClose = null, showCloseButton = 
     return { x: e.clientX - r.left, y: e.clientY - r.top };
   }
 
+  function nearestWall(pt, handles = false) {
+    let best = null, distance = 17;
+    for (const arc of sketch.arcs) {
+      if (arc.isFillet) continue;
+      const g = wallGeometry(sketch, arc);
+      const d = handles ? Math.hypot(pt.x - g.handle.x, pt.y - g.handle.y) : wallDistance(g, pt);
+      if (d < distance) { best = arc; distance = d; }
+    }
+    return best;
+  }
+
   function tapDimension(pt, label) {
     hideConflict();
     closeEditor();
     if (label) { openLength(getSegment(sketch, label)); return; }
+    const arc = nearestWall(pt);
+    if (arc) { openWall(arc); return; }
     const corner = findNearestCorner(pt.x, pt.y, 22);
     const seg = findNearestSegment(pt.x, pt.y, 16);
     if (seg && (!corner || segmentLength(sketch, seg) < 44 &&
@@ -455,12 +495,80 @@ export function mountParametricDemo(parent, { onClose = null, showCloseButton = 
     }
   }
 
+  function updateWallInfo() {
+    const { arc, type } = editorCtx;
+    const g = wallGeometry(sketch, arc);
+    const locks = sketch.constraints.filter(c => c.arc === arc.id && ['chord', 'sagitta', 'radius'].includes(c.type));
+    const measured = locks.some(c => c.type === type);
+    const derived = !measured && locks.length === 2;
+    edSub.textContent = measured ? 'Misurata' : derived ? 'Calcolata' : 'Da misurare';
+    root.querySelectorAll('[data-metric]').forEach(btn => {
+      const key = btn.dataset.metric;
+      const locked = locks.some(c => c.type === key);
+      btn.setAttribute('aria-pressed', String(key === type));
+      btn.dataset.value = (locked ? '✓ ' : '') + lengthText(g[key]);
+    });
+    q('wallInfo').textContent = 'Sviluppo ' + lengthText(g.length) + ' ' + lengthUnit +
+      ' · Angolo ' + fmt(fromRadians(g.angle, angleUnit), 2) + angleSuffix(angleUnit);
+    edInput.readOnly = derived;
+    editorCard.querySelector('[type="submit"]').disabled = derived;
+    edKeypad.hidden = derived;
+    q('reading').hidden = !derived;
+    if (derived) q('reading').textContent = 'Calcolata dalle due misure. Rimuovine una per cambiare questa quota.';
+  }
+
+  function openWall(arc, type = 'chord', reading = false) {
+    hideConflict();
+    if (!reading) writing.clear();
+    const g = wallGeometry(sketch, arc);
+    const old = sketch.constraints.find(c => c.arc === arc.id && c.type === type);
+    const original = old?.value ?? g[type];
+    const calibrate = editorCtx?.kind === 'wall' && editorCtx.arc === arc
+      ? q('calibrate').checked : fromSurvey || lengthUnit !== 'mm';
+    editorCtx = { kind: 'wall', arc, type, original, display: lengthText(original), replace: true };
+    edTitle.textContent = 'Parete ad arco';
+    edInput.value = editorCtx.display;
+    edUnit.textContent = lengthUnit;
+    q('wallOptions').hidden = false;
+    q('anchorRow').hidden = true;
+    q('scaleRow').hidden = q('lengthOptions').hidden = !canCalibrate(sketch);
+    q('calibrate').checked = calibrate && canCalibrate(sketch);
+    edPresets.replaceChildren();
+    if (old) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'cp-ed-chip danger';
+      btn.textContent = 'Rimuovi quota';
+      btn.onclick = () => change(draft => removeConstraint(draft, old.id), 'Impossibile rimuovere la quota');
+      edPresets.appendChild(btn);
+    }
+    updateWallInfo();
+    if (tool === 'dim') setHint(edInput.readOnly ? 'Quota calcolata dalle altre due misure'
+      : 'Scegli la quota e scrivi vicino a C, oppure usa il tastierino');
+    editorCard.classList.toggle('cp-left', g.handle.x > stage.clientWidth / 2);
+    editorCard.classList.add('show');
+    render();
+  }
+
+  root.querySelectorAll('[data-metric]').forEach(btn => {
+    btn.onclick = () => openWall(editorCtx.arc, btn.dataset.metric);
+  });
+
+  function resetWallOptions() {
+    q('wallOptions').hidden = true;
+    edInput.readOnly = false;
+    editorCard.querySelector('[type="submit"]').disabled = false;
+    edKeypad.hidden = false;
+  }
+
   function openLength(seg, reading = null) {
     if (!seg) return;
     const existing = sketch.constraints.find(c => c.type === 'length' && c.seg === seg.id);
     openConstraintEditor(existing || { type: 'length', seg: seg.id, value: segmentLength(sketch, seg) }, !existing);
-    if (!reading) return;
-    const result = reading.result;
+    if (reading) showReading(reading.result);
+  }
+
+  function showReading(result) {
     const row = q('reading');
     row.hidden = false;
     row.textContent = result?.value ? 'Misura letta · Verifica e premi Applica'
@@ -480,7 +588,7 @@ export function mountParametricDemo(parent, { onClose = null, showCloseButton = 
       };
       row.appendChild(button);
     }
-    setHint('Controlla il lato evidenziato prima di applicare');
+    setHint('Controlla la quota evidenziata prima di applicare');
   }
 
   function updateAnchor() {
@@ -536,6 +644,7 @@ export function mountParametricDemo(parent, { onClose = null, showCloseButton = 
 
   function openConstraintEditor(c, pending = false) {
     if (pointer != null) return;
+    resetWallOptions();
     const isAngle = c.type === 'angle';
     const isRadius = c.type === 'radius';
     const currentVal = isAngle ? fromRadians(c.value, angleUnit) : displayLength(c.value, lengthUnit, mmPerUnit);
@@ -587,6 +696,7 @@ export function mountParametricDemo(parent, { onClose = null, showCloseButton = 
   }
 
   function openFilletEditor(corner) {
+    resetWallOptions();
     q('lengthOptions').hidden = q('reading').hidden = true;
     editorCard.classList.remove('cp-left');
     const initR = Math.min(28, Math.round(corner.preview.maxRadius * 0.6));
@@ -620,6 +730,7 @@ export function mountParametricDemo(parent, { onClose = null, showCloseButton = 
   }
 
   function closeEditor() {
+    resetWallOptions();
     writing.clear();
     if (tool === 'dim') setHint(dimHint);
     editorCtx = null;
@@ -648,6 +759,21 @@ export function mountParametricDemo(parent, { onClose = null, showCloseButton = 
     if (!Number.isFinite(num) || num <= 0) {
       q('reading').hidden = false;
       q('reading').textContent = 'Inserisci un valore positivo';
+      return;
+    }
+    if (editorCtx.kind === 'wall') {
+      if (edInput.readOnly) return;
+      const { arc, type, display, original } = editorCtx;
+      const next = edInput.value === display ? original : toModel(num);
+      const calibrate = q('calibrate').checked && canCalibrate(sketch);
+      const scale = calibrate ? mmPerUnit * next / original : mmPerUnit;
+      if (!(scale > 0 && Number.isFinite(scale))) return;
+      if (change(draft => measureWall(draft, arc.id, type, calibrate ? original : next),
+        'Quota incompatibile con la corda o con i vincoli. Disegno invariato.')) {
+        mmPerUnit = scale;
+        setHint('Misura applicata · Tocca l’arco per le altre quote');
+        render();
+      }
       return;
     }
     if (editorCtx.kind === 'fillet') {
@@ -710,6 +836,10 @@ export function mountParametricDemo(parent, { onClose = null, showCloseButton = 
   function endGesture(cancel) {
     cancelAnimationFrame(frame);
     frame = 0;
+    if (!cancel && dragState?.wall && dragState.preview) {
+      const { wall, preview } = dragState;
+      change(draft => bendWall(draft, wall.id, preview.height), 'Curvatura incompatibile con i vincoli');
+    }
     if (dragState?.survey) survey.finish(cancel, () => pushUndo(cloneSketch(sketch)));
     if (dragState?.session) {
       if (!cancel) moveVertex();
@@ -724,7 +854,10 @@ export function mountParametricDemo(parent, { onClose = null, showCloseButton = 
     }
     target = null;
     pointer = null;
-    if (dragState?.writing) writing.finish(cancel);
+    if (dragState?.writing) {
+      writing.finish(cancel);
+      if (editorCtx?.kind === 'wall' && !writing.active) editorCard.classList.add('show');
+    }
     dragState = null;
     lineStart = null;
     lineCursor = null;
@@ -754,8 +887,43 @@ export function mountParametricDemo(parent, { onClose = null, showCloseButton = 
       }
       return;
     }
+    if (tool === 'curve' || tool === 'tangent') {
+      const arc = nearestWall(pt);
+      const seg = findNearestSegment(pt.x, pt.y, 16);
+      if (tool === 'curve') {
+        const edge = arc || seg;
+        if (edge && change(draft => convertWall(draft, edge.id),
+          'Rimuovi prima le quote di curvatura, le tangenze o i vincoli sulla retta.')) setTool('move');
+      } else if (firstSeg && seg) {
+        const id = firstSeg;
+        firstSeg = null;
+        if (change(draft => toggleTangent(draft, id, seg.id),
+          'Servono un vertice condiviso e vincoli compatibili.')) setHint('Tangenza aggiornata · Scegli un arco');
+      } else if (arc) {
+        firstSeg = arc.id;
+        setHint('Ora tocca la retta che condivide un estremo con l’arco');
+        render();
+      }
+      return;
+    }
     if (tool === 'move') {
+      const wall = nearestWall(pt, true);
       const hitPt = findNearestPoint(sketch, pt.x, pt.y, 18);
+      if (wall) {
+        const g = wallGeometry(sketch, wall);
+        const d = Math.hypot(pt.x - g.handle.x, pt.y - g.handle.y);
+        if (!hitPt || d < Math.hypot(pt.x - hitPt.x, pt.y - hitPt.y)) {
+          if (sketch.constraints.some(c => c.arc === wall.id && ['radius', 'sagitta', 'tangent'].includes(c.type))) {
+            setHint('Curvatura vincolata · Modifica la quota o rimuovi la tangenza');
+            return;
+          }
+          hideConflict();
+          closeEditor();
+          dragState = { wall, g, offset: g.height - signedHeight(g.a, g.b, pt) };
+          capture(e);
+          return;
+        }
+      }
       if (hitPt) {
         const session = beginSketchDrag(sketch, hitPt.id);
         if (!session) return;
@@ -795,8 +963,10 @@ export function mountParametricDemo(parent, { onClose = null, showCloseButton = 
       const label = e.target.closest('[data-length]')?.dataset.length;
       hideConflict();
       editorCard.classList.remove('show');
-      editorCtx = null;
-      writing.begin(pt, label);
+      const selected = editorCtx?.kind === 'wall' && !edInput.readOnly ? editorCtx : null;
+      const wallScene = selected && wallWritingScene(sketch, selected.arc, selected.type);
+      if (!selected) editorCtx = null;
+      writing.begin(pt, label, wallScene);
       dragState = { writing: true };
       capture(e);
       return;
@@ -817,6 +987,15 @@ export function mountParametricDemo(parent, { onClose = null, showCloseButton = 
     }
 
     if (tool === 'hv') {
+      const wall = nearestWall(pt);
+      if (wall) {
+        const { a, b } = wallGeometry(sketch, wall);
+        const old = sketch.constraints.find(c => c.arc === wall.id && ['chordH', 'chordV'].includes(c.type));
+        const type = Math.abs(b.x - a.x) >= Math.abs(b.y - a.y) ? 'chordH' : 'chordV';
+        change(draft => old ? removeConstraint(draft, old.id) : addConstraint(draft, { type, arc: wall.id }),
+          'Allineamento della corda incompatibile');
+        return;
+      }
       const seg = findNearestSegment(pt.x, pt.y, 16);
       if (!seg) return;
       const a = getPoint(sketch, seg.p1);
@@ -861,6 +1040,13 @@ export function mountParametricDemo(parent, { onClose = null, showCloseButton = 
     }
   });
 
+  function previewBend(pt) {
+    const { g, offset } = dragState;
+    const h = signedHeight(g.a, g.b, pt) + offset;
+    dragState.preview = Math.abs(h) >= 1 && Math.abs(h - g.height) > 0.1
+      ? circularWall(g.a, g.b, h) : null;
+  }
+
   stage.addEventListener('pointermove', e => {
     if (pointer != null && pointer !== e.pointerId) return;
     if (tool === 'dim' && !dragState?.writing) return;
@@ -876,6 +1062,11 @@ export function mountParametricDemo(parent, { onClose = null, showCloseButton = 
       return;
     }
     const pt = getPointerPos(e);
+    if (dragState?.wall) {
+      previewBend(pt);
+      render();
+      return;
+    }
     if (dragState?.dragFillet && editorCtx?.kind === 'fillet') {
       const prev = computeCornerFillet(sketch, editorCtx.segAId, editorCtx.segBId, editorCtx.radius);
       if (prev) {
@@ -911,6 +1102,7 @@ export function mountParametricDemo(parent, { onClose = null, showCloseButton = 
   stage.addEventListener('pointerup', e => {
     if (pointer !== e.pointerId) return;
     const pt = getPointerPos(e);
+    if (dragState?.wall) previewBend(pt);
     if (dragState?.survey) survey.move(pt);
     if (dragState?.writing) writing.move(pt);
     if (dragState?.session) {
@@ -960,6 +1152,54 @@ export function mountParametricDemo(parent, { onClose = null, showCloseButton = 
     drawSketch(moving, dragState.layer);
   }
 
+  function drawWall(current, arc, geom, overlay) {
+    const moving = dragState?.wall?.id === arc.id;
+    const g = moving && dragState.preview || wallGeometry(current, arc);
+    const editing = editorCtx?.arc?.id === arc.id;
+    const selected = editing || moving || firstSeg === arc.id || writing.segment?.arc?.id === arc.id;
+    const color = selected ? '#0284c7' : '#1e293b';
+    svgEl('path', { d: wallPath(g), 'data-wall': arc.id, fill: 'none', stroke: color,
+      'stroke-width': selected ? 3 : 2.2, 'stroke-linecap': 'round' }, geom);
+    const locks = current.constraints.filter(c => c.arc === arc.id);
+    const locked = locks.some(c => ['sagitta', 'radius', 'tangent'].includes(c.type));
+    const guide = (a, b, type) => {
+      const current = editorCtx?.type === type || moving && type === 'sagitta';
+      svgEl('line', { x1: a.x, y1: a.y, x2: b.x, y2: b.y,
+        stroke: current ? '#0369a1' : '#94a3b8', 'stroke-width': current ? 2 : 1.4,
+        'stroke-dasharray': current ? 'none' : '5 4' }, overlay);
+    };
+    if (editing || moving) {
+      guide(g.a, g.b, 'chord');
+      if (editorCtx?.type === 'radius') guide(g.center, g.handle, 'radius');
+      else guide(g.mid, g.handle, 'sagitta');
+      for (const [p, label] of [[g.a, 'A'], [g.b, 'B']]) {
+        svgEl('text', { x: p.x, y: p.y - 12, 'text-anchor': 'middle', 'font-size': 13,
+          'font-weight': 700, fill: '#0369a1' }, overlay).textContent = label;
+      }
+    }
+    if (tool === 'move' || editing) {
+      const h = svgEl('g', { 'data-handle': arc.id, style: 'cursor:' + (locked ? 'default' : 'grab') }, overlay);
+      svgEl('circle', { cx: g.handle.x, cy: g.handle.y, r: 10, fill: locked ? '#64748b' : '#0369a1' }, h);
+      svgEl('text', { x: g.handle.x, y: g.handle.y + 4, 'text-anchor': 'middle', 'font-size': 12,
+        'font-weight': 700, fill: 'white' }, h).textContent = 'C';
+    }
+    const names = { chord: 'Corda', sagitta: 'f', radius: 'R', chordH: 'H', chordV: 'V', tangent: 'T' };
+    const label = locks.map(c => names[c.type] + (c.value ? ' ' + lengthText(c.value) + ' ' + lengthUnit : '')).join(' · ');
+    if (label && !editing && !moving) {
+      const y = g.handle.y + (g.handle.y > g.mid.y ? 29 : -24);
+      const w = label.length * 7 + 16;
+      const group = svgEl('g', { style: 'cursor:pointer' }, overlay);
+      svgEl('rect', { x: g.handle.x - w / 2, y: y - 14, width: w, height: 21, rx: 6, fill: '#e0f2fe' }, group);
+      svgEl('text', { x: g.handle.x, y, 'text-anchor': 'middle', 'font-size': 12,
+        'font-weight': 600, fill: '#075985' }, group).textContent = label;
+      if (tool === 'dim' || tool === 'move') group.addEventListener('pointerdown', e => {
+        if (pointer != null || e.button !== 0) return;
+        e.stopPropagation();
+        openWall(arc, locks.find(c => c.value)?.type);
+      });
+    }
+  }
+
   function drawSketch(current, container) {
     const gDims = svgEl('g', {}, container);
     const gGeom = svgEl('g', {}, container);
@@ -984,6 +1224,10 @@ export function mountParametricDemo(parent, { onClose = null, showCloseButton = 
     }
 
     for (const arc of current.arcs) {
+      if (!arc.isFillet) {
+        drawWall(current, arc, gGeom, gPreview);
+        continue;
+      }
       const c = getPoint(current, arc.cx);
       const p1 = getPoint(current, arc.p1);
       const p2 = getPoint(current, arc.p2);
@@ -1217,6 +1461,7 @@ export function mountParametricDemo(parent, { onClose = null, showCloseButton = 
       const isFixed = current.constraints.some(c => c.type === 'fixed' && c.p === p.id);
       const isHov = hover.pointId === p.id || hover.cornerId === p.id;
       if (isArcCenter) {
+        if (current.arcs.some(a => a.cx === p.id && !a.isFillet)) continue;
         svgEl('circle', { cx: p.x, cy: p.y, r: 3, fill: '#94a3b8' }, gPts);
         continue;
       }

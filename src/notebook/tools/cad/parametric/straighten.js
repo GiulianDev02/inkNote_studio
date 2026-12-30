@@ -1,6 +1,9 @@
+import { circularWall } from './wall-arc.js';
+
 // Coordinate del foglio della demo (1 unità = 1 px CSS). Nessun DOM o solver.
 export const DEFAULT_STRAIGHTEN = Object.freeze({
-  minLength: 19, join: 11, corner: 5, error: 3, square: true, degrees: 2, merge: true
+  minLength: 19, join: 11, corner: 5, error: 3, square: true, degrees: 2, merge: true,
+  arcs: true, minSagitta: 5, minSweep: 12, radialError: 3
 });
 
 const delta = (a, b) => ({ x: b.x - a.x, y: b.y - a.y });
@@ -89,6 +92,92 @@ function fit(points, i, j, options) {
   if (rms > options.error || peak > options.error * 3) return null;
   return { a: project(points[i]), b: project(points[j]),
     uncertain: rms > options.error * 0.65 || length < options.minLength * 1.5 };
+}
+
+// Cerchio ai minimi quadrati in coordinate centrate, poi verifica geometrica
+// sui raggi e sulla progressione angolare. Non interpolare il tremolio.
+function fitArc(points, i, j, options) {
+  const count = j - i + 1, chord = dist(points[i], points[j]);
+  if (count < 10 || chord < options.minLength) return null;
+  let x = 0, y = 0;
+  for (let k = i; k <= j; k++) { x += points[k].x; y += points[k].y; }
+  const mean = { x: x / count, y: y / count };
+  let xx = 0, xy = 0, yy = 0, xz = 0, yz = 0;
+  for (let k = i; k <= j; k++) {
+    const { x, y } = delta(mean, points[k]), z = (x * x + y * y) / 2;
+    xx += x * x; xy += x * y; yy += y * y; xz += x * z; yz += y * z;
+  }
+  const det = xx * yy - xy * xy;
+  if (det <= 1e-9 * (xx + yy) ** 2) return null;
+  const center = { x: mean.x + (xz * yy - yz * xy) / det, y: mean.y + (yz * xx - xz * xy) / det };
+  let radius = 0, sweep = 0, travel = 0;
+  for (let k = i; k <= j; k++) {
+    radius += dist(center, points[k]) / count;
+    if (k === i) continue;
+    const u = delta(center, points[k - 1]), v = delta(center, points[k]);
+    const turn = Math.atan2(cross(u, v), dot(u, v));
+    sweep += turn;
+    travel += Math.abs(turn);
+  }
+  const angle = Math.abs(sweep), f = radius * (1 - Math.cos(angle / 2));
+  if (angle < options.minSweep * Math.PI / 180 || angle > Math.PI * 1.5 ||
+      travel > angle * 1.12 || f < Math.max(3, chord * options.minSagitta / 100)) return null;
+  // Due mezze rette con un solo cambio di direzione possono avere un RMS
+  // radiale basso. La rotazione deve distribuirsi su entrambe le metà.
+  const quarter = n => points[i + Math.round((j - i) * n / 4)];
+  const axes = Array.from({ length: 4 }, (_, n) => direction(quarter(n), quarter(n + 1)));
+  const turnAt = k => Math.atan2(cross(axes[k], axes[k + 1]), dot(axes[k], axes[k + 1])) * Math.sign(sweep);
+  if (turnAt(0) + turnAt(2) < angle * 0.18 || turnAt(1) > angle * 0.52) return null;
+  let sum = 0, peak = 0;
+  for (let k = i; k <= j; k++) {
+    const err = Math.abs(dist(center, points[k]) - radius);
+    sum += err * err;
+    peak = Math.max(peak, err);
+  }
+  const rms = Math.sqrt(sum / count);
+  if (rms > Math.min(options.radialError, f / 4) || peak > options.radialError * 2.5) return null;
+  const project = p => offset(center, direction(center, p), radius);
+  const geometry = circularWall(project(points[i]), project(points[j]), -Math.sign(sweep) * f);
+  if (!geometry) return null;
+  return { ...geometry,
+    uncertain: rms > options.radialError * 0.65 || f < chord * options.minSagitta * 0.013 };
+}
+
+// Un passaggio tangente retta-arco non produce uno spigolo. Cerca tratti
+// rettilinei agli estremi, poi proietta il centro sulle loro rette di appoggio.
+function mixedRun(points, i, j, options) {
+  const min = Math.max(12, Math.ceil(options.minLength / 2));
+  if (j - i < min * 2 || dist(points[i], points[j]) < options.minLength) return null;
+  function tail(start, step) {
+    const axis = direction(points[start], points[start + step * min]);
+    let n = 1, flat = 0;
+    while (n < j - i - min &&
+      Math.abs(cross(delta(points[start], points[start + step * n]), axis)) < 1.6) {
+      if (Math.abs(cross(delta(points[start], points[start + step * n]), axis)) < 0.4) flat = n;
+      n++;
+    }
+    // Su un arco tangente lo scarto iniziale cresce come la distanza al quadrato.
+    const estimate = 2 * flat - n;
+    return estimate >= min ? estimate : 0;
+  }
+  const left = tail(i, 1), right = tail(j, -1);
+  if (!left && !right) return null;
+  const core = fitArc(points, i + left, j - right, options);
+  if (!core) return null;
+  function boundary(start, n, step) {
+    if (!n) return start;
+    const axis = direction(points[start], points[start + step * (n - 4)]);
+    const along = dot(delta(points[start], core.center), axis);
+    return start + step * Math.round(along / 2);
+  }
+  const p = boundary(i, left, 1), q = boundary(j, right, -1);
+  if (p < i || q > j || q - p < min || Math.abs(p - i - left) > 8 || Math.abs(j - right - q) > 8) return null;
+  const arc = fitArc(points, p, q, options);
+  if (!arc) return null;
+  const parts = [[p, q, arc]];
+  if (left) parts.unshift([i, p, fit(points, i, p, options)]);
+  if (right) parts.push([q, j, fit(points, q, j, options)]);
+  return parts.every(([, , part]) => part) ? parts : null;
 }
 
 function joinEnds(lines, options) {
@@ -211,26 +300,37 @@ function squareCorners(lines, degrees) {
  * Le sorgenti escluse o scartate rimangono in rest, anche su tratti misti. */
 export function straighten(strokes, settings = {}, excluded = new Set()) {
   const options = { ...DEFAULT_STRAIGHTEN, ...settings };
-  const lines = [], candidates = [], rest = [];
+  const lines = [], arcs = [], candidates = [], rest = [];
   for (const [index, raw] of strokes.entries()) {
     if (raw.length < 2 || raw.some(p => !Number.isFinite(p.x) || !Number.isFinite(p.y))) {
       rest.push(raw);
       continue;
     }
     const points = resample(raw);
-    const cuts = corners(points, options.corner);
+    const whole = options.arcs && fitArc(points, 0, points.length - 1, options);
+    // Una curva circolare esclusa dalla taratura non va spezzata in false
+    // rette a ogni oscillazione della penna.
+    const smooth = whole || fitArc(points, 0, points.length - 1, DEFAULT_STRAIGHTEN);
+    const cuts = smooth ? [0, points.length - 1] : corners(points, options.corner);
     let start = 0;
     for (let k = 1; k < cuts.length; k++) {
       const i = cuts[k - 1], j = cuts[k];
-      const fitLine = fit(points, i, j, options);
-      if (!fitLine) continue;
-      const key = index + ':' + i + ':' + j;
-      const candidate = { ...fitLine, key };
-      candidates.push(candidate);
-      if (excluded.has(key)) continue;
-      if (start < i) rest.push(points.slice(start, i + 1));
-      start = j;
-      lines.push({ a: { ...candidate.a }, b: { ...candidate.b }, sources: [candidate] });
+      const arc = options.arcs && (i === 0 && j === points.length - 1 ? whole : fitArc(points, i, j, options));
+      const single = arc || fit(points, i, j, options);
+      const mixed = options.arcs && (!single || arc) && mixedRun(points, i, j, options);
+      const parts = mixed || (single && [[i, j, single]]);
+      if (!parts) continue;
+      for (const [first, last, shape] of parts) {
+        const key = index + ':' + first + ':' + last;
+        const candidate = { ...shape, key };
+        candidates.push(candidate);
+        if (excluded.has(key)) continue;
+        if (start < first) rest.push(points.slice(start, first + 1));
+        start = last;
+        const edge = { a: { ...shape.a }, b: { ...shape.b }, sources: [candidate] };
+        if (shape.height) arcs.push(edge);
+        else lines.push(edge);
+      }
     }
     if (!start) rest.push(raw);
     else if (start < points.length - 1) rest.push(points.slice(start));
@@ -239,5 +339,20 @@ export function straighten(strokes, settings = {}, excluded = new Set()) {
   if (options.square) squareCorners(lines, options.degrees);
   const links = junctions(lines, options.join);
   const points = [...new Set(lines.flatMap(l => [l.a, l.b]))];
-  return { lines, points, links, candidates, rest };
+  // Solo gli estremi sono condivisi: nessuna tangenza o ortogonalità implicita.
+  for (const arc of arcs) {
+    const source = arc.sources[0];
+    for (const key of ['a', 'b']) {
+      const other = key === 'a' ? arc.b : arc.a;
+      let best = options.join + 1e-6, hit = null;
+      for (const p of points) {
+        const d = dist(p, arc[key]);
+        if (d < best && dist(p, other) >= options.minLength / 3) { best = d; hit = p; }
+      }
+      if (hit) arc[key] = hit;
+      else points.push(arc[key]);
+    }
+    Object.assign(arc, circularWall(arc.a, arc.b, source.height * dist(arc.a, arc.b) / source.chord));
+  }
+  return { lines, arcs, points, links, candidates, rest };
 }

@@ -50,10 +50,10 @@ export function createMeasurementInk({ stage, svgEl, getScene, tap, suggest, hin
     clear,
     get active() { return !!job; },
     get segment() { return job?.seg; },
-    begin(pt, label) {
+    begin(pt, label, scene = null) {
       invalidate();
       if (performance.now() - lastRelease > 3500) job = null;
-      live = { points: [pt], label, moved: false };
+      live = { points: [pt], label, moved: false, scene };
     },
     move(pt) {
       if (!live) return;
@@ -71,10 +71,10 @@ export function createMeasurementInk({ stage, svgEl, getScene, tap, suggest, hin
     },
     finish(cancel) {
       if (!live) return;
-      const { points, moved, label } = live;
+      const { points, moved, label, scene } = live;
       live = null;
       if (cancel) { schedule(); return; }
-      const next = (moved || job) && extendWriting(getScene(), job, { points }, physScale);
+      const next = (moved || job) && extendWriting(scene || getScene(), job, { points }, physScale);
       if (next) {
         job = next;
         lastRelease = performance.now();
@@ -83,6 +83,7 @@ export function createMeasurementInk({ stage, svgEl, getScene, tap, suggest, hin
       } else {
         clear();
         if (!moved) tap(points[0], label);
+        else if (scene) hint('Scrivi vicino a C oppure tocca di nuovo l’arco');
         else hint('Segmento non individuato · Scrivi vicino al centro o tocca il lato');
       }
     },

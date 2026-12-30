@@ -1,4 +1,5 @@
 import { addConstraint, cloneSketch, getPoint, getSegment, removeConstraint, segmentLength } from './model.js';
+import { wallGeometry } from './wall-arc.js';
 import { updateConstraintValue } from './solver.js';
 import { UNIT_TO_MM } from '../cad-scale.js';
 import { computeStrokeBBox, findCandidateLineForAnnotation, resolvePageDimensionLayouts,
@@ -14,7 +15,7 @@ export function modelLength(value, unit, mmPerUnit) {
 }
 
 export function canCalibrate(sketch) {
-  return !sketch.constraints.some(c => c.type === 'length' || c.type === 'radius' || c.type === 'fixed');
+  return !sketch.constraints.some(c => ['length', 'radius', 'chord', 'sagitta', 'fixed'].includes(c.type));
 }
 
 // The pin belongs only to the transaction. No failed trial touches the original
@@ -53,6 +54,16 @@ export function measurementScene(sketch, pageWidth, pageHeight, labelHalfW = 36)
     includeDimension: line => measured.has(line.seg.id)
   }) : [];
   return { lines, layouts, byId: new Map(layouts.map(slot => [slot.stroke.seg.id, slot.geom])) };
+}
+
+// Solo dopo la scelta esplicita di una misura, usa la tangente in C come
+// riga per le cifre. Non è un segmento del modello e non aggiunge vincoli.
+export function wallWritingScene(sketch, arc, metric) {
+  const { handle, a, b } = wallGeometry(sketch, arc);
+  const dx = (b.x - a.x) / 2, dy = (b.y - a.y) / 2;
+  const points = [pointAt(-1), pointAt(1)];
+  function pointAt(t) { return { x: handle.x + dx * t, y: handle.y + dy * t }; }
+  return { lines: [{ seg: { arc, metric }, isShape: true, points }], layouts: [] };
 }
 
 export function extendWriting(scene, job, stroke, scale = 1) {
