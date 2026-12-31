@@ -1,4 +1,4 @@
-# Rilievo architettonico rapido · v0.8.126
+# Rilievo architettonico rapido · v0.8.128
 
 La [demo parametrica](cad-parametrico.md) permette di provare il passaggio da schizzo a pianta quotabile. Si apre da **CAD e Scala → Demo parametrica**. In sviluppo, con il server Vite attivo, è disponibile anche la [pagina autonoma](../src/notebook/tools/cad/parametric/demo.html).
 
@@ -12,6 +12,12 @@ La [demo parametrica](cad-parametrico.md) permette di provare il passaggio da sc
 4. Apri **Regola**, cambia un valore alla volta e osserva lo stesso schizzo. Se cambi la soglia degli spigoli, verifica di nuovo le esclusioni: la suddivisione del tratto può cambiare. **Ripristina valori** riporta le soglie ai valori iniziali. Le impostazioni durano fino alla chiusura della demo.
 5. Con **Annulla** o Esc esci dall'anteprima senza alterare l'inchiostro. Con **Applica** passi a **Quota**: tocca il centro di una parete per la lunghezza, uno spigolo condiviso per l'angolo. Dopo la conversione, **Annulla** ripristina lo schizzo in un solo passo se non hai eseguito altre operazioni.
 6. Usa **H / V** per allineare una linea agli assi oppure **Perpend.** e **Parallelo** per imporre una relazione tra due segmenti. Questi vincoli restano attivi anche quando cambi le misure.
+
+## Pannello Regola
+
+In **Ricostruisci** e **Rifinisci → Automatico**, apri **Regola** e trascina la maniglia a sei punti accanto al titolo con penna, dito o mouse. Puoi anche selezionare la maniglia con Tab e usare le frecce. La posizione è condivisa tra i due strumenti e viene ricordata sul dispositivo. Quando ruoti lo schermo, il pannello si adatta allo spazio tra le barre.
+
+Con **−** riduci il pannello e con **+** lo riapri. **×** o il primo **Esc** chiudono solo le regolazioni, senza scartare l’anteprima. **Applica** e **Annulla** restano nella barra inferiore.
 
 ## Rifinitura della pianta
 

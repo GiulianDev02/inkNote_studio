@@ -21,6 +21,16 @@ const ranges = [
   ['join', 'Unione / T', 30], ['trim', 'Taglio', 60], ['extend', 'Prolungamento', 60],
   ['short', 'Residui', 40], ['angle', 'Allineamento', 10], ['square', 'Fuori squadra', 6]
 ];
+export const refineTuning = `
+      <div data-role="refineSettings" class="cp-tuning" hidden>
+        ${Object.entries(toggles).map(([key, text]) =>
+          '<label><input type="checkbox" data-clean="' + key + '"> ' + text + '</label>').join('')}
+        <button type="button" data-role="refineDefaults">Ripristina valori</button>
+        ${ranges.map(([key, title, max]) => `<label>${title}<output></output>
+          <input type="range" min="0" max="${max}" step="${max <= 10 ? 0.25 : 1}" data-clean="${key}">
+        </label>`).join('')}
+      </div>`;
+
 export const refineMarkup = `
   <section class="cp-survey cp-refine" data-role="refine" aria-label="Rifinitura" hidden>
     <div data-role="refineHint" role="status"></div>
@@ -44,14 +54,6 @@ export const refineMarkup = `
         <button type="button" data-role="refineApply">Applica</button>
       </div>
       <div data-role="suggestions" class="cp-suggestions"></div>
-      <div data-role="refineSettings" class="cp-tuning" hidden>
-        ${Object.entries(toggles).map(([key, text]) =>
-          '<label><input type="checkbox" data-clean="' + key + '"> ' + text + '</label>').join('')}
-        <button type="button" data-role="refineDefaults">Ripristina valori</button>
-        ${ranges.map(([key, title, max]) => `<label>${title}<output></output>
-          <input type="range" min="0" max="${max}" step="${max <= 10 ? 0.25 : 1}" data-clean="${key}">
-        </label>`).join('')}
-      </div>
     </div>
   </section>
   <div class="cp-survey cp-snap" data-role="snapMenu" hidden>
@@ -62,8 +64,9 @@ export const refineMarkup = `
     </div>
   </div>`;
 
-export function createRefinement({ q, getSketch, svgEl, stage, commit, undo, exit, render, angleUnit }) {
+export function createRefinement({ q, closeTuning, getSketch, svgEl, stage, commit, undo, exit, render, angleUnit }) {
   const panel = q('refine'), settings = { ...DEFAULT_REFINE }, excluded = new Set();
+  const tuning = q('refineSettings');
   let selected = null, mode = 'join', auto = false, area = null, picking = false, live = null, plan = null;
   let review = null;
   const hint = message => { q('refineHint').textContent = message; };
@@ -75,7 +78,8 @@ export function createRefinement({ q, getSketch, svgEl, stage, commit, undo, exi
     q('confirmTools').hidden = true;
     picking = auto = false;
     excluded.clear();
-    q('refineSettings').hidden = q('autoTools').hidden = true;
+    closeTuning();
+    q('autoTools').hidden = true;
     q('manualTools').hidden = false;
     manual().forEach(b => b.setAttribute('aria-pressed', String(mode === b.dataset.refine)));
     hint(commands[mode][1]);
@@ -149,7 +153,7 @@ export function createRefinement({ q, getSketch, svgEl, stage, commit, undo, exi
   }
 
   function sync() {
-    panel.querySelectorAll('[data-clean]').forEach(input => {
+    tuning.querySelectorAll('[data-clean]').forEach(input => {
       const key = input.dataset.clean, v = settings[key];
       if (input.type === 'checkbox') { input.checked = v; return; }
       input.value = v;
@@ -207,9 +211,8 @@ export function createRefinement({ q, getSketch, svgEl, stage, commit, undo, exi
   manual().forEach(btn => { btn.onclick = () => { reset(btn.dataset.refine); render(); }; });
   q('automatic').onclick = q('refineAll').onclick = () => preview(false);
   q('refineArea').onclick = () => preview(true);
-  q('refineTune').onclick = () => { q('refineSettings').hidden = !q('refineSettings').hidden; };
   q('refineDefaults').onclick = () => { Object.assign(settings, DEFAULT_REFINE); sync(); refresh(); };
-  panel.querySelectorAll('[data-clean]').forEach(input => {
+  tuning.querySelectorAll('[data-clean]').forEach(input => {
     input.oninput = () => {
       settings[input.dataset.clean] = input.type === 'checkbox' ? input.checked : input.valueAsNumber;
       sync();

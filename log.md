@@ -1,5 +1,9 @@
 # InkNote Studio — Changelog
 
+## v0.8.128 — 2026-12-31
+
+- Nella demo CAD puoi spostare o ridurre il pannello Regola per vedere meglio il disegno. Il pannello ricorda la posizione e lascia sempre accessibili Applica e Annulla.
+
 ## v0.8.127 — 2026-12-31
 
 - Nella demo CAD la barra degli strumenti non copre più i suggerimenti, anche quando devi scorrere i comandi sul tablet.

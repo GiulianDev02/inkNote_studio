@@ -38,6 +38,18 @@ const controls = [
   ['degrees', 'Tolleranza angolare', 0, 5, 0.25]
 ];
 
+export const surveyTuning = `
+    <div class="cp-tuning" data-role="tuning" hidden>
+      ${controls.map(([key, label, min, max, step]) => `
+        <label>${label}<output data-value="${key}"></output>
+          <input type="range" min="${min}" max="${max}" step="${step}" data-setting="${key}">
+        </label>`).join('')}
+      <label><input type="checkbox" data-setting="arcs"> Riconosci archi</label>
+      <label><input type="checkbox" data-setting="square"> Correggi angoli retti</label>
+      <label><input type="checkbox" data-setting="merge"> Unisci allineati</label>
+      <button type="button" data-role="defaults">Ripristina valori</button>
+    </div>`;
+
 export const surveyMarkup = `
   <section class="cp-survey" data-role="survey" aria-label="Ricostruisci schizzo" hidden>
     <div role="status" data-role="summary"></div>
@@ -49,20 +61,10 @@ export const surveyMarkup = `
       <button type="button" data-role="applySurvey" disabled>Applica</button>
     </div>
     <button type="button" data-role="existingGeometry" hidden>Rifinisci geometrie esistenti</button>
-    <div class="cp-tuning" data-role="tuning" hidden>
-      ${controls.map(([key, label, min, max, step]) => `
-        <label>${label}<output data-value="${key}"></output>
-          <input type="range" min="${min}" max="${max}" step="${step}" data-setting="${key}">
-        </label>`).join('')}
-      <label><input type="checkbox" data-setting="arcs"> Riconosci archi</label>
-      <label><input type="checkbox" data-setting="square"> Correggi angoli retti</label>
-      <label><input type="checkbox" data-setting="merge"> Unisci allineati</label>
-      <button type="button" data-role="defaults">Ripristina valori</button>
-    </div>
   </section>`;
 
 export function createSurvey({ q, svgEl, stage, getAngleUnit, render, apply, exit }) {
-  const panel = q('survey');
+  const panel = q('survey'), tuning = q('tuning');
   const settings = { ...DEFAULT_STRAIGHTEN };
   const excluded = new Set();
   let selected = null, proposal = null;
@@ -70,7 +72,7 @@ export function createSurvey({ q, svgEl, stage, getAngleUnit, render, apply, exi
   let live = null;
 
   function updateControls() {
-    panel.querySelectorAll('[data-setting]').forEach(input => {
+    tuning.querySelectorAll('[data-setting]').forEach(input => {
       const key = input.dataset.setting, value = settings[key];
       if (input.type === 'checkbox') {
         input.checked = value;
@@ -78,7 +80,7 @@ export function createSurvey({ q, svgEl, stage, getAngleUnit, render, apply, exi
       }
       input.value = value;
       const unit = getAngleUnit();
-      const out = panel.querySelector('[data-value="' + key + '"]');
+      const out = tuning.querySelector('[data-value="' + key + '"]');
       out.value = key === 'degrees' || key === 'minSweep'
         ? Number(fromRadians(toRadians(value, 'deg'), unit).toFixed(2)).toLocaleString('it-IT') + angleSuffix(unit)
         : String(value).replace('.', ',') + (key === 'minSagitta' ? ' %' : ' px');
@@ -123,7 +125,7 @@ export function createSurvey({ q, svgEl, stage, getAngleUnit, render, apply, exi
     refresh();
   }
 
-  panel.querySelectorAll('[data-setting]').forEach(input => {
+  tuning.querySelectorAll('[data-setting]').forEach(input => {
     input.oninput = () => {
       const key = input.dataset.setting;
       settings[key] = input.type === 'checkbox' ? input.checked : input.valueAsNumber;
@@ -136,10 +138,7 @@ export function createSurvey({ q, svgEl, stage, getAngleUnit, render, apply, exi
     updateControls();
     refresh();
   };
-  q('tune').onclick = () => {
-    q('tuning').hidden = !q('tuning').hidden;
-    q('tune').setAttribute('aria-expanded', String(!q('tuning').hidden));
-  };
+
   q('all').onclick = () => select(ink);
   q('area').onclick = () => select(null);
   q('cancelSurvey').onclick = exit;
@@ -182,8 +181,6 @@ export function createSurvey({ q, svgEl, stage, getAngleUnit, render, apply, exi
     updateControls,
     activate(enabled) {
       panel.hidden = !enabled;
-      q('tuning').hidden = true;
-      q('tune').setAttribute('aria-expanded', 'false');
       selected = proposal = null;
       if (enabled) {
         updateControls();

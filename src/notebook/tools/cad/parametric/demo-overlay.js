@@ -9,9 +9,10 @@ import { bendWall, circularWall, convertWall, measureWall, signedHeight,
   toggleTangent, wallDistance, wallGeometry, wallPath } from './wall-arc.js';
 import { createNetworkPanel, networkMarkup } from './network-panel.js';
 import { diagonalWritingScene, networkReadings, rescaleControls, setDiagonal } from './network.js';
-import { createRefinement, refineMarkup } from './refine-panel.js';
+import { createRefinement, refineMarkup, refineTuning } from './refine-panel.js';
+import { createTuningPanel, tuningMarkup } from './tuning-panel.js';
 import { distance, refineTrial, snapTarget, touchesMeasures } from './refine.js';
-import { appendProposal, createSurvey, surveyMarkup } from './survey.js';
+import { appendProposal, createSurvey, surveyMarkup, surveyTuning } from './survey.js';
 import {
   cloneSketch, createSketch, addPoint, addSegment, addConstraint, removeConstraint,
   getPoint, getSegment, segmentLength, segmentAngle,
@@ -38,6 +39,7 @@ function buildMarkup(showCloseButton) {
 
   ${surveyMarkup}
   ${refineMarkup}
+  ${tuningMarkup(surveyTuning + refineTuning)}
   ${networkMarkup}
   <div class="cp-hud-top">
     <div class="cp-hud-pill">
@@ -286,7 +288,9 @@ export function mountParametricDemo(parent, { onClose = null, showCloseButton = 
     }
   });
 
+  const tuning = createTuningPanel(root, q);
   const refinement = createRefinement({
+    closeTuning: tuning.close,
     q, svgEl, stage, getSketch: () => sketch, render, undo, angleUnit: () => angleUnit,
     exit(message) { setTool('move'); if (message) setHint(message); },
     commit: draft => change(copy => Object.assign(copy, draft), 'Rifinitura non compatibile con le quote')
@@ -1814,6 +1818,8 @@ export function mountParametricDemo(parent, { onClose = null, showCloseButton = 
       e.stopPropagation();
       if (pointer != null) {
         cancelGesture();
+      } else if (tuning.open) {
+        tuning.close();
       } else if (pendingSnap) {
         dismissSnap();
         render();
@@ -1839,6 +1845,7 @@ export function mountParametricDemo(parent, { onClose = null, showCloseButton = 
   };
 
   function destroy() {
+    tuning.close();
     cancelGesture();
     writing.clear();
     window.removeEventListener('resize', handleResize);

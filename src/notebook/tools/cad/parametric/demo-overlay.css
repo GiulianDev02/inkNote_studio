@@ -731,6 +731,45 @@
 }
 .cad-param-overlay .cp-suggestions button { flex: 0 0 auto; }
 .cad-param-overlay .cp-suggestions button[aria-pressed="true"] { background: #146652; color: white; border-color: #49c9a9; }
-.cad-param-overlay .cp-refine .cp-tuning label { min-height: 30px; }
+.cad-param-overlay .cp-floating:not([hidden]) {
+  position: fixed;
+  z-index: 37;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  padding: 5px;
+  box-shadow: 0 10px 28px #06142640;
+}
+.cad-param-overlay .cp-floating:has(.cp-float-body[hidden]) { width: 194px; }
+.cad-param-overlay .cp-float-head {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+.cad-param-overlay .cp-grip {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 7px;
+  padding-left: 6px;
+  min-height: 38px;
+  border-radius: 9px;
+  font-size: 14px;
+  font-weight: 600;
+  cursor: grab;
+  touch-action: none;
+}
+.cad-param-overlay .cp-grip svg { color: var(--cad-accent); }
+.cad-param-overlay .cp-grip:active { cursor: grabbing; background: #ffffff10; }
+.cad-param-overlay .cp-float-head button { flex: 0 0 38px; font-size: 20px; }
+.cad-param-overlay .cp-float-body {
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  border-top: 1px solid var(--cad-border);
+  margin-top: 4px;
+  padding: 0 4px 5px;
+}
+.cad-param-overlay .cp-tuning label { min-height: 30px; }
+.cad-param-overlay .cp-survey button[aria-expanded="true"] { border-color: var(--cad-accent); }
 .cad-param-overlay .cp-snap { width: min(330px, calc(100vw - 24px)); }
 .cad-param-overlay .cp-snap button { min-height: 42px; }
