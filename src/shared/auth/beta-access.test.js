@@ -93,3 +93,16 @@ test('a failed listener denies access and can retry on the next CAD menu open', 
   access.request();
   assert.equal(streams.length, 2);
 });
+
+test('a revoked grant cannot resume a pending open if re-enabled for the same account', () => {
+  const { access, streams } = setup();
+  access.request();
+  streams[0].emit(enabled);
+  const pending = access.ticket('cadParametric');
+  streams[0].emit({ ...enabled, other: true });
+  assert.equal(pending(), true);
+  streams[0].emit({ cadParametric: false });
+  streams[0].emit(enabled);
+  assert.equal(pending(), false);
+  assert.equal(access.ticket('cadParametric')(), true);
+});

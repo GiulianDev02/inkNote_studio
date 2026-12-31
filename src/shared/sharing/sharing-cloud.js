@@ -41,6 +41,7 @@ import {
 } from '../persistence/db.js';
 import { serializeBackup, deserializeBackup } from '../persistence/backup-format.js';
 import { ensureUserProfile, getMyProfile, updateUserHandle } from '../auth/user-profile.js';
+import { features } from '../auth/app-features.js';
 import { buildSafeDisplayName } from '../auth/user-profile-helpers.js';
 import { generatePageId } from '../core/helpers.js';
 import {
@@ -66,8 +67,8 @@ import {
 export { ensureUserProfile, getMyProfile, updateUserHandle };
 
 function _requireReady() {
-  if (!isFirestoreReady() || !auth?.currentUser || auth.currentUser.isAnonymous) {
-    throw new Error('Accedi con un account verificato per usare la condivisione');
+  if (!isFirestoreReady() || !features.canUse('cloud.account')) {
+    throw new Error('Accedi e attendi l’apertura della tua libreria per usare la condivisione.');
   }
   return auth.currentUser;
 }
@@ -359,11 +360,17 @@ export async function deleteTransferWithChunks(transferId, { idempotent = true }
 
 export async function sendNotebookToFriend({ notebookId, friend, senderProfile, onProgress }) {
   const user = _requireReady();
+  const authorized = features.ticket('cloud.share');
+  if (!authorized) throw new Error('Verifica l’email del tuo account prima di inviare quaderni.');
+  function checkSender() {
+    if (!authorized()) throw new Error('Account cambiato. Invio interrotto.');
+  }
   if (!friend?.uid || friend.uid === user.uid) {
     throw new Error('Destinatario non valido');
   }
 
   const activeOutgoing = await listAndCleanupOutgoingTransfers(user.uid);
+  checkSender();
   const quota = checkOutgoingTransferQuota(activeOutgoing, 1, MAX_OUTGOING_TRANSFERS);
   if (!quota.allowed) {
     throw new Error(
@@ -372,7 +379,9 @@ export async function sendNotebookToFriend({ notebookId, friend, senderProfile, 
   }
 
   const profile = senderProfile || await ensureUserProfile(user);
-  const fullNb = await loadNotebookWithPages(notebookId);
+  checkSender();
+  const fullNb = await loadNotebookWithPages(notebookId, { ownerUid: user.uid });
+  checkSender();
   if (!fullNb) {
     throw new Error('Quaderno non trovato');
   }
@@ -401,6 +410,7 @@ export async function sendNotebookToFriend({ notebookId, friend, senderProfile, 
   const expiresAt = Timestamp.fromMillis(computeTransferExpirationMs(Date.now(), TRANSFER_TTL_MS));
   const coverColor = /^#[0-9a-fA-F]{6}$/.test(fullNb.coverColor || '') ? fullNb.coverColor : '#4f46e5';
 
+  checkSender();
   try {
     await setDoc(doc(db, 'transfers', transferId), {
       id: transferId,
@@ -425,6 +435,7 @@ export async function sendNotebookToFriend({ notebookId, friend, senderProfile, 
 
   try {
     for (let i = 0; i < chunks.length; i++) {
+      checkSender();
       onProgress?.({
         stage: 'upload',
         done: i,
@@ -442,6 +453,7 @@ export async function sendNotebookToFriend({ notebookId, friend, senderProfile, 
       }
     }
 
+    checkSender();
     try {
       await updateDoc(doc(db, 'transfers', transferId), {
         status: 'pending'
@@ -452,7 +464,7 @@ export async function sendNotebookToFriend({ notebookId, friend, senderProfile, 
   } catch (err) {
     // Cleanup trasferimento incompleto per non lasciare dati orfani su Firestore
     try {
-      await deleteTransferWithChunks(transferId);
+      if (authorized()) await deleteTransferWithChunks(transferId);
     } catch {}
     throw err;
   }
@@ -511,7 +523,8 @@ export function subscribeIncomingTransfers(uid, { onUpdate, onNewIncoming }) {
 }
 
 export async function listAndCleanupOutgoingTransfers(uid = auth?.currentUser?.uid) {
-  if (!isFirestoreReady() || !uid) return [];
+  const account = features.ticket('cloud.account');
+  if (!account || uid !== auth.currentUser.uid) return [];
   const q = query(collection(db, 'transfers'), where('senderUid', '==', uid));
   let snap;
   try {
@@ -520,6 +533,7 @@ export async function listAndCleanupOutgoingTransfers(uid = auth?.currentUser?.u
     handleFirestoreError(err, OperationType.LIST, 'transfers');
   }
 
+  if (!account()) return [];
   const raw = [];
   snap.forEach((docSnap) => raw.push({ id: docSnap.id, ...docSnap.data() }));
   const { activeSent, cleanupIds } = classifyOutgoingTransfers(raw, Date.now());

@@ -1,4 +1,6 @@
-# Rilievo architettonico rapido · v0.8.130
+# Rilievo architettonico rapido · v0.8.132
+
+Questa guida descrive la demo. Per il passaggio al quaderno vedi [Architettura e roadmap InkCAD](ARCHITETTURA_INKCAD.md).
 
 La [demo parametrica](cad-parametrico.md) permette di provare il passaggio da schizzo a pianta quotabile. **CAD e Scala → Demo parametrica** è disponibile senza login con `npm run dev` e riservato agli [account abilitati alla beta](cad-parametrico.md#accesso-alla-beta) nelle versioni distribuite. In sviluppo è disponibile anche la [pagina autonoma](../src/notebook/tools/cad/parametric/demo.html).
 

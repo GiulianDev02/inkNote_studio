@@ -14,6 +14,7 @@ import { escapeHtml } from '../../core/helpers.js';
 import { emit, on } from '../../core/events.js';
 import { showToast } from '../../ui-components/toast.js';
 import { authState } from '../../core/state.js';
+import { features } from '../../auth/app-features.js';
 import {
   isFirestoreReady,
   getActiveFirebaseProjectId,
@@ -41,6 +42,21 @@ import { closeAllFloatingMenus } from '../../ui-components/floating-menu.js';
 import { syncUserMenuCloudStatus } from '../../ui-components/user-menu.js';
 
 let _activeState = null;
+
+function canSync(user) {
+  return !!user && user.uid === authState.user?.uid && features.canUse('cloud.sync');
+}
+
+// La chiusura annulla anche una sync in corso o in attesa di scelte sui conflitti.
+features.subscribe('cloud.sync', allowed => {
+  const modal = _activeState;
+  if (!modal?.user || modal.signingIn) return;
+  if (modal.user.uid !== authState.user?.uid || !features.canUse('cloud.account') ||
+      (!allowed && (modal.syncing || modal.checkingCloud || modal.closeSettingsPanel))) {
+    modal.modalCtrl.close('account-change');
+  }
+});
+
 let _notebookHandlers = {
   openNotebook: null,
   closeNotebookIfOpen: null
@@ -197,7 +213,7 @@ function _requestAbortActiveSync() {
 async function _checkCloudPresenceForModal(modalCtrl) {
   if (!_activeState || _activeState.modalCtrl !== modalCtrl) return;
   const user = _activeState.user;
-  if (!isFirestoreReady() || !user || user.isAnonymous || !user.emailVerified) return;
+  if (!canSync(user)) return;
   if (_activeState.checkingCloud) return;
 
   _activeState.checkingCloud = true;
@@ -270,6 +286,7 @@ function _renderModalBody() {
 
   const firestoreAvailable = isFirestoreReady();
   const isSignedIn = !!(user && !user.isAnonymous);
+  const syncAllowed = canSync(user);
   const hasDeviceSynced = Boolean(overview?.lastSyncAt);
   const lastSyncLabel = !overview
     ? 'Caricamento...'
@@ -287,7 +304,7 @@ function _renderModalBody() {
 
   const pendingTombstonesCount = Number(overview?.pendingTombstonesCount) || 0;
   let tombstoneWarningBanner = '';
-  if (firestoreAvailable && isSignedIn && pendingTombstonesCount > 0) {
+  if (syncAllowed && pendingTombstonesCount > 0) {
     tombstoneWarningBanner = `
       <div class="rounded-xl border border-amber-300 dark:border-amber-800/80 bg-amber-50/90 dark:bg-amber-950/35 p-3.5 text-xs text-amber-950 dark:text-amber-100 space-y-2.5">
         <div class="space-y-1">
@@ -310,7 +327,7 @@ function _renderModalBody() {
   }
 
   let cloudStatusBanner = '';
-  if (firestoreAvailable && isSignedIn) {
+  if (syncAllowed) {
     const showSecondaryPullBtn = pendingTombstonesCount === 0;
     if (checkingCloud) {
       cloudStatusBanner = `
@@ -431,6 +448,10 @@ function _renderModalBody() {
         class="px-4 py-2 rounded-xl text-xs font-semibold bg-indigo-600 hover:bg-indigo-700 disabled:opacity-60 text-white shadow-sm transition cursor-pointer inline-flex items-center gap-2">
         ${signingIn ? '<span class="w-3.5 h-3.5 rounded-full border-2 border-white border-t-transparent animate-spin shrink-0" aria-hidden="true"></span><span>Accesso...</span>' : 'Accedi con Google'}
       </button>
+    ` : !syncAllowed ? `
+      <span class="text-xs font-semibold text-amber-600 dark:text-amber-400">
+        ${user.emailVerified ? 'Attendi l’apertura della tua libreria.' : 'Verifica l’email del tuo account per sincronizzare.'}
+      </span>
     ` : `
       <button type="button" data-sync-start ${!overview ? 'disabled' : ''}
         style="touch-action: manipulation;"
@@ -469,7 +490,7 @@ function _renderModalBody() {
         </div>
       </div>
 
-      ${isSignedIn && user.emailVerified && firestoreAvailable && !syncing ? `
+      ${syncAllowed && !syncing ? `
         <button type="button" data-sync-settings class="w-full p-3 text-left rounded-xl bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 text-sm font-semibold cursor-pointer">
           Sincronizza impostazioni <span aria-hidden="true" class="float-right">→</span>
         </button>` : ''}
@@ -773,6 +794,8 @@ function _renderConflictPicker() {
 
 async function _executeSyncFromModal(syncMode = SYNC_MODE_BIDIRECTIONAL) {
   if (!_activeState || _activeState.syncing || isCloudSyncRunning()) return;
+  const session = _activeState;
+  if (!canSync(session.user)) return;
   const isPullCloud = syncMode === SYNC_MODE_PULL_CLOUD;
   const abortController = new AbortController();
   _activeState.syncing = true;
@@ -791,7 +814,7 @@ async function _executeSyncFromModal(syncMode = SYNC_MODE_BIDIRECTIONAL) {
       mode: syncMode,
       signal: abortController.signal,
       onProgress: ({ label }) => {
-        if (!_activeState) return;
+        if (_activeState !== session) return;
         const nextLabel = _activeState.cancelling
           ? 'Annullamento sincronizzazione in corso...'
           : (label || 'Sincronizzazione in corso...');
@@ -803,7 +826,7 @@ async function _executeSyncFromModal(syncMode = SYNC_MODE_BIDIRECTIONAL) {
         }
       },
       onConflicts: (conflicts) => new Promise((resolve) => {
-        if (!_activeState || abortController.signal.aborted) {
+        if (_activeState !== session || abortController.signal.aborted) {
           resolve(null);
           return;
         }
@@ -821,15 +844,13 @@ async function _executeSyncFromModal(syncMode = SYNC_MODE_BIDIRECTIONAL) {
       })
     });
 
-    const uid = authState.user?.uid || '';
-    const updatedOverview = await getManualSyncOverview(uid);
-
-    if (_activeState) {
-      _activeState.overview = updatedOverview;
-      _activeState.cloudInventory = null;
-      _activeState.cloudCheckError = '';
-      _activeState.result = res;
-    }
+    if (_activeState !== session || !canSync(session.user)) return;
+    const updatedOverview = await getManualSyncOverview(session.user.uid);
+    if (_activeState !== session || !canSync(session.user)) return;
+    session.overview = updatedOverview;
+    session.cloudInventory = null;
+    session.cloudCheckError = '';
+    session.result = res;
 
     refreshUserMenuSyncBadge();
 
@@ -861,13 +882,12 @@ async function _executeSyncFromModal(syncMode = SYNC_MODE_BIDIRECTIONAL) {
       }
     }
   } catch (err) {
+    if (_activeState !== session) return;
     console.error('[sync] manual cloud sync failed:', err);
-    if (_activeState) {
-      _activeState.errorInfo = _formatSyncError(err);
-    }
+    session.errorInfo = _formatSyncError(err);
     showToast('Sincronizzazione cloud non riuscita', '❌');
   } finally {
-    if (_activeState) {
+    if (_activeState === session) {
       _activeState.syncing = false;
       _activeState.cancelling = false;
       _activeState.abortController = null;
@@ -892,7 +912,7 @@ async function _refreshModalOverviewFromSessionChange() {
   _activeState.overview = await getManualSyncOverview(user?.uid || '');
   if (!_activeState || _activeState.modalCtrl !== currentModalCtrl) return;
   _renderModalBody();
-  if (isFirestoreReady() && user && user.emailVerified && !_activeState.overview?.lastSyncAt) {
+  if (canSync(user) && !_activeState.overview?.lastSyncAt) {
     void _checkCloudPresenceForModal(currentModalCtrl);
   }
 }
@@ -998,7 +1018,7 @@ export async function openCloudSyncModal() {
   if (_activeState && _activeState.modalCtrl === modalCtrl) {
     _activeState.overview = overview;
     _renderModalBody();
-    if (isFirestoreReady() && user && !user.isAnonymous && user.emailVerified && !overview.lastSyncAt) {
+    if (canSync(user) && !overview.lastSyncAt) {
       void _checkCloudPresenceForModal(modalCtrl);
     }
   }

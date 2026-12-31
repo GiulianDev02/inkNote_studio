@@ -2,15 +2,31 @@
 // NON modificare manualmente: viene rigenerato ad ogni `npm run build`.
 
 export const RELEASE_INFO = Object.freeze({
-  "version": "0.8.130",
-  "builtAt": "2026-12-31T12:27:34.283Z",
+  "version": "0.8.132",
+  "builtAt": "2026-12-31T17:29:31.393Z",
   "date": "2026-12-31",
   "currentNotes": [
-    "In modalità sviluppo puoi aprire la Demo parametrica dal menu CAD e Scala senza accedere. Nelle versioni distribuite resta riservata ai beta tester."
+    "Se cambi account, l’invio e la sincronizzazione dei quaderni si interrompono e puoi riavviarli dalla nuova libreria.",
+    "Prima dell’invio InkNote ti avvisa se devi verificare la tua email. Puoi sempre cercare il destinatario per email o nome utente."
   ],
-  "notesSourceVersion": "0.8.130",
+  "notesSourceVersion": "0.8.132",
   "hasExactChangelog": true,
   "releases": [
+    {
+      "version": "0.8.132",
+      "date": "2026-12-31",
+      "items": [
+        "Se cambi account, l’invio e la sincronizzazione dei quaderni si interrompono e puoi riavviarli dalla nuova libreria.",
+        "Prima dell’invio InkNote ti avvisa se devi verificare la tua email. Puoi sempre cercare il destinatario per email o nome utente."
+      ]
+    },
+    {
+      "version": "0.8.131",
+      "date": "2026-12-31",
+      "items": [
+        "Se l’accesso alla beta viene revocato mentre la Demo parametrica si sta aprendo, l’apertura viene annullata anche se l’accesso viene ripristinato subito dopo."
+      ]
+    },
     {
       "version": "0.8.130",
       "date": "2026-12-31",

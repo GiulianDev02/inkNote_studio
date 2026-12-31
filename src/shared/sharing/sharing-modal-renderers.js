@@ -328,6 +328,7 @@ export function renderFriendsAndSendSection({
   outgoingTransfers,
   isSendMode,
   sendNotebooks,
+  canSend = true,
   sendStatusText,
   searchLoading,
   searchError,
@@ -397,7 +398,7 @@ export function renderFriendsAndSendSection({
           </div>
           <div class="flex items-center gap-1.5 shrink-0">
             ${isSendMode ? `
-              <button type="button" data-action="send-to-searched" ${(sendingToUid || sendBlockedByQuota) ? 'disabled' : ''}
+              <button type="button" data-action="send-to-searched" ${(!canSend || sendingToUid || sendBlockedByQuota) ? 'disabled' : ''}
                 class="px-3 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-[11px] font-semibold cursor-pointer disabled:opacity-50">
                 Invia ora
               </button>
@@ -480,7 +481,7 @@ export function renderFriendsAndSendSection({
             </div>
             <div class="flex items-center gap-1.5 shrink-0">
               ${isSendMode ? `
-                <button type="button" data-action="send-to-friend" data-uid="${escapeHtml(f.uid)}" ${(sendingToUid || sendBlockedByQuota) ? 'disabled' : ''}
+                <button type="button" data-action="send-to-friend" data-uid="${escapeHtml(f.uid)}" ${(!canSend || sendingToUid || sendBlockedByQuota) ? 'disabled' : ''}
                   class="px-3.5 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-[11px] font-semibold shadow-sm cursor-pointer disabled:opacity-50">
                   ${isSendingThis ? 'Invio...' : 'Invia'}
                 </button>
@@ -508,6 +509,7 @@ export function renderNotebookPickerForFriend({
   friend,
   notebooks,
   outgoingTransfers,
+  canSend = true,
   sendStatusText,
   sendingToUid
 }) {
@@ -535,7 +537,7 @@ export function renderNotebookPickerForFriend({
       ` : `
         <div class="space-y-1.5">
           ${nbs.map(nb => `
-            <button type="button" data-action="send-picked-nb" data-nb-id="${escapeHtml(nb.id)}" data-uid="${escapeHtml(friend.uid)}" ${(sendingToUid || !pickQuota.allowed) ? 'disabled' : ''}
+            <button type="button" data-action="send-picked-nb" data-nb-id="${escapeHtml(nb.id)}" data-uid="${escapeHtml(friend.uid)}" ${(!canSend || sendingToUid || !pickQuota.allowed) ? 'disabled' : ''}
               class="w-full p-2.5 rounded-xl bg-slate-50 dark:bg-slate-800/80 hover:bg-indigo-50 dark:hover:bg-indigo-950/40 border border-slate-200 dark:border-slate-700 flex items-center justify-between gap-3 text-left transition cursor-pointer disabled:opacity-50">
               <div class="flex items-center gap-2.5 min-w-0">
                 <span class="w-4 h-5 rounded-sm shrink-0" style="background:${safeHexColor(nb.coverColor)}"></span>

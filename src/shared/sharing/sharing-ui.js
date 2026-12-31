@@ -11,6 +11,7 @@ import { emit } from '../core/events.js';
 import { showToast } from '../ui-components/toast.js';
 import { showConfirmDialog } from '../ui-components/confirm-dialog.js';
 import { authState } from '../core/state.js';
+import { features } from '../auth/app-features.js';
 import { loadAllNotebooksFromDB } from '../persistence/db.js';
 import {
   isFirestoreReady,
@@ -74,6 +75,12 @@ let _unsubInbox = null;
 let _sessionUid = null;
 let _sessionSyncError = '';
 let _activeModalState = null;
+
+features.subscribe('cloud.share', () => {
+  if (_activeModalState?.account && !_activeModalState.account()) {
+    _activeModalState.close();
+  }
+});
 
 function _formatSharingError(err, fallback = 'Operazione non riuscita') {
   const authFormatted = formatAuthErrorMessage(err);
@@ -142,7 +149,7 @@ function _teardownSharingListeners() {
   if (_unsubInbox) { try { _unsubInbox(); } catch {} _unsubInbox = null; }
 }
 
-async function _consumeInviteHandleIfAny() {
+async function _consumeInviteHandleIfAny(account) {
   const fromUrl = parseInviteHandleFromUrl(window.location.search);
   if (fromUrl) {
     sessionStorage.setItem(PENDING_INVITE_KEY, fromUrl);
@@ -162,6 +169,7 @@ async function _consumeInviteHandleIfAny() {
 
   try {
     const found = await findUserByEmailOrHandle(`@${pendingHandle}`);
+    if (!account()) return;
     if (!found) {
       showToast(`Utente @${pendingHandle} non trovato`, 'ℹ️');
       return;
@@ -177,7 +185,7 @@ async function _consumeInviteHandleIfAny() {
       confirmText: 'Aggiungi amico',
       cancelText: 'Ignora'
     });
-    if (ok) {
+    if (ok && account()) {
       await addFriend(found, 'manual');
       showToast(`${found.displayName} aggiunto agli amici!`, '🤝');
     }
@@ -216,10 +224,15 @@ export async function initSharingSession(user) {
     return;
   }
 
+  const account = features.ticket('cloud.account');
+  if (!account || user.uid !== authState.user?.uid) return;
   try {
-    _profile = await ensureUserProfile(user);
+    const profile = await ensureUserProfile(user);
+    if (!account()) return;
+    _profile = profile;
     _syncBadges();
   } catch (err) {
+    if (!account()) return;
     console.error('[sharing] ensureUserProfile failed:', err);
     _sessionSyncError = _formatSharingError(err, 'Connessione a Firestore non riuscita');
   }
@@ -243,12 +256,16 @@ export async function initSharingSession(user) {
   });
 
   try {
-    _outgoingTransfers = await listAndCleanupOutgoingTransfers(user.uid);
+    const outgoing = await listAndCleanupOutgoingTransfers(user.uid);
+    if (!account()) return;
+    _outgoingTransfers = outgoing;
   } catch (err) {
+    if (!account()) return;
     console.warn('[sharing] cleanup outgoing failed:', err);
   }
 
-  await _consumeInviteHandleIfAny();
+  await _consumeInviteHandleIfAny(account);
+  if (!account()) return;
 
   const redirectContactsToken = consumePendingContactsAccessToken();
   if (redirectContactsToken) {
@@ -287,9 +304,11 @@ export async function openSharingModal({
   let sendModeManageSent = false;
   let pickedFriendForSend = null;
 
-  if (authState.user && isFirestoreReady()) {
+  const account = features.ticket('cloud.account');
+  if (account) {
     listAndCleanupOutgoingTransfers(authState.user.uid)
       .then((list) => {
+        if (!account()) return;
         _outgoingTransfers = list;
         _refreshActiveModal();
       })
@@ -309,11 +328,16 @@ export async function openSharingModal({
 
   const sendNotebooksToRecipient = async (notebooksList, recipient) => {
     if (!recipient || !Array.isArray(notebooksList) || notebooksList.length === 0) return;
+    const authorized = features.ticket('cloud.share');
+    if (!authorized || !account?.()) return;
+    const senderUid = authState.user.uid;
     sendingToUid = recipient.uid;
     sendStatusText = 'Verifica slot di invio...';
     render();
     try {
-      _outgoingTransfers = await listAndCleanupOutgoingTransfers(authState.user.uid);
+      const outgoing = await listAndCleanupOutgoingTransfers(senderUid);
+      if (!authorized()) return;
+      _outgoingTransfers = outgoing;
       const quota = checkOutgoingTransferQuota(_outgoingTransfers, notebooksList.length, MAX_OUTGOING_TRANSFERS);
       if (!quota.allowed) {
         throw new Error(
@@ -334,8 +358,11 @@ export async function openSharingModal({
             render();
           }
         });
+        if (!authorized()) return;
       }
-      _outgoingTransfers = await listAndCleanupOutgoingTransfers(authState.user.uid);
+      const updated = await listAndCleanupOutgoingTransfers(senderUid);
+      if (!authorized()) return;
+      _outgoingTransfers = updated;
       showToast(
         notebooksList.length === 1
           ? `Quaderno inviato a ${recipient.displayName}!`
@@ -344,6 +371,7 @@ export async function openSharingModal({
       );
       cleanup();
     } catch (err) {
+      if (!authorized()) return;
       console.error('[sharing] send failed:', err);
       showToast(_formatSharingError(err, 'Invio fallito'), '❌', 3800);
       sendingToUid = null;
@@ -353,7 +381,9 @@ export async function openSharingModal({
   };
 
   const render = () => {
-    const signedIn = Boolean(authState.user && isFirestoreReady());
+    const signedIn = features.canUse('cloud.account');
+    const canSend = features.canUse('cloud.share');
+    const status = canSend ? sendStatusText : 'Verifica l’email del tuo account prima di inviare quaderni.';
     let bodyHtml = '';
     if (!signedIn) {
       bodyHtml = renderSignedOutBody();
@@ -362,7 +392,8 @@ export async function openSharingModal({
         friend: pickedFriendForSend,
         notebooks: localNotebooksCache,
         outgoingTransfers: _outgoingTransfers,
-        sendStatusText,
+        canSend,
+        sendStatusText: status,
         sendingToUid
       });
     } else if (sendModeManageSent || (!isSendMode && activeTab === 'sent')) {
@@ -378,7 +409,8 @@ export async function openSharingModal({
         outgoingTransfers: _outgoingTransfers,
         isSendMode,
         sendNotebooks,
-        sendStatusText,
+        canSend,
+        sendStatusText: status,
         searchLoading,
         searchError,
         searchResult,
@@ -704,7 +736,7 @@ export async function openSharingModal({
     });
   };
 
-  _activeModalState = { overlay, render, close: cleanup };
+  _activeModalState = { overlay, render, close: cleanup, account };
   render();
   modalCtrl = openModalOverlay(overlay, {
     id: 'sharingModal',

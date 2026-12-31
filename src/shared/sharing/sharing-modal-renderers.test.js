@@ -103,6 +103,25 @@ test('renderFriendsAndSendSection blocks send actions when outgoing quota is ful
   assert.match(html, /data-action="send-to-friend" data-uid="f1" disabled/);
 });
 
+test('sender eligibility controls all send buttons without disabling manual recipient lookup', () => {
+  const friend = { uid: 'friend', displayName: 'Elena', handle: 'elena' };
+  const notebooks = [{ id: 'nb1', title: 'Pianta' }];
+  for (const canSend of [true, false]) {
+    const html = renderFriendsAndSendSection({
+      friends: [friend], outgoingTransfers: [], isSendMode: true, sendNotebooks: notebooks,
+      searchResult: { uid: 'other', displayName: 'Ada', handle: 'ada' }, canSend
+    });
+    const picker = renderNotebookPickerForFriend({ friend, notebooks, outgoingTransfers: [], canSend });
+    assert.match(html, /id="sharingFriendSearchInput"[^>]*Email amico o @username/);
+    assert.doesNotMatch(html, /(?:id="sharingFriendSearchInput"|type="submit")[^>]*\sdisabled[\s>]/);
+    for (const action of ['send-to-searched', 'send-to-friend', 'send-picked-nb']) {
+      const tag = (html + picker).match(new RegExp('<button[^>]*data-action="' + action + '"[^>]*>'));
+      assert.ok(tag, action);
+      assert.equal(/\sdisabled[\s>]/.test(tag[0]), !canSend, action);
+    }
+  }
+});
+
 test('renderSignedOutBody, renderProfileStrip, renderSentTab, renderNotebookPickerForFriend and shell render cleanly', () => {
   assert.match(renderSignedOutBody(), /data-action="login-google"/);
   assert.match(renderQuotaPill(2), /2\/10 attivi/);

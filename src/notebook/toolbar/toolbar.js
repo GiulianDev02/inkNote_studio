@@ -24,9 +24,7 @@ import './toolbar.css';
 import toolbarHtml from './toolbar.html?raw';
 
 import { state, authState } from '../../shared/core/state.js';
-import { doc, onSnapshot } from 'firebase/firestore';
-import { auth, db, onAuthChange } from '../../shared/auth/firebase.js';
-import { createBetaAccess } from '../../shared/auth/beta-access.js';
+import { features } from '../../shared/auth/app-features.js';
 import { on, emit } from '../../shared/core/events.js';
 import { showToast } from '../../shared/ui-components/toast.js';
 import {
@@ -509,10 +507,7 @@ export function mountToolbar() {
     saveRecentColor(color, tool);
   });
 
-  on('auth:changed', () => {
-    syncSendMenuAuthState();
-    if (!import.meta.env.DEV) cadBeta.refresh();
-  });
+  features.subscribe('cloud.share', syncSendMenuAuthState);
 
   on('editor:page-count-changed', () => {
     refreshPageCounter();
@@ -2614,7 +2609,6 @@ export function applyCadControlsToUI() {
   }
 }
 
-let closeBetaDemo = null;
 function setCadDemoVisible(visible) {
   const section = document.getElementById('cadParametricDemoSection');
   if (!section) return;
@@ -2622,21 +2616,6 @@ function setCadDemoVisible(visible) {
   document.getElementById('cadParametricDemoBtn').disabled = !visible;
   _repositionCadPopover();
 }
-
-const cadBeta = createBetaAccess({
-  currentUser: () => db && auth?.currentUser?.uid === authState.user?.uid ? auth?.currentUser : null,
-  watch: (uid, next, error) => onSnapshot(doc(db, 'beta_testers', uid),
-    { includeMetadataChanges: true }, next, error),
-  onChange({ confirmed }) {
-    const allowed = cadBeta.grants('cadParametric');
-    setCadDemoVisible(allowed);
-    // Non perdere il rilievo aperto per una semplice interruzione di rete.
-    if (!allowed && confirmed) {
-      closeBetaDemo?.();
-      closeBetaDemo = null;
-    }
-  }
-});
 
 function _setupCadPopover() {
   const popover = document.getElementById('cadPopover');
@@ -2774,12 +2753,19 @@ function _setupCadPopover() {
       startCadCalibration();
     });
 
-  if (import.meta.env.DEV) setCadDemoVisible(true);
-  else onAuthChange(cadBeta.refresh);
+  let closeBetaDemo = null;
+  features.subscribe('cad.parametric', (allowed, { confirmed }) => {
+    setCadDemoVisible(allowed);
+    // Non perdere il rilievo aperto per una semplice interruzione di rete.
+    if (!allowed && confirmed) {
+      closeBetaDemo?.();
+      closeBetaDemo = null;
+    }
+  });
   document.getElementById('cadParametricDemoBtn')
     ?.addEventListener('click', async (e) => {
       e.stopPropagation();
-      const authorized = import.meta.env.DEV ? () => true : cadBeta.ticket('cadParametric');
+      const authorized = features.ticket('cad.parametric');
       if (!authorized) return;
       const { openParametricDemoOverlay, closeParametricDemoOverlay } = await import('../tools/cad/parametric/demo-overlay.js');
       if (!authorized()) return;
@@ -2812,7 +2798,7 @@ export function showCadPopover({ preview = false } = {}) {
   const popover = document.getElementById('cadPopover');
   const trigger = document.getElementById('menuBtn-cad');
   if (!popover || !trigger) return;
-  if (!import.meta.env.DEV) cadBeta.request();
+  features.request('cad.parametric');
 
   const openKeyBefore = _getCurrentlyOpenMenuKey();
   applyCadControlsToUI();
@@ -3162,14 +3148,17 @@ export function syncSendMenuAuthState() {
   const btn = document.getElementById('sendNotebookFromMenu');
   if (!btn) return;
   const hint = document.getElementById('sendNotebookAuthHint');
-  const loggedIn = !!authState.user;
-
-  btn.classList.toggle('ui-menu-item--accent', loggedIn);
-  btn.classList.toggle('ui-menu-item--auth-locked', !loggedIn);
-  btn.title = loggedIn
-    ? 'Invia questo quaderno a un amico'
-    : 'Accedi con Google per attivare questa voce';
-  if (hint) hint.classList.toggle('hidden', loggedIn);
+  const canSend = features.canUse('cloud.share');
+  const reason = !authState.user ? 'Accedi con Google per attivare questa voce'
+    : features.canUse('cloud.account') ? 'Verifica l’email del tuo account per inviare'
+      : 'Attendi l’apertura della tua libreria';
+  btn.classList.toggle('ui-menu-item--accent', canSend);
+  btn.classList.toggle('ui-menu-item--auth-locked', !canSend);
+  btn.title = canSend ? 'Invia questo quaderno a un amico' : reason;
+  if (hint) {
+    hint.classList.toggle('hidden', canSend);
+    if (!canSend) hint.textContent = reason;
+  }
 }
 
 function _setupMenuOverflow() {

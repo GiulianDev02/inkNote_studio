@@ -29,6 +29,7 @@ import {
   isFirestoreReady
 } from '../../auth/firebase.js';
 import { ensureUserProfile } from '../../auth/user-profile.js';
+import { features } from '../../auth/app-features.js';
 import {
   loadAllFoldersFromDB,
   loadAllNotebooksFromDB,
@@ -95,7 +96,7 @@ function _throwIfAborted(signal) {
   }
 }
 
-function _requireVerifiedCloudUser() {
+function _requireSyncSession() {
   if (!isFirestoreReady()) {
     throw new Error('Firebase Firestore non configurato su questa installazione.');
   }
@@ -103,10 +104,14 @@ function _requireVerifiedCloudUser() {
   if (!user || user.isAnonymous) {
     throw new Error('Accedi con un account Google per sincronizzare nel cloud.');
   }
-  if (!user.emailVerified) {
+  if (!features.canUse('cloud.account')) {
+    throw new Error('Attendi l’apertura della tua libreria prima di sincronizzare.');
+  }
+  const authorized = features.ticket('cloud.sync');
+  if (!authorized) {
     throw new Error('Il tuo account deve avere un’email verificata per sincronizzare.');
   }
-  return user;
+  return { user, authorized };
 }
 
 function _bytesFieldToUint8Array(val) {
@@ -201,6 +206,7 @@ async function _uploadNotebookToCloud({
 }) {
   _throwIfAborted(signal);
   const fullNb = await loadNotebookWithPages(notebookId, { ownerUid: uid });
+  _throwIfAborted(signal);
   if (!fullNb) {
     return null;
   }
@@ -221,6 +227,7 @@ async function _uploadNotebookToCloud({
     pagesPathLabel,
     stats
   );
+  _throwIfAborted(signal);
   const cloudPageById = new Map(existingCloudPages.map(p => [p.pageId || p.id, p]));
 
   // Se il quaderno è nuovo in cloud, creiamo prima un documento padre in stato di staging
@@ -276,6 +283,7 @@ async function _uploadNotebookToCloud({
         const packedRes = await compressPageForCloud(p.strokes || [], p.textBoxes || []);
         _throwIfAborted(signal);
         const hash = await sha256Uint8Array(packedRes.compressed);
+        _throwIfAborted(signal);
         nextPageHashes[pageId] = hash;
 
         const existingPage = cloudPageById.get(pageId) || null;
@@ -458,7 +466,7 @@ async function _uploadNotebookToCloud({
       handleFirestoreError(err, OperationType.UPDATE, nbDocPath);
     }
   } catch (uploadErr) {
-    if (createdStagingParent) {
+    if (createdStagingParent && auth?.currentUser?.uid === uid) {
       try {
         const chunkDeleteArrays = await runWithConcurrency(
           uploadedNewPageIds,
@@ -651,6 +659,7 @@ async function _downloadNotebookFromCloud({
     pages: downloadedPages
   };
 
+  _throwIfAborted(signal);
   await saveNotebookToDB(localRecord, finalPageOrder, {
     ownerUid: uid,
     preserveUpdatedAt: true,
@@ -670,8 +679,9 @@ async function _downloadNotebookFromCloud({
   };
 }
 
-async function _duplicateLocalNotebookForConflict(uid, nbId, existingTitlesSet) {
+async function _duplicateLocalNotebookForConflict(uid, nbId, existingTitlesSet, signal) {
   const fullNb = await loadNotebookWithPages(nbId, { ownerUid: uid });
+  _throwIfAborted(signal);
   if (!fullNb) return null;
 
   const baseTitle = (fullNb.title || 'Quaderno').trim() || 'Quaderno';
@@ -817,7 +827,7 @@ export async function getManualSyncOverview(uid = auth?.currentUser?.uid) {
  * quando l'utente accede da un nuovo dispositivo.
  */
 export async function peekCloudSyncInventory() {
-  const user = _requireVerifiedCloudUser();
+  const { user, authorized } = _requireSyncSession();
   const uid = user.uid;
   const stats = { readsApprox: 0, writesApprox: 0 };
 
@@ -826,6 +836,7 @@ export async function peekCloudSyncInventory() {
     _listOwnerCollectionDocs(['users', uid, 'sync_notebooks'], uid, `users/${uid}/sync_notebooks`, stats)
   ]);
 
+  if (!authorized()) throw new Error('Account cambiato. Riapri la sincronizzazione.');
   const summary = summarizeCloudInventory(cloudFolders, cloudNotebooks);
   try {
     const prevState = loadUserSyncState(uid);
@@ -854,7 +865,7 @@ export async function runManualCloudSync({
   mode = SYNC_MODE_BIDIRECTIONAL,
   onProgress,
   onConflicts,
-  signal = null
+  signal: cancelSignal = null
 } = {}) {
   if (_syncInFlight) {
     throw new Error('Sincronizzazione già in corso');
@@ -862,8 +873,12 @@ export async function runManualCloudSync({
 
   const syncMode = mode === SYNC_MODE_PULL_CLOUD ? SYNC_MODE_PULL_CLOUD : SYNC_MODE_BIDIRECTIONAL;
 
+  // Legare l'operazione alla sessione del clic, non a quella che otterrà il lock.
+  const { user, authorized } = _requireSyncSession();
+  const signal = {
+    get aborted() { return cancelSignal?.aborted || !authorized(); }
+  };
   const run = withCrossTabSyncLock(async () => {
-    const user = _requireVerifiedCloudUser();
     const uid = user.uid;
 
     const stats = {
@@ -1137,6 +1152,7 @@ export async function runManualCloudSync({
         stats.deletedLocal += folderIdsToDeleteLocal.length;
       }
 
+      _throwIfAborted(signal);
       // 2. Quaderni
       const existingTitlesSet = new Set(
         localNotebooks.map(n => String(n?.title || '').trim().toLowerCase()).filter(Boolean)
@@ -1195,7 +1211,7 @@ export async function runManualCloudSync({
                 stage: 'duplicate',
                 label: `${prefix}Salvataggio copia locale di "${act.local?.title || 'Quaderno'}"...`
               });
-              const duplicated = await _duplicateLocalNotebookForConflict(uid, act.id, existingTitlesSet);
+              const duplicated = await _duplicateLocalNotebookForConflict(uid, act.id, existingTitlesSet, signal);
               if (duplicated) {
                 const dupEntry = await _uploadNotebookToCloud({
                   uid,
@@ -1267,6 +1283,7 @@ export async function runManualCloudSync({
         { signal, onAbort: () => new SyncAbortedError() }
       );
 
+      _throwIfAborted(signal);
       if (syncMode === SYNC_MODE_PULL_CLOUD) {
         clearAllLocalTombstones(uid);
       }

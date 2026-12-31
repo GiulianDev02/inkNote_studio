@@ -1,5 +1,14 @@
 # InkNote Studio — Changelog
 
+## v0.8.132 — 2026-12-31
+
+- Se cambi account, l’invio e la sincronizzazione dei quaderni si interrompono e puoi riavviarli dalla nuova libreria.
+- Prima dell’invio InkNote ti avvisa se devi verificare la tua email. Puoi sempre cercare il destinatario per email o nome utente.
+
+## v0.8.131 — 2026-12-31
+
+- Se l’accesso alla beta viene revocato mentre la Demo parametrica si sta aprendo, l’apertura viene annullata anche se l’accesso viene ripristinato subito dopo.
+
 ## v0.8.130 — 2026-12-31
 
 - In modalità sviluppo puoi aprire la Demo parametrica dal menu CAD e Scala senza accedere. Nelle versioni distribuite resta riservata ai beta tester.
