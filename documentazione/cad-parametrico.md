@@ -6,6 +6,8 @@ Per disegnare a mano libera, convertire un’area e provare le unità angolari, 
 
 ## Accesso alla beta
 
+Con `npm run dev` la voce **CAD e Scala → Demo parametrica** è disponibile anche senza login, compreso dal tablet in rete locale. In sviluppo non viene letto il permesso beta. Non esporre il server di sviluppo su Internet. Le istruzioni seguenti riguardano le versioni distribuite.
+
 1. Pubblica le [regole Firestore](../firestore.rules) nel database effettivamente usato dall'app. Il solo deploy di Hosting non aggiorna le regole. Prima verifica eventuali differenze con quelle già pubblicate.
 2. In Firebase Console → Authentication → Users copia lo **UID** dell'account con email verificata, anche per il titolare del progetto.
 3. In Firestore crea un documento in `beta_testers` con **ID uguale allo UID** e campo booleano `cadParametric` impostato a `true`. Ripeti per ogni tester. Non usare l'email come ID. Non occorre ricompilare l'app.

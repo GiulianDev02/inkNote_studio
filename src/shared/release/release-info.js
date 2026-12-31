@@ -2,15 +2,22 @@
 // NON modificare manualmente: viene rigenerato ad ogni `npm run build`.
 
 export const RELEASE_INFO = Object.freeze({
-  "version": "0.8.129",
-  "builtAt": "2026-12-31T11:56:27.685Z",
+  "version": "0.8.130",
+  "builtAt": "2026-12-31T12:27:34.283Z",
   "date": "2026-12-31",
   "currentNotes": [
-    "La Demo parametrica compare nel menu CAD e Scala solo per gli account abilitati alla prova."
+    "In modalità sviluppo puoi aprire la Demo parametrica dal menu CAD e Scala senza accedere. Nelle versioni distribuite resta riservata ai beta tester."
   ],
-  "notesSourceVersion": "0.8.129",
+  "notesSourceVersion": "0.8.130",
   "hasExactChangelog": true,
   "releases": [
+    {
+      "version": "0.8.130",
+      "date": "2026-12-31",
+      "items": [
+        "In modalità sviluppo puoi aprire la Demo parametrica dal menu CAD e Scala senza accedere. Nelle versioni distribuite resta riservata ai beta tester."
+      ]
+    },
     {
       "version": "0.8.129",
       "date": "2026-12-31",

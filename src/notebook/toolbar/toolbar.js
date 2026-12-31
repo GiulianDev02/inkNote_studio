@@ -511,7 +511,7 @@ export function mountToolbar() {
 
   on('auth:changed', () => {
     syncSendMenuAuthState();
-    cadBeta.refresh();
+    if (!import.meta.env.DEV) cadBeta.refresh();
   });
 
   on('editor:page-count-changed', () => {
@@ -2615,18 +2615,21 @@ export function applyCadControlsToUI() {
 }
 
 let closeBetaDemo = null;
+function setCadDemoVisible(visible) {
+  const section = document.getElementById('cadParametricDemoSection');
+  if (!section) return;
+  section.hidden = !visible;
+  document.getElementById('cadParametricDemoBtn').disabled = !visible;
+  _repositionCadPopover();
+}
+
 const cadBeta = createBetaAccess({
   currentUser: () => db && auth?.currentUser?.uid === authState.user?.uid ? auth?.currentUser : null,
   watch: (uid, next, error) => onSnapshot(doc(db, 'beta_testers', uid),
     { includeMetadataChanges: true }, next, error),
   onChange({ confirmed }) {
     const allowed = cadBeta.grants('cadParametric');
-    const section = document.getElementById('cadParametricDemoSection');
-    if (section) {
-      section.hidden = !allowed;
-      document.getElementById('cadParametricDemoBtn').disabled = !allowed;
-      _repositionCadPopover();
-    }
+    setCadDemoVisible(allowed);
     // Non perdere il rilievo aperto per una semplice interruzione di rete.
     if (!allowed && confirmed) {
       closeBetaDemo?.();
@@ -2771,11 +2774,12 @@ function _setupCadPopover() {
       startCadCalibration();
     });
 
-  onAuthChange(cadBeta.refresh);
+  if (import.meta.env.DEV) setCadDemoVisible(true);
+  else onAuthChange(cadBeta.refresh);
   document.getElementById('cadParametricDemoBtn')
     ?.addEventListener('click', async (e) => {
       e.stopPropagation();
-      const authorized = cadBeta.ticket('cadParametric');
+      const authorized = import.meta.env.DEV ? () => true : cadBeta.ticket('cadParametric');
       if (!authorized) return;
       const { openParametricDemoOverlay, closeParametricDemoOverlay } = await import('../tools/cad/parametric/demo-overlay.js');
       if (!authorized()) return;
@@ -2808,7 +2812,7 @@ export function showCadPopover({ preview = false } = {}) {
   const popover = document.getElementById('cadPopover');
   const trigger = document.getElementById('menuBtn-cad');
   if (!popover || !trigger) return;
-  cadBeta.request();
+  if (!import.meta.env.DEV) cadBeta.request();
 
   const openKeyBefore = _getCurrentlyOpenMenuKey();
   applyCadControlsToUI();

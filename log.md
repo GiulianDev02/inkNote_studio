@@ -1,5 +1,9 @@
 # InkNote Studio — Changelog
 
+## v0.8.130 — 2026-12-31
+
+- In modalità sviluppo puoi aprire la Demo parametrica dal menu CAD e Scala senza accedere. Nelle versioni distribuite resta riservata ai beta tester.
+
 ## v0.8.129 — 2026-12-31
 
 - La Demo parametrica compare nel menu CAD e Scala solo per gli account abilitati alla prova.
