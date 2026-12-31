@@ -1,5 +1,9 @@
 # InkNote Studio — Changelog
 
+## v0.8.127 — 2026-12-31
+
+- Nella demo CAD la barra degli strumenti non copre più i suggerimenti, anche quando devi scorrere i comandi sul tablet.
+
 ## v0.8.126 — 2026-12-31
 
 - Nella demo CAD puoi rifinire una pianta già ricostruita, anche dopo aver spostato le pareti. Controlla le correzioni proposte e scegli quali applicare, su tutta la pianta o in un’area.

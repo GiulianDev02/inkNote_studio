@@ -16,6 +16,13 @@
   position: fixed;
   inset: 0;
   z-index: 120;
+  /* Solo suggerimento, pannello attivo e strumenti occupano il flusso in basso. */
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 8px;
+  padding-bottom: max(16px, env(safe-area-inset-bottom));
   overflow: hidden;
   background: var(--cad-bg);
   color: var(--cad-ink);
@@ -193,10 +200,7 @@
 }
 
 .cad-param-overlay .cp-toolbar-bottom {
-  position: absolute;
-  bottom: max(16px, env(safe-area-inset-bottom));
-  left: 50%;
-  transform: translateX(-50%);
+  flex: none;
   display: flex;
   align-items: center;
   gap: 4px;
@@ -298,10 +302,8 @@
 }
 
 .cad-param-overlay .cp-hint-chip {
-  position: absolute;
-  bottom: max(82px, calc(env(safe-area-inset-bottom) + 66px));
-  left: 50%;
-  transform: translateX(-50%);
+  order: -1;
+  flex: none;
   padding: 5px 12px;
   border-radius: 999px;
   background: rgba(16, 28, 45, 0.86);
@@ -521,14 +523,9 @@
 .cad-param-overlay.cp-in-survey .cp-stage * { pointer-events: none; }
 .cad-param-overlay .cp-tool-btn { flex-shrink: 0; }
 .cad-param-overlay.cp-in-preview .cp-toolbar-bottom { display: none; }
-.cad-param-overlay.cp-in-preview .cp-hint-chip { bottom: max(103px, calc(env(safe-area-inset-bottom) + 87px)); }
 .cad-param-overlay.cp-in-preview:has(.cp-tuning:not([hidden])) .cp-hint-chip { display: none; }
 .cad-param-overlay .cp-survey {
-  position: absolute;
   z-index: 25;
-  bottom: max(16px, env(safe-area-inset-bottom));
-  left: 50%;
-  transform: translateX(-50%);
   width: min(390px, calc(100vw - 20px));
   max-height: calc(100% - 115px);
   overflow-y: auto;
@@ -735,5 +732,5 @@
 .cad-param-overlay .cp-suggestions button { flex: 0 0 auto; }
 .cad-param-overlay .cp-suggestions button[aria-pressed="true"] { background: #146652; color: white; border-color: #49c9a9; }
 .cad-param-overlay .cp-refine .cp-tuning label { min-height: 30px; }
-.cad-param-overlay .cp-snap { bottom: max(94px, calc(env(safe-area-inset-bottom) + 82px)); width: min(330px, calc(100vw - 24px)); }
+.cad-param-overlay .cp-snap { width: min(330px, calc(100vw - 24px)); }
 .cad-param-overlay .cp-snap button { min-height: 42px; }
