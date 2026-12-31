@@ -4,6 +4,7 @@
 
 - Nella demo CAD, le quote restano associate alla stessa parete quando la trasformi da dritta a curva e viceversa.
 - Se il centro di un arco serve a un’altra misura, la demo impedisce di eliminarlo raddrizzando la parete.
+- La guida spiega come provare InkNote su computer e tablet e come creare le versioni web, offline, per Mac e per Windows.
 
 ## v0.8.132 — 2026-12-31
 

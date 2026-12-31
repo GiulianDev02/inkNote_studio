@@ -3,7 +3,7 @@
 
 export const RELEASE_INFO = Object.freeze({
   "version": "0.8.133",
-  "builtAt": "2026-12-31T17:50:25.317Z",
+  "builtAt": "2026-12-31T17:53:54.520Z",
   "date": "2026-12-31",
   "currentNotes": [
     "Nella demo CAD, le quote restano associate alla stessa parete quando la trasformi da dritta a curva e viceversa.",

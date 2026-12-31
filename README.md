@@ -2,7 +2,7 @@
 
 Prendi appunti a mano e disegna in scala con Surface Pen, Apple Pencil o uno stilo Android. I quaderni si salvano sul dispositivo. Puoi iniziare come ospite e accedere in seguito per condividere un quaderno o sincronizzare le impostazioni.
 
-[Apri InkNote Studio](https://inknote-studio.web.app/) · [Novità](log.md) · [Guide tecniche](#guide-tecniche)
+[Apri InkNote Studio](https://inknote-studio.web.app/) · [Novità](log.md) · [Guide tecniche](#guide-tecniche) · [Sviluppo e build](#sviluppo-e-build)
 
 [Strumenti](#strumenti-di-scrittura) · [Acquisizione](#acquisizione-del-tratto) · [Filtri e worker](#filtri-e-worker) · [Riconoscimento](#riconoscimento-della-scrittura) · [CAD](#cad) · [Quaderni](#quaderni-e-backup) · [Account](#account-e-sincronizzazione)
 
@@ -179,19 +179,83 @@ La sincronizzazione dei quaderni è separata. Registrazione diagnostica, pannell
 - [Demo separata del CAD parametrico e prove di trascinamento](documentazione/cad-parametrico.md)
 - [Architettura, memoria e storico della pipeline](ALGORITMO_SCRITTURA.md) · [Prove del riconoscitore](scripts/recognition/README.md)
 
-<details>
-<summary>Avviare il progetto in locale</summary>
+## Sviluppo e build
 
-Usa Node.js 24 e npm. Dalla radice del progetto esegui `npm install` e `npm run dev`. Apri l’indirizzo indicato da Vite, di norma `http://localhost:3000/`. I moduli richiedono un server HTTP.
+**Per provare InkNote nel browser usa `npm run dev`. Per creare il DMG su Mac usa `npm run tauri build`.** Il comando `npm run build` genera solo la versione web: non crea installer e non pubblica nulla.
 
-| Comando | Risultato |
+### Prima di iniziare
+
+Usa **Node.js 24** e **npm**, come nel [workflow di rilascio](.github/workflows/unified-release.yml). Apri il terminale nella cartella che contiene [package.json](package.json) ed esegui:
+
+```bash
+npm ci
+```
+
+Ripeti l’installazione quando cambiano le dipendenze, non a ogni avvio. Per personalizzare la configurazione dei servizi cloud, usa i nomi delle variabili indicati in [.env.example](.env.example) e inserisci i valori in `.env.local`, che Git ignora.
+
+### Sviluppare nel browser, sul tablet o nell’app desktop
+
+| Dove vuoi provare InkNote? | Comando | Come usarlo |
+| --- | --- | --- |
+| Browser sul computer | `npm run dev` | Apri l’indirizzo **Local** indicato da Vite, di norma `http://localhost:3000/`. Le modifiche al codice vengono caricate automaticamente. |
+| Tablet sulla stessa rete | `npm run dev` | Avvia il comando **una sola volta sul computer**. Sul tablet apri l’indirizzo **Network** mostrato da Vite, non `localhost`. Usa una rete fidata. |
+| Finestra desktop | `npm run tauri dev` | Tauri avvia Vite e apre l’app senza creare un installer. Richiede i [prerequisiti desktop](#build-desktop-con-tauri). |
+| Anteprima della versione web compilata | `npm run preview` | Esegui prima `npm run build`, poi apri l’indirizzo mostrato nel terminale. L’anteprima non ricompila le modifiche. |
+
+**Il terminale resta occupato durante lo sviluppo e l’anteprima:** è normale. Premi **Ctrl+C** per fermare il processo. Prima di passare da Vite a Tauri, ferma il server sulla porta 3000: [Tauri](src-tauri/tauri.conf.json) si collega proprio a quella porta, anche se una seconda istanza di Vite ne sceglie un’altra.
+
+### Build web e file HTML
+
+| Comando | Risultato | Quando usarlo |
+| --- | --- | --- |
+| `npm run build` | In `dist/`: `index.html`, risorse in `assets/`, icone, manifest e service worker. | Per pubblicare la web app/PWA o provarla con `npm run preview`. Serve **tutta la cartella**, non il solo HTML. |
+| `npm run build:singlefile` | `dist/index.html` con JavaScript e CSS incorporati. | Per concentrare l’interfaccia in un file HTML. |
+| `npm run build:singlefileoffline` | `dist/index.html` predisposto per l’apertura diretta con doppio clic, senza server. | Per distribuire la versione HTML offline. Accesso, invio e sincronizzazione richiedono comunque la rete. |
+
+Le build riutilizzano `dist/`. Se vuoi conservare più varianti, copia il risultato fuori da questa cartella prima della build successiva. Per tornare alla PWA dopo una build HTML o desktop, riesegui `npm run build`.
+
+### Build desktop con Tauri
+
+Oltre a Node.js, installa **Rust con Cargo** e i [prerequisiti di Tauri per il tuo sistema](https://v2.tauri.app/start/prerequisites/). Su macOS per lo sviluppo desktop bastano gli strumenti da riga di comando di Xcode (`xcode-select --install`); su Windows servono Microsoft C++ Build Tools e WebView2.
+
+```bash
+npm run tauri build
+```
+
+Tauri prepara automaticamente l’interfaccia, compila l’app nativa e crea i pacchetti per il sistema su cui esegui il comando. **Non confondere `npm run tauri build` con `npm run build:tauri`**: il secondo è il passaggio interno che compila solo l’interfaccia, non l’installer.
+
+| Sistema | Dove trovare i file al termine della build |
 | --- | --- |
-| `npm run build` | Build di produzione in `dist/` |
-| `npm run build:singlefile` | App in un file HTML |
-| `npm run build:singlefileoffline` | Variante HTML per uso offline |
-| `npm run preview` | Anteprima della build già generata |
-| `npm run version:bump` | Incremento della versione e aggiornamento dei riferimenti di rilascio |
+| macOS | App: `src-tauri/target/release/bundle/macos/InkNote Studio.app` · Immagine disco: `src-tauri/target/release/bundle/dmg/` (`.dmg`). |
+| Windows | Installer: `src-tauri/target/release/bundle/nsis/` (`.exe`) e `src-tauri/target/release/bundle/msi/` (`.msi`). |
 
-Per un progetto Firebase da inizializzare usa `firebase init`. Per pubblicare, usa `firebase login` e verifica il progetto di destinazione prima di `firebase deploy`. La sola pubblicazione su Hosting non aggiorna le [regole Firestore](firestore.rules). In un ambiente di prova verifica che solo il proprietario con email verificata possa accedere ai propri profili e che le regole rifiutino documenti con campioni di grafia.
+Su Mac puoi provare direttamente la `.app`. Per installarla dal [DMG](https://v2.tauri.app/distribute/dmg/), apri il file finale nella cartella `dmg/` e trascina InkNote Studio in **Applicazioni**. Un file `rw.*.dmg` nella cartella `macos/` è temporaneo: non distribuirlo.
 
-</details>
+**Mac Intel e Apple Silicon in un unico pacchetto.** La build locale predefinita usa l’architettura della toolchain Rust attiva. Per la [versione Universal](https://v2.tauri.app/distribute/macos-application-bundle/) usata nelle release, aggiungi entrambi i target Rust una sola volta e poi compila:
+
+```bash
+rustup target add aarch64-apple-darwin x86_64-apple-darwin
+npm run tauri build -- --target universal-apple-darwin
+```
+
+In questo caso cerca i pacchetti in `src-tauri/target/universal-apple-darwin/release/bundle/`.
+
+### Controlli e versioni
+
+| Comando | Effetto |
+| --- | --- |
+| `npm run lint` | Controlla il codice JavaScript con ESLint. |
+| `node --test "src/**/*.test.js" "scripts/**/*.test.js"` | Esegue i test JavaScript senza avviare l’app. |
+| `cargo test --manifest-path src-tauri/Cargo.toml` | Esegue i test Rust della parte desktop. |
+| `npm run version:sync` | Allinea la versione desktop a quella del progetto e rigenera le note di rilascio dal [changelog](log.md), senza incrementare la versione. |
+| `npm run version:bump` | Incrementa l’ultima cifra della versione e sincronizza i riferimenti. Non serve per una normale build. |
+
+Le build eseguono già la [sincronizzazione della versione](scripts/sync-release.mjs). È quindi possibile vedere modifiche ai dati di rilascio in GitHub Desktop anche senza aver cambiato il numero di versione.
+
+### Pubblicazione
+
+Il [workflow Unified Release](.github/workflows/unified-release.yml) si avvia manualmente da GitHub Actions. Crea una release con HTML offline, installer Windows e macOS Universal. La pubblicazione su Firebase Hosting è un’opzione separata, attiva per impostazione predefinita.
+
+Per pubblicare manualmente solo la web app con la CLI Firebase, esegui `firebase login`, verifica il progetto di destinazione con `firebase use`, ricrea la PWA con `npm run build` e usa `firebase deploy --only hosting`. La [configurazione di Hosting](firebase.json) pubblica `dist/` senza aggiornare le [regole Firestore](firestore.rules).
+
+Per un nuovo progetto Firebase da inizializzare usa `firebase init`. In un ambiente di prova verifica che solo il proprietario con email verificata possa accedere ai propri profili e che le regole rifiutino documenti con campioni di grafia.
