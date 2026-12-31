@@ -9,6 +9,8 @@ import { bendWall, circularWall, convertWall, measureWall, signedHeight,
   toggleTangent, wallDistance, wallGeometry, wallPath } from './wall-arc.js';
 import { createNetworkPanel, networkMarkup } from './network-panel.js';
 import { diagonalWritingScene, networkReadings, rescaleControls, setDiagonal } from './network.js';
+import { createRefinement, refineMarkup } from './refine-panel.js';
+import { distance, refineTrial, snapTarget, touchesMeasures } from './refine.js';
 import { appendProposal, createSurvey, surveyMarkup } from './survey.js';
 import {
   cloneSketch, createSketch, addPoint, addSegment, addConstraint, removeConstraint,
@@ -35,6 +37,7 @@ function buildMarkup(showCloseButton) {
   </div>
 
   ${surveyMarkup}
+  ${refineMarkup}
   ${networkMarkup}
   <div class="cp-hud-top">
     <div class="cp-hud-pill">
@@ -122,6 +125,10 @@ function buildMarkup(showCloseButton) {
     <button type="button" class="cp-tool-btn" data-tool="straighten">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M3 8Q7 2 12 7T21 6M3 17h18"/><circle cx="3" cy="17" r="1.5"/><circle cx="21" cy="17" r="1.5"/></svg>
       <span title="Raddrizza le linee e riconosci gli archi">Ricostruisci</span>
+    </button>
+    <button type="button" class="cp-tool-btn" data-tool="refine">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M3 6h12m3 3v12M3 15h6v6"/><circle cx="18" cy="6" r="3"/><path d="m10 13 4-4" stroke-dasharray="2 2"/></svg>
+      <span>Rifinisci</span>
     </button>
     <button type="button" class="cp-tool-btn active" data-tool="move">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 3l14 9-6 1.5L9.5 20z"/></svg>
@@ -279,6 +286,32 @@ export function mountParametricDemo(parent, { onClose = null, showCloseButton = 
     }
   });
 
+  const refinement = createRefinement({
+    q, svgEl, stage, getSketch: () => sketch, render, undo, angleUnit: () => angleUnit,
+    exit(message) { setTool('move'); if (message) setHint(message); },
+    commit: draft => change(copy => Object.assign(copy, draft), 'Rifinitura non compatibile con le quote')
+  });
+
+  q('existingGeometry').onclick = () => { setTool('refine'); refinement.preview(false); };
+
+  // Lo spostamento ha già una sola voce di cronologia. Confermando lo snap
+  // si completa quella stessa operazione, senza aggiungere un secondo Annulla.
+  let pendingSnap = null;
+  function dismissSnap() {
+    pendingSnap = null;
+    q('snapMenu').hidden = true;
+  }
+  q('snapMove').onclick = () => { dismissSnap(); render(); };
+  q('snapJoin').onclick = () => {
+    if (!pendingSnap?.draft) return;
+    sketch = pendingSnap.draft;
+    dismissSnap();
+    lastSolve = solveSketch(sketch, { dryRun: true });
+    updateStatus();
+    setHint('Collegamento creato · Annulla ripristina anche lo spostamento');
+    render();
+  };
+
   const network = createNetworkPanel({
     q, getSketch: () => sketch, unit: () => lengthUnit, scale: () => mmPerUnit,
     render, exit: () => setTool('move'),
@@ -323,6 +356,7 @@ export function mountParametricDemo(parent, { onClose = null, showCloseButton = 
     angleUnit = e.target.value;
     onAngleUnit?.(angleUnit);
     survey.updateControls();
+    refinement.sync();
     if (editorCtx?.kind === 'wall') updateWallInfo();
     if (editorCtx?.type === 'angle') {
       const c = editorCtx.pending || sketch.constraints.find(item => item.id === editorCtx.constraintId);
@@ -345,6 +379,7 @@ export function mountParametricDemo(parent, { onClose = null, showCloseButton = 
   }
 
   function change(edit, message, retry = null, dimension = false) {
+    dismissSnap();
     const before = cloneSketch(sketch);
     const result = dimension ? edit(sketch) : trySketchEdit(sketch, edit);
     lastSolve = result;
@@ -366,6 +401,12 @@ export function mountParametricDemo(parent, { onClose = null, showCloseButton = 
 
   function undo() {
     cancelGesture();
+    dismissSnap();
+    if (tool === 'refine') {
+      const wasPreview = refinement.previewing;
+      refinement.reset();
+      if (wasPreview || !history.length) { render(); return; }
+    }
     if (tool === 'verify') { setTool('move'); return; }
     diagonalStart = null;
     if (writing.active) { hideConflict(); closeEditor(); return; }
@@ -410,7 +451,8 @@ export function mountParametricDemo(parent, { onClose = null, showCloseButton = 
 
   function loadPreset(name) {
     cancelGesture();
-    if (tool === 'verify' || tool === 'diagonal') setTool('move');
+    dismissSnap();
+    if (tool === 'verify' || tool === 'diagonal' || tool === 'refine') setTool('move');
     diagonalStart = null;
     showDiagonals = true;
     history = [];
@@ -454,17 +496,23 @@ export function mountParametricDemo(parent, { onClose = null, showCloseButton = 
 
   function setTool(next) {
     cancelGesture();
+    dismissSnap();
+    const repeat = next === 'straighten' && !survey.ink.length && (sketch.segments.length || sketch.arcs.length);
+    if (repeat) next = 'refine';
     hideConflict();
     if (editorCtx || writing.active) closeEditor();
     tool = next;
     diagonalStart = null;
     if (next === 'diagonal') showDiagonals = true;
     network.activate(next === 'verify');
+    refinement.activate(next === 'refine');
+    root.classList.toggle('cp-in-refine', next === 'refine');
     root.classList.toggle('cp-checking', next === 'verify');
     root.classList.toggle('cp-diagonal', next === 'diagonal');
     hover = { pointId: null, segId: null, cornerId: null };
     root.classList.toggle('cp-in-survey', next === 'ink' || next === 'straighten');
     root.classList.toggle('cp-in-preview', next === 'straighten');
+    q('existingGeometry').hidden = !sketch.segments.length && !sketch.arcs.length;
     survey.activate(next === 'straighten');
     lineStart = null;
     lineCursor = null;
@@ -488,7 +536,8 @@ export function mountParametricDemo(parent, { onClose = null, showCloseButton = 
       pin: 'Tocca un punto per fissarlo o sbloccarlo sul foglio'
     };
     setHint(hints[next] || '');
-    render();
+    if (repeat) refinement.preview(false);
+    else render();
   }
 
   function updateStatus() {
@@ -973,7 +1022,16 @@ export function mountParametricDemo(parent, { onClose = null, showCloseButton = 
   function moveVertex() {
     frame = 0;
     if (!dragState?.session || !target) return;
-    const res = dragState.session.move(target.x, target.y);
+    const { id, before } = dragState;
+    if (distance(getPoint(before, id), target) >= 3) dragState.moved = true;
+    const snap = dragState.moved && dragState.eligible ? snapTarget(sketch, id, target) : null;
+    const pos = snap?.point || target;
+    const res = dragState.session.move(pos.x, pos.y, !!snap);
+    dragState.snap = snap;
+    if (snap) {
+      snap.invalid = !res.converged || distance(getPoint(sketch, id), pos) > 1 ||
+        (snap.type === 'join' && distance(getPoint(sketch, snap.b), pos) > 1);
+    }
     target = null;
     lastSolve = res.converged ? { ...dragState.status, elapsedMs: res.elapsedMs } : res;
     activeConflicts = new Set(res.conflicts);
@@ -988,10 +1046,23 @@ export function mountParametricDemo(parent, { onClose = null, showCloseButton = 
       const { wall, preview } = dragState;
       change(draft => bendWall(draft, wall.id, preview.height), 'Curvatura incompatibile con i vincoli');
     }
+    if (dragState?.refining) refinement.finish(cancel);
     if (dragState?.survey) survey.finish(cancel, () => pushUndo(cloneSketch(sketch)));
     if (dragState?.session) {
       if (!cancel) moveVertex();
-      if (dragState.session.finish(cancel)) pushUndo(dragState.before);
+      if (dragState.session.finish(cancel)) {
+        pushUndo(dragState.before);
+        const snap = dragState.snap;
+        if (snap) {
+          const draft = snap.invalid ? null : refineTrial(sketch, snap);
+          pendingSnap = { ...snap, draft, invalid: !draft };
+          q('snapPrompt').textContent = !draft ? 'Aggancio non compatibile con la geometria o i vincoli'
+            : snap.type === 'join' ? 'Unire i due vertici?' : 'Collegare il vertice alla parete?';
+          if (draft && touchesMeasures(sketch, draft)) q('snapPrompt').textContent += ' Sono coinvolte quote o vincoli.';
+          q('snapJoin').disabled = !draft;
+          q('snapMenu').hidden = false;
+        }
+      }
       lastSolve = solveSketch(sketch, { dryRun: true });
       activeConflicts = new Set(lastSolve.conflicts);
       updateStatus();
@@ -1028,6 +1099,14 @@ export function mountParametricDemo(parent, { onClose = null, showCloseButton = 
   stage.addEventListener('pointerdown', e => {
     if (pointer != null || e.button !== 0) return;
     const pt = getPointerPos(e);
+    if (pendingSnap) { dismissSnap(); render(); }
+    if (tool === 'refine') {
+      if (refinement.down(pt)) {
+        dragState = { refining: true };
+        capture(e);
+      }
+      return;
+    }
     if (tool === 'verify') return;
     if (tool === 'diagonal') {
       const label = e.target.dataset.diagLabel;
@@ -1104,7 +1183,8 @@ export function mountParametricDemo(parent, { onClose = null, showCloseButton = 
         if (editorCtx) closeEditor();
         hideConflict();
         dragState = {
-          session,
+          session, id: hitPt.id,
+          eligible: !hitPt.virtual && !sketch.arcs.some(a => a.cx === hitPt.id || (a.isFillet && [a.p1, a.p2].includes(hitPt.id))),
           before: cloneSketch(sketch),
           status: lastSolve,
           dx: hitPt.x - pt.x,
@@ -1223,6 +1303,10 @@ export function mountParametricDemo(parent, { onClose = null, showCloseButton = 
 
   stage.addEventListener('pointermove', e => {
     if (pointer != null && pointer !== e.pointerId) return;
+    if (tool === 'refine') {
+      if (dragState?.refining) refinement.move(getPointerPos(e));
+      return;
+    }
     if (['dim', 'diagonal', 'verify'].includes(tool) && !dragState?.writing) return;
     if (dragState?.writing || tool === 'ink' || tool === 'straighten') {
       if (!dragState?.survey && !dragState?.writing) return;
@@ -1277,6 +1361,7 @@ export function mountParametricDemo(parent, { onClose = null, showCloseButton = 
     if (pointer !== e.pointerId) return;
     const pt = getPointerPos(e);
     if (dragState?.wall) previewBend(pt);
+    if (dragState?.refining) refinement.move(pt);
     if (dragState?.survey) survey.move(pt);
     if (dragState?.writing) writing.move(pt);
     if (dragState?.session) {
@@ -1298,9 +1383,19 @@ export function mountParametricDemo(parent, { onClose = null, showCloseButton = 
     endGesture(false);
   });
 
+  function drawSnap(container) {
+    const snap = dragState?.snap || pendingSnap;
+    if (!snap && !dragState?.session) return;
+    const p = snap?.point || getPoint(sketch, dragState.id);
+    const color = !snap ? '#d97706' : snap.invalid ? '#dc2626' : snap.type === 'join' ? '#059669' : '#0284c7';
+    svgEl('circle', { cx: p.x, cy: p.y, r: 12, stroke: color, fill: color + '22',
+      'stroke-width': 3, 'pointer-events': 'none', 'data-snap': snap?.type || 'free' }, container);
+  }
+
   function render() {
     if (!sketch) return;
-    const display = network.preview || sketch;
+    const display = refinement.draft || network.preview || sketch;
+    q('refineUndo').disabled = !history.length;
     const hasDiagonals = display.constraints.some(c => c.type === 'diagonal');
     const toggle = q('visibility');
     toggle.hidden = !hasDiagonals || tool === 'verify' || tool === 'diagonal';
@@ -1316,6 +1411,8 @@ export function mountParametricDemo(parent, { onClose = null, showCloseButton = 
       if (hasDiagonals || tool === 'diagonal' || tool === 'verify') drawNetwork(display);
       survey.draw();
       writing.draw();
+      refinement.draw();
+      drawSnap(stage);
       return;
     }
     if (!dragState.layer) {
@@ -1331,6 +1428,7 @@ export function mountParametricDemo(parent, { onClose = null, showCloseButton = 
     }
     dragState.layer.replaceChildren();
     drawSketch(moving, dragState.layer);
+    drawSnap(dragState.layer);
   }
 
   function drawNetwork(current) {
@@ -1716,6 +1814,12 @@ export function mountParametricDemo(parent, { onClose = null, showCloseButton = 
       e.stopPropagation();
       if (pointer != null) {
         cancelGesture();
+      } else if (pendingSnap) {
+        dismissSnap();
+        render();
+      } else if (tool === 'refine') {
+        if (refinement.previewing || refinement.selected) { refinement.reset(); render(); }
+        else setTool('move');
       } else if (tool === 'straighten') {
         setTool('ink');
       } else if (tool === 'verify') {

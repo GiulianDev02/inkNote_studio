@@ -2,17 +2,26 @@
 // NON modificare manualmente: viene rigenerato ad ogni `npm run build`.
 
 export const RELEASE_INFO = Object.freeze({
-  "version": "0.8.125",
-  "builtAt": "2026-12-30T09:29:15.207Z",
-  "date": "2026-12-30",
+  "version": "0.8.126",
+  "builtAt": "2026-12-31T11:21:48.890Z",
+  "date": "2026-12-31",
   "currentNotes": [
-    "Nella demo CAD puoi misurare le diagonali tra due vertici, anche più volte, scrivendo con la penna o usando il tastierino.",
-    "Con **Verifica** confronti misure rilevate e calcolate. Puoi scegliere quali tenere fisse, quali usare solo per controllo e a quali dare più peso nella compensazione. L’anteprima mostra gli scarti prima di applicare le correzioni.",
-    "Vedi superficie e perimetro dei vani chiusi, anche con pareti curve. Prova l’esempio **Rilievo** per confrontare due diagonali discordanti."
+    "Nella demo CAD puoi rifinire una pianta già ricostruita, anche dopo aver spostato le pareti. Controlla le correzioni proposte e scegli quali applicare, su tutta la pianta o in un’area.",
+    "Trascina un vertice vicino a un altro o a una parete e scegli se collegarlo o solo spostarlo. Puoi anche separare un ramo, chiudere spigoli, tagliare eccedenze ed eliminare vertici superflui.",
+    "Le correzioni automatiche proteggono le misure già inserite. Se una modifica manuale coinvolge quote o diagonali, puoi verificarla prima di confermare."
   ],
-  "notesSourceVersion": "0.8.125",
+  "notesSourceVersion": "0.8.126",
   "hasExactChangelog": true,
   "releases": [
+    {
+      "version": "0.8.126",
+      "date": "2026-12-31",
+      "items": [
+        "Nella demo CAD puoi rifinire una pianta già ricostruita, anche dopo aver spostato le pareti. Controlla le correzioni proposte e scegli quali applicare, su tutta la pianta o in un’area.",
+        "Trascina un vertice vicino a un altro o a una parete e scegli se collegarlo o solo spostarlo. Puoi anche separare un ramo, chiudere spigoli, tagliare eccedenze ed eliminare vertici superflui.",
+        "Le correzioni automatiche proteggono le misure già inserite. Se una modifica manuale coinvolge quote o diagonali, puoi verificarla prima di confermare."
+      ]
+    },
     {
       "version": "0.8.125",
       "date": "2026-12-30",

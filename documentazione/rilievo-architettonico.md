@@ -1,4 +1,4 @@
-# Rilievo architettonico rapido · v0.8.125
+# Rilievo architettonico rapido · v0.8.126
 
 La [demo parametrica](cad-parametrico.md) permette di provare il passaggio da schizzo a pianta quotabile. Si apre da **CAD e Scala → Demo parametrica**. In sviluppo, con il server Vite attivo, è disponibile anche la [pagina autonoma](../src/notebook/tools/cad/parametric/demo.html).
 
@@ -12,6 +12,37 @@ La [demo parametrica](cad-parametrico.md) permette di provare il passaggio da sc
 4. Apri **Regola**, cambia un valore alla volta e osserva lo stesso schizzo. Se cambi la soglia degli spigoli, verifica di nuovo le esclusioni: la suddivisione del tratto può cambiare. **Ripristina valori** riporta le soglie ai valori iniziali. Le impostazioni durano fino alla chiusura della demo.
 5. Con **Annulla** o Esc esci dall'anteprima senza alterare l'inchiostro. Con **Applica** passi a **Quota**: tocca il centro di una parete per la lunghezza, uno spigolo condiviso per l'angolo. Dopo la conversione, **Annulla** ripristina lo schizzo in un solo passo se non hai eseguito altre operazioni.
 6. Usa **H / V** per allineare una linea agli assi oppure **Perpend.** e **Parallelo** per imporre una relazione tra due segmenti. Questi vincoli restano attivi anche quando cambi le misure.
+
+## Rifinitura della pianta
+
+**Ricostruisci** interpreta l’inchiostro libero. **Rifinisci** corregge invece la geometria già ricostruita, anche dopo uno spostamento o una modifica delle quote. Se non resta inchiostro libero e ci sono già pareti, **Ricostruisci** apre direttamente la rifinitura automatica. Se restano anche degli appunti, seleziona **Rifinisci geometrie esistenti** oppure apri **Rifinisci → Automatico**. Gli appunti non vengono riconvertiti.
+
+### Prova sul tablet
+
+1. Disegna due rette che oltrepassano leggermente lo spigolo. Con **Rifinisci → Spigolo** tocca le due rette lontano dall’incrocio: gli estremi più vicini vengono tagliati o prolungati fino all’intersezione.
+2. Premi **Annulla** e poi **Fine**. Con **Sposta** avvicina un vertice all’altro. L’anello arancione indica un vertice libero, verde un altro estremo, blu l’interno di una parete, rosso un aggancio incompatibile. Con **Unisci** crei il collegamento. **Annulla** ripristina in un passo anche la posizione precedente.
+3. Prova invece **Solo sposta**: i vertici possono occupare lo stesso punto restando distinti. Riapri **Rifinisci → Automatico**. Tocca il numero sul disegno o la voce corrispondente per escludere o ripristinare la proposta. **Applica** registra le modifiche in un solo passo, **Annulla** scarta l’anteprima.
+4. **Tutto** esamina la pianta, **Area** permette di circondare i vertici interessati. Per una giunzione a T basta includere l’estremo del ramo e il punto di aggancio. Per raddrizzare un angolo includi l’intero spigolo con i due estremi opposti. Le modifiche dipendenti vengono ricalcolate dopo ogni esclusione.
+
+### Comandi manuali
+
+| Comando | Gesto e risultato |
+| --- | --- |
+| Unisci | Tocca il vertice da spostare e quello da conservare. Se coincidono, tocca due volte la stessa posizione. In alternativa tocca una retta per collegarvi il vertice a T, senza spezzare la parete. |
+| Separa | Tocca il nodo, poi il ramo da staccare. Il nuovo estremo inizialmente coincide con quello precedente: trascinalo con Sposta. Su una T semplice viene rimosso il collegamento alla retta. |
+| Spigolo | Tocca due rette non parallele. Il comando usa l’intersezione, non la distanza reciproca delle punte. Non trascina un nodo condiviso lontano dalla sua posizione. |
+| Elimina vertice | Tocca un punto intermedio di due segmenti per sostituirli con il segmento fra gli estremi esterni. Non si eliminano diramazioni. |
+| Taglia | Tocca la parte di retta da togliere, non l’incrocio. Puoi rimuovere una coda o il tratto fra due incroci con altre rette. |
+| Spezza | Tocca l’interno di una retta per inserire un vertice. Su una giunzione a T riutilizza il punto esistente. |
+| Cancella | Tocca una retta o un arco semplice. Gli estremi usati da altre pareti rimangono. |
+
+I [comandi manuali](../src/notebook/tools/cad/parametric/refine.js) sono provati su una copia. Se cambiano riferimenti di quote o diagonali, controlla l’anteprima prima di applicare. Una modifica che perderebbe una misura viene rifiutata: ad esempio non puoi eliminare un vertice usato da una diagonale di controllo né spezzare una retta con una quota di lunghezza. Anche un vincolo H/V incompatibile può impedire la semplificazione. Non vengono cancellati automaticamente i raccordi.
+
+### Regolazione automatica
+
+In **Automatico → Regola** puoi attivare separatamente le correzioni. I valori iniziali sono 12 px per unire estremi e creare T, 25 px per tagliare le eccedenze, 20 px per prolungare, 3° per unire tratti allineati e 2° per gli angoli retti. Gli angoli seguono la preferenza °/gon. I pixel sono unità del foglio della demo, non misure reali. **Elimina residui** è inizialmente disattivato: se attivo propone di togliere appendici terminali fino a 10 px. Verifica che non siano piccole sporgenze reali.
+
+Il [motore automatico](../src/notebook/tools/cad/parametric/refine-auto.js) cerca sovrapposizioni, spigoli, unioni, T e vertici superflui. Verifica separatamente le due distanze dall’incrocio e non chiude indiscriminatamente aperture tra muri paralleli. I numeri verdi indicano proposte attive, i grigi quelle escluse, gli arancioni le operazioni protette o incompatibili. Le correzioni automatiche interessano le rette; per collegare un arco usa i comandi manuali. Dopo l’applicazione puoi ripetere l’analisi sui vertici aggiornati.
 
 ## Quotatura delle pareti
 

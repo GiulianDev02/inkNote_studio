@@ -1,4 +1,4 @@
-# Algoritmo e Pipeline di Scrittura — InkNote Studio (`v0.8.125`)
+# Algoritmo e Pipeline di Scrittura — InkNote Studio (`v0.8.126`)
 
 > **Guida tecnica leggibile** alla pipeline di scrittura, cancellazione, rendering e memoria di InkNote Studio.
 > La panoramica in alto usa schemi **Mermaid**; clicca sulle sezioni richiudibili per approfondire file, parametri e dettagli interni.
@@ -8,6 +8,8 @@
 ---
 
 La [demo CAD parametrica](documentazione/cad-parametrico.md) funziona separatamente. Dalla v0.8.122, **Schizzo** acquisisce coordinate XY locali (anche eventi coalescenti) e disegna polilinee SVG temporanee. **Ricostruisci** (prima **Raddrizza**) interpreta i tratti solo su richiesta, senza invocare il riconoscimento numerico né modificare i campioni originali durante l’anteprima. Vedi [motore di rilievo, soglie e prove](documentazione/rilievo-architettonico.md).
+
+Dalla v0.8.126, nella demo, **Rifinisci** opera sul modello geometrico, non ricampiona i tratti del quaderno. Il [pannello di rifinitura](src/notebook/tools/cad/parametric/refine-panel.js) acquisisce una polilinea XY temporanea per **Area** e disegna le proposte numerate sopra una copia della geometria. **Sposta** cerca gli estremi o le proiezioni sulle rette durante il trascinamento; in prossimità di un bersaglio disattiva la sola molla di ancoraggio morbida. Al rilascio l'eventuale collegamento viene verificato su una copia. **Solo sposta** lascia i riferimenti indipendenti e **Unisci** completa lo stesso gesto nella cronologia. Vedi [rifinitura della pianta](documentazione/rilievo-architettonico.md#rifinitura-della-pianta).
 
 Dalla v0.8.125, nella demo, **Diagonale** raccoglie prima i due vertici. La [riga di scrittura temporanea](src/notebook/tools/cad/parametric/network.js) comprende solo la coppia selezionata: l’incrocio con altre diagonali non cambia la destinazione delle cifre. Il [gestore della misura](src/notebook/tools/cad/parametric/measurement-ink.js) riusa i campioni locali e il riconoscimento numerico di **Quota**. La lettura va confermata; la linea tratteggiata non diventa né inchiostro né muro. L’anteprima di [verifica e compensazione](documentazione/rilievo-architettonico.md#triangolazioni-e-compensazione) ridisegna la copia del modello, non altera i tratti del quaderno.
 

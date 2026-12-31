@@ -281,6 +281,10 @@ function squareCorners(lines, degrees) {
         pairs.push({ p, a, b });
     }
   }
+  squarePairs(pairs);
+}
+
+export function squarePairs(pairs) {
   for (let pass = 0; pass < 24; pass++) {
     let max = 0;
     for (const { p, a, b } of pairs) {

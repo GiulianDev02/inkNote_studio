@@ -599,11 +599,12 @@ export function beginSketchDrag(sketch, pointId) {
   let active = true;
   return {
     component: group,
-    move(x, y) {
+    move(x, y, magnetic = false) {
       if (!active) return failure([], 'closed');
       const started = performance.now();
       const result = solveGroup(group, idx, {
-        softAnchor: true, drag: { pointId, x, y, weight: 0.16 }, maxIter: 32
+        // Durante un aggancio non far competere la molla di ancoraggio con il bersaglio.
+        softAnchor: !magnetic, drag: { pointId, x, y, weight: 0.16 }, maxIter: 32
       }, rank);
       if (result.converged) {
         valid.set(idx.params);

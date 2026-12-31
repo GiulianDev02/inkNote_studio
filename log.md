@@ -1,5 +1,11 @@
 # InkNote Studio — Changelog
 
+## v0.8.126 — 2026-12-31
+
+- Nella demo CAD puoi rifinire una pianta già ricostruita, anche dopo aver spostato le pareti. Controlla le correzioni proposte e scegli quali applicare, su tutta la pianta o in un’area.
+- Trascina un vertice vicino a un altro o a una parete e scegli se collegarlo o solo spostarlo. Puoi anche separare un ramo, chiudere spigoli, tagliare eccedenze ed eliminare vertici superflui.
+- Le correzioni automatiche proteggono le misure già inserite. Se una modifica manuale coinvolge quote o diagonali, puoi verificarla prima di confermare.
+
 ## v0.8.125 — 2026-12-30
 
 - Nella demo CAD puoi misurare le diagonali tra due vertici, anche più volte, scrivendo con la penna o usando il tastierino.

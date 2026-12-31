@@ -48,6 +48,7 @@ export const surveyMarkup = `
       <button type="button" data-role="cancelSurvey">Annulla</button>
       <button type="button" data-role="applySurvey" disabled>Applica</button>
     </div>
+    <button type="button" data-role="existingGeometry" hidden>Rifinisci geometrie esistenti</button>
     <div class="cp-tuning" data-role="tuning" hidden>
       ${controls.map(([key, label, min, max, step]) => `
         <label>${label}<output data-value="${key}"></output>

@@ -713,3 +713,27 @@
   .cad-param-overlay .cp-network.cp-left:not([hidden]) { top: 110px; bottom: auto; }
 }
 .cad-param-overlay .cp-tool-btn[hidden] { display: none; }
+
+.cad-param-overlay.cp-in-refine .cp-toolbar-bottom,
+.cad-param-overlay.cp-in-refine .cp-hint-chip,
+.cad-param-overlay:has(.cp-snap:not([hidden])) .cp-hint-chip { display: none; }
+.cad-param-overlay.cp-in-refine .cp-stage * { pointer-events: none; }
+.cad-param-overlay .cp-refine { width: min(840px, calc(100vw - 20px)); }
+.cad-param-overlay .cp-refine .cp-actions[hidden] { display: none; }
+.cad-param-overlay .cp-refine .cp-actions { flex-wrap: wrap; }
+.cad-param-overlay .cp-refine button { white-space: nowrap; padding: 6px 9px; min-height: 40px; }
+.cad-param-overlay .cp-refine [aria-pressed="true"],
+.cad-param-overlay .cp-refine [data-role="refineApply"],
+.cad-param-overlay .cp-snap [data-role="snapJoin"] { background: var(--cad-accent); color: #082f49; }
+.cad-param-overlay .cp-refine .cp-suggestions:not(:empty) {
+  display: flex;
+  gap: 5px;
+  overflow-x: auto;
+  touch-action: pan-x;
+  margin-top: 8px;
+}
+.cad-param-overlay .cp-suggestions button { flex: 0 0 auto; }
+.cad-param-overlay .cp-suggestions button[aria-pressed="true"] { background: #146652; color: white; border-color: #49c9a9; }
+.cad-param-overlay .cp-refine .cp-tuning label { min-height: 30px; }
+.cad-param-overlay .cp-snap { bottom: max(94px, calc(env(safe-area-inset-bottom) + 82px)); width: min(330px, calc(100vw - 24px)); }
+.cad-param-overlay .cp-snap button { min-height: 42px; }
