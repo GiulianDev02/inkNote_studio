@@ -1,6 +1,10 @@
 # InkCAD nel quaderno · architettura e roadmap
 
-**Stato: v0.8.132 · fase 4.1 completata. Prossimo passo: modello del rilievo (4.2).**
+**Stato: v0.8.133 · fase 4.2 completata. Prossimo passo: coordinate e scala (4.3).**
+
+**Quando si prova nel quaderno?** In **5.1** si potrà creare, quotare, modificare e riaprire
+una parete nella pagina reale. In **5.2** si verificherà che il rilievo sopravviva anche a copie,
+backup e scambi. In **6** arriverà il flusso completo dallo schizzo alla verifica delle misure.
 
 InkCAD sarà uno strumento di InkNote per il rilievo architettonico rapido, non un secondo editor.
 Il primo traguardo è poter disegnare una parete in una pagina con appunti, quotarla, annullare la
@@ -59,6 +63,28 @@ o stampare in PDF senza perdere geometria. Non copiare il comportamento di chius
 sui documenti reali. Un cambio utente continua invece a cambiare biblioteca e preferenze:
 non rende i quaderni dell'account precedente accessibili al nuovo.
 
+## 4.2 · Documento del rilievo
+
+Il [documento InkCAD v1](../src/notebook/tools/cad/parametric/inkcad.js) è il modello **in memoria**,
+non ancora il formato di salvataggio. Si può creare vuoto o da uno schizzo calibrato della demo,
+indicando una sola volta i millimetri reali per unità dello schizzo (`mmPerUnit`). Il solver opera
+sullo stesso documento, senza una seconda copia permanente della geometria.
+
+- Punti, pareti e vincoli hanno ID stabili nel rispettivo insieme. Segmenti e archi condividono
+  gli ID: nel passaggio retta ↔ arco la lunghezza diventa corda e la quota conserva la sua identità.
+  Le anteprime clonano anche i metadati annidati; una modifica rifiutata non li altera.
+- Ogni parete indica il piano con `layerId`: `section` (predefinito), `below` o `above`.
+  La rifinitura automatica non unisce pareti di piani distinti. La visibilità è un dato del
+  documento; interfaccia e convenzioni grafiche sono previste nella fase 6.
+- [Le misure](../src/notebook/tools/cad/parametric/inkcad.js) si leggono dai vincoli dimensionali:
+  l'ID `m:<id vincolo>` distingue anche letture ripetute della stessa diagonale. Il peso è 0 per
+  una quota esatta, −1 per una diagonale di controllo, positivo per una misura da compensare.
+  Prima della compensazione `value` contiene la lettura; dopo, `observed` conserva l'originale
+  e `value` contiene il risultato imposto al solver. Lo scarto è la misura geometrica corrente
+  meno la lettura originale e non viene salvato separatamente.
+
+Vedi [prove del modello](../src/notebook/tools/cad/parametric/inkcad.test.js).
+
 ## Confini dell'integrazione
 
 | Responsabilità | Riutilizzo ed estensione |
@@ -71,7 +97,7 @@ non rende i quaderni dell'account precedente accessibili al nuovo.
 
 ### Una scala per pagina
 
-Il modello futuro conserva millimetri reali e radianti. Le unità scelte (mm, cm, m; gradi
+Il documento InkCAD conserva millimetri reali e radianti. Le unità scelte (mm, cm, m; gradi
 decimali o centesimali) servono per immissione e visualizzazione. La [scala effettiva](../src/notebook/tools/cad/cad-scale.js)
 è quella della pagina, altrimenti quella del quaderno. Nessuna scala per singolo rilievo o layer.
 Una parete di 4 m occupa 80 mm sul foglio a 1:50 e 40 mm a 1:100: **resta lunga 4 m**.
@@ -94,10 +120,9 @@ Aggiornare stato, decisioni e prove al completamento di ciascuna fase. Le casell
   Controllare che la ricerca manuale del destinatario resti disponibile e che un invio o una
   sincronizzazione sospesi non ripartano dopo un nuovo accesso.
   [Test della politica](../src/shared/auth/feature-access.test.js) · [Test dell'ascolto](../src/shared/auth/beta-access.test.js).
-- [ ] **4.2 — Modello InkCAD v1.** Definire ID stabili per vertici, segmenti, archi, vincoli e misure;
-  riferimenti ai tre layer (in sezione, sotto, sopra); distinguere osservazioni originali, pesi,
-  vincoli e risultati compensati. Verificare che clonazione e solver conservino riferimenti e metadati:
-  il modello della demo oggi copia solo i campi noti.
+- [x] **4.2 — Modello InkCAD v1.** Identità e metadati conservati durante clonazione e soluzione,
+  tre layer, misure originali distinte da pesi e risultati compensati. Verificati anche la conversione
+  delle pareti e il ricalcolo di una rete con osservazioni ripetute.
 - [ ] **4.3 — Coordinate e scala.** Definire origine e conversioni reversibili modello ↔ pagina ↔ schermo.
   Verificare la stessa parete su pagine con scale diverse, dopo zoom, pan e rotazione. Rimappare
   le scale quando ricezione o copia per conflitto generano nuovi ID pagina. Prova: quaderno 1:100,

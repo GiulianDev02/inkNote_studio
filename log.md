@@ -1,5 +1,10 @@
 # InkNote Studio — Changelog
 
+## v0.8.133 — 2026-12-31
+
+- Nella demo CAD, le quote restano associate alla stessa parete quando la trasformi da dritta a curva e viceversa.
+- Se il centro di un arco serve a un’altra misura, la demo impedisce di eliminarlo raddrizzando la parete.
+
 ## v0.8.132 — 2026-12-31
 
 - Se cambi account, l’invio e la sincronizzazione dei quaderni si interrompono e puoi riavviarli dalla nuova libreria.

@@ -150,7 +150,7 @@ function erase(s, edge) {
 // Rimuove due rette e conserva gli estremi esterni. Non cancellare quote
 // parziali o una diramazione per ottenere una parete apparentemente pulita.
 function combine(s, a, b, i, j) {
-  if (!a || !b || a === b || i === j || filletSide(s, a) || filletSide(s, b)) return false;
+  if (!a || !b || a === b || a.layerId !== b.layerId || i === j || filletSide(s, a) || filletSide(s, b)) return false;
   const refs = [...linked(s, a), ...linked(s, b)];
   if (refs.some(c => !axis(c))) return false;
   const ids = [...new Set([...ends(a), ...ends(b)])].filter(id => id !== i && id !== j);
@@ -179,7 +179,8 @@ function split(s, line, pt) {
     ({ c, t: projection(s, line, getPoint(s, c.p)).t }));
   const existing = links.find(l => Math.abs(l.t - hit.t) * segmentLength(s, line) < 2);
   const id = existing?.c.p ?? addPoint(s, hit.x, hit.y).id;
-  const next = addSegment(s, id, line.p2);
+  const next = addSegment(s, id, line.p2, undefined, line.layerId);
+  if (line.metadata) next.metadata = structuredClone(line.metadata);
   line.p2 = id;
   for (const c of refs.filter(axis)) addConstraint(s, { type: c.type, seg: next.id });
   for (const l of links) {
@@ -195,7 +196,7 @@ function trim(s, line, pt) {
   const t = projection(s, line, pt).t;
   let left = null, right = null;
   for (const host of s.segments) {
-    if (host === line) continue;
+    if (host === line || host.layerId !== line.layerId) continue;
     const h = crossing(s, line, host);
     if (!h || h.t <= 1e-6 || h.t >= 1 - 1e-6 || h.v < -1e-6 || h.v > 1 + 1e-6) continue;
     if (Math.abs(t - h.t) < 1e-6) return false;
@@ -216,7 +217,8 @@ function trim(s, line, pt) {
   if (right) parts.push([cut(right), b]);
   const links = refs.filter(c => !axis(c)).map(c => ({ c, t: projection(s, line, getPoint(s, c.p)).t }));
   [line.p1, line.p2] = parts[0];
-  const next = parts[1] && addSegment(s, ...parts[1]);
+  const next = parts[1] && addSegment(s, ...parts[1], undefined, line.layerId);
+  if (next && line.metadata) next.metadata = structuredClone(line.metadata);
   if (next) for (const c of refs.filter(axis)) addConstraint(s, { type: c.type, seg: next.id });
   for (const { c, t } of links) {
     if (parts.some(pair => pair.includes(c.p))) removeConstraint(s, c.id);

@@ -1,3 +1,5 @@
+import { CAD_LAYERS } from './model.js';
+
 // A component contains references to the original entities. Only a successful
 // solve writes coordinates back. Rebuild on structural edits, once per drag.
 export function partitionSketch(sketch) {
@@ -19,11 +21,15 @@ export function partitionSketch(sketch) {
     parent.set(p.id, p.id);
   }
   for (const s of sketch.segments) {
+    if (sketch.kind === 'inkcad' && !CAD_LAYERS.includes(s.layerId)) return invalid(s.id);
     if (!s.id || segments.has(s.id) || !parent.has(s.p1) || !parent.has(s.p2) || s.p1 === s.p2) return invalid(s.id);
     segments.set(s.id, s.p1);
     join(s.p1, s.p2);
   }
   for (const a of sketch.arcs) {
+    if (segments.has(a.id) || (sketch.kind === 'inkcad' &&
+        (!CAD_LAYERS.includes(a.layerId) || (a.cy != null && a.cy !== a.cx) ||
+         (a.isFillet && (!segments.has(a.segA) || !segments.has(a.segB) || a.segA === a.segB))))) return invalid(a.id);
     if (!a.id || arcs.has(a.id) || !parent.has(a.cx) || !parent.has(a.p1) || !parent.has(a.p2) ||
         new Set([a.cx, a.p1, a.p2]).size !== 3 || !Number.isFinite(a.r) || a.r <= 0) return invalid(a.id);
     arcs.set(a.id, a.cx);

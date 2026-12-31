@@ -1,16 +1,17 @@
-import { distancePointToSegment, addPoint, addSegment, addConstraint } from './model.js';
+import { distancePointToSegment, addPoint, addSegment, addConstraint, checkLayer, DEFAULT_LAYER } from './model.js';
 import { addWall, wallDistance, wallPath } from './wall-arc.js';
 import { straighten, DEFAULT_STRAIGHTEN } from './straighten.js';
 import { angleSuffix, fromRadians, toRadians } from '../cad-angle.js';
 
-export function appendProposal(draft, proposal) {
+export function appendProposal(draft, proposal, layerId = DEFAULT_LAYER) {
+  checkLayer(layerId);
   const ids = new Map(proposal.points.map(p => [p, addPoint(draft, p.x, p.y).id]));
   const segments = new Map();
   for (const line of proposal.lines) {
-    segments.set(line, addSegment(draft, ids.get(line.a), ids.get(line.b)).id);
+    segments.set(line, addSegment(draft, ids.get(line.a), ids.get(line.b), undefined, layerId).id);
   }
   for (const arc of proposal.arcs) {
-    addWall(draft, ids.get(arc.a), ids.get(arc.b), arc.height);
+    addWall(draft, ids.get(arc.a), ids.get(arc.b), arc.height, layerId);
   }
   for (const { p, host } of proposal.links) {
     addConstraint(draft, { type: 'pointOnLine', p: ids.get(p), seg: segments.get(host) });

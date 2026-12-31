@@ -1,7 +1,15 @@
 /**
- * Modello dati puro per lo schizzo CAD 2D parametrico (bozza isolata).
+ * Geometria condivisa dallo schizzo della demo e dal documento InkCAD.
  * Nessuna dipendenza dall'editor, dai tratti o dalla persistenza dell'app.
  */
+
+export const CAD_LAYERS = Object.freeze(['section', 'below', 'above']);
+export const DEFAULT_LAYER = CAD_LAYERS[0];
+
+export function checkLayer(layerId) {
+  if (!CAD_LAYERS.includes(layerId)) throw new RangeError('Layer CAD sconosciuto: ' + layerId);
+  return layerId;
+}
 
 let _seq = 1;
 
@@ -9,48 +17,62 @@ export function nextParametricId(prefix = 'e') {
   return `${prefix}_${(_seq++).toString(36)}`;
 }
 
-function freshId(items, prefix) {
+// Rette e archi condividono lo spazio degli ID: una parete può cambiare forma.
+function entityId(items, prefix, requested, other) {
+  const taken = id => items.some(item => item.id === id) || other?.some(item => item.id === id);
+  if (requested != null) {
+    if (typeof requested !== 'string' || !requested.trim() || taken(requested)) {
+      throw new RangeError('Identificativo CAD non valido o duplicato: ' + requested);
+    }
+    return requested;
+  }
   let id;
-  do { id = nextParametricId(prefix); } while (items.some(item => item.id === id));
+  do { id = nextParametricId(prefix); } while (taken(id));
   return id;
 }
 
-export function createSketch({ points = [], segments = [], arcs = [], constraints = [], anchorPointId = null } = {}) {
-  return {
-    version: 1,
-    points: points.map(p => (p.virtual ? { id: p.id, x: p.x, y: p.y, virtual: true } : { id: p.id, x: p.x, y: p.y })),
-    segments: segments.map(s => ({ id: s.id, p1: s.p1, p2: s.p2 })),
-    arcs: arcs.map(a => ({ id: a.id, cx: a.cx, cy: a.cy, p1: a.p1, p2: a.p2, r: a.r, ccw: a.ccw !== false, isFillet: !!a.isFillet, segA: a.segA || null, segB: a.segB || null })),
-    constraints: constraints.map(c => ({ ...c })),
-    anchorPointId: anchorPointId || (points[0]?.id ?? null)
-  };
+export function createSketch(source = {}) {
+  const sketch = { version: 1, points: [], segments: [], arcs: [], constraints: [], ...cloneSketch(source) };
+  sketch.anchorPointId ??= sketch.points[0]?.id ?? null;
+  for (const edge of [...sketch.segments, ...sketch.arcs]) {
+    edge.layerId = checkLayer(edge.layerId ?? DEFAULT_LAYER);
+  }
+  for (const arc of sketch.arcs) {
+    arc.ccw ??= true;
+    arc.isFillet ??= false;
+    arc.segA ??= null;
+    arc.segB ??= null;
+  }
+  return sketch;
 }
 
 export function cloneSketch(sketch) {
-  return createSketch(sketch);
+  // Le anteprime non devono condividere neppure i metadati annidati con l'originale.
+  return structuredClone(sketch);
 }
 
-export function addPoint(sketch, x, y, id = freshId(sketch.points, 'p')) {
-  const pt = { id, x, y };
+export function addPoint(sketch, x, y, id) {
+  const pt = { id: entityId(sketch.points, 'p', id), x, y };
   sketch.points.push(pt);
-  if (!sketch.anchorPointId) sketch.anchorPointId = id;
+  if (!sketch.anchorPointId) sketch.anchorPointId = pt.id;
   return pt;
 }
 
-export function addSegment(sketch, p1, p2, id = freshId(sketch.segments, 's')) {
-  const seg = { id, p1, p2 };
+export function addSegment(sketch, p1, p2, id, layerId = DEFAULT_LAYER) {
+  const seg = { id: entityId(sketch.segments, 's', id, sketch.arcs), p1, p2, layerId: checkLayer(layerId) };
   sketch.segments.push(seg);
   return seg;
 }
 
-export function addArc(sketch, { cx, cy, p1, p2, r, ccw = true, isFillet = false, segA = null, segB = null }, id = freshId(sketch.arcs, 'a')) {
-  const arc = { id, cx, cy, p1, p2, r, ccw, isFillet, segA, segB };
+export function addArc(sketch, { cx, cy, p1, p2, r, ccw = true, isFillet = false, segA = null, segB = null, layerId = DEFAULT_LAYER }, id) {
+  const arc = { id: entityId(sketch.arcs, 'a', id, sketch.segments), cx, cy, p1, p2, r, ccw,
+    isFillet, segA, segB, layerId: checkLayer(layerId) };
   sketch.arcs.push(arc);
   return arc;
 }
 
 export function addConstraint(sketch, constraint) {
-  const c = { ...constraint, id: constraint.id || freshId(sketch.constraints, 'c') };
+  const c = { ...constraint, id: entityId(sketch.constraints, 'c', constraint.id) };
   sketch.constraints.push(c);
   return c;
 }
@@ -78,6 +100,23 @@ export function segmentLength(sketch, seg) {
   const b = getPoint(sketch, seg.p2);
   if (!a || !b) return 0;
   return Math.hypot(b.x - a.x, b.y - a.y);
+}
+
+export function validMeasurementWeight(type, weight) {
+  if (weight === 0) return true;
+  if (weight === -1) return type === 'diagonal';
+  return ['length', 'chord', 'diagonal'].includes(type) && [0.25, 1, 4].includes(weight);
+}
+
+// L'identità della lettura segue la quota e non l'ordine delle righe a video.
+export function measurementReading(c, actual) {
+  const observed = c.observed ?? c.value;
+  const weight = c.weight ?? 0;
+  const adjusted = weight > 0 && !c.pending && c.observed != null ? c.value : null;
+  return {
+    measurementId: 'm:' + c.id, type: c.type, pending: !!c.pending,
+    observed, weight, adjusted, actual, residual: actual - observed
+  };
 }
 
 // Use the two outgoing rays for a corner, regardless of drawing order.
@@ -147,6 +186,7 @@ export function mergePoints(sketch, keepId, dropId) {
   }
   for (const a of sketch.arcs) {
     if (a.cx === dropId) a.cx = keepId;
+    if (a.cy === dropId) a.cy = keepId;
     if (a.p1 === dropId) a.p1 = keepId;
     if (a.p2 === dropId) a.p2 = keepId;
   }

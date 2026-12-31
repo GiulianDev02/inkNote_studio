@@ -1,4 +1,4 @@
-import { addArc, addConstraint, addPoint, addSegment, getArc, getPoint, getSegment, removeConstraint } from './model.js';
+import { addArc, addConstraint, addPoint, addSegment, checkLayer, DEFAULT_LAYER, getArc, getPoint, getSegment, removeConstraint } from './model.js';
 
 // Coordinate SVG: la normale positiva punta in basso per una corda da sinistra a destra.
 function frame(a, b) {
@@ -46,11 +46,12 @@ export function wallDistance(wall, p) {
   return Math.abs(Math.hypot(p.x - center.x, p.y - center.y) - radius);
 }
 
-export function addWall(sketch, p1, p2, height) {
+export function addWall(sketch, p1, p2, height, layerId = DEFAULT_LAYER) {
+  checkLayer(layerId);
   const g = circularWall(getPoint(sketch, p1), getPoint(sketch, p2), height);
   if (!g) return false;
   const center = addPoint(sketch, g.center.x, g.center.y);
-  return addArc(sketch, { p1, p2, cx: center.id, cy: center.id, r: g.radius, ccw: height < 0 });
+  return addArc(sketch, { p1, p2, cx: center.id, cy: center.id, r: g.radius, ccw: height < 0, layerId });
 }
 
 function reshape(sketch, arc, height) {
@@ -78,28 +79,36 @@ export function convertWall(sketch, id) {
     const linked = sketch.constraints.filter(c => [c.seg, c.segA, c.segB].includes(id));
     if (linked.some(c => !chordTypes[c.type]) || sketch.arcs.some(a => a.segA === id || a.segB === id)) return false;
     const { chord } = frame(getPoint(sketch, seg.p1), getPoint(sketch, seg.p2));
-    const arc = addWall(sketch, seg.p1, seg.p2, -chord / 6);
+    const arc = addWall(sketch, seg.p1, seg.p2, -chord / 6, seg.layerId);
     if (!arc) return false;
+    sketch.segments.splice(sketch.segments.indexOf(seg), 1);
+    arc.id = seg.id;
+    if (seg.metadata) arc.metadata = seg.metadata;
     for (const c of linked) {
       c.type = chordTypes[c.type];
       c.arc = arc.id;
       delete c.seg;
     }
-    sketch.segments.splice(sketch.segments.indexOf(seg), 1);
     return true;
   }
   const arc = getArc(sketch, id);
   if (!arc || arc.isFillet) return false;
   const linked = sketch.constraints.filter(c => c.arc === id);
   if (linked.some(c => !Object.values(chordTypes).includes(c.type))) return false;
-  const line = addSegment(sketch, arc.p1, arc.p2);
+  // Non eliminare un centro usato anche da altre entità o misure.
+  if (sketch.constraints.some(c => [c.p, c.p1, c.p2].includes(arc.cx)) ||
+      sketch.segments.some(s => s.p1 === arc.cx || s.p2 === arc.cx) ||
+      sketch.arcs.some(a => a !== arc && [a.p1, a.p2, a.cx].includes(arc.cx))) return false;
+  sketch.arcs.splice(sketch.arcs.indexOf(arc), 1);
+  const line = addSegment(sketch, arc.p1, arc.p2, arc.id, arc.layerId);
+  if (arc.metadata) line.metadata = arc.metadata;
   for (const c of linked) {
     c.type = Object.keys(chordTypes).find(type => chordTypes[type] === c.type);
     c.seg = line.id;
     delete c.arc;
   }
-  sketch.arcs.splice(sketch.arcs.indexOf(arc), 1);
   sketch.points = sketch.points.filter(p => p.id !== arc.cx);
+  if (sketch.anchorPointId === arc.cx) sketch.anchorPointId = arc.p1;
   return true;
 }
 

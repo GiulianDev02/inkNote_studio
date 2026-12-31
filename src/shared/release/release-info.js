@@ -2,16 +2,24 @@
 // NON modificare manualmente: viene rigenerato ad ogni `npm run build`.
 
 export const RELEASE_INFO = Object.freeze({
-  "version": "0.8.132",
-  "builtAt": "2026-12-31T17:29:31.393Z",
+  "version": "0.8.133",
+  "builtAt": "2026-12-31T17:50:25.317Z",
   "date": "2026-12-31",
   "currentNotes": [
-    "Se cambi account, l’invio e la sincronizzazione dei quaderni si interrompono e puoi riavviarli dalla nuova libreria.",
-    "Prima dell’invio InkNote ti avvisa se devi verificare la tua email. Puoi sempre cercare il destinatario per email o nome utente."
+    "Nella demo CAD, le quote restano associate alla stessa parete quando la trasformi da dritta a curva e viceversa.",
+    "Se il centro di un arco serve a un’altra misura, la demo impedisce di eliminarlo raddrizzando la parete."
   ],
-  "notesSourceVersion": "0.8.132",
+  "notesSourceVersion": "0.8.133",
   "hasExactChangelog": true,
   "releases": [
+    {
+      "version": "0.8.133",
+      "date": "2026-12-31",
+      "items": [
+        "Nella demo CAD, le quote restano associate alla stessa parete quando la trasformi da dritta a curva e viceversa.",
+        "Se il centro di un arco serve a un’altra misura, la demo impedisce di eliminarlo raddrizzando la parete."
+      ]
+    },
     {
       "version": "0.8.132",
       "date": "2026-12-31",

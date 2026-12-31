@@ -15,7 +15,7 @@ const EPS = 1e-6;
 export function computeCornerFillet(sketch, segAId, segBId, radius) {
   const segA = getSegment(sketch, segAId);
   const segB = getSegment(sketch, segBId);
-  if (!segA || !segB || segA.id === segB.id) return null;
+  if (!segA || !segB || segA.id === segB.id || segA.layerId !== segB.layerId) return null;
 
   let cornerId = null, otherAId = null, otherBId = null;
   if (segA.p1 === segB.p1) { cornerId = segA.p1; otherAId = segA.p2; otherBId = segB.p2; }
@@ -137,6 +137,7 @@ export function applyCornerFillet(sketch, segAId, segBId, radius) {
   }
 
   const arc = addArc(sketch, {
+    layerId: segA.layerId,
     cx: pC.id,
     p1: pTA.id,
     p2: pTB.id,

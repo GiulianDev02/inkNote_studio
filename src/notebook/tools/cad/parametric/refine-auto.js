@@ -52,6 +52,7 @@ function candidates(s, opt, inside) {
   for (const [k, a] of s.segments.entries()) {
     const p = point(a.p1), q = point(a.p2), len = distance(p, q);
     for (const b of s.segments.slice(k + 1)) {
+      if (a.layerId !== b.layerId) continue;
       if (ends(b).some(id => ends(a).includes(id))) continue;
       const r = point(b.p1), u = point(b.p2);
       const along = v => ((v.x - p.x) * (q.x - p.x) + (v.y - p.y) * (q.y - p.y)) / len;
@@ -83,7 +84,7 @@ function candidates(s, opt, inside) {
   const positions = new Map(visible.map((p, i) => [p.id, i]));
   for (const [k, p] of visible.entries()) {
     const branch = links.get(p.id);
-    if (opt.align && branch.length === 2 && !branch.some(e => e.cx)) {
+    if (opt.align && branch.length === 2 && branch[0].layerId === branch[1].layerId && !branch.some(e => e.cx)) {
       const [a, b] = branch.map(e => point(other(e, p.id)));
       if (dot(p, a, b) <= -Math.cos(rad(opt.angle)) + 1e-10)
         add('remove', p.id, null, p, [p.id]);
@@ -91,6 +92,7 @@ function candidates(s, opt, inside) {
     if (!free(p.id) || reserved.has(p.id)) continue;
     const edge = branch[0], far = point(other(edge, p.id));
     if (opt.merge) for (const q of visible) {
+      if (!links.get(q.id).some(e => e.layerId === edge.layerId)) continue;
       if (q === p || reserved.has(q.id) || q === far || (free(q.id) && positions.get(q.id) <= k)) continue;
       const d = distance(p, q);
       if (d > opt.join) continue;
@@ -104,7 +106,7 @@ function candidates(s, opt, inside) {
       add('join', p.id, q.id, mid(p, q), [p.id, q.id], { score: d });
     }
     if (opt.tees && !edge.cx) for (const host of s.segments) {
-      if (host === edge || ends(host).includes(far.id)) continue;
+      if (host === edge || host.layerId !== edge.layerId || ends(host).includes(far.id)) continue;
       if (s.constraints.some(c => c.type === 'pointOnLine' && c.seg === host.id && c.p === p.id)) continue;
       const h = crossing(s, edge, host);
       if (!h || h.v <= 0 || h.v >= 1 || Math.min(h.v, 1 - h.v) * segmentLength(s, host) <= opt.join) continue;
@@ -129,7 +131,7 @@ function rectify(s, opt, inside, excluded, list) {
   }
   const pairs = [];
   for (const [id, edges] of links) {
-    if (edges.length !== 2 || edges.some(e => e.cx)) continue;
+    if (edges.length !== 2 || edges[0].layerId !== edges[1].layerId || edges.some(e => e.cx)) continue;
     const p = points.get(id), [a, b] = edges.map(e => points.get(other(e, id)));
     const cos = Math.abs(dot(p, a, b));
     if (cos > Math.sin(rad(opt.square)) || ![p, a, b].every(inside)) continue;

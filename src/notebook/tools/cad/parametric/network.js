@@ -1,4 +1,5 @@
-import { addConstraint, cloneSketch, getArc, getPoint, getSegment, segmentLength } from './model.js';
+import { addConstraint, cloneSketch, getArc, getPoint, getSegment, measurementReading,
+  segmentLength, validMeasurementWeight } from './model.js';
 import { partitionSketch } from './components.js';
 import { fitSurveyGroup, networkRank, solveSketch, updateConstraintValue } from './solver.js';
 
@@ -6,7 +7,7 @@ import { fitSurveyGroup, networkRank, solveSketch, updateConstraintValue } from 
 // Le misure in attesa non modificano mai la geometria corrente.
 export function setDiagonal(draft, { id, p1, p2 }, value, weight) {
   const span = segmentLength(draft, { p1, p2 });
-  if (!(span > 1e-6 && Number.isFinite(value) && value > 0) || ![-1, 0, 0.25, 1, 4].includes(weight)) return false;
+  if (!(span > 1e-6 && Number.isFinite(value) && value > 0) || !validMeasurementWeight('diagonal', weight)) return false;
   const c = id ? draft.constraints.find(c => c.id === id && c.type === 'diagonal')
     : addConstraint(draft, { type: 'diagonal', p1, p2 });
   if (!c || c.p1 !== p1 || c.p2 !== p2) return false;
@@ -37,9 +38,8 @@ export function networkReadings(sketch) {
     const prefix = { diagonal: 'D', length: 'L', chord: 'C' }[c.type];
     if (!prefix) continue;
     const pair = endpoints(sketch, c);
-    const actual = segmentLength(sketch, pair), observed = c.observed ?? c.value;
-    rows.push({ id: c.id, name: prefix + ++count[prefix], type: c.type, pending: !!c.pending,
-      p1: pair.p1, p2: pair.p2, weight: c.weight ?? 0, observed, actual, residual: actual - observed });
+    rows.push({ id: c.id, name: prefix + ++count[prefix], p1: pair.p1, p2: pair.p2,
+      ...measurementReading(c, segmentLength(sketch, pair)) });
   }
   return rows;
 }
@@ -81,7 +81,7 @@ export function adjustNetwork(sketch, choices = new Map()) {
     const choice = choices.get(c.id);
     const weight = choice?.weight ?? c.weight ?? 0;
     const raw = choice?.observed ?? c.observed ?? c.value;
-    if (![-1, 0, 0.25, 1, 4].includes(weight) || (weight === -1 && c.type !== 'diagonal') ||
+    if (!validMeasurementWeight(c.type, weight) ||
         !Number.isFinite(raw) || raw <= 0) return null;
     c.weight = weight;
     c.value = raw;
