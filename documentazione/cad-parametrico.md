@@ -4,6 +4,17 @@ La demo serve a verificare la geometria con la penna prima di collegarla al quad
 
 Per disegnare a mano libera, convertire un’area e provare le unità angolari, consulta [Rilievo architettonico rapido](rilievo-architettonico.md).
 
+## Accesso alla beta
+
+1. Pubblica le [regole Firestore](../firestore.rules) nel database effettivamente usato dall'app. Il solo deploy di Hosting non aggiorna le regole. Prima verifica eventuali differenze con quelle già pubblicate.
+2. In Firebase Console → Authentication → Users copia lo **UID** dell'account con email verificata, anche per il titolare del progetto.
+3. In Firestore crea un documento in `beta_testers` con **ID uguale allo UID** e campo booleano `cadParametric` impostato a `true`. Ripeti per ogni tester. Non usare l'email come ID. Non occorre ricompilare l'app.
+4. Verifica con un account abilitato e uno escluso. Per revocare l'accesso imposta il campo a `false`: la revoca confermata chiude anche la demo aperta, che non salva il disegno. Avvisa il tester prima di revocare.
+
+Il client può leggere solo il proprio documento, non elencare o modificare le abilitazioni. L'ascolto si attiva al primo uso del menu CAD. Senza conferma del server non si avviano nuove sessioni; una perdita temporanea di rete non chiude la demo in corso. Al cambio di account la sessione precedente termina. La pagina autonoma è per lo sviluppo Vite: non esporre il server di sviluppo al pubblico.
+
+Questo filtro controlla la disponibilità nell'interfaccia, non la segretezza del codice distribuito. Non concede abbonamenti o privilegi cloud: eventuali limiti su invio e sincronizzazione vanno applicati lato server.
+
 ## Prova rapida
 
 Puoi aprirla direttamente dal pulsante **Demo parametrica** in fondo al menu **CAD e Scala** (come schermata temporanea sopra il quaderno, disponibile anche su tablet, PWA e desktop), oppure in sviluppo avviando `npm run dev` dalla radice e aprendo `/src/notebook/tools/cad/parametric/demo.html`. La [demo](../src/notebook/tools/cad/parametric/demo.html) usa esclusivamente moduli JavaScript del progetto.

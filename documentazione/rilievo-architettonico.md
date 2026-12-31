@@ -1,6 +1,6 @@
-# Rilievo architettonico rapido · v0.8.128
+# Rilievo architettonico rapido · v0.8.129
 
-La [demo parametrica](cad-parametrico.md) permette di provare il passaggio da schizzo a pianta quotabile. Si apre da **CAD e Scala → Demo parametrica**. In sviluppo, con il server Vite attivo, è disponibile anche la [pagina autonoma](../src/notebook/tools/cad/parametric/demo.html).
+La [demo parametrica](cad-parametrico.md) permette di provare il passaggio da schizzo a pianta quotabile. Gli [account abilitati alla beta](cad-parametrico.md#accesso-alla-beta) la aprono da **CAD e Scala → Demo parametrica**. In sviluppo, con il server Vite attivo, è disponibile anche la [pagina autonoma](../src/notebook/tools/cad/parametric/demo.html).
 
 **È un ambiente di prova.** Il disegno è temporaneo: cambiare esempio, premere **Vuoto** o chiudere la demo lo elimina. Il foglio del quaderno non viene importato o modificato. Le preferenze per unità lineari e angolari sono invece condivise con il quaderno se apri la demo dal menu CAD.
 

@@ -24,6 +24,9 @@ import './toolbar.css';
 import toolbarHtml from './toolbar.html?raw';
 
 import { state, authState } from '../../shared/core/state.js';
+import { doc, onSnapshot } from 'firebase/firestore';
+import { auth, db, onAuthChange } from '../../shared/auth/firebase.js';
+import { createBetaAccess } from '../../shared/auth/beta-access.js';
 import { on, emit } from '../../shared/core/events.js';
 import { showToast } from '../../shared/ui-components/toast.js';
 import {
@@ -508,6 +511,7 @@ export function mountToolbar() {
 
   on('auth:changed', () => {
     syncSendMenuAuthState();
+    cadBeta.refresh();
   });
 
   on('editor:page-count-changed', () => {
@@ -2610,6 +2614,27 @@ export function applyCadControlsToUI() {
   }
 }
 
+let closeBetaDemo = null;
+const cadBeta = createBetaAccess({
+  currentUser: () => db && auth?.currentUser?.uid === authState.user?.uid ? auth?.currentUser : null,
+  watch: (uid, next, error) => onSnapshot(doc(db, 'beta_testers', uid),
+    { includeMetadataChanges: true }, next, error),
+  onChange({ confirmed }) {
+    const allowed = cadBeta.grants('cadParametric');
+    const section = document.getElementById('cadParametricDemoSection');
+    if (section) {
+      section.hidden = !allowed;
+      document.getElementById('cadParametricDemoBtn').disabled = !allowed;
+      _repositionCadPopover();
+    }
+    // Non perdere il rilievo aperto per una semplice interruzione di rete.
+    if (!allowed && confirmed) {
+      closeBetaDemo?.();
+      closeBetaDemo = null;
+    }
+  }
+});
+
 function _setupCadPopover() {
   const popover = document.getElementById('cadPopover');
   if (!popover) return;
@@ -2746,18 +2771,24 @@ function _setupCadPopover() {
       startCadCalibration();
     });
 
+  onAuthChange(cadBeta.refresh);
   document.getElementById('cadParametricDemoBtn')
     ?.addEventListener('click', async (e) => {
       e.stopPropagation();
+      const authorized = cadBeta.ticket('cadParametric');
+      if (!authorized) return;
+      const { openParametricDemoOverlay, closeParametricDemoOverlay } = await import('../tools/cad/parametric/demo-overlay.js');
+      if (!authorized()) return;
+      closeBetaDemo = closeParametricDemoOverlay;
       hideCadPopover();
       cancelPendingCadDimension();
       cancelCadCalibration();
-      const { openParametricDemoOverlay } = await import('../tools/cad/parametric/demo-overlay.js');
       const saveUnit = patch => {
         updateToolbarSettings(patch);
         scheduleSave({ markDirty: false });
       };
       openParametricDemoOverlay(state.cadAngleUnit, cadAngleUnit => saveUnit({ cadAngleUnit }), {
+        authorized,
         lengthUnit: state.cadUnit,
         onLengthUnit: cadUnit => saveUnit({ cadUnit }),
         platform: state.platform,
@@ -2777,6 +2808,7 @@ export function showCadPopover({ preview = false } = {}) {
   const popover = document.getElementById('cadPopover');
   const trigger = document.getElementById('menuBtn-cad');
   if (!popover || !trigger) return;
+  cadBeta.request();
 
   const openKeyBefore = _getCurrentlyOpenMenuKey();
   applyCadControlsToUI();

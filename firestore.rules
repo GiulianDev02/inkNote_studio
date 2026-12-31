@@ -25,6 +25,12 @@ service cloud.firestore {
       return isVerifiedUser() && request.auth.uid == userId;
     }
 
+    // Abilitazioni gestite solo dalla console o da un amministratore server.
+    match /beta_testers/{uid} {
+      allow get: if isVerifiedOwner(uid);
+      allow list, write: if false;
+    }
+
     function incoming() {
       return request.resource.data;
     }

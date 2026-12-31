@@ -2,15 +2,22 @@
 // NON modificare manualmente: viene rigenerato ad ogni `npm run build`.
 
 export const RELEASE_INFO = Object.freeze({
-  "version": "0.8.128",
-  "builtAt": "2026-12-31T11:45:42.212Z",
+  "version": "0.8.129",
+  "builtAt": "2026-12-31T11:56:27.685Z",
   "date": "2026-12-31",
   "currentNotes": [
-    "Nella demo CAD puoi spostare o ridurre il pannello Regola per vedere meglio il disegno. Il pannello ricorda la posizione e lascia sempre accessibili Applica e Annulla."
+    "La Demo parametrica compare nel menu CAD e Scala solo per gli account abilitati alla prova."
   ],
-  "notesSourceVersion": "0.8.128",
+  "notesSourceVersion": "0.8.129",
   "hasExactChangelog": true,
   "releases": [
+    {
+      "version": "0.8.129",
+      "date": "2026-12-31",
+      "items": [
+        "La Demo parametrica compare nel menu CAD e Scala solo per gli account abilitati alla prova."
+      ]
+    },
     {
       "version": "0.8.128",
       "date": "2026-12-31",

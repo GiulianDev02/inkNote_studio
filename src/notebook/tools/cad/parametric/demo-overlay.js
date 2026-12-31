@@ -193,7 +193,7 @@ function buildMarkup(showCloseButton) {
   </nav>`;
 }
 
-export function mountParametricDemo(parent, { onClose = null, showCloseButton = Boolean(onClose), angleUnit = 'deg', onAngleUnit = null, lengthUnit = 'mm', onLengthUnit = null, profile = null, platform = null } = {}) {
+function mountParametricDemo(parent, { onClose = null, showCloseButton = Boolean(onClose), angleUnit = 'deg', onAngleUnit = null, lengthUnit = 'mm', onLengthUnit = null, profile = null, platform = null } = {}) {
   const root = document.createElement('div');
   root.className = 'cad-param-overlay';
   root.setAttribute('role', 'dialog');
@@ -1871,7 +1871,12 @@ export function mountParametricDemo(parent, { onClose = null, showCloseButton = 
   return { destroy, loadPreset, setTool };
 }
 
+export function mountDevelopmentDemo(parent) {
+  if (import.meta.env.DEV) return mountParametricDemo(parent, { showCloseButton: false });
+}
+
 export function openParametricDemoOverlay(angleUnit = 'deg', onAngleUnit = null, options = {}) {
+  if (options.authorized?.() !== true) return null;
   if (activeOverlay) return activeOverlay;
   activeOverlay = mountParametricDemo(document.body, {
     ...options, showCloseButton: true, angleUnit, onAngleUnit,

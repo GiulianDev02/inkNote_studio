@@ -1,5 +1,9 @@
 # InkNote Studio — Changelog
 
+## v0.8.129 — 2026-12-31
+
+- La Demo parametrica compare nel menu CAD e Scala solo per gli account abilitati alla prova.
+
 ## v0.8.128 — 2026-12-31
 
 - Nella demo CAD puoi spostare o ridurre il pannello Regola per vedere meglio il disegno. Il pannello ricorda la posizione e lascia sempre accessibili Applica e Annulla.
