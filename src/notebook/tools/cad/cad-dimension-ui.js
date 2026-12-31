@@ -1,6 +1,7 @@
 // Interazioni CAD temporanee. L'SVG segue il foglio anche durante lo zoom,
 // senza disegnare sulle tile o cancellare l'inchiostro live.
-import { state, viewport } from '../../../shared/core/state.js';
+import { state } from '../../../shared/core/state.js';
+import { cadPageView } from './cad-coordinates.js';
 import { PAGE_WIDTH, PAGE_HEIGHT } from '../../render/canvas-helpers.js';
 import { pageCadScale, formatCadLength, pxToCadUnits, pointToSegmentDistance } from './cad-scale.js';
 import {
@@ -53,10 +54,10 @@ function promptBar(title, cancel) {
     const steep = Math.abs(b.y - a.y) > Math.abs(b.x - a.x) * 0.3;
     const gap = steep ? 180 : 72;
     function place() {
-      const pageRect = page.wrapper.getBoundingClientRect();
+      const view = cadPageView(state, page, page.wrapper.getBoundingClientRect());
+      if (!view) return;
       const bounds = document.getElementById('viewport').getBoundingClientRect();
-      const x = pageRect.left + inputBox.cx * pageRect.width / PAGE_WIDTH;
-      const y = pageRect.top + inputBox.cy * pageRect.height / PAGE_HEIGHT;
+      const { x, y } = view.pageToScreen({ x: inputBox.cx, y: inputBox.cy });
       const half = bar.offsetWidth / 2 + 8;
       const height = bar.offsetHeight;
       const above = y - bounds.top, below = bounds.bottom - y;
@@ -100,8 +101,7 @@ export function openLengthPrompt(job, inputBox, cancel, apply, read) {
   return attachLengthEditor(promptBar('Lunghezza', cancel), job, inputBox, apply, read);
 }
 
-function pickLine(page, point) {
-  const radius = 15 / viewport.scale;
+function pickLine(page, point, radius) {
   const label = hitTestDimensionLine(getCadLayouts(page.strokes), point, radius);
   let nearest = label?.stroke;
   let distance = label ? Math.min(radius, label.distance) : radius;
@@ -172,14 +172,18 @@ export function openPlacementPrompt(cancel, save, preselected = null) {
     if (page?.wrapper !== wrapper) return;
     e.stopPropagation();
     e.preventDefault();
-    const r = wrapper.getBoundingClientRect();
-    const point = { x: (e.clientX - r.left) * PAGE_WIDTH / r.width, y: (e.clientY - r.top) * PAGE_HEIGHT / r.height };
+    const view = cadPageView(state, page, wrapper.getBoundingClientRect());
+    if (!view) {
+      if (e.type === 'pointerup') pointer = null;
+      return;
+    }
+    const point = view.screenToPage({ x: e.clientX, y: e.clientY });
     if (e.type === 'pointerdown') {
       if (e.button !== 0 || (target && target.page !== page)) return;
       pointer = { id: e.pointerId, x: e.clientX, y: e.clientY, placing: !!target };
       try { wrapper.setPointerCapture(e.pointerId); } catch { /* simulated pointer */ }
       if (!target) {
-        const line = pickLine(page, point);
+        const line = pickLine(page, point, view.screenRadiusToPage(15));
         if (line) select(page, line);
         else status.textContent = 'Nessun segmento qui. Tocca una linea.';
       } else position(point);

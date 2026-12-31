@@ -273,6 +273,8 @@ export function sanitizeToolbarSettingsForCloud(raw) {
     cadAngleUnit: src.cadAngleUnit === 'gon' ? 'gon' : 'deg',
     cadScaleDenominator,
     cadPageScales: normalizeCadPageScales(src.cadPageScales),
+    // L'assenza indica verticale: non cambiare le firme dei quaderni preesistenti in verticale.
+    ...(src.pageOrientation === 'landscape' ? { pageOrientation: 'landscape' } : {}),
     stabilization: topStabilization,
     stabilizerAlgorithm: topStabilizerAlgorithm,
     lazyString: topLazyString,

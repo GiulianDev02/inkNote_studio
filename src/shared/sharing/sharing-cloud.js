@@ -43,7 +43,7 @@ import { serializeBackup, deserializeBackup } from '../persistence/backup-format
 import { ensureUserProfile, getMyProfile, updateUserHandle } from '../auth/user-profile.js';
 import { features } from '../auth/app-features.js';
 import { buildSafeDisplayName } from '../auth/user-profile-helpers.js';
-import { generatePageId } from '../core/helpers.js';
+import { rekeyNotebookPages } from '../persistence/notebook-page-copy.js';
 import {
   TRANSFER_TTL_MS,
   normalizeEmail,
@@ -586,16 +586,6 @@ export async function importIncomingTransfer(transfer, onProgress) {
     const uniqueTitle = buildUniqueReceivedTitle(src.title || transfer.notebookTitle, existingTitles);
     existingTitles.add(uniqueTitle.toLowerCase());
 
-    const pages = (src.pages || []).map(p => ({
-      ...p,
-      pageId: generatePageId(),
-      strokes: Array.isArray(p?.strokes) ? p.strokes : [],
-      textBoxes: Array.isArray(p?.textBoxes) ? p.textBoxes : []
-    }));
-    if (pages.length === 0) {
-      pages.push({ pageId: generatePageId(), strokes: [], textBoxes: [] });
-    }
-    const pageOrder = pages.map(p => p.pageId);
     const now = new Date().toISOString();
 
     const importedNb = {
@@ -608,13 +598,11 @@ export async function importIncomingTransfer(transfer, onProgress) {
       createdAt: now,
       updatedAt: now,
       lastEditAt: now,
-      pageOrder,
-      pageCount: pages.length,
-      pages
+      ...rekeyNotebookPages(src)
     };
     delete importedNb.folderPath;
 
-    await saveNotebookToDB(importedNb, pageOrder, {
+    await saveNotebookToDB(importedNb, importedNb.pageOrder, {
       ownerUid: user.uid,
       preserveLastEditAt: true,
       replaceAllPages: false,

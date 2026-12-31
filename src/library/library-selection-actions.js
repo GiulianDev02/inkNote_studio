@@ -6,7 +6,7 @@
  */
 
 import { optimizeStrokeCopy } from '../shared/persistence/serialization.js';
-import { generatePageId } from '../shared/core/helpers.js';
+import { rekeyNotebookPages } from '../shared/persistence/notebook-page-copy.js';
 import { showToast } from '../shared/ui-components/toast.js';
 import { showConfirmDialog } from '../shared/ui-components/confirm-dialog.js';
 import {
@@ -129,23 +129,10 @@ export function createLibrarySelectionActionsController({
         existingTitles.add(newTitle.toLowerCase());
 
         const now = new Date().toISOString();
-        const newPages = (src.pages || []).map((p) => {
-          const cloned = deepClone(p || {});
-          delete cloned.pageIndex;
-          delete cloned.notebookId;
-          cloned.pageId = generatePageId();
-          if (!Array.isArray(cloned.strokes)) cloned.strokes = [];
-          if (!Array.isArray(cloned.textBoxes)) cloned.textBoxes = [];
-          return cloned;
-        });
-        if (newPages.length === 0) {
-          newPages.push({ pageId: generatePageId(), strokes: [], textBoxes: [] });
-        }
-        const newPageIds = newPages.map(p => p.pageId);
-
-        const { pages: _ignoredPages, pageOrder: _ignoredOrder, ...restSrc } = src;
+        const copy = deepClone(src);
         const dupNb = {
-          ...deepClone(restSrc),
+          ...copy,
+          ...rekeyNotebookPages(copy),
           id: `nb_${baseTs}_${seq++}_${Math.random().toString(36).slice(2, 6)}`,
           title: newTitle,
           coverColor: src.coverColor || '#4f46e5',
@@ -155,15 +142,12 @@ export function createLibrarySelectionActionsController({
           createdAt: now,
           updatedAt: now,
           lastEditAt: now,
-          toolbarSettings: src.toolbarSettings ? deepClone(src.toolbarSettings) : null,
-          pageOrder: newPageIds.slice(),
-          pages: newPages,
           lastPageIndex: typeof src.lastPageIndex === 'number'
-            ? Math.min(Math.max(0, src.lastPageIndex), newPages.length - 1)
+            ? Math.max(0, Math.min(src.lastPageIndex, (src.pages?.length || 1) - 1))
             : 0
         };
 
-        await saveNotebookToDB(dupNb, newPageIds, { saveOrder: true });
+        await saveNotebookToDB(dupNb, dupNb.pageOrder, { saveOrder: true });
         return true;
       };
 

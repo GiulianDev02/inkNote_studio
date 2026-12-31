@@ -4,6 +4,7 @@
 // ============================================================
 
 import { generatePageId } from '../core/helpers.js';
+import { remapCadPageScales } from './cad-page-scales.js';
 import { emit } from '../core/events.js';
 import {
   normalizeOwnerUid,
@@ -1448,6 +1449,7 @@ export function createCompactNotebookCopy(sourceId, title, convert, progress) {
           if (!converted) return abort(new Error('Nessun tratto da ottimizzare. Nessuna copia creata.'));
           const now = new Date().toISOString();
           notebooks.add({ ...src, id, title, isFavorite: false, pageCount: index,
+            toolbarSettings: remapCadPageScales(src.toolbarSettings, order, copyOrder),
             createdAt: now, updatedAt: now, lastEditAt: now, formatVersion: CURRENT_NOTEBOOK_FORMAT });
           orders.add({ notebookId: id, order: copyOrder });
           return;

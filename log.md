@@ -1,5 +1,10 @@
 # InkNote Studio — Changelog
 
+## v0.8.134 — 2026-12-31
+
+- Le pagine mantengono la propria scala quando duplichi, ottimizzi o ricevi un quaderno, anche se conservi entrambe le copie dopo un conflitto.
+- I quaderni orizzontali mantengono l’orientamento dopo la sincronizzazione.
+
 ## v0.8.133 — 2026-12-31
 
 - Nella demo CAD, le quote restano associate alla stessa parete quando la trasformi da dritta a curva e viceversa.

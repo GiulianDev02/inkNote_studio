@@ -1,6 +1,6 @@
 # InkCAD nel quaderno · architettura e roadmap
 
-**Stato: v0.8.133 · fase 4.2 completata. Prossimo passo: coordinate e scala (4.3).**
+**Stato: v0.8.134 · fase 4.3 completata. Prossimo passo: comandi indipendenti dalla demo (4.4).**
 
 **Quando si prova nel quaderno?** In **5.1** si potrà creare, quotare, modificare e riaprire
 una parete nella pagina reale. In **5.2** si verificherà che il rilievo sopravviva anche a copie,
@@ -89,25 +89,54 @@ Vedi [prove del modello](../src/notebook/tools/cad/parametric/inkcad.test.js).
 
 | Responsabilità | Riutilizzo ed estensione |
 | --- | --- |
-| Pagina e navigazione | InkNote gestisce pagina attiva, zoom, pan, rotazione, penna e touch. Il CAD usa le stesse trasformazioni e lo stesso [compositore](../src/notebook/editor/viewport-compositor.js). |
+| Pagina e navigazione | InkNote gestisce pagina attiva, zoom, pan, orientamento, penna e touch. Il CAD usa le stesse trasformazioni e lo stesso [compositore](../src/notebook/editor/viewport-compositor.js). |
 | Geometria | Il [modello](../src/notebook/tools/cad/parametric/model.js) e il [solver](../src/notebook/tools/cad/parametric/solver.js) non dipendono da DOM, profilo, Firebase o zoom. Le misure rilevate non si ricavano dai pixel. |
 | Comandi | Estrarre le operazioni dalla [demo](../src/notebook/tools/cad/parametric/demo-overlay.js). Un comando lavora su una bozza; solo la conferma registra una modifica nella [cronologia della pagina](../src/notebook/history/history.js). |
 | Input | Il [dispatcher](../src/notebook/tools/dispatcher.js) assegna il gesto a un solo strumento. Condividere il riconoscimento tra [inchiostro](../src/notebook/tools/ink.js) e [quote parametriche](../src/notebook/tools/cad/parametric/measurement-ink.js), senza interpretare due volte lo stesso tratto. |
 | Persistenza | Un contenuto CAD opzionale per pagina, accanto a tratti e testi. Stesso salvataggio del quaderno; niente archivio parallelo, né conversione permanente in inchiostro o immagine. |
 
-### Una scala per pagina
+## 4.3 · Coordinate e scala della pagina
 
 Il documento InkCAD conserva millimetri reali e radianti. Le unità scelte (mm, cm, m; gradi
 decimali o centesimali) servono per immissione e visualizzazione. La [scala effettiva](../src/notebook/tools/cad/cad-scale.js)
 è quella della pagina, altrimenti quella del quaderno. Nessuna scala per singolo rilievo o layer.
 Una parete di 4 m occupa 80 mm sul foglio a 1:50 e 40 mm a 1:100: **resta lunga 4 m**.
 
-Separare tre operazioni: zoom della vista, cambio di rappresentazione in scala e calibrazione
-di uno schizzo non ancora misurato. La prima misura può calibrare la selezione in anteprima;
-non deve ridimensionare in silenzio note o geometrie già quotate. Raccordare questi casi con
-[calibrazione](../src/notebook/tools/cad/cad-calibration.js) e [ridimensionamento](../src/notebook/tools/cad/cad-drawing-scale.js).
-Le tolleranze di presa si esprimono a schermo, quelle di ricostruzione sul foglio e quelle
-del solver nel modello. Zoom o densità dello schermo non devono cambiare il risultato della ricostruzione.
+Le [conversioni CAD](../src/notebook/tools/cad/cad-coordinates.js) distinguono tre spazi:
+
+| Spazio | Origine e unità | Uso |
+| --- | --- | --- |
+| Modello | In alto a sinistra sul foglio, X a destra, Y in basso. Millimetri reali, anche negativi. | Geometria, misure e tolleranze del solver. |
+| Pagina | Stessi assi, pixel logici di InkNote. A scala 1:N, 1 mm reale vale `(96 / 25,4) / N` pixel. | Schizzo, ricostruzione e posizione delle quote. |
+| Schermo | Pixel CSS rispetto alla finestra, come `clientX` e `clientY`. | Tocco, presa dei vertici, posizione dei pannelli. Non applicare il DPR del canvas. |
+
+- **Cambio di scala:** ricreare `cadPageSpace(state, page)` per proiettare lo stesso modello
+  sulla pagina richiesta, anche se non è quella attiva. Non ridimensionare i millimetri del modello.
+- **Navigazione:** per `cadPageView(state, page, rect)` usare il rettangolo **intero** del foglio
+  fornito dal [layout](../src/notebook/editor/page-layout-geometry.js) o dal suo elemento DOM.
+  Ricreare la vista quando il rettangolo cambia: zoom e pan sono già inclusi. Il passaggio
+  verticale/orizzontale scambia le dimensioni logiche e non ruota gli appunti. Il quarto argomento
+  opzionale è una rotazione oraria in radianti attorno al centro del rettangolo non ruotato;
+  non attiva un gesto di rotazione. Se il foglio non ha dimensioni valide la vista restituisce
+  `null`. Il [posizionamento delle quote](../src/notebook/tools/cad/cad-dimension-ui.js) usa già queste conversioni.
+- **Prima misura:** l’[anteprima di calibrazione](../src/notebook/tools/cad/parametric/sketch-calibration.js)
+  riceve solo la selezione ricostruita in pixel pagina, prima della conversione in documento.
+  Una distanza nota tra due vertici fissa le proporzioni, mantenendo fermo il primo estremo.
+  Restituisce una bozza in millimetri senza cambiare la scala, gli appunti o il sorgente.
+  Rifiuta selezioni già dimensionate o bloccate e conserva le diagonali di solo controllo.
+  La conferma della quota spetta ai comandi (4.4). Restano distinti i comandi tradizionali
+  di [calibrazione della pagina](../src/notebook/tools/cad/cad-calibration.js) e
+  [ridimensionamento dei tratti CAD](../src/notebook/tools/cad/cad-drawing-scale.js).
+
+La [copia delle pagine](../src/shared/persistence/notebook-page-copy.js) genera nuovi ID in libreria,
+in ricezione e quando si mantengono entrambe le versioni di un conflitto. Anche la copia ottimizzata
+usa la stessa [corrispondenza delle scale](../src/shared/persistence/cad-page-scales.js).
+Si trasferiscono solo le impostazioni esplicite, anche se uguali alla scala del quaderno.
+Con ID invariati la sincronizzazione conserva la mappa originale e l'orientamento orizzontale;
+l'assenza dell'orientamento equivale a verticale.
+
+[Test coordinate e calibrazione](../src/notebook/tools/cad/cad-coordinates.test.js) ·
+[Test copie e sincronizzazione](../src/shared/persistence/notebook-page-copy.test.js)
 
 ## Roadmap e prove di accettazione
 
@@ -123,10 +152,9 @@ Aggiornare stato, decisioni e prove al completamento di ciascuna fase. Le casell
 - [x] **4.2 — Modello InkCAD v1.** Identità e metadati conservati durante clonazione e soluzione,
   tre layer, misure originali distinte da pesi e risultati compensati. Verificati anche la conversione
   delle pareti e il ricalcolo di una rete con osservazioni ripetute.
-- [ ] **4.3 — Coordinate e scala.** Definire origine e conversioni reversibili modello ↔ pagina ↔ schermo.
-  Verificare la stessa parete su pagine con scale diverse, dopo zoom, pan e rotazione. Rimappare
-  le scale quando ricezione o copia per conflitto generano nuovi ID pagina. Prova: quaderno 1:100,
-  pagina 1:50; la copia deve restare 1:50 e una pagina senza scala propria deve continuare a ereditare 1:100.
+- [x] **4.3 — Coordinate e scala.** Conversioni reversibili modello ↔ pagina ↔ schermo verificate
+  con più scale, zoom, pan, orientamenti e rotazioni. Nella copia di un quaderno 1:100 la pagina
+  1:50 resta 1:50 e la pagina senza scala propria continua a ereditare quella del quaderno.
 - [ ] **4.4 — Comandi.** Estrarre creazione, modifica e quota dal controller della demo. Annullamento
   o soluzione impossibile lasciano il modello invariato; un gesto confermato produce una sola operazione.
 - [ ] **4.5 — Formato.** Definire una rappresentazione versionata e validata. Provare salvataggio e

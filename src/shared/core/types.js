@@ -252,6 +252,8 @@
  * @property {'deg'|'gon'} [cadAngleUnit]  unità angolare CAD per il quaderno
  * @property {'mm'|'cm'|'m'} [cadUnit]  unità di misura CAD per il quaderno
  * @property {number} [cadScaleDenominator] denominatore scala tecnica 1:N
+ * @property {Record<string, number>} [cadPageScales] denominatori espliciti per ID pagina; le altre pagine ereditano la scala del quaderno
+ * @property {'portrait'|'landscape'} [pageOrientation] orientamento del foglio, verticale se assente
  * @property {boolean} [snapCircles]    riconoscimento cerchi
  * @property {boolean} [snapRectangles] riconoscimento rettangoli
  * @property {boolean} [snapTriangles]  riconoscimento triangoli

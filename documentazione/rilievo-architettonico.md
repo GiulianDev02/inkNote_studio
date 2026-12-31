@@ -1,4 +1,4 @@
-# Rilievo architettonico rapido · v0.8.133
+# Rilievo architettonico rapido · v0.8.134
 
 Questa guida descrive la demo. Per il passaggio al quaderno vedi [Architettura e roadmap InkCAD](ARCHITETTURA_INKCAD.md).
 

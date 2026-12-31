@@ -2,22 +2,31 @@
 // NON modificare manualmente: viene rigenerato ad ogni `npm run build`.
 
 export const RELEASE_INFO = Object.freeze({
-  "version": "0.8.133",
-  "builtAt": "2026-12-31T17:53:54.520Z",
+  "version": "0.8.134",
+  "builtAt": "2026-12-31T18:20:23.128Z",
   "date": "2026-12-31",
   "currentNotes": [
-    "Nella demo CAD, le quote restano associate alla stessa parete quando la trasformi da dritta a curva e viceversa.",
-    "Se il centro di un arco serve a un’altra misura, la demo impedisce di eliminarlo raddrizzando la parete."
+    "Le pagine mantengono la propria scala quando duplichi, ottimizzi o ricevi un quaderno, anche se conservi entrambe le copie dopo un conflitto.",
+    "I quaderni orizzontali mantengono l’orientamento dopo la sincronizzazione."
   ],
-  "notesSourceVersion": "0.8.133",
+  "notesSourceVersion": "0.8.134",
   "hasExactChangelog": true,
   "releases": [
+    {
+      "version": "0.8.134",
+      "date": "2026-12-31",
+      "items": [
+        "Le pagine mantengono la propria scala quando duplichi, ottimizzi o ricevi un quaderno, anche se conservi entrambe le copie dopo un conflitto.",
+        "I quaderni orizzontali mantengono l’orientamento dopo la sincronizzazione."
+      ]
+    },
     {
       "version": "0.8.133",
       "date": "2026-12-31",
       "items": [
         "Nella demo CAD, le quote restano associate alla stessa parete quando la trasformi da dritta a curva e viceversa.",
-        "Se il centro di un arco serve a un’altra misura, la demo impedisce di eliminarlo raddrizzando la parete."
+        "Se il centro di un arco serve a un’altra misura, la demo impedisce di eliminarlo raddrizzando la parete.",
+        "La guida spiega come provare InkNote su computer e tablet e come creare le versioni web, offline, per Mac e per Windows."
       ]
     },
     {

@@ -47,6 +47,7 @@ import {
   reassembleCompressedPageFromChunks
 } from '../serialization-cloud.js';
 import { generatePageId } from '../../core/helpers.js';
+import { rekeyNotebookPages } from '../notebook-page-copy.js';
 import {
   SYNC_MODE_BIDIRECTIONAL,
   SYNC_MODE_PULL_CLOUD,
@@ -692,15 +693,6 @@ async function _duplicateLocalNotebookForConflict(uid, nbId, existingTitlesSet, 
   }
   existingTitlesSet.add(candidate.toLowerCase());
 
-  const newPages = (fullNb.pages || []).map(p => ({
-    pageId: generatePageId(),
-    strokes: p.strokes || [],
-    textBoxes: Array.isArray(p.textBoxes) ? p.textBoxes : []
-  }));
-  if (newPages.length === 0) {
-    newPages.push({ pageId: generatePageId(), strokes: [], textBoxes: [] });
-  }
-  const newOrder = newPages.map(p => p.pageId);
   const nowIso = new Date().toISOString();
 
   const copyNb = {
@@ -711,12 +703,10 @@ async function _duplicateLocalNotebookForConflict(uid, nbId, existingTitlesSet, 
     createdAt: nowIso,
     updatedAt: nowIso,
     lastEditAt: fullNb.lastEditAt || nowIso,
-    pageOrder: newOrder,
-    pageCount: newPages.length,
-    pages: newPages
+    ...rekeyNotebookPages(fullNb)
   };
 
-  await saveNotebookToDB(copyNb, newOrder, {
+  await saveNotebookToDB(copyNb, copyNb.pageOrder, {
     ownerUid: uid,
     preserveLastEditAt: true,
     replaceAllPages: false,
