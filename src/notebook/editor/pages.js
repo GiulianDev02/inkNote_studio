@@ -25,6 +25,7 @@ import { clearOverlay } from '../render/canvas-overlay.js';
 import { releasePredictionCanvasForPage } from '../render/prediction.js';
 import { attachPointerListeners } from '../tools/dispatcher.js';
 import { pushHistory, syncHistoryToPage, dropPageHistory } from '../history/history.js';
+import { renderPageWalls } from '../tools/cad/parametric/page-wall-layer.js';
 import { applyStrokeDiffToLiveArray } from '../history/history-delta.js';
 import { shouldClearSelectionOnRestore } from '../history/history-helpers.js';
 import { invalidateSpatialIndex } from '../ink-engine/spatial-index.js';
@@ -95,6 +96,7 @@ export function createNewPageDOM(
     pageId: pid,
     index: pageIndex,
     wrapper: pageWrapper,
+    inkCad: opts.inkCad ?? null,
     textBoxes
   };
 
@@ -106,6 +108,7 @@ export function createNewPageDOM(
   state.pages.push(pageData);
   invalidatePageLayoutCache();
   attachPointerListeners(pageData);
+  if (pageData.inkCad) renderPageWalls(pageData);
   return pageData;
 }
 
@@ -518,7 +521,7 @@ function _scrollToInsertedPage(newPage, newIndex) {
   }));
 }
 
-export function insertPageAt(index, { initialStrokes = [], initialTextBoxes = [], alreadyUnpacked = true, cadScale = null } = {}) {
+export function insertPageAt(index, { initialStrokes = [], initialTextBoxes = [], alreadyUnpacked = true, cadScale = null, inkCad = null } = {}) {
   if (hasLassoSelection()) clearSelection();
   if (state.editingTextBoxId || state.selectedTextBoxId) commitActiveTextBox({ deselect: true });
 
@@ -526,10 +529,11 @@ export function insertPageAt(index, { initialStrokes = [], initialTextBoxes = []
   if (!container) return null;
 
   const insertIdx = Math.max(0, Math.min(state.pages.length, Math.floor(Number(index) || 0)));
-  const newPage = createNewPageDOM(insertIdx, initialStrokes, null, initialTextBoxes, { alreadyUnpacked });
+  const newPage = createNewPageDOM(insertIdx, initialStrokes, null, initialTextBoxes, { alreadyUnpacked, inkCad });
 
   if (cadScale) updateToolbarSettings({ cadPageScales: { ...state.cadPageScales, [newPage.pageId]: cadScale } },
     { silent: true, persistLast: false });
+  if (cadScale && inkCad) renderPageWalls(newPage);
 
   // Move newly appended page to target index in both state.pages and DOM
   if (insertIdx < state.pages.length - 1) {
@@ -572,6 +576,7 @@ export function duplicatePage(index = state.activePageIndex) {
     : [];
 
   const copy = insertPageAt(index + 1, {
+    inkCad: src.inkCad ? structuredClone(src.inkCad) : null,
     cadScale: state.cadPageScales?.[src.pageId],
     initialStrokes: clonedStrokes,
     initialTextBoxes: clonedTextBoxes,
@@ -662,13 +667,13 @@ export function applyPageStyleToAll() {
 export async function clearCurrentPage() {
   const initialPage = state.pages[state.activePageIndex];
   const initialHasContent = initialPage &&
-    (initialPage.strokes.length > 0 || (initialPage.textBoxes && initialPage.textBoxes.length > 0));
+    (initialPage.inkCad || initialPage.strokes.length > 0 || (initialPage.textBoxes && initialPage.textBoxes.length > 0));
   if (!initialHasContent) return;
 
   const targetPageId = initialPage.pageId;
   const confirmed = await showConfirmDialog({
     title: 'Pulisci pagina',
-    message: 'Vuoi davvero cancellare tutti i tratti e i testi di questa pagina? L\'operazione è reversibile con Annulla (Ctrl+Z).',
+    message: 'Vuoi cancellare tutti i tratti, i testi e i rilievi di questa pagina? Puoi ripristinarli con Annulla (Ctrl+Z).',
     confirmText: 'Pulisci',
     cancelText: 'Annulla',
     danger: true
@@ -677,7 +682,7 @@ export async function clearCurrentPage() {
 
   const page = state.pages.find(p => p.pageId === targetPageId);
   const pageHasContent = page &&
-    (page.strokes.length > 0 || (page.textBoxes && page.textBoxes.length > 0));
+    (page.inkCad || page.strokes.length > 0 || (page.textBoxes && page.textBoxes.length > 0));
   if (!pageHasContent) return;
 
   const isActive = page.index === state.activePageIndex;
@@ -688,6 +693,8 @@ export async function clearCurrentPage() {
   }
   page.strokes = [];
   page.textBoxes = [];
+  page.inkCad = null;
+  renderPageWalls(page);
   viewportCompositor.invalidateAndRender(page, null, {
     allowSyncTransient: true,
     scheduleWorkerRefetch: false
@@ -909,6 +916,8 @@ function restorePageFromSnapshot(snap) {
     else cadPageScales[page.pageId] = snap.cadScale;
     updateToolbarSettings({ cadPageScales }, { silent: true, persistLast: false });
   }
+  if (snap.inkCad !== undefined) page.inkCad = snap.inkCad;
+  renderPageWalls(page);
   const selPage = getSelectionPage();
   if (shouldClearSelectionOnRestore({
     hasSelection: hasLassoSelection(),

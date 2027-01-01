@@ -25,7 +25,10 @@ describe('history: coalescePostBakeHistory prevents double Undo steps', () => {
   on('history:restore', (snap) => {
     restoredSnaps.push(snap);
     const page = state.pages[state.activePageIndex];
-    if (page) page.strokes = snap.strokes.map(unpackStroke);
+    if (page) {
+      page.strokes = snap.strokes.map(unpackStroke);
+      page.inkCad = snap.inkCad;
+    }
   });
 
   beforeEach(() => {
@@ -62,6 +65,21 @@ describe('history: coalescePostBakeHistory prevents double Undo steps', () => {
     state.activePageIndex = 0;
     globalThis.window = prevWindow;
     globalThis.document = prevDocument;
+  });
+
+  it('ripristina la prima parete, la quota e la rimozione senza duplicare i passaggi', () => {
+    const page = state.pages[0];
+    const line = { segments: [{ id: 'muro' }], constraints: [] };
+    const quoted = { ...line, constraints: [{ type: 'length', seg: 'muro', value: 4200 }] };
+    for (const doc of [line, quoted, quoted, null]) {
+      page.inkCad = doc;
+      pushHistory({ immediate: true });
+    }
+    undo(); undo(); undo();
+    redo(); redo(); redo();
+    assert.deepEqual(restoredSnaps.map(s => s.inkCad), [quoted, line, null, line, quoted, null]);
+    assert.equal(restoredSnaps[0].inkCad, quoted);
+    assert.ok(restoredSnaps.every(s => s.strokes.length === 0));
   });
 
   it('distingue la scala ereditata da una scala esplicita identica anche nei delta successivi', () => {

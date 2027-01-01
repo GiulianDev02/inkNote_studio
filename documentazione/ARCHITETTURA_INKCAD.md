@@ -1,14 +1,12 @@
 # InkCAD nel quaderno · architettura e roadmap
 
-**Stato: v0.8.138 · fase 4.5.3 completata. Prossimo passo: prima parete modificabile nella pagina di InkNote (5.1).**
+**Stato: v0.8.139 · fase 5.1 completata in locale. Prossimo passo: integrità del quaderno nei diversi canali di scambio (5.2).**
 
-**Quando si prova nel quaderno?** In **5.1** si potrà creare, quotare, modificare e riaprire
-una parete nella pagina reale. In **5.2** si verificherà che il rilievo sopravviva anche a copie,
-backup e scambi. In **6** arriverà il flusso completo dallo schizzo alla verifica delle misure.
-
-InkCAD sarà uno strumento di InkNote per il rilievo architettonico rapido, non un secondo editor.
-Il primo traguardo è poter disegnare una parete in una pagina con appunti, quotarla, annullare la
-modifica e riaprire il quaderno ritrovando una parete ancora modificabile.
+**Come si prova?** In un quaderno di prova aprire **CAD → Parete parametrica**. In sviluppo
+non serve l'accesso; nelle build distribuite serve l'abilitazione beta. Finché anche una sola
+pagina contiene un rilievo, **l’intero quaderno resta locale**: niente sincronizzazione, invio
+o backup. Miniature e PDF non includono ancora le pareti. In **6** arriverà il flusso completo
+dallo schizzo alla verifica delle misure.
 
 La [demo](cad-parametrico.md) resta temporaneamente un riferimento per confrontare i risultati
 del motore. **Oggi il disegno della demo non viene salvato nel quaderno.** Non aggiungere alla
@@ -26,7 +24,7 @@ indirizzi email o nomi di piani.
 | Azione | Requisito attuale nel client |
 | --- | --- |
 | `cad.base` | CAD ordinario disponibile anche senza login. |
-| `cad.parametric` | Oggi apre la demo. In sviluppo è libera; nella versione distribuita richiede account non anonimo con email verificata, profilo attivo corrispondente e conferma di `cadParametric: true` per lo UID. |
+| `cad.parametric` | Abilita lo strumento Parete e la demo. In sviluppo è libera; nella versione distribuita richiede account non anonimo con email verificata, profilo attivo corrispondente e conferma di `cadParametric: true` per lo UID. |
 | `cloud.account` | Firestore configurato, account non anonimo e UID coincidente con quello della libreria attiva. Requisito comune, non un piano. |
 | `cloud.sync` | Come sopra, con email verificata. |
 | `cloud.share` | Per **inviare** un quaderno, `cloud.account` ed email verificata del **mittente**. Restano i limiti sugli invii e le regole del server. La ricerca del destinatario per email, @username o rubrica e la ricezione non dipendono da questa abilitazione. |
@@ -65,8 +63,8 @@ non rende i quaderni dell'account precedente accessibili al nuovo.
 
 ## 4.2 · Documento del rilievo
 
-Il [documento InkCAD v1](../src/notebook/tools/cad/parametric/inkcad.js) è il modello **in memoria**,
-non ancora il formato di salvataggio. Si può creare vuoto o da uno schizzo calibrato della demo,
+Il [documento InkCAD v1](../src/notebook/tools/cad/parametric/inkcad.js) è il modello **in memoria**
+e viene validato per il salvataggio nella pagina. Si può creare vuoto o da uno schizzo calibrato della demo,
 indicando una sola volta i millimetri reali per unità dello schizzo (`mmPerUnit`). Il solver opera
 sullo stesso documento, senza una seconda copia permanente della geometria.
 
@@ -89,10 +87,10 @@ Vedi [prove del modello](../src/notebook/tools/cad/parametric/inkcad.test.js).
 
 | Responsabilità | Riutilizzo ed estensione |
 | --- | --- |
-| Pagina e navigazione | InkNote gestisce pagina attiva, zoom, pan, orientamento, penna e touch. Il CAD usa le stesse trasformazioni e lo stesso [compositore](../src/notebook/editor/viewport-compositor.js). |
+| Pagina e navigazione | InkNote gestisce pagina attiva, zoom, pan, orientamento, penna e touch. Le pareti usano un [livello SVG](../src/notebook/tools/cad/parametric/page-wall-layer.js) nel foglio, con le stesse trasformazioni del quaderno ma separato dalla cache dell'inchiostro. |
 | Geometria | Il [modello](../src/notebook/tools/cad/parametric/model.js) e il [solver](../src/notebook/tools/cad/parametric/solver.js) non dipendono da DOM, profilo, Firebase o zoom. Le misure rilevate non si ricavano dai pixel. |
 | Comandi | Estrarre le operazioni dalla [demo](../src/notebook/tools/cad/parametric/demo-overlay.js). Un comando lavora su una bozza; solo la conferma registra una modifica nella [cronologia della pagina](../src/notebook/history/history.js). |
-| Input | Il [dispatcher](../src/notebook/tools/dispatcher.js) assegna il gesto a un solo strumento. Condividere il riconoscimento tra [inchiostro](../src/notebook/tools/ink.js) e [quote parametriche](../src/notebook/tools/cad/parametric/measurement-ink.js), senza interpretare due volte lo stesso tratto. |
+| Input | Finché Parete è attiva, intercetta i gesti sul foglio prima del [dispatcher](../src/notebook/tools/dispatcher.js). In fase 6 condividere il riconoscimento tra [inchiostro](../src/notebook/tools/ink.js) e [quote parametriche](../src/notebook/tools/cad/parametric/measurement-ink.js), senza interpretare due volte lo stesso tratto. |
 | Persistenza | Un contenuto CAD opzionale per pagina, accanto a tratti e testi. Stesso salvataggio del quaderno; niente archivio parallelo, né conversione permanente in inchiostro o immagine. |
 
 ## 4.3 · Coordinate e scala della pagina
@@ -161,14 +159,14 @@ converte le unità di visualizzazione e tratta modello e anteprime come istantan
 
 Il [controller della demo](../src/notebook/tools/cad/parametric/demo-overlay.js) registra solo le
 coppie accettate, insieme a inchiostro e scala precedenti. Annulla ripristina l'istantanea senza
-correggerne le coordinate. L'integrazione con Annulla/Ripeti del quaderno è prevista in 5.1.
+correggerne le coordinate. Nel quaderno si usa invece la cronologia per pagina (5.1).
 
 [Test dei comandi e degli annullamenti](../src/notebook/tools/cad/parametric/commands.test.js)
 
 ## 4.5 · Formato della pagina e compatibilità
 
-**4.5.2: il salvataggio locale usa la scala nella pagina.** Il documento parametrico resta
-separato: il quaderno non crea ancora rilievi InkCAD e non li scambia tra dispositivi.
+**Il salvataggio locale usa la scala nella pagina.** Il documento parametrico è un campo
+separato dalla scala e non viene ancora scambiato tra dispositivi.
 Una pagina ha una sola scala, condivisa da
 CAD tradizionale, rilievo parametrico, righello, quote e stampa. Il quaderno conserva la scala
 predefinita. Il nuovo formato aggiunge alla pagina due campi opzionali e indipendenti:
@@ -210,8 +208,8 @@ strutturale non è una verifica della compatibilità matematica di tutte le quot
 
 Le versioni di archivio, quaderno e backup sono indipendenti:
 
-- **Archivio locale IndexedDB v8.** All'avvio il [database](../src/shared/persistence/db.js)
-  aggiunge un indice delle scale. Dopo l'aggiornamento le app che richiedono una versione
+- **Archivio locale IndexedDB v9.** Il [database](../src/shared/persistence/db.js) mantiene
+  l'indice delle scale introdotto nella v8. Dopo l'aggiornamento le app che richiedono una versione
   precedente del database non possono aprire **l'intera libreria locale**, anche se nessun
   quaderno è stato ancora salvato. Gli altri dispositivi hanno archivi separati. Restano le
   procedure di aggiornamento da v2–v5; v6 e v7 sono state provate con archivi di test.
@@ -270,9 +268,9 @@ la destinazione nella transazione di scrittura. In caso di conflitto con un back
 si può importare una copia con altro ID invece di sovrascrivere il rilievo.
 
 **Limite della protezione.** Nessun documento InkCAD viene pubblicato nel canale cloud
-tradizionale. La nuova interfaccia non modifica le app già distribuite. In 5.1 usare un archivio
-di prova separato dalle build v8 prive di queste protezioni. Prima della distribuzione di rilievi
-reali impedire l'accesso locale a tali build con una nuova versione dello schema. In 5.2
+tradizionale. La nuova interfaccia non modifica le app già distribuite. In 5.1 il passaggio
+da v8 a v9 impedisce alle build senza queste protezioni di riscrivere la stessa libreria locale,
+senza cambiare il formato dei quaderni né aggiungere tabelle. In 5.2
 prevedere un contenitore backup versionato e un percorso cloud separato o regole lato server
 che impediscano anche a un vecchio client di sovrascrivere pagine e frammenti. Verificare con
 due versioni del client prima di togliere i blocchi.
@@ -311,10 +309,23 @@ Aggiornare stato, decisioni e prove al completamento di ciascuna fase. Le casell
 
 ### 5 · Prima parete modificabile in InkNote
 
-- [ ] **5.1 — Percorso minimo locale.** Nella pagina reale creare una parete, quotarla e spostarne un
-  estremo. Verificare selezione e resa a diversi zoom, annulla/ripeti, cambio pagina, chiusura e
-  riapertura offline con note e testi intatti. Integrare [sessione](../src/shared/persistence/session.js),
-  [salvataggio automatico](../src/shared/persistence/autosave.js) e [database locale](../src/shared/persistence/db.js).
+- [x] **5.1 — Percorso minimo locale.** Lo [strumento Parete](../src/notebook/tools/cad/parametric/page-wall-tool.js)
+  usa [sessione](../src/shared/persistence/session.js), [salvataggio automatico](../src/shared/persistence/autosave.js)
+  e [database locale](../src/shared/persistence/db.js) del quaderno.
+  - **Parete**: trascinare per creare un segmento rettilineo. Vicino a un estremo esistente si
+    riutilizza il vertice. Usare penna, mouse o un dito se la scrittura con dito è abilitata.
+    Pan e zoom restano quelli del quaderno.
+  - **Quota**: toccare la parete o la misura. Il simbolo ≈ indica una stima, non un vincolo.
+    Digitare la lunghezza nell'unità corrente (anche con virgola) e premere **Applica**.
+    **Elimina parete** rimuove anche la sua quota ma conserva i vertici usati da altre pareti.
+  - **Sposta**: trascinare un vertice rispettando le quote. **Fine** restituisce il foglio agli
+    strumenti normali. Le pareti salvate restano visibili anche senza permesso di modifica.
+  - Ogni gesto confermato produce una sola operazione di Annulla/Ripeti. La copia di una pagina
+    ha geometria indipendente. Eliminando l'ultima parete semplice si rimuove il campo dalla pagina.
+  - **Prova in browser su archivio temporaneo:** parete da 4,20 m con tratto e testo preesistenti,
+    spostamento, tre annullamenti e ripetizioni, zoom, passaggio 1:100 → 1:200 (proiezione dimezzata,
+    quota invariata), duplicazione e riapertura. [Test di proiezione e selezione](../src/notebook/tools/cad/parametric/page-wall-layer.test.js).
+    Resta da valutare la sensibilità dei gesti su tablet fisico.
 - [ ] **5.2 — Integrità del quaderno.** Prima di allargare la prova, verificare duplicazione, backup e
   ripristino, sincronizzazione, conflitti, invio e ricezione, con e senza abilitazione CAD. I percorsi
   che oggi copiano solo tratti e testi devono includere il CAD. Aggiornare [backup](../src/shared/persistence/backup-format.js),
@@ -322,7 +333,8 @@ Aggiornare stato, decisioni e prove al completamento di ciascuna fase. Le casell
   [sync](../src/shared/persistence/sync/sync-cloud.js) e [invio](../src/shared/sharing/sharing-cloud.js).
   Copiare la scala con la pagina; rimappare gli ID della vecchia mappa solo finché serve.
   Una modifica alla sola scala o al solo rilievo deve risultare sincronizzabile. Verificare che
-  non provochi il reinvio delle pagine invariate. Provare lo scambio con versioni precedenti.
+  non provochi il reinvio delle pagine invariate. Includere il rilievo anche in miniature e PDF.
+  Provare lo scambio con versioni precedenti.
 
 ### 6 · Rilievo sul tablet
 

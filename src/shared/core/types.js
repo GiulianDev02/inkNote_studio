@@ -136,6 +136,7 @@
  * Una pagina del notebook (wrapper interattivo + strokes + textBoxes).
  *
  * @typedef {Object} PageData
+ * @property {Object|null} inkCad Documento metrico immutabile o null per gli appunti ordinari.
  * @property {number} index
  * @property {HTMLDivElement} wrapper
  * @property {HTMLCanvasElement|null} [canvas]
@@ -158,6 +159,7 @@
  * Snapshot per undo/redo (per-pagina).
  *
  * @typedef {Object} Snapshot
+ * @property {Object|null} [inkCad] Stessa istantanea immutabile della pagina, condivisa tra modifiche agli appunti.
  * @property {number} pageIndex
  * @property {Stroke[]} strokes       copia "pulita" (no cache runtime)
  * @property {TextBox[]} [textBoxes]  copia caselle di testo

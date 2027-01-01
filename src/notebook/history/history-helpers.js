@@ -49,6 +49,9 @@ export function computeStrokeHash(s) {
   return h | 0;
 }
 
+// Ogni comando pubblica un nuovo documento. Le istantanee successive
+// condividono il riferimento senza ricodificare la geometria a ogni tratto.
+const cadHashes = new WeakMap();
 export function computeHistoryStateHash(page, appearance = {}, getStrokeHash = computeStrokeHash) {
   const bgPattern = appearance?.bgPattern || '';
   const paperColor = appearance?.paperColor || '';
@@ -69,6 +72,10 @@ export function computeHistoryStateHash(page, appearance = {}, getStrokeHash = c
 
   const strokes = Array.isArray(page.strokes) ? page.strokes : [];
   let h = strokes.length | 0;
+  if (page.inkCad) {
+    if (!cadHashes.has(page.inkCad)) cadHashes.set(page.inkCad, hashString(1, JSON.stringify(page.inkCad)));
+    h = ((h * 31) + cadHashes.get(page.inkCad)) | 0;
+  }
   const hashFn = typeof getStrokeHash === 'function' ? getStrokeHash : computeStrokeHash;
 
   for (let i = 0; i < strokes.length; i++) {

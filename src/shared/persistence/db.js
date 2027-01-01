@@ -1,9 +1,10 @@
 // ============================================================
-// IndexedDB — v8 con `pageOrders` + `pages` indicizzate per pageId e scala
+// IndexedDB — v9 con `pageOrders` + `pages` indicizzate per pageId e scala
 // e tracciamento formato (`CURRENT_NOTEBOOK_FORMAT`).
 // ============================================================
 
 import { generatePageId } from '../core/helpers.js';
+import { readCadPageFields } from './cad-page-format.js';
 import { CURRENT_NOTEBOOK_FORMAT, checkNotebookFormat, checkExchange, hasSurvey } from './compatibility.js';
 import { legacyPageScales, localToolbarSettings,
   migratePageScale, toolbarWithPageScales } from './cad-page-scales.js';
@@ -19,8 +20,8 @@ import {
 } from './db-scope-helpers.js';
 
 const DB_NAME = 'InkNoteStudioDB';
-// Le build precedenti non devono riaprire e riscrivere pagine con scala propria.
-const DB_VERSION = 8;
+// Le build v8 senza protezioni di scambio non devono riscrivere i rilievi.
+const DB_VERSION = 9;
 export { CURRENT_NOTEBOOK_FORMAT };
 const SCALE_INDEX = 'by_page_scale';
 
@@ -675,7 +676,10 @@ export function loadNotebookWithPages(id, opts = {}) {
       const rawPages = pagesReq.result || [];
       try {
         checkNotebookFormat(nb);
-        for (const page of rawPages) checkNotebookFormat(page);
+        for (const page of rawPages) {
+          checkNotebookFormat(page);
+          if (Object.hasOwn(page, 'inkCad')) readCadPageFields(page);
+        }
       } catch (error) { reject(error); return; }
       const legacy = legacyPageScales(nb);
 

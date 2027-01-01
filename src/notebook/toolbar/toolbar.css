@@ -1332,6 +1332,80 @@ body.dark .cad-sheet-info strong {
   color: #f1f5f9;
 }
 
+.inkcad-layer {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+  color: #155e75;
+}
+
+.inkcad-layer text {
+  font: 600 13px "Plus Jakarta Sans", sans-serif;
+  fill: currentColor;
+  paint-order: stroke;
+  stroke: #fff;
+  stroke-width: 4px;
+  stroke-linejoin: round;
+}
+
+.inkcad-layer .quota { fill: #0f766e; }
+.inkcad-layer .estimate, .inkcad-layer circle { display: none; }
+.inkcad-editing .inkcad-layer .estimate, .inkcad-editing .inkcad-layer circle { display: inline; }
+#canvasContainer.inkcad-editing .page-wrapper { cursor: crosshair !important; }
+body.dark .inkcad-layer { color: #67e8f9; }
+body.dark .inkcad-layer text { stroke: #172033; }
+body.dark .inkcad-layer .quota { fill: #5eead4; }
+
+body:has(.inkcad-controls) #secondaryToolbarClip { display: none; }
+.inkcad-controls, .inkcad-prompt {
+  background: var(--ink-bg-surface);
+  color: var(--ink-text-primary, #172033);
+  font-size: 13px;
+}
+
+body.dark .inkcad-controls, body.dark .inkcad-prompt { color: #e2e8f0; }
+.inkcad-controls {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  padding: 5px 8px;
+  border-bottom: 1px solid var(--ink-border);
+}
+.inkcad-controls span { font-size: 12px; margin: 0 12px; }
+.inkcad-controls button, .inkcad-prompt button {
+  cursor: pointer;
+  padding: 9px 12px;
+  border-radius: 9px;
+  font-weight: 600;
+}
+.inkcad-controls button[aria-pressed="true"], .inkcad-prompt button[type="submit"] {
+  background: #0f766e;
+  color: white;
+}
+.inkcad-controls [data-done] { border: 1px solid var(--ink-border); }
+.inkcad-prompt { width: min(380px, 94vw); margin: auto; padding: 20px; border-radius: 18px; }
+.inkcad-prompt::backdrop { background: rgb(15 23 42 / 45%); }
+.inkcad-prompt label { font-size: 15px; font-weight: 700; }
+.inkcad-prompt input {
+  width: 100%;
+  margin: 14px 0;
+  padding: 10px 12px;
+  font-size: 20px;
+  border: 1px solid var(--ink-border);
+  border-radius: 9px;
+  outline-color: #0d9488;
+}
+.inkcad-prompt form > div { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 4px; }
+.inkcad-prompt [data-remove] { color: #dc2626; margin-right: auto; padding-inline: 3px; }
+.inkcad-prompt [role="status"]:not(:empty) { color: #dc2626; margin-bottom: 10px; }
+@media (max-width: 545px) {
+  .inkcad-controls { flex-wrap: wrap; }
+  .inkcad-controls span { order: 1; width: 100%; margin: 0; text-align: center; }
+}
+
 .cad-calibrate-btn {
   display: flex;
   align-items: center;

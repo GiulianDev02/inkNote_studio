@@ -176,6 +176,7 @@ export function createHistoryDeltaStep(prevSnap, nextSnap) {
     pageIndex: nextSnap.pageIndex,
     strokeDiff,
     textBoxesDiff,
+    ...(prevSnap.inkCad !== nextSnap.inkCad ? { inkCad: nextSnap.inkCad ?? null } : {}),
     appearanceDiff,
     _hash: nextSnap._hash
   };
@@ -189,6 +190,8 @@ export function applyHistoryDeltaForward(prevSnap, step) {
     pageIndex: step.pageIndex !== undefined ? step.pageIndex : prevSnap.pageIndex,
     strokes: applyStrokeDiffForward(prevSnap.strokes, step.strokeDiff),
     textBoxes: step.textBoxesDiff ? step.textBoxesDiff.next : prevSnap.textBoxes,
+    ...(step.inkCad !== undefined ? { inkCad: step.inkCad }
+      : prevSnap.inkCad !== undefined ? { inkCad: prevSnap.inkCad } : {}),
     ...(app.cadScale !== undefined ? { cadScale: app.cadScale } : {}),
     bgPattern: app.bgPattern,
     paperColor: app.paperColor,

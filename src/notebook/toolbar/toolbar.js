@@ -27,6 +27,7 @@ import { state, authState } from '../../shared/core/state.js';
 import { features } from '../../shared/auth/app-features.js';
 import { on, emit } from '../../shared/core/events.js';
 import { showToast } from '../../shared/ui-components/toast.js';
+import { refreshWallLayers } from '../tools/cad/parametric/page-wall-layer.js';
 import {
   updateSettings, getSettings, onSettingsChanged, MAIN_MENU_IDS, WRITING_TOOL_IDS
 } from '../../shared/core/app-settings.js';
@@ -315,6 +316,7 @@ export function mountToolbar() {
   _setupCadPopover();
   on('cad:scale-updated', () => {
     if (hasLassoSelection()) clearSelection();
+    refreshWallLayers();
     applyCadControlsToUI();
   });
   on('editor:page-count-changed', () => {
@@ -411,6 +413,8 @@ export function mountToolbar() {
   });
 
   onToolbarSettingsChanged(({ changed }) => {
+    if (changed.some(k => ['init', 'reset', 'activeTool'].includes(k)) ||
+        (changed.includes('cadEnabled') && !state.cadEnabled)) stopWallTool();
     if (changed.includes('init') || changed.includes('reset')) {
       applyCadControlsToUI();
       _syncToolbarModeToActiveTool();
@@ -432,6 +436,7 @@ export function mountToolbar() {
       changed.includes('cadPageScales') || changed.includes('cadScaleDenominator')
     ) {
       applyCadControlsToUI();
+      refreshWallLayers();
       viewportCompositor.renderNow({ reason: 'cadSettings' });
     }
     if (changed.includes('showMargins')) {
@@ -758,6 +763,7 @@ export function applyUtilityModeToUI() {
 }
 
 export function setUtilityMode(mode, { silent = false } = {}) {
+  if (mode) stopWallTool();
   const next = mode === 'hand' || mode === 'laser' ? mode : null;
   const prev = state.utilityMode || null;
   if (prev === next && !silent) {
@@ -1247,6 +1253,7 @@ function _activateLassoKeepingSelection() {
 
 function _setMainMenu(menu, opts = {}) {
   if (!MAIN_MENU_IDS.includes(menu)) return;
+  if (!opts.silent && menu !== 'cad' && menu !== 'page') stopWallTool();
 
   if (opts.silent) {
     if (SECONDARY_MODES.includes(menu)) {
@@ -1466,6 +1473,7 @@ function _setupSecondaryToolbarScrollCues() {
 // ============================================================
 
 export function setTool(toolName, opts = {}) {
+  stopWallTool();
   const keepMenus = opts?.keepMenus || null;
   if (state.activeTool === 'text' && toolName !== 'text') {
     clearTextBoxSelection();
@@ -2609,10 +2617,20 @@ export function applyCadControlsToUI() {
   }
 }
 
+let closeWalls = null;
+export function stopWallTool() {
+  if (!closeWalls) return false;
+  closeWalls();
+  closeWalls = null;
+  document.getElementById('cadWallBtn')?.setAttribute('aria-pressed', 'false');
+  return true;
+}
+
 function setCadDemoVisible(visible) {
   const section = document.getElementById('cadParametricDemoSection');
   if (!section) return;
   section.hidden = !visible;
+  document.getElementById('cadWallBtn').disabled = !visible;
   document.getElementById('cadParametricDemoBtn').disabled = !visible;
   _repositionCadPopover();
 }
@@ -2734,6 +2752,7 @@ function _setupCadPopover() {
   });
 
   document.getElementById('cadPlaceBtn')?.addEventListener('click', e => {
+    stopWallTool();
     e.stopPropagation();
     hideCadPopover();
     cancelCadCalibration();
@@ -2750,14 +2769,35 @@ function _setupCadPopover() {
       e.stopPropagation();
       hideCadPopover();
       cancelPendingCadDimension();
+      stopWallTool();
       startCadCalibration();
     });
 
   let closeBetaDemo = null;
+  window.addEventListener('inknote:notebook-closed', stopWallTool);
+  document.getElementById('cadWallBtn').addEventListener('click', async e => {
+    e.stopPropagation();
+    hideCadPopover();
+    if (stopWallTool()) return;
+    const authorized = features.ticket('cad.parametric');
+    const page = state.pages[state.activePageIndex];
+    if (!authorized || !page) return;
+    const { startWallTool } = await import('../tools/cad/parametric/page-wall-tool.js');
+    if (!authorized() || page !== state.pages[state.activePageIndex] || closeWalls || state.isDrawing) return;
+    cancelPendingCadDimension();
+    cancelCadCalibration();
+    if (state.utilityMode) setUtilityMode(null);
+    if (hasLassoSelection()) clearSelection();
+    if (state.editingTextBoxId || state.selectedTextBoxId) clearTextBoxSelection();
+    if (!state.cadEnabled) updateToolbarSettings({ cadEnabled: true });
+    closeWalls = startWallTool(authorized, stopWallTool);
+    document.getElementById('cadWallBtn').setAttribute('aria-pressed', 'true');
+  });
   features.subscribe('cad.parametric', (allowed, { confirmed }) => {
     setCadDemoVisible(allowed);
     // Non perdere il rilievo aperto per una semplice interruzione di rete.
     if (!allowed && confirmed) {
+      stopWallTool();
       closeBetaDemo?.();
       closeBetaDemo = null;
     }
@@ -2770,6 +2810,7 @@ function _setupCadPopover() {
       const { openParametricDemoOverlay, closeParametricDemoOverlay } = await import('../tools/cad/parametric/demo-overlay.js');
       if (!authorized()) return;
       closeBetaDemo = closeParametricDemoOverlay;
+      stopWallTool();
       hideCadPopover();
       cancelPendingCadDimension();
       cancelCadCalibration();

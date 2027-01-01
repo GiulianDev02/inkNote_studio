@@ -1,5 +1,11 @@
 # InkNote Studio — Changelog
 
+## v0.8.139 — 2027-01-01
+
+- Nella beta puoi disegnare, quotare e spostare pareti direttamente sulle pagine del quaderno. Quando lo riapri, puoi continuare a modificarle.
+- I quaderni con pareti parametriche restano sul dispositivo: sincronizzazione, invio e backup non sono ancora disponibili per questi quaderni.
+- Dopo il primo avvio, le versioni precedenti di InkNote non possono più aprire la stessa libreria locale.
+
 ## v0.8.138 — 2027-01-01
 
 - Se la libreria, un quaderno o un backup richiede una versione più recente, un avviso spiega come aggiornare InkNote.

@@ -2,17 +2,26 @@
 // NON modificare manualmente: viene rigenerato ad ogni `npm run build`.
 
 export const RELEASE_INFO = Object.freeze({
-  "version": "0.8.138",
-  "builtAt": "2027-01-01T12:15:30.873Z",
+  "version": "0.8.139",
+  "builtAt": "2027-01-01T16:32:57.834Z",
   "date": "2027-01-01",
   "currentNotes": [
-    "Se la libreria, un quaderno o un backup richiede una versione più recente, un avviso spiega come aggiornare InkNote.",
-    "Un quaderno incompatibile non impedisce di aprire gli altri. La sincronizzazione indica quali quaderni sono stati esclusi.",
-    "Sul web puoi scegliere quando ricaricare l’app senza interrompere il lavoro."
+    "Nella beta puoi disegnare, quotare e spostare pareti direttamente sulle pagine del quaderno. Quando lo riapri, puoi continuare a modificarle.",
+    "I quaderni con pareti parametriche restano sul dispositivo: sincronizzazione, invio e backup non sono ancora disponibili per questi quaderni.",
+    "Dopo il primo avvio, le versioni precedenti di InkNote non possono più aprire la stessa libreria locale."
   ],
-  "notesSourceVersion": "0.8.138",
+  "notesSourceVersion": "0.8.139",
   "hasExactChangelog": true,
   "releases": [
+    {
+      "version": "0.8.139",
+      "date": "2027-01-01",
+      "items": [
+        "Nella beta puoi disegnare, quotare e spostare pareti direttamente sulle pagine del quaderno. Quando lo riapri, puoi continuare a modificarle.",
+        "I quaderni con pareti parametriche restano sul dispositivo: sincronizzazione, invio e backup non sono ancora disponibili per questi quaderni.",
+        "Dopo il primo avvio, le versioni precedenti di InkNote non possono più aprire la stessa libreria locale."
+      ]
+    },
     {
       "version": "0.8.138",
       "date": "2027-01-01",

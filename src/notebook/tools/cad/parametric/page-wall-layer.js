@@ -1,0 +1,103 @@
+import { state } from '../../../../shared/core/state.js';
+import { cadPageSpace } from '../cad-coordinates.js';
+import { formatCadLength, normalizeCadUnit, pointToSegmentDistance, UNIT_TO_MM } from '../cad-scale.js';
+
+// Quote e prese sono elementi del foglio, non tratti né pixel della cache.
+// La trasformazione del contenitore applica una sola volta pan e zoom.
+export function wallScene(doc, space, unit) {
+  const hidden = new Set(doc.layers.filter(l => !l.visible).map(l => l.id));
+  const points = new Map(doc.points.map(p => [p.id, space.modelToPage(p)]));
+  const measured = new Map(doc.constraints.filter(c => c.type === 'length').map(c => [c.seg, c]));
+  const lines = [];
+  for (const seg of doc.segments) {
+    if (hidden.has(seg.layerId)) continue;
+    const a = points.get(seg.p1), b = points.get(seg.p2);
+    const dx = b.x - a.x, dy = b.y - a.y;
+    const length = Math.hypot(dx, dy);
+    if (!length) continue;
+    const side = dx < 0 || (dx === 0 && dy < 0) ? -1 : 1;
+    const label = { x: (a.x + b.x) / 2 + side * dy * 16 / length,
+      y: (a.y + b.y) / 2 - side * dx * 16 / length };
+    const constraint = measured.get(seg.id);
+    const mm = constraint?.value ?? length * space.mmPerPagePx;
+    const text = formatCadLength(mm / UNIT_TO_MM[unit], unit);
+    lines.push({ seg, a, b, label, constraint, mm, text });
+  }
+  return lines;
+}
+
+export function wallHit(doc, view, client, radius, showLabels = true) {
+  const lines = wallScene(doc, view, 'mm');
+  let vertex = null, line = null, nearest = radius, distance = radius;
+  for (const edge of lines) {
+    const a = view.pageToScreen(edge.a), b = view.pageToScreen(edge.b);
+    for (const [pos, id] of [[a, edge.seg.p1], [b, edge.seg.p2]]) {
+      const d = Math.hypot(client.x - pos.x, client.y - pos.y);
+      if (d <= nearest) {
+        vertex = id;
+        nearest = d;
+      }
+    }
+    const label = view.pageToScreen(edge.label);
+    const d = Math.min(pointToSegmentDistance(client, a, b),
+      showLabels ? Math.hypot(client.x - label.x, client.y - label.y) : Infinity);
+    if (d <= distance) {
+      line = edge;
+      distance = d;
+    }
+  }
+  return { vertex: vertex ? doc.points.find(p => p.id === vertex) : null, line };
+}
+
+function svg(tag, attrs) {
+  const node = document.createElementNS('http://www.w3.org/2000/svg', tag);
+  for (const [k, v] of Object.entries(attrs)) node.setAttribute(k, v);
+  return node;
+}
+
+export function renderPageWalls(page, doc = page.inkCad, draft = null, selected = null) {
+  if (!doc && !draft) {
+    page.wallLayer?.remove();
+    page.wallLayer = null;
+    return;
+  }
+  if (!page.wallLayer) {
+    page.wallLayer = svg('svg', { class: 'inkcad-layer', 'aria-hidden': 'true', width: '100%', height: '100%' });
+    page.wrapper.appendChild(page.wallLayer);
+  }
+  const space = cadPageSpace(state, page);
+  const unit = normalizeCadUnit(state.cadUnit);
+  const nodes = document.createDocumentFragment();
+  const vertices = new Map();
+  const lines = wallScene(doc, space, unit);
+  if (draft) {
+    const a = space.modelToPage(draft.start), b = space.modelToPage(draft.end);
+    const mm = Math.hypot(draft.end.x - draft.start.x, draft.end.y - draft.start.y);
+    lines.push({ a, b, draft: true, label: { x: (a.x+b.x)/2, y: (a.y+b.y)/2 - 16 },
+      text: formatCadLength(mm / UNIT_TO_MM[unit], unit) });
+  }
+  for (const { seg, a, b, label, text, constraint, draft: preview } of lines) {
+    const active = preview || seg.id === selected;
+    nodes.append(svg('line', { x1: a.x, y1: a.y, x2: b.x, y2: b.y,
+      stroke: active ? '#0d9488' : 'currentColor', 'stroke-width': active ? 3.5 : 2.6,
+      'stroke-linecap': 'round', 'stroke-dasharray': preview ? '6 4' : 'none' }));
+    if (seg) {
+      vertices.set(seg.p1, a);
+      vertices.set(seg.p2, b);
+    }
+    if (state.cadShowDimensions !== false || preview) {
+      const node = svg('text', { x: label.x, y: label.y, 'text-anchor': 'middle',
+        'dominant-baseline': 'central', class: constraint || preview ? 'quota' : 'estimate' });
+      node.textContent = (constraint || preview ? '' : '≈ ') + text;
+      nodes.append(node);
+    }
+  }
+  for (const p of vertices.values()) {
+    nodes.append(svg('circle', { cx: p.x, cy: p.y, r: 4, fill: 'white', stroke: '#0d9488', 'stroke-width': 2 }));
+  }
+  page.wallLayer.replaceChildren(nodes);
+}
+
+export function refreshWallLayers() {
+  for (const page of state.pages) if (page.inkCad || page.wallLayer) renderPageWalls(page);
+}

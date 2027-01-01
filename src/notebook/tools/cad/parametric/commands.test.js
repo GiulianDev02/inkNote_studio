@@ -189,6 +189,21 @@ function dragFixture() {
   return { doc, id, drag };
 }
 
+test('Rimuovere una parete conserva il vertice condiviso e le quote della parete rimasta', () => {
+  const doc = corner();
+  const [a, b] = doc.segments;
+  const first = apply(doc, { type: 'length', seg: a.id, value: 200 });
+  const quoted = apply(first, { type: 'length', seg: b.id, value: 120 });
+  const single = apply(quoted, { type: 'removeLine', id: a.id });
+  assert.deepEqual(single.points.map(p => p.id), [b.p1, b.p2]);
+  assert.equal(single.anchorPointId, b.p1);
+  assert.deepEqual(single.constraints.map(c => c.seg), [b.id]);
+  const empty = apply(single, { type: 'removeLine', id: b.id });
+  assert.equal(empty.anchorPointId, null);
+  assert.equal(empty.points.length + empty.segments.length + empty.constraints.length, 0);
+  reject(apply(doc, { type: 'axis', id: a.id }), { type: 'removeLine', id: a.id });
+});
+
 test('Sposta + Unisci produce una sola operazione; Solo sposta conserva i due vertici', () => {
   for (const join of [true, false]) {
     const { doc, drag } = dragFixture();

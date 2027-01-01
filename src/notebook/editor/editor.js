@@ -473,7 +473,7 @@ export async function openNotebook(id) {
           initialStrokes,
           pageData.pageId,
           pageData.textBoxes || [],
-          { parent: frag, alreadyUnpacked: !!preUnpacked }
+          { parent: frag, alreadyUnpacked: !!preUnpacked, inkCad: pageData.inkCad }
         );
 
         pendingWorkUnits += countPageWorkUnits(pageData);

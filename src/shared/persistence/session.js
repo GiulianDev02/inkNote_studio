@@ -116,6 +116,10 @@ export function syncCurrentState() {
         strokes: packStrokes(page.strokes),
         textBoxes: _normalizeTextBoxes(page.textBoxes || [])
       };
+      // Solo le pagine montate dichiarano il campo. null indica una
+      // rimozione esplicita (anche Annulla sulla prima parete).
+      if (page.inkCad === null) delete record.inkCad;
+      else if (page.inkCad) record.inkCad = page.inkCad;
     }
     const scales = _currentNotebook.toolbarSettings?.cadPageScales;
     // Una mappa vuota indica il ripristino della scala ereditata; un adapter

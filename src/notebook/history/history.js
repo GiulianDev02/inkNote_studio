@@ -322,6 +322,7 @@ function captureSnapshot(page = _resolveHistoryPage()) {
     pageId: page.pageId,
     pageIndex: page.index,
     strokes: strokesClone,
+    inkCad: page.inkCad ?? null,
     textBoxes: textBoxesClone,
     bgPattern: state.bgPattern,
     paperColor: state.paperColor || null,
@@ -346,7 +347,7 @@ export function groupRecentInkHistory(page, strokes) {
   for (let i = 0; i < strokes.length; i++) {
     const step = entry.stack[base + 1 + i];
     const diff = step.strokeDiff;
-    if (page.strokes[start + i] !== strokes[i] || step.textBoxesDiff || step.appearanceDiff ||
+    if (page.strokes[start + i] !== strokes[i] || step.textBoxesDiff || step.appearanceDiff || step.inkCad !== undefined ||
         diff?.prefixLen !== start + i || diff.suffixLen || diff.removed.length || diff.added.length !== 1) return;
   }
   entry.stack.length = base + 1;

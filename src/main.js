@@ -61,7 +61,7 @@ import {
   mountToolbar, hideColorPickerPopover, hidePagePopover, closeToolbarMenu,
   hideToolConfigPopover, isToolConfigPopoverOpen,
   hideShapesPopover, isShapesPopoverOpen,
-  hideCadPopover, isCadPopoverOpen
+  hideCadPopover, isCadPopoverOpen, stopWallTool
 } from './notebook/toolbar/toolbar.js';
 import {
   initEditorHandlers, returnToLibrary, isEditorActive,
@@ -447,6 +447,7 @@ function _dismissTopTransientUI() {
       hidePagePopover();
       return 'page-popover';
     }
+    if (stopWallTool()) return 'cad-wall';
     return null;
   }
 

@@ -45,6 +45,19 @@ function createLine(draft, op) {
   return true;
 }
 
+// La parete semplice porta con sé solo la sua quota. Non eliminare
+// riferimenti di raccordi o vincoli che l'editor non sa ancora modificare.
+function removeLine(draft, id) {
+  const seg = getSegment(draft, id);
+  if (!seg || draft.arcs.length || draft.constraints.some(c => c.type !== 'length')) return false;
+  draft.segments = draft.segments.filter(s => s.id !== id);
+  draft.constraints = draft.constraints.filter(c => c.seg !== id);
+  const used = new Set(draft.segments.flatMap(s => [s.p1, s.p2]));
+  draft.points = draft.points.filter(p => (p.id !== seg.p1 && p.id !== seg.p2) || used.has(p.id));
+  if (!draft.points.some(p => p.id === draft.anchorPointId)) draft.anchorPointId = draft.points[0]?.id ?? null;
+  return true;
+}
+
 function toggleAxis(draft, id) {
   const line = getSegment(draft, id);
   const edge = line || getArc(draft, id);
@@ -101,6 +114,7 @@ function setAngle(draft, op) {
 function edit(draft, op) {
   switch (op.type) {
     case 'line': return createLine(draft, op);
+    case 'removeLine': return removeLine(draft, op.id);
     case 'reconstruct': return appendProposal(draft, op.proposal, op.layerId);
     case 'convert': return convertWall(draft, op.id);
     case 'bend': return bendWall(draft, op.id, op.height);
