@@ -6,6 +6,7 @@ import { state, viewport } from '../../shared/core/state.js';
 import { emit, on } from '../../shared/core/events.js';
 import { PAGE_WIDTH, isPaperDark, getEffectiveColor } from '../render/canvas-helpers.js';
 import { showToast } from '../../shared/ui-components/toast.js';
+import { showCompatibilityDialog } from '../../shared/ui-components/compatibility-dialog.js';
 import {
   loadNotebookWithPages, saveNotebookToDB
 } from '../../shared/persistence/db.js';
@@ -318,7 +319,9 @@ export async function openNotebook(id) {
   } catch (err) {
     if (!_openGuard.isCurrent(myToken)) return false;
     console.error('[editor] load failed:', err);
-    showToast('Errore nel caricamento del quaderno', '❌');
+    if (!showCompatibilityDialog(err, { closeLabel: 'Torna alla libreria' })) {
+      showToast('Errore nel caricamento del quaderno', '❌');
+    }
   }
 
   // A stale load must not close a newer request's progress dialog.

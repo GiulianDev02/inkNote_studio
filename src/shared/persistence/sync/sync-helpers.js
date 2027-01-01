@@ -508,6 +508,7 @@ export function sortFoldersParentFirst(folders) {
  *   - 'noop'         : già allineato (0 scritture / 0 download pagine)
  */
 export function reconcileSyncSets({
+  excludedIds = null,
   localItems = [],
   cloudItems = [],
   localTombstones = {},
@@ -536,6 +537,7 @@ export function reconcileSyncSets({
     ...cloudMap.keys(),
     ...Object.keys(localTombstones || {})
   ]);
+  if (excludedIds) for (const id of excludedIds.keys()) allIds.delete(id);
 
   const actions = [];
 
@@ -839,13 +841,14 @@ export function clearLocalDeletion(kind, id, uid = '', storage = null) {
   }
 }
 
-export function clearAllLocalTombstones(uid = '', storage = null) {
+export function clearAllLocalTombstones(uid = '', storage = null, excludedIds = null) {
   if (!isValidCloudId(uid)) return { foldersCleared: 0, notebooksCleared: 0 };
   const data = loadLocalTombstones(uid, storage);
   const foldersCleared = Object.keys(data.folders || {}).length;
-  const notebooksCleared = Object.keys(data.notebooks || {}).length;
+  const preserved = Object.fromEntries(Object.entries(data.notebooks).filter(([id]) => excludedIds?.has(id)));
+  const notebooksCleared = Object.keys(data.notebooks).length - Object.keys(preserved).length;
   if (foldersCleared > 0 || notebooksCleared > 0) {
-    _saveLocalTombstones(uid, { folders: {}, notebooks: {} }, storage);
+    _saveLocalTombstones(uid, { folders: {}, notebooks: preserved }, storage);
   }
   return { foldersCleared, notebooksCleared };
 }

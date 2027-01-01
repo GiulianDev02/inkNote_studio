@@ -1,5 +1,11 @@
 # InkNote Studio — Changelog
 
+## v0.8.138 — 2027-01-01
+
+- Se la libreria, un quaderno o un backup richiede una versione più recente, un avviso spiega come aggiornare InkNote.
+- Un quaderno incompatibile non impedisce di aprire gli altri. La sincronizzazione indica quali quaderni sono stati esclusi.
+- Sul web puoi scegliere quando ricaricare l’app senza interrompere il lavoro.
+
 ## v0.8.137 — 2027-01-01
 
 - I vecchi quaderni si aprono senza conversioni manuali. Al salvataggio ogni pagina conserva la propria scala, anche nelle copie.

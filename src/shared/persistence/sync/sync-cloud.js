@@ -48,6 +48,7 @@ import {
 } from '../serialization-cloud.js';
 import { generatePageId } from '../../core/helpers.js';
 import { rekeyNotebookPages } from '../notebook-page-copy.js';
+import { checkExchange, protectedSyncIds } from '../compatibility.js';
 import {
   SYNC_MODE_BIDIRECTIONAL,
   SYNC_MODE_PULL_CLOUD,
@@ -212,6 +213,8 @@ async function _uploadNotebookToCloud({
     return null;
   }
 
+  checkExchange(fullNb);
+  checkExchange(existingCloudNb);
   assertCloudSyncPageLimit(fullNb);
 
   const sanitizedMeta = sanitizeCloudNotebookPayload({
@@ -229,6 +232,7 @@ async function _uploadNotebookToCloud({
     stats
   );
   _throwIfAborted(signal);
+  existingCloudPages.forEach(checkExchange);
   const cloudPageById = new Map(existingCloudPages.map(p => [p.pageId || p.id, p]));
 
   // Se il quaderno è nuovo in cloud, creiamo prima un documento padre in stato di staging
@@ -544,6 +548,7 @@ async function _downloadNotebookFromCloud({
 }) {
   _throwIfAborted(signal);
   const nbId = cloudNb.id;
+  checkExchange(cloudNb);
   const pagesPathLabel = `users/${uid}/sync_notebooks/${nbId}/pages`;
   const cloudPages = await _listOwnerCollectionDocs(
     ['users', uid, 'sync_notebooks', nbId, 'pages'],
@@ -552,9 +557,11 @@ async function _downloadNotebookFromCloud({
     stats
   );
   _throwIfAborted(signal);
+  cloudPages.forEach(checkExchange);
   const cloudPageMap = new Map(cloudPages.map(p => [p.pageId || p.id, p]));
 
   const existingLocal = await loadNotebookWithPages(nbId, { ownerUid: uid });
+  checkExchange(existingLocal);
   const localPageMap = new Map();
   if (existingLocal && Array.isArray(existingLocal.pages)) {
     for (const lp of existingLocal.pages) {
@@ -662,6 +669,7 @@ async function _downloadNotebookFromCloud({
 
   _throwIfAborted(signal);
   await saveNotebookToDB(localRecord, finalPageOrder, {
+    fromExchange: true,
     ownerUid: uid,
     preserveUpdatedAt: true,
     preserveLastEditAt: true,
@@ -734,6 +742,8 @@ async function _markNotebookDeletedInCloud({
   );
   _throwIfAborted(signal);
 
+  checkExchange(existingCloudNb);
+  cloudPages.forEach(checkExchange);
   const chunkedPages = cloudPages.filter(cp => cp.chunked || (cp.chunkCount || 0) > 1);
   const chunkDeleteArrays = await runWithConcurrency(
     chunkedPages,
@@ -919,7 +929,7 @@ export async function runManualCloudSync({
       const tombstones = loadLocalTombstones(uid);
       const prevSyncState = loadUserSyncState(uid);
       nextSyncState = {
-        lastSyncAt: prevSyncState.lastSyncAt,
+        ...prevSyncState,
         folders: { ...(prevSyncState.folders || {}) },
         notebooks: { ...(prevSyncState.notebooks || {}) }
       };
@@ -934,7 +944,13 @@ export async function runManualCloudSync({
         getCloudSignature: computeFolderMetaSignature
       });
 
+      const protectedIds = protectedSyncIds(localNotebooks, cloudNotebooks);
+      stats.excludedNotebooks = [...new Map([...cloudNotebooks, ...localNotebooks]
+        .filter(nb => protectedIds.has(nb.id))
+        .map(nb => [nb.id, nb.title || 'Quaderno senza titolo'])).values()];
+      stats.requiresUpdate = [...protectedIds.values()].some(error => error.requiresUpdate);
       const notebookActions = reconcileSyncSets({
+        excludedIds: protectedIds,
         localItems: localNotebooks,
         cloudItems: cloudNotebooks,
         localTombstones: tombstones.notebooks,
@@ -1275,11 +1291,12 @@ export async function runManualCloudSync({
 
       _throwIfAborted(signal);
       if (syncMode === SYNC_MODE_PULL_CLOUD) {
-        clearAllLocalTombstones(uid);
+        clearAllLocalTombstones(uid, null, protectedIds);
       }
 
       syncSucceeded = true;
-      onProgress?.({ stage: 'done', label: 'Sincronizzazione completata!' });
+      onProgress?.({ stage: 'done', label: protectedIds.size
+        ? 'Sincronizzazione parziale: alcuni quaderni sono esclusi.' : 'Sincronizzazione completata!' });
       return stats;
     } catch (err) {
       if (err instanceof SyncAbortedError) {
@@ -1298,7 +1315,7 @@ export async function runManualCloudSync({
       ) > 0;
 
       if (uid && nextSyncState && (syncSucceeded || hasPartialMutations)) {
-        if (syncSucceeded) {
+        if (syncSucceeded && !stats.excludedNotebooks?.length) {
           nextSyncState.lastSyncAt = new Date().toISOString();
           nextSyncState.cloudNotebooksCount = Object.keys(nextSyncState.notebooks || {}).length;
           nextSyncState.cloudFoldersCount = Object.keys(nextSyncState.folders || {}).length;
@@ -1333,7 +1350,7 @@ export async function runManualCloudSync({
           updatedOpenNotebook: stats.updatedOpenNotebook,
           deletedOpenNotebook: stats.deletedOpenNotebook,
           openNotebookId: stats.openNotebookId,
-          partial: !syncSucceeded
+          partial: !syncSucceeded || !!stats.excludedNotebooks?.length
         });
       }
     }

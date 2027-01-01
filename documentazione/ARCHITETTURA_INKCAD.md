@@ -1,6 +1,6 @@
 # InkCAD nel quaderno · architettura e roadmap
 
-**Stato: v0.8.137 · fase 4.5.2 completata. Prossimo passo: proteggere lo scambio dei rilievi tra versioni diverse (4.5.3).**
+**Stato: v0.8.138 · fase 4.5.3 completata. Prossimo passo: prima parete modificabile nella pagina di InkNote (5.1).**
 
 **Quando si prova nel quaderno?** In **5.1** si potrà creare, quotare, modificare e riaprire
 una parete nella pagina reale. In **5.2** si verificherà che il rilievo sopravviva anche a copie,
@@ -241,15 +241,46 @@ Regole della migrazione:
 Dopo migrazione e riapertura, impostando il quaderno a 1:200 deve cambiare solo B. Ripetere dopo
 duplicazione, copia ottimizzata, eliminazione e annullamento, backup e ripristino.
 
-### 4.5.3 · Vecchie app e scambio tra dispositivi (previsto)
+### 4.5.3 · Compatibilità e isolamento della prova locale
 
-Leggere i vecchi quaderni è diverso dal consentire alle vecchie app di riscrivere i nuovi.
-Il blocco del database locale non protegge le copie su altri dispositivi. Alcuni percorsi
-ricostruiscono una pagina con soli tratti e testi: la mappa conserva le scale ma non il rilievo.
-Prima di scambiare documenti InkCAD, definire e provare protezioni per backup, invio e cloud:
-un numero di versione ignorato dai vecchi client non basta. Verificare che un client non
-compatibile non possa sovrascrivere una pagina sincronizzata da un dispositivo aggiornato.
-La prima prova locale in 5.1 va isolata dai percorsi di scambio non ancora compatibili.
+La [politica di compatibilità](../src/shared/persistence/compatibility.js) distingue un formato
+più recente da un canale che non sa ancora trasportare il rilievo. Solo nel primo caso la
+[finestra persistente](../src/shared/ui-components/compatibility-dialog.js) invita ad aggiornare.
+
+| Caso | Comportamento |
+| --- | --- |
+| Nuova versione web disponibile | Avviso non bloccante, senza ricarica automatica durante il lavoro. |
+| IndexedDB più recente all'avvio | Si interrompe l'avvio prima di aprire la libreria. La finestra non è chiudibile con Esc o Indietro. |
+| Quaderno o rilievo più recente | Apertura interrotta prima della riparazione automatica; gli altri quaderni restano disponibili. |
+| Backup o invio ricevuto di versione futura | Stop prima di importare; non si elimina il trasferimento in attesa. |
+| Quaderno con rilievo locale | Copia e ottimizzazione conservano il documento. Backup v2 e invio vengono bloccati, non prodotti senza CAD. Le sole scale non attivano il blocco. |
+
+Sul web si controlla l'aggiornamento del service worker prima di ricaricare; le modifiche in
+attesa impediscono il ricaricamento dal pulsante. Desktop e HTML offline rimandano alle release
+GitHub del repository di build (variabile di processo `VITE_RELEASE_REPOSITORY`, altrimenti
+`GITHUB_REPOSITORY`, in locale `GiulianDev02/inkNote_studio`). Non è un installer automatico.
+
+Il database salva `inkCadVersion` nell'intestazione insieme alle pagine, senza duplicare la
+geometria. Anche un campo CAD illeggibile esclude il quaderno dallo scambio. La
+[sincronizzazione](../src/shared/persistence/sync/sync-cloud.js) esclude l'ID da entrambi i lati
+prima di calcolare conflitti, upload, download e cancellazioni, anche nel ripristino dal cloud.
+Non cancella le richieste di eliminazione escluse e non avanza la data dell'ultima sincronizzazione
+completa. Il riepilogo indica i titoli esclusi. La sostituzione da backup e cloud ricontrolla
+la destinazione nella transazione di scrittura. In caso di conflitto con un backup tradizionale
+si può importare una copia con altro ID invece di sovrascrivere il rilievo.
+
+**Limite della protezione.** Nessun documento InkCAD viene pubblicato nel canale cloud
+tradizionale. La nuova interfaccia non modifica le app già distribuite. In 5.1 usare un archivio
+di prova separato dalle build v8 prive di queste protezioni. Prima della distribuzione di rilievi
+reali impedire l'accesso locale a tali build con una nuova versione dello schema. In 5.2
+prevedere un contenitore backup versionato e un percorso cloud separato o regole lato server
+che impediscano anche a un vecchio client di sovrascrivere pagine e frammenti. Verificare con
+due versioni del client prima di togliere i blocchi.
+
+[Test della politica e della riconciliazione](../src/shared/persistence/compatibility.test.js).
+In browser, su archivi temporanei: apertura di un altro quaderno dopo il rifiuto, blocco di un
+archivio più recente anche dopo ricarica, rifiuto di backup futuri e annullamento della sostituzione
+e della cancellazione remota di un rilievo locale. Nessuna scrittura di prova su Firebase.
 
 ## Roadmap e prove di accettazione
 
@@ -275,8 +306,8 @@ Aggiornare stato, decisioni e prove al completamento di ciascuna fase. Le casell
   letture ripetute e compensate, riferimenti non validi e versioni future.
 - [x] **4.5.2 — Vecchi quaderni.** Verificati su archivi di test v6 e v7 apertura, salvataggio
   interrotto, secondo tentativo, riapertura, copia ottimizzata e ripristino della scala ereditata.
-- [ ] **4.5.3 — Compatibilità.** Definire e verificare come impedire riscritture distruttive da
-  app precedenti e quali dati devono conservare copie, ottimizzazione, backup, sync e invio.
+- [x] **4.5.3 — Compatibilità.** Avvisi persistenti, protezione dei singoli quaderni e isolamento
+  dei rilievi dai canali che non li conservano. Lo scambio effettivo è previsto in 5.2.
 
 ### 5 · Prima parete modificabile in InkNote
 

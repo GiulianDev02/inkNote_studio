@@ -6,6 +6,8 @@ import './library.css';
 import { escapeHtml } from '../shared/core/helpers.js';
 import { on } from '../shared/core/events.js';
 import { showToast } from '../shared/ui-components/toast.js';
+import { showCompatibilityDialog } from '../shared/ui-components/compatibility-dialog.js';
+import { checkNotebookFormat } from '../shared/persistence/compatibility.js';
 import { showConfirmDialog } from '../shared/ui-components/confirm-dialog.js';
 import { getEmptyStateIconSvg } from '../shared/ui-components/ui-icons.js';
 import { state } from '../shared/core/state.js';
@@ -969,7 +971,7 @@ async function _toggleNotebookFavorite(nb) {
     renderLibraryView();
   } catch (err) {
     console.error('[library] toggle favorite failed:', err);
-    showToast('Errore aggiornamento preferiti', '❌');
+    if (!showCompatibilityDialog(err)) showToast('Errore aggiornamento preferiti', '❌');
   }
 }
 
@@ -992,7 +994,7 @@ async function _handleEditNotebook(nb) {
     renderLibraryView();
   } catch (err) {
     console.error('[library] edit notebook failed:', err);
-    showToast('Modifica quaderno fallita', '❌');
+    if (!showCompatibilityDialog(err)) showToast('Modifica quaderno fallita', '❌');
   }
 }
 
@@ -1013,7 +1015,7 @@ async function _handleMoveNotebook(nb) {
     renderLibraryView();
   } catch (err) {
     console.error('[library] move notebook failed:', err);
-    showToast('Spostamento quaderno fallito', '❌');
+    if (!showCompatibilityDialog(err)) showToast('Spostamento quaderno fallito', '❌');
   }
 }
 
@@ -1227,7 +1229,7 @@ async function _handleMoveSelection() {
     renderLibraryView();
   } catch (err) {
     console.error('[library] move selection failed:', err);
-    showToast('Spostamento fallito', '❌');
+    if (!showCompatibilityDialog(err)) showToast('Spostamento fallito', '❌');
   } finally {
     progress.close();
   }
@@ -1271,7 +1273,7 @@ async function _moveDraggedItemToFolder(dragged, destId) {
     }
   } catch (err) {
     console.error('[library-dnd] move item failed:', err);
-    showToast('Spostamento fallito', '❌');
+    if (!showCompatibilityDialog(err)) showToast('Spostamento fallito', '❌');
   }
 }
 
@@ -1312,6 +1314,8 @@ async function _handleDndMergeNotebooks(sourceNbId, targetNbId) {
   };
 
   try {
+    checkNotebookFormat(sourceNb);
+    checkNotebookFormat(targetNb);
     await saveFolderToDB(newFolder);
     await updateNotebookMetadataInDB(targetNb.id, { folderId: newFolder.id });
     await updateNotebookMetadataInDB(sourceNb.id, { folderId: newFolder.id });
@@ -1319,7 +1323,7 @@ async function _handleDndMergeNotebooks(sourceNbId, targetNbId) {
     renderLibraryView();
   } catch (err) {
     console.error('[library-dnd] merge notebooks failed:', err);
-    showToast('Creazione raccolta fallita', '❌');
+    if (!showCompatibilityDialog(err)) showToast('Creazione raccolta fallita', '❌');
   }
 }
 

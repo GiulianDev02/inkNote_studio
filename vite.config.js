@@ -107,6 +107,9 @@ export default defineConfig(({ mode }) => {
 
   return {
     base: isSingleFile ? './' : '/',
+    define: {
+      'import.meta.env.VITE_RELEASE_REPOSITORY': JSON.stringify(process.env.VITE_RELEASE_REPOSITORY || process.env.GITHUB_REPOSITORY || 'GiulianDev02/inkNote_studio'),
+    },
     plugins,
     build: { copyPublicDir: false },
     server: {

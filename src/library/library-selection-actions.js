@@ -8,6 +8,7 @@
 import { optimizeStrokeCopy } from '../shared/persistence/serialization.js';
 import { rekeyNotebookPages } from '../shared/persistence/notebook-page-copy.js';
 import { showToast } from '../shared/ui-components/toast.js';
+import { showCompatibilityDialog } from '../shared/ui-components/compatibility-dialog.js';
 import { showConfirmDialog } from '../shared/ui-components/confirm-dialog.js';
 import {
   loadAllNotebooksFromDB,
@@ -197,7 +198,7 @@ export function createLibrarySelectionActionsController({
       }
     } catch (err) {
       console.error('[duplicate-selection] failed:', err);
-      showToast('Duplicazione fallita', '❌');
+      if (!showCompatibilityDialog(err)) showToast('Duplicazione fallita', '❌');
     } finally {
       progress.close();
       setIsDuplicating(false);
@@ -231,7 +232,7 @@ export function createLibrarySelectionActionsController({
       renderLibraryView();
       showToast('Copia creata · ' + result.converted + ' tratti ottimizzati', 'file');
     } catch (err) {
-      showToast(isQuotaExceededError(err) ? 'Spazio insufficiente per la copia. Originale intatto.'
+      if (!showCompatibilityDialog(err)) showToast(isQuotaExceededError(err) ? 'Spazio insufficiente per la copia. Originale intatto.'
         : (err.message || 'Copia non completata. Originale intatto.'), '⚠️');
     } finally {
       progress.close();

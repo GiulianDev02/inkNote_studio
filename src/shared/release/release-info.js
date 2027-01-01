@@ -2,17 +2,26 @@
 // NON modificare manualmente: viene rigenerato ad ogni `npm run build`.
 
 export const RELEASE_INFO = Object.freeze({
-  "version": "0.8.137",
-  "builtAt": "2027-01-01T11:54:32.111Z",
+  "version": "0.8.138",
+  "builtAt": "2027-01-01T12:15:30.873Z",
   "date": "2027-01-01",
   "currentNotes": [
-    "I vecchi quaderni si aprono senza conversioni manuali. Al salvataggio ogni pagina conserva la propria scala, anche nelle copie.",
-    "Annulla e Ripeti distinguono la scala scelta per una pagina da quella ereditata dal quaderno.",
-    "Dopo l’aggiornamento, per riaprire la stessa libreria locale serve una versione aggiornata di InkNote."
+    "Se la libreria, un quaderno o un backup richiede una versione più recente, un avviso spiega come aggiornare InkNote.",
+    "Un quaderno incompatibile non impedisce di aprire gli altri. La sincronizzazione indica quali quaderni sono stati esclusi.",
+    "Sul web puoi scegliere quando ricaricare l’app senza interrompere il lavoro."
   ],
-  "notesSourceVersion": "0.8.137",
+  "notesSourceVersion": "0.8.138",
   "hasExactChangelog": true,
   "releases": [
+    {
+      "version": "0.8.138",
+      "date": "2027-01-01",
+      "items": [
+        "Se la libreria, un quaderno o un backup richiede una versione più recente, un avviso spiega come aggiornare InkNote.",
+        "Un quaderno incompatibile non impedisce di aprire gli altri. La sincronizzazione indica quali quaderni sono stati esclusi.",
+        "Sul web puoi scegliere quando ricaricare l’app senza interrompere il lavoro."
+      ]
+    },
     {
       "version": "0.8.137",
       "date": "2027-01-01",

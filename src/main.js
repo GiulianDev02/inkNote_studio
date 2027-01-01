@@ -130,6 +130,8 @@ import {
   shouldAcceptTabEventForOwner
 } from './shared/core/tab-sync.js';
 import { initPWA } from './shared/pwa/pwa.js';
+import { CompatibilityError } from './shared/persistence/compatibility.js';
+import { showCompatibilityDialog } from './shared/ui-components/compatibility-dialog.js';
 import { shouldMountDesktopAuthBridge } from './shared/platform/desktop-bridge.js';
 import { mountDesktopAuthBridge } from './shared/auth/desktop-auth-bridge.js';
 
@@ -171,7 +173,10 @@ window.addEventListener('load', async () => {
     showToast('Database bloccato da un’altra scheda. Chiudi o ricarica le altre schede.', '⚠️', 6000);
   });
   window.addEventListener('inknote:db-version-change', () => {
-    showToast('App aggiornata in un’altra scheda. Ricarica questa pagina.', '⚠️', 7000);
+    const pending = hasPendingSave() || state.isDrawing || !!state.currentStroke;
+    showCompatibilityDialog(new CompatibilityError(pending
+      ? 'Un’altra scheda ha aggiornato la libreria. Torna al quaderno e metti al sicuro le modifiche non salvate prima di ricaricare.'
+      : 'Un’altra scheda ha aggiornato la libreria locale.'), { library: !pending, closeLabel: 'Torna al quaderno' });
   });
 
   bindSyncDbTombstoneListeners();
@@ -189,8 +194,14 @@ window.addEventListener('load', async () => {
     await initDB();
   } catch (err) {
     console.error('[main] initDB failed:', err);
-    showToast(err?.name === 'VersionError' ? 'Archivio più recente. Aggiorna InkNote per aprire i quaderni.'
-      : err?.name === 'LegacyArchiveError' ? err.message
+    if (err?.name === 'VersionError') {
+      setLibraryLoading(false);
+      showCompatibilityDialog(new CompatibilityError(
+        'La libreria su questo dispositivo è stata aggiornata da una versione più recente di InkNote.'
+      ), { library: true });
+      return;
+    }
+    showToast(err?.name === 'LegacyArchiveError' ? err.message
         : 'Archivio locale non disponibile: impossibile salvare o aprire i quaderni.', '❌', 7000);
   }
 

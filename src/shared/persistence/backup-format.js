@@ -7,6 +7,7 @@
 
 import { generatePageId } from '../core/helpers.js';
 import { toolbarForExchange } from './cad-page-scales.js';
+import { checkBackupVersion, checkExchange } from './compatibility.js';
 import { compressPage, decompressPageBundle } from './serialization-cloud.js';
 
 export const MAGIC = 0x494E4B4E; // "INKN"
@@ -19,6 +20,7 @@ export async function serializeBackup(notebooks, onProgress, options = {}) {
 
   let totalPages = 0;
   for (const nb of notebooks) {
+    checkExchange(nb);
     totalPages += (nb.pages && nb.pages.length) || 0;
   }
   let donePages = 0;
@@ -107,9 +109,7 @@ export async function deserializeBackup(input, onProgress) {
   const magic = dv.getUint32(0, false);
   if (magic !== MAGIC) throw new Error('File non valido (magic mismatch)');
   const version = dv.getUint16(4, false);
-  if (version !== 1 && version !== VERSION) {
-    throw new Error(`Versione ${version} non supportata (attesa <= ${VERSION})`);
-  }
+  checkBackupVersion(version, VERSION);
   const notebookCount = dv.getUint32(8, false);
 
   let o = 12;
@@ -144,6 +144,7 @@ export async function deserializeBackup(input, onProgress) {
     const metaLen = dv.getUint32(o, false); o += 4;
     const metaBytes = bytes.slice(o, o + metaLen); o += metaLen;
     const meta = JSON.parse(decoder.decode(metaBytes));
+    checkExchange(meta);
 
     const order = Array.isArray(meta.pageOrder) ? meta.pageOrder : [];
     const pageCount = dv.getUint32(o, false); o += 4;
@@ -194,9 +195,7 @@ export async function peekBackup(input) {
   const magic = dv.getUint32(0, false);
   if (magic !== MAGIC) throw new Error('File non valido (magic mismatch)');
   const version = dv.getUint16(4, false);
-  if (version !== 1 && version !== VERSION) {
-    throw new Error(`Versione ${version} non supportata`);
-  }
+  checkBackupVersion(version, VERSION);
   const notebookCount = dv.getUint32(8, false);
 
   let o = 12;
@@ -209,6 +208,7 @@ export async function peekBackup(input) {
     if (o + metaLen + 4 > bytes.length) throw new Error('File troncato (meta)');
     const metaBytes = bytes.slice(o, o + metaLen); o += metaLen;
     const meta = JSON.parse(decoder.decode(metaBytes));
+    checkExchange(meta);
 
     const pageCount = dv.getUint32(o, false); o += 4;
     result.push({ meta, pageCount });

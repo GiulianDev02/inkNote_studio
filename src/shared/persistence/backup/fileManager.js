@@ -14,6 +14,7 @@ import { showProgressDialog } from '../../ui-components/progress-dialog.js';
 import { buildFolderAncestorPath, collectFoldersForExport } from '../../core/folder-tree.js';
 import { saveExportFile } from '../../platform/desktop-bridge.js';
 import { showToast } from '../../ui-components/toast.js';
+import { showCompatibilityDialog } from '../../ui-components/compatibility-dialog.js';
 import {
   BACKUP_FILE_EXTENSION,
   formatFileBytes,
@@ -109,7 +110,7 @@ export async function exportBackupWithProgress({
     );
   } catch (err) {
     console.error('[export] failed:', err);
-    showToast('Esportazione fallita', '❌');
+    if (!showCompatibilityDialog(err)) showToast('Esportazione fallita', '❌');
     return false;
   } finally {
     progress.close();
@@ -161,7 +162,7 @@ export async function importBackupFileFlow(file, { onImported } = {}) {
   } catch (err) {
     console.error('[import] failed:', err);
     progress.close();
-    showToast(`Importazione fallita: ${err.message || 'file non valido'}`, '❌');
+    if (!showCompatibilityDialog(err)) showToast(`Importazione fallita: ${err.message || 'file non valido'}`, '❌');
     return null;
   }
 }

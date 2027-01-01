@@ -5,6 +5,7 @@
  */
 
 import { deserializeBackup, peekBackup } from '../backup-format.js';
+import { checkExchange } from '../compatibility.js';
 import {
   loadAllNotebooksFromDB,
   saveNotebookToDB,
@@ -93,6 +94,12 @@ export async function importNotebooks(file, onProgress) {
     const result = await showConflictDialog(conflicts);
     if (result === null) return null;
     strategy = result.strategy;
+    if (strategy === 'overwrite') {
+      for (const conflict of conflicts) {
+        checkExchange(conflict.local);
+        if (getCurrentNotebook()?.id === conflict.local.id) checkExchange(getCurrentNotebook());
+      }
+    }
   }
 
   const { notebooks, folders: backupFolders = [] } = await deserializeBackup(file, onProgress);
@@ -214,6 +221,7 @@ export async function importNotebooks(file, onProgress) {
 
     const dirtyPageIds = nb.pages.map(p => p.pageId).filter(Boolean);
     await saveNotebookToDB(nb, dirtyPageIds, {
+      fromExchange: true,
       preserveLastEditAt: true,
       replaceAllPages,
       saveOrder: true

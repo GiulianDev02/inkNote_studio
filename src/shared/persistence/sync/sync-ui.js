@@ -13,6 +13,8 @@ import { openSettingsPanel } from './settings-panel.js';
 import { escapeHtml } from '../../core/helpers.js';
 import { emit, on } from '../../core/events.js';
 import { showToast } from '../../ui-components/toast.js';
+import { showCompatibilityDialog } from '../../ui-components/compatibility-dialog.js';
+import { CompatibilityError } from '../compatibility.js';
 import { authState } from '../../core/state.js';
 import { features } from '../../auth/app-features.js';
 import {
@@ -548,7 +550,12 @@ function _renderModalBody() {
 
       ${result && !syncing ? `
         <div class="rounded-xl border border-emerald-200 dark:border-emerald-800/70 bg-emerald-50/80 dark:bg-emerald-950/30 p-3.5 text-xs text-emerald-900 dark:text-emerald-200 space-y-1.5">
-          <p class="font-semibold">${result.abortedByUser ? 'Sincronizzazione annullata' : (_activeState.lastRunMode === SYNC_MODE_PULL_CLOUD ? 'Ripristino dal cloud completato' : 'Sincronizzazione completata')}</p>
+          <p class="font-semibold">${result.abortedByUser ? 'Sincronizzazione annullata'
+            : result.excludedNotebooks?.length ? 'Sincronizzazione parziale'
+              : (_activeState.lastRunMode === SYNC_MODE_PULL_CLOUD ? 'Ripristino dal cloud completato' : 'Sincronizzazione completata')}</p>
+          ${result.excludedNotebooks?.length ? `
+            <p class="text-amber-800 dark:text-amber-300">Quaderni esclusi:
+              ${escapeHtml(result.excludedNotebooks.join(', '))}</p>` : ''}
           ${!result.abortedByUser ? `
             <p>${escapeHtml(_buildSummaryLines(result))}</p>
             <p class="text-[11px] text-emerald-700 dark:text-emerald-300">
@@ -877,15 +884,21 @@ async function _executeSyncFromModal(syncMode = SYNC_MODE_BIDIRECTIONAL) {
       } else if (res.updatedOpenNotebook && res.openNotebookId) {
         await _notebookHandlers.openNotebook?.(res.openNotebookId);
         showToast('Quaderno aperto aggiornato dal cloud', '☁️');
-      } else {
+      } else if (!res.excludedNotebooks?.length) {
         showToast(isPullCloud ? 'Dati ripristinati dal cloud' : 'Sincronizzazione cloud completata', '☁️');
+      }
+      if (res.excludedNotebooks?.length) {
+        const reason = res.requiresUpdate ? 'Alcuni quaderni richiedono una versione più recente di InkNote. I rilievi InkCAD restano locali.'
+          : 'I rilievi InkCAD rimangono in locale e non vengono sincronizzati.';
+        showCompatibilityDialog(new CompatibilityError(
+          reason + ' Quaderni esclusi: ' + res.excludedNotebooks.join(', '), res.requiresUpdate));
       }
     }
   } catch (err) {
     if (_activeState !== session) return;
     console.error('[sync] manual cloud sync failed:', err);
     session.errorInfo = _formatSyncError(err);
-    showToast('Sincronizzazione cloud non riuscita', '❌');
+    if (!showCompatibilityDialog(err)) showToast('Sincronizzazione cloud non riuscita', '❌');
   } finally {
     if (_activeState === session) {
       _activeState.syncing = false;

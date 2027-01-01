@@ -4,7 +4,8 @@
 // ============================================================
 
 import { generatePageId } from '../core/helpers.js';
-import { PAGE_SCALE_FORMAT, legacyPageScales, localToolbarSettings,
+import { CURRENT_NOTEBOOK_FORMAT, checkNotebookFormat, checkExchange, hasSurvey } from './compatibility.js';
+import { legacyPageScales, localToolbarSettings,
   migratePageScale, toolbarWithPageScales } from './cad-page-scales.js';
 import { emit } from '../core/events.js';
 import {
@@ -20,7 +21,7 @@ import {
 const DB_NAME = 'InkNoteStudioDB';
 // Le build precedenti non devono riaprire e riscrivere pagine con scala propria.
 const DB_VERSION = 8;
-export const CURRENT_NOTEBOOK_FORMAT = PAGE_SCALE_FORMAT;
+export { CURRENT_NOTEBOOK_FORMAT };
 const SCALE_INDEX = 'by_page_scale';
 
 function ensureScaleIndex(store) {
@@ -28,10 +29,6 @@ function ensureScaleIndex(store) {
   if (!store.indexNames.contains(SCALE_INDEX)) {
     store.createIndex(SCALE_INDEX, ['notebookId', 'pageId', 'cadScaleDenominator']);
   }
-}
-
-function checkNotebookFormat(nb) {
-  if (nb?.formatVersion > CURRENT_NOTEBOOK_FORMAT) throw new Error('Aggiorna InkNote per aprire questo quaderno.');
 }
 
 let db = null;
@@ -478,8 +475,17 @@ export function saveNotebookToDB(notebook, dirtyPageIds = [], opts = {}) {
       }
     }
 
+    // Anche la sync leggera deve sapere se il quaderno è solo locale.
+    // Il marcatore e le pagine sono salvati nella stessa transazione.
+    let inkCadVersion;
+    for (const page of pages) {
+      if (!hasSurvey(page)) continue;
+      checkNotebookFormat(page);
+      inkCadVersion = page.inkCad?.version ?? 0;
+    }
     const meta = {
       id: notebook.id,
+      ...(inkCadVersion !== undefined ? { inkCadVersion } : {}),
       title: notebook.title,
       coverColor: notebook.coverColor,
       pattern: notebook.pattern || 'ruled',
@@ -515,6 +521,9 @@ export function saveNotebookToDB(notebook, dirtyPageIds = [], opts = {}) {
         const existingNb = existingNbReq.result || null;
         try {
           checkNotebookFormat(existingNb);
+          // Non permettere neanche a una scheda con una vecchia copia priva
+          // del marcatore di cancellare un rilievo salvato da un'altra.
+          if (opts.fromExchange || !hasSurvey(notebook)) checkExchange(existingNb);
           // Anche un salvataggio dei soli metadati deve trasferire le scale
           // delle pagine non toccate. Rileggere i record nella stessa transazione
           // evita di sovrascrivere i tratti di una pagina con una copia obsoleta.
@@ -619,6 +628,8 @@ export function saveNotebookToDB(notebook, dirtyPageIds = [], opts = {}) {
     tx.oncomplete = () => {
       for (const [page, scale] of converted) page.cadScaleDenominator = scale;
       notebook.formatVersion = CURRENT_NOTEBOOK_FORMAT;
+      if (inkCadVersion === undefined) delete notebook.inkCadVersion;
+      else notebook.inkCadVersion = inkCadVersion;
       if (savedOwnerUid) {
         emit('db:item-saved', {
           kind: 'notebooks',
@@ -628,7 +639,7 @@ export function saveNotebookToDB(notebook, dirtyPageIds = [], opts = {}) {
       }
       resolve();
     };
-    tx.onerror = () => reject(tx.error || new Error('Errore transazione salvataggio quaderno'));
+    tx.onerror = () => reject(failure || tx.error || new Error('Errore transazione salvataggio quaderno'));
     tx.onabort = () => reject(failure || tx.error || new Error('Transazione salvataggio quaderno annullata'));
   });
 }
@@ -662,7 +673,10 @@ export function loadNotebookWithPages(id, opts = {}) {
 
       const orderRec = orderReq.result;
       const rawPages = pagesReq.result || [];
-      try { checkNotebookFormat(nb); } catch (error) { reject(error); return; }
+      try {
+        checkNotebookFormat(nb);
+        for (const page of rawPages) checkNotebookFormat(page);
+      } catch (error) { reject(error); return; }
       const legacy = legacyPageScales(nb);
 
       let orderAdjusted = !orderRec || !Array.isArray(orderRec.order);
@@ -927,6 +941,9 @@ export function deleteNotebookFromDB(id, opts = {}) {
       const expectedOwner = opts?.ownerUid !== undefined ? normalizeOwnerUid(opts.ownerUid) : _activeOwnerUid;
       if (!opts?.ignoreOwner && !belongsToOwner(existing, expectedOwner)) return;
 
+      if (opts.fromCloudSync) {
+        try { checkExchange(existing); } catch (error) { reject(error); tx.abort(); return; }
+      }
       deletedOwnerUid = getRecordOwnerUid(existing);
       didDelete = true;
       nbStore.delete(id);
@@ -981,6 +998,7 @@ export function updateNotebookMetadataInDB(id, patch = {}, opts = {}) {
       const expectedOwner = opts?.ownerUid !== undefined ? normalizeOwnerUid(opts.ownerUid) : _activeOwnerUid;
       if (!opts?.ignoreOwner && !belongsToOwner(existing, expectedOwner)) return;
 
+      try { checkNotebookFormat(existing); } catch (error) { reject(error); tx.abort(); return; }
       updated = { ...existing, ownerUid: getRecordOwnerUid(existing) };
       if ('title' in patch) updated.title = String(patch.title || '').trim() || existing.title;
       if ('coverColor' in patch && patch.coverColor) updated.coverColor = patch.coverColor;
@@ -1552,6 +1570,8 @@ export function createCompactNotebookCopy(sourceId, title, convert, progress) {
           try {
             const page = read.result;
             if (!page || !Array.isArray(page.strokes)) throw new Error('Pagina incompleta.');
+            checkNotebookFormat(page);
+            if (hasSurvey(page)) src.inkCadVersion = page.inkCad?.version ?? 0;
             const pageId = generatePageId();
             const strokes = page.strokes.map(s => {
               const result = convert(s);

@@ -250,6 +250,11 @@ export function initPWA({ installBtn = null, offlineIndicator = null, onUpdateAv
           if (typeof registerSW !== 'function') return;
           registerSW({
             immediate: true,
+            // Il worker aggiornato è pronto: non interrompere un rilievo in corso.
+            onNeedReload() {
+              if (onUpdateAvailable) onUpdateAvailable();
+              else window.location.reload();
+            },
             onNeedRefresh() {
               onUpdateAvailable?.();
             }

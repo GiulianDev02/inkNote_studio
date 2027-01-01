@@ -9,6 +9,8 @@
 
 import { emit } from '../core/events.js';
 import { showToast } from '../ui-components/toast.js';
+import { showCompatibilityDialog } from '../ui-components/compatibility-dialog.js';
+import { checkExchange } from '../persistence/compatibility.js';
 import { showConfirmDialog } from '../ui-components/confirm-dialog.js';
 import { authState } from '../core/state.js';
 import { features } from '../auth/app-features.js';
@@ -335,6 +337,7 @@ export async function openSharingModal({
     sendStatusText = 'Verifica slot di invio...';
     render();
     try {
+      notebooksList.forEach(checkExchange);
       const outgoing = await listAndCleanupOutgoingTransfers(senderUid);
       if (!authorized()) return;
       _outgoingTransfers = outgoing;
@@ -373,7 +376,7 @@ export async function openSharingModal({
     } catch (err) {
       if (!authorized()) return;
       console.error('[sharing] send failed:', err);
-      showToast(_formatSharingError(err, 'Invio fallito'), '❌', 3800);
+      if (!showCompatibilityDialog(err)) showToast(_formatSharingError(err, 'Invio fallito'), '❌', 3800);
       sendingToUid = null;
       sendStatusText = '';
       render();
@@ -675,7 +678,7 @@ export async function openSharingModal({
           showToast(`"${importedTitle}" importato con successo!`, '✅', 3800);
         } catch (err) {
           console.error('[sharing] import failed:', err);
-          showToast(_formatSharingError(err, 'Importazione fallita'), '❌', 3500);
+          if (!showCompatibilityDialog(err)) showToast(_formatSharingError(err, 'Importazione fallita'), '❌', 3500);
         } finally {
           transferBusyId = null;
           importStatusText = '';
