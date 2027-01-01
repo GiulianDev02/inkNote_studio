@@ -7,7 +7,7 @@ import { emit, on } from '../../shared/core/events.js';
 import { PAGE_WIDTH, isPaperDark, getEffectiveColor } from '../render/canvas-helpers.js';
 import { showToast } from '../../shared/ui-components/toast.js';
 import {
-  loadNotebookWithPages, saveNotebookToDB, CURRENT_NOTEBOOK_FORMAT
+  loadNotebookWithPages, saveNotebookToDB
 } from '../../shared/persistence/db.js';
 import { setCurrentNotebook, getCurrentNotebook } from '../../shared/persistence/session.js';
 import { scheduleSave, hasPendingSave, cancelPendingSave, flushAutoSave } from '../../shared/persistence/autosave.js';
@@ -401,7 +401,6 @@ export async function openNotebook(id) {
         nb.pattern = nb.pattern || 'ruled';
         nb.lastEditAt = nb.lastEditAt || nb.updatedAt || nb.createdAt || new Date().toISOString();
         nb.toolbarSettings = getToolbarSettingsForSave();
-        nb.formatVersion = CURRENT_NOTEBOOK_FORMAT;
       }
 
       dlg.update({

@@ -1,4 +1,3 @@
-import { pageCadScale } from '../tools/cad/cad-scale.js';
 /**
  * @module features/history
  *
@@ -222,7 +221,7 @@ function _computeStateHash(page = _resolveHistoryPage()) {
     patternColor: state.patternColor || null,
     showMargins: state.showMargins !== false,
     patternSpacing: state.patternSpacing || 'normal',
-    cadScale: pageCadScale(state, page),
+    cadScale: state.cadPageScales?.[page?.pageId] ?? null,
     pageOrientation: state.pageOrientation || 'portrait'
   }, _getStrokeHashCached);
 }
@@ -329,7 +328,7 @@ function captureSnapshot(page = _resolveHistoryPage()) {
     patternColor: state.patternColor || null,
     showMargins: state.showMargins !== false,
     patternSpacing: state.patternSpacing || 'normal',
-    cadScale: pageCadScale(state, page),
+    cadScale: state.cadPageScales?.[page.pageId] ?? null,
     pageOrientation: state.pageOrientation || 'portrait'
   };
 }
@@ -719,7 +718,7 @@ function _applySnapshot(snap, prevSnap = null) {
   state.patternSpacing = nextSpacing;
   state.pageOrientation = nextOrientation;
   const paperAppearanceChanged =
-    (snap.cadScale != null && snap.cadScale !== pageCadScale(state, activePage)) ||
+    (snap.cadScale !== undefined && snap.cadScale !== (state.cadPageScales?.[activePage.pageId] ?? null)) ||
     patternChanged ||
     nextPaperColor !== prevPaperColor ||
     nextPatternColor !== prevPatternColor ||

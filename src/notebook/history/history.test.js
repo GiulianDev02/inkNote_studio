@@ -20,7 +20,13 @@ describe('history: coalescePostBakeHistory prevents double Undo steps', () => {
   let undoDisabled;
   let redoDisabled;
   let restoredSnaps;
-  let unsubRestore;
+  // Il bus non restituisce una funzione di disiscrizione: un solo listener
+  // per la suite, altrimenti ogni test riceve anche gli eventi dei precedenti.
+  on('history:restore', (snap) => {
+    restoredSnaps.push(snap);
+    const page = state.pages[state.activePageIndex];
+    if (page) page.strokes = snap.strokes.map(unpackStroke);
+  });
 
   beforeEach(() => {
     undoDisabled = true;
@@ -47,24 +53,32 @@ describe('history: coalescePostBakeHistory prevents double Undo steps', () => {
     state.patternColor = null;
     state.showMargins = true;
 
-    unsubRestore = on('history:restore', (snap) => {
-      restoredSnaps.push(snap);
-      const page = state.pages[state.activePageIndex];
-      if (page) {
-        page.strokes = snap.strokes.map(unpackStroke);
-      }
-    });
-
     resetHistory();
   });
 
   afterEach(() => {
     resetHistory();
-    if (typeof unsubRestore === 'function') unsubRestore();
     state.pages = [];
     state.activePageIndex = 0;
     globalThis.window = prevWindow;
     globalThis.document = prevDocument;
+  });
+
+  it('distingue la scala ereditata da una scala esplicita identica anche nei delta successivi', () => {
+    const saved = state.cadPageScales;
+    try {
+      state.cadPageScales = {};
+      resetHistory();
+      state.cadPageScales = { page_hist_test_1: 100 };
+      pushHistory({ immediate: true });
+      state.cadPageScales = {};
+      pushHistory({ immediate: true });
+      undo();
+      undo();
+      redo();
+      redo();
+      assert.deepEqual(restoredSnaps.map(s => s.cadScale), [100, null, 100, null]);
+    } finally { state.cadPageScales = saved; }
   });
 
   it('replaces the committed stroke snapshot in-place after worker post-bake so 1 stroke undoes in 1 step', () => {

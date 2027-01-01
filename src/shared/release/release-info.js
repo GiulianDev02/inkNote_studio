@@ -2,15 +2,26 @@
 // NON modificare manualmente: viene rigenerato ad ogni `npm run build`.
 
 export const RELEASE_INFO = Object.freeze({
-  "version": "0.8.136",
-  "builtAt": "2027-01-01T02:12:44.130Z",
+  "version": "0.8.137",
+  "builtAt": "2027-01-01T11:54:32.111Z",
   "date": "2027-01-01",
   "currentNotes": [
-    "Preparato e verificato il nuovo formato per conservare la scala di ogni pagina, i rilievi e le misure originali. Il salvataggio dei quaderni non cambia ancora."
+    "I vecchi quaderni si aprono senza conversioni manuali. Al salvataggio ogni pagina conserva la propria scala, anche nelle copie.",
+    "Annulla e Ripeti distinguono la scala scelta per una pagina da quella ereditata dal quaderno.",
+    "Dopo l’aggiornamento, per riaprire la stessa libreria locale serve una versione aggiornata di InkNote."
   ],
-  "notesSourceVersion": "0.8.136",
+  "notesSourceVersion": "0.8.137",
   "hasExactChangelog": true,
   "releases": [
+    {
+      "version": "0.8.137",
+      "date": "2027-01-01",
+      "items": [
+        "I vecchi quaderni si aprono senza conversioni manuali. Al salvataggio ogni pagina conserva la propria scala, anche nelle copie.",
+        "Annulla e Ripeti distinguono la scala scelta per una pagina da quella ereditata dal quaderno.",
+        "Dopo l’aggiornamento, per riaprire la stessa libreria locale serve una versione aggiornata di InkNote."
+      ]
+    },
     {
       "version": "0.8.136",
       "date": "2027-01-01",

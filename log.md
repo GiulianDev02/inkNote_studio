@@ -1,5 +1,11 @@
 # InkNote Studio — Changelog
 
+## v0.8.137 — 2027-01-01
+
+- I vecchi quaderni si aprono senza conversioni manuali. Al salvataggio ogni pagina conserva la propria scala, anche nelle copie.
+- Annulla e Ripeti distinguono la scala scelta per una pagina da quella ereditata dal quaderno.
+- Dopo l’aggiornamento, per riaprire la stessa libreria locale serve una versione aggiornata di InkNote.
+
 ## v0.8.136 — 2027-01-01
 
 - Preparato e verificato il nuovo formato per conservare la scala di ogni pagina, i rilievi e le misure originali. Il salvataggio dei quaderni non cambia ancora.

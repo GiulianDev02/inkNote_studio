@@ -1,4 +1,4 @@
-import { normalizeCadPageScales } from '../cad-page-scales.js';
+import { normalizeCadPageScales, toolbarForExchange } from '../cad-page-scales.js';
 /**
  * @module shared/persistence/sync/sync-helpers
  *
@@ -412,7 +412,7 @@ export function sanitizeCloudNotebookPayload({
     pageCount,
     lastPageIndex,
     toolbarSettings: sanitizeToolbarSettingsForCloud(
-      notebook?.toolbarSettings || existingCloud?.toolbarSettings
+      toolbarForExchange(notebook) || existingCloud?.toolbarSettings
     ),
     deleted: !!deleted,
     clientCreatedAt,
@@ -435,7 +435,7 @@ export function computeFolderMetaSignature(folder) {
 
 export function computeNotebookMetaSignature(nb) {
   if (!nb) return '';
-  const ts = sanitizeToolbarSettingsForCloud(nb.toolbarSettings);
+  const ts = sanitizeToolbarSettingsForCloud(toolbarForExchange(nb));
   // Escludiamo compactMode e activeTool transitorio se non significativi? Teniamo tutto tranne compactMode (già false).
   return JSON.stringify({
     title: String(nb.title || 'Quaderno senza titolo').trim().slice(0, 160),

@@ -1,6 +1,6 @@
 // Formato della sola parte CAD di un record pagina. Stessa rappresentazione
 // per IndexedDB e per i dati JSON: nessuna stringa JSON dentro un'altra.
-import { MIN_CAD_SCALE_DENOMINATOR, MAX_CAD_SCALE_DENOMINATOR } from '../../notebook/tools/cad/cad-scale.js';
+import { validPageScale } from './cad-page-scales.js';
 import { validateInkCadDocument } from '../../notebook/tools/cad/parametric/inkcad.js';
 
 const isRecord = value => value !== null && typeof value === 'object' &&
@@ -102,8 +102,7 @@ function checkDocument(doc) {
 
 function checkField(key, value) {
   if (key === 'inkCad') return checkDocument(value);
-  if (key !== 'cadScaleDenominator' || !Number.isFinite(value) ||
-      value < MIN_CAD_SCALE_DENOMINATOR || value > MAX_CAD_SCALE_DENOMINATOR) invalid(key);
+  if (key !== 'cadScaleDenominator' || !validPageScale(value)) invalid(key);
 }
 
 function copyField(key, value) {

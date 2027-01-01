@@ -347,7 +347,7 @@ export function findNearestStrokeSegment(strokes, point, maxDistance = 18) {
 
 // A missing override intentionally inherits the original notebook scale.
 export function pageCadScale(state, page = state.pages?.[state.activePageIndex]) {
-  const value = state.cadPageScales?.[page?.pageId];
+  const value = page?.cadScaleDenominator ?? state.cadPageScales?.[page?.pageId];
   return normalizeCadScaleDenominator(value, normalizeCadScaleDenominator(state.cadScaleDenominator));
 }
 

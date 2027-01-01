@@ -189,7 +189,9 @@ window.addEventListener('load', async () => {
     await initDB();
   } catch (err) {
     console.error('[main] initDB failed:', err);
-    showToast('Archivio locale non disponibile: impossibile salvare o aprire i quaderni.', '❌', 7000);
+    showToast(err?.name === 'VersionError' ? 'Archivio più recente. Aggiorna InkNote per aprire i quaderni.'
+      : err?.name === 'LegacyArchiveError' ? err.message
+        : 'Archivio locale non disponibile: impossibile salvare o aprire i quaderni.', '❌', 7000);
   }
 
   // 4b. Handler editor + adapter cross-layer + binding UI IMMEDIATI (non bloccati da Auth/Redirect).

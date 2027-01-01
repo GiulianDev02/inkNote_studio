@@ -1,4 +1,3 @@
-import { pageCadScale } from '../tools/cad/cad-scale.js';
 /**
  * @module features/editor/pages
  *
@@ -904,9 +903,11 @@ function restorePageFromSnapshot(snap) {
   }
   if (!page) return;
 
-  if (snap.cadScale && snap.cadScale !== pageCadScale(state, page)) {
-    updateToolbarSettings({ cadPageScales: { ...state.cadPageScales, [page.pageId]: snap.cadScale } },
-      { silent: true, persistLast: false });
+  if (snap.cadScale !== undefined && snap.cadScale !== (state.cadPageScales?.[page.pageId] ?? null)) {
+    const cadPageScales = { ...state.cadPageScales };
+    if (snap.cadScale === null) delete cadPageScales[page.pageId];
+    else cadPageScales[page.pageId] = snap.cadScale;
+    updateToolbarSettings({ cadPageScales }, { silent: true, persistLast: false });
   }
   const selPage = getSelectionPage();
   if (shouldClearSelectionOnRestore({

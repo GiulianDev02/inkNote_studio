@@ -1,10 +1,11 @@
 // ============================================================
-// IndexedDB — v4 con `pageOrders` + `pages` indicizzate per pageId
+// IndexedDB — v8 con `pageOrders` + `pages` indicizzate per pageId e scala
 // e tracciamento formato (`CURRENT_NOTEBOOK_FORMAT`).
 // ============================================================
 
 import { generatePageId } from '../core/helpers.js';
-import { remapCadPageScales } from './cad-page-scales.js';
+import { PAGE_SCALE_FORMAT, legacyPageScales, localToolbarSettings,
+  migratePageScale, toolbarWithPageScales } from './cad-page-scales.js';
 import { emit } from '../core/events.js';
 import {
   normalizeOwnerUid,
@@ -17,10 +18,21 @@ import {
 } from './db-scope-helpers.js';
 
 const DB_NAME = 'InkNoteStudioDB';
-// Older builds assume every packed record has seven floats. Fail closed on
-// downgrade, without rewriting the existing pages during the schema upgrade.
-const DB_VERSION = 7;
-export const CURRENT_NOTEBOOK_FORMAT = 4;
+// Le build precedenti non devono riaprire e riscrivere pagine con scala propria.
+const DB_VERSION = 8;
+export const CURRENT_NOTEBOOK_FORMAT = PAGE_SCALE_FORMAT;
+const SCALE_INDEX = 'by_page_scale';
+
+function ensureScaleIndex(store) {
+  // Indice sparso: la sync legge le sole chiavi, senza caricare i tratti.
+  if (!store.indexNames.contains(SCALE_INDEX)) {
+    store.createIndex(SCALE_INDEX, ['notebookId', 'pageId', 'cadScaleDenominator']);
+  }
+}
+
+function checkNotebookFormat(nb) {
+  if (nb?.formatVersion > CURRENT_NOTEBOOK_FORMAT) throw new Error('Aggiorna InkNote per aprire questo quaderno.');
+}
 
 let db = null;
 let _activeOwnerUid = null;
@@ -150,15 +162,17 @@ export function initDB() {
       }
     };
 
+    let upgradeError;
     request.onupgradeneeded = (e) => {
       const database = e.target.result;
       const tx = e.target.transaction;
       const oldVersion = e.oldVersion;
 
-      if (oldVersion > 0 && oldVersion < 2) {
-        if (database.objectStoreNames.contains('notebooks')) {
-          database.deleteObjectStore('notebooks');
-        }
+      if (oldVersion === 1) {
+        upgradeError = new Error('Archivio sperimentale v1 non supportato. I dati non sono stati modificati.');
+        upgradeError.name = 'LegacyArchiveError';
+        tx.abort();
+        return;
       }
 
       if (!database.objectStoreNames.contains('notebooks')) {
@@ -196,9 +210,11 @@ export function initDB() {
           keyPath: ['notebookId', 'pageId']
         });
         pageStore.createIndex('notebookId', 'notebookId');
+        ensureScaleIndex(pageStore);
         return;
       }
 
+      if (!needsPagesRebuild) ensureScaleIndex(tx.objectStore('pages'));
       if (needsPagesRebuild) {
         const oldPagesStore = tx.objectStore('pages');
         const oldPagesReq = oldPagesStore.getAll();
@@ -219,6 +235,7 @@ export function initDB() {
             keyPath: ['notebookId', 'pageId']
           });
           newPagesStore.createIndex('notebookId', 'notebookId');
+          ensureScaleIndex(newPagesStore);
 
           const existingOrderMap = new Map();
           for (const rec of (existingOrders || [])) {
@@ -359,7 +376,7 @@ export function initDB() {
       resolve(db);
     };
     request.onerror = (e) => {
-      const err = e?.target?.error || new Error('Errore durante l’apertura di IndexedDB.');
+      const err = upgradeError || e?.target?.error || new Error('Errore durante l’apertura di IndexedDB.');
       db = null;
       _dbStatus.ready = false;
       _dbStatus.error = err;
@@ -385,6 +402,7 @@ export function saveNotebookToDB(notebook, dirtyPageIds = [], opts = {}) {
   return new Promise((resolve, reject) => {
     if (!db) return reject(_dbUnavailableError());
 
+    checkNotebookFormat(notebook);
     const now = new Date().toISOString();
     if (!opts.preserveUpdatedAt || !notebook.updatedAt) {
       notebook.updatedAt = now;
@@ -395,8 +413,7 @@ export function saveNotebookToDB(notebook, dirtyPageIds = [], opts = {}) {
     if (!notebook.lastEditAt) {
       notebook.lastEditAt = notebook.updatedAt;
     }
-    notebook.formatVersion = CURRENT_NOTEBOOK_FORMAT;
-
+    const legacy = legacyPageScales(notebook);
     const pages = Array.isArray(notebook.pages) ? notebook.pages : [];
     const dirtyList = Array.isArray(dirtyPageIds) ? dirtyPageIds : [];
     const needsOrderRebuild = !!(
@@ -410,6 +427,7 @@ export function saveNotebookToDB(notebook, dirtyPageIds = [], opts = {}) {
     let order;
     let seenIds = null;
     const dirtyPagesToPut = [];
+    const converted = [];
 
     if (!needsOrderRebuild && dirtyList.every(k => typeof k === 'string' && k)) {
       order = notebook.pageOrder;
@@ -470,7 +488,7 @@ export function saveNotebookToDB(notebook, dirtyPageIds = [], opts = {}) {
       createdAt: notebook.createdAt || now,
       updatedAt: notebook.updatedAt,
       lastEditAt: notebook.lastEditAt,
-      toolbarSettings: notebook.toolbarSettings || null,
+      toolbarSettings: localToolbarSettings(notebook.toolbarSettings),
       pageCount: order.length,
       lastPageIndex: typeof notebook.lastPageIndex === 'number' ? notebook.lastPageIndex : 0,
       formatVersion: CURRENT_NOTEBOOK_FORMAT
@@ -484,12 +502,40 @@ export function saveNotebookToDB(notebook, dirtyPageIds = [], opts = {}) {
     const stores = ['notebooks', 'pageOrders', 'pages'];
     if (hasThumbsStore) stores.push('thumbnails');
 
+    let failure;
     const tx = db.transaction(stores, 'readwrite');
+    const abort = error => {
+      failure = error;
+      tx.abort();
+    };
     try {
       const nbStore = tx.objectStore('notebooks');
       const existingNbReq = nbStore.get(notebook.id);
       existingNbReq.onsuccess = () => {
         const existingNb = existingNbReq.result || null;
+        try {
+          checkNotebookFormat(existingNb);
+          // Anche un salvataggio dei soli metadati deve trasferire le scale
+          // delle pagine non toccate. Rileggere i record nella stessa transazione
+          // evita di sovrascrivere i tratti di una pagina con una copia obsoleta.
+          const previous = legacyPageScales(existingNb);
+          if (Object.keys(previous).length) {
+            const untouched = new Set(order);
+            for (const p of dirtyPagesToPut) untouched.delete(p.pageId);
+            for (const id of deletedSet) untouched.delete(id);
+            for (const id of Object.keys(previous)) {
+              if (!untouched.has(id)) continue;
+              const req = pagesStore.get([notebook.id, id]);
+              req.onsuccess = () => {
+                try {
+                  if (!req.result) throw new Error('Pagina mancante durante il trasferimento della scala.');
+                  const migrated = migratePageScale(req.result, previous);
+                  if (migrated !== req.result) pagesStore.put(migrated);
+                } catch (error) { abort(error); }
+              };
+            }
+          }
+        } catch (error) { abort(error); return; }
         const resolvedOwner = resolveStampedOwnerUid({
           existingRecord: existingNb,
           explicitOwnerUid: opts.ownerUid,
@@ -552,9 +598,12 @@ export function saveNotebookToDB(notebook, dirtyPageIds = [], opts = {}) {
       }
 
       for (const page of dirtyPagesToPut) {
+        const record = migratePageScale(page, legacy);
+        if (record !== page) converted.push([page, record.cadScaleDenominator]);
         pagesStore.put({
           notebookId: notebook.id,
           pageId: page.pageId,
+          ...pageCadFields(record),
           strokes: page.strokes || [],
           textBoxes: Array.isArray(page.textBoxes) ? page.textBoxes : []
         });
@@ -568,6 +617,8 @@ export function saveNotebookToDB(notebook, dirtyPageIds = [], opts = {}) {
     }
 
     tx.oncomplete = () => {
+      for (const [page, scale] of converted) page.cadScaleDenominator = scale;
+      notebook.formatVersion = CURRENT_NOTEBOOK_FORMAT;
       if (savedOwnerUid) {
         emit('db:item-saved', {
           kind: 'notebooks',
@@ -578,8 +629,17 @@ export function saveNotebookToDB(notebook, dirtyPageIds = [], opts = {}) {
       resolve();
     };
     tx.onerror = () => reject(tx.error || new Error('Errore transazione salvataggio quaderno'));
-    tx.onabort = () => reject(tx.error || new Error('Transazione salvataggio quaderno annullata'));
+    tx.onabort = () => reject(failure || tx.error || new Error('Transazione salvataggio quaderno annullata'));
   });
+}
+
+// I campi non ancora modificabili dall'editor attraversano il caricamento
+// senza normalizzazioni o conversioni in tratti.
+function pageCadFields(page) {
+  const fields = {};
+  if (Object.hasOwn(page, 'cadScaleDenominator')) fields.cadScaleDenominator = page.cadScaleDenominator;
+  if (Object.hasOwn(page, 'inkCad')) fields.inkCad = page.inkCad;
+  return fields;
 }
 
 export function loadNotebookWithPages(id, opts = {}) {
@@ -602,6 +662,8 @@ export function loadNotebookWithPages(id, opts = {}) {
 
       const orderRec = orderReq.result;
       const rawPages = pagesReq.result || [];
+      try { checkNotebookFormat(nb); } catch (error) { reject(error); return; }
+      const legacy = legacyPageScales(nb);
 
       let orderAdjusted = !orderRec || !Array.isArray(orderRec.order);
       let pagesAdjusted = false;
@@ -615,6 +677,7 @@ export function loadNotebookWithPages(id, opts = {}) {
           pagesAdjusted = true;
         }
         const entry = {
+          ...pageCadFields(rec),
           strokes: hasValidStrokesArr ? rec.strokes : [],
           textBoxes: Array.isArray(rec.textBoxes) ? rec.textBoxes : []
         };
@@ -630,6 +693,7 @@ export function loadNotebookWithPages(id, opts = {}) {
         for (const rec of rawWithoutId) {
           const pid = generatePageId();
           rawMap.set(pid, {
+            ...pageCadFields(rec),
             strokes: Array.isArray(rec.strokes) ? rec.strokes : [],
             textBoxes: Array.isArray(rec.textBoxes) ? rec.textBoxes : []
           });
@@ -692,19 +756,24 @@ export function loadNotebookWithPages(id, opts = {}) {
         return {
           pageIndex: i,
           pageId,
+          ...pageCadFields(rec),
           strokes,
           textBoxes
         };
       });
 
+      // I quaderni v4 sani non richiedono un salvataggio alla sola apertura.
       const hasLegacyMeta =
-        (nb.formatVersion || 0) < CURRENT_NOTEBOOK_FORMAT ||
+        (nb.formatVersion || 0) < 4 ||
         !nb.lastEditAt ||
         !nb.pattern ||
         !nb.toolbarSettings ||
         typeof nb.toolbarSettings.autoShapeEnabled === 'boolean';
 
-      nb.pages = fullPages;
+      try {
+        nb.pages = fullPages.map(page => migratePageScale(page, legacy));
+        nb.toolbarSettings = toolbarWithPageScales(nb.toolbarSettings, nb.pages);
+      } catch (error) { reject(error); return; }
       nb.pageOrder = order.slice();
 
       const needsUpgrade =
@@ -729,18 +798,40 @@ export function loadNotebookWithPages(id, opts = {}) {
 export function loadAllNotebooksFromDB(opts = {}) {
   return new Promise((resolve, reject) => {
     if (!db) return reject(_dbUnavailableError());
-    const tx = db.transaction('notebooks', 'readonly');
+    const stores = opts.forSync ? ['notebooks', 'pageOrders', 'pages'] : ['notebooks'];
+    const tx = db.transaction(stores, 'readonly');
     const req = tx.objectStore('notebooks').getAll();
+    let notebooks;
     req.onsuccess = () => {
       const all = req.result || [];
-      if (opts?.includeAllOwners) {
-        resolve(all);
-        return;
-      }
       const targetUid = opts?.ownerUid !== undefined ? normalizeOwnerUid(opts.ownerUid) : _activeOwnerUid;
-      resolve(filterRecordsByOwner(all, targetUid));
+      notebooks = opts.includeAllOwners ? all : filterRecordsByOwner(all, targetUid);
+      if (!opts.forSync) return;
+      // Stessa firma del caricamento completo, senza leggere i buffer delle pagine.
+      const orders = tx.objectStore('pageOrders');
+      const scales = tx.objectStore('pages').index(SCALE_INDEX);
+      for (const nb of notebooks) {
+        const order = orders.get(nb.id);
+        const map = legacyPageScales(nb);
+        const range = IDBKeyRange.bound([nb.id], [nb.id, []]);
+        const request = scales.openKeyCursor(range);
+        request.onsuccess = () => {
+          const cursor = request.result;
+          if (cursor) {
+            const [, id, scale] = cursor.key;
+            map[id] = scale;
+            cursor.continue();
+            return;
+          }
+          nb.pageOrder = order.result?.order || [];
+          const pages = nb.pageOrder.filter(id => Object.hasOwn(map, id))
+            .map(pageId => ({ pageId, cadScaleDenominator: map[pageId] }));
+          nb.toolbarSettings = toolbarWithPageScales(nb.toolbarSettings, pages);
+        };
+      }
     };
-    req.onerror = () => reject(req.error || new Error('Errore lettura quaderni'));
+    tx.oncomplete = () => resolve(notebooks);
+    tx.onabort = () => reject(tx.error || new Error('Errore lettura quaderni'));
   });
 }
 
@@ -1435,6 +1526,8 @@ export function createCompactNotebookCopy(sourceId, title, convert, progress) {
     countReq.onsuccess = () => {
       const src = meta.result;
       const order = orderReq.result?.order;
+      try { checkNotebookFormat(src); } catch (error) { abort(error); return; }
+      const legacy = legacyPageScales(src);
       if (!src || !belongsToOwner(src, owner) || owner !== _activeOwnerUid ||
           !order?.length || _dedupOrder(order).length !== order.length || countReq.result !== order.length ||
           (Number.isInteger(src.pageCount) && src.pageCount !== order.length)) {
@@ -1449,7 +1542,7 @@ export function createCompactNotebookCopy(sourceId, title, convert, progress) {
           if (!converted) return abort(new Error('Nessun tratto da ottimizzare. Nessuna copia creata.'));
           const now = new Date().toISOString();
           notebooks.add({ ...src, id, title, isFavorite: false, pageCount: index,
-            toolbarSettings: remapCadPageScales(src.toolbarSettings, order, copyOrder),
+            toolbarSettings: localToolbarSettings(src.toolbarSettings),
             createdAt: now, updatedAt: now, lastEditAt: now, formatVersion: CURRENT_NOTEBOOK_FORMAT });
           orders.add({ notebookId: id, order: copyOrder });
           return;
@@ -1467,7 +1560,7 @@ export function createCompactNotebookCopy(sourceId, title, convert, progress) {
             });
             copyOrder.push(pageId);
             progress?.(index + 1, order.length);
-            pages.add({ ...page, notebookId: id, pageId, strokes }).onsuccess = next;
+            pages.add({ ...migratePageScale(page, legacy), notebookId: id, pageId, strokes }).onsuccess = next;
           } catch (error) {
             abort(error);
           }

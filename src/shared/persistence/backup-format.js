@@ -6,6 +6,7 @@
  */
 
 import { generatePageId } from '../core/helpers.js';
+import { toolbarForExchange } from './cad-page-scales.js';
 import { compressPage, decompressPageBundle } from './serialization-cloud.js';
 
 export const MAGIC = 0x494E4B4E; // "INKN"
@@ -52,7 +53,7 @@ export async function serializeBackup(notebooks, onProgress, options = {}) {
       pageCount,
       pageOrder,
       lastPageIndex: nb.lastPageIndex || 0,
-      toolbarSettings: nb.toolbarSettings || null
+      toolbarSettings: toolbarForExchange(nb)
     };
     const metaBytes = encoder.encode(JSON.stringify(meta));
 

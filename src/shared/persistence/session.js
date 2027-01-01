@@ -8,6 +8,7 @@ import { generatePageId } from '../core/helpers.js';
 import { saveNotebookToDB, getActiveLibraryOwnerUid } from './db.js';
 import { packEditorStrokes as packStrokes } from './serialization.js';
 import { broadcastTabEvent } from '../core/tab-sync.js';
+import { withPageScale } from './cad-page-scales.js';
 
 let _getToolbarSettingsForSave = () => (_currentNotebook?.toolbarSettings ?? null);
 let _normalizeTextBoxes = (list) => (Array.isArray(list) ? list : []);
@@ -106,15 +107,23 @@ export function syncCurrentState() {
     seenIds.add(page.pageId);
     nextOrder.push(page.pageId);
 
-    if (_dirtyPageIds.has(page.pageId) || !prevById.has(page.pageId)) {
-      nextPages.push({
+    const previous = prevById.get(page.pageId);
+    let record = previous;
+    if (_dirtyPageIds.has(page.pageId) || !previous) {
+      record = {
+        ...previous,
         pageId: page.pageId,
         strokes: packStrokes(page.strokes),
         textBoxes: _normalizeTextBoxes(page.textBoxes || [])
-      });
-    } else {
-      nextPages.push(prevById.get(page.pageId));
+      };
     }
+    const scales = _currentNotebook.toolbarSettings?.cadPageScales;
+    // Una mappa vuota indica il ripristino della scala ereditata; un adapter
+    // senza impostazioni, invece, non deve cancellare le scale già caricate.
+    const scale = scales == null ? previous?.cadScaleDenominator
+      : Object.hasOwn(scales, page.pageId) ? scales[page.pageId] : undefined;
+    if (previous?.cadScaleDenominator !== scale) _dirtyPageIds.add(page.pageId);
+    nextPages.push(withPageScale(record, scale));
   }
 
   _currentNotebook.pages = nextPages;

@@ -910,7 +910,7 @@ export async function runManualCloudSync({
       onProgress?.({ stage: 'fetch', label: 'Controllo stato cloud su Firestore...' });
       const [localFolders, localNotebooks, cloudFolders, cloudNotebooks] = await Promise.all([
         loadAllFoldersFromDB({ ownerUid: uid }),
-        loadAllNotebooksFromDB({ ownerUid: uid }),
+        loadAllNotebooksFromDB({ ownerUid: uid, forSync: true }),
         _listOwnerCollectionDocs(['users', uid, 'sync_folders'], uid, `users/${uid}/sync_folders`, stats),
         _listOwnerCollectionDocs(['users', uid, 'sync_notebooks'], uid, `users/${uid}/sync_notebooks`, stats)
       ]);

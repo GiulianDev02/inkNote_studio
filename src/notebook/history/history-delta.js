@@ -109,7 +109,7 @@ export function applyStrokeDiffForward(prevStrokes, diff) {
 
 function _cloneAppearance(snap) {
   return {
-    ...(snap.cadScale != null ? { cadScale: snap.cadScale } : {}),
+    ...(snap.cadScale !== undefined ? { cadScale: snap.cadScale } : {}),
     bgPattern: snap.bgPattern,
     paperColor: snap.paperColor || null,
     patternColor: snap.patternColor || null,
@@ -189,7 +189,7 @@ export function applyHistoryDeltaForward(prevSnap, step) {
     pageIndex: step.pageIndex !== undefined ? step.pageIndex : prevSnap.pageIndex,
     strokes: applyStrokeDiffForward(prevSnap.strokes, step.strokeDiff),
     textBoxes: step.textBoxesDiff ? step.textBoxesDiff.next : prevSnap.textBoxes,
-    ...(app.cadScale != null ? { cadScale: app.cadScale } : {}),
+    ...(app.cadScale !== undefined ? { cadScale: app.cadScale } : {}),
     bgPattern: app.bgPattern,
     paperColor: app.paperColor,
     patternColor: app.patternColor,
