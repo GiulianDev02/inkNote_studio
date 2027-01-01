@@ -3,11 +3,12 @@
 
 export const RELEASE_INFO = Object.freeze({
   "version": "0.8.135",
-  "builtAt": "2027-01-01T01:58:41.090Z",
+  "builtAt": "2027-01-01T02:06:36.491Z",
   "date": "2027-01-01",
   "currentNotes": [
     "Nella demo CAD, se annulli mentre sposti un vertice o scegli se unirlo a un altro, la modifica precedente resta intatta.",
-    "Confermare di nuovo la stessa quota non aggiunge passaggi da annullare."
+    "Confermare di nuovo la stessa quota non aggiunge passaggi da annullare.",
+    "La guida spiega come funzionano le scale delle singole pagine e cosa è previsto per i vecchi quaderni."
   ],
   "notesSourceVersion": "0.8.135",
   "hasExactChangelog": true,
@@ -17,7 +18,8 @@ export const RELEASE_INFO = Object.freeze({
       "date": "2027-01-01",
       "items": [
         "Nella demo CAD, se annulli mentre sposti un vertice o scegli se unirlo a un altro, la modifica precedente resta intatta.",
-        "Confermare di nuovo la stessa quota non aggiunge passaggi da annullare."
+        "Confermare di nuovo la stessa quota non aggiunge passaggi da annullare.",
+        "La guida spiega come funzionano le scale delle singole pagine e cosa è previsto per i vecchi quaderni."
       ]
     },
     {

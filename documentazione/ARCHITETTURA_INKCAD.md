@@ -1,6 +1,6 @@
 # InkCAD nel quaderno · architettura e roadmap
 
-**Stato: v0.8.135 · fase 4.4 completata. Prossimo passo: formato di salvataggio e rilettura (4.5).**
+**Stato: v0.8.135 · fase 4.4 completata. Prossimo passo: formato della pagina e del rilievo (4.5.1).**
 
 **Quando si prova nel quaderno?** In **5.1** si potrà creare, quotare, modificare e riaprire
 una parete nella pagina reale. In **5.2** si verificherà che il rilievo sopravviva anche a copie,
@@ -128,7 +128,8 @@ Le [conversioni CAD](../src/notebook/tools/cad/cad-coordinates.js) distinguono t
   di [calibrazione della pagina](../src/notebook/tools/cad/cad-calibration.js) e
   [ridimensionamento dei tratti CAD](../src/notebook/tools/cad/cad-drawing-scale.js).
 
-La [copia delle pagine](../src/shared/persistence/notebook-page-copy.js) genera nuovi ID in libreria,
+**Formato attuale.** Le scale esplicite sono nella mappa `toolbarSettings.cadPageScales` del quaderno,
+indicizzate per ID pagina. La [copia delle pagine](../src/shared/persistence/notebook-page-copy.js) genera nuovi ID in libreria,
 in ricezione e quando si mantengono entrambe le versioni di un conflitto. Anche la copia ottimizzata
 usa la stessa [corrispondenza delle scale](../src/shared/persistence/cad-page-scales.js).
 Si trasferiscono solo le impostazioni esplicite, anche se uguali alla scala del quaderno.
@@ -165,6 +166,49 @@ correggerne le coordinate. L'integrazione con Annulla/Ripeti del quaderno è pre
 
 [Test dei comandi e degli annullamenti](../src/notebook/tools/cad/parametric/commands.test.js)
 
+## 4.5 · Formato previsto e compatibilità
+
+**Decisione di progetto, non ancora implementata.** Una pagina ha una sola scala, condivisa da
+CAD tradizionale, rilievo parametrico, righello, quote e stampa. Il quaderno conserva la scala
+predefinita. Il nuovo formato aggiunge alla pagina due campi opzionali e indipendenti:
+
+| Campo | Se presente | Se assente nel nuovo formato |
+| --- | --- | --- |
+| `cadScaleDenominator` | Denominatore esplicito, ad esempio `50` per 1:50. Vale anche senza InkCAD. | La pagina segue la scala del quaderno. |
+| `inkCad` | Documento versionato in mm e radianti secondo la sezione 4.2, senza una scala aggiuntiva. | Nessun rilievo parametrico. Tratti, geometrie tradizionali e testi restano utilizzabili. |
+
+Non creare documenti vuoti all'apertura. Salvare geometria, identificativi, layer, vincoli e letture
+con pesi e valori compensati, non anteprime, cronologia o calcoli temporanei. Non rieseguire il
+solver per ricostruire la geometria salvata. Validare versione, unità, numeri e riferimenti prima
+della modifica. Un contenuto non interpretabile **non equivale a un campo assente**: conservarlo
+intatto oppure impedire la riscrittura e segnalare il problema.
+
+### Migrazione delle scale
+
+1. Leggere prima la scala esplicita nella pagina. Solo per i quaderni non ancora migrati, in sua
+   assenza consultare la vecchia mappa per ID. In mancanza di entrambe usare la scala del quaderno.
+2. Al salvataggio trasferire solo le scale esplicite, anche sulle pagine non aperte. Non copiare il
+   valore predefinito sulle pagine che lo ereditano. La sola apertura non richiede una conversione
+   in massa, né l'uso di **Ottimizza**. Non trasformare i vecchi tratti in pareti parametriche.
+3. Registrare il completamento della migrazione e rimuovere la mappa solo insieme al salvataggio
+   riuscito di tutte le scale interessate. In caso di interruzione la copia precedente deve restare
+   leggibile e il tentativo ripetibile. Se si ripristina la scala ereditata durante la transizione,
+   eliminare anche la vecchia voce, altrimenti riapparirebbe alla riapertura.
+
+**Prova di accettazione:** quaderno 1:100 con A esplicita 1:50, B ereditata e C esplicita 1:100.
+Dopo migrazione e riapertura, impostando il quaderno a 1:200 deve cambiare solo B. Ripetere dopo
+duplicazione, copia ottimizzata, eliminazione e annullamento, backup e ripristino.
+
+### Vecchie app e scambio tra dispositivi
+
+Leggere i vecchi quaderni è diverso dal consentire alle vecchie app di riscrivere i nuovi.
+Oggi alcuni percorsi ricostruiscono una pagina con soli tratti e testi. Anche una pagina con la
+sola scala esplicita nel nuovo formato rischia quindi di perdere dati. Prima dello scambio, definire
+e provare protezioni distinte per database locale, backup e cloud: un numero di versione ignorato
+dai vecchi client non basta. Mantenere la lettura dei backup v1 e v2. Verificare che un client non
+compatibile non possa sovrascrivere una pagina sincronizzata da un dispositivo aggiornato.
+La prima prova locale in 5.1 va isolata dai percorsi di scambio non ancora compatibili.
+
 ## Roadmap e prove di accettazione
 
 Aggiornare stato, decisioni e prove al completamento di ciascuna fase. Le caselle aperte indicano lavoro futuro.
@@ -184,9 +228,13 @@ Aggiornare stato, decisioni e prove al completamento di ciascuna fase. Le casell
   1:50 resta 1:50 e la pagina senza scala propria continua a ereditare quella del quaderno.
 - [x] **4.4 — Comandi.** Creazione, modifica e quota separate dal controller della demo. Annullamento
   o soluzione impossibile lasciano il modello invariato; un gesto confermato produce una sola operazione.
-- [ ] **4.5 — Formato.** Definire una rappresentazione versionata e validata. Provare salvataggio e
-  rilettura senza perdita, pagina priva di CAD, riferimenti non validi e versioni future. Non sostituire
-  mai dati sconosciuti con un rilievo vuoto: preservarli o impedire la riscrittura distruttiva.
+- [ ] **4.5.1 — Formato della pagina e del rilievo.** Implementare scrittura, lettura e validazione.
+  Provare le quattro combinazioni con e senza scala esplicita e con e senza documento InkCAD,
+  letture ripetute e compensate, riferimenti non validi e versioni future.
+- [ ] **4.5.2 — Vecchi quaderni.** Implementare e testare la migrazione delle scale descritta sopra,
+  compresi salvataggio interrotto, secondo tentativo e ripristino della scala ereditata.
+- [ ] **4.5.3 — Compatibilità.** Definire e verificare come impedire riscritture distruttive da
+  app precedenti e quali dati devono conservare copie, ottimizzazione, backup, sync e invio.
 
 ### 5 · Prima parete modificabile in InkNote
 
@@ -199,8 +247,9 @@ Aggiornare stato, decisioni e prove al completamento di ciascuna fase. Le casell
   che oggi copiano solo tratti e testi devono includere il CAD. Aggiornare [backup](../src/shared/persistence/backup-format.js),
   [compressione e impronta della pagina](../src/shared/persistence/serialization-cloud.js),
   [sync](../src/shared/persistence/sync/sync-cloud.js) e [invio](../src/shared/sharing/sharing-cloud.js).
-  Se si rigenerano gli ID pagina, rimappare anche le scale. Una modifica solo CAD deve risultare
-  sincronizzabile. Provare lo scambio con versioni precedenti senza perdita silenziosa.
+  Copiare la scala con la pagina; rimappare gli ID della vecchia mappa solo finché serve.
+  Una modifica alla sola scala o al solo rilievo deve risultare sincronizzabile. Verificare che
+  non provochi il reinvio delle pagine invariate. Provare lo scambio con versioni precedenti.
 
 ### 6 · Rilievo sul tablet
 

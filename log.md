@@ -4,6 +4,7 @@
 
 - Nella demo CAD, se annulli mentre sposti un vertice o scegli se unirlo a un altro, la modifica precedente resta intatta.
 - Confermare di nuovo la stessa quota non aggiunge passaggi da annullare.
+- La guida spiega come funzionano le scale delle singole pagine e cosa è previsto per i vecchi quaderni.
 
 ## v0.8.134 — 2026-12-31
 
