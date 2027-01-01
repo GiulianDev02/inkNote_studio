@@ -314,12 +314,25 @@ function _computeIsDark(settings) {
   return !!(window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches);
 }
 
-function _syncRuntime(settings) {
-  state.isDarkMode    = _computeIsDark(settings);
-  state.palmRejection = settings.palmRejection !== false;
+// Sul desktop senza touch il tasto primario può disegnare nello strumento
+// temporaneo. Non scrivere nelle preferenze e non cambiare il gesto sul tablet.
+let mouseSketch = false;
+export function setMouseSketch(enabled) {
+  mouseSketch = enabled;
+  _syncPointerMode(getSettings());
+}
+
+function _syncPointerMode(settings) {
+  const mouseOnly = state.platform?.isDesktop && !state.platform.hasTouch;
+  state.palmRejection = !(mouseSketch && mouseOnly) && settings.palmRejection !== false;
   // Derivato: fingerWriting è l'inverso di palmRejection.
   // Letto da gestures.js e dispatcher.js per decidere chi disegna.
   state.fingerWriting = !state.palmRejection;
+}
+
+function _syncRuntime(settings) {
+  state.isDarkMode    = _computeIsDark(settings);
+  _syncPointerMode(settings);
   state.horizontalScrollLock = settings.horizontalScrollLock !== false;
   state.zoomLocked = !!settings.zoomLocked;
   state.settings      = Object.freeze({ ...settings });

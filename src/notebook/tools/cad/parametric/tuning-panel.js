@@ -23,9 +23,8 @@ export function tuningMarkup(controls) {
     </aside>`;
 }
 
-export function createTuningPanel(root, q) {
+export function createTuningPanel(root, q, header = root.querySelector('.cp-hud-top')) {
   const panel = q('floatPanel'), body = q('floatBody'), grip = q('grip'), fold = q('foldTune');
-  const header = root.querySelector('.cp-hud-top');
   let active = null, drag = null, preferred = null;
   try {
     const saved = JSON.parse(localStorage.getItem(positionKey));
@@ -87,7 +86,7 @@ export function createTuningPanel(root, q) {
     };
   }
   bind(q('tune'), q('tuning'), q('survey'));
-  bind(q('refineTune'), q('refineSettings'), q('refine'));
+  if (q('refineTune')) bind(q('refineTune'), q('refineSettings'), q('refine'));
   fold.onclick = () => collapse(!body.hidden);
   q('closeTune').onclick = close;
 

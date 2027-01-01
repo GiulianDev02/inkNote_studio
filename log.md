@@ -1,5 +1,11 @@
 # InkNote Studio — Changelog
 
+## v0.8.140 — 2027-01-01
+
+- Nella beta, apri Rilievo parametrico per disegnare a mano libera o trasformare uno schizzo già presente in pareti dritte e curve.
+- Circonda il disegno, sposta il pannello Regola dove preferisci e tocca i lati da escludere. Un solo Annulla ripristina lo schizzo.
+- Per disegnare subito un segmento diritto, usa Linea.
+
 ## v0.8.139 — 2027-01-01
 
 - Nella beta puoi disegnare, quotare e spostare pareti direttamente sulle pagine del quaderno. Quando lo riapri, puoi continuare a modificarle.

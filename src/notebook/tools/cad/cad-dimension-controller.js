@@ -1,4 +1,4 @@
-import { updateToolbarSettings } from '../../toolbar/toolbar-settings.js';
+import { isFreeSketchInput, updateToolbarSettings } from '../../toolbar/toolbar-settings.js';
 import { PAGE_WIDTH, PAGE_HEIGHT } from '../../render/canvas-helpers.js';
 import { segmentAtLength, fitsSheet, planCadScale } from './cad-drawing-scale.js';
 // CAD owns targeting and sequence timing. Numeric recognition, calibrated
@@ -112,7 +112,7 @@ function current(job) {
 
 // Use the visible ink for targeting, the pre-stabilization trace for recognition.
 export function prepareCadInput(stroke, pageData) {
-  if (placement || !state.cadEnabled || !pageData?.strokes) return null;
+  if (placement || isFreeSketchInput() || !state.cadEnabled || !pageData?.strokes) return null;
   if (pending && (pending.pageData !== pageData || !current(pending))) cancelPendingCadDimension();
   const scale = resolveRecognitionPhysScale({
     scale: stroke.captureScale || viewport.scale, platform: state.platform?.family,

@@ -74,7 +74,7 @@ import {
   normalizeCadUnit,
   parseCadNumberInput
 } from '../tools/cad/cad-scale.js';
-import { getActiveUserSymbolProfile } from '../tools/shapes/shapes.js';
+import { getActiveUserSymbolProfile, finalizePendingShape } from '../tools/shapes/shapes.js';
 import { requestCadScale, startCadPlacement, cancelPendingCadDimension } from '../tools/cad/cad-dimension-controller.js';
 import {
   startCadCalibration,
@@ -320,6 +320,7 @@ export function mountToolbar() {
     applyCadControlsToUI();
   });
   on('editor:page-count-changed', () => {
+    wallTool?.pageChanged();
     if (isCadPopoverOpen()) applyCadControlsToUI();
   });
   on('cad:open-scale', page => {
@@ -436,6 +437,7 @@ export function mountToolbar() {
       changed.includes('cadPageScales') || changed.includes('cadScaleDenominator')
     ) {
       applyCadControlsToUI();
+      wallTool?.updateControls();
       refreshWallLayers();
       viewportCompositor.renderNow({ reason: 'cadSettings' });
     }
@@ -472,6 +474,7 @@ export function mountToolbar() {
   });
 
   on('history:restore', (detail) => {
+    wallTool?.resetPreview();
     if (detail && (
       'paperColor' in detail ||
       'patternColor' in detail ||
@@ -2617,11 +2620,11 @@ export function applyCadControlsToUI() {
   }
 }
 
-let closeWalls = null;
+let wallTool = null;
 export function stopWallTool() {
-  if (!closeWalls) return false;
-  closeWalls();
-  closeWalls = null;
+  if (!wallTool) return false;
+  wallTool.dispose();
+  wallTool = null;
   document.getElementById('cadWallBtn')?.setAttribute('aria-pressed', 'false');
   return true;
 }
@@ -2783,14 +2786,18 @@ function _setupCadPopover() {
     const page = state.pages[state.activePageIndex];
     if (!authorized || !page) return;
     const { startWallTool } = await import('../tools/cad/parametric/page-wall-tool.js');
-    if (!authorized() || page !== state.pages[state.activePageIndex] || closeWalls || state.isDrawing) return;
+    if (!authorized() || page !== state.pages[state.activePageIndex] || wallTool || state.isDrawing) return;
+    if (state.pendingShape) finalizePendingShape();
     cancelPendingCadDimension();
     cancelCadCalibration();
     if (state.utilityMode) setUtilityMode(null);
     if (hasLassoSelection()) clearSelection();
     if (state.editingTextBoxId || state.selectedTextBoxId) clearTextBoxSelection();
     if (!state.cadEnabled) updateToolbarSettings({ cadEnabled: true });
-    closeWalls = startWallTool(authorized, stopWallTool);
+    if (!['pen', 'marker', 'pencil'].includes(state.activeTool)) {
+      setTool(['pen', 'marker', 'pencil'].includes(_lastWritingTool) ? _lastWritingTool : 'pen');
+    }
+    wallTool = startWallTool(authorized, stopWallTool);
     document.getElementById('cadWallBtn').setAttribute('aria-pressed', 'true');
   });
   features.subscribe('cad.parametric', (allowed, { confirmed }) => {

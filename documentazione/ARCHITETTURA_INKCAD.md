@@ -1,12 +1,12 @@
 # InkCAD nel quaderno · architettura e roadmap
 
-**Stato: v0.8.139 · fase 5.1 completata in locale. Prossimo passo: integrità del quaderno nei diversi canali di scambio (5.2).**
+**Stato: v0.8.140 · fase 5.2 completata in locale. Prossimo passo: rifinitura manuale e automatica (5.3).**
 
-**Come si prova?** In un quaderno di prova aprire **CAD → Parete parametrica**. In sviluppo
+**Come si prova?** In un quaderno di prova aprire **CAD → Rilievo parametrico**. In sviluppo
 non serve l'accesso; nelle build distribuite serve l'abilitazione beta. Finché anche una sola
 pagina contiene un rilievo, **l’intero quaderno resta locale**: niente sincronizzazione, invio
-o backup. Miniature e PDF non includono ancora le pareti. In **6** arriverà il flusso completo
-dallo schizzo alla verifica delle misure.
+o backup. Miniature e PDF non includono ancora le pareti. La fase **5** porta il rilievo nel
+quaderno; la **6** completa l'integrità dei dati nei diversi canali di scambio.
 
 La [demo](cad-parametrico.md) resta temporaneamente un riferimento per confrontare i risultati
 del motore. **Oggi il disegno della demo non viene salvato nel quaderno.** Non aggiungere alla
@@ -24,7 +24,7 @@ indirizzi email o nomi di piani.
 | Azione | Requisito attuale nel client |
 | --- | --- |
 | `cad.base` | CAD ordinario disponibile anche senza login. |
-| `cad.parametric` | Abilita lo strumento Parete e la demo. In sviluppo è libera; nella versione distribuita richiede account non anonimo con email verificata, profilo attivo corrispondente e conferma di `cadParametric: true` per lo UID. |
+| `cad.parametric` | Abilita Rilievo parametrico e la demo. In sviluppo è libera; nella versione distribuita richiede account non anonimo con email verificata, profilo attivo corrispondente e conferma di `cadParametric: true` per lo UID. |
 | `cloud.account` | Firestore configurato, account non anonimo e UID coincidente con quello della libreria attiva. Requisito comune, non un piano. |
 | `cloud.sync` | Come sopra, con email verificata. |
 | `cloud.share` | Per **inviare** un quaderno, `cloud.account` ed email verificata del **mittente**. Restano i limiti sugli invii e le regole del server. La ricerca del destinatario per email, @username o rubrica e la ricezione non dipendono da questa abilitazione. |
@@ -73,7 +73,7 @@ sullo stesso documento, senza una seconda copia permanente della geometria.
   Le anteprime clonano anche i metadati annidati; una modifica rifiutata non li altera.
 - Ogni parete indica il piano con `layerId`: `section` (predefinito), `below` o `above`.
   La rifinitura automatica non unisce pareti di piani distinti. La visibilità è un dato del
-  documento; interfaccia e convenzioni grafiche sono previste nella fase 6.
+  documento; interfaccia e convenzioni grafiche sono previste nella fase 5.8.
 - [Le misure](../src/notebook/tools/cad/parametric/inkcad.js) si leggono dai vincoli dimensionali:
   l'ID `m:<id vincolo>` distingue anche letture ripetute della stessa diagonale. Il peso è 0 per
   una quota esatta, −1 per una diagonale di controllo, positivo per una misura da compensare.
@@ -90,7 +90,7 @@ Vedi [prove del modello](../src/notebook/tools/cad/parametric/inkcad.test.js).
 | Pagina e navigazione | InkNote gestisce pagina attiva, zoom, pan, orientamento, penna e touch. Le pareti usano un [livello SVG](../src/notebook/tools/cad/parametric/page-wall-layer.js) nel foglio, con le stesse trasformazioni del quaderno ma separato dalla cache dell'inchiostro. |
 | Geometria | Il [modello](../src/notebook/tools/cad/parametric/model.js) e il [solver](../src/notebook/tools/cad/parametric/solver.js) non dipendono da DOM, profilo, Firebase o zoom. Le misure rilevate non si ricavano dai pixel. |
 | Comandi | Estrarre le operazioni dalla [demo](../src/notebook/tools/cad/parametric/demo-overlay.js). Un comando lavora su una bozza; solo la conferma registra una modifica nella [cronologia della pagina](../src/notebook/history/history.js). |
-| Input | Finché Parete è attiva, intercetta i gesti sul foglio prima del [dispatcher](../src/notebook/tools/dispatcher.js). In fase 6 condividere il riconoscimento tra [inchiostro](../src/notebook/tools/ink.js) e [quote parametriche](../src/notebook/tools/cad/parametric/measurement-ink.js), senza interpretare due volte lo stesso tratto. |
+| Input | Schizzo usa il [dispatcher](../src/notebook/tools/dispatcher.js). Ricostruisci, Linea e Sposta intercettano i propri gesti. Dalla 5.4 condividere il riconoscimento tra [inchiostro](../src/notebook/tools/ink.js) e [quote parametriche](../src/notebook/tools/cad/parametric/measurement-ink.js), senza interpretare due volte lo stesso tratto. |
 | Persistenza | Un contenuto CAD opzionale per pagina, accanto a tratti e testi. Stesso salvataggio del quaderno; niente archivio parallelo, né conversione permanente in inchiostro o immagine. |
 
 ## 4.3 · Coordinate e scala della pagina
@@ -270,7 +270,7 @@ si può importare una copia con altro ID invece di sovrascrivere il rilievo.
 **Limite della protezione.** Nessun documento InkCAD viene pubblicato nel canale cloud
 tradizionale. La nuova interfaccia non modifica le app già distribuite. In 5.1 il passaggio
 da v8 a v9 impedisce alle build senza queste protezioni di riscrivere la stessa libreria locale,
-senza cambiare il formato dei quaderni né aggiungere tabelle. In 5.2
+senza cambiare il formato dei quaderni né aggiungere tabelle. In fase 6
 prevedere un contenitore backup versionato e un percorso cloud separato o regole lato server
 che impediscano anche a un vecchio client di sovrascrivere pagine e frammenti. Verificare con
 due versioni del client prima di togliere i blocchi.
@@ -305,14 +305,14 @@ Aggiornare stato, decisioni e prove al completamento di ciascuna fase. Le casell
 - [x] **4.5.2 — Vecchi quaderni.** Verificati su archivi di test v6 e v7 apertura, salvataggio
   interrotto, secondo tentativo, riapertura, copia ottimizzata e ripristino della scala ereditata.
 - [x] **4.5.3 — Compatibilità.** Avvisi persistenti, protezione dei singoli quaderni e isolamento
-  dei rilievi dai canali che non li conservano. Lo scambio effettivo è previsto in 5.2.
+  dei rilievi dai canali che non li conservano. Lo scambio effettivo è previsto in fase 6.
 
-### 5 · Prima parete modificabile in InkNote
+### 5 · Rilievo nella pagina di InkNote
 
-- [x] **5.1 — Percorso minimo locale.** Lo [strumento Parete](../src/notebook/tools/cad/parametric/page-wall-tool.js)
+- [x] **5.1 — Percorso minimo locale.** Lo [strumento di rilievo](../src/notebook/tools/cad/parametric/page-wall-tool.js)
   usa [sessione](../src/shared/persistence/session.js), [salvataggio automatico](../src/shared/persistence/autosave.js)
   e [database locale](../src/shared/persistence/db.js) del quaderno.
-  - **Parete**: trascinare per creare un segmento rettilineo. Vicino a un estremo esistente si
+  - **Linea** (prima Parete): trascinare per creare un segmento rettilineo. Vicino a un estremo esistente si
     riutilizza il vertice. Usare penna, mouse o un dito se la scrittura con dito è abilitata.
     Pan e zoom restano quelli del quaderno.
   - **Quota**: toccare la parete o la misura. Il simbolo ≈ indica una stima, non un vincolo.
@@ -326,7 +326,44 @@ Aggiornare stato, decisioni e prove al completamento di ciascuna fase. Le casell
     spostamento, tre annullamenti e ripetizioni, zoom, passaggio 1:100 → 1:200 (proiezione dimezzata,
     quota invariata), duplicazione e riapertura. [Test di proiezione e selezione](../src/notebook/tools/cad/parametric/page-wall-layer.test.js).
     Resta da valutare la sensibilità dei gesti su tablet fisico.
-- [ ] **5.2 — Integrità del quaderno.** Prima di allargare la prova, verificare duplicazione, backup e
+- [x] **5.2 — Schizzo, Ricostruisci e Regola.** La [barra di rilievo](../src/notebook/tools/cad/parametric/page-wall-tool.js)
+  si apre su **Schizzo**. Usa la penna del quaderno e sospende gli agganci e la lettura delle
+  quote tradizionali senza salvare nuove preferenze di riconoscimento. Sui desktop senza touch
+  il mouse disegna; sui tablet resta valida la preferenza di scrittura con il dito.
+  - **Ricostruisci** apre un [selettore CAD](../src/notebook/tools/cad/parametric/page-survey.js)
+    indipendente dal lazo ordinario. Circondare i tratti interi, anche precedenti all'attivazione
+    del CAD. **Tutto** riguarda solo la pagina attiva. Testi, evidenziatore, geometrie CAD
+    contrassegnate e rilievi già convertiti non entrano nella selezione.
+  - [Anteprima](../src/notebook/tools/cad/parametric/survey.js) e [Regola](../src/notebook/tools/cad/parametric/tuning-panel.js)
+    sono condivisi con la demo. Le soglie in px sono riferite al foglio logico, non allo zoom.
+    Toccare un lato per escluderlo o reinserirlo. Arancione significa incerto, non escluso.
+    Ricontrollare le esclusioni se cambia la suddivisione in lati. La rettifica predefinita
+    agisce entro 2° dall'angolo retto, senza imporre un vincolo permanente.
+  - **Applica** [converte in mm](../src/notebook/tools/cad/parametric/page-reconstruction.js)
+    secondo la scala attiva, mantenendo vertici comuni, giunzioni a T e archi. Sostituisce solo
+    le parti accettate e passa a **Sposta**. Un solo Annulla ripristina l'inchiostro iniziale.
+    Un tocco su un arco mostra il raggio stimato e permette di eliminarlo. La quotatura
+    completa delle curve è prevista in 5.6. **Annulla** nell'anteprima non tocca la pagina.
+  - [Test di conversione](../src/notebook/tools/cad/parametric/page-reconstruction.test.js).
+    In browser su archivio temporaneo: disegno libero, selezione di una stanza preesistente,
+    esclusione e reinserimento, spostamento e regolazione del pannello, conferma, Annulla/Ripeti,
+    riapertura con appunti esterni e testo intatti. Provata anche una parete curva.
+- [ ] **5.3 — Rifinisci.** Unione, separazione, semplificazione, giunzioni a T e vincoli
+  geometrici. Ripetere l'analisi anche dopo uno spostamento manuale dei vertici.
+- [ ] **5.4 — Quote lineari a penna.** Riutilizzare il riconoscimento numerico e il tastierino.
+  La prima misura può calibrare il solo schizzo, senza modificare la scala del foglio o le note.
+- [ ] **5.5 — Angoli relativi.** Selezione dello spigolo o di due segmenti, proposta manoscritta
+  nel settore angolare, scelta esplicita se ambigua. Rispettare gradi decimali e gon.
+- [ ] **5.6 — Archi e raccordi.** Conversione retta/arco, modifica di corda, freccia, raggio e raccordi.
+- [ ] **5.7 — Verifica.** Diagonali ripetute, triangolazioni, compensazione, pesi, scarti, superfici
+  e perimetri. Confrontare gli stessi rilievi con la demo.
+- [ ] **5.8 — Layer.** Visibilità e convenzioni grafiche per sezione, sotto e sopra. Ritirare la
+  demo distribuita quando i casi essenziali sono coperti in InkNote e dai test del motore.
+
+### 6 · Integrità del quaderno e scambio
+
+- [ ] **Backup locale versionato e ripristino** da anticipare prima di usare la beta per rilievi reali.
+- [ ] **Scambio e integrità del quaderno.** Prima di allargare la prova, verificare duplicazione, backup e
   ripristino, sincronizzazione, conflitti, invio e ricezione, con e senza abilitazione CAD. I percorsi
   che oggi copiano solo tratti e testi devono includere il CAD. Aggiornare [backup](../src/shared/persistence/backup-format.js),
   [compressione e impronta della pagina](../src/shared/persistence/serialization-cloud.js),
@@ -335,17 +372,6 @@ Aggiornare stato, decisioni e prove al completamento di ciascuna fase. Le casell
   Una modifica alla sola scala o al solo rilievo deve risultare sincronizzabile. Verificare che
   non provochi il reinvio delle pagine invariate. Includere il rilievo anche in miniature e PDF.
   Provare lo scambio con versioni precedenti.
-
-### 6 · Rilievo sul tablet
-
-- [ ] **Schizzo → Ricostruisci → Rifinisci.** Selezione ad area dal menu CAD, separata dal lazo
-  ordinario, anche per tratti creati prima di attivare il CAD. Anteprima selettiva; note escluse
-  intatte. Un solo annulla ripristina lo schizzo. Rifinitura ripetibile dopo lo spostamento dei vertici.
-- [ ] **Quota → Verifica.** Trasferire quote a penna e tastierino, angoli, archi, diagonali ripetute,
-  triangolazioni e compensazione con pesi e scarti. Confrontare gli stessi rilievi con la demo.
-- [ ] **Layer e uscita dalla demo.** Applicare visibilità e convenzioni grafiche per sezione, sotto e
-  sopra. Ritirare la demo dall'app distribuita quando i casi essenziali sono coperti in InkNote
-  e dai test del motore, senza mantenere due interfacce operative.
 
 ### 7–8 · Interoperabilità ed evoluzioni
 

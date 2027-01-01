@@ -1,5 +1,6 @@
 import { state } from '../../../../shared/core/state.js';
 import { cadPageSpace } from '../cad-coordinates.js';
+import { wallDistance, wallGeometry, wallPath } from './wall-arc.js';
 import { formatCadLength, normalizeCadUnit, pointToSegmentDistance, UNIT_TO_MM } from '../cad-scale.js';
 
 // Quote e prese sono elementi del foglio, non tratti né pixel della cache.
@@ -26,18 +27,39 @@ export function wallScene(doc, space, unit) {
   return lines;
 }
 
+export function arcScene(doc, space) {
+  const hidden = new Set(doc.layers.filter(l => !l.visible).map(l => l.id));
+  const curves = [];
+  for (const arc of doc.arcs) {
+    if (hidden.has(arc.layerId)) continue;
+    const g = wallGeometry(doc, arc);
+    if (!g) continue;
+    const a = space.modelToPage(g.a), b = space.modelToPage(g.b);
+    curves.push({ arc, a, b, geometry: g, d: wallPath({ ...g, a, b, radius: g.radius / space.mmPerPagePx }) });
+  }
+  return curves;
+}
+
 export function wallHit(doc, view, client, radius, showLabels = true) {
   const lines = wallScene(doc, view, 'mm');
-  let vertex = null, line = null, nearest = radius, distance = radius;
-  for (const edge of lines) {
-    const a = view.pageToScreen(edge.a), b = view.pageToScreen(edge.b);
-    for (const [pos, id] of [[a, edge.seg.p1], [b, edge.seg.p2]]) {
+  let vertex = null, line = null, curve = null, nearest = radius, distance = radius;
+  function endpoints(edge, a, b) {
+    for (const [pos, id] of [[a, edge.p1], [b, edge.p2]]) {
       const d = Math.hypot(client.x - pos.x, client.y - pos.y);
       if (d <= nearest) {
         vertex = id;
         nearest = d;
       }
     }
+  }
+  for (const { arc, a, b, geometry } of arcScene(doc, view)) {
+    endpoints(arc, view.pageToScreen(a), view.pageToScreen(b));
+    const d = wallDistance(geometry, view.screenToModel(client)) / (view.screenRadiusToPage(1) * view.mmPerPagePx);
+    if (d <= distance) { curve = arc; distance = d; }
+  }
+  for (const edge of lines) {
+    const a = view.pageToScreen(edge.a), b = view.pageToScreen(edge.b);
+    endpoints(edge.seg, a, b);
     const label = view.pageToScreen(edge.label);
     const d = Math.min(pointToSegmentDistance(client, a, b),
       showLabels ? Math.hypot(client.x - label.x, client.y - label.y) : Infinity);
@@ -46,7 +68,7 @@ export function wallHit(doc, view, client, radius, showLabels = true) {
       distance = d;
     }
   }
-  return { vertex: vertex ? doc.points.find(p => p.id === vertex) : null, line };
+  return { vertex: vertex ? doc.points.find(p => p.id === vertex) : null, line, arc: line ? null : curve };
 }
 
 function svg(tag, attrs) {
@@ -69,6 +91,12 @@ export function renderPageWalls(page, doc = page.inkCad, draft = null, selected 
   const unit = normalizeCadUnit(state.cadUnit);
   const nodes = document.createDocumentFragment();
   const vertices = new Map();
+  for (const { arc, a, b, d } of arcScene(doc, space)) {
+    nodes.append(svg('path', { d, fill: 'none', stroke: arc.id === selected ? '#0d9488' : 'currentColor',
+      'stroke-width': arc.id === selected ? 3.5 : 2.6, 'stroke-linecap': 'round' }));
+    vertices.set(arc.p1, a);
+    vertices.set(arc.p2, b);
+  }
   const lines = wallScene(doc, space, unit);
   if (draft) {
     const a = space.modelToPage(draft.start), b = space.modelToPage(draft.end);

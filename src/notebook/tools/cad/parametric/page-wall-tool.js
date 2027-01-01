@@ -6,39 +6,48 @@ import { scheduleSave } from '../../../../shared/persistence/autosave.js';
 import { readCadPageFields } from '../../../../shared/persistence/cad-page-format.js';
 import { flushHistory, pushHistory, syncHistoryToPage } from '../../../history/history.js';
 import { cadPageView } from '../cad-coordinates.js';
-import { normalizeCadUnit, pageCadScale, parseCadNumberInput, UNIT_TO_MM } from '../cad-scale.js';
+import { formatCadLength, normalizeCadUnit, pageCadScale, parseCadNumberInput, UNIT_TO_MM } from '../cad-scale.js';
 import { beginVertexMove, prepareCadCommand } from './commands.js';
 import { createInkCadDocument } from './inkcad.js';
 import { renderPageWalls, wallHit } from './page-wall-layer.js';
+import { createPageSurvey } from './page-survey.js';
+import { setFreeSketchInput } from '../../../toolbar/toolbar-settings.js';
+import { setMouseSketch } from '../../../../shared/core/app-settings.js';
+import { viewportCompositor } from '../../../editor/viewport-compositor.js';
+import { invalidateSpatialIndex } from '../../../ink-engine/spatial-index.js';
+import { syncPageTileMetaStrokesRef } from '../../../render/tiles/tile-cache.js';
 
 const client = e => ({ x: e.clientX, y: e.clientY });
 const activePage = () => state.pages[state.activePageIndex];
 
-function editLength(page, edge, publish) {
+function editWall(page, { line, arc }, publish) {
   const base = page.inkCad;
   const unit = normalizeCadUnit(state.cadUnit);
+  const id = arc?.id ?? line.seg.id;
   const form = document.createElement('dialog');
   form.className = 'inkcad-prompt';
   form.innerHTML = `
     <form>
-      <label for="wallLength">Lunghezza parete (${unit})</label>
-      <input id="wallLength" type="text" inputmode="decimal" autocomplete="off" required>
+      ${arc ? '<strong>Parete curva</strong><p data-radius></p>' : `
+        <label for="wallLength">Lunghezza parete (${unit})</label>
+        <input id="wallLength" type="text" inputmode="decimal" autocomplete="off" required>`}
       <p role="status"></p>
       <div>
         <button type="button" data-remove>Elimina parete</button>
         <button type="button" data-cancel>Annulla</button>
-        <button type="submit">Applica</button>
+        ${arc ? '' : '<button type="submit">Applica</button>'}
       </div>
     </form>`;
   const input = form.querySelector('input');
-  input.value = String(Number((edge.mm / UNIT_TO_MM[unit]).toFixed(6))).replace('.', ',');
-  renderPageWalls(page, base, null, edge.seg.id);
+  if (arc) form.querySelector('[data-radius]').textContent = 'Raggio stimato: ' + formatCadLength(arc.r / UNIT_TO_MM[unit], unit);
+  else input.value = String(Number((line.mm / UNIT_TO_MM[unit]).toFixed(6))).replace('.', ',');
+  renderPageWalls(page, base, null, id);
   const modal = openModalOverlay(form, {
-    id: 'inkCadLength', ariaLabel: 'Quota parete', initialFocus: input,
+    id: 'inkCadLength', ariaLabel: arc ? 'Parete curva' : 'Quota parete', initialFocus: input || form.querySelector('[data-cancel]'),
     onOpen: () => form.showModal(),
     onClose: () => { form.close(); renderPageWalls(page); }
   });
-  input.select();
+  input?.select();
   const status = form.querySelector('p');
   const apply = op => {
     if (page !== activePage() || page.inkCad !== base) return modal.close();
@@ -47,16 +56,17 @@ function editLength(page, edge, publish) {
     else status.textContent = 'Modifica non compatibile con le altre quote.';
   };
   form.querySelector('[data-cancel]').onclick = () => modal.close();
-  form.querySelector('[data-remove]').onclick = () => apply({ type: 'removeLine', id: edge.seg.id });
+  form.querySelector('[data-remove]').onclick = () => apply({ type: arc ? 'removeArc' : 'removeLine', id });
   form.onsubmit = e => {
     e.preventDefault();
+    if (!input) return;
     const value = parseCadNumberInput(input.value) * UNIT_TO_MM[unit];
     if (!Number.isFinite(value) || value <= 0) {
       status.textContent = 'Inserisci una lunghezza positiva.';
       input.focus();
       return;
     }
-    apply({ type: 'length', seg: edge.seg.id, anchor: edge.seg.p1, value });
+    apply({ type: 'length', seg: id, anchor: line.seg.p1, value });
   };
   return modal;
 }
@@ -68,38 +78,54 @@ export function startWallTool(authorized, stop) {
   controls.setAttribute('role', 'toolbar');
   controls.setAttribute('aria-label', 'Rilievo parametrico');
   controls.innerHTML = `
-    <button type="button" data-mode="draw">Parete</button>
+    <button type="button" data-mode="sketch">Schizzo</button>
+    <button type="button" data-mode="survey">Ricostruisci</button>
+    <button type="button" data-mode="draw">Linea</button>
     <button type="button" data-mode="move">Sposta</button>
     <span></span>
     <button type="button" data-done>Fine</button>`;
   document.getElementById('viewport').before(controls);
-  container.classList.add('inkcad-editing');
   const listeners = new AbortController();
   const capture = { signal: listeners.signal, capture: true };
   let mode, gesture = null, modal = null;
+  const survey = createPageSurvey(controls, publish, setMode);
 
   function cancel() {
     if (!gesture) return;
     const { page, move, id } = gesture;
     gesture = null;
+    if (mode === 'survey') survey.finish(true);
     move?.finish(true);
     if (page.wrapper.hasPointerCapture(id)) page.wrapper.releasePointerCapture(id);
     renderPageWalls(page);
   }
 
   function setMode(next) {
+    if (state.isDrawing || !activePage()) return;
     cancel();
+    if (mode === 'survey') survey.close();
     mode = next;
+    setFreeSketchInput(mode === 'sketch');
+    setMouseSketch(mode === 'sketch');
+    container.classList.toggle('inkcad-editing', mode !== 'sketch');
+    if (mode === 'survey') {
+      flushHistory();
+      survey.open(activePage());
+    }
     controls.querySelectorAll('[data-mode]').forEach(btn =>
       btn.setAttribute('aria-pressed', String(btn.dataset.mode === mode)));
-    controls.querySelector('span').textContent = mode === 'draw'
-      ? 'Traccia una parete · Tocca per quotare' : 'Trascina un vertice · Tocca per quotare';
+    controls.querySelector('span').textContent = {
+      sketch: 'Disegna a mano libera, poi scegli Ricostruisci',
+      survey: 'Tocca per escludere · Arancione: incerto',
+      draw: 'Traccia una parete · Tocca per quotare',
+      move: 'Trascina un vertice · Tocca per quotare'
+    }[mode];
   }
-  setMode('draw');
+  setMode('sketch');
   controls.querySelectorAll('[data-mode]').forEach(btn => { btn.onclick = () => setMode(btn.dataset.mode); });
   controls.querySelector('[data-done]').onclick = stop;
 
-  function publish(page, base, tx) {
+  function publish(page, base, tx, strokes) {
     if (!authorized() || activePage() !== page || (page.inkCad && page.inkCad !== base)) return false;
     const result = tx?.commit(base);
     if (!result) return false;
@@ -112,6 +138,12 @@ export function startWallTool(authorized, stop) {
     }
     flushHistory();
     page.inkCad = doc;
+    if (strokes) {
+      page.strokes = strokes;
+      invalidateSpatialIndex(page);
+      syncPageTileMetaStrokesRef(page, strokes);
+      viewportCompositor.invalidateAndRender(page);
+    }
     pushHistory({ immediate: true });
     renderPageWalls(page);
     scheduleSave({ pageId: page.pageId });
@@ -119,6 +151,7 @@ export function startWallTool(authorized, stop) {
   }
 
   function down(e) {
+    if (mode === 'sketch') return; // Il normale dispatcher di InkNote gestisce la penna.
     const wrapper = e.target.closest('.page-wrapper');
     if (!wrapper || e.target.closest('.cad-scale-marker')) return;
     e.stopPropagation();
@@ -141,17 +174,24 @@ export function startWallTool(authorized, stop) {
     }
     const view = cadPageView(state, page, wrapper.getBoundingClientRect());
     if (!view) return;
-    const base = page.inkCad ?? createInkCadDocument();
     const origin = client(e), radius = touch ? 18 : 12;
-    const hit = wallHit(base, view, origin, radius, state.cadShowDimensions !== false);
-    const start = hit.vertex || view.screenToModel(origin);
-    const move = mode === 'move' && hit.vertex ? beginVertexMove(base, start.id) : null;
-    gesture = { id: e.pointerId, page, base, previous: page.inkCad, view, origin, hit, start, move, radius, touch,
+    const pending = { id: e.pointerId, page, previous: page.inkCad, view, origin, radius, touch,
       zoom: viewport.scale, panX: viewport.x, panY: viewport.y };
+    if (mode === 'survey') {
+      if (!survey.begin(page, view.screenToPage(origin))) return;
+    } else {
+      const base = page.inkCad ?? createInkCadDocument();
+      const hit = wallHit(base, view, origin, radius, state.cadShowDimensions !== false);
+      const start = hit.vertex || view.screenToModel(origin);
+      const move = mode === 'move' && hit.vertex ? beginVertexMove(base, start.id) : null;
+      Object.assign(pending, { base, hit, start, move });
+    }
+    gesture = pending;
     wrapper.setPointerCapture(e.pointerId);
   }
 
   function track(e) {
+    if (mode === 'sketch') return;
     e.stopPropagation();
     const g = gesture;
     if (!g || g.id !== e.pointerId) return;
@@ -164,11 +204,16 @@ export function startWallTool(authorized, stop) {
     const released = e.type === 'pointerup';
     const dragged = Math.hypot(pos.x - origin.x, pos.y - origin.y) >= 5;
     if (released) gesture = null;
+    if (mode === 'survey') {
+      survey.move(view.screenToPage(pos));
+      if (released) survey.finish(false);
+      return;
+    }
     if (!dragged) {
       renderPageWalls(page);
       if (released) {
         move?.finish(true);
-        if (g.hit.line) modal = editLength(page, g.hit.line, publish);
+        if (g.hit.line || g.hit.arc) modal = editWall(page, g.hit, publish);
       }
       return;
     }
@@ -210,13 +255,31 @@ export function startWallTool(authorized, stop) {
     if (e.key !== 'Escape' || isAnyModalOpen()) return;
     e.preventDefault();
     if (gesture) cancel();
+    else if (mode === 'survey') survey.escape();
     else stop();
   }, capture);
-  return () => {
-    listeners.abort();
-    cancel();
-    modal?.close();
-    container.classList.remove('inkcad-editing');
-    controls.remove();
+  return {
+    pageChanged() {
+      if (mode === 'survey' && survey.page !== activePage()) {
+        cancel();
+        if (activePage()) survey.open(activePage());
+        else stop();
+      }
+    },
+    resetPreview() {
+      cancel();
+      if (mode === 'survey') setMode('sketch');
+    },
+    updateControls: survey.updateControls,
+    dispose() {
+      listeners.abort();
+      cancel();
+      setFreeSketchInput(false);
+      setMouseSketch(false);
+      survey.dispose();
+      modal?.close();
+      container.classList.remove('inkcad-editing');
+      controls.remove();
+    }
   };
 }

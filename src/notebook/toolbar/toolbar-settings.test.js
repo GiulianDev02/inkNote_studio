@@ -21,6 +21,7 @@ const {
   initToolbarSettings,
   getActiveTool,
   getToolbarSettingsForSave,
+  setFreeSketchInput,
   getInitialNewNotebookToolbarSettings,
   updateToolbarSettings,
   resetToolbarSettings
@@ -30,6 +31,20 @@ describe('toolbar-settings: activeTool & last-saved persistence', () => {
   beforeEach(() => {
     installMemoryLocalStorage();
     resetToolbarSettings();
+  });
+
+  it('Schizzo sospende gli agganci senza modificare le preferenze salvate', () => {
+    initToolbarSettings({ snapLines: true, snapShapes: true, cadEnabled: true });
+    setFreeSketchInput(true);
+    try {
+      updateToolbarSettings({ cadUnit: 'cm' });
+      assert.equal(state.snapLines, false);
+      assert.equal(state.snapShapes, false);
+      assert.equal(getToolbarSettingsForSave().snapLines, true);
+      assert.equal(getToolbarSettingsForSave().snapShapes, true);
+    } finally { setFreeSketchInput(false); }
+    assert.equal(state.snapLines, true);
+    assert.equal(state.snapShapes, true);
   });
 
   it('defaults activeTool to marker when no notebook or saved settings exist', () => {

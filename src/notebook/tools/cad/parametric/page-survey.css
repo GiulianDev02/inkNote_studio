@@ -1,0 +1,88 @@
+.inkcad-preview {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  overflow: hidden;
+}
+
+.inkcad-survey {
+  flex: none;
+  color: var(--ink-text-primary, #172033);
+  background: var(--ink-bg-surface);
+  font: 500 13px/1.35 system-ui, sans-serif;
+  user-select: none;
+  -webkit-user-select: none;
+}
+body.dark .inkcad-survey { color: #e2e8f0; }
+.inkcad-survey [hidden] { display: none; }
+.inkcad-survey [data-role="survey"]:not([hidden]) {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-items: center;
+  gap: 5px 16px;
+  padding: 6px 6px max(6px, env(safe-area-inset-bottom));
+  border-top: 1px solid var(--ink-border);
+}
+.inkcad-survey [role="status"] { font-size: 12px; text-align: center; }
+.inkcad-survey .cp-actions, .inkcad-survey .cp-float-head {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.inkcad-survey button {
+  min-height: 38px;
+  padding: 4px 10px;
+  border: 1px solid var(--ink-border);
+  border-radius: 9px;
+  cursor: pointer;
+  font-weight: 600;
+}
+.inkcad-survey button:is([aria-pressed="true"], [aria-expanded="true"]) { border-color: #0d9488; }
+.inkcad-survey [data-role="applySurvey"] { background: #0f766e; color: white; }
+.inkcad-survey button:disabled { opacity: .46; cursor: default; }
+.inkcad-survey .cp-floating:not([hidden]) {
+  display: flex;
+  flex-direction: column;
+  position: fixed;
+  z-index: 47;
+  width: 376px;
+  padding: 6px;
+  border: 1px solid var(--ink-border);
+  border-radius: 14px;
+  background: var(--ink-bg-surface);
+  box-shadow: 0 8px 26px #06142633;
+}
+.inkcad-survey .cp-floating:has(.cp-float-body[hidden]) { width: 194px; }
+.inkcad-survey .cp-grip {
+  display: flex;
+  flex: 1;
+  gap: 6px;
+  align-items: center;
+  min-height: 38px;
+  cursor: grab;
+  touch-action: none;
+  font-weight: 650;
+}
+.inkcad-survey .cp-grip:active { cursor: grabbing; }
+.inkcad-survey .cp-float-head button { font-size: 19px; width: 38px; }
+.inkcad-survey .cp-float-body { overflow-y: auto; overscroll-behavior: contain; }
+.inkcad-survey .cp-tuning:not([hidden]) {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: center;
+  gap: 8px 14px;
+  border-top: 1px solid var(--ink-border);
+  margin: 6px 4px 0;
+  padding: 10px 4px 4px;
+  font-size: 12px;
+}
+.inkcad-survey output { float: right; font-weight: 650; }
+.inkcad-survey input { accent-color: #0d9488; vertical-align: middle; }
+.inkcad-survey input[type="range"] { width: 100%; height: 30px; touch-action: none; }
+.inkcad-survey label { min-height: 32px; }
+@media (max-width: 440px) {
+  .inkcad-survey .cp-actions { width: 100%; }
+  .inkcad-survey .cp-actions button { padding: 4px 1px; font-size: 12px; flex: 1; }
+  .inkcad-controls button { font-size: 12px; padding-inline: 5px; }
+}

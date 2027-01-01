@@ -123,6 +123,16 @@ export const ERASER_RADII = [3, 8, 16, 30, 50];
 let _current = null;
 let _activeTool = DEFAULT_TOOLBAR_SETTINGS.activeTool;
 
+// Profilo temporaneo dello strumento Schizzo: non cambiare le preferenze
+// del quaderno né quelle ereditate dai prossimi quaderni.
+let freeSketch = false;
+export function setFreeSketchInput(enabled) {
+  freeSketch = enabled;
+  if (_current) _syncRuntime();
+}
+
+export function isFreeSketchInput() { return freeSketch; }
+
 function _readLastSavedToolbarSettings() {
   try {
     if (typeof localStorage === 'undefined') return null;
@@ -193,7 +203,7 @@ function _syncRuntime() {
   state.lassoMode       = _current.lassoMode === 'rect' ? 'rect' : 'freehand';
   state.lassoSelectInk  = _current.lassoSelectInk !== false;
   state.lassoSelectText = _current.lassoSelectText !== false;
-  state.snapLines        = !!_current.snapLines;
+  state.snapLines        = !freeSketch && !!_current.snapLines;
   state.snapEndpoints    = _current.snapEndpoints !== false;
   state.snapMidpoints    = _current.snapMidpoints !== false;
   state.lineAngleOrigin  = _current.lineAngleOrigin === 'y' ? 'y' : 'x';
@@ -204,7 +214,7 @@ function _syncRuntime() {
   state.snapMathSymbols  = !!_current.snapMathSymbols;
   state.snapGreekLetters = !!_current.snapGreekLetters;
   state.snapNumbers      = !!_current.snapNumbers;
-  state.snapShapes       = !!(
+  state.snapShapes       = !freeSketch && !!(
     state.snapCircles ||
     state.snapRectangles ||
     state.snapTriangles ||

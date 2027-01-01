@@ -35,7 +35,7 @@ const dist = (a, b) => Math.hypot(b.x - a.x, b.y - a.y);
 const offset = (p, v, t) => ({ x: p.x + t * v.x, y: p.y + t * v.y });
 const direction = (a, b) => offset({ x: 0, y: 0 }, delta(a, b), 1 / (dist(a, b) || 1));
 
-function resample(raw) {
+function resample(raw, indices) {
   const points = [raw[0]];
   let remaining = 2;
   for (let i = 1; i < raw.length; i++) {
@@ -44,11 +44,15 @@ function resample(raw) {
     const v = direction(a, b);
     while (remaining <= length) {
       points.push(offset(a, v, remaining));
+      indices.push(i - 1 + remaining / length);
       remaining += 2;
     }
     remaining -= length;
   }
-  if (dist(points.at(-1), raw.at(-1)) > 0.1) points.push(raw.at(-1));
+  if (dist(points.at(-1), raw.at(-1)) > 0.1) {
+    points.push(raw.at(-1));
+    indices.push(raw.length - 1);
+  }
   return points;
 }
 
@@ -326,13 +330,20 @@ export function squarePairs(pairs) {
  * Le sorgenti escluse o scartate rimangono in rest, anche su tratti misti. */
 export function straighten(strokes, settings = {}, excluded = new Set()) {
   const options = { ...DEFAULT_STRAIGHTEN, ...settings };
-  const lines = [], arcs = [], candidates = [], rest = [];
+  const lines = [], arcs = [], candidates = [], rest = [], fragments = [];
   for (const [index, raw] of strokes.entries()) {
     if (raw.length < 2 || raw.some(p => !Number.isFinite(p.x) || !Number.isFinite(p.y))) {
       rest.push(raw);
       continue;
     }
-    const points = resample(raw);
+    // Per le esclusioni parziali il quaderno deve ritrovare i campioni
+    // originali (pressione e inclinazione), non la polilinea ricampionata.
+    const indices = [0];
+    const points = resample(raw, indices);
+    function keep(first, last) {
+      rest.push(points.slice(first, last + 1));
+      fragments.push({ raw, from: indices[first], to: last === points.length - 1 ? raw.length - 1 : indices[last] });
+    }
     const whole = options.arcs && fitArc(points, 0, points.length - 1, options);
     // Una curva circolare esclusa dalla taratura non va spezzata in false
     // rette a ogni oscillazione della penna.
@@ -351,7 +362,7 @@ export function straighten(strokes, settings = {}, excluded = new Set()) {
         const candidate = { ...shape, key };
         candidates.push(candidate);
         if (excluded.has(key)) continue;
-        if (start < first) rest.push(points.slice(start, first + 1));
+        if (start < first) keep(start, first);
         start = last;
         const edge = { a: { ...shape.a }, b: { ...shape.b }, sources: [candidate] };
         if (shape.height) arcs.push(edge);
@@ -359,7 +370,7 @@ export function straighten(strokes, settings = {}, excluded = new Set()) {
       }
     }
     if (!start) rest.push(raw);
-    else if (start < points.length - 1) rest.push(points.slice(start));
+    else if (start < points.length - 1) keep(start, points.length - 1);
   }
   joinEnds(lines, options);
   if (options.square) squareCorners(lines, options.degrees);
@@ -380,5 +391,5 @@ export function straighten(strokes, settings = {}, excluded = new Set()) {
     }
     Object.assign(arc, circularWall(arc.a, arc.b, source.height * dist(arc.a, arc.b) / source.chord));
   }
-  return { lines, arcs, points, links, candidates, rest };
+  return { lines, arcs, points, links, candidates, rest, fragments };
 }

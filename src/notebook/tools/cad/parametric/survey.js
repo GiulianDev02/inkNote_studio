@@ -51,7 +51,8 @@ export const surveyMarkup = `
     <button type="button" data-role="existingGeometry" hidden>Rifinisci geometrie esistenti</button>
   </section>`;
 
-export function createSurvey({ q, svgEl, stage, getAngleUnit, render, apply, exit }) {
+export function createSurvey({ q, svgEl, stage, getAngleUnit, render, apply, exit,
+  hitRadius = () => 15, notebook = false }) {
   const panel = q('survey'), tuning = q('tuning');
   const settings = { ...DEFAULT_STRAIGHTEN };
   const excluded = new Set();
@@ -103,7 +104,7 @@ export function createSurvey({ q, svgEl, stage, getAngleUnit, render, apply, exi
   }
 
   function toggleAt(pt) {
-    let best = 15, key;
+    let best = hitRadius(), key;
     for (const c of proposal.candidates) {
       const dist = c.height ? wallDistance(c, pt) : distancePointToSegment(pt.x, pt.y, c.a, c.b).dist;
       if (dist < best) { best = dist; key = c.key; }
@@ -203,7 +204,12 @@ export function createSurvey({ q, svgEl, stage, getAngleUnit, render, apply, exi
     },
     draw() {
       const chosen = new Set(selected);
-      for (const points of ink) path(points, chosen.has(points) ? '#adbac8' : '#334155');
+      if (notebook) {
+        // Il compositore mostra già l'inchiostro originale.
+        for (const points of chosen) path(points, '#94a3b8');
+      } else {
+        for (const points of ink) path(points, chosen.has(points) ? '#adbac8' : '#334155');
+      }
       drawLive();
       if (!proposal) return;
       for (const line of proposal.lines) {

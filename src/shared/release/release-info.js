@@ -2,17 +2,26 @@
 // NON modificare manualmente: viene rigenerato ad ogni `npm run build`.
 
 export const RELEASE_INFO = Object.freeze({
-  "version": "0.8.139",
-  "builtAt": "2027-01-01T16:32:57.834Z",
+  "version": "0.8.140",
+  "builtAt": "2027-01-01T16:49:59.610Z",
   "date": "2027-01-01",
   "currentNotes": [
-    "Nella beta puoi disegnare, quotare e spostare pareti direttamente sulle pagine del quaderno. Quando lo riapri, puoi continuare a modificarle.",
-    "I quaderni con pareti parametriche restano sul dispositivo: sincronizzazione, invio e backup non sono ancora disponibili per questi quaderni.",
-    "Dopo il primo avvio, le versioni precedenti di InkNote non possono più aprire la stessa libreria locale."
+    "Nella beta, apri Rilievo parametrico per disegnare a mano libera o trasformare uno schizzo già presente in pareti dritte e curve.",
+    "Circonda il disegno, sposta il pannello Regola dove preferisci e tocca i lati da escludere. Un solo Annulla ripristina lo schizzo.",
+    "Per disegnare subito un segmento diritto, usa Linea."
   ],
-  "notesSourceVersion": "0.8.139",
+  "notesSourceVersion": "0.8.140",
   "hasExactChangelog": true,
   "releases": [
+    {
+      "version": "0.8.140",
+      "date": "2027-01-01",
+      "items": [
+        "Nella beta, apri Rilievo parametrico per disegnare a mano libera o trasformare uno schizzo già presente in pareti dritte e curve.",
+        "Circonda il disegno, sposta il pannello Regola dove preferisci e tocca i lati da escludere. Un solo Annulla ripristina lo schizzo.",
+        "Per disegnare subito un segmento diritto, usa Linea."
+      ]
+    },
     {
       "version": "0.8.139",
       "date": "2027-01-01",

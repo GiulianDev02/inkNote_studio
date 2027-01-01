@@ -5,6 +5,7 @@ import { setProfileOwner } from './profile-scope.js';
 import { state } from './state.js';
 import {
   DEFAULT_SETTINGS,
+  setMouseSketch,
   getSettings,
   updateSettings,
   resetSettings,
@@ -55,6 +56,24 @@ describe('app-settings: updateSettings & resetSettings', () => {
     globalThis.window = prevWindow;
     globalThis.document = prevDocument;
     globalThis.localStorage = prevLocalStorage;
+  });
+
+  it('Schizzo usa il mouse solo su desktop senza touch e conserva la preferenza del profilo', () => {
+    const platform = state.platform;
+    try {
+      updateSettings({ palmRejection: true });
+      for (const [isDesktop, hasTouch, allowMouse] of [[true, false, true], [true, true, false], [false, true, false]]) {
+        state.platform = { isDesktop, hasTouch };
+        setMouseSketch(true);
+        assert.equal(state.fingerWriting, allowMouse);
+        assert.equal(getSettings().palmRejection, true);
+        setMouseSketch(false);
+        assert.equal(state.palmRejection, true);
+      }
+    } finally {
+      state.platform = platform;
+      setMouseSketch(false);
+    }
   });
 
   it('loads independent settings on login, account switch and logout', () => {

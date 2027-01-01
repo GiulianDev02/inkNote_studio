@@ -47,13 +47,17 @@ function createLine(draft, op) {
 
 // La parete semplice porta con sé solo la sua quota. Non eliminare
 // riferimenti di raccordi o vincoli che l'editor non sa ancora modificare.
-function removeLine(draft, id) {
-  const seg = getSegment(draft, id);
-  if (!seg || draft.arcs.length || draft.constraints.some(c => c.type !== 'length')) return false;
+function removeWall(draft, id, isArc) {
+  const seg = isArc ? getArc(draft, id) : getSegment(draft, id);
+  if (!seg || draft.arcs.some(a => a.isFillet) ||
+      draft.constraints.some(c => !['length', 'pointOnLine'].includes(c.type))) return false;
   draft.segments = draft.segments.filter(s => s.id !== id);
-  draft.constraints = draft.constraints.filter(c => c.seg !== id);
+  draft.arcs = draft.arcs.filter(a => a.id !== id);
   const used = new Set(draft.segments.flatMap(s => [s.p1, s.p2]));
-  draft.points = draft.points.filter(p => (p.id !== seg.p1 && p.id !== seg.p2) || used.has(p.id));
+  for (const a of draft.arcs) for (const p of [a.p1, a.p2, a.cx, a.cy]) used.add(p);
+  draft.constraints = draft.constraints.filter(c => c.seg !== id && (c.type !== 'pointOnLine' || used.has(c.p)));
+  const removed = new Set([seg.p1, seg.p2, seg.cx, seg.cy]);
+  draft.points = draft.points.filter(p => !removed.has(p.id) || used.has(p.id));
   if (!draft.points.some(p => p.id === draft.anchorPointId)) draft.anchorPointId = draft.points[0]?.id ?? null;
   return true;
 }
@@ -114,7 +118,7 @@ function setAngle(draft, op) {
 function edit(draft, op) {
   switch (op.type) {
     case 'line': return createLine(draft, op);
-    case 'removeLine': return removeLine(draft, op.id);
+    case 'removeLine': case 'removeArc': return removeWall(draft, op.id, op.type === 'removeArc');
     case 'reconstruct': return appendProposal(draft, op.proposal, op.layerId);
     case 'convert': return convertWall(draft, op.id);
     case 'bend': return bendWall(draft, op.id, op.height);
