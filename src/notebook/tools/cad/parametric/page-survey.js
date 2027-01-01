@@ -35,7 +35,7 @@ export function createPageSurvey(header, publish, setMode) {
     apply(proposal, remainder) {
       if (!page || page !== state.pages[state.activePageIndex]) return;
       const edit = prepareReconstruction(page, source, proposal, remainder, cadPageSpace(state, page));
-      if (!edit || !publish(page, edit.base, edit.tx, edit.strokes)) {
+      if (!edit || !publish(page, edit.base, edit.tx, { strokes: edit.strokes })) {
         showToast('Conversione non riuscita. Schizzo invariato: ripeti la selezione.', 'warning');
         open(page);
         return;

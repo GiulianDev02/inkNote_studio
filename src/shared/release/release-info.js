@@ -2,17 +2,26 @@
 // NON modificare manualmente: viene rigenerato ad ogni `npm run build`.
 
 export const RELEASE_INFO = Object.freeze({
-  "version": "0.8.140",
-  "builtAt": "2027-01-01T16:49:59.610Z",
+  "version": "0.8.141",
+  "builtAt": "2027-01-01T21:25:40.961Z",
   "date": "2027-01-01",
   "currentNotes": [
-    "Nella beta, apri Rilievo parametrico per disegnare a mano libera o trasformare uno schizzo già presente in pareti dritte e curve.",
-    "Circonda il disegno, sposta il pannello Regola dove preferisci e tocca i lati da escludere. Un solo Annulla ripristina lo schizzo.",
-    "Per disegnare subito un segmento diritto, usa Linea."
+    "Nel rilievo in beta, usa Rifinisci per unire o separare pareti, correggere gli spigoli e togliere tratti o vertici di troppo.",
+    "Quando sposti un vertice vicino a un’altra parete, puoi scegliere se collegarlo o lasciarlo indipendente. Un solo Annulla ripristina la situazione precedente.",
+    "I controlli dello zoom e di Annulla/Ripeti lasciano libere le barre del rilievo."
   ],
-  "notesSourceVersion": "0.8.140",
+  "notesSourceVersion": "0.8.141",
   "hasExactChangelog": true,
   "releases": [
+    {
+      "version": "0.8.141",
+      "date": "2027-01-01",
+      "items": [
+        "Nel rilievo in beta, usa Rifinisci per unire o separare pareti, correggere gli spigoli e togliere tratti o vertici di troppo.",
+        "Quando sposti un vertice vicino a un’altra parete, puoi scegliere se collegarlo o lasciarlo indipendente. Un solo Annulla ripristina la situazione precedente.",
+        "I controlli dello zoom e di Annulla/Ripeti lasciano libere le barre del rilievo."
+      ]
+    },
     {
       "version": "0.8.140",
       "date": "2027-01-01",

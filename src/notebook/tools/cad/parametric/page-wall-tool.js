@@ -11,6 +11,8 @@ import { beginVertexMove, prepareCadCommand } from './commands.js';
 import { createInkCadDocument } from './inkcad.js';
 import { renderPageWalls, wallHit } from './page-wall-layer.js';
 import { createPageSurvey } from './page-survey.js';
+import { createPageRefinement, moveMarker } from './page-refine.js';
+import { refinementScale } from './refine-manual.js';
 import { setFreeSketchInput } from '../../../toolbar/toolbar-settings.js';
 import { setMouseSketch } from '../../../../shared/core/app-settings.js';
 import { viewportCompositor } from '../../../editor/viewport-compositor.js';
@@ -80,15 +82,18 @@ export function startWallTool(authorized, stop) {
   controls.innerHTML = `
     <button type="button" data-mode="sketch">Schizzo</button>
     <button type="button" data-mode="survey">Ricostruisci</button>
+    <button type="button" data-mode="refine">Rifinisci</button>
     <button type="button" data-mode="draw">Linea</button>
     <button type="button" data-mode="move">Sposta</button>
-    <span></span>
+    <span role="status"></span>
     <button type="button" data-done>Fine</button>`;
   document.getElementById('viewport').before(controls);
   const listeners = new AbortController();
   const capture = { signal: listeners.signal, capture: true };
   let mode, gesture = null, modal = null;
   const survey = createPageSurvey(controls, publish, setMode);
+  const hint = controls.querySelector('span');
+  const refine = createPageRefinement(hint, publish, setMode);
 
   function cancel() {
     if (!gesture) return;
@@ -104,6 +109,7 @@ export function startWallTool(authorized, stop) {
     if (state.isDrawing || !activePage()) return;
     cancel();
     if (mode === 'survey') survey.close();
+    refine.close();
     mode = next;
     setFreeSketchInput(mode === 'sketch');
     setMouseSketch(mode === 'sketch');
@@ -114,7 +120,12 @@ export function startWallTool(authorized, stop) {
     }
     controls.querySelectorAll('[data-mode]').forEach(btn =>
       btn.setAttribute('aria-pressed', String(btn.dataset.mode === mode)));
-    controls.querySelector('span').textContent = {
+    if (mode === 'refine') {
+      flushHistory();
+      refine.open(activePage());
+      return;
+    }
+    hint.textContent = {
       sketch: 'Disegna a mano libera, poi scegli Ricostruisci',
       survey: 'Tocca per escludere · Arancione: incerto',
       draw: 'Traccia una parete · Tocca per quotare',
@@ -125,9 +136,9 @@ export function startWallTool(authorized, stop) {
   controls.querySelectorAll('[data-mode]').forEach(btn => { btn.onclick = () => setMode(btn.dataset.mode); });
   controls.querySelector('[data-done]').onclick = stop;
 
-  function publish(page, base, tx, strokes) {
+  function publish(page, base, tx, { strokes, join = false } = {}) {
     if (!authorized() || activePage() !== page || (page.inkCad && page.inkCad !== base)) return false;
-    const result = tx?.commit(base);
+    const result = tx?.commit(base, join);
     if (!result) return false;
     let doc;
     try {
@@ -179,11 +190,11 @@ export function startWallTool(authorized, stop) {
       zoom: viewport.scale, panX: viewport.x, panY: viewport.y };
     if (mode === 'survey') {
       if (!survey.begin(page, view.screenToPage(origin))) return;
-    } else {
+    } else if (mode !== 'refine') {
       const base = page.inkCad ?? createInkCadDocument();
-      const hit = wallHit(base, view, origin, radius, state.cadShowDimensions !== false);
+      const hit = wallHit(base, view, origin, radius, state.cadShowDimensions !== false, refine.preferred);
       const start = hit.vertex || view.screenToModel(origin);
-      const move = mode === 'move' && hit.vertex ? beginVertexMove(base, start.id) : null;
+      const move = mode === 'move' && hit.vertex ? beginVertexMove(base, start.id, refinementScale(view, radius)) : null;
       Object.assign(pending, { base, hit, start, move });
     }
     gesture = pending;
@@ -203,17 +214,22 @@ export function startWallTool(authorized, stop) {
     const pos = client(e);
     const released = e.type === 'pointerup';
     const dragged = Math.hypot(pos.x - origin.x, pos.y - origin.y) >= 5;
+    if (dragged) g.moved = true;
     if (released) gesture = null;
     if (mode === 'survey') {
       survey.move(view.screenToPage(pos));
       if (released) survey.finish(false);
       return;
     }
+    if (mode === 'refine') {
+      if (released && !g.moved) refine.tap(page, view, origin, g.radius);
+      return;
+    }
     if (!dragged) {
       renderPageWalls(page);
       if (released) {
         move?.finish(true);
-        if (g.hit.line || g.hit.arc) modal = editWall(page, g.hit, publish);
+        if (!g.moved && (g.hit.line || g.hit.arc)) modal = editWall(page, g.hit, publish);
       }
       return;
     }
@@ -221,8 +237,14 @@ export function startWallTool(authorized, stop) {
     if (move) {
       const target = view.screenToModel(pos), from = view.screenToModel(origin);
       const result = move.move({ x: start.x + target.x - from.x, y: start.y + target.y - from.y });
-      if (!released) return renderPageWalls(page, result.converged ? move.preview : base);
+      if (!released) {
+        const doc = result.converged ? move.preview : base;
+        const marker = moveMarker(view, doc, start.id, move.snap);
+        return renderPageWalls(page, doc, null, null, marker);
+      }
       tx = move.finish();
+      refine.reset();
+      if (tx?.preview && tx.snap) return refine.chooseSnap(page, base, tx, view);
     } else if (mode === 'draw') {
       const end = wallHit(base, view, pos, g.radius).vertex || view.screenToModel(pos);
       if (!released) return renderPageWalls(page, base, { start, end });
@@ -256,10 +278,17 @@ export function startWallTool(authorized, stop) {
     e.preventDefault();
     if (gesture) cancel();
     else if (mode === 'survey') survey.escape();
+    else if (mode === 'refine' && refine.selected) refine.reset();
+    else if (mode === 'refine') setMode('move');
     else stop();
   }, capture);
   return {
     pageChanged() {
+      if (refine.page && refine.page !== activePage()) {
+        cancel();
+        if (mode === 'refine' && activePage()) refine.open(activePage());
+        else refine.close();
+      }
       if (mode === 'survey' && survey.page !== activePage()) {
         cancel();
         if (activePage()) survey.open(activePage());
@@ -268,6 +297,7 @@ export function startWallTool(authorized, stop) {
     },
     resetPreview() {
       cancel();
+      refine.reset();
       if (mode === 'survey') setMode('sketch');
     },
     updateControls: survey.updateControls,
@@ -277,6 +307,7 @@ export function startWallTool(authorized, stop) {
       setFreeSketchInput(false);
       setMouseSketch(false);
       survey.dispose();
+      refine.dispose();
       modal?.close();
       container.classList.remove('inkcad-editing');
       controls.remove();

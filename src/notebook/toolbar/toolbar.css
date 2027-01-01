@@ -1401,9 +1401,13 @@ body.dark .inkcad-controls, body.dark .inkcad-prompt { color: #e2e8f0; }
 .inkcad-prompt form > div { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 4px; }
 .inkcad-prompt [data-remove] { color: #dc2626; margin-right: auto; padding-inline: 3px; }
 .inkcad-prompt [role="status"]:not(:empty) { color: #dc2626; margin-bottom: 10px; }
-@media (max-width: 780px) {
+@media (max-width: 925px) {
   .inkcad-controls { flex-wrap: wrap; }
   .inkcad-controls span { order: 1; width: 100%; margin: 0; text-align: center; }
+}
+@media (max-width: 550px) {
+  .inkcad-controls { gap: 3px; padding-inline: 4px; }
+  .inkcad-controls button { padding-inline: 5px; font-size: 12px; }
 }
 
 .cad-calibrate-btn {

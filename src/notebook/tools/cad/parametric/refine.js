@@ -33,8 +33,8 @@ export function projection(s, line, p) {
   return { dist, t, x: a.x + t * (b.x - a.x), y: a.y + t * (b.y - a.y) };
 }
 
-export function nearestEdge(s, pt, arcs = false, filter = () => true) {
-  let best = null, radius = 16;
+export function nearestEdge(s, pt, arcs = false, filter = () => true, radius = 16) {
+  let best = null;
   for (const e of arcs ? [...s.segments, ...s.arcs] : s.segments) {
     if (!filter(e)) continue;
     const d = e.cx ? wallDistance(wallGeometry(s, e), pt) : projection(s, e, pt).dist;
@@ -81,15 +81,30 @@ function join(s, from, to) {
 function attach(s, id, line, point) {
   if (!line || ends(line).includes(id) || onLine(s, id, line.id)) return false;
   const p = getPoint(s, id);
+  if (!p) return false;
   const hit = projection(s, line, point || p);
-  if (!p || hit.t <= 0 || hit.t >= 1) return false;
+  if (hit.t <= 0 || hit.t >= 1) return false;
   p.x = hit.x;
   p.y = hit.y;
   addConstraint(s, { type: 'pointOnLine', p: id, seg: line.id });
   return true;
 }
 
-export function snapTarget(s, id, target, tolerance = 12) {
+// Filtra solo la ricerca del bersaglio: il solver mantiene l'intero documento.
+export function refinementTargets(s, id, isLine = false) {
+  if (!s.layers) return s;
+  const layers = new Set(s.layers.filter(l => l.visible).map(l => l.id));
+  if (id) {
+    const source = isLine ? [getSegment(s, id)] : incident(s, id);
+    const allowed = new Set(source.map(e => e?.layerId));
+    for (const layer of layers) if (!allowed.has(layer)) layers.delete(layer);
+  }
+  const visible = e => layers.has(e.layerId);
+  return { ...s, segments: s.segments.filter(visible), arcs: s.arcs.filter(visible) };
+}
+
+export function snapTarget(sketch, id, target, tolerance = 12) {
+  const s = refinementTargets(sketch, id);
   const p = nearestVertex(s, target, id, tolerance);
   if (p) return { type: 'join', a: id, b: p.id, point: { x: p.x, y: p.y } };
   let best = null;
@@ -170,14 +185,14 @@ function combine(s, a, b, i, j) {
   return prune(s, ids);
 }
 
-function split(s, line, pt) {
+function split(s, line, pt, margin = 2) {
   const refs = linked(s, line);
   if (filletSide(s, line) || refs.some(c => !axis(c) && c.type !== 'pointOnLine')) return false;
   const hit = projection(s, line, pt);
-  if (segmentLength(s, line) * Math.min(hit.t, 1 - hit.t) < 2) return false;
+  if (segmentLength(s, line) * Math.min(hit.t, 1 - hit.t) < margin) return false;
   const links = refs.filter(c => c.type === 'pointOnLine').map(c =>
     ({ c, t: projection(s, line, getPoint(s, c.p)).t }));
-  const existing = links.find(l => Math.abs(l.t - hit.t) * segmentLength(s, line) < 2);
+  const existing = links.find(l => Math.abs(l.t - hit.t) * segmentLength(s, line) < margin);
   const id = existing?.c.p ?? addPoint(s, hit.x, hit.y).id;
   const next = addSegment(s, id, line.p2, undefined, line.layerId);
   if (line.metadata) next.metadata = structuredClone(line.metadata);
@@ -238,7 +253,7 @@ export function refineEdit(s, op) {
     case 'separate': return separate(s, a, getSegment(s, b) || getArc(s, b));
     case 'corner': return corner(s, line, getSegment(s, b));
     case 'erase': return erase(s, line || getArc(s, a));
-    case 'split': return !!line && split(s, line, point);
+    case 'split': return !!line && split(s, line, point, op.splitMargin);
     case 'trim': return !!line && trim(s, line, point);
     case 'overlap': return combine(s, line, getSegment(s, b), op.i, op.j);
     case 'remove': {

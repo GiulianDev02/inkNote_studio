@@ -352,9 +352,19 @@ const UNDO_REDO_MARGIN = 10;
 function initUndoRedoDrag() {
   const el = document.getElementById('undoRedoContainer');
   if (!el) return;
+  const canvasViewport = document.getElementById('viewport');
+  const zoomBadge = document.getElementById('zoomBadge');
+  const cadBounds = () => canvasViewport?.previousElementSibling?.classList.contains('inkcad-controls')
+    ? canvasViewport.getBoundingClientRect() : null;
 
   const getSafeBounds = () => {
     const baseRect = getVisualViewportRect();
+    const bounds = cadBounds();
+    if (bounds) {
+      baseRect.top = Math.max(baseRect.top, bounds.top);
+      baseRect.bottom = Math.min(baseRect.bottom, bounds.bottom);
+      baseRect.height = Math.max(0, baseRect.bottom - baseRect.top);
+    }
     const sidebarEl = document.getElementById('pagesSidebar');
     const sidebarOpen = document.body.classList.contains('pages-sidebar-open') &&
       Boolean(sidebarEl && !sidebarEl.classList.contains('hidden'));
@@ -505,6 +515,15 @@ function initUndoRedoDrag() {
   applyClampedPreferredPos();
 
   subscribeViewportChanges(applyClampedPreferredPos);
+  // Le barre del rilievo possono andare a capo. Lascia libera la loro area
+  // senza sovrascrivere la posizione preferita di Annulla/Ripeti.
+  if (canvasViewport) {
+    new ResizeObserver(() => {
+      const bounds = cadBounds();
+      if (zoomBadge) zoomBadge.style.translate = bounds ? `0 ${Math.min(0, bounds.bottom - window.innerHeight)}px` : '';
+      applyClampedPreferredPos();
+    }).observe(canvasViewport);
+  }
   window.addEventListener('inknote:pages-sidebar-changed', applyClampedPreferredPos);
   window.addEventListener('inknote:notebook-opened', () => {
     prePopoverPos = null;

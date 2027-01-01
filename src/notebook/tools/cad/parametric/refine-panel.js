@@ -1,18 +1,10 @@
 import { getPoint, getSegment } from './model.js';
-import { distance, ends, nearestEdge, nearestVertex, refineTrial, touchesMeasures } from './refine.js';
+import { distance, ends, refineTrial, touchesMeasures } from './refine.js';
+import { commands, manualTap } from './refine-manual.js';
 import { DEFAULT_REFINE, refinePreview } from './refine-auto.js';
 import { insideArea } from './survey.js';
 import { angleSuffix, fromRadians } from '../cad-angle.js';
 
-const commands = {
-  join: ['Unisci', 'Tocca due vertici, oppure un vertice e la parete su cui agganciarlo'],
-  separate: ['Separa', 'Tocca un nodo e poi il ramo da staccare'],
-  corner: ['Spigolo', 'Tocca le due rette da tagliare o prolungare fino all’incrocio'],
-  remove: ['Elimina vertice', 'Tocca il punto intermedio di due segmenti'],
-  trim: ['Taglia', 'Tocca la parte di retta da togliere fino all’incrocio'],
-  split: ['Spezza', 'Tocca una retta per aggiungere un vertice'],
-  erase: ['Cancella', 'Tocca il segmento o l’arco da eliminare']
-};
 const labels = { tee: 'Giunzione a T', overlap: 'Sovrapposizione', square: 'Angolo retto',
   join: 'Unione', remove: 'Vertice superfluo', corner: 'Spigolo', erase: 'Residuo' };
 const toggles = { corners: 'Spigoli', merge: 'Unioni', tees: 'Giunzioni a T', align: 'Vertici allineati',
@@ -122,34 +114,12 @@ export function createRefinement({ q, closeTuning, getSketch, svgEl, stage, comm
     hint('Modifica applicata · ' + commands[mode][1]);
   }
 
-  function manualTap(pt) {
-    const s = getSketch();
-    const p = nearestVertex(s, pt, mode === 'join' ? selected : null);
-    if (mode === 'remove') {
-      if (p) edit({ type: mode, a: p.id });
-      return;
-    }
-    if (mode === 'join' || mode === 'separate') {
-      if (!selected) {
-        if (!p) { hint('Tocca prima un vertice'); return; }
-        selected = p.id;
-        hint(mode === 'join' ? 'Tocca il vertice di destinazione o una retta' : 'Tocca il ramo da staccare');
-        render();
-        return;
-      }
-      if (mode === 'join' && p) { edit({ type: 'join', a: selected, b: p.id }); return; }
-      const edge = nearestEdge(s, pt, mode === 'separate', e => mode !== 'join' || !ends(e).includes(selected));
-      if (edge) edit({ type: mode === 'join' ? 'tee' : mode, a: selected, b: edge.id });
-      else { reset(mode); render(); }
-      return;
-    }
-    const edge = nearestEdge(s, pt, mode === 'erase', e => e.id !== selected);
-    if (!edge) { reset(mode); render(); return; }
-    if (mode === 'corner' && !selected) {
-      selected = edge.id;
-      hint('Tocca la seconda retta');
-      render();
-    } else edit({ type: mode, a: selected || edge.id, b: selected ? edge.id : null, point: pt });
+  function tap(pt) {
+    const result = manualTap(getSketch(), mode, selected, pt);
+    if (result.op) return edit(result.op);
+    selected = result.selected ?? null;
+    hint(result.hint);
+    render();
   }
 
   function sync() {
@@ -261,7 +231,7 @@ export function createRefinement({ q, closeTuning, getSketch, svgEl, stage, comm
     get selected() { return selected; },
     down(pt) {
       if (review) return false;
-      if (!auto) manualTap(pt);
+      if (!auto) tap(pt);
       else if (picking) { live = [pt]; return true; }
       else {
         const op = plan.list.filter(o => !o.blocked && distance(pt, o.point) <= 17)

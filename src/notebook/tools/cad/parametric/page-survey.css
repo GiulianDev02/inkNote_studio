@@ -15,7 +15,7 @@
 }
 body.dark .inkcad-survey { color: #e2e8f0; }
 .inkcad-survey [hidden] { display: none; }
-.inkcad-survey [data-role="survey"]:not([hidden]) {
+.inkcad-survey [data-role="survey"]:not([hidden]), .inkcad-refine:not([hidden]) {
   display: flex;
   flex-wrap: wrap;
   justify-content: center;
@@ -41,6 +41,26 @@ body.dark .inkcad-survey { color: #e2e8f0; }
 .inkcad-survey button:is([aria-pressed="true"], [aria-expanded="true"]) { border-color: #0d9488; }
 .inkcad-survey [data-role="applySurvey"] { background: #0f766e; color: white; }
 .inkcad-survey button:disabled { opacity: .46; cursor: default; }
+.inkcad-refine:not([hidden]) { gap: 5px; }
+.inkcad-refine button[aria-pressed="true"], .inkcad-review [data-accept] {
+  background: #0f766e;
+  color: white;
+}
+.inkcad-refine button[data-refine="erase"]:not([aria-pressed="true"]) { color: #dc2626; }
+.inkcad-prompt.inkcad-review {
+  margin: auto auto max(12px, env(safe-area-inset-bottom));
+  width: min(440px, 96vw);
+  padding: 14px;
+  text-align: center;
+}
+.inkcad-review.above { margin: max(12px, env(safe-area-inset-top)) auto auto; }
+.inkcad-prompt.inkcad-review::backdrop { background: rgb(15 23 42 / 10%); }
+.inkcad-review div { display: flex; flex-wrap: wrap; justify-content: center; gap: 4px; margin-top: 10px; }
+.inkcad-review button:disabled { opacity: .45; cursor: default; }
+.inkcad-review [data-move] { border: 1px solid var(--ink-border); }
+@media (max-width: 720px) {
+  .inkcad-refine button { padding: 4px 7px; font-size: 12px; }
+}
 .inkcad-survey .cp-floating:not([hidden]) {
   display: flex;
   flex-direction: column;

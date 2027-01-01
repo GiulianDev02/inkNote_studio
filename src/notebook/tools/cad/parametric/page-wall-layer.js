@@ -40,13 +40,14 @@ export function arcScene(doc, space) {
   return curves;
 }
 
-export function wallHit(doc, view, client, radius, showLabels = true) {
+export function wallHit(doc, view, client, radius, showLabels = true, preferred = null) {
   const lines = wallScene(doc, view, 'mm');
   let vertex = null, line = null, curve = null, nearest = radius, distance = radius;
   function endpoints(edge, a, b) {
     for (const [pos, id] of [[a, edge.p1], [b, edge.p2]]) {
       const d = Math.hypot(client.x - pos.x, client.y - pos.y);
-      if (d <= nearest) {
+      // Dopo Separa i due punti coincidono: spostare il ramo appena staccato.
+      if (d < nearest || (d === nearest && (!vertex || vertex !== preferred))) {
         vertex = id;
         nearest = d;
       }
@@ -77,7 +78,7 @@ function svg(tag, attrs) {
   return node;
 }
 
-export function renderPageWalls(page, doc = page.inkCad, draft = null, selected = null) {
+export function renderPageWalls(page, doc = page.inkCad, draft = null, selected = null, marker = null) {
   if (!doc && !draft) {
     page.wallLayer?.remove();
     page.wallLayer = null;
@@ -122,6 +123,11 @@ export function renderPageWalls(page, doc = page.inkCad, draft = null, selected 
   }
   for (const p of vertices.values()) {
     nodes.append(svg('circle', { cx: p.x, cy: p.y, r: 4, fill: 'white', stroke: '#0d9488', 'stroke-width': 2 }));
+  }
+  if (marker) {
+    const { x, y } = space.modelToPage(marker.point);
+    nodes.append(svg('circle', { cx: x, cy: y, r: marker.radius, stroke: marker.color,
+      fill: marker.color + '22', 'stroke-width': 3, 'vector-effect': 'non-scaling-stroke' }));
   }
   page.wallLayer.replaceChildren(nodes);
 }

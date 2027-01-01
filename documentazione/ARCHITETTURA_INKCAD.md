@@ -1,6 +1,6 @@
 # InkCAD nel quaderno · architettura e roadmap
 
-**Stato: v0.8.140 · fase 5.2 completata in locale. Prossimo passo: rifinitura manuale e automatica (5.3).**
+**Stato: v0.8.141 · fase 5.3.1 completata in locale. Prossimo passo: rifinitura automatica (5.3.2).**
 
 **Come si prova?** In un quaderno di prova aprire **CAD → Rilievo parametrico**. In sviluppo
 non serve l'accesso; nelle build distribuite serve l'abilitazione beta. Finché anche una sola
@@ -348,8 +348,34 @@ Aggiornare stato, decisioni e prove al completamento di ciascuna fase. Le casell
     In browser su archivio temporaneo: disegno libero, selezione di una stanza preesistente,
     esclusione e reinserimento, spostamento e regolazione del pannello, conferma, Annulla/Ripeti,
     riapertura con appunti esterni e testo intatti. Provata anche una parete curva.
-- [ ] **5.3 — Rifinisci.** Unione, separazione, semplificazione, giunzioni a T e vincoli
-  geometrici. Ripetere l'analisi anche dopo uno spostamento manuale dei vertici.
+- [x] **5.3.1 — Rifinisci a mano.** Si lavora sulle pareti della pagina, senza dover
+  ricostruire di nuovo lo schizzo. I [gesti](../src/notebook/tools/cad/parametric/refine-manual.js)
+  sono condivisi con la demo. Nel quaderno la distanza di presa è in pixel schermo
+  (12 per penna o mouse, 18 per dito), convertita in mm in base a zoom e scala pagina.
+  - **Sposta:** trascinare verso un vertice (verde) o l’interno di una parete dritta
+    (blu, giunzione a T). Al rilascio, **Unisci** registra posizione e collegamento
+    insieme; **Solo sposta** lascia gli estremi indipendenti; **Annulla** scarta entrambi.
+    In rosso l'aggancio non è applicabile. Una T non spezza la parete di appoggio.
+  - **Rifinisci → Unisci:** toccare due vertici, anche nello stesso punto se già
+    sovrapposti, oppure un vertice e la retta di appoggio. **Separa:** toccare il nodo
+    e il ramo da staccare, poi trascinare in **Sposta** l'estremo evidenziato in arancione.
+  - **Spigolo** prolunga o accorcia due rette fino al loro incrocio. **Taglia** elimina
+    la porzione toccata fino agli incroci. **Spezza** inserisce un vertice; **Elimina
+    vertice** ricongiunge due segmenti. **Cancella** rimuove un segmento o arco semplice.
+  - Il [pannello](../src/notebook/tools/cad/parametric/page-refine.js) mostra un'anteprima
+    da confermare per le correzioni che interessano misure. Le operazioni incompatibili
+    vengono respinte senza alterare la pagina. Ogni conferma usa la cronologia e il
+    salvataggio del quaderno. Le barre non devono coprire i comandi di zoom e cronologia.
+  - [Test dei gesti](../src/notebook/tools/cad/parametric/refine-manual.test.js).
+    In browser con archivio temporaneo: unione differita di estremi coincidenti, distacco e
+    spostamento del ramo, spigolo, aggiunta/rimozione di un vertice, conservazione di una
+    quota da 4,20 m e annullamento, riapertura con giunzione a T e testo intatti.
+    Resta da tarare la sensibilità sul tablet fisico.
+- [ ] **5.3.2 — Rifinitura automatica.** Ripetere l'analisi delle pareti dopo ogni
+  correzione manuale, su tutta la pagina o in un'area, con Regola, anteprima e possibilità
+  di escludere singole proposte prima di applicarle.
+- [ ] **5.3.3 — Vincoli geometrici.** Orizzontale, verticale, parallelismo,
+  perpendicolarità e punto fisso, distinti dalle correzioni occasionali della forma.
 - [ ] **5.4 — Quote lineari a penna.** Riutilizzare il riconoscimento numerico e il tastierino.
   La prima misura può calibrare il solo schizzo, senza modificare la scala del foglio o le note.
 - [ ] **5.5 — Angoli relativi.** Selezione dello spigolo o di due segmenti, proposta manoscritta

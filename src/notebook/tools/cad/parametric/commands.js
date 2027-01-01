@@ -10,7 +10,7 @@ import { rescaleControls, setDiagonal } from './network.js';
 import { bendWall, convertWall, measureWall, toggleTangent, wallGeometry } from './wall-arc.js';
 import { applyCornerFillet } from './fillet.js';
 import { appendProposal } from './straighten.js';
-import { distance, refineTrial, snapTarget, touchesMeasures } from './refine.js';
+import { distance, refineEdit, refineTrial, snapTarget, touchesMeasures } from './refine.js';
 
 // Solo il chiamante registra la coppia restituita. Una seconda conferma,
 // una pagina cambiata nel frattempo o un conflitto non producono operazioni.
@@ -120,6 +120,7 @@ function edit(draft, op) {
     case 'line': return createLine(draft, op);
     case 'removeLine': case 'removeArc': return removeWall(draft, op.id, op.type === 'removeArc');
     case 'reconstruct': return appendProposal(draft, op.proposal, op.layerId);
+    case 'refine': return refineEdit(draft, op.edit);
     case 'convert': return convertWall(draft, op.id);
     case 'bend': return bendWall(draft, op.id, op.height);
     case 'fillet': return !!applyCornerFillet(draft, op.segA, op.segB, op.radius);

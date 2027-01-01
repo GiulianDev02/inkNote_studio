@@ -1,5 +1,11 @@
 # InkNote Studio — Changelog
 
+## v0.8.141 — 2027-01-01
+
+- Nel rilievo in beta, usa Rifinisci per unire o separare pareti, correggere gli spigoli e togliere tratti o vertici di troppo.
+- Quando sposti un vertice vicino a un’altra parete, puoi scegliere se collegarlo o lasciarlo indipendente. Un solo Annulla ripristina la situazione precedente.
+- I controlli dello zoom e di Annulla/Ripeti lasciano libere le barre del rilievo.
+
 ## v0.8.140 — 2027-01-01
 
 - Nella beta, apri Rilievo parametrico per disegnare a mano libera o trasformare uno schizzo già presente in pareti dritte e curve.
