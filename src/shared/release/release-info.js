@@ -2,17 +2,22 @@
 // NON modificare manualmente: viene rigenerato ad ogni `npm run build`.
 
 export const RELEASE_INFO = Object.freeze({
-  "version": "0.8.135",
-  "builtAt": "2027-01-01T02:06:36.491Z",
+  "version": "0.8.136",
+  "builtAt": "2027-01-01T02:12:44.130Z",
   "date": "2027-01-01",
   "currentNotes": [
-    "Nella demo CAD, se annulli mentre sposti un vertice o scegli se unirlo a un altro, la modifica precedente resta intatta.",
-    "Confermare di nuovo la stessa quota non aggiunge passaggi da annullare.",
-    "La guida spiega come funzionano le scale delle singole pagine e cosa è previsto per i vecchi quaderni."
+    "Preparato e verificato il nuovo formato per conservare la scala di ogni pagina, i rilievi e le misure originali. Il salvataggio dei quaderni non cambia ancora."
   ],
-  "notesSourceVersion": "0.8.135",
+  "notesSourceVersion": "0.8.136",
   "hasExactChangelog": true,
   "releases": [
+    {
+      "version": "0.8.136",
+      "date": "2027-01-01",
+      "items": [
+        "Preparato e verificato il nuovo formato per conservare la scala di ogni pagina, i rilievi e le misure originali. Il salvataggio dei quaderni non cambia ancora."
+      ]
+    },
     {
       "version": "0.8.135",
       "date": "2027-01-01",

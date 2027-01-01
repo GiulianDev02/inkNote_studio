@@ -18,14 +18,13 @@ function scaleFields(item, fields, factor) {
   }
 }
 
-function normalizeReading(c, factor) {
-  if (c.type === 'fixed') scaleFields(c, ['x', 'y'], factor);
-  if (distances.has(c.type)) scaleFields(c, ['value', 'observed', 'offset'], factor);
-  else if (c.type === 'angle') scaleFields(c, ['radius'], factor); // raggio grafico, non l'angolo
-  else return;
+function validateReading(c) {
+  if (!distances.has(c.type) && c.type !== 'angle') return;
   const raw = c.observed ?? c.value;
   const weight = c.weight ?? 0;
-  if (!Number.isFinite(raw) || (c.type === 'angle' ? raw < 0 || raw > Math.PI : raw <= 0) ||
+  if ((c.type === 'angle' && c.radius != null && !Number.isFinite(c.radius)) ||
+      (c.offset != null && !Number.isFinite(c.offset)) ||
+      !Number.isFinite(raw) || (c.type === 'angle' ? raw < 0 || raw > Math.PI : raw <= 0) ||
       !validMeasurementWeight(c.type, weight) ||
       (c.pending && (c.type !== 'diagonal' || weight <= 0))) {
     throw new RangeError('Lettura InkCAD non valida: ' + c.id);
@@ -51,23 +50,40 @@ export function createInkCadDocument(source = {}, { mmPerUnit = 1 } = {}) {
   doc.lengthUnit = 'mm';
   doc.angleUnit = 'rad';
   doc.layers ??= CAD_LAYERS.map(id => ({ id, visible: true }));
+  if (mmPerUnit !== 1) {
+    for (const p of doc.points) scaleFields(p, ['x', 'y'], mmPerUnit);
+    for (const arc of doc.arcs) scaleFields(arc, ['r'], mmPerUnit);
+    for (const c of doc.constraints) {
+      if (c.type === 'fixed') scaleFields(c, ['x', 'y'], mmPerUnit);
+      if (distances.has(c.type)) scaleFields(c, ['value', 'observed', 'offset'], mmPerUnit);
+      if (c.type === 'angle') scaleFields(c, ['radius'], mmPerUnit); // raggio grafico, non l'angolo
+    }
+  }
+  validateInkCadDocument(doc);
+  return doc;
+}
+
+// Controllo in sola lettura: non completare i campi mancanti di un documento
+// già metrico e non clonarlo solo per verificare se sia lecito sostituirlo.
+export function validateInkCadDocument(doc) {
+  if (doc?.kind !== 'inkcad' || doc.version !== INKCAD_VERSION ||
+      doc.lengthUnit !== 'mm' || doc.angleUnit !== 'rad') {
+    throw new RangeError('Versione o unità InkCAD non supportate');
+  }
   if (!Array.isArray(doc.layers) || doc.layers.length !== CAD_LAYERS.length ||
       !CAD_LAYERS.every(id => doc.layers.some(layer => layer?.id === id && typeof layer.visible === 'boolean'))) {
     throw new RangeError('Layer InkCAD non validi');
   }
   for (const entities of [doc.points, doc.segments, doc.arcs, doc.constraints]) {
-    if (entities.some(e => typeof e.id !== 'string' || !e.id.trim())) {
+    if (!Array.isArray(entities) || entities.some(e => typeof e?.id !== 'string' || !e.id.trim())) {
       throw new RangeError('Identificativo InkCAD non valido');
     }
   }
-  for (const p of doc.points) scaleFields(p, ['x', 'y'], mmPerUnit);
-  for (const arc of doc.arcs) scaleFields(arc, ['r'], mmPerUnit);
-  for (const c of doc.constraints) normalizeReading(c, mmPerUnit);
+  for (const c of doc.constraints) validateReading(c);
   const { invalid } = partitionSketch(doc);
-  if (invalid || (doc.anchorPointId != null && !doc.points.some(p => p.id === doc.anchorPointId))) {
+  if (invalid || (doc.points.length ? !doc.points.some(p => p.id === doc.anchorPointId) : doc.anchorPointId !== null)) {
     throw new RangeError('Riferimenti InkCAD non validi');
   }
-  return doc;
 }
 
 // Una quota ha una sola sorgente: il suo vincolo dimensionale. Prima della

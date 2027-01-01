@@ -1,5 +1,9 @@
 # InkNote Studio — Changelog
 
+## v0.8.136 — 2027-01-01
+
+- Preparato e verificato il nuovo formato per conservare la scala di ogni pagina, i rilievi e le misure originali. Il salvataggio dei quaderni non cambia ancora.
+
 ## v0.8.135 — 2027-01-01
 
 - Nella demo CAD, se annulli mentre sposti un vertice o scegli se unirlo a un altro, la modifica precedente resta intatta.

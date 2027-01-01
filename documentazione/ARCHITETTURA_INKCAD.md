@@ -1,6 +1,6 @@
 # InkCAD nel quaderno · architettura e roadmap
 
-**Stato: v0.8.135 · fase 4.4 completata. Prossimo passo: formato della pagina e del rilievo (4.5.1).**
+**Stato: v0.8.136 · fase 4.5.1 completata. Prossimo passo: migrazione delle scale (4.5.2).**
 
 **Quando si prova nel quaderno?** In **5.1** si potrà creare, quotare, modificare e riaprire
 una parete nella pagina reale. In **5.2** si verificherà che il rilievo sopravviva anche a copie,
@@ -166,9 +166,11 @@ correggerne le coordinate. L'integrazione con Annulla/Ripeti del quaderno è pre
 
 [Test dei comandi e degli annullamenti](../src/notebook/tools/cad/parametric/commands.test.js)
 
-## 4.5 · Formato previsto e compatibilità
+## 4.5 · Formato della pagina e compatibilità
 
-**Decisione di progetto, non ancora implementata.** Una pagina ha una sola scala, condivisa da
+**4.5.1: lettura e scrittura disponibili in isolamento.** Il salvataggio ordinario del quaderno,
+il database, il backup e il cloud non usano ancora questi campi. Non è avvenuta alcuna migrazione.
+Una pagina ha una sola scala, condivisa da
 CAD tradizionale, rilievo parametrico, righello, quote e stampa. Il quaderno conserva la scala
 predefinita. Il nuovo formato aggiunge alla pagina due campi opzionali e indipendenti:
 
@@ -177,13 +179,35 @@ predefinita. Il nuovo formato aggiunge alla pagina due campi opzionali e indipen
 | `cadScaleDenominator` | Denominatore esplicito, ad esempio `50` per 1:50. Vale anche senza InkCAD. | La pagina segue la scala del quaderno. |
 | `inkCad` | Documento versionato in mm e radianti secondo la sezione 4.2, senza una scala aggiuntiva. | Nessun rilievo parametrico. Tratti, geometrie tradizionali e testi restano utilizzabili. |
 
-Non creare documenti vuoti all'apertura. Salvare geometria, identificativi, layer, vincoli e letture
-con pesi e valori compensati, non anteprime, cronologia o calcoli temporanei. Non rieseguire il
-solver per ricostruire la geometria salvata. Validare versione, unità, numeri e riferimenti prima
-della modifica. Un contenuto non interpretabile **non equivale a un campo assente**: conservarlo
-intatto oppure impedire la riscrittura e segnalare il problema.
+### 4.5.1 · Lettura e scrittura dei campi CAD
 
-### Migrazione delle scale
+Il [formato della pagina](../src/shared/persistence/cad-page-format.js) usa oggetti semplici,
+non stringhe JSON annidate. Solo la parte CAD è destinata al passaggio diretto via JSON:
+i buffer dei tratti continuano a seguire il proprio formato. La scala esplicita deve essere
+un numero finito tra 0,01 e 100000 inclusi; non viene arrotondata né ricavata dalla toolbar.
+
+- `readCadPageFields(record)` restituisce una copia dei soli campi presenti. Una pagina
+  tradizionale restituisce `{}`: niente rilievo vuoto e nessuna scala predefinita materializzata.
+- `writeCadPageFields(record, modifiche)` restituisce un nuovo record. Passare il record originale
+  completo, non una ricostruzione parziale. Per esempio, `{ cadScaleDenominator: 50 }` non tocca
+  il rilievo. I campi omessi si conservano per riferimento, inclusi tratti e testi. Per eliminare
+  un campo usare esplicitamente `CLEAR_CAD_FIELD`, non `null` o `undefined`.
+- Un blocco presente ma illeggibile **non equivale a un campo assente**. Lettura, sostituzione
+  e cancellazione di quel blocco generano un errore senza modificare l'originale. Non catturare
+  l'errore per salvare un rilievo vuoto. Un aggiornamento indipendente può lasciarlo intatto.
+
+Il documento v1 contiene intestazione, unità, punto di ancoraggio, layer, vertici, segmenti,
+archi e vincoli con ID stabili. Le letture ripetute restano distinte; le misure compensate
+conservano lettura originale, peso e valore corretto. I metadati annidati devono essere compatibili
+con JSON. Campi estranei allo schema (incluse cronologia e anteprime) non sono accettati.
+La [validazione del modello](../src/notebook/tools/cad/parametric/inkcad.js) controlla unità,
+layer, pesi e riferimenti senza inizializzare dati mancanti né eseguire il solver. La validazione
+strutturale non è una verifica della compatibilità matematica di tutte le quote.
+
+[Test del formato](../src/shared/persistence/cad-page-format.test.js) ·
+[Test del modello](../src/notebook/tools/cad/parametric/inkcad.test.js)
+
+### 4.5.2 · Migrazione delle scale (prevista)
 
 1. Leggere prima la scala esplicita nella pagina. Solo per i quaderni non ancora migrati, in sua
    assenza consultare la vecchia mappa per ID. In mancanza di entrambe usare la scala del quaderno.
@@ -199,7 +223,7 @@ intatto oppure impedire la riscrittura e segnalare il problema.
 Dopo migrazione e riapertura, impostando il quaderno a 1:200 deve cambiare solo B. Ripetere dopo
 duplicazione, copia ottimizzata, eliminazione e annullamento, backup e ripristino.
 
-### Vecchie app e scambio tra dispositivi
+### 4.5.3 · Vecchie app e scambio tra dispositivi (previsto)
 
 Leggere i vecchi quaderni è diverso dal consentire alle vecchie app di riscrivere i nuovi.
 Oggi alcuni percorsi ricostruiscono una pagina con soli tratti e testi. Anche una pagina con la
@@ -228,8 +252,8 @@ Aggiornare stato, decisioni e prove al completamento di ciascuna fase. Le casell
   1:50 resta 1:50 e la pagina senza scala propria continua a ereditare quella del quaderno.
 - [x] **4.4 — Comandi.** Creazione, modifica e quota separate dal controller della demo. Annullamento
   o soluzione impossibile lasciano il modello invariato; un gesto confermato produce una sola operazione.
-- [ ] **4.5.1 — Formato della pagina e del rilievo.** Implementare scrittura, lettura e validazione.
-  Provare le quattro combinazioni con e senza scala esplicita e con e senza documento InkCAD,
+- [x] **4.5.1 — Formato della pagina e del rilievo.** Scrittura, lettura e validazione in isolamento.
+  Verificate le quattro combinazioni con e senza scala esplicita e con e senza documento InkCAD,
   letture ripetute e compensate, riferimenti non validi e versioni future.
 - [ ] **4.5.2 — Vecchi quaderni.** Implementare e testare la migrazione delle scale descritta sopra,
   compresi salvataggio interrotto, secondo tentativo e ripristino della scala ereditata.
