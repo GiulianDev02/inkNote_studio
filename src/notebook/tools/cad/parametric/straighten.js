@@ -1,4 +1,26 @@
-import { circularWall } from './wall-arc.js';
+import { addWall, circularWall } from './wall-arc.js';
+import { addPoint, addSegment, addConstraint, checkLayer, DEFAULT_LAYER } from './model.js';
+
+// Una proposta usa riferimenti agli stessi oggetti per gli estremi condivisi.
+// Se anche una sola parete non è valida, scartare tutta la bozza.
+export function appendProposal(draft, proposal, layerId = DEFAULT_LAYER) {
+  checkLayer(layerId);
+  if (!proposal || ![proposal.points, proposal.lines, proposal.arcs, proposal.links].every(Array.isArray) ||
+      !proposal.lines.length && !proposal.arcs.length) return false;
+  const ids = new Map(proposal.points.map(p => [p, addPoint(draft, p.x, p.y).id]));
+  const segments = new Map();
+  for (const line of proposal.lines) {
+    segments.set(line, addSegment(draft, ids.get(line.a), ids.get(line.b), undefined, layerId).id);
+  }
+  for (const arc of proposal.arcs) {
+    if (!ids.has(arc.a) || !ids.has(arc.b) ||
+        !addWall(draft, ids.get(arc.a), ids.get(arc.b), arc.height, layerId)) return false;
+  }
+  for (const { p, host } of proposal.links) {
+    addConstraint(draft, { type: 'pointOnLine', p: ids.get(p), seg: segments.get(host) });
+  }
+  return true;
+}
 
 // Coordinate del foglio della demo (1 unità = 1 px CSS). Nessun DOM o solver.
 export const DEFAULT_STRAIGHTEN = Object.freeze({

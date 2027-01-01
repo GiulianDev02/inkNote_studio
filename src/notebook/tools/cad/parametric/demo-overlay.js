@@ -3,24 +3,23 @@ import { resolveRecognitionPhysScale } from '../../shapes/recognition-scale.js';
 import { computeDimensionLineGeometry } from '../cad-dimensioning.js';
 import { normalizeCadUnit } from '../cad-scale.js';
 import { createMeasurementInk } from './measurement-ink.js';
-import { canCalibrate, displayLength, modelLength, measurementScene, setMeasuredLength, wallWritingScene } from './measurements.js';
+import { canCalibrate, displayLength, modelLength, measurementScene, wallWritingScene } from './measurements.js';
 import { angleSuffix, fromRadians, toRadians } from '../cad-angle.js';
-import { bendWall, circularWall, convertWall, measureWall, signedHeight,
-  toggleTangent, wallDistance, wallGeometry, wallPath } from './wall-arc.js';
+import { circularWall, signedHeight, wallDistance, wallGeometry, wallPath } from './wall-arc.js';
 import { createNetworkPanel, networkMarkup } from './network-panel.js';
-import { diagonalWritingScene, networkReadings, rescaleControls, setDiagonal } from './network.js';
+import { diagonalWritingScene, networkReadings, setDiagonal } from './network.js';
 import { createRefinement, refineMarkup, refineTuning } from './refine-panel.js';
 import { createTuningPanel, tuningMarkup } from './tuning-panel.js';
-import { distance, refineTrial, snapTarget, touchesMeasures } from './refine.js';
-import { appendProposal, createSurvey, surveyMarkup, surveyTuning } from './survey.js';
+import { beginVertexMove, prepareCadCommand } from './commands.js';
+import { createSurvey, surveyMarkup, surveyTuning } from './survey.js';
 import {
-  cloneSketch, createSketch, addPoint, addSegment, addConstraint, removeConstraint,
+  createSketch, addPoint, addSegment, addConstraint,
   getPoint, getSegment, segmentLength, segmentAngle,
   findNearestPoint, findSegmentsAtPoint, distancePointToSegment,
   inferOrthogonalConstraint, createSampleBracketSketch, createSampleAngleSketch
 } from './model.js';
-import { solveSketch, updateConstraintValue, trySketchEdit, beginSketchDrag } from './solver.js';
-import { computeCornerFillet, applyCornerFillet } from './fillet.js';
+import { solveSketch } from './solver.js';
+import { computeCornerFillet } from './fillet.js';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
 let activeOverlay = null;
@@ -281,7 +280,7 @@ function mountParametricDemo(parent, { onClose = null, showCloseButton = Boolean
     q, svgEl, stage, getAngleUnit: () => angleUnit, render,
     exit: () => setTool('ink'),
     apply(proposal, remainder) {
-      if (!change(draft => appendProposal(draft, proposal), 'Conversione non riuscita. Schizzo invariato.')) return;
+      if (!change({ type: 'reconstruct', proposal }, 'Conversione non riuscita. Schizzo invariato.')) return;
       survey.ink = remainder;
       fromSurvey = true;
       setTool('dim');
@@ -293,25 +292,28 @@ function mountParametricDemo(parent, { onClose = null, showCloseButton = Boolean
     closeTuning: tuning.close,
     q, svgEl, stage, getSketch: () => sketch, render, undo, angleUnit: () => angleUnit,
     exit(message) { setTool('move'); if (message) setHint(message); },
-    commit: draft => change(copy => Object.assign(copy, draft), 'Rifinitura non compatibile con le quote')
+    commit: draft => change({ type: 'applyPreview', draft }, 'Rifinitura non compatibile con le quote')
   });
 
   q('existingGeometry').onclick = () => { setTool('refine'); refinement.preview(false); };
 
-  // Lo spostamento ha già una sola voce di cronologia. Confermando lo snap
-  // si completa quella stessa operazione, senza aggiungere un secondo Annulla.
+  // Finché è aperta la scelta, anche lo spostamento è solo un'anteprima.
   let pendingSnap = null;
-  function dismissSnap() {
+  function dismissSnap(choice = 'move') {
+    if (!pendingSnap) return;
+    if (choice === 'cancel') pendingSnap.cancel();
+    else publish(pendingSnap, choice === 'join');
     pendingSnap = null;
     q('snapMenu').hidden = true;
+    undoBtn.disabled = history.length === 0;
+    lastSolve = solveSketch(sketch, { dryRun: true });
+    activeConflicts = new Set(lastSolve.conflicts);
+    updateStatus();
   }
   q('snapMove').onclick = () => { dismissSnap(); render(); };
   q('snapJoin').onclick = () => {
-    if (!pendingSnap?.draft) return;
-    sketch = pendingSnap.draft;
-    dismissSnap();
-    lastSolve = solveSketch(sketch, { dryRun: true });
-    updateStatus();
+    if (!pendingSnap?.snap.draft) return;
+    dismissSnap('join');
     setHint('Collegamento creato · Annulla ripristina anche lo spostamento');
     render();
   };
@@ -320,7 +322,7 @@ function mountParametricDemo(parent, { onClose = null, showCloseButton = Boolean
     q, getSketch: () => sketch, unit: () => lengthUnit, scale: () => mmPerUnit,
     render, exit: () => setTool('move'),
     apply(draft) {
-      if (change(copy => Object.assign(copy, draft), 'Compensazione non applicata')) {
+      if (change({ type: 'applyPreview', draft }, 'Compensazione non applicata')) {
         setTool('move');
         setHint('Compensazione applicata · Verifica per confrontare le misure rilevate');
       }
@@ -382,20 +384,28 @@ function mountParametricDemo(parent, { onClose = null, showCloseButton = Boolean
     undoBtn.disabled = history.length === 0;
   }
 
-  function change(edit, message, retry = null, dimension = false) {
+  function publish(command, join = false) {
+    const operation = command.commit(sketch, join);
+    if (!operation) return false;
+    pushUndo(operation.before);
+    sketch = operation.after;
+    mmPerUnit = operation.mmPerUnit ?? mmPerUnit;
+    return true;
+  }
+
+  function change(op, message, retry = null) {
     dismissSnap();
-    const before = cloneSketch(sketch);
-    const result = dimension ? edit(sketch) : trySketchEdit(sketch, edit);
-    lastSolve = result;
-    if (!result.converged) {
-      updateStatus();
-      showConflict(message, result.conflicts, retry);
-      return;
+    const command = prepareCadCommand(sketch, op, mmPerUnit);
+    if (command.result.unchanged) {
+      hideConflict();
+      closeEditor();
+      return true;
     }
-    pushUndo(before);
-    if (dimension) {
-      const metrics = solveSketch(sketch, { dryRun: true });
-      lastSolve = { ...metrics, elapsedMs: result.elapsedMs + metrics.elapsedMs };
+    lastSolve = command.result;
+    if (!publish(command)) {
+      updateStatus();
+      showConflict(message, lastSolve.conflicts, retry);
+      return;
     }
     hideConflict();
     closeEditor();
@@ -404,8 +414,8 @@ function mountParametricDemo(parent, { onClose = null, showCloseButton = Boolean
   }
 
   function undo() {
-    cancelGesture();
-    dismissSnap();
+    if (pointer != null) { cancelGesture(); return; }
+    if (pendingSnap) { dismissSnap('cancel'); render(); return; }
     if (tool === 'refine') {
       const wasPreview = refinement.previewing;
       refinement.reset();
@@ -426,7 +436,7 @@ function mountParametricDemo(parent, { onClose = null, showCloseButton = Boolean
     hideConflict();
     firstSeg = null;
     lineStart = null;
-    lastSolve = solveSketch(sketch, { softAnchor: true });
+    lastSolve = solveSketch(sketch, { dryRun: true });
     activeConflicts = new Set(lastSolve.conflicts);
     updateStatus();
     render();
@@ -455,7 +465,7 @@ function mountParametricDemo(parent, { onClose = null, showCloseButton = Boolean
 
   function loadPreset(name) {
     cancelGesture();
-    dismissSnap();
+    dismissSnap('cancel');
     if (tool === 'verify' || tool === 'diagonal' || tool === 'refine') setTool('move');
     diagonalStart = null;
     showDiagonals = true;
@@ -601,12 +611,6 @@ function mountParametricDemo(parent, { onClose = null, showCloseButton = Boolean
     return best;
   }
 
-  function setSurveyScale(scale) {
-    rescaleControls(sketch, mmPerUnit, scale);
-    mmPerUnit = scale;
-    render();
-  }
-
   function updateDiagonalInfo() {
     const { diagonal } = editorCtx;
     const weight = Number(q('diagMode').value);
@@ -641,7 +645,7 @@ function mountParametricDemo(parent, { onClose = null, showCloseButton = Boolean
       del.type = 'button';
       del.className = 'cp-ed-chip danger';
       del.textContent = 'Rimuovi diagonale';
-      del.onclick = () => change(draft => removeConstraint(draft, diagonal.id), 'Impossibile rimuovere la diagonale');
+      del.onclick = () => change({ type: 'remove', id: diagonal.id }, 'Impossibile rimuovere la diagonale');
       edPresets.append(del);
     }
     updateDiagonalInfo();
@@ -655,13 +659,9 @@ function mountParametricDemo(parent, { onClose = null, showCloseButton = Boolean
     const next = edInput.value === display ? original : toModel(num);
     const weight = Number(q('diagMode').value);
     const calibrate = weight !== -1 && canCalibrate(sketch) && q('calibrate').checked;
-    const distance = segmentLength(sketch, diagonal);
-    const scale = calibrate ? mmPerUnit * next / distance : mmPerUnit;
-    if (!(scale > 0 && Number.isFinite(scale))) return;
-    if (diagonal.observed === next && weight === diagonal.weight) { closeEditor(); return; }
-    if (change(draft => setDiagonal(draft, diagonal, calibrate ? distance : next, weight),
+    const { id, p1, p2 } = diagonal;
+    if (change({ type: 'diagonal', id, p1, p2, value: next, weight, calibrate },
       'Distanza incompatibile. Prova «Da compensare» o «Solo controllo».')) {
-      setSurveyScale(scale);
       setHint(weight > 0 ? 'Registrata · Aggiungi un’altra diagonale o apri Verifica → Anteprima'
         : weight < 0 ? 'Controllo registrato · Vedi lo scarto in Verifica' : 'Diagonale fissata');
     }
@@ -731,7 +731,7 @@ function mountParametricDemo(parent, { onClose = null, showCloseButton = Boolean
       btn.type = 'button';
       btn.className = 'cp-ed-chip danger';
       btn.textContent = 'Rimuovi quota';
-      btn.onclick = () => change(draft => removeConstraint(draft, old.id), 'Impossibile rimuovere la quota');
+      btn.onclick = () => change({ type: 'remove', id: old.id }, 'Impossibile rimuovere la quota');
       edPresets.appendChild(btn);
     }
     updateWallInfo();
@@ -885,7 +885,7 @@ function mountParametricDemo(parent, { onClose = null, showCloseButton = Boolean
     del.type = 'button';
     del.className = 'cp-ed-chip danger';
     del.textContent = 'Rimuovi';
-    del.onclick = () => change(draft => removeConstraint(draft, c.id), 'Impossibile rimuovere la quota');
+    del.onclick = () => change({ type: 'remove', id: c.id }, 'Impossibile rimuovere la quota');
     if (!pending) edPresets.appendChild(del);
     editorCard.classList.add('show');
   }
@@ -943,7 +943,7 @@ function mountParametricDemo(parent, { onClose = null, showCloseButton = Boolean
       return;
     }
     const { segAId, segBId } = editorCtx;
-    change(draft => !!applyCornerFillet(draft, segAId, segBId, radiusVal),
+    change({ type: 'fillet', segA: segAId, segB: segBId, radius: radiusVal },
       'Raccordo incompatibile con i vincoli del vertice o dei segmenti');
   }
 
@@ -964,15 +964,10 @@ function mountParametricDemo(parent, { onClose = null, showCloseButton = Boolean
     if (editorCtx.kind === 'wall') {
       if (edInput.readOnly) return;
       const { arc, type, display, original } = editorCtx;
-      if (edInput.value === display && sketch.constraints.some(c =>
-          c.arc === arc.id && c.type === type && c.observed != null)) { closeEditor(); return; }
       const next = edInput.value === display ? original : toModel(num);
       const calibrate = q('calibrate').checked && canCalibrate(sketch);
-      const scale = calibrate ? mmPerUnit * next / original : mmPerUnit;
-      if (!(scale > 0 && Number.isFinite(scale))) return;
-      if (change(draft => measureWall(draft, arc.id, type, calibrate ? original : next),
+      if (change({ type, arc: arc.id, value: next, calibrate },
         'Quota incompatibile con la corda o con i vincoli. Disegno invariato.')) {
-        setSurveyScale(scale);
         setHint('Misura applicata · Tocca l’arco per le altre quote');
       }
       return;
@@ -985,22 +980,18 @@ function mountParametricDemo(parent, { onClose = null, showCloseButton = Boolean
     const c = pending || sketch.constraints.find(item => item.id === constraintId);
     if (!c) return;
     const nextVal = edInput.value === display ? original : c.type === 'angle' ? toRadians(num, angleUnit) : toModel(num);
-    if (nextVal === c.observed) { closeEditor(); return; }
     const message = 'Quota incompatibile, disegno invariato';
     if (c.type === 'length') {
       const { seg, anchor } = editorCtx;
       const calibrate = q('calibrate').checked && canCalibrate(sketch);
-      const scale = calibrate ? nextVal * mmPerUnit / original : mmPerUnit;
-      if (!(scale > 0) || !Number.isFinite(scale) || (!calibrate && nextVal < 2)) {
+      if (!Number.isFinite(nextVal) || (!calibrate && nextVal < 2)) {
         q('reading').hidden = false;
         q('reading').textContent = 'Misura fuori scala. Controlla l’unità di lunghezza.';
         return;
       }
       const pin = calibrate || anchor === 'auto' ? null : seg[anchor];
-      const accepted = change(target => setMeasuredLength(target, seg.id, calibrate ? original : nextVal, pin),
-        message, null, true);
+      const accepted = change({ type: 'length', seg: seg.id, value: nextVal, anchor: pin, calibrate }, message);
       if (accepted) {
-        setSurveyScale(scale);
         if (calibrate) setHint('Scala impostata · Scrivi la misura della prossima parete');
       } else {
         q('reading').hidden = false;
@@ -1008,14 +999,10 @@ function mountParametricDemo(parent, { onClose = null, showCloseButton = Boolean
       }
       return;
     }
-    if (pending) {
-      change(draft => {
-        const created = addConstraint(draft, c);
-        return updateConstraintValue(draft, created.id, nextVal, 10).converged;
-      }, message, { c, pending: true });
-    } else {
-      change(targetSketch => updateConstraintValue(targetSketch, c.id, nextVal, 10), message, { c }, true);
-    }
+    const op = c.type === 'angle'
+      ? { type: 'angle', segA: c.segA, segB: c.segB, radius: c.radius, value: nextVal }
+      : { type: 'filletRadius', id: c.id, value: nextVal };
+    change(op, message, { c, pending: !!pending });
   });
 
   conflictDismissBtn.onclick = () => { hideConflict(); render(); };
@@ -1026,16 +1013,7 @@ function mountParametricDemo(parent, { onClose = null, showCloseButton = Boolean
   function moveVertex() {
     frame = 0;
     if (!dragState?.session || !target) return;
-    const { id, before } = dragState;
-    if (distance(getPoint(before, id), target) >= 3) dragState.moved = true;
-    const snap = dragState.moved && dragState.eligible ? snapTarget(sketch, id, target) : null;
-    const pos = snap?.point || target;
-    const res = dragState.session.move(pos.x, pos.y, !!snap);
-    dragState.snap = snap;
-    if (snap) {
-      snap.invalid = !res.converged || distance(getPoint(sketch, id), pos) > 1 ||
-        (snap.type === 'join' && distance(getPoint(sketch, snap.b), pos) > 1);
-    }
+    const res = dragState.session.move(target);
     target = null;
     lastSolve = res.converged ? { ...dragState.status, elapsedMs: res.elapsedMs } : res;
     activeConflicts = new Set(res.conflicts);
@@ -1048,26 +1026,24 @@ function mountParametricDemo(parent, { onClose = null, showCloseButton = Boolean
     frame = 0;
     if (!cancel && dragState?.wall && dragState.preview) {
       const { wall, preview } = dragState;
-      change(draft => bendWall(draft, wall.id, preview.height), 'Curvatura incompatibile con i vincoli');
+      change({ type: 'bend', id: wall.id, height: preview.height }, 'Curvatura incompatibile con i vincoli');
     }
     if (dragState?.refining) refinement.finish(cancel);
-    if (dragState?.survey) survey.finish(cancel, () => pushUndo(cloneSketch(sketch)));
+    if (dragState?.survey) survey.finish(cancel, () => pushUndo(sketch));
     if (dragState?.session) {
       if (!cancel) moveVertex();
-      if (dragState.session.finish(cancel)) {
-        pushUndo(dragState.before);
-        const snap = dragState.snap;
-        if (snap) {
-          const draft = snap.invalid ? null : refineTrial(sketch, snap);
-          pendingSnap = { ...snap, draft, invalid: !draft };
-          q('snapPrompt').textContent = !draft ? 'Aggancio non compatibile con la geometria o i vincoli'
-            : snap.type === 'join' ? 'Unire i due vertici?' : 'Collegare il vertice alla parete?';
-          if (draft && touchesMeasures(sketch, draft)) q('snapPrompt').textContent += ' Sono coinvolte quote o vincoli.';
-          q('snapJoin').disabled = !draft;
-          q('snapMenu').hidden = false;
-        }
-      }
-      lastSolve = solveSketch(sketch, { dryRun: true });
+      const command = dragState.session.finish(cancel);
+      if (command?.preview && command.snap) {
+        pendingSnap = command;
+        const snap = command.snap;
+        q('snapPrompt').textContent = snap.invalid ? 'Aggancio non compatibile con la geometria o i vincoli'
+          : snap.type === 'join' ? 'Unire i due vertici?' : 'Collegare il vertice alla parete?';
+        if (snap.measured) q('snapPrompt').textContent += ' Sono coinvolte quote o vincoli.';
+        q('snapJoin').disabled = snap.invalid;
+        q('snapMenu').hidden = false;
+        undoBtn.disabled = false;
+      } else if (command) publish(command);
+      lastSolve = command?.result ?? dragState.status;
       activeConflicts = new Set(lastSolve.conflicts);
       updateStatus();
     }
@@ -1149,12 +1125,12 @@ function mountParametricDemo(parent, { onClose = null, showCloseButton = Boolean
       const seg = findNearestSegment(pt.x, pt.y, 16);
       if (tool === 'curve') {
         const edge = arc || seg;
-        if (edge && change(draft => convertWall(draft, edge.id),
+        if (edge && change({ type: 'convert', id: edge.id },
           'Rimuovi prima le quote di curvatura, le tangenze o i vincoli sulla retta.')) setTool('move');
       } else if (firstSeg && seg) {
         const id = firstSeg;
         firstSeg = null;
-        if (change(draft => toggleTangent(draft, id, seg.id),
+        if (change({ type: 'tangent', arc: id, seg: seg.id },
           'Servono un vertice condiviso e vincoli compatibili.')) setHint('Tangenza aggiornata · Scegli un arco');
       } else if (arc) {
         firstSeg = arc.id;
@@ -1182,14 +1158,12 @@ function mountParametricDemo(parent, { onClose = null, showCloseButton = Boolean
         }
       }
       if (hitPt) {
-        const session = beginSketchDrag(sketch, hitPt.id);
+        const session = beginVertexMove(sketch, hitPt.id, { snapRadius: 12, threshold: 3, tolerance: 1 });
         if (!session) return;
         if (editorCtx) closeEditor();
         hideConflict();
         dragState = {
           session, id: hitPt.id,
-          eligible: !hitPt.virtual && !sketch.arcs.some(a => a.cx === hitPt.id || (a.isFillet && [a.p1, a.p2].includes(hitPt.id))),
-          before: cloneSketch(sketch),
           status: lastSolve,
           dx: hitPt.x - pt.x,
           dy: hitPt.y - pt.y
@@ -1246,24 +1220,9 @@ function mountParametricDemo(parent, { onClose = null, showCloseButton = Boolean
 
     if (tool === 'hv') {
       const wall = nearestWall(pt);
-      if (wall) {
-        const { a, b } = wallGeometry(sketch, wall);
-        const old = sketch.constraints.find(c => c.arc === wall.id && ['chordH', 'chordV'].includes(c.type));
-        const type = Math.abs(b.x - a.x) >= Math.abs(b.y - a.y) ? 'chordH' : 'chordV';
-        change(draft => old ? removeConstraint(draft, old.id) : addConstraint(draft, { type, arc: wall.id }),
-          'Allineamento della corda incompatibile');
-        return;
-      }
-      const seg = findNearestSegment(pt.x, pt.y, 16);
-      if (!seg) return;
-      const a = getPoint(sketch, seg.p1);
-      const b = getPoint(sketch, seg.p2);
-      const existing = sketch.constraints.find(c => (c.type === 'horizontal' || c.type === 'vertical') && c.seg === seg.id);
-      change(draft => {
-        if (existing) return removeConstraint(draft, existing.id);
-        const kind = Math.abs(b.x - a.x) >= Math.abs(b.y - a.y) ? 'horizontal' : 'vertical';
-        addConstraint(draft, { type: kind, seg: seg.id });
-      }, 'Conflitto aggiungendo il vincolo H/V');
+      const edge = wall || findNearestSegment(pt.x, pt.y, 16);
+      if (edge) change({ type: 'axis', id: edge.id },
+        wall ? 'Allineamento della corda incompatibile' : 'Conflitto aggiungendo il vincolo H/V');
       return;
     }
 
@@ -1278,7 +1237,7 @@ function mountParametricDemo(parent, { onClose = null, showCloseButton = Boolean
       }
       if (firstSeg !== seg.id) {
         const type = tool === 'perp' ? 'perpendicular' : 'parallel';
-        change(draft => addConstraint(draft, { type, segA: firstSeg, segB: seg.id }),
+        change({ type, segA: firstSeg, segB: seg.id },
           'Relazione incompatibile con i vincoli esistenti');
       }
       firstSeg = null;
@@ -1290,11 +1249,7 @@ function mountParametricDemo(parent, { onClose = null, showCloseButton = Boolean
     if (tool === 'pin') {
       const hitPt = findNearestPoint(sketch, pt.x, pt.y, 20);
       if (!hitPt) return;
-      const existing = sketch.constraints.find(c => c.type === 'fixed' && c.p === hitPt.id);
-      change(draft => {
-        if (existing) return removeConstraint(draft, existing.id);
-        addConstraint(draft, { type: 'fixed', p: hitPt.id, x: hitPt.x, y: hitPt.y });
-      }, 'Impossibile modificare il punto fisso');
+      change({ type: 'pin', id: hitPt.id }, 'Impossibile modificare il punto fisso');
     }
   });
 
@@ -1375,22 +1330,18 @@ function mountParametricDemo(parent, { onClose = null, showCloseButton = Boolean
       const snap = findNearestPoint(sketch, pt.x, pt.y, 14, lineStart.id);
       const end = snap || pt;
       if (Math.hypot(end.x - lineStart.x, end.y - lineStart.y) >= 16) {
-        change(draft => {
-          const p1 = lineStart.id ? getPoint(draft, lineStart.id) : addPoint(draft, lineStart.x, lineStart.y);
-          const p2 = snap ? getPoint(draft, snap.id) : addPoint(draft, pt.x, pt.y);
-          const seg = addSegment(draft, p1.id, p2.id);
-          const ortho = inferOrthogonalConstraint(p1, p2, 6);
-          if (ortho) addConstraint(draft, { type: ortho, seg: seg.id });
-        }, 'Il nuovo segmento è incompatibile con lo schizzo');
+        const axis = inferOrthogonalConstraint(lineStart, end, 6);
+        change({ type: 'line', start: lineStart, end, axis },
+          'Il nuovo segmento è incompatibile con lo schizzo');
       }
     }
     endGesture(false);
   });
 
   function drawSnap(container) {
-    const snap = dragState?.snap || pendingSnap;
+    const snap = dragState?.session?.snap || pendingSnap?.snap;
     if (!snap && !dragState?.session) return;
-    const p = snap?.point || getPoint(sketch, dragState.id);
+    const p = snap?.point || getPoint(dragState.session.preview, dragState.id);
     const color = !snap ? '#d97706' : snap.invalid ? '#dc2626' : snap.type === 'join' ? '#059669' : '#0284c7';
     svgEl('circle', { cx: p.x, cy: p.y, r: 12, stroke: color, fill: color + '22',
       'stroke-width': 3, 'pointer-events': 'none', 'data-snap': snap?.type || 'free' }, container);
@@ -1398,7 +1349,7 @@ function mountParametricDemo(parent, { onClose = null, showCloseButton = Boolean
 
   function render() {
     if (!sketch) return;
-    const display = refinement.draft || network.preview || sketch;
+    const display = dragState?.session?.preview || pendingSnap?.preview || refinement.draft || network.preview || sketch;
     q('refineUndo').disabled = !history.length;
     const hasDiagonals = display.constraints.some(c => c.type === 'diagonal');
     const toggle = q('visibility');
@@ -1423,7 +1374,7 @@ function mountParametricDemo(parent, { onClose = null, showCloseButton = Boolean
       const rest = {};
       for (const key of ['points', 'segments', 'arcs', 'constraints']) {
         const selected = new Set(moving[key]);
-        rest[key] = sketch[key].filter(item => !selected.has(item));
+        rest[key] = display[key].filter(item => !selected.has(item));
       }
       stage.replaceChildren();
       survey.draw();
@@ -1688,7 +1639,7 @@ function mountParametricDemo(parent, { onClose = null, showCloseButton = Boolean
         t.textContent = c.type === 'horizontal' ? 'H' : 'V';
         grp.addEventListener('pointerdown', e => {
           e.stopPropagation();
-          if (pointer == null) change(draft => removeConstraint(draft, c.id), 'Impossibile rimuovere il vincolo');
+          if (pointer == null) change({ type: 'remove', id: c.id }, 'Impossibile rimuovere il vincolo');
         });
       } else if (c.type === 'perpendicular' || c.type === 'parallel') {
         const sA = getSegment(current, c.segA);
@@ -1710,7 +1661,7 @@ function mountParametricDemo(parent, { onClose = null, showCloseButton = Boolean
         t.textContent = c.type === 'perpendicular' ? '⊥' : '∥';
         grp.addEventListener('pointerdown', e => {
           e.stopPropagation();
-          if (pointer == null) change(draft => removeConstraint(draft, c.id), 'Impossibile rimuovere il vincolo');
+          if (pointer == null) change({ type: 'remove', id: c.id }, 'Impossibile rimuovere il vincolo');
         });
       } else if (c.type === 'pointOnLine') {
         const seg = getSegment(current, c.seg);
@@ -1821,7 +1772,7 @@ function mountParametricDemo(parent, { onClose = null, showCloseButton = Boolean
       } else if (tuning.open) {
         tuning.close();
       } else if (pendingSnap) {
-        dismissSnap();
+        dismissSnap('cancel');
         render();
       } else if (tool === 'refine') {
         if (refinement.previewing || refinement.selected) { refinement.reset(); render(); }
@@ -1847,6 +1798,7 @@ function mountParametricDemo(parent, { onClose = null, showCloseButton = Boolean
   function destroy() {
     tuning.close();
     cancelGesture();
+    dismissSnap('cancel');
     writing.clear();
     window.removeEventListener('resize', handleResize);
     window.removeEventListener('keydown', handleKeydown, true);

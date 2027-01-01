@@ -508,6 +508,8 @@ function failure(conflicts = [], reason = 'invalid') {
     dof: 0, rank: 0, equations: 0, iterations: 0, elapsedMs: 0, maxError: Infinity };
 }
 
+export { failure as cadFailure };
+
 function solveGroup(group, idx, options, cachedRank, skipRank = false) {
   const tol = options.tol ?? TOLERANCE;
   if (!(Number.isFinite(tol) && tol > 0)) return failure();

@@ -2,16 +2,24 @@
 // NON modificare manualmente: viene rigenerato ad ogni `npm run build`.
 
 export const RELEASE_INFO = Object.freeze({
-  "version": "0.8.134",
-  "builtAt": "2026-12-31T18:20:23.128Z",
-  "date": "2026-12-31",
+  "version": "0.8.135",
+  "builtAt": "2027-01-01T01:58:41.090Z",
+  "date": "2027-01-01",
   "currentNotes": [
-    "Le pagine mantengono la propria scala quando duplichi, ottimizzi o ricevi un quaderno, anche se conservi entrambe le copie dopo un conflitto.",
-    "I quaderni orizzontali mantengono l’orientamento dopo la sincronizzazione."
+    "Nella demo CAD, se annulli mentre sposti un vertice o scegli se unirlo a un altro, la modifica precedente resta intatta.",
+    "Confermare di nuovo la stessa quota non aggiunge passaggi da annullare."
   ],
-  "notesSourceVersion": "0.8.134",
+  "notesSourceVersion": "0.8.135",
   "hasExactChangelog": true,
   "releases": [
+    {
+      "version": "0.8.135",
+      "date": "2027-01-01",
+      "items": [
+        "Nella demo CAD, se annulli mentre sposti un vertice o scegli se unirlo a un altro, la modifica precedente resta intatta.",
+        "Confermare di nuovo la stessa quota non aggiunge passaggi da annullare."
+      ]
+    },
     {
       "version": "0.8.134",
       "date": "2026-12-31",

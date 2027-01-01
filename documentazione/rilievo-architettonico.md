@@ -1,4 +1,4 @@
-# Rilievo architettonico rapido · v0.8.134
+# Rilievo architettonico rapido · v0.8.135
 
 Questa guida descrive la demo. Per il passaggio al quaderno vedi [Architettura e roadmap InkCAD](ARCHITETTURA_INKCAD.md).
 
@@ -28,7 +28,7 @@ Con **−** riduci il pannello e con **+** lo riapri. **×** o il primo **Esc** 
 ### Prova sul tablet
 
 1. Disegna due rette che oltrepassano leggermente lo spigolo. Con **Rifinisci → Spigolo** tocca le due rette lontano dall’incrocio: gli estremi più vicini vengono tagliati o prolungati fino all’intersezione.
-2. Premi **Annulla** e poi **Fine**. Con **Sposta** avvicina un vertice all’altro. L’anello arancione indica un vertice libero, verde un altro estremo, blu l’interno di una parete, rosso un aggancio incompatibile. Con **Unisci** crei il collegamento. **Annulla** ripristina in un passo anche la posizione precedente.
+2. Premi **Annulla** e poi **Fine**. Con **Sposta** avvicina un vertice all’altro. L’anello arancione indica un vertice libero, verde un altro estremo, blu l’interno di una parete, rosso un aggancio incompatibile. Durante il trascinamento o mentre scegli se unire, **Esc** o **Annulla** scartano solo il gesto in corso. Dopo **Unisci**, un solo **Annulla** elimina il collegamento e ripristina la posizione precedente.
 3. Prova invece **Solo sposta**: i vertici possono occupare lo stesso punto restando distinti. Riapri **Rifinisci → Automatico**. Tocca il numero sul disegno o la voce corrispondente per escludere o ripristinare la proposta. **Applica** registra le modifiche in un solo passo, **Annulla** scarta l’anteprima.
 4. **Tutto** esamina la pianta, **Area** permette di circondare i vertici interessati. Per una giunzione a T basta includere l’estremo del ramo e il punto di aggancio. Per raddrizzare un angolo includi l’intero spigolo con i due estremi opposti. Le modifiche dipendenti vengono ricalcolate dopo ogni esclusione.
 

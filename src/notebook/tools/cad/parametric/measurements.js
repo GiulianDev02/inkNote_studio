@@ -23,6 +23,13 @@ export function canCalibrate(sketch) {
 // geometry, including when a new dimension must be inserted before solving.
 export function setMeasuredLength(sketch, segId, length, anchor = null) {
   const draft = cloneSketch(sketch);
+  const result = measureLengthOnDraft(draft, segId, length, anchor);
+  if (result.converged) Object.assign(sketch, draft);
+  return result;
+}
+
+// Il chiamante possiede già la bozza e la scarta interamente in caso di errore.
+export function measureLengthOnDraft(draft, segId, length, anchor = null) {
   const seg = getSegment(draft, segId);
   if (!seg || (anchor && anchor !== seg.p1 && anchor !== seg.p2) ||
       !Number.isFinite(length) || length <= 0) {
@@ -40,7 +47,6 @@ export function setMeasuredLength(sketch, segId, length, anchor = null) {
     delete constraint.observed;
     delete constraint.weight;
     if (pin) removeConstraint(draft, pin.id);
-    Object.assign(sketch, draft);
   }
   return result;
 }

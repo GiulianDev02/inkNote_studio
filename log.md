@@ -1,5 +1,10 @@
 # InkNote Studio — Changelog
 
+## v0.8.135 — 2027-01-01
+
+- Nella demo CAD, se annulli mentre sposti un vertice o scegli se unirlo a un altro, la modifica precedente resta intatta.
+- Confermare di nuovo la stessa quota non aggiunge passaggi da annullare.
+
 ## v0.8.134 — 2026-12-31
 
 - Le pagine mantengono la propria scala quando duplichi, ottimizzi o ricevi un quaderno, anche se conservi entrambe le copie dopo un conflitto.

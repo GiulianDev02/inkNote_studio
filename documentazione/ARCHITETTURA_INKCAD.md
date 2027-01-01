@@ -1,6 +1,6 @@
 # InkCAD nel quaderno · architettura e roadmap
 
-**Stato: v0.8.134 · fase 4.3 completata. Prossimo passo: comandi indipendenti dalla demo (4.4).**
+**Stato: v0.8.135 · fase 4.4 completata. Prossimo passo: formato di salvataggio e rilettura (4.5).**
 
 **Quando si prova nel quaderno?** In **5.1** si potrà creare, quotare, modificare e riaprire
 una parete nella pagina reale. In **5.2** si verificherà che il rilievo sopravviva anche a copie,
@@ -138,6 +138,33 @@ l'assenza dell'orientamento equivale a verticale.
 [Test coordinate e calibrazione](../src/notebook/tools/cad/cad-coordinates.test.js) ·
 [Test copie e sincronizzazione](../src/shared/persistence/notebook-page-copy.test.js)
 
+## 4.4 · Comandi e cronologia
+
+I [comandi](../src/notebook/tools/cad/parametric/commands.js) sono condivisibili tra demo e
+quaderno. Non leggono il DOM, il profilo o la cronologia. Il chiamante seleziona gli oggetti,
+converte le unità di visualizzazione e tratta modello e anteprime come istantanee di sola lettura.
+
+- `prepareCadCommand(base, op)` lavora su una copia. Gestisce pareti, raccordi, vincoli,
+  quote, diagonali, ricostruzione e conferma delle anteprime di rifinitura e compensazione.
+  In InkCAD si usano millimetri e radianti. Solo la demo usa un fattore di conversione separato.
+- `prepareCalibratedSketch(selezione, spazioPagina, op)` prepara la selezione in millimetri e
+  la prima quota (lunghezza, corda o diagonale) insieme, senza riscalare la pagina. La selezione
+  è distinta dal documento esistente: il suo inserimento nella pagina spetterà all'editor.
+- `beginVertexMove` crea una copia per l'intero trascinamento. Ogni `move` aggiorna l'anteprima;
+  `finish()` restituisce il comando da confermare, oppure nulla dopo un tocco senza movimento,
+  un'interruzione o un ultimo spostamento non risolvibile. L'eventuale unione è un'alternativa
+  allo spostamento semplice, non una seconda modifica.
+- `commit(modelloCorrente, unisci)` restituisce una sola volta la coppia `before` / `after`
+  se il modello corrente è ancora lo stesso oggetto di partenza. Un conflitto, una riconferma
+  della stessa quota, `cancel()` o una seconda conferma non producono operazioni. Due misure
+  della stessa diagonale **senza ID** restano osservazioni distinte.
+
+Il [controller della demo](../src/notebook/tools/cad/parametric/demo-overlay.js) registra solo le
+coppie accettate, insieme a inchiostro e scala precedenti. Annulla ripristina l'istantanea senza
+correggerne le coordinate. L'integrazione con Annulla/Ripeti del quaderno è prevista in 5.1.
+
+[Test dei comandi e degli annullamenti](../src/notebook/tools/cad/parametric/commands.test.js)
+
 ## Roadmap e prove di accettazione
 
 Aggiornare stato, decisioni e prove al completamento di ciascuna fase. Le caselle aperte indicano lavoro futuro.
@@ -155,7 +182,7 @@ Aggiornare stato, decisioni e prove al completamento di ciascuna fase. Le casell
 - [x] **4.3 — Coordinate e scala.** Conversioni reversibili modello ↔ pagina ↔ schermo verificate
   con più scale, zoom, pan, orientamenti e rotazioni. Nella copia di un quaderno 1:100 la pagina
   1:50 resta 1:50 e la pagina senza scala propria continua a ereditare quella del quaderno.
-- [ ] **4.4 — Comandi.** Estrarre creazione, modifica e quota dal controller della demo. Annullamento
+- [x] **4.4 — Comandi.** Creazione, modifica e quota separate dal controller della demo. Annullamento
   o soluzione impossibile lasciano il modello invariato; un gesto confermato produce una sola operazione.
 - [ ] **4.5 — Formato.** Definire una rappresentazione versionata e validata. Provare salvataggio e
   rilettura senza perdita, pagina priva di CAD, riferimenti non validi e versioni future. Non sostituire
