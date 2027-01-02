@@ -68,6 +68,12 @@ export function createPageRefinement(hint, publish, setMode) {
     button.onclick = () => reset(key);
     dock.append(button);
   }
+  const automatic = document.createElement('button');
+  automatic.type = 'button';
+  automatic.textContent = 'Automatico';
+  automatic.dataset.role = 'automatic';
+  automatic.onclick = () => { if (page?.inkCad) setMode('auto'); };
+  dock.append(automatic);
 
   function reset(next = mode) {
     modal?.close();
@@ -76,7 +82,8 @@ export function createPageRefinement(hint, publish, setMode) {
     selected = preferred = null;
     mode = next;
     if (dock.hidden) return;
-    for (const b of dock.children) b.setAttribute('aria-pressed', String(mode === b.dataset.refine));
+    automatic.disabled = !page?.inkCad;
+    for (const b of dock.querySelectorAll('[data-refine]')) b.setAttribute('aria-pressed', String(mode === b.dataset.refine));
     hint.textContent = page?.inkCad ? commands[mode][1] : 'Prima ricostruisci uno schizzo o disegna una linea';
   }
 

@@ -119,6 +119,10 @@ export function measurementReading(c, actual) {
   };
 }
 
+export function samePair(c, op) {
+  return (c.segA === op.segA && c.segB === op.segB) || (c.segA === op.segB && c.segB === op.segA);
+}
+
 // Use the two outgoing rays for a corner, regardless of drawing order.
 // A disconnected pair keeps the directions of the segments.
 export function angleEndpoints(a, b) {

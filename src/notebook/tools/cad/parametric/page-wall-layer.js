@@ -1,5 +1,6 @@
 import { state } from '../../../../shared/core/state.js';
 import { cadPageSpace } from '../cad-coordinates.js';
+import { angleGeometry, angleText } from './page-dimensions.js';
 import { wallDistance, wallGeometry, wallPath } from './wall-arc.js';
 import { formatCadLength, normalizeCadUnit, pointToSegmentDistance, UNIT_TO_MM } from '../cad-scale.js';
 
@@ -106,7 +107,7 @@ export function renderPageWalls(page, doc = page.inkCad, draft = null, selected 
       text: formatCadLength(mm / UNIT_TO_MM[unit], unit) });
   }
   for (const { seg, a, b, label, text, constraint, draft: preview } of lines) {
-    const active = preview || seg.id === selected;
+    const active = preview || seg.id === selected || selected?.segA === seg.id || selected?.segB === seg.id;
     nodes.append(svg('line', { x1: a.x, y1: a.y, x2: b.x, y2: b.y,
       stroke: active ? '#0d9488' : 'currentColor', 'stroke-width': active ? 3.5 : 2.6,
       'stroke-linecap': 'round', 'stroke-dasharray': preview ? '6 4' : 'none' }));
@@ -120,6 +121,43 @@ export function renderPageWalls(page, doc = page.inkCad, draft = null, selected 
       node.textContent = (constraint || preview ? '' : '≈ ') + text;
       nodes.append(node);
     }
+  }
+  const visible = new Map(lines.filter(l => l.seg).map(l => [l.seg.id, l]));
+  const badges = new Map();
+  function badge(id, text) {
+    if (!badges.has(id)) badges.set(id, []);
+    badges.get(id).push(text);
+  }
+  let pairIndex = 0;
+  for (const c of doc.constraints) {
+    if (c.type === 'horizontal' || c.type === 'vertical') badge(c.seg, c.type === 'horizontal' ? 'H' : 'V');
+    if (c.type === 'fixed' && vertices.has(c.p)) {
+      const { x, y } = vertices.get(c.p);
+      nodes.append(svg('rect', { x: x - 7, y: y - 7, width: 14, height: 14,
+        class: 'inkcad-constraint', stroke: '#d97706', 'stroke-width': 2, fill: 'none' }));
+    }
+    if (!visible.has(c.segA) || !visible.has(c.segB)) continue;
+    if (c.type === 'parallel' || c.type === 'perpendicular') {
+      const text = (c.type === 'parallel' ? '∥' : '⊥') + (++pairIndex);
+      badge(c.segA, text);
+      badge(c.segB, text);
+    }
+    if (c.type === 'angle' && state.cadShowDimensions !== false) {
+      const { d, label } = angleGeometry(doc, c, space);
+      if (d) nodes.append(svg('path', { d, fill: 'none', stroke: 'currentColor', 'stroke-width': 1.4 }));
+      const node = svg('text', { ...label, class: 'quota', 'text-anchor': 'middle', 'dominant-baseline': 'central' });
+      node.textContent = angleText(c.value, state.cadAngleUnit);
+      nodes.append(node);
+    }
+  }
+  for (const [id, symbols] of badges) {
+    const edge = visible.get(id);
+    if (!edge) continue;
+    const { a, b, label } = edge;
+    const node = svg('text', { x: a.x + b.x - label.x, y: a.y + b.y - label.y,
+      class: 'inkcad-constraint', 'text-anchor': 'middle', 'dominant-baseline': 'central' });
+    node.textContent = symbols.join(' ');
+    nodes.append(node);
   }
   for (const p of vertices.values()) {
     nodes.append(svg('circle', { cx: p.x, cy: p.y, r: 4, fill: 'white', stroke: '#0d9488', 'stroke-width': 2 }));

@@ -42,6 +42,23 @@ body.dark .inkcad-survey { color: #e2e8f0; }
 .inkcad-survey [data-role="applySurvey"] { background: #0f766e; color: white; }
 .inkcad-survey button:disabled { opacity: .46; cursor: default; }
 .inkcad-refine:not([hidden]) { gap: 5px; }
+.inkcad-survey [data-role="refine"]:not([hidden]) {
+  padding: 5px 8px max(5px, env(safe-area-inset-bottom));
+  border-top: 1px solid var(--ink-border);
+  min-width: 0;
+}
+.inkcad-survey [data-role="autoTools"] .cp-actions { justify-content: center; flex-wrap: wrap; }
+.inkcad-survey .cp-suggestions {
+  display: flex;
+  overflow-x: auto;
+  gap: 5px;
+  white-space: nowrap;
+}
+.inkcad-survey .cp-suggestions:not(:empty) { padding-top: 5px; }
+.inkcad-survey .cp-suggestions button { flex: none; }
+.inkcad-survey .cp-suggestions [aria-pressed="false"]:enabled { text-decoration: line-through; }
+.inkcad-survey [data-role="refineApply"], .inkcad-refine [data-role="automatic"],
+.inkcad-survey .cp-suggestions [aria-pressed="true"] { background: #0f766e; color: white; }
 .inkcad-refine button[aria-pressed="true"], .inkcad-review [data-accept] {
   background: #0f766e;
   color: white;
@@ -58,6 +75,26 @@ body.dark .inkcad-survey { color: #e2e8f0; }
 .inkcad-review div { display: flex; flex-wrap: wrap; justify-content: center; gap: 4px; margin-top: 10px; }
 .inkcad-review button:disabled { opacity: .45; cursor: default; }
 .inkcad-review [data-move] { border: 1px solid var(--ink-border); }
+.inkcad-measure { max-height: 94dvh; overflow-y: auto; }
+@media (min-width: 800px) {
+  .inkcad-measure.right { margin-right: max(10px, env(safe-area-inset-right)); }
+  .inkcad-measure.left { margin-left: max(10px, env(safe-area-inset-left)); }
+}
+@media (max-width: 799px) {
+  .inkcad-measure.bottom { margin-bottom: max(10px, env(safe-area-inset-bottom)); }
+  .inkcad-measure.top { margin-top: max(10px, env(safe-area-inset-top)); }
+}
+.inkcad-measure form > .inkcad-keypad {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  margin-bottom: 12px;
+}
+.inkcad-keypad button, .inkcad-measure [data-reading] button { border: 1px solid var(--ink-border); min-height: 40px; }
+.inkcad-measure [data-reading] { font-size: 13px; }
+.inkcad-measure .inkcad-calibrate { display: flex; align-items: center; gap: 8px; margin-bottom: 12px; font-size: 13px; }
+.inkcad-measure input[type="checkbox"] { width: 20px; height: 20px; padding: 0; margin: 0; accent-color: #0f766e; }
+.inkcad-measure [data-unset] { border: 1px solid var(--ink-border); }
+.inkcad-quoting button { touch-action: manipulation; }
 @media (max-width: 720px) {
   .inkcad-refine button { padding: 4px 7px; font-size: 12px; }
 }

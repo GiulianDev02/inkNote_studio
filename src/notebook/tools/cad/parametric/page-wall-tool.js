@@ -1,12 +1,14 @@
 import { state, viewport } from '../../../../shared/core/state.js';
 import { emit } from '../../../../shared/core/events.js';
-import { openModalOverlay, isAnyModalOpen } from '../../../../shared/ui-components/modal.js';
+import { isAnyModalOpen } from '../../../../shared/ui-components/modal.js';
 import { showToast } from '../../../../shared/ui-components/toast.js';
 import { scheduleSave } from '../../../../shared/persistence/autosave.js';
 import { readCadPageFields } from '../../../../shared/persistence/cad-page-format.js';
 import { flushHistory, pushHistory, syncHistoryToPage } from '../../../history/history.js';
 import { cadPageView } from '../cad-coordinates.js';
-import { formatCadLength, normalizeCadUnit, pageCadScale, parseCadNumberInput, UNIT_TO_MM } from '../cad-scale.js';
+import { pageCadScale } from '../cad-scale.js';
+import { editWall } from './page-measure-editor.js';
+import { createPageQuoting } from './page-quoting.js';
 import { beginVertexMove, prepareCadCommand } from './commands.js';
 import { createInkCadDocument } from './inkcad.js';
 import { renderPageWalls, wallHit } from './page-wall-layer.js';
@@ -22,58 +24,7 @@ import { syncPageTileMetaStrokesRef } from '../../../render/tiles/tile-cache.js'
 const client = e => ({ x: e.clientX, y: e.clientY });
 const activePage = () => state.pages[state.activePageIndex];
 
-function editWall(page, { line, arc }, publish) {
-  const base = page.inkCad;
-  const unit = normalizeCadUnit(state.cadUnit);
-  const id = arc?.id ?? line.seg.id;
-  const form = document.createElement('dialog');
-  form.className = 'inkcad-prompt';
-  form.innerHTML = `
-    <form>
-      ${arc ? '<strong>Parete curva</strong><p data-radius></p>' : `
-        <label for="wallLength">Lunghezza parete (${unit})</label>
-        <input id="wallLength" type="text" inputmode="decimal" autocomplete="off" required>`}
-      <p role="status"></p>
-      <div>
-        <button type="button" data-remove>Elimina parete</button>
-        <button type="button" data-cancel>Annulla</button>
-        ${arc ? '' : '<button type="submit">Applica</button>'}
-      </div>
-    </form>`;
-  const input = form.querySelector('input');
-  if (arc) form.querySelector('[data-radius]').textContent = 'Raggio stimato: ' + formatCadLength(arc.r / UNIT_TO_MM[unit], unit);
-  else input.value = String(Number((line.mm / UNIT_TO_MM[unit]).toFixed(6))).replace('.', ',');
-  renderPageWalls(page, base, null, id);
-  const modal = openModalOverlay(form, {
-    id: 'inkCadLength', ariaLabel: arc ? 'Parete curva' : 'Quota parete', initialFocus: input || form.querySelector('[data-cancel]'),
-    onOpen: () => form.showModal(),
-    onClose: () => { form.close(); renderPageWalls(page); }
-  });
-  input?.select();
-  const status = form.querySelector('p');
-  const apply = op => {
-    if (page !== activePage() || page.inkCad !== base) return modal.close();
-    const tx = prepareCadCommand(base, op);
-    if (tx.result.unchanged || publish(page, base, tx)) modal.close();
-    else status.textContent = 'Modifica non compatibile con le altre quote.';
-  };
-  form.querySelector('[data-cancel]').onclick = () => modal.close();
-  form.querySelector('[data-remove]').onclick = () => apply({ type: arc ? 'removeArc' : 'removeLine', id });
-  form.onsubmit = e => {
-    e.preventDefault();
-    if (!input) return;
-    const value = parseCadNumberInput(input.value) * UNIT_TO_MM[unit];
-    if (!Number.isFinite(value) || value <= 0) {
-      status.textContent = 'Inserisci una lunghezza positiva.';
-      input.focus();
-      return;
-    }
-    apply({ type: 'length', seg: id, anchor: line.seg.p1, value });
-  };
-  return modal;
-}
-
-export function startWallTool(authorized, stop) {
+export function startWallTool(authorized, stop, profile) {
   const container = document.getElementById('canvasContainer');
   const controls = document.createElement('div');
   controls.className = 'inkcad-controls';
@@ -83,6 +34,8 @@ export function startWallTool(authorized, stop) {
     <button type="button" data-mode="sketch">Schizzo</button>
     <button type="button" data-mode="survey">Ricostruisci</button>
     <button type="button" data-mode="refine">Rifinisci</button>
+    <button type="button" data-mode="constraints">Vincoli</button>
+    <button type="button" data-mode="quote">Quota</button>
     <button type="button" data-mode="draw">Linea</button>
     <button type="button" data-mode="move">Sposta</button>
     <span role="status"></span>
@@ -95,22 +48,31 @@ export function startWallTool(authorized, stop) {
   const hint = controls.querySelector('span');
   const refine = createPageRefinement(hint, publish, setMode);
 
+  const quoting = createPageQuoting(hint, publish, (page, hit) => {
+    modal = editWall(page, hit, publish);
+  }, profile, authorized);
+  const usesQuoting = () => mode === 'quote' || mode === 'constraints';
+
   function cancel() {
     if (!gesture) return;
     const { page, move, id } = gesture;
     gesture = null;
     if (mode === 'survey') survey.finish(true);
+    if (mode === 'auto') survey.automatic.finish(true);
+    if (usesQuoting()) quoting.finish(true);
     move?.finish(true);
     if (page.wrapper.hasPointerCapture(id)) page.wrapper.releasePointerCapture(id);
-    renderPageWalls(page);
+    if (mode !== 'auto') renderPageWalls(page);
   }
 
   function setMode(next) {
     if (state.isDrawing || !activePage()) return;
     cancel();
-    if (mode === 'survey') survey.close();
+    if (mode === 'survey' || mode === 'auto') survey.close();
     refine.close();
+    quoting.close();
     mode = next;
+    container.classList.toggle('inkcad-constraining', mode === 'constraints');
     setFreeSketchInput(mode === 'sketch');
     setMouseSketch(mode === 'sketch');
     container.classList.toggle('inkcad-editing', mode !== 'sketch');
@@ -119,7 +81,12 @@ export function startWallTool(authorized, stop) {
       survey.open(activePage());
     }
     controls.querySelectorAll('[data-mode]').forEach(btn =>
-      btn.setAttribute('aria-pressed', String(btn.dataset.mode === mode)));
+      btn.setAttribute('aria-pressed', String(btn.dataset.mode === (mode === 'auto' ? 'refine' : mode))));
+    if (usesQuoting()) {
+      flushHistory();
+      return quoting.open(activePage(), mode);
+    }
+    if (mode === 'auto') return survey.open(activePage(), true);
     if (mode === 'refine') {
       flushHistory();
       refine.open(activePage());
@@ -188,7 +155,12 @@ export function startWallTool(authorized, stop) {
     const origin = client(e), radius = touch ? 18 : 12;
     const pending = { id: e.pointerId, page, previous: page.inkCad, view, origin, radius, touch,
       zoom: viewport.scale, panX: viewport.x, panY: viewport.y };
-    if (mode === 'survey') {
+    if (usesQuoting()) {
+      if (!quoting.begin(page, view, origin, radius)) return;
+    } else if (mode === 'auto') {
+      if (survey.page !== page || !page.inkCad) return setMode('refine');
+      if (survey.automatic.picking) survey.automatic.down(view.screenToPage(origin));
+    } else if (mode === 'survey') {
       if (!survey.begin(page, view.screenToPage(origin))) return;
     } else if (mode !== 'refine') {
       const base = page.inkCad ?? createInkCadDocument();
@@ -216,6 +188,18 @@ export function startWallTool(authorized, stop) {
     const dragged = Math.hypot(pos.x - origin.x, pos.y - origin.y) >= 5;
     if (dragged) g.moved = true;
     if (released) gesture = null;
+    if (usesQuoting()) {
+      if (mode === 'quote') quoting.move(view.screenToPage(pos));
+      if (released) quoting.finish(false, g.moved);
+      return;
+    }
+    if (mode === 'auto') {
+      if (survey.automatic.picking) {
+        survey.automatic.move(view.screenToPage(pos));
+        if (released) survey.automatic.finish(false);
+      } else if (released && !g.moved) survey.automatic.down(view.screenToPage(pos));
+      return;
+    }
     if (mode === 'survey') {
       survey.move(view.screenToPage(pos));
       if (released) survey.finish(false);
@@ -277,13 +261,20 @@ export function startWallTool(authorized, stop) {
     if (e.key !== 'Escape' || isAnyModalOpen()) return;
     e.preventDefault();
     if (gesture) cancel();
-    else if (mode === 'survey') survey.escape();
+    else if (mode === 'survey' || mode === 'auto') survey.escape();
+    else if (usesQuoting() && quoting.pending) quoting.reset();
+    else if (usesQuoting()) setMode('move');
     else if (mode === 'refine' && refine.selected) refine.reset();
     else if (mode === 'refine') setMode('move');
     else stop();
   }, capture);
   return {
     pageChanged() {
+      if (usesQuoting() && quoting.page !== activePage()) {
+        modal?.close();
+        return activePage() ? setMode(mode) : stop();
+      }
+      if (mode === 'auto' && survey.page !== activePage()) return activePage() ? setMode('refine') : stop();
       if (refine.page && refine.page !== activePage()) {
         cancel();
         if (mode === 'refine' && activePage()) refine.open(activePage());
@@ -297,10 +288,21 @@ export function startWallTool(authorized, stop) {
     },
     resetPreview() {
       cancel();
+      modal?.close();
+      quoting.reset();
       refine.reset();
+      if (mode === 'auto') setMode('refine');
       if (mode === 'survey') setMode('sketch');
     },
-    updateControls: survey.updateControls,
+    updateControls() {
+      survey.updateControls();
+      if (usesQuoting()) {
+        cancel();
+        modal?.close();
+        quoting.reset();
+      }
+      if (mode === 'auto') setMode('refine');
+    },
     dispose() {
       listeners.abort();
       cancel();
@@ -308,8 +310,9 @@ export function startWallTool(authorized, stop) {
       setMouseSketch(false);
       survey.dispose();
       refine.dispose();
+      quoting.dispose();
       modal?.close();
-      container.classList.remove('inkcad-editing');
+      container.classList.remove('inkcad-editing', 'inkcad-constraining');
       controls.remove();
     }
   };

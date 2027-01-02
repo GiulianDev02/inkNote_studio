@@ -2,17 +2,28 @@
 // NON modificare manualmente: viene rigenerato ad ogni `npm run build`.
 
 export const RELEASE_INFO = Object.freeze({
-  "version": "0.8.141",
-  "builtAt": "2027-01-01T21:25:40.961Z",
-  "date": "2027-01-01",
+  "version": "0.8.142",
+  "builtAt": "2027-01-02T09:50:58.392Z",
+  "date": "2027-01-02",
   "currentNotes": [
-    "Nel rilievo in beta, usa Rifinisci per unire o separare pareti, correggere gli spigoli e togliere tratti o vertici di troppo.",
-    "Quando sposti un vertice vicino a un’altra parete, puoi scegliere se collegarlo o lasciarlo indipendente. Un solo Annulla ripristina la situazione precedente.",
-    "I controlli dello zoom e di Annulla/Ripeti lasciano libere le barre del rilievo."
+    "Nel rilievo in beta puoi rifinire automaticamente tutta la pagina o un’area, anche dopo aver spostato le pareti. Scegli quali correzioni applicare.",
+    "Usa Vincoli per mantenere pareti orizzontali, verticali, parallele o perpendicolari e bloccare i vertici.",
+    "Scrivi lunghezze e angoli a penna oppure usa il tastierino. Controlla la lettura prima di confermare.",
+    "Alla prima misura puoi adattare in proporzione le pareti collegate senza cambiare la scala della pagina."
   ],
-  "notesSourceVersion": "0.8.141",
+  "notesSourceVersion": "0.8.142",
   "hasExactChangelog": true,
   "releases": [
+    {
+      "version": "0.8.142",
+      "date": "2027-01-02",
+      "items": [
+        "Nel rilievo in beta puoi rifinire automaticamente tutta la pagina o un’area, anche dopo aver spostato le pareti. Scegli quali correzioni applicare.",
+        "Usa Vincoli per mantenere pareti orizzontali, verticali, parallele o perpendicolari e bloccare i vertici.",
+        "Scrivi lunghezze e angoli a penna oppure usa il tastierino. Controlla la lettura prima di confermare.",
+        "Alla prima misura puoi adattare in proporzione le pareti collegate senza cambiare la scala della pagina."
+      ]
+    },
     {
       "version": "0.8.141",
       "date": "2027-01-01",

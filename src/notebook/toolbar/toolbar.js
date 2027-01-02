@@ -2797,7 +2797,7 @@ function _setupCadPopover() {
     if (!['pen', 'marker', 'pencil'].includes(state.activeTool)) {
       setTool(['pen', 'marker', 'pencil'].includes(_lastWritingTool) ? _lastWritingTool : 'pen');
     }
-    wallTool = startWallTool(authorized, stopWallTool);
+    wallTool = startWallTool(authorized, stopWallTool, getActiveUserSymbolProfile);
     document.getElementById('cadWallBtn').setAttribute('aria-pressed', 'true');
   });
   features.subscribe('cad.parametric', (allowed, { confirmed }) => {

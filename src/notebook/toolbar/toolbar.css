@@ -1350,6 +1350,8 @@ body.dark .cad-sheet-info strong {
 }
 
 .inkcad-layer .quota { fill: #0f766e; }
+.inkcad-layer .inkcad-constraint { display: none; }
+.inkcad-constraining .inkcad-layer .inkcad-constraint { display: inline; }
 .inkcad-layer .estimate, .inkcad-layer circle { display: none; }
 .inkcad-editing .inkcad-layer .estimate, .inkcad-editing .inkcad-layer circle { display: inline; }
 #canvasContainer.inkcad-editing .page-wrapper { cursor: crosshair !important; }
@@ -1401,11 +1403,11 @@ body.dark .inkcad-controls, body.dark .inkcad-prompt { color: #e2e8f0; }
 .inkcad-prompt form > div { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 4px; }
 .inkcad-prompt [data-remove] { color: #dc2626; margin-right: auto; padding-inline: 3px; }
 .inkcad-prompt [role="status"]:not(:empty) { color: #dc2626; margin-bottom: 10px; }
-@media (max-width: 925px) {
+@media (max-width: 1120px) {
   .inkcad-controls { flex-wrap: wrap; }
   .inkcad-controls span { order: 1; width: 100%; margin: 0; text-align: center; }
 }
-@media (max-width: 550px) {
+@media (max-width: 720px) {
   .inkcad-controls { gap: 3px; padding-inline: 4px; }
   .inkcad-controls button { padding-inline: 5px; font-size: 12px; }
 }

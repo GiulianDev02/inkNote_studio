@@ -39,13 +39,15 @@ function index(s) {
 
 function candidates(s, opt, inside) {
   const { points, links, protectedIds } = index(s);
+  const px = opt.mmPerPagePx;
   const items = [], reserved = new Set();
   const point = id => points.get(id);
   const free = id => links.get(id).length === 1;
   function add(type, a, b, where, ids, extra = {}) {
-    if (!inside(where) || !ids.every(id => inside(point(id)))) return;
+    if (!inside(where) || !ids.every(id => inside(point(id)))) return false;
     const key = [type, a, b].join(':');
     items.push({ type, a, b, point: where, key, ids, blocked: ids.some(id => protectedIds.has(id)), ...extra });
+    return true;
   }
   // Preferire l'intersezione al punto medio: è la distanza di ciascuna
   // punta dall'incrocio a decidere se il prolungamento o il taglio è plausibile.
@@ -58,8 +60,8 @@ function candidates(s, opt, inside) {
       const along = v => ((v.x - p.x) * (q.x - p.x) + (v.y - p.y) * (q.y - p.y)) / len;
       const offset = v => Math.abs((v.x - p.x) * (q.y - p.y) - (v.y - p.y) * (q.x - p.x)) / len;
       const left = Math.min(along(r), along(u)), right = Math.max(along(r), along(u));
-      if (opt.overlap && Math.max(offset(r), offset(u)) < 1 &&
-          Math.min(right, len) - Math.max(left, 0) > 0.1) {
+      if (opt.overlap && Math.max(offset(r), offset(u)) < px &&
+          Math.min(right, len) - Math.max(left, 0) > 0.1 * px) {
         const sorted = [p, q, r, u].sort((x, y) => along(x) - along(y));
         add('overlap', a.id, b.id, mid(sorted[1], sorted[2]), sorted.map(v => v.id),
           { i: sorted[0].id, j: sorted[3].id });
@@ -75,9 +77,10 @@ function candidates(s, opt, inside) {
       if (d > limit(hit.t) || e > limit(hit.v) || d > len * 0.45 || e > distance(r, u) * 0.45) continue;
       if (Math.abs(dot(hit, i === p ? q : p, j === r ? u : r)) > 0.98) continue;
       if (d + e < 1e-6) continue;
-      add('corner', a.id, b.id, hit, [i.id, j.id], { score: d + e });
-      reserved.add(i.id);
-      reserved.add(j.id);
+      if (add('corner', a.id, b.id, hit, [i.id, j.id], { score: d + e })) {
+        reserved.add(i.id);
+        reserved.add(j.id);
+      }
     }
   }
   const visible = vertices(s);
@@ -97,11 +100,11 @@ function candidates(s, opt, inside) {
       const d = distance(p, q);
       if (d > opt.join) continue;
       // Non saldare pareti parallele vicine né chiudere varchi collineari.
-      if (d > 1 && !edge.cx && free(q.id)) {
+      if (d > px && !edge.cx && free(q.id)) {
         const end = point(other(links.get(q.id)[0], q.id));
         const cos = ((far.x - p.x) * (end.x - q.x) + (far.y - p.y) * (end.y - q.y)) /
           (distance(p, far) * distance(q, end));
-        if (Math.abs(cos) > 0.985 && (cos > 0 || d > 3)) continue;
+        if (Math.abs(cos) > 0.985 && (cos > 0 || d > 3 * px)) continue;
       }
       add('join', p.id, q.id, mid(p, q), [p.id, q.id], { score: d });
     }
@@ -111,7 +114,7 @@ function candidates(s, opt, inside) {
       const h = crossing(s, edge, host);
       if (!h || h.v <= 0 || h.v >= 1 || Math.min(h.v, 1 - h.v) * segmentLength(s, host) <= opt.join) continue;
       const d = distance(p, h);
-      if (d > opt.join || d > distance(p, far) * 0.45 || projection(s, host, far).dist < 2) continue;
+      if (d > opt.join || d > distance(p, far) * 0.45 || projection(s, host, far).dist < 2 * px) continue;
       add('tee', p.id, host.id, h, [p.id], { score: d });
     }
     if (opt.scraps && !edge.cx && !free(far.id) && distance(p, far) <= opt.short)
@@ -144,7 +147,17 @@ function rectify(s, opt, inside, excluded, list) {
 }
 
 export function refinePreview(sketch, settings = {}, excluded = new Set(), inside = () => true) {
-  const opt = { ...DEFAULT_REFINE, ...settings };
+  const opt = { ...DEFAULT_REFINE, mmPerPagePx: 1, ...settings };
+  for (const key of ['join', 'trim', 'extend', 'short']) opt[key] *= opt.mmPerPagePx;
+  // Il solver conserva la pagina intera. Escludere anche i nodi condivisi
+  // con pareti nascoste: non devono spostarsi correggendo il disegno visibile.
+  if (sketch.layers) {
+    const hidden = new Set(sketch.layers.filter(l => !l.visible).map(l => l.id));
+    const excludedIds = new Set([...sketch.segments, ...sketch.arcs]
+      .filter(e => hidden.has(e.layerId)).flatMap(ends));
+    const inArea = inside;
+    inside = p => !excludedIds.has(p.id) && inArea(p);
+  }
   let draft = cloneSketch(sketch);
   const list = [], seen = new Set(), reserved = new Set();
   // Operazioni disgiunte per passata. Ricalcola sulle nuove adiacenze fino

@@ -1,5 +1,12 @@
 # InkNote Studio — Changelog
 
+## v0.8.142 — 2027-01-02
+
+- Nel rilievo in beta puoi rifinire automaticamente tutta la pagina o un’area, anche dopo aver spostato le pareti. Scegli quali correzioni applicare.
+- Usa Vincoli per mantenere pareti orizzontali, verticali, parallele o perpendicolari e bloccare i vertici.
+- Scrivi lunghezze e angoli a penna oppure usa il tastierino. Controlla la lettura prima di confermare.
+- Alla prima misura puoi adattare in proporzione le pareti collegate senza cambiare la scala della pagina.
+
 ## v0.8.141 — 2027-01-01
 
 - Nel rilievo in beta, usa Rifinisci per unire o separare pareti, correggere gli spigoli e togliere tratti o vertici di troppo.

@@ -1,6 +1,6 @@
 # InkCAD nel quaderno · architettura e roadmap
 
-**Stato: v0.8.141 · fase 5.3.1 completata in locale. Prossimo passo: rifinitura automatica (5.3.2).**
+**Stato: v0.8.142 · fase 5.5 completata in locale. Prossimo passo: archi e raccordi (5.6).**
 
 **Come si prova?** In un quaderno di prova aprire **CAD → Rilievo parametrico**. In sviluppo
 non serve l'accesso; nelle build distribuite serve l'abilitazione beta. Finché anche una sola
@@ -90,7 +90,7 @@ Vedi [prove del modello](../src/notebook/tools/cad/parametric/inkcad.test.js).
 | Pagina e navigazione | InkNote gestisce pagina attiva, zoom, pan, orientamento, penna e touch. Le pareti usano un [livello SVG](../src/notebook/tools/cad/parametric/page-wall-layer.js) nel foglio, con le stesse trasformazioni del quaderno ma separato dalla cache dell'inchiostro. |
 | Geometria | Il [modello](../src/notebook/tools/cad/parametric/model.js) e il [solver](../src/notebook/tools/cad/parametric/solver.js) non dipendono da DOM, profilo, Firebase o zoom. Le misure rilevate non si ricavano dai pixel. |
 | Comandi | Estrarre le operazioni dalla [demo](../src/notebook/tools/cad/parametric/demo-overlay.js). Un comando lavora su una bozza; solo la conferma registra una modifica nella [cronologia della pagina](../src/notebook/history/history.js). |
-| Input | Schizzo usa il [dispatcher](../src/notebook/tools/dispatcher.js). Ricostruisci, Linea e Sposta intercettano i propri gesti. Dalla 5.4 condividere il riconoscimento tra [inchiostro](../src/notebook/tools/ink.js) e [quote parametriche](../src/notebook/tools/cad/parametric/measurement-ink.js), senza interpretare due volte lo stesso tratto. |
+| Input | Schizzo usa il [dispatcher](../src/notebook/tools/dispatcher.js). Gli altri comandi intercettano i propri gesti. Le [quote parametriche](../src/notebook/tools/cad/parametric/measurement-ink.js) usano il riconoscitore numerico esistente senza inviare i gesti all'[inchiostro](../src/notebook/tools/ink.js). |
 | Persistenza | Un contenuto CAD opzionale per pagina, accanto a tratti e testi. Stesso salvataggio del quaderno; niente archivio parallelo, né conversione permanente in inchiostro o immagine. |
 
 ## 4.3 · Coordinate e scala della pagina
@@ -371,15 +371,35 @@ Aggiornare stato, decisioni e prove al completamento di ciascuna fase. Le casell
     spostamento del ramo, spigolo, aggiunta/rimozione di un vertice, conservazione di una
     quota da 4,20 m e annullamento, riapertura con giunzione a T e testo intatti.
     Resta da tarare la sensibilità sul tablet fisico.
-- [ ] **5.3.2 — Rifinitura automatica.** Ripetere l'analisi delle pareti dopo ogni
-  correzione manuale, su tutta la pagina o in un'area, con Regola, anteprima e possibilità
-  di escludere singole proposte prima di applicarle.
-- [ ] **5.3.3 — Vincoli geometrici.** Orizzontale, verticale, parallelismo,
-  perpendicolarità e punto fisso, distinti dalle correzioni occasionali della forma.
-- [ ] **5.4 — Quote lineari a penna.** Riutilizzare il riconoscimento numerico e il tastierino.
-  La prima misura può calibrare il solo schizzo, senza modificare la scala del foglio o le note.
-- [ ] **5.5 — Angoli relativi.** Selezione dello spigolo o di due segmenti, proposta manoscritta
-  nel settore angolare, scelta esplicita se ambigua. Rispettare gradi decimali e gon.
+- [x] **5.3.2 — Rifinisci → Automatico.** A ogni apertura si rianalizzano le pareti
+  attuali, anche dopo **Solo sposta**, senza richiedere nuovi tratti. **Tutto** riguarda
+  la pagina attiva; con **Area** circondare i vertici. L'[anteprima condivisa con la demo](../src/notebook/tools/cad/parametric/refine-automatic.js)
+  usa distanze in pixel del foglio convertite in mm, indipendenti dallo zoom. **Regola**
+  riusa il pannello flottante. Toccare i numeri o le voci in basso per escludere
+  (grigio) o includere (verde) una proposta. Arancione: correzione protetta, non
+  applicabile. **Applica** registra una singola operazione; **Annulla** scarta la bozza.
+- [x] **5.3.3 — Vincoli.** Toccare una parete per Orizzontale o Verticale, un vertice
+  per Punto fisso, due pareti per Parallele o Perpendicolari. Ripetere lo stesso comando
+  per liberare gli elementi. Nella modalità Vincoli i simboli numerati identificano
+  le coppie. I vincoli permanenti sono distinti dalla rettifica di Automatico.
+- [x] **5.4 — Quota → Lunghezza.** Scrivere vicino al centro della parete o toccarla
+  per digitare. Il [gestore della pagina](../src/notebook/tools/cad/parametric/page-quoting.js)
+  usa il profilo attivo e la proiezione delle sole pareti visibili. I tratti numerici
+  sono temporanei. Letture e alternative si confermano nel [tastierino](../src/notebook/tools/cad/parametric/page-measure-editor.js).
+  **Togli quota** mantiene la parete. Alla prima misura l'opzione **Adatta in proporzione**
+  ridimensiona attorno al primo estremo solo la componente collegata del modello metrico,
+  inclusi gli archi. Non cambia la scala del foglio, gli appunti o i rilievi indipendenti.
+  Non è disponibile con misure vincolanti, punti fissi o pareti nascoste nella componente.
+- [x] **5.5 — Quota → Angolo.** Scrivere il valore in orizzontale dentro il settore,
+  toccare lo spigolo o selezionare due lati. Per settori ambigui toccare il centro
+  di ciascun lato. Gli [angoli relativi](../src/notebook/tools/cad/parametric/page-dimensions.js)
+  usano i raggi uscenti dal nodo comune o le direzioni di disegno per pareti disgiunte.
+  Inserimento fra 0 e 180° (0 e 200 gon), estremi esclusi. Salvataggio in radianti.
+  - [Test di integrazione del modello](../src/notebook/tools/cad/parametric/page-dimensions.test.js).
+    In browser su archivio temporaneo: esclusione e reinserimento, Area, Regola,
+    Annulla, vincoli e rimozione, calibrazione, letture a penna simulate, selezione
+    di uno spigolo e di due lati, riapertura con 4,20 m e 100 gon e testo intatto.
+    Resta da verificare la comodità dei gesti su tablet fisico.
 - [ ] **5.6 — Archi e raccordi.** Conversione retta/arco, modifica di corda, freccia, raggio e raccordi.
 - [ ] **5.7 — Verifica.** Diagonali ripetute, triangolazioni, compensazione, pesi, scarti, superfici
   e perimetri. Confrontare gli stessi rilievi con la demo.

@@ -1,7 +1,8 @@
 // Comandi in unità del modello (mm e radianti per InkCAD). Nessuna dipendenza
 // da DOM, cronologia o profilo. Le istantanee pubblicate sono in sola lettura.
+import { partitionSketch } from './components.js';
 import { addConstraint, addPoint, addSegment, CAD_LAYERS, cloneSketch, getArc,
-  getPoint, getSegment, removeConstraint, segmentAngle, segmentLength } from './model.js';
+  getPoint, getSegment, removeConstraint, samePair, segmentAngle, segmentLength } from './model.js';
 import { beginSketchDrag, cadFailure, solveSketch, updateConstraintValue } from './solver.js';
 import { canCalibrate, measureLengthOnDraft } from './measurements.js';
 import { previewSketchCalibration } from './sketch-calibration.js';
@@ -10,7 +11,7 @@ import { rescaleControls, setDiagonal } from './network.js';
 import { bendWall, convertWall, measureWall, toggleTangent, wallGeometry } from './wall-arc.js';
 import { applyCornerFillet } from './fillet.js';
 import { appendProposal } from './straighten.js';
-import { distance, refineEdit, refineTrial, snapTarget, touchesMeasures } from './refine.js';
+import { distance, linked, refineEdit, refineTrial, snapTarget, touchesMeasures } from './refine.js';
 
 // Solo il chiamante registra la coppia restituita. Una seconda conferma,
 // una pagina cambiata nel frattempo o un conflitto non producono operazioni.
@@ -49,30 +50,36 @@ function createLine(draft, op) {
 // riferimenti di raccordi o vincoli che l'editor non sa ancora modificare.
 function removeWall(draft, id, isArc) {
   const seg = isArc ? getArc(draft, id) : getSegment(draft, id);
-  if (!seg || draft.arcs.some(a => a.isFillet) ||
-      draft.constraints.some(c => !['length', 'pointOnLine'].includes(c.type))) return false;
+  if (!seg || seg.isFillet || draft.arcs.some(a => a.segA === id || a.segB === id) ||
+      linked(draft, seg).some(c => !['length', 'pointOnLine'].includes(c.type))) return false;
   draft.segments = draft.segments.filter(s => s.id !== id);
   draft.arcs = draft.arcs.filter(a => a.id !== id);
   const used = new Set(draft.segments.flatMap(s => [s.p1, s.p2]));
   for (const a of draft.arcs) for (const p of [a.p1, a.p2, a.cx, a.cy]) used.add(p);
   draft.constraints = draft.constraints.filter(c => c.seg !== id && (c.type !== 'pointOnLine' || used.has(c.p)));
   const removed = new Set([seg.p1, seg.p2, seg.cx, seg.cy]);
+  if (draft.constraints.some(c => [c.p, c.p1, c.p2].some(p => p && removed.has(p) && !used.has(p)))) return false;
   draft.points = draft.points.filter(p => !removed.has(p.id) || used.has(p.id));
   if (!draft.points.some(p => p.id === draft.anchorPointId)) draft.anchorPointId = draft.points[0]?.id ?? null;
   return true;
 }
 
-function toggleAxis(draft, id) {
+function toggleAxis(draft, id, desired) {
   const line = getSegment(draft, id);
   const edge = line || getArc(draft, id);
   if (!edge || edge.isFillet) return false;
   const key = line ? 'seg' : 'arc';
   const types = line ? ['horizontal', 'vertical'] : ['chordH', 'chordV'];
   const old = draft.constraints.find(c => c[key] === id && types.includes(c.type));
-  if (old) return removeConstraint(draft, old.id);
+  if (desired && !types.includes(desired)) return false;
+  if (old) {
+    if (!desired || desired === old.type) return removeConstraint(draft, old.id);
+    old.type = desired;
+    return true;
+  }
   const a = getPoint(draft, edge.p1), b = getPoint(draft, edge.p2);
   const type = Math.abs(b.x - a.x) >= Math.abs(b.y - a.y) ? types[0] : types[1];
-  return addConstraint(draft, { type, [key]: id });
+  return addConstraint(draft, { type: desired || type, [key]: id });
 }
 
 function togglePin(draft, id) {
@@ -80,10 +87,6 @@ function togglePin(draft, id) {
   if (!p) return false;
   const old = draft.constraints.find(c => c.type === 'fixed' && c.p === id);
   return old ? removeConstraint(draft, old.id) : addConstraint(draft, { type: 'fixed', p: id, x: p.x, y: p.y });
-}
-
-function samePair(c, op) {
-  return (c.segA === op.segA && c.segB === op.segB) || (c.segA === op.segB && c.segB === op.segA);
 }
 
 // Confermare di nuovo la stessa lettura non deve eliminare i pesi o la
@@ -115,6 +118,31 @@ function setAngle(draft, op) {
   return updateConstraintValue(draft, c.id, value, 10);
 }
 
+// A differenza della demo il foglio è già metrico. Si può adattare solo
+// la componente connessa alla prima quota, lasciando ferme le altre piante.
+export function calibrationGroup(doc, id) {
+  const group = partitionSketch(doc).groups.find(g => g.segments.some(s => s.id === id));
+  if (!group || !canCalibrate(group) || group.segments.length + group.arcs.length < 2) return null;
+  const visible = new Set(doc.layers.filter(l => l.visible).map(l => l.id));
+  return [...group.segments, ...group.arcs].every(e => visible.has(e.layerId)) ? group : null;
+}
+
+function calibrateGroup(draft, op) {
+  const group = calibrationGroup(draft, op.seg);
+  if (!group || !(op.value > 0) || !Number.isFinite(op.value)) return false;
+  const seg = getSegment(group, op.seg);
+  const anchor = getPoint(group, seg.p1);
+  const factor = op.value / segmentLength(group, seg);
+  if (!Number.isFinite(factor)) return false;
+  for (const p of group.points) {
+    p.x = anchor.x + (p.x - anchor.x) * factor;
+    p.y = anchor.y + (p.y - anchor.y) * factor;
+  }
+  for (const arc of group.arcs) arc.r *= factor;
+  for (const c of group.constraints) if (c.type === 'angle' && c.radius != null) c.radius *= factor;
+  return addConstraint(draft, { type: 'length', seg: op.seg, value: op.value });
+}
+
 function edit(draft, op) {
   switch (op.type) {
     case 'line': return createLine(draft, op);
@@ -125,7 +153,8 @@ function edit(draft, op) {
     case 'bend': return bendWall(draft, op.id, op.height);
     case 'fillet': return !!applyCornerFillet(draft, op.segA, op.segB, op.radius);
     case 'tangent': return toggleTangent(draft, op.arc, op.seg);
-    case 'axis': return toggleAxis(draft, op.id);
+    case 'axis': return toggleAxis(draft, op.id, op.direction);
+    case 'calibrateGroup': return draft.kind === 'inkcad' && calibrateGroup(draft, op);
     case 'pin': return togglePin(draft, op.id);
     case 'remove': return removeConstraint(draft, op.id);
     case 'parallel': case 'perpendicular':
