@@ -317,6 +317,7 @@ export function mountToolbar() {
   on('cad:scale-updated', () => {
     if (hasLassoSelection()) clearSelection();
     refreshWallLayers();
+    wallTool?.updateControls();
     applyCadControlsToUI();
   });
   on('editor:page-count-changed', () => {
@@ -437,8 +438,8 @@ export function mountToolbar() {
       changed.includes('cadPageScales') || changed.includes('cadScaleDenominator')
     ) {
       applyCadControlsToUI();
-      wallTool?.updateControls();
       refreshWallLayers();
+      wallTool?.updateControls();
       viewportCompositor.renderNow({ reason: 'cadSettings' });
     }
     if (changed.includes('showMargins')) {

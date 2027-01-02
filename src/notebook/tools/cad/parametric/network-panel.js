@@ -47,10 +47,11 @@ export function createNetworkPanel({ q, getSketch, unit, scale, render, exit, ap
     const missing = stats?.missing;
     const state = q('networkState');
     state.textContent = !sketch.points.length ? 'Disegna prima le pareti.'
+      : !stats ? 'Forma non verificabile. Controlla la geometria e i vincoli.'
       : (proposal ? 'Anteprima · ' : 'Attuale · ') + (missing
         ? 'Forma indeterminata · ' + missing + (missing === 1 ? ' grado libero' : ' gradi liberi') + ' nei gruppi in arancio.'
         : 'Forma determinata localmente');
-    state.classList.toggle('warn', !!missing);
+    state.classList.toggle('warn', !stats || !!missing);
     const rooms = closedRooms(sketch);
     q('roomStats').textContent = rooms.map((room, i) =>
       'Vano ' + (i + 1) + ' · ' + number(room.area * (scale() / 1000) ** 2, 4) + ' m² · Perimetro ' +
@@ -93,7 +94,7 @@ export function createNetworkPanel({ q, getSketch, unit, scale, render, exit, ap
     q('lockWalls').disabled = q('fitWalls').disabled = !sides;
     q('compare').disabled = !readings.length;
     q('compare').textContent = proposal ? 'Torna all’originale' : 'Anteprima';
-    q('applyFit').disabled = !proposal;
+    q('applyFit').disabled = !proposal || (!stats.count && !choices.size);
     const result = q('residuals');
     result.classList.toggle('warn', !!message);
     if (message) result.textContent = message;

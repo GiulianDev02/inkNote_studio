@@ -1371,6 +1371,7 @@ body:has(.inkcad-controls) #secondaryToolbarClip { display: none; }
 body.dark .inkcad-controls, body.dark .inkcad-prompt { color: #e2e8f0; }
 .inkcad-controls {
   display: flex;
+  flex-wrap: wrap;
   flex: none;
   align-items: center;
   justify-content: center;

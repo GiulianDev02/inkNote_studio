@@ -1,6 +1,6 @@
 # InkCAD nel quaderno · architettura e roadmap
 
-**Stato: v0.8.143 · fase 5.6 completata in locale. Prossimo passo: triangolazioni e compensazione (5.7).**
+**Stato: v0.8.144 · fase 5.7 completata in locale. Prossimo passo: layer del rilievo (5.8).**
 
 **Come si prova?** In un quaderno di prova aprire **CAD → Rilievo parametrico**. In sviluppo
 non serve l'accesso; nelle build distribuite serve l'abilitazione beta. Finché anche una sola
@@ -421,8 +421,32 @@ Aggiornare stato, decisioni e prove al completamento di ciascuna fase. Le casell
     [test](../src/notebook/tools/cad/parametric/page-curves.test.js). In browser su archivio
     temporaneo: conversione, maniglia, quote, scrittura simulata, tangenza, modifica del
     raccordo da 1 m a 80 cm, ripristino, annullamento e riapertura. Da provare su tablet fisico.
-- [ ] **5.7 — Verifica.** Diagonali ripetute, triangolazioni, compensazione, pesi, scarti, superfici
-  e perimetri. Confrontare gli stessi rilievi con la demo.
+- [x] **5.7 — Verifica e compensazione.** La pagina riusa il [motore di compensazione](../src/notebook/tools/cad/parametric/network.js),
+  il [pannello](../src/notebook/tools/cad/parametric/network-panel.js) e il [calcolo dei vani](../src/notebook/tools/cad/parametric/rooms.js)
+  della demo. Il modello è già in mm: il fattore di conversione è 1, non la scala di stampa.
+  - **Quota → Diagonale**: toccare due vertici, scrivere al centro della linea tratteggiata
+    o usare **Tastierino**. Ripetere la coppia aggiunge una lettura indipendente. Toccare
+    la sigla D per correggere o eliminare solo quella lettura. Le diagonali non sono pareti.
+  - La lettura con peso positivo (0,25 / 1 / 4) resta in attesa fino alla compensazione.
+    **Fissa** impone subito la distanza; **Solo controllo** non sposta i vertici e non entra
+    nella compensazione. Una singola diagonale può determinare un quadrilatero con i quattro
+    lati quotati, ma non basta a verificare la coerenza delle misure.
+  - **Verifica** mostra i gruppi indeterminati, i vani chiusi con area e perimetro, e la
+    tabella di lati, corde e diagonali. Le aree di una forma indeterminata sono provvisorie.
+    Toccare una sigla nella tabella per evidenziarla. **Sposta pannello** e **Riduci**
+    lasciano visibile il disegno anche durante il confronto.
+  - **Anteprima** calcola i minimi quadrati con i pesi scelti, rispettando le quote fisse.
+    Δ è la distanza calcolata meno la rilevata, in mm. RMS pesato, massimo assoluto e
+    sovrabbondanza riguardano le osservazioni compensate, non i controlli esterni.
+    Solo **Applica compensazione** salva pesi e soluzione in un’unica azione annullabile.
+    Le letture originali restano distinte dai valori compensati anche alla riapertura.
+  - [Proiezione e selezione](../src/notebook/tools/cad/parametric/page-network.js),
+    [integrazione](../src/notebook/tools/cad/parametric/page-verification.js) e
+    [confronto con la demo](../src/notebook/tools/cad/parametric/page-network.test.js).
+    In browser su archivio temporaneo: vano 4 × 3 m, diagonali 5 e 5,03 m, conflitto
+    con tutte le quote fisse, compensazione estesa ai lati, controllo, scrittura simulata,
+    annulla/ripeti e riapertura. Due letture della stessa diagonale di 5 e 5,005 m con
+    pesi 4 e 1 danno 5,001 m e RMS 2 mm. Da verificare sul campo con tablet fisico.
 - [ ] **5.8 — Layer.** Visibilità e convenzioni grafiche per sezione, sotto e sopra. Ritirare la
   demo distribuita quando i casi essenziali sono coperti in InkNote e dai test del motore.
 

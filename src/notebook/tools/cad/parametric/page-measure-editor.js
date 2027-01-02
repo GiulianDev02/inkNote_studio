@@ -9,6 +9,8 @@ import { filletFrame } from './fillet.js';
 import { angleGeometry } from './page-dimensions.js';
 import { calibrationGroup, prepareCadCommand } from './commands.js';
 import { renderPageWalls } from './page-wall-layer.js';
+import { segmentLength } from './model.js';
+import { renderNetwork } from './page-verification.js';
 
 function keypad(form, input, reading) {
   form.querySelector('.inkcad-keypad').replaceChildren();
@@ -46,7 +48,65 @@ function keypad(form, input, reading) {
   }
 }
 
-export function editWall(page, { line, arc, angle, fillet, metric, reading }, publish) {
+function editDiagonal(page, diagonal, reading, publish, reset) {
+  const base = page.inkCad;
+  const unit = normalizeCadUnit(state.cadUnit);
+  const span = segmentLength(base, diagonal);
+  const form = document.createElement('dialog');
+  form.className = 'inkcad-prompt inkcad-measure';
+  form.innerHTML = `
+    <form>
+      <label for="wallLength">Diagonale rilevata (${unit})</label>
+      <p>Calcolata: ${formatCadLength(span / UNIT_TO_MM[unit], unit)}</p>
+      <p data-reading></p>
+      <input id="wallLength" type="text" inputmode="none" autocomplete="off" required>
+      <select aria-label="Uso diagonale">
+        <option value="1">Da compensare · peso 1</option>
+        <option value="4">Da compensare · peso 4</option>
+        <option value="0.25">Da compensare · peso 0,25</option>
+        <option value="-1">Solo controllo · non sposta i vertici</option>
+        <option value="0">Fissa · applica subito</option>
+      </select>
+      <div class="inkcad-keypad"></div>
+      <p role="status"></p>
+      <div>
+        ${diagonal.id ? '<button type="button" data-remove>Elimina lettura</button>' : ''}
+        <button type="button" data-cancel>Annulla</button>
+        <button type="submit">Registra</button>
+      </div>
+    </form>`;
+  const input = form.querySelector('input'), usage = form.querySelector('select');
+  const display = diagonal.id ? String(diagonal.observed / UNIT_TO_MM[unit]).replace('.', ',') : '';
+  input.value = display;
+  usage.value = String(diagonal.weight ?? 1);
+  keypad(form, input, reading);
+  renderNetwork(page, base, { pair: diagonal, selected: diagonal.id });
+  const modal = openModalOverlay(form, {
+    id: 'inkCadLength', ariaLabel: 'Diagonale', initialFocus: input,
+    onOpen: () => form.showModal(),
+    onClose: () => { form.close(); reset(); }
+  });
+  input.select();
+  function apply(op) {
+    if (page !== state.pages[state.activePageIndex] || page.inkCad !== base) return modal.close();
+    const tx = prepareCadCommand(base, op);
+    if (tx.result.unchanged || publish(page, base, tx)) modal.close();
+    else form.querySelector('[role=status]').textContent =
+      'Misura non valida o incompatibile con le quote fisse. Controlla il valore e l’uso della diagonale.';
+  }
+  form.querySelector('[data-cancel]').onclick = () => modal.close();
+  if (diagonal.id) form.querySelector('[data-remove]').onclick = () => apply({ type: 'remove', id: diagonal.id });
+  form.onsubmit = e => {
+    e.preventDefault();
+    const { id, p1, p2 } = diagonal;
+    const value = id && input.value === display ? diagonal.observed : parseCadNumberInput(input.value) * UNIT_TO_MM[unit];
+    apply({ type: 'diagonal', id, p1, p2, value, weight: Number(usage.value) });
+  };
+  return modal;
+}
+
+export function editWall(page, { line, arc, angle, fillet, metric, reading, diagonal, reset }, publish) {
+  if (diagonal) return editDiagonal(page, diagonal, reading, publish, reset);
   const base = page.inkCad;
   const unit = normalizeCadUnit(state.cadUnit), angular = state.cadAngleUnit;
   const id = arc?.id ?? line?.seg.id;
@@ -67,6 +127,7 @@ export function editWall(page, { line, arc, angle, fillet, metric, reading }, pu
       ${measuredSide ? '<p>La quota rimane sul tratto diritto. Controlla in anteprima come si spostano le pareti.</p>' : ''}
       <div class="inkcad-metrics"></div>
       <p data-reading></p>
+      <p data-adjusted hidden></p>
       <input id="wallLength" type="text" inputmode="none" autocomplete="off" required>
       <div class="inkcad-keypad"></div>
       ${group ? '<label class="inkcad-calibrate"><input type="checkbox">Adatta in proporzione le pareti collegate</label>' : ''}
@@ -133,6 +194,13 @@ export function editWall(page, { line, arc, angle, fillet, metric, reading }, pu
     active = measure;
     current = measure?.value ?? fillet?.radius ?? angle?.value ?? line?.mm;
     constraint = measure?.constraint ?? angle ?? line?.constraint;
+    const adjusted = form.querySelector('[data-adjusted]');
+    adjusted.hidden = constraint?.observed == null;
+    if (!adjusted.hidden) {
+      current = constraint.observed;
+      adjusted.textContent = 'Misura rilevata · Compensata: ' + format(constraint.value) +
+        '. Se cambi la lettura, diventa una quota fissa.';
+    }
     const label = arc && !rounded ? arcMetrics[measure.type] : title;
     form.querySelector('label').textContent = label + ' (' + suffix + ')';
     unset.hidden = rounded || !constraint?.id;

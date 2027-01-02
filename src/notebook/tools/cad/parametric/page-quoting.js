@@ -8,6 +8,8 @@ import { angleAt, angleGeometry, constraintAction, pageWritingScene, pairTarget 
 import { getArc, getSegment } from './model.js';
 import { prepareCadCommand } from './commands.js';
 import { svgEl } from './page-survey.js';
+import { diagonalAt, networkLayout, pageDiagonalScene } from './page-network.js';
+import { renderNetwork } from './page-verification.js';
 
 const tools = {
   convert: ['Retta ↔ arco', 'Tocca una retta per curvarla o un arco per raddrizzarlo'],
@@ -15,6 +17,7 @@ const tools = {
   fillet: ['Raccordo', 'Tocca uno spigolo o due pareti unite · Tocca un raccordo per modificarne il raggio'],
   length: ['Lunghezza', 'Scrivi la misura al centro della parete o toccala per digitarla'],
   angle: ['Angolo', 'Scrivi dentro l’angolo, tocca lo spigolo oppure scegli due lati'],
+  diagonal: ['Diagonale', 'Tocca due vertici per una nuova lettura o una sigla D per modificarla'],
   ...Object.fromEntries(Object.entries(arcMetrics).map(([key, label]) =>
     [key, [label, label + ' · Scrivi vicino al centro dell’arco o toccalo per digitare']])),
   horizontal: ['Orizzontale', 'Tocca una parete per imporre o togliere l’orizzontale'],
@@ -26,7 +29,7 @@ const tools = {
 
 const groups = {
   curves: ['convert', 'tangent', 'fillet'],
-  quote: ['length', 'angle', ...Object.keys(arcMetrics)],
+  quote: ['length', 'angle', 'diagonal', ...Object.keys(arcMetrics)],
   constraints: ['horizontal', 'vertical', 'parallel', 'perpendicular', 'pin']
 };
 
@@ -38,6 +41,12 @@ export function createPageQuoting(hint, publish, edit, profile, authorized, setM
   document.getElementById('viewport').after(dock);
   const stage = svgEl('svg', { class: 'inkcad-preview', width: '100%', height: '100%', 'aria-hidden': 'true' });
   let page, base, mode, tool, first, ink, scale, scene, hit, lines, view, origin, radius;
+  let pair = null;
+  const keypad = document.createElement('button');
+  keypad.type = 'button';
+  keypad.dataset.keypad = '';
+  keypad.textContent = 'Tastierino';
+  keypad.onclick = () => { if (pair && valid()) openDiagonal(pair); };
   const message = text => { hint.textContent = text; };
 
   function clear() {
@@ -45,7 +54,8 @@ export function createPageQuoting(hint, publish, edit, profile, authorized, setM
     ink = null;
     stage.replaceChildren();
     stage.remove();
-    first = null;
+    first = pair = null;
+    keypad.remove();
     if (page) renderPageWalls(page);
   }
 
@@ -53,6 +63,7 @@ export function createPageQuoting(hint, publish, edit, profile, authorized, setM
     clear();
     tool = key;
     base = page.inkCad;
+    if (key === 'diagonal' && base) renderNetwork(page, base);
     for (const btn of dock.children) btn.setAttribute('aria-pressed', String(btn.dataset.action === key));
     message(base ? tools[key][1] : 'Prima ricostruisci uno schizzo o disegna una linea');
   }
@@ -90,6 +101,7 @@ export function createPageQuoting(hint, publish, edit, profile, authorized, setM
 
   function suggest(target, result) {
     if (!valid()) return clear();
+    if (target.diagonal) return openDiagonal(target.diagonal, result ?? null);
     const data = target.arc ? target : target.type === 'angle' ? { angle: target }
       : { line: lines.find(l => l.seg.id === target.id) };
     select(tool);
@@ -136,8 +148,36 @@ export function createPageQuoting(hint, publish, edit, profile, authorized, setM
       removed ? 'Tangenza rimossa' : 'Tangenza applicata');
   }
 
+  function openDiagonal(diagonal, reading) {
+    select(tool);
+    edit(page, { diagonal, reading, reset() {
+      if (page && tool === 'diagonal') select(tool);
+    } });
+  }
+
+  function diagonalTap() {
+    if (pair) return openDiagonal(pair);
+    const vertex = hit.vertex;
+    if (!vertex) {
+      const row = diagonalAt(networkLayout(base, view), origin, radius);
+      if (!first && row) return openDiagonal(row);
+      return select(tool);
+    }
+    if (!first) {
+      first = vertex.id;
+      renderNetwork(page, base, { first });
+      return message('Tocca il secondo vertice · Ripeti la coppia per aggiungere una lettura');
+    }
+    if (first === vertex.id) return select(tool);
+    pair = { p1: first, p2: vertex.id };
+    renderNetwork(page, base, { pair });
+    dock.append(keypad);
+    message('Scrivi al centro della diagonale o tocca Tastierino · Verifica per compensare');
+  }
+
   function tap() {
     if (!valid()) return;
+    if (tool === 'diagonal') return diagonalTap();
     if (mode === 'curves') return curveTap();
     if (Object.hasOwn(arcMetrics, tool)) {
       if (!hit.arc || (hit.arc.isFillet && tool !== 'radius')) return message('Tocca una parete curva · Per i raccordi usa Raggio');
@@ -203,7 +243,9 @@ export function createPageQuoting(hint, publish, edit, profile, authorized, setM
     if (scale !== nextScale) select(tool);
     scale = nextScale;
     lines = wallScene(base, view, 'mm');
-    if (Object.hasOwn(arcMetrics, tool)) {
+    if (tool === 'diagonal') {
+      scene = pageDiagonalScene(base, pair, view);
+    } else if (Object.hasOwn(arcMetrics, tool)) {
       scene = curveWritingScene(base, arcScene(base, view), tool, view);
     } else if (tool === 'angle') {
       const pair = !first && angleAt(base, lines, view, origin, 86);
@@ -216,10 +258,10 @@ export function createPageQuoting(hint, publish, edit, profile, authorized, setM
       page.wrapper.append(stage);
       ink = createMeasurementInk({
         stage, svgEl, profile, tap, suggest, getScene: () => scene, physScale: scale,
-        hint: text => message(!ink.active && tool !== 'length' ? tools[tool][1] : text)
+        hint: text => message(!ink.active && tool !== 'length' && !pair ? tools[tool][1] : text)
       });
     }
-    ink.begin(origin);
+    ink.begin(origin, null, tool === 'diagonal' && pair ? scene : null);
     return true;
   }
 

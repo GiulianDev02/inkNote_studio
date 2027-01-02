@@ -12,6 +12,7 @@ import { bendTarget } from './page-curves.js';
 import { bendWall } from './wall-arc.js';
 import { cloneSketch } from './model.js';
 import { createPageQuoting } from './page-quoting.js';
+import { createPageVerification } from './page-verification.js';
 import { beginVertexMove, prepareCadCommand } from './commands.js';
 import { createInkCadDocument } from './inkcad.js';
 import { renderPageWalls, wallHit } from './page-wall-layer.js';
@@ -40,6 +41,7 @@ export function startWallTool(authorized, stop, profile) {
     <button type="button" data-mode="curves">Curve</button>
     <button type="button" data-mode="constraints">Vincoli</button>
     <button type="button" data-mode="quote">Quota</button>
+    <button type="button" data-mode="verify">Verifica</button>
     <button type="button" data-mode="draw">Linea</button>
     <button type="button" data-mode="move">Sposta</button>
     <span role="status"></span>
@@ -51,6 +53,7 @@ export function startWallTool(authorized, stop, profile) {
   const survey = createPageSurvey(controls, publish, setMode);
   const hint = controls.querySelector('span');
   const refine = createPageRefinement(hint, publish, setMode);
+  const verification = createPageVerification(publish, setMode);
 
   const quoting = createPageQuoting(hint, publish, (page, hit) => {
     modal = editWall(page, hit, publish);
@@ -66,7 +69,7 @@ export function startWallTool(authorized, stop, profile) {
     if (usesQuoting()) quoting.finish(true);
     move?.finish(true);
     if (page.wrapper.hasPointerCapture(id)) page.wrapper.releasePointerCapture(id);
-    if (mode !== 'auto') renderPageWalls(page);
+    if (mode !== 'auto' && !usesQuoting()) renderPageWalls(page);
   }
 
   function setMode(next) {
@@ -75,6 +78,7 @@ export function startWallTool(authorized, stop, profile) {
     if (mode === 'survey' || mode === 'auto') survey.close();
     refine.close();
     quoting.close();
+    verification.close();
     mode = next;
     container.classList.toggle('inkcad-constraining', mode === 'constraints' || mode === 'curves');
     container.classList.toggle('inkcad-curves', ['move', 'curves', 'quote'].includes(mode));
@@ -92,6 +96,11 @@ export function startWallTool(authorized, stop, profile) {
       return quoting.open(activePage(), mode);
     }
     if (mode === 'auto') return survey.open(activePage(), true);
+    if (mode === 'verify') {
+      flushHistory();
+      hint.textContent = 'Quota → Diagonale per aggiungere letture · Tocca una sigla nella tabella per localizzarla';
+      return verification.open(activePage());
+    }
     if (mode === 'refine') {
       flushHistory();
       refine.open(activePage());
@@ -155,6 +164,7 @@ export function startWallTool(authorized, stop, profile) {
       syncHistoryToPage();
       emit('editor:page-count-changed');
     }
+    if (mode === 'verify') return;
     const view = cadPageView(state, page, wrapper.getBoundingClientRect());
     if (!view) return;
     const origin = client(e), radius = touch ? 18 : 12;
@@ -286,6 +296,7 @@ export function startWallTool(authorized, stop, profile) {
     if (e.key !== 'Escape' || isAnyModalOpen()) return;
     e.preventDefault();
     if (gesture) cancel();
+    else if (mode === 'verify') setMode('move');
     else if (mode === 'survey' || mode === 'auto') survey.escape();
     else if (usesQuoting() && quoting.pending) quoting.reset();
     else if (usesQuoting()) setMode('move');
@@ -295,6 +306,9 @@ export function startWallTool(authorized, stop, profile) {
   }, capture);
   return {
     pageChanged() {
+      if (mode === 'verify' && verification.page !== activePage()) {
+        return activePage() ? setMode(mode) : stop();
+      }
       if (usesQuoting() && quoting.page !== activePage()) {
         modal?.close();
         return activePage() ? setMode(mode) : stop();
@@ -314,6 +328,7 @@ export function startWallTool(authorized, stop, profile) {
     resetPreview() {
       cancel();
       modal?.close();
+      if (mode === 'verify') return verification.open(activePage());
       quoting.reset();
       refine.reset();
       if (mode === 'auto') setMode('refine');
@@ -321,6 +336,7 @@ export function startWallTool(authorized, stop, profile) {
     },
     updateControls() {
       survey.updateControls();
+      if (mode === 'verify') return verification.open(activePage());
       if (usesQuoting()) {
         cancel();
         modal?.close();
@@ -336,6 +352,7 @@ export function startWallTool(authorized, stop, profile) {
       survey.dispose();
       refine.dispose();
       quoting.dispose();
+      verification.dispose();
       modal?.close();
       container.classList.remove('inkcad-editing', 'inkcad-constraining', 'inkcad-curves');
       controls.remove();

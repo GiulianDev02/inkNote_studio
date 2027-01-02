@@ -2,17 +2,26 @@
 // NON modificare manualmente: viene rigenerato ad ogni `npm run build`.
 
 export const RELEASE_INFO = Object.freeze({
-  "version": "0.8.143",
-  "builtAt": "2027-01-02T10:30:42.765Z",
+  "version": "0.8.144",
+  "builtAt": "2027-01-02T10:48:21.150Z",
   "date": "2027-01-02",
   "currentNotes": [
-    "Nel rilievo in beta puoi trasformare una parete dritta in un arco e regolarne la curvatura trascinando la maniglia.",
-    "Scrivi o digita due misure tra corda, freccia e raggio: la terza viene calcolata in anteprima.",
-    "Puoi raccordare due pareti, cambiare il raggio o ripristinare lo spigolo."
+    "Nel rilievo in beta puoi misurare le diagonali a penna o con il tastierino, anche più volte tra gli stessi vertici.",
+    "Con Verifica confronti le misure, scegli a quali dare più peso e controlli gli scarti prima di applicare le correzioni. Le misure originali restano disponibili.",
+    "Per ogni vano chiuso puoi consultare superficie e perimetro."
   ],
-  "notesSourceVersion": "0.8.143",
+  "notesSourceVersion": "0.8.144",
   "hasExactChangelog": true,
   "releases": [
+    {
+      "version": "0.8.144",
+      "date": "2027-01-02",
+      "items": [
+        "Nel rilievo in beta puoi misurare le diagonali a penna o con il tastierino, anche più volte tra gli stessi vertici.",
+        "Con Verifica confronti le misure, scegli a quali dare più peso e controlli gli scarti prima di applicare le correzioni. Le misure originali restano disponibili.",
+        "Per ogni vano chiuso puoi consultare superficie e perimetro."
+      ]
+    },
     {
       "version": "0.8.143",
       "date": "2027-01-02",

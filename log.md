@@ -1,5 +1,11 @@
 # InkNote Studio — Changelog
 
+## v0.8.144 — 2027-01-02
+
+- Nel rilievo in beta puoi misurare le diagonali a penna o con il tastierino, anche più volte tra gli stessi vertici.
+- Con Verifica confronti le misure, scegli a quali dare più peso e controlli gli scarti prima di applicare le correzioni. Le misure originali restano disponibili.
+- Per ogni vano chiuso puoi consultare superficie e perimetro.
+
 ## v0.8.143 — 2027-01-02
 
 - Nel rilievo in beta puoi trasformare una parete dritta in un arco e regolarne la curvatura trascinando la maniglia.
