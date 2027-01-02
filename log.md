@@ -1,5 +1,11 @@
 # InkNote Studio — Changelog
 
+## v0.8.143 — 2027-01-02
+
+- Nel rilievo in beta puoi trasformare una parete dritta in un arco e regolarne la curvatura trascinando la maniglia.
+- Scrivi o digita due misure tra corda, freccia e raggio: la terza viene calcolata in anteprima.
+- Puoi raccordare due pareti, cambiare il raggio o ripristinare lo spigolo.
+
 ## v0.8.142 — 2027-01-02
 
 - Nel rilievo in beta puoi rifinire automaticamente tutta la pagina o un’area, anche dopo aver spostato le pareti. Scegli quali correzioni applicare.

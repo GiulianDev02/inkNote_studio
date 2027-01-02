@@ -8,6 +8,9 @@ import { flushHistory, pushHistory, syncHistoryToPage } from '../../../history/h
 import { cadPageView } from '../cad-coordinates.js';
 import { pageCadScale } from '../cad-scale.js';
 import { editWall } from './page-measure-editor.js';
+import { bendTarget } from './page-curves.js';
+import { bendWall } from './wall-arc.js';
+import { cloneSketch } from './model.js';
 import { createPageQuoting } from './page-quoting.js';
 import { beginVertexMove, prepareCadCommand } from './commands.js';
 import { createInkCadDocument } from './inkcad.js';
@@ -34,6 +37,7 @@ export function startWallTool(authorized, stop, profile) {
     <button type="button" data-mode="sketch">Schizzo</button>
     <button type="button" data-mode="survey">Ricostruisci</button>
     <button type="button" data-mode="refine">Rifinisci</button>
+    <button type="button" data-mode="curves">Curve</button>
     <button type="button" data-mode="constraints">Vincoli</button>
     <button type="button" data-mode="quote">Quota</button>
     <button type="button" data-mode="draw">Linea</button>
@@ -50,8 +54,8 @@ export function startWallTool(authorized, stop, profile) {
 
   const quoting = createPageQuoting(hint, publish, (page, hit) => {
     modal = editWall(page, hit, publish);
-  }, profile, authorized);
-  const usesQuoting = () => mode === 'quote' || mode === 'constraints';
+  }, profile, authorized, setMode);
+  const usesQuoting = () => mode === 'quote' || mode === 'constraints' || mode === 'curves';
 
   function cancel() {
     if (!gesture) return;
@@ -72,7 +76,8 @@ export function startWallTool(authorized, stop, profile) {
     refine.close();
     quoting.close();
     mode = next;
-    container.classList.toggle('inkcad-constraining', mode === 'constraints');
+    container.classList.toggle('inkcad-constraining', mode === 'constraints' || mode === 'curves');
+    container.classList.toggle('inkcad-curves', ['move', 'curves', 'quote'].includes(mode));
     setFreeSketchInput(mode === 'sketch');
     setMouseSketch(mode === 'sketch');
     container.classList.toggle('inkcad-editing', mode !== 'sketch');
@@ -96,7 +101,7 @@ export function startWallTool(authorized, stop, profile) {
       sketch: 'Disegna a mano libera, poi scegli Ricostruisci',
       survey: 'Tocca per escludere · Arancione: incerto',
       draw: 'Traccia una parete · Tocca per quotare',
-      move: 'Trascina un vertice · Tocca per quotare'
+      move: 'Trascina un vertice o il quadratino blu dell’arco · Tocca per quotare'
     }[mode];
   }
   setMode('sketch');
@@ -166,8 +171,12 @@ export function startWallTool(authorized, stop, profile) {
       const base = page.inkCad ?? createInkCadDocument();
       const hit = wallHit(base, view, origin, radius, state.cadShowDimensions !== false, refine.preferred);
       const start = hit.vertex || view.screenToModel(origin);
-      const move = mode === 'move' && hit.vertex ? beginVertexMove(base, start.id, refinementScale(view, radius)) : null;
-      Object.assign(pending, { base, hit, start, move });
+      const vertex = hit.vertex && view.modelToScreen(hit.vertex);
+      const reach = vertex ? Math.hypot(vertex.x - origin.x, vertex.y - origin.y) : radius;
+      const bend = mode === 'move' && bendTarget(base, hit.arc, view, origin, reach);
+      const move = mode === 'move' && !bend && hit.vertex
+        ? beginVertexMove(base, start.id, refinementScale(view, radius)) : null;
+      Object.assign(pending, { base, hit, start, move, bend });
     }
     gesture = pending;
     wrapper.setPointerCapture(e.pointerId);
@@ -218,7 +227,23 @@ export function startWallTool(authorized, stop, profile) {
       return;
     }
     let tx;
-    if (move) {
+    if (g.bend) {
+      const op = g.bend.command(pos);
+      if (!op) {
+        renderPageWalls(page);
+        if (released) showToast(g.bend.locked ? 'Curvatura bloccata: controlla raggio, freccia e tangenze.'
+          : 'Per tornare alla retta usa Curve → Retta ↔ arco.', 'info');
+        return;
+      }
+      if (!released) {
+        // Durante il gesto basta la costruzione circolare. Verificare l'intero
+        // sistema di vincoli una sola volta, al rilascio.
+        g.curvePreview ??= cloneSketch(base);
+        const ok = bendWall(g.curvePreview, op.id, op.height);
+        return renderPageWalls(page, ok ? g.curvePreview : base, null, op.id);
+      }
+      tx = prepareCadCommand(base, op);
+    } else if (move) {
       const target = view.screenToModel(pos), from = view.screenToModel(origin);
       const result = move.move({ x: start.x + target.x - from.x, y: start.y + target.y - from.y });
       if (!released) {
@@ -312,7 +337,7 @@ export function startWallTool(authorized, stop, profile) {
       refine.dispose();
       quoting.dispose();
       modal?.close();
-      container.classList.remove('inkcad-editing', 'inkcad-constraining');
+      container.classList.remove('inkcad-editing', 'inkcad-constraining', 'inkcad-curves');
       controls.remove();
     }
   };

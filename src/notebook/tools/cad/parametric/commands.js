@@ -9,7 +9,7 @@ import { previewSketchCalibration } from './sketch-calibration.js';
 import { createInkCadDocument } from './inkcad.js';
 import { rescaleControls, setDiagonal } from './network.js';
 import { bendWall, convertWall, measureWall, toggleTangent, wallGeometry } from './wall-arc.js';
-import { applyCornerFillet } from './fillet.js';
+import { applyCornerFillet, removeFillet, resizeFillet } from './fillet.js';
 import { appendProposal } from './straighten.js';
 import { distance, linked, refineEdit, refineTrial, snapTarget, touchesMeasures } from './refine.js';
 
@@ -162,9 +162,11 @@ function edit(draft, op) {
       return addConstraint(draft, { type: op.type, segA: op.segA, segB: op.segB });
     case 'length': return measureLengthOnDraft(draft, op.seg, op.value, op.anchor);
     case 'angle': return setAngle(draft, op);
-    case 'filletRadius':
-      if (!draft.constraints.some(c => c.id === op.id && c.type === 'radius' && getArc(draft, c.arc)?.isFillet)) return false;
-      return updateConstraintValue(draft, op.id, op.value, 10);
+    case 'removeFillet': return removeFillet(draft, getArc(draft, op.id));
+    case 'filletRadius': {
+      const c = draft.constraints.find(c => c.id === op.id && c.type === 'radius');
+      return c && resizeFillet(draft, getArc(draft, c.arc), c, op.value);
+    }
     case 'chord': case 'sagitta': case 'radius': return measureWall(draft, op.arc, op.type, op.value);
     case 'diagonal': return setDiagonal(draft, op, op.value, op.weight);
     case 'applyPreview': return true; // rifinitura o compensazione già calcolata

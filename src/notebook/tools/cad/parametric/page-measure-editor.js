@@ -3,15 +3,20 @@ import { openModalOverlay } from '../../../../shared/ui-components/modal.js';
 import { formatCadLength, normalizeCadUnit, parseCadNumberInput, UNIT_TO_MM } from '../cad-scale.js';
 import { angleSuffix, fromRadians, toRadians } from '../cad-angle.js';
 import { cadPageView } from '../cad-coordinates.js';
+import { curveMeasurements, arcMetrics } from './page-curves.js';
+import { wallGeometry } from './wall-arc.js';
+import { filletFrame } from './fillet.js';
 import { angleGeometry } from './page-dimensions.js';
 import { calibrationGroup, prepareCadCommand } from './commands.js';
 import { renderPageWalls } from './page-wall-layer.js';
 
 function keypad(form, input, reading) {
+  form.querySelector('.inkcad-keypad').replaceChildren();
   let replace = !reading?.partial;
-  const set = text => { input.value = text; input.focus({ preventScroll: true }); };
+  const set = text => { input.value = text; input.dispatchEvent(new Event('input')); input.focus({ preventScroll: true }); };
   input.oninput = () => { replace = false; };
   const message = form.querySelector('[data-reading]');
+  message.replaceChildren();
   if (reading !== undefined) {
     message.textContent = reading?.value ? 'Verifica la misura letta prima di applicare.'
       : reading?.alternatives ? 'Lettura incerta. Scegli o digita il valore.'
@@ -41,80 +46,162 @@ function keypad(form, input, reading) {
   }
 }
 
-export function editWall(page, { line, arc, angle, reading }, publish) {
+export function editWall(page, { line, arc, angle, fillet, metric, reading }, publish) {
   const base = page.inkCad;
   const unit = normalizeCadUnit(state.cadUnit), angular = state.cadAngleUnit;
   const id = arc?.id ?? line?.seg.id;
-  const title = angle ? 'Angolo relativo (' + angleSuffix(angular).trim() + ')'
-    : arc ? 'Parete curva' : 'Lunghezza parete (' + unit + ')';
-  const constraint = angle ?? line?.constraint;
+  const measures = arc ? curveMeasurements(base, arc) : [];
+  const rounded = !!fillet || arc?.isFillet;
+  const title = angle ? 'Angolo relativo' : rounded ? 'Raggio raccordo' : arc ? 'Parete curva' : 'Lunghezza parete';
+  const suffix = angle ? angleSuffix(angular).trim() : unit;
   const group = line && !line.constraint && calibrationGroup(base, id);
+  const canRemove = !angle && !fillet;
+  const supports = fillet ? [fillet.segAId, fillet.segBId] : arc?.isFillet ? [arc.segA, arc.segB] : [];
+  const measuredSide = supports.length && base.constraints.some(c => c.type === 'length' && supports.includes(c.seg));
+  const maxRadius = fillet?.maxRadius ?? (arc?.isFillet ? filletFrame(base, arc)?.maxRadius : null);
   const form = document.createElement('dialog');
   form.className = 'inkcad-prompt inkcad-measure';
   form.innerHTML = `
     <form>
-      ${arc ? '<strong>Parete curva</strong><p data-radius></p>' : `
-        <label for="wallLength">${title}</label>
-        <p data-reading></p>
-        <input id="wallLength" type="text" inputmode="none" autocomplete="off" required>
-        <div class="inkcad-keypad"></div>
-        ${group ? '<label class="inkcad-calibrate"><input type="checkbox">Adatta in proporzione le pareti collegate</label>' : ''}`}
+      <label for="wallLength"></label>
+      ${measuredSide ? '<p>La quota rimane sul tratto diritto. Controlla in anteprima come si spostano le pareti.</p>' : ''}
+      <div class="inkcad-metrics"></div>
+      <p data-reading></p>
+      <input id="wallLength" type="text" inputmode="none" autocomplete="off" required>
+      <div class="inkcad-keypad"></div>
+      ${group ? '<label class="inkcad-calibrate"><input type="checkbox">Adatta in proporzione le pareti collegate</label>' : ''}
       <p role="status"></p>
       <div>
-        ${!angle ? '<button type="button" data-remove>Elimina parete</button>' : ''}
-        ${constraint?.id ? '<button type="button" data-unset>Togli quota</button>' : ''}
+        ${canRemove ? '<button type="button" data-remove>' + (rounded ? 'Ripristina spigolo' : 'Elimina parete') + '</button>' : ''}
+        <button type="button" data-unset hidden>Togli quota</button>
         <button type="button" data-cancel>Annulla</button>
-        ${arc ? '' : '<button type="submit">Applica</button>'}
+        <button type="submit">Applica</button>
       </div>
     </form>`;
   const input = form.querySelector('#wallLength');
-  const current = angle ? angle.value : line?.mm;
-  const display = arc ? '' : String(Number((angle ? fromRadians(current, angular) :
-    current / UNIT_TO_MM[unit]).toFixed(6))).replace('.', ',');
-  if (arc) form.querySelector('[data-radius]').textContent = 'Raggio stimato: ' + formatCadLength(arc.r / UNIT_TO_MM[unit], unit);
-  else {
-    input.value = display;
-    keypad(form, input, reading);
-  }
-  renderPageWalls(page, base, null, angle ?? id);
-  // Lascia visibile la parete da verificare sul lato opposto al tastierino.
+  const status = form.querySelector('[role=status]');
+  const unset = form.querySelector('[data-unset]');
+  const submit = form.querySelector('[type=submit]');
+  const format = mm => formatCadLength(mm / UNIT_TO_MM[unit], unit);
+  const selected = angle ?? id;
+  let constraint, current, display, active, preview;
   const view = cadPageView(state, page, page.wrapper.getBoundingClientRect());
-  if (view && !arc) {
-    const target = view.pageToScreen(angle ? angleGeometry(base, angle, view).label : line.label);
+  if (view) {
+    const target = angle ? view.pageToScreen(angleGeometry(base, angle, view).label)
+      : fillet ? view.modelToScreen(fillet.corner)
+        : arc ? view.modelToScreen(wallGeometry(base, arc).handle) : view.pageToScreen(line.label);
     form.classList.add(target.x < window.innerWidth / 2 ? 'right' : 'left',
       target.y < window.innerHeight / 2 ? 'bottom' : 'top');
   }
+
+  function numberValue() {
+    if (input.value === display && reading === undefined) return current;
+    const number = parseCadNumberInput(input.value);
+    return angle ? toRadians(number, angular) : number * UNIT_TO_MM[unit];
+  }
+
+  // Ogni anteprima riparte dal documento salvato. Applica conferma esattamente
+  // la soluzione mostrata; nessun tentativo intermedio entra nella cronologia.
+  function previewCurve() {
+    preview = null;
+    const value = numberValue();
+    if (value > 0 && Number.isFinite(value) && (!maxRadius || value <= maxRadius)) {
+      const op = fillet ? { type: 'fillet', segA: fillet.segAId, segB: fillet.segBId, radius: value }
+        : rounded ? { type: 'filletRadius', id: constraint?.id, value }
+          : { type: active.type, arc: id, value };
+      preview = prepareCadCommand(base, op);
+    }
+    const ok = preview?.preview || preview?.result.unchanged;
+    submit.disabled = !ok;
+    const draft = preview?.preview ?? base;
+    renderPageWalls(page, draft, null, fillet && preview?.preview ? draft.arcs.at(-1).id : id);
+    status.textContent = ok || !input.value ? '' :
+      maxRadius && value > maxRadius ? 'Raggio massimo disponibile: ' + format(maxRadius) :
+        fillet ? 'Raccordo incompatibile. Controlla la quota angolare e i vincoli.' :
+          'Misura non compatibile. Controlla le altre quote e i vincoli.';
+    if (arc && !rounded) updateMetrics(curveMeasurements(draft, draft.arcs.find(a => a.id === id)));
+  }
+
+  function updateMetrics(items) {
+    for (const item of items) {
+      const button = form.querySelector('[data-metric="' + item.type + '"]');
+      button.textContent = arcMetrics[item.type] + ' ' + format(item.value);
+    }
+  }
+
+  function choose(measure) {
+    active = measure;
+    current = measure?.value ?? fillet?.radius ?? angle?.value ?? line?.mm;
+    constraint = measure?.constraint ?? angle ?? line?.constraint;
+    const label = arc && !rounded ? arcMetrics[measure.type] : title;
+    form.querySelector('label').textContent = label + ' (' + suffix + ')';
+    unset.hidden = rounded || !constraint?.id;
+    for (const button of form.querySelectorAll('[data-metric]')) {
+      button.setAttribute('aria-pressed', String(button.dataset.metric === measure.type));
+    }
+    display = String(Number((angle ? fromRadians(current, angular) :
+      current / UNIT_TO_MM[unit]).toFixed(6))).replace('.', ',');
+    input.value = display;
+    const derived = !!measure?.derived;
+    input.readOnly = submit.disabled = derived;
+    form.querySelector('.inkcad-keypad').hidden = derived;
+    keypad(form, input, derived ? undefined : reading);
+    if (derived) {
+      updateMetrics(measures);
+      renderPageWalls(page, base, null, selected);
+      status.textContent = 'Misura calcolata dalle altre due. Togli prima una delle quote impostate.';
+    } else if (arc || fillet) previewCurve();
+    else renderPageWalls(page, base, null, selected);
+    input.select();
+  }
+
+  if (arc && !rounded) {
+    for (const m of measures) {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.dataset.metric = m.type;
+      button.dataset.lock = m.constraint ? 'imposta' : m.derived ? 'calcolata' : 'libera';
+      button.textContent = arcMetrics[m.type] + ' ' + format(m.value);
+      button.onclick = () => { reading = undefined; choose(m); };
+      form.querySelector('.inkcad-metrics').append(button);
+    }
+  }
+  input.addEventListener('input', () => {
+    if ((arc || fillet) && !input.readOnly) previewCurve();
+  });
+  choose(measures.find(m => m.type === metric) ?? measures.find(m => m.constraint) ?? measures[0]);
   const modal = openModalOverlay(form, {
-    id: 'inkCadLength', ariaLabel: title, initialFocus: input || form.querySelector('[data-cancel]'),
+    id: 'inkCadLength', ariaLabel: title, initialFocus: input,
     onOpen: () => form.showModal(),
     onClose: () => { form.close(); renderPageWalls(page); }
   });
-  input?.select();
-  const status = form.querySelector('[role=status]');
-  const apply = op => {
+  input.select();
+  const apply = tx => {
     if (page !== state.pages[state.activePageIndex] || page.inkCad !== base) return modal.close();
-    const tx = prepareCadCommand(base, op);
-    if (tx.result.unchanged || publish(page, base, tx)) modal.close();
+    if (tx?.result.unchanged || publish(page, base, tx)) modal.close();
     else status.textContent = 'Modifica non compatibile con le altre quote o i vincoli.';
   };
   form.querySelector('[data-cancel]').onclick = () => modal.close();
-  if (!angle) form.querySelector('[data-remove]').onclick = () => apply({ type: arc ? 'removeArc' : 'removeLine', id });
-  if (constraint?.id) form.querySelector('[data-unset]').onclick = () => apply({ type: 'remove', id: constraint.id });
+  if (canRemove) form.querySelector('[data-remove]').onclick = () =>
+    apply(prepareCadCommand(base, { type: rounded ? 'removeFillet' : arc ? 'removeArc' : 'removeLine', id }));
+  unset.onclick = () => {
+    if (!rounded && constraint?.id) apply(prepareCadCommand(base, { type: 'remove', id: constraint.id }));
+  };
   form.onsubmit = e => {
     e.preventDefault();
-    if (!input) return;
-    const number = parseCadNumberInput(input.value);
-    const value = input.value === display && reading === undefined ? current
-      : angle ? toRadians(number, angular) : number * UNIT_TO_MM[unit];
+    if (submit.disabled) return;
+    if (arc || fillet) return apply(preview);
+    const value = numberValue();
     if (!Number.isFinite(value) || value <= 0 || (angle && value >= Math.PI)) {
       status.textContent = angle ? 'Inserisci un angolo maggiore di zero e minore di ' +
         (angular === 'gon' ? '200 gon.' : '180°.') : 'Inserisci una lunghezza positiva.';
       input.focus();
       return;
     }
-    if (angle) apply({ type: 'angle', segA: angle.segA, segB: angle.segB, value });
-    else if (form.querySelector('[type=checkbox]')?.checked) apply({ type: 'calibrateGroup', seg: id, value });
-    else apply({ type: 'length', seg: id, anchor: line.seg.p1, value });
+    const op = angle ? { type: 'angle', segA: angle.segA, segB: angle.segB, value }
+      : form.querySelector('[type=checkbox]')?.checked ? { type: 'calibrateGroup', seg: id, value }
+        : { type: 'length', seg: id, anchor: line.seg.p1, value };
+    apply(prepareCadCommand(base, op));
   };
   return modal;
 }

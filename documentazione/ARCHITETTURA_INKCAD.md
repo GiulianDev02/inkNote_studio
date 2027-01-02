@@ -1,6 +1,6 @@
 # InkCAD nel quaderno · architettura e roadmap
 
-**Stato: v0.8.142 · fase 5.5 completata in locale. Prossimo passo: archi e raccordi (5.6).**
+**Stato: v0.8.143 · fase 5.6 completata in locale. Prossimo passo: triangolazioni e compensazione (5.7).**
 
 **Come si prova?** In un quaderno di prova aprire **CAD → Rilievo parametrico**. In sviluppo
 non serve l'accesso; nelle build distribuite serve l'abilitazione beta. Finché anche una sola
@@ -342,8 +342,8 @@ Aggiornare stato, decisioni e prove al completamento di ciascuna fase. Le casell
   - **Applica** [converte in mm](../src/notebook/tools/cad/parametric/page-reconstruction.js)
     secondo la scala attiva, mantenendo vertici comuni, giunzioni a T e archi. Sostituisce solo
     le parti accettate e passa a **Sposta**. Un solo Annulla ripristina l'inchiostro iniziale.
-    Un tocco su un arco mostra il raggio stimato e permette di eliminarlo. La quotatura
-    completa delle curve è prevista in 5.6. **Annulla** nell'anteprima non tocca la pagina.
+    Gli archi ricostruiti si modificano e si quotano come quelli ottenuti da una retta
+    (vedi 5.6). **Annulla** nell'anteprima non tocca la pagina.
   - [Test di conversione](../src/notebook/tools/cad/parametric/page-reconstruction.test.js).
     In browser su archivio temporaneo: disegno libero, selezione di una stanza preesistente,
     esclusione e reinserimento, spostamento e regolazione del pannello, conferma, Annulla/Ripeti,
@@ -400,7 +400,27 @@ Aggiornare stato, decisioni e prove al completamento di ciascuna fase. Le casell
     Annulla, vincoli e rimozione, calibrazione, letture a penna simulate, selezione
     di uno spigolo e di due lati, riapertura con 4,20 m e 100 gon e testo intatto.
     Resta da verificare la comodità dei gesti su tablet fisico.
-- [ ] **5.6 — Archi e raccordi.** Conversione retta/arco, modifica di corda, freccia, raggio e raccordi.
+- [x] **5.6 — Archi e raccordi.** Integrati nel rilievo della pagina, senza cambiare il formato.
+  - **Curve → Retta ↔ arco** trasforma una parete mantenendo l’eventuale lunghezza come
+    corda e l’orientamento orizzontale o verticale. Per raddrizzarla, togliere prima eventuali
+    vincoli di raggio, freccia e tangenza. In **Sposta**, trascinare il quadratino blu
+    anche oltre la corda per invertire la curvatura. La maniglia grigia indica un vincolo.
+  - **Quota → Corda / Freccia / Raggio**: toccare l’arco o scrivere il numero vicino al suo
+    punto medio. Il [pannello](../src/notebook/tools/cad/parametric/page-measure-editor.js)
+    mostra l’anteprima prima di applicare. Con due quote imposte la terza è calcolata:
+    ad esempio, corda 4 m e freccia 0,50 m danno raggio 4,25 m. Per cambiarla, usare
+    **Togli quota** su una delle altre due. Le misure restano in mm nel modello.
+  - **Curve → Tangente**: toccare l’arco e la retta adiacente per aggiungere o togliere
+    il vincolo. **Raccordo**: toccare uno spigolo o due rette unite dello stesso livello,
+    senza diramazioni. Scegliere il raggio entro il limite indicato. Se una parete ha
+    una lunghezza imposta, questa si riferisce al tratto rettilineo: controllare in anteprima
+    l’eventuale spostamento. Toccare il raccordo per ridimensionarlo o **Ripristina spigolo**.
+    Il [motore](../src/notebook/tools/cad/parametric/fillet.js) parte dall’intersezione delle
+    rette per non ruotarle inutilmente e protegge i vincoli sui punti di tangenza.
+  - [Gesti e selezione](../src/notebook/tools/cad/parametric/page-curves.js) e
+    [test](../src/notebook/tools/cad/parametric/page-curves.test.js). In browser su archivio
+    temporaneo: conversione, maniglia, quote, scrittura simulata, tangenza, modifica del
+    raccordo da 1 m a 80 cm, ripristino, annullamento e riapertura. Da provare su tablet fisico.
 - [ ] **5.7 — Verifica.** Diagonali ripetute, triangolazioni, compensazione, pesi, scarti, superfici
   e perimetri. Confrontare gli stessi rilievi con la demo.
 - [ ] **5.8 — Layer.** Visibilità e convenzioni grafiche per sezione, sotto e sopra. Ritirare la

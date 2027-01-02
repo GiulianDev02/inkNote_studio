@@ -2,18 +2,26 @@
 // NON modificare manualmente: viene rigenerato ad ogni `npm run build`.
 
 export const RELEASE_INFO = Object.freeze({
-  "version": "0.8.142",
-  "builtAt": "2027-01-02T09:50:58.392Z",
+  "version": "0.8.143",
+  "builtAt": "2027-01-02T10:30:42.765Z",
   "date": "2027-01-02",
   "currentNotes": [
-    "Nel rilievo in beta puoi rifinire automaticamente tutta la pagina o un’area, anche dopo aver spostato le pareti. Scegli quali correzioni applicare.",
-    "Usa Vincoli per mantenere pareti orizzontali, verticali, parallele o perpendicolari e bloccare i vertici.",
-    "Scrivi lunghezze e angoli a penna oppure usa il tastierino. Controlla la lettura prima di confermare.",
-    "Alla prima misura puoi adattare in proporzione le pareti collegate senza cambiare la scala della pagina."
+    "Nel rilievo in beta puoi trasformare una parete dritta in un arco e regolarne la curvatura trascinando la maniglia.",
+    "Scrivi o digita due misure tra corda, freccia e raggio: la terza viene calcolata in anteprima.",
+    "Puoi raccordare due pareti, cambiare il raggio o ripristinare lo spigolo."
   ],
-  "notesSourceVersion": "0.8.142",
+  "notesSourceVersion": "0.8.143",
   "hasExactChangelog": true,
   "releases": [
+    {
+      "version": "0.8.143",
+      "date": "2027-01-02",
+      "items": [
+        "Nel rilievo in beta puoi trasformare una parete dritta in un arco e regolarne la curvatura trascinando la maniglia.",
+        "Scrivi o digita due misure tra corda, freccia e raggio: la terza viene calcolata in anteprima.",
+        "Puoi raccordare due pareti, cambiare il raggio o ripristinare lo spigolo."
+      ]
+    },
     {
       "version": "0.8.142",
       "date": "2027-01-02",

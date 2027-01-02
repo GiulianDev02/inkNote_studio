@@ -36,7 +36,14 @@ export function arcScene(doc, space) {
     const g = wallGeometry(doc, arc);
     if (!g) continue;
     const a = space.modelToPage(g.a), b = space.modelToPage(g.b);
-    curves.push({ arc, a, b, geometry: g, d: wallPath({ ...g, a, b, radius: g.radius / space.mmPerPagePx }) });
+    const handle = space.modelToPage(g.handle);
+    const nx = (g.handle.x - g.mid.x) / g.sagitta, ny = (g.handle.y - g.mid.y) / g.sagitta;
+    const labels = doc.constraints.filter(c => c.arc === arc.id && ['radius', 'chord', 'sagitta'].includes(c.type))
+      .map((c, i) => ({
+        x: handle.x + nx * 22, y: handle.y + ny * 22 + (ny < 0 ? -1 : 1) * i * 17, c
+      }));
+    curves.push({ arc, a, b, handle, labels, geometry: g,
+      d: wallPath({ ...g, a, b, radius: g.radius / space.mmPerPagePx }) });
   }
   return curves;
 }
@@ -54,10 +61,16 @@ export function wallHit(doc, view, client, radius, showLabels = true, preferred 
       }
     }
   }
-  for (const { arc, a, b, geometry } of arcScene(doc, view)) {
+  let metric;
+  for (const { arc, a, b, geometry, labels } of arcScene(doc, view)) {
     endpoints(arc, view.pageToScreen(a), view.pageToScreen(b));
     const d = wallDistance(geometry, view.screenToModel(client)) / (view.screenRadiusToPage(1) * view.mmPerPagePx);
-    if (d <= distance) { curve = arc; distance = d; }
+    if (d <= distance) { curve = arc; distance = d; metric = undefined; }
+    if (showLabels) for (const label of labels) {
+      const p = view.pageToScreen(label);
+      const delta = Math.hypot(client.x - p.x, client.y - p.y);
+      if (delta < distance) { curve = arc; distance = delta; metric = label.c.type; }
+    }
   }
   for (const edge of lines) {
     const a = view.pageToScreen(edge.a), b = view.pageToScreen(edge.b);
@@ -70,7 +83,8 @@ export function wallHit(doc, view, client, radius, showLabels = true, preferred 
       distance = d;
     }
   }
-  return { vertex: vertex ? doc.points.find(p => p.id === vertex) : null, line, arc: line ? null : curve };
+  return { vertex: vertex ? doc.points.find(p => p.id === vertex) : null, line, arc: line ? null : curve,
+    metric: line ? undefined : metric };
 }
 
 function svg(tag, attrs) {
@@ -93,11 +107,29 @@ export function renderPageWalls(page, doc = page.inkCad, draft = null, selected 
   const unit = normalizeCadUnit(state.cadUnit);
   const nodes = document.createDocumentFragment();
   const vertices = new Map();
-  for (const { arc, a, b, d } of arcScene(doc, space)) {
+  for (const { arc, a, b, d, handle, labels } of arcScene(doc, space)) {
     nodes.append(svg('path', { d, fill: 'none', stroke: arc.id === selected ? '#0d9488' : 'currentColor',
       'stroke-width': arc.id === selected ? 3.5 : 2.6, 'stroke-linecap': 'round' }));
     vertices.set(arc.p1, a);
     vertices.set(arc.p2, b);
+    if (!arc.isFillet) {
+      const locks = doc.constraints.filter(c => c.arc === arc.id);
+      const locked = locks.some(c => ['radius', 'sagitta', 'tangent'].includes(c.type));
+      nodes.append(svg('rect', { x: handle.x - 5, y: handle.y - 5, width: 10, height: 10, rx: 2,
+        class: 'inkcad-handle', fill: locked ? '#94a3b8' : '#0284c7', stroke: 'white', 'stroke-width': 1.5 }));
+      const symbols = locks.map(c => ({ chordH: 'H', chordV: 'V', tangent: 'T' })[c.type]).filter(Boolean);
+      if (symbols.length) {
+        const note = svg('text', { x: handle.x + 10, y: handle.y, class: 'inkcad-constraint' });
+        note.textContent = symbols.join(' ');
+        nodes.append(note);
+      }
+    }
+    if (state.cadShowDimensions !== false) for (const { x, y, c } of labels) {
+      const node = svg('text', { x, y, 'text-anchor': 'middle', 'dominant-baseline': 'central', class: 'quota' });
+      node.textContent = ({ chord: 'C ', sagitta: 'f ', radius: 'R ' })[c.type] +
+        formatCadLength(c.value / UNIT_TO_MM[unit], unit);
+      nodes.append(node);
+    }
   }
   const lines = wallScene(doc, space, unit);
   if (draft) {

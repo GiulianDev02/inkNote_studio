@@ -2,15 +2,21 @@ import { state } from '../../../../shared/core/state.js';
 import { isAnyModalOpen } from '../../../../shared/ui-components/modal.js';
 import { resolveRecognitionPhysScale } from '../../shapes/recognition-scale.js';
 import { createMeasurementInk } from './measurement-ink.js';
-import { renderPageWalls, wallHit, wallScene } from './page-wall-layer.js';
+import { arcScene, renderPageWalls, wallHit, wallScene } from './page-wall-layer.js';
+import { arcMetrics, curveWritingScene, filletTarget } from './page-curves.js';
 import { angleAt, angleGeometry, constraintAction, pageWritingScene, pairTarget } from './page-dimensions.js';
-import { getSegment } from './model.js';
+import { getArc, getSegment } from './model.js';
 import { prepareCadCommand } from './commands.js';
 import { svgEl } from './page-survey.js';
 
 const tools = {
+  convert: ['Retta ↔ arco', 'Tocca una retta per curvarla o un arco per raddrizzarlo'],
+  tangent: ['Tangente', 'Tocca un arco e poi la retta adiacente per imporre o togliere la tangenza'],
+  fillet: ['Raccordo', 'Tocca uno spigolo o due pareti unite · Tocca un raccordo per modificarne il raggio'],
   length: ['Lunghezza', 'Scrivi la misura al centro della parete o toccala per digitarla'],
   angle: ['Angolo', 'Scrivi dentro l’angolo, tocca lo spigolo oppure scegli due lati'],
+  ...Object.fromEntries(Object.entries(arcMetrics).map(([key, label]) =>
+    [key, [label, label + ' · Scrivi vicino al centro dell’arco o toccalo per digitare']])),
   horizontal: ['Orizzontale', 'Tocca una parete per imporre o togliere l’orizzontale'],
   vertical: ['Verticale', 'Tocca una parete per imporre o togliere la verticale'],
   parallel: ['Parallele', 'Tocca due pareti per imporre o togliere il parallelismo'],
@@ -18,7 +24,13 @@ const tools = {
   pin: ['Punto fisso', 'Tocca un vertice per bloccarlo o sbloccarlo']
 };
 
-export function createPageQuoting(hint, publish, edit, profile, authorized) {
+const groups = {
+  curves: ['convert', 'tangent', 'fillet'],
+  quote: ['length', 'angle', ...Object.keys(arcMetrics)],
+  constraints: ['horizontal', 'vertical', 'parallel', 'perpendicular', 'pin']
+};
+
+export function createPageQuoting(hint, publish, edit, profile, authorized, setMode) {
   const dock = document.createElement('div');
   dock.className = 'inkcad-survey inkcad-refine inkcad-quoting';
   dock.hidden = true;
@@ -26,7 +38,6 @@ export function createPageQuoting(hint, publish, edit, profile, authorized) {
   document.getElementById('viewport').after(dock);
   const stage = svgEl('svg', { class: 'inkcad-preview', width: '100%', height: '100%', 'aria-hidden': 'true' });
   let page, base, mode, tool, first, ink, scale, scene, hit, lines, view, origin, radius;
-  const isMeasure = key => key === 'length' || key === 'angle';
   const message = text => { hint.textContent = text; };
 
   function clear() {
@@ -51,10 +62,10 @@ export function createPageQuoting(hint, publish, edit, profile, authorized) {
     page = target;
     mode = next;
     dock.hidden = false;
-    dock.setAttribute('aria-label', mode === 'quote' ? 'Quota' : 'Vincoli geometrici');
+    dock.setAttribute('aria-label', { quote: 'Quota', constraints: 'Vincoli geometrici', curves: 'Curve e raccordi' }[mode]);
     dock.replaceChildren();
-    for (const [key, [label, help]] of Object.entries(tools)) {
-      if (isMeasure(key) !== (mode === 'quote')) continue;
+    for (const key of groups[mode]) {
+      const [label, help] = tools[key];
       const button = document.createElement('button');
       button.type = 'button';
       button.dataset.action = key;
@@ -63,7 +74,7 @@ export function createPageQuoting(hint, publish, edit, profile, authorized) {
       button.onclick = () => select(key);
       dock.append(button);
     }
-    select(mode === 'quote' ? 'length' : 'horizontal');
+    select(groups[mode][0]);
   }
 
   function close() {
@@ -79,13 +90,61 @@ export function createPageQuoting(hint, publish, edit, profile, authorized) {
 
   function suggest(target, result) {
     if (!valid()) return clear();
-    const data = target.type === 'angle' ? { angle: target } : { line: lines.find(l => l.seg.id === target.id) };
+    const data = target.arc ? target : target.type === 'angle' ? { angle: target }
+      : { line: lines.find(l => l.seg.id === target.id) };
     select(tool);
     edit(page, { ...data, reading: result ?? null });
   }
 
+  function curveTap() {
+    const arc = hit.arc;
+    const line = hit.line?.seg;
+    if (tool === 'fillet') {
+      const target = filletTarget(base, hit, first, 20 * view.mmPerPagePx);
+      if (target?.selected) return chooseFirst(target.selected);
+      select(tool);
+      if (target) edit(page, target);
+      else message('Scegli uno spigolo comune a due sole pareti dritte dello stesso livello');
+      return;
+    }
+    if (tool === 'convert') {
+      const edge = arc ?? line;
+      if (!edge) return;
+      if (edge.isFillet) return message('Un raccordo non è una parete curva. Usa Raccordo per modificarlo.');
+      if (!publish(page, base, prepareCadCommand(base, { type: 'convert', id: edge.id }))) {
+        return message(arc ? 'Rimuovi prima raggio, freccia o tangenze' :
+          'Controlla i vincoli sulla parete, le giunzioni a T e i raccordi');
+      }
+      setMode('move');
+      return;
+    }
+    if (!first) {
+      if (!arc || arc.isFillet) return message('Scegli prima un arco che non sia un raccordo');
+      chooseFirst(arc.id);
+      return message('Tocca la retta che condivide un estremo con l’arco');
+    }
+    const selected = getArc(base, first);
+    if (!line || selected?.layerId !== line.layerId) {
+      select(tool);
+      return message('Scegli un arco e una retta adiacente sullo stesso livello');
+    }
+    const tx = prepareCadCommand(base, { type: 'tangent', arc: first, seg: line.id });
+    const removed = tx.preview && tx.preview.constraints.length < base.constraints.length;
+    const ok = publish(page, base, tx);
+    select(tool);
+    message(!ok ? 'Controlla il vertice comune e i vincoli della parete' :
+      removed ? 'Tangenza rimossa' : 'Tangenza applicata');
+  }
+
   function tap() {
     if (!valid()) return;
+    if (mode === 'curves') return curveTap();
+    if (Object.hasOwn(arcMetrics, tool)) {
+      if (!hit.arc || (hit.arc.isFillet && tool !== 'radius')) return message('Tocca una parete curva · Per i raccordi usa Raggio');
+      select(tool);
+      edit(page, { arc: hit.arc, metric: tool });
+      return;
+    }
     if (tool === 'length') {
       if (hit.line || hit.arc) {
         select(tool);
@@ -111,7 +170,9 @@ export function createPageQuoting(hint, publish, edit, profile, authorized) {
       message('Seleziona due pareti distinte toccando il centro di ciascuna');
       return;
     }
-    const op = constraintAction(base, tool, hit, first);
+    const op = hit.arc && !hit.arc.isFillet && ['horizontal', 'vertical'].includes(tool)
+      ? { type: 'axis', id: hit.arc.id, direction: tool === 'horizontal' ? 'chordH' : 'chordV' }
+      : constraintAction(base, tool, hit, first);
     if (op?.selected) return chooseFirst(op.selected);
     if (!op) return select(tool);
     const tx = prepareCadCommand(base, op);
@@ -135,14 +196,16 @@ export function createPageQuoting(hint, publish, edit, profile, authorized) {
     view = nextView;
     origin = view.screenToPage(client);
     radius = view.screenRadiusToPage(pixels);
-    hit = wallHit(base, view, client, pixels, state.cadShowDimensions !== false);
-    if (!isMeasure(tool)) return true;
+    hit = wallHit(base, view, client, pixels, state.cadShowDimensions !== false && tool !== 'convert');
+    if (mode !== 'quote') return true;
     const nextScale = resolveRecognitionPhysScale({ scale: 1 / view.screenRadiusToPage(1),
       platform: state.platform, physicalDensityRatio: state.platform?.physicalDensityRatio });
     if (scale !== nextScale) select(tool);
     scale = nextScale;
     lines = wallScene(base, view, 'mm');
-    if (tool === 'angle') {
+    if (Object.hasOwn(arcMetrics, tool)) {
+      scene = curveWritingScene(base, arcScene(base, view), tool, view);
+    } else if (tool === 'angle') {
       const pair = !first && angleAt(base, lines, view, origin, 86);
       // Riga orizzontale temporanea: non fa parte delle pareti salvate.
       scene = { lines: pair ? [{ seg: pair, isShape: true, points: [
@@ -153,7 +216,7 @@ export function createPageQuoting(hint, publish, edit, profile, authorized) {
       page.wrapper.append(stage);
       ink = createMeasurementInk({
         stage, svgEl, profile, tap, suggest, getScene: () => scene, physScale: scale,
-        hint: text => message(tool === 'angle' && !ink.active ? 'Angolo non individuato · Tocca i due lati' : text)
+        hint: text => message(!ink.active && tool !== 'length' ? tools[tool][1] : text)
       });
     }
     ink.begin(origin);
@@ -161,7 +224,7 @@ export function createPageQuoting(hint, publish, edit, profile, authorized) {
   }
 
   function finish(cancel, dragged) {
-    if (!isMeasure(tool)) {
+    if (mode !== 'quote') {
       if (!cancel && !dragged) tap();
       return;
     }

@@ -5,6 +5,7 @@
  */
 
 import { getPoint, getSegment, addPoint, addArc, addConstraint } from './model.js';
+import { crossing, distance, ends, other } from './refine.js';
 
 const EPS = 1e-6;
 
@@ -154,4 +155,61 @@ export function applyCornerFillet(sketch, segAId, segBId, radius) {
   addConstraint(sketch, { type: 'tangent', seg: segB.id, arc: arc.id });
 
   return { arc, fillet: f };
+}
+
+// L'intersezione delle rette di appoggio è il centro dell'omotetia.
+// Così il solver non deve inclinare due pareti libere per cambiare raggio.
+export function filletFrame(doc, arc) {
+  if (!arc?.isFillet) return null;
+  const a = getSegment(doc, arc.segA), b = getSegment(doc, arc.segB);
+  if (!a || !b || !ends(a).includes(arc.p1) || !ends(b).includes(arc.p2)) return null;
+  const corner = crossing(doc, a, b);
+  if (!corner) return null;
+  let maxRadius = Infinity;
+  for (const [edge, id] of [[a, arc.p1], [b, arc.p2]]) {
+    const tip = getPoint(doc, id), far = getPoint(doc, other(edge, id));
+    const trim = distance(corner, tip);
+    if (trim < EPS || distance(corner, far) <= distance(tip, far)) return null;
+    maxRadius = Math.min(maxRadius, 0.92 * arc.r * distance(corner, far) / trim);
+  }
+  return { a, b, corner, maxRadius };
+}
+
+export function resizeFillet(doc, arc, constraint, value) {
+  const frame = filletFrame(doc, arc);
+  if (!frame || !Number.isFinite(value) || value <= 0 || value > frame.maxRadius) return false;
+  const { corner } = frame;
+  const factor = value / arc.r;
+  for (const id of [arc.p1, arc.p2, arc.cx]) {
+    const p = getPoint(doc, id);
+    p.x = corner.x + (p.x - corner.x) * factor;
+    p.y = corner.y + (p.y - corner.y) * factor;
+  }
+  arc.r = constraint.value = value;
+  return true;
+}
+
+export function removeFillet(doc, arc) {
+  const frame = filletFrame(doc, arc);
+  if (!frame) return false;
+  const { a, b, corner } = frame;
+  const removed = new Set([arc.p1, arc.p2, arc.cx]);
+  // Non perdere misure e rami aggiunti dopo la creazione del raccordo.
+  if (doc.segments.some(e => e !== a && e !== b && ends(e).some(id => removed.has(id))) ||
+      doc.arcs.some(e => e !== arc && [e.cx, ...ends(e)].some(id => removed.has(id))) ||
+      doc.constraints.some(c => [c.p, c.p1, c.p2].some(id => removed.has(id)) ||
+        (c.arc === arc.id && c.type !== 'radius' &&
+          !(c.type === 'tangent' && [a.id, b.id].includes(c.seg))))) return false;
+  const virtual = doc.points.find(p => p.virtual && [a, b].every(e =>
+    doc.constraints.some(c => c.type === 'pointOnLine' && c.p === p.id && c.seg === e.id)));
+  const vertex = virtual ?? addPoint(doc, corner.x, corner.y);
+  delete vertex.virtual;
+  a[a.p1 === arc.p1 ? 'p1' : 'p2'] = vertex.id;
+  b[b.p1 === arc.p2 ? 'p1' : 'p2'] = vertex.id;
+  doc.constraints = doc.constraints.filter(c => c.arc !== arc.id &&
+    !(c.type === 'pointOnLine' && c.p === vertex.id && [a.id, b.id].includes(c.seg)));
+  doc.arcs = doc.arcs.filter(e => e !== arc);
+  doc.points = doc.points.filter(p => !removed.has(p.id));
+  if (removed.has(doc.anchorPointId)) doc.anchorPointId = vertex.id;
+  return true;
 }

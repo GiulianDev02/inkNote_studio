@@ -84,7 +84,7 @@ body.dark .inkcad-survey { color: #e2e8f0; }
   .inkcad-measure.bottom { margin-bottom: max(10px, env(safe-area-inset-bottom)); }
   .inkcad-measure.top { margin-top: max(10px, env(safe-area-inset-top)); }
 }
-.inkcad-measure form > .inkcad-keypad {
+.inkcad-measure form > .inkcad-keypad:not([hidden]) {
   display: grid;
   grid-template-columns: repeat(6, minmax(0, 1fr));
   margin-bottom: 12px;
@@ -94,6 +94,17 @@ body.dark .inkcad-survey { color: #e2e8f0; }
 .inkcad-measure .inkcad-calibrate { display: flex; align-items: center; gap: 8px; margin-bottom: 12px; font-size: 13px; }
 .inkcad-measure input[type="checkbox"] { width: 20px; height: 20px; padding: 0; margin: 0; accent-color: #0f766e; }
 .inkcad-measure [data-unset] { border: 1px solid var(--ink-border); }
+.inkcad-measure form > .inkcad-metrics:not(:empty) {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  margin-top: 10px;
+}
+.inkcad-metrics button { padding: 6px; border: 1px solid var(--ink-border); font-size: 12px; }
+.inkcad-metrics [data-lock="imposta"]::after { content: ' · fissata'; }
+.inkcad-metrics [data-lock="calcolata"]::after { content: ' · calcolata'; }
+.inkcad-metrics button[aria-pressed="true"] { background: #0f766e; color: white; }
+.inkcad-measure button:disabled { opacity: .5; cursor: default; }
+.inkcad-measure::backdrop { background: rgb(15 23 42 / 15%); }
 .inkcad-quoting button { touch-action: manipulation; }
 @media (max-width: 720px) {
   .inkcad-refine button { padding: 4px 7px; font-size: 12px; }
